@@ -1108,193 +1108,334 @@
 <body>
   <a class="skip" href="#conteudo" data-pt="Pular para o conteúdo">Skip to content</a>
   <header class="masthead" id="inicio">
-    <div class="wrap">
-      <a class="brand" href="#inicio"><img src="assets/icon-256.png" width="32" height="32" alt="">Gitduda</a>
-      <nav aria-label="Main navigation" data-pt-attribute="aria-label" data-pt="Navegação principal">
-        <a href="#arquitetura" data-pt="Desempenho">Performance</a>
-        <a href="#features" data-pt="Recursos">Features</a>
-        <a href="#ia" data-pt="IA e MCP">AI and MCP</a>
-        <a href="#download" data-pt="Instalação">Install</a>
+    <div class="wrap masthead-inner">
+      <a class="brand" href="#inicio">
+        <img src="assets/icon-256.png" width="24" height="24" alt="">
+        <span>Gitduda</span>
+        <span id="header-release-badge" class="release-badge" hidden></span>
+      </a>
+
+      <nav class="masthead-nav" aria-label="Main navigation" data-pt-attribute="aria-label" data-pt="Navegação principal">
+        <a href="#showcase" data-pt="Vitrine">Showcase</a>
+        <a href="#specs" data-pt="Especificações">Specs</a>
+        <a href="#download" data-pt="Instalar">Install</a>
       </nav>
+
       <div class="header-actions">
-        <a class="top-source" href="https://github.com/rdias612/gitduda" aria-label="Gitduda repository on GitHub" data-pt-attribute="aria-label" data-pt="Repositório do Gitduda no GitHub">
-          <img src="assets/github-invertocat.svg" width="24" height="24" alt="">
+        <a class="icon-btn" href="https://github.com/rdias612/gitduda" target="_blank" rel="noopener" aria-label="Gitduda repository on GitHub" data-pt-attribute="aria-label" data-pt="Repositório do Gitduda no GitHub">
+          <img src="assets/github-invertocat.svg" width="16" height="16" alt="" class="icon-invert">
         </a>
+
+        <button id="themeToggle" type="button" class="icon-btn" aria-pressed="false" aria-label="Toggle theme" data-pt-attribute="aria-label" data-pt="Alternar tema">
+          <svg class="icon-sun" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z"/>
+          </svg>
+          <svg class="icon-moon" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.72 9.72 0 0 1 18 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 0 0 3 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 0 0 9.002-5.998Z"/>
+          </svg>
+        </button>
+
         <div class="language-switch" role="group" aria-label="Site language" data-pt-attribute="aria-label" data-pt="Idioma do site" hidden>
-          <button type="button" data-language="pt-BR" lang="pt-BR" aria-label="Português" aria-pressed="false">PT</button>
-          <button type="button" data-language="en" lang="en" aria-label="English" aria-pressed="true">EN</button>
+          <button type="button" class="lang-btn" data-language="pt-BR" lang="pt-BR" aria-label="Português" aria-pressed="false">PT</button>
+          <button type="button" class="lang-btn" data-language="en" lang="en" aria-label="English" aria-pressed="true">EN</button>
         </div>
       </div>
     </div>
   </header>
 
-  <main id="conteudo" tabindex="-1">
-    <section class="hero wrap" aria-labelledby="title">
-      <div>
-        <p class="eyebrow hero-label" data-pt="Cliente Git para desktop">Desktop Git client</p>
-        <h1 id="title"><span data-pt="Git leve.">Lean Git.</span> <span class="title-second" data-pt="Fluxo completo.">Full workflow.</span></h1>
-        <p class="hero-lede"><span data-pt="Com núcleo em">Built around a</span> <strong>Rust</strong><span data-pt=", o Gitduda foi pensado para poupar memória enquanto você explora históricos grandes, revisa diffs e prepara o próximo commit."> core, Gitduda is designed to use memory efficiently as you explore large histories, review diffs, and prepare your next commit.</span></p>
-        <a class="button" href="#download" data-pt="Ver opções de instalação">See install options</a>
-        <p class="platforms" data-pt="Windows e Linux · Código aberto sob licença MIT">Windows and Linux · Open source under the MIT license</p>
+  <main id="conteudo" tabindex="-1" class="wrap main-content">
+    <section id="showcase" class="showcase-section" aria-labelledby="title">
+      <div class="hero">
+        <div class="hero-copy">
+          <p class="hero-kicker" data-pt="Rust + libgit2 · Tauri 2.0 + Lit 3 · Licença MIT · Zero telemetria">Rust + libgit2 · Tauri 2.0 + Lit 3 · MIT License · Zero telemetry</p>
+          <h1 id="title" data-pt="Cliente Git desktop rápido, com núcleo em Rust.">Fast desktop Git client with a Rust core.</h1>
+          <p class="hero-sub" data-pt="Grafo virtualizado, edição por hunk e linha, busca semântica local com Candle/sqlite-vec e servidor MCP nativo — para Windows e Linux.">Virtualized commit graph, hunk and line staging, local semantic search with Candle/sqlite-vec, and a built-in MCP server — for Windows and Linux.</p>
+        </div>
+
+        <div class="hero-actions">
+          <a href="#download" class="btn-primary">
+            <svg aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3"/>
+            </svg>
+            <span data-pt="Baixar para Windows / Linux">Download for Windows / Linux</span>
+          </a>
+
+          <button type="button" data-copy="winget install rdias612.Gitduda" class="copy-cmd-btn copy-trigger">
+            <span class="mono-accent select-all">winget install rdias612.Gitduda</span>
+            <span class="copy-badge copy-label" data-pt="Copiar" aria-live="polite">Copy</span>
+          </button>
+        </div>
       </div>
-      <figure class="render-panel">
-        <p class="render-heading eyebrow" data-pt="Renderização virtualizada">Virtualized rendering</p>
-        <div class="render-demo" aria-hidden="true">
-          <div class="render-row render-muted"><span class="render-node"></span><span class="render-line"></span></div>
-          <div class="render-row render-muted"><span class="render-node"></span><span class="render-line" style="--length: 48%"></span></div>
-          <div class="render-window">
-            <div class="render-row"><span class="render-node"></span><span class="render-line" style="--length: 82%"></span></div>
-            <div class="render-row"><span class="render-node"></span><span class="render-line" style="--length: 72%"></span></div>
-            <div class="render-row"><span class="render-node"></span><span class="render-line" style="--length: 52%"></span></div>
+
+      <div class="showcase-card">
+        <div class="showcase-bar">
+          <span class="showcase-title">gitduda — ~/repos/core-engine</span>
+          <div class="showcase-tabs" role="tablist" aria-label="Product views" data-pt-attribute="aria-label" data-pt="Visões do produto">
+            <button type="button" id="tab-real" role="tab" aria-selected="true" aria-controls="panel-real" data-tab="real" class="showcase-tab is-active" data-pt="Interface Real">Real Interface</button>
+            <button type="button" id="tab-graph" role="tab" aria-selected="false" aria-controls="panel-graph" data-tab="graph" class="showcase-tab" data-pt="Grafo Virtualizado">Virtualized Graph</button>
+            <button type="button" id="tab-imagediff" role="tab" aria-selected="false" aria-controls="panel-imagediff" data-tab="imagediff" class="showcase-tab" data-pt="Diff de Imagem 4 Modos">4-Mode Image Diff</button>
+            <button type="button" id="tab-mcp" role="tab" aria-selected="false" aria-controls="panel-mcp" data-tab="mcp" class="showcase-tab" data-pt="MCP &amp; Busca Semântica">MCP &amp; Semantic Search</button>
           </div>
-          <div class="render-row render-muted"><span class="render-node"></span><span class="render-line" style="--length: 60%"></span></div>
-          <div class="render-row render-muted"><span class="render-node"></span><span class="render-line" style="--length: 43%"></span></div>
         </div>
-        <figcaption class="render-caption"><span data-pt="No grafo de commits e em diffs grandes, a interface desenha as">In the commit graph and large diffs, the interface draws</span> <strong data-pt="linhas visíveis e próximas">visible and nearby lines</strong> <span data-pt="conforme você rola.">as you scroll.</span></figcaption>
-      </figure>
-    </section>
 
-    <section class="architecture wrap" id="arquitetura" aria-labelledby="architecture-title">
-      <h2 id="architecture-title" data-pt="Por que o Gitduda é leve">Why Gitduda is lightweight</h2>
-      <div class="architecture-list">
-        <article>
-          <h3 data-pt="Núcleo em Rust">Rust core</h3>
-          <p data-pt="O backend usa Rust e libgit2 para ler o histórico e operar sobre o repositório.">The backend uses Rust and libgit2 to read history and work with the repository.</p>
-        </article>
-        <article>
-          <h3 data-pt="WebView do sistema">System WebView</h3>
-          <p data-pt="O Tauri usa a WebView da plataforma para exibir a interface do aplicativo.">Tauri uses your platform's WebView to display the app interface.</p>
-        </article>
-        <article>
-          <h3 data-pt="IA sob demanda">AI on demand</h3>
-          <p data-pt="A geração de texto usa o provedor que você configurar. O aplicativo vem sem motor de modelos de linguagem embutido.">Text generation uses the provider you configure. The app ships without a bundled language model engine.</p>
-        </article>
-      </div>
-    </section>
-
-    <figure class="showcase wrap">
-      <figcaption><span class="eyebrow" data-pt="Histórico de commits">Commit history</span><a href="assets/main-window.webp" data-pt="Ver captura inteira">View full screenshot</a></figcaption>
-      <div class="screenshot">
-        <img src="assets/main-window.webp" width="1600" height="941" alt="Gitduda window with branches on the left, the commit graph in the center, and the selected commit's details on the right." data-pt-attribute="alt" data-pt="Janela do Gitduda com a lista de branches à esquerda, o grafo de commits no centro e os detalhes do commit selecionado à direita.">
-      </div>
-    </figure>
-
-    <section class="section wrap" id="features" aria-labelledby="fluxo-title">
-      <h2 class="section-title flow-header" id="fluxo-title" data-pt="Do diff ao commit">From diff to commit</h2>
-      <ol class="flow-list">
-        <li>
-          <h3 data-pt="Revise as mudanças">Review your changes</h3>
-          <p data-pt="Leia diffs com destaque de sintaxe e selecione arquivos, trechos ou linhas para incluir no próximo commit. Coloque ou tire tudo do stage de uma vez quando precisar.">Read syntax-highlighted diffs and stage individual files, hunks, or lines for your next commit. Stage or unstage everything at once when you need to.</p>
-        </li>
-        <li>
-          <h3 data-pt="Escreva o commit">Write your commit message</h3>
-          <p data-pt="O painel oferece uma mensagem inicial com base nos arquivos em stage. Ajuste o texto e use o contador com limite configurável como referência para o título.">Start with a message based on your staged files. Edit it and use the character counter with a configurable limit to guide the subject length.</p>
-        </li>
-        <li>
-          <h3 data-pt="Volte ao editor">Return to your editor</h3>
-          <p><span data-pt="Abra o repositório ativo no editor configurado com">Open the active repository in your configured editor with</span> <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>A</kbd></span> <span data-pt="no Windows e Linux ou">on Windows and Linux, or</span> <span class="shortcut"><kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>A</kbd></span> <span data-pt="no macOS.">on macOS.</span></p>
-        </li>
-        <li>
-          <h3 data-pt="Organize o histórico">Organize your history</h3>
-          <p data-pt="Reordene ou combine commits com rebase interativo, resolva conflitos com o editor de merge em três vias e crie branches a partir de tags.">Reorder or combine commits with interactive rebase, resolve conflicts in the three-way merge editor, and create branches from tags.</p>
-        </li>
-      </ol>
-    </section>
-
-    <section class="section toolkit wrap" aria-labelledby="toolkit-title">
-      <h2 class="section-title flow-header" id="toolkit-title" data-pt="Além do commit">Beyond the commit</h2>
-      <div class="toolkit-grid">
-        <article>
-          <h3 data-pt="Worktrees e Git avançado">Worktrees and advanced Git</h3>
-          <p data-pt="Trabalhe em várias branches com Git worktrees, troque de workspace pelo seletor de repositórios e gerencie stashes, submódulos e Git LFS. Use o reflog para desfazer operações.">Work across branches with Git worktrees, switch workspaces from the repository picker, and manage stashes, submodules, and Git LFS. Use the reflog to undo operations.</p>
-        </article>
-        <article>
-          <h3 data-pt="Comparação de imagens">Image comparison</h3>
-          <p data-pt="Veja imagens lado a lado, sobrepostas, com divisor deslizante ou em modo de diferença. Investigue arquivos de texto com blame e histórico por arquivo.">Compare images side by side, with an overlay or a slider, or in difference mode. Inspect text files with blame and per-file history.</p>
-        </article>
-        <article>
-          <h3 data-pt="Pull requests e issues">Pull requests and issues</h3>
-          <p data-pt="Acompanhe pull requests, issues, releases e pipelines com integrações para GitHub, GitLab, Azure DevOps e Bitbucket. Vincule tarefas do Jira ao trabalho.">Track pull requests, issues, releases, and pipelines with integrations for GitHub, GitLab, Azure DevOps, and Bitbucket. Link your work to Jira tasks.</p>
-        </article>
-        <article>
-          <h3 data-pt="Perfis e atalhos">Profiles and shortcuts</h3>
-          <p data-pt="Separe identidades de trabalho e pessoais, assine commits com GPG e use o terminal integrado. A paleta de comandos e a busca rápida ajudam a encontrar branches, arquivos e commits.">Keep work and personal identities separate, sign commits with GPG, and use the built-in terminal. Find branches, files, and commits with the command palette and quick search.</p>
-        </article>
-      </div>
-    </section>
-
-    <section class="section local" id="ia" aria-labelledby="local-title">
-      <div class="wrap">
-        <h2 class="section-title" id="local-title" data-pt="Busca local, IA opcional">Local search, optional AI</h2>
-        <p class="local-lede" data-pt="Use o Gitduda sem conta, assinatura ou telemetria.">Use Gitduda without an account, a subscription, or telemetry.</p>
-        <div class="local-list">
-          <article>
-            <h3 data-pt="Busca semântica de commits">Semantic commit search</h3>
-            <p data-pt="Encontre mudanças pelo significado da busca. A indexação e a busca usam Candle e SQLite no seu computador.">Find changes based on the meaning of your query. Candle and SQLite handle indexing and search on your computer.</p>
-          </article>
-          <article>
-            <h3 data-pt="Seis provedores de IA">Six AI providers</h3>
-            <p data-pt="Gere mensagens de commit, changelogs e sugestões para conflitos. Escolha Ollama ou LM Studio para rodar localmente, ou um dos quatro provedores na nuvem.">Generate commit messages, changelogs, and suggestions for resolving conflicts. Run Ollama or LM Studio locally, or choose from four cloud providers.</p>
-          </article>
-          <article>
-            <h3 data-pt="Servidor MCP integrado">Built-in MCP server</h3>
-            <p data-pt="Conecte seu assistente de código ao Gitduda usando um token. Operações de escrita ficam desativadas por padrão.">Connect your coding assistant to Gitduda using a token. Write operations are disabled by default.</p>
-            <a href="https://github.com/rdias612/gitduda#essential-features" data-pt="Ver como conectar um assistente">See how to connect an assistant</a>
-          </article>
+        <div id="panel-real" role="tabpanel" aria-labelledby="tab-real" class="showcase-panel">
+          <div class="screenshot-frame">
+            <img src="assets/main-window.webp" width="1600" height="941" alt="Gitduda window with branches on the left, the commit graph in the center, and the selected commit's details on the right." data-pt-attribute="alt" data-pt="Janela do Gitduda com a lista de branches à esquerda, o grafo de commits no centro e os detalhes do commit selecionado à direita.">
+          </div>
+          <div class="showcase-caption-row">
+            <span data-pt="Janela principal sem cortes: árvore de branches, grafo de commits e inspetor de diff.">Full main window: branch tree, commit graph, and diff inspector.</span>
+            <a href="assets/main-window.webp" target="_blank" rel="noopener" class="accent-link" data-pt="Abrir imagem original ↗">Open original image ↗</a>
+          </div>
         </div>
-      </div>
-    </section>
 
-    <section class="section install" id="download" aria-labelledby="install-title">
-      <div class="wrap">
-        <div class="install-intro">
-          <h2 class="section-title" id="install-title" data-pt="Instale o Gitduda">Install Gitduda</h2>
-          <p id="release-status" role="status">Installers are available on GitHub Releases.</p>
-          <a class="source-link" href="https://github.com/rdias612/gitduda#build--development" data-pt="Compilar pelo código-fonte">Build from source</a>
-          <details class="requirements">
-            <summary id="requirements" data-pt="Requisitos do sistema">System requirements</summary>
-            <ul>
-              <li data-pt="Git 2.20 ou superior no PATH.">Git 2.20 or later on your PATH.</li>
-              <li data-pt="4 GB de RAM (8 GB recomendados para repositórios grandes).">4 GB of RAM (8 GB recommended for large repositories).</li>
-              <li data-pt="500 MB de espaço em disco.">500 MB of disk space.</li>
-            </ul>
-          </details>
-        </div>
-        <div class="packages" id="pacotes">
-          <details data-os="windows" open>
-            <summary>Windows</summary>
-            <div class="package-body">
-              <p data-pt="Windows 10 ou superior, x64">Windows 10 or later, x64</p>
-              <ul class="download-assets"><li><a class="release-link" href="https://github.com/rdias612/gitduda/releases" data-pt="Consultar releases no GitHub">View releases on GitHub</a></li></ul>
-              <p>Via winget</p>
-              <div class="command"><code>winget install rdias612.Gitduda</code><button type="button" data-pt="Copiar" hidden>Copy</button></div>
-              <p>Via Scoop</p>
-              <div class="command"><code>scoop install https://raw.githubusercontent.com/rdias612/gitduda/main/packaging/scoop/gitduda.json</code><button type="button" data-pt="Copiar" hidden>Copy</button></div>
-              <p class="copy-status" role="status"></p>
+        <div id="panel-graph" role="tabpanel" aria-labelledby="tab-graph" class="showcase-panel hidden">
+          <div class="graph-grid">
+            <div class="graph-list-box">
+              <div class="graph-list-header">
+                <span data-pt="Passe o cursor nas linhas ou mova a janela de renderização">Hover rows or move the render window</span>
+                <span id="graphViewportBadge" class="mono-accent" data-pt="Janela visível + buffer">Visible window + buffer</span>
+              </div>
+              <div id="virtualGraphList" class="graph-rows">
+                <!-- Populated by JS -->
+              </div>
             </div>
-          </details>
-          <details data-os="linux">
-            <summary>Linux</summary>
-            <div class="package-body">
-              <p data-pt="Linux x64 com GTK 3.24 ou superior">Linux x64 with GTK 3.24 or later</p>
-              <ul class="download-assets"><li><a class="release-link" href="https://github.com/rdias612/gitduda/releases" data-pt="Consultar releases no GitHub">View releases on GitHub</a></li></ul>
+
+            <div class="graph-aside">
+              <div class="aside-copy">
+                <span class="aside-kicker" data-pt="Virtualização DOM">DOM Virtualization</span>
+                <h3 class="aside-title" data-pt="Janela deslizante de commits">Sliding commit window</h3>
+                <p class="aside-desc" data-pt="Em vez de montar milhares de nós DOM de uma vez, o Gitduda virtualiza o grafo e diffs extensos, desenhando apenas as linhas visíveis mais margem de buffer.">Instead of mounting thousands of DOM nodes at once, Gitduda virtualizes the graph and large diffs, rendering only visible rows plus a buffer margin.</p>
+              </div>
+
+              <div class="graph-controls">
+                <div>
+                  <label for="graphScrubber" class="range-label">
+                    <span data-pt="Deslocamento">Offset</span>
+                    <span id="graphOffsetLabel">commit #3</span>
+                  </label>
+                  <input id="graphScrubber" type="range" min="0" max="5" value="2" class="range-input">
+                </div>
+                <div class="graph-stat">
+                  <span data-pt="Janela ativa">Active window</span>
+                  <span class="mono-accent" data-pt="Linhas visíveis + buffer">Visible rows + buffer</span>
+                </div>
+              </div>
             </div>
-          </details>
+          </div>
+        </div>
+
+        <div id="panel-imagediff" role="tabpanel" aria-labelledby="tab-imagediff" class="showcase-panel hidden">
+          <div class="diff-toolbar">
+            <div class="diff-modes" role="group" aria-label="Image comparison modes" data-pt-attribute="aria-label" data-pt="Modos de comparação de imagem">
+              <button type="button" data-diff-mode="side" aria-pressed="true" class="diff-mode-btn is-active" data-pt="Lado a lado">Side by side</button>
+              <button type="button" data-diff-mode="overlay" aria-pressed="false" class="diff-mode-btn" data-pt="Sobreposição">Overlay</button>
+              <button type="button" data-diff-mode="slider" aria-pressed="false" class="diff-mode-btn" data-pt="Divisor deslizante">Slider</button>
+              <button type="button" data-diff-mode="difference" aria-pressed="false" class="diff-mode-btn" data-pt="Diferença">Difference</button>
+            </div>
+
+            <div id="diffControlWrap" class="diff-control hidden">
+              <label for="diffRange" id="diffControlLabel">50%</label>
+              <input id="diffRange" type="range" min="0" max="100" value="50" class="diff-range" aria-label="Image diff control" data-pt-attribute="aria-label" data-pt="Controle de comparação de imagem">
+            </div>
+          </div>
+
+          <div id="diffStage" class="diff-stage">
+            <div id="diffSideView" class="diff-side-grid">
+              <div class="diff-card">
+                <div class="diff-card-head is-old">
+                  <span>icon-badge.svg (HEAD~1)</span><span>240×140</span>
+                </div>
+                <svg viewBox="0 0 300 150" class="diff-svg" aria-hidden="true">
+                  <rect x="20" y="20" width="260" height="110" rx="8" fill="#1b2234" stroke="#334163"/>
+                  <circle cx="72" cy="75" r="24" fill="#64748b"/>
+                  <rect x="114" y="54" width="120" height="14" rx="3" fill="#94a3b8"/>
+                  <rect x="114" y="78" width="84" height="10" rx="3" fill="#475569"/>
+                  <rect x="220" y="102" width="46" height="16" rx="4" fill="#475569"/>
+                </svg>
+              </div>
+              <div class="diff-card">
+                <div class="diff-card-head is-new">
+                  <span>icon-badge.svg (Working)</span><span>240×140</span>
+                </div>
+                <svg viewBox="0 0 300 150" class="diff-svg" aria-hidden="true">
+                  <rect x="20" y="20" width="260" height="110" rx="8" fill="#17223f" stroke="#2445e7" stroke-width="2"/>
+                  <circle cx="72" cy="75" r="24" fill="#2445e7"/>
+                  <path d="M62 75l7 7 14-14" stroke="#9df5ce" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+                  <rect x="114" y="52" width="136" height="14" rx="3" fill="#f8fafc"/>
+                  <rect x="114" y="76" width="96" height="10" rx="3" fill="#9df5ce"/>
+                  <rect x="210" y="100" width="56" height="18" rx="4" fill="#2445e7"/>
+                </svg>
+              </div>
+            </div>
+
+            <div id="diffLayeredView" class="diff-layered hidden">
+              <svg viewBox="0 0 300 150" class="diff-svg" aria-hidden="true">
+                <rect x="20" y="20" width="260" height="110" rx="8" fill="#1b2234" stroke="#334163"/>
+                <circle cx="72" cy="75" r="24" fill="#64748b"/>
+                <rect x="114" y="54" width="120" height="14" rx="3" fill="#94a3b8"/>
+                <rect x="114" y="78" width="84" height="10" rx="3" fill="#475569"/>
+                <rect x="220" y="102" width="46" height="16" rx="4" fill="#475569"/>
+              </svg>
+              <div id="diffTopLayer" class="diff-top-layer">
+                <svg viewBox="0 0 300 150" class="diff-svg" aria-hidden="true">
+                  <rect x="20" y="20" width="260" height="110" rx="8" fill="#17223f" stroke="#2445e7" stroke-width="2"/>
+                  <circle cx="72" cy="75" r="24" fill="#2445e7"/>
+                  <path d="M62 75l7 7 14-14" stroke="#9df5ce" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+                  <rect x="114" y="52" width="136" height="14" rx="3" fill="#f8fafc"/>
+                  <rect x="114" y="76" width="96" height="10" rx="3" fill="#9df5ce"/>
+                  <rect x="210" y="100" width="56" height="18" rx="4" fill="#2445e7"/>
+                </svg>
+              </div>
+              <div id="diffDividerLine" class="diff-divider hidden" style="left: 50%;">
+                <span class="diff-divider-handle" aria-hidden="true">⇄</span>
+              </div>
+            </div>
+          </div>
+          <p class="diff-caption" data-pt="Compare alterações visuais de assets diretamente no inspetor usando os 4 modos nativos.">Compare visual asset changes directly in the inspector using the 4 built-in modes.</p>
+        </div>
+
+        <div id="panel-mcp" role="tabpanel" aria-labelledby="tab-mcp" class="showcase-panel hidden">
+          <div class="mcp-grid">
+            <div class="mcp-pane">
+              <div class="mcp-pane-head">
+                <span class="mcp-pane-title" data-pt="Busca Semântica Local (Candle + sqlite-vec)">Local Semantic Search (Candle + sqlite-vec)</span>
+                <span class="mcp-offline-tag">offline</span>
+              </div>
+
+              <div class="sem-presets">
+                <button type="button" data-query="worktree" class="sem-preset" data-pt="&quot;lock em worktree&quot;">"worktree lock"</button>
+                <button type="button" data-query="oauth" class="sem-preset" data-pt="&quot;renovação token oauth&quot;">"oauth token refresh"</button>
+                <button type="button" data-query="gpg" class="sem-preset" data-pt="&quot;assinatura gpg perfil&quot;">"gpg profile signing"</button>
+              </div>
+
+              <input id="semanticInput" type="text" value="worktree lock" data-pt-attribute="value" data-pt="lock em worktree" aria-label="Semantic search query" class="sem-input">
+
+              <div id="semanticResults" class="sem-results">
+                <!-- Populated by JS -->
+              </div>
+            </div>
+
+            <div class="mcp-pane">
+              <div class="mcp-pane-head">
+                <span class="mcp-pane-title" data-pt="Servidor MCP Integrado">Built-in MCP Server</span>
+                <div class="mcp-clients" role="group" aria-label="MCP client" data-pt-attribute="aria-label" data-pt="Cliente MCP">
+                  <button type="button" data-client="claude" aria-pressed="true" class="mcp-client-btn is-active">Claude Code</button>
+                  <button type="button" data-client="cursor" aria-pressed="false" class="mcp-client-btn">Cursor</button>
+                  <button type="button" data-client="vscode" aria-pressed="false" class="mcp-client-btn">VS Code</button>
+                </div>
+              </div>
+
+              <pre id="mcpCodeBlock" class="mcp-code thin-scroll"></pre>
+
+              <div class="mcp-foot">
+                <span class="mcp-note" data-pt="Token local obrigatório · Escrita desligada por padrão.">Local token required · Write operations disabled by default.</span>
+                <button id="copyMcpBtn" type="button" class="btn-copy-sm copy-trigger" data-copy="">
+                  <span class="copy-label" data-pt="Copiar config MCP" aria-live="polite">Copy MCP config</span>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
-  </main>
 
-  <footer class="footer">
-    <div class="wrap">
-      <p>Gitduda · <span data-pt="Derivado do">Forked from</span> <a href="https://github.com/hegsie/gitnado">Gitnado</a><span data-pt=", de Ben Hegarty"> by Ben Hegarty</span></p>
+    <section id="specs" class="specs-section" aria-labelledby="specs-title">
+      <div class="specs-head">
+        <h2 id="specs-title" data-pt="Especificação Técnica">Technical Specification</h2>
+        <span class="specs-sub" data-pt="Arquitetura local, sem conta nem telemetria">Local-first architecture, no account or telemetry</span>
+      </div>
+
+      <div class="specs-grid">
+        <div class="spec-item">
+          <span class="spec-num" data-pt="01 / Performance">01 / Performance</span>
+          <h3 data-pt="Rust + libgit2 na WebView nativa">Rust + libgit2 in the native WebView</h3>
+          <p data-pt="Operações Git executam em Rust via libgit2 enquanto Tauri 2.0 + Lit 3 renderizam na WebView do sistema, com grafo e diffs virtualizados.">Git operations run in Rust via libgit2 while Tauri 2.0 + Lit 3 render in the system WebView, with a virtualized commit graph and diffs.</p>
+        </div>
+
+        <div class="spec-item">
+          <span class="spec-num" data-pt="02 / Edição &amp; Histórico">02 / Staging &amp; History</span>
+          <h3 data-pt="Controle granular de working tree e branches">Granular working tree and branch control</h3>
+          <p><span data-pt="Stage por hunk ou linha, rebase interativo, merge em 3 vias, worktrees, recuperação via reflog e abertura rápida no editor com">Hunk and line staging, interactive rebase, three-way merge, worktrees, reflog recovery, and quick editor opening with</span> <kbd>Ctrl+Shift+A</kbd> / <kbd>⌘+Shift+A</kbd>.</p>
+        </div>
+
+        <div class="spec-item">
+          <span class="spec-num" data-pt="03 / IA &amp; MCP">03 / AI &amp; MCP</span>
+          <h3 data-pt="Embeddings no disco e protocolo MCP seguro">On-disk embeddings and safe MCP protocol</h3>
+          <p data-pt="Busca semântica local com Candle + sqlite-vec, suporte sob demanda a 6 provedores (Ollama, LM Studio, OpenAI, Anthropic, GitHub Models, Gemini) e servidor MCP com escrita desligada por padrão.">Local semantic search with Candle + sqlite-vec, on-demand support for 6 providers (Ollama, LM Studio, OpenAI, Anthropic, GitHub Models, Gemini), and an MCP server with writes disabled by default.</p>
+        </div>
+
+        <div class="spec-item">
+          <span class="spec-num" data-pt="04 / Forges &amp; Identidade">04 / Forges &amp; Identity</span>
+          <h3 data-pt="Workflow integrado sem trocar de janela">Integrated workflow without switching windows</h3>
+          <p data-pt="Integração direta com GitHub, GitLab, Azure DevOps, Bitbucket e Jira, além de perfis isolados, assinatura GPG e terminal embutido.">Direct integration with GitHub, GitLab, Azure DevOps, Bitbucket, and Jira, plus isolated profiles, GPG commit signing, and a built-in terminal.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="download" class="install-card" aria-labelledby="install-title">
+      <div class="install-head">
+        <div>
+          <h2 id="install-title" data-pt="Instalação">Install Gitduda</h2>
+          <p class="install-sub" data-pt="Instaladores oficiais no GitHub Releases ou compilação pelo código-fonte.">Official installers on GitHub Releases or build from source.</p>
+          <p id="release-status" class="release-status" role="status">Installers are available on GitHub Releases.</p>
+        </div>
+
+        <div class="os-tabs" role="tablist" aria-label="Operating system" data-pt-attribute="aria-label" data-pt="Sistema operacional">
+          <button type="button" id="os-tab-windows" role="tab" aria-selected="true" aria-controls="os-panel-windows" data-os-tab="windows" class="os-tab is-active">Windows</button>
+          <button type="button" id="os-tab-linux" role="tab" aria-selected="false" aria-controls="os-panel-linux" data-os-tab="linux" class="os-tab">Linux</button>
+        </div>
+      </div>
+
+      <div id="pacotes">
+        <div id="os-panel-windows" role="tabpanel" aria-labelledby="os-tab-windows" data-os="windows" class="os-panel">
+          <div class="download-assets">
+            <a href="https://github.com/rdias612/gitduda/releases" target="_blank" rel="noopener" class="download-asset-link" data-pt="Consultar releases no GitHub ↗">View releases on GitHub ↗</a>
+            <span class="platform-req" data-pt="Windows 10 ou superior, x64">Windows 10 or later, x64</span>
+          </div>
+
+          <div class="pkg-grid">
+            <div class="cmd-box">
+              <div class="cmd-text"><span class="cmd-mgr">winget</span><code class="mono-accent">winget install rdias612.Gitduda</code></div>
+              <button type="button" data-copy="winget install rdias612.Gitduda" class="cmd-copy-btn copy-trigger"><span class="copy-label" data-pt="Copiar">Copy</span></button>
+            </div>
+            <div class="cmd-box">
+              <div class="cmd-text"><span class="cmd-mgr">scoop</span><code>scoop install https://raw.githubusercontent.com/rdias612/gitduda/main/packaging/scoop/gitduda.json</code></div>
+              <button type="button" data-copy="scoop install https://raw.githubusercontent.com/rdias612/gitduda/main/packaging/scoop/gitduda.json" class="cmd-copy-btn copy-trigger"><span class="copy-label" data-pt="Copiar">Copy</span></button>
+            </div>
+          </div>
+        </div>
+
+        <div id="os-panel-linux" role="tabpanel" aria-labelledby="os-tab-linux" data-os="linux" class="os-panel hidden">
+          <div class="download-assets">
+            <a href="https://github.com/rdias612/gitduda/releases" target="_blank" rel="noopener" class="download-asset-link" data-pt="Consultar releases no GitHub ↗">View releases on GitHub ↗</a>
+            <span class="platform-req" data-pt="Linux x64 com GTK 3.24+ e WebKitGTK">Linux x64 with GTK 3.24+ and WebKitGTK</span>
+          </div>
+
+          <div class="linux-note">
+            <span data-pt="Pacotes .deb, .AppImage e .rpm disponíveis nas releases.">.deb, .AppImage, and .rpm packages are available on GitHub Releases.</span>
+            <a href="https://github.com/rdias612/gitduda#build--development" target="_blank" rel="noopener" class="accent-link" data-pt="Compilar pelo código-fonte ↗">Build from source ↗</a>
+          </div>
+        </div>
+      </div>
+
+      <p class="copy-status" role="status"></p>
+
+      <div class="install-foot">
+        <span data-pt="Requisitos: Git 2.20+ no PATH · 4 GB RAM (8 GB rec.) · 500 MB disco">Requirements: Git 2.20+ on PATH · 4 GB RAM (8 GB rec.) · 500 MB disk</span>
+        <a href="https://github.com/rdias612/gitduda#build--development" target="_blank" rel="noopener" class="accent-link" data-pt="Compilar pelo código-fonte ↗">Build from source ↗</a>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <p class="footer-credit">Gitduda · <span data-pt="Derivado do">Forked from</span> <a href="https://github.com/hegsie/gitnado" target="_blank" rel="noopener">Gitnado</a><span data-pt=", de Ben Hegarty"> by Ben Hegarty</span></p>
       <div class="footer-links">
-        <a href="https://github.com/rdias612/gitduda/releases" data-pt="Versões">Releases</a>
-        <a href="https://github.com/rdias612/gitduda/issues">Issues</a>
-        <a href="https://github.com/rdias612/gitduda/blob/main/LICENSE" data-pt="Licença MIT">MIT License</a>
+        <a href="https://github.com/rdias612/gitduda" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/rdias612/gitduda/releases" target="_blank" rel="noopener" data-pt="Versões">Releases</a>
+        <a href="https://github.com/rdias612/gitduda/issues" target="_blank" rel="noopener">Issues</a>
+        <a href="https://github.com/rdias612/gitduda/blob/main/LICENSE" target="_blank" rel="noopener" data-pt="Licença MIT">MIT License</a>
       </div>
-    </div>
-  </footer>
+    </footer>
+  </main>
 
   <script>
     const languageKey = 'gitduda-site-language';
