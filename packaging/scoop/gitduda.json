@@ -1,14 +1,14 @@
 {
-  "version": "1.1.2",
+  "version": "1.0.2",
   "description": "Fast, privacy-first Git GUI client",
   "homepage": "https://gitduda.dev.br",
   "license": "MIT",
   "notes": "Gitduda needs the Microsoft Edge WebView2 runtime, which is preinstalled on Windows 11 and most Windows 10 systems. If the app does not start, install it from https://developer.microsoft.com/microsoft-edge/webview2/",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/rdias612/gitduda/releases/download/v1.1.2/Gitduda_1.1.2_x64_en-US.msi",
+      "url": "https://github.com/rdias612/gitduda/releases/download/v1.0.2/Gitduda_1.0.2_x64_en-US.msi",
       "extract_dir": "PFiles/Gitduda",
-      "hash": "1c2f71fc96635da9fec3ea7196cb5b40f693cebf72cfb7e0fea10e9b0bdd6aae"
+      "hash": "8c8042c98b086b44125ed962c78f5ca6c71b2523deee9883cbfe5002d9ec69f5"
     }
   },
   "shortcuts": [
