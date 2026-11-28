@@ -74,7 +74,7 @@
       color: var(--text-primary);
       font-size: 0.78em;
     }
-    [hidden], .hidden { display: none !important; }
+    [hidden] { display: none !important; }
 
     .wrap {
       width: 100%;
@@ -116,6 +116,7 @@
     }
     .brand {
       display: inline-flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 0.625rem;
       font-size: 0.95rem;
@@ -129,6 +130,8 @@
       border-radius: 0.25rem;
     }
     .release-badge {
+      max-width: 100%;
+      overflow-wrap: anywhere;
       font-family: var(--font-mono);
       font-size: 0.6875rem;
       font-weight: 500;
@@ -146,6 +149,7 @@
     .masthead-nav a:hover { color: var(--text-primary); }
     .header-actions {
       display: flex;
+      flex-shrink: 0;
       align-items: center;
       gap: 0.5rem;
     }
@@ -199,7 +203,7 @@
       transition: background-color 0.15s ease, color 0.15s ease;
     }
     .lang-btn:hover { color: var(--text-primary); }
-    .lang-btn.is-active, .lang-btn[aria-pressed="true"] {
+    .lang-btn[aria-pressed="true"] {
       background: var(--brand);
       color: #ffffff;
     }
@@ -355,7 +359,7 @@
       transition: background-color 0.15s ease, color 0.15s ease;
     }
     .showcase-tab:hover { color: var(--text-primary); }
-    .showcase-tab.is-active, .showcase-tab[aria-selected="true"] {
+    .showcase-tab[aria-selected="true"] {
       background: var(--brand);
       color: #ffffff;
     }
@@ -427,7 +431,8 @@
       transition: opacity 0.12s linear, background-color 0.12s linear;
     }
     .v-row:first-child { border-top: 0; }
-    .v-row.is-outside { opacity: 0.34; }
+    .v-row.is-outside :is(.v-sha, .v-msg) { color: var(--text-secondary); }
+    .v-row.is-outside .v-dot { background: transparent; }
     .v-row.is-inside {
       opacity: 1;
       background-color: rgba(36, 69, 231, 0.11);
@@ -445,7 +450,9 @@
     .v-dot {
       width: 0.5rem;
       height: 0.5rem;
+      border: 1px solid var(--text-mono-accent);
       border-radius: 999px;
+      background: var(--text-mono-accent);
       flex-shrink: 0;
     }
     .v-sha {
@@ -556,7 +563,7 @@
       border-color: var(--border-strong);
       color: var(--text-primary);
     }
-    .diff-mode-btn.is-active, .diff-mode-btn[aria-pressed="true"] {
+    .diff-mode-btn[aria-pressed="true"] {
       border-color: var(--brand);
       background: var(--brand);
       color: #ffffff;
@@ -616,6 +623,7 @@
     }
     .diff-layered {
       position: relative;
+      isolation: isolate;
       max-width: 36rem;
       margin-inline: auto;
       overflow: hidden;
@@ -715,7 +723,6 @@
       font-size: 0.75rem;
     }
     .sem-input:focus {
-      outline: none;
       border-color: var(--brand);
     }
     .sem-results {
@@ -738,16 +745,10 @@
       color: var(--text-primary);
       font-weight: 500;
     }
-    .sem-result-path {
+    .sem-result-sha {
       font-family: var(--font-mono);
       font-size: 0.6875rem;
       color: var(--text-secondary);
-    }
-    .sem-score {
-      font-family: var(--font-mono);
-      font-size: 0.6875rem;
-      color: var(--text-mono-accent);
-      flex-shrink: 0;
     }
     .mcp-clients {
       display: flex;
@@ -769,7 +770,7 @@
       border-color: var(--border-strong);
       color: var(--text-primary);
     }
-    .mcp-client-btn.is-active, .mcp-client-btn[aria-pressed="true"] {
+    .mcp-client-btn[aria-pressed="true"] {
       border-color: var(--brand);
       background: var(--brand);
       color: #ffffff;
@@ -932,7 +933,7 @@
       transition: background-color 0.15s ease, color 0.15s ease;
     }
     .os-tab:hover { color: var(--text-primary); }
-    .os-tab.is-active, .os-tab[aria-selected="true"] {
+    .os-tab[aria-selected="true"] {
       background: var(--brand);
       color: #ffffff;
     }
@@ -992,13 +993,7 @@
     }
     .cmd-text {
       min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .cmd-mgr {
-      margin-right: 0.5rem;
-      color: var(--text-secondary);
+      overflow-wrap: anywhere;
     }
     .cmd-copy-btn {
       flex-shrink: 0;
@@ -1032,7 +1027,6 @@
       font-size: 0.6875rem;
       color: var(--text-mono-accent);
     }
-    .copy-status:empty { display: none; }
     .install-foot {
       display: flex;
       flex-wrap: wrap;
@@ -1105,9 +1099,9 @@
     }
   </style>
 </head>
-<body>
-  <a class="skip" href="#conteudo" data-pt="Pular para o conteúdo">Skip to content</a>
-  <header class="masthead" id="inicio">
+<body id="inicio">
+  <a class="skip" href="#conteudo" data-i18n="Pular para o conteúdo">Skip to content</a>
+  <header class="masthead">
     <div class="wrap masthead-inner">
       <a class="brand" href="#inicio">
         <img src="assets/icon-256.png" width="24" height="24" alt="">
@@ -1115,18 +1109,18 @@
         <span id="header-release-badge" class="release-badge" hidden></span>
       </a>
 
-      <nav class="masthead-nav" aria-label="Main navigation" data-pt-attribute="aria-label" data-pt="Navegação principal">
-        <a href="#showcase" data-pt="Vitrine">Showcase</a>
-        <a href="#specs" data-pt="Especificações">Specs</a>
-        <a href="#download" data-pt="Instalar">Install</a>
+      <nav class="masthead-nav" aria-label="Main navigation" data-pt-attribute="aria-label" data-i18n="Navegação principal">
+        <a href="#showcase" data-i18n="Vitrine">Showcase</a>
+        <a href="#specs" data-i18n="Especificações">Specs</a>
+        <a href="#download" data-i18n="Instalar">Install</a>
       </nav>
 
       <div class="header-actions">
-        <a class="icon-btn" href="https://github.com/rdias612/gitduda" target="_blank" rel="noopener" aria-label="Gitduda repository on GitHub" data-pt-attribute="aria-label" data-pt="Repositório do Gitduda no GitHub">
+        <a class="icon-btn" href="https://github.com/rdias612/gitduda" target="_blank" rel="noopener" aria-label="Gitduda repository on GitHub" data-pt-attribute="aria-label" data-i18n="Repositório do Gitduda no GitHub">
           <img src="assets/github-invertocat.svg" width="16" height="16" alt="" class="icon-invert">
         </a>
 
-        <button id="themeToggle" type="button" class="icon-btn" aria-pressed="false" aria-label="Toggle theme" data-pt-attribute="aria-label" data-pt="Alternar tema">
+        <button id="themeToggle" type="button" class="icon-btn" aria-pressed="false" aria-label="Toggle theme" data-pt-attribute="aria-label" data-i18n="Alternar tema">
           <svg class="icon-sun" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z"/>
           </svg>
@@ -1135,7 +1129,7 @@
           </svg>
         </button>
 
-        <div class="language-switch" role="group" aria-label="Site language" data-pt-attribute="aria-label" data-pt="Idioma do site" hidden>
+        <div class="language-switch" role="group" aria-label="Site language" data-pt-attribute="aria-label" data-i18n="Idioma do site" hidden>
           <button type="button" class="lang-btn" data-language="pt-BR" lang="pt-BR" aria-label="Português" aria-pressed="false">PT</button>
           <button type="button" class="lang-btn" data-language="en" lang="en" aria-label="English" aria-pressed="true">EN</button>
         </div>
@@ -1147,53 +1141,55 @@
     <section id="showcase" class="showcase-section" aria-labelledby="title">
       <div class="hero">
         <div class="hero-copy">
-          <p class="hero-kicker" data-pt="Rust + libgit2 · Tauri 2.0 + Lit 3 · Licença MIT · Zero telemetria">Rust + libgit2 · Tauri 2.0 + Lit 3 · MIT License · Zero telemetry</p>
-          <h1 id="title" data-pt="Cliente Git desktop rápido, com núcleo em Rust.">Fast desktop Git client with a Rust core.</h1>
-          <p class="hero-sub" data-pt="Grafo virtualizado, edição por hunk e linha, busca semântica local com Candle/sqlite-vec e servidor MCP nativo — para Windows e Linux.">Virtualized commit graph, hunk and line staging, local semantic search with Candle/sqlite-vec, and a built-in MCP server — for Windows and Linux.</p>
+          <p class="hero-kicker" data-i18n="Rust + libgit2 · Tauri 2.0 + Lit 3 · Licença MIT · Zero telemetria">Rust + libgit2 · Tauri 2.0 + Lit 3 · MIT License · Zero telemetry</p>
+          <h1 id="title" data-i18n="Cliente Git desktop rápido, com núcleo em Rust.">Fast desktop Git client with a Rust core.</h1>
+          <p class="hero-sub" data-i18n="Grafo virtualizado, edição por hunk e linha, busca semântica local com Candle/sqlite-vec e servidor MCP nativo — para Windows e Linux.">Virtualized commit graph, hunk and line staging, local semantic search with Candle/sqlite-vec, and a built-in MCP server — for Windows and Linux.</p>
         </div>
 
-        <div class="hero-actions">
-          <a href="#download" class="btn-primary">
-            <svg aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3"/>
-            </svg>
-            <span data-pt="Baixar para Windows / Linux">Download for Windows / Linux</span>
-          </a>
-
-          <button type="button" data-copy="winget install rdias612.Gitduda" class="copy-cmd-btn copy-trigger">
-            <span class="mono-accent select-all">winget install rdias612.Gitduda</span>
-            <span class="copy-badge copy-label" data-pt="Copiar" aria-live="polite">Copy</span>
-          </button>
+        <div data-copy-feedback>
+          <div class="hero-actions">
+            <a href="#download" class="btn-primary">
+              <svg aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3"/>
+              </svg>
+              <span data-i18n="Baixar para Windows / Linux">Download for Windows / Linux</span>
+            </a>
+            <button type="button" data-copy-source="hero-winget" class="copy-cmd-btn copy-trigger">
+              <code class="mono-accent select-all" id="hero-winget">winget install rdias612.Gitduda</code>
+              <span class="copy-badge" data-i18n="Copiar">Copy</span>
+            </button>
+          </div>
+          <p class="copy-status" role="status"></p>
         </div>
       </div>
 
       <div class="showcase-card">
         <div class="showcase-bar">
-          <span class="showcase-title">gitduda — ~/repos/core-engine</span>
-          <div class="showcase-tabs" role="tablist" aria-label="Product views" data-pt-attribute="aria-label" data-pt="Visões do produto">
-            <button type="button" id="tab-real" role="tab" aria-selected="true" aria-controls="panel-real" data-tab="real" class="showcase-tab is-active" data-pt="Interface Real">Real Interface</button>
-            <button type="button" id="tab-graph" role="tab" aria-selected="false" aria-controls="panel-graph" data-tab="graph" class="showcase-tab" data-pt="Grafo Virtualizado">Virtualized Graph</button>
-            <button type="button" id="tab-imagediff" role="tab" aria-selected="false" aria-controls="panel-imagediff" data-tab="imagediff" class="showcase-tab" data-pt="Diff de Imagem 4 Modos">4-Mode Image Diff</button>
-            <button type="button" id="tab-mcp" role="tab" aria-selected="false" aria-controls="panel-mcp" data-tab="mcp" class="showcase-tab" data-pt="MCP &amp; Busca Semântica">MCP &amp; Semantic Search</button>
+          <span class="showcase-title">Gitduda</span>
+          <div class="showcase-tabs" role="tablist" aria-label="Product views" data-pt-attribute="aria-label" data-i18n="Visões do produto">
+            <button type="button" id="tab-real" role="tab" aria-selected="true" aria-controls="panel-real" data-tab="real" class="showcase-tab" data-i18n="Interface Real">Real Interface</button>
+            <button type="button" id="tab-graph" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-graph" data-tab="graph" class="showcase-tab" data-i18n="Grafo Virtualizado">Virtualized Graph</button>
+            <button type="button" id="tab-imagediff" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-imagediff" data-tab="imagediff" class="showcase-tab" data-i18n="Diff de Imagem 4 Modos">4-Mode Image Diff</button>
+            <button type="button" id="tab-mcp" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-mcp" data-tab="mcp" class="showcase-tab" data-i18n="MCP &amp; Busca Semântica">MCP &amp; Semantic Search</button>
           </div>
         </div>
 
-        <div id="panel-real" role="tabpanel" aria-labelledby="tab-real" class="showcase-panel">
+        <div id="panel-real" role="tabpanel" tabindex="0" aria-labelledby="tab-real" class="showcase-panel">
           <div class="screenshot-frame">
-            <img src="assets/main-window.webp" width="1600" height="941" alt="Gitduda window with branches on the left, the commit graph in the center, and the selected commit's details on the right." data-pt-attribute="alt" data-pt="Janela do Gitduda com a lista de branches à esquerda, o grafo de commits no centro e os detalhes do commit selecionado à direita.">
+            <img src="assets/main-window.webp" width="1600" height="941" alt="Gitduda window with branches on the left, the commit graph in the center, and the selected commit's details on the right." data-pt-attribute="alt" data-i18n="Janela do Gitduda com a lista de branches à esquerda, o grafo de commits no centro e os detalhes do commit selecionado à direita.">
           </div>
           <div class="showcase-caption-row">
-            <span data-pt="Janela principal sem cortes: árvore de branches, grafo de commits e inspetor de diff.">Full main window: branch tree, commit graph, and diff inspector.</span>
-            <a href="assets/main-window.webp" target="_blank" rel="noopener" class="accent-link" data-pt="Abrir imagem original ↗">Open original image ↗</a>
+            <span data-i18n="Janela principal sem cortes: árvore de branches, grafo de commits e inspetor de diff.">Full main window: branch tree, commit graph, and diff inspector.</span>
+            <a href="assets/main-window.webp" target="_blank" rel="noopener" class="accent-link" data-i18n="Abrir imagem original ↗">Open original image ↗</a>
           </div>
         </div>
 
-        <div id="panel-graph" role="tabpanel" aria-labelledby="tab-graph" class="showcase-panel hidden">
+        <div id="panel-graph" role="tabpanel" tabindex="0" aria-labelledby="tab-graph" class="showcase-panel" hidden>
           <div class="graph-grid">
             <div class="graph-list-box">
               <div class="graph-list-header">
-                <span data-pt="Passe o cursor nas linhas ou mova a janela de renderização">Hover rows or move the render window</span>
-                <span id="graphViewportBadge" class="mono-accent" data-pt="Janela visível + buffer">Visible window + buffer</span>
+                <span data-i18n="Passe o cursor nas linhas ou mova a janela de renderização">Hover rows or move the render window</span>
+                <span id="graphViewportBadge" class="mono-accent" role="status"></span>
               </div>
               <div id="virtualGraphList" class="graph-rows">
                 <!-- Populated by JS -->
@@ -1202,40 +1198,41 @@
 
             <div class="graph-aside">
               <div class="aside-copy">
-                <span class="aside-kicker" data-pt="Virtualização DOM">DOM Virtualization</span>
-                <h3 class="aside-title" data-pt="Janela deslizante de commits">Sliding commit window</h3>
-                <p class="aside-desc" data-pt="Em vez de montar milhares de nós DOM de uma vez, o Gitduda virtualiza o grafo e diffs extensos, desenhando apenas as linhas visíveis mais margem de buffer.">Instead of mounting thousands of DOM nodes at once, Gitduda virtualizes the graph and large diffs, rendering only visible rows plus a buffer margin.</p>
+                <span class="aside-kicker" data-i18n="Virtualização DOM">DOM Virtualization</span>
+                <h3 class="aside-title" data-i18n="Janela deslizante de commits">Sliding commit window</h3>
+                <p class="aside-desc" data-i18n="Em vez de montar milhares de nós DOM de uma vez, o Gitduda virtualiza o grafo e diffs extensos, desenhando apenas as linhas visíveis mais margem de buffer.">Instead of mounting thousands of DOM nodes at once, Gitduda virtualizes the graph and large diffs, rendering only visible rows plus a buffer margin.</p>
               </div>
 
               <div class="graph-controls">
                 <div>
                   <label for="graphScrubber" class="range-label">
-                    <span data-pt="Deslocamento">Offset</span>
-                    <span id="graphOffsetLabel">commit #3</span>
+                    <span data-i18n="Deslocamento">Offset</span>
+                    <output id="graphOffsetLabel" for="graphScrubber"></output>
                   </label>
                   <input id="graphScrubber" type="range" min="0" max="5" value="2" class="range-input">
                 </div>
                 <div class="graph-stat">
-                  <span data-pt="Janela ativa">Active window</span>
-                  <span class="mono-accent" data-pt="Linhas visíveis + buffer">Visible rows + buffer</span>
+                  <span data-i18n="Janela ativa">Active window</span>
+                  <span class="mono-accent" data-i18n="Linhas visíveis + buffer">Visible rows + buffer</span>
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        <div id="panel-imagediff" role="tabpanel" aria-labelledby="tab-imagediff" class="showcase-panel hidden">
+        <div id="panel-imagediff" role="tabpanel" tabindex="0" aria-labelledby="tab-imagediff" class="showcase-panel" hidden>
           <div class="diff-toolbar">
-            <div class="diff-modes" role="group" aria-label="Image comparison modes" data-pt-attribute="aria-label" data-pt="Modos de comparação de imagem">
-              <button type="button" data-diff-mode="side" aria-pressed="true" class="diff-mode-btn is-active" data-pt="Lado a lado">Side by side</button>
-              <button type="button" data-diff-mode="overlay" aria-pressed="false" class="diff-mode-btn" data-pt="Sobreposição">Overlay</button>
-              <button type="button" data-diff-mode="slider" aria-pressed="false" class="diff-mode-btn" data-pt="Divisor deslizante">Slider</button>
-              <button type="button" data-diff-mode="difference" aria-pressed="false" class="diff-mode-btn" data-pt="Diferença">Difference</button>
+            <div class="diff-modes" role="group" aria-label="Image comparison modes" data-pt-attribute="aria-label" data-i18n="Modos de comparação de imagem">
+              <button type="button" id="diff-mode-side" data-diff-mode="side" aria-pressed="true" class="diff-mode-btn" data-i18n="Lado a lado">Side by side</button>
+              <button type="button" id="diff-mode-overlay" data-diff-mode="overlay" aria-pressed="false" class="diff-mode-btn" data-i18n="Sobreposição">Overlay</button>
+              <button type="button" id="diff-mode-slider" data-diff-mode="slider" aria-pressed="false" class="diff-mode-btn" data-i18n="Divisor deslizante">Slider</button>
+              <button type="button" id="diff-mode-difference" data-diff-mode="difference" aria-pressed="false" class="diff-mode-btn" data-i18n="Diferença">Difference</button>
             </div>
 
-            <div id="diffControlWrap" class="diff-control hidden">
-              <label for="diffRange" id="diffControlLabel">50%</label>
-              <input id="diffRange" type="range" min="0" max="100" value="50" class="diff-range" aria-label="Image diff control" data-pt-attribute="aria-label" data-pt="Controle de comparação de imagem">
+            <div id="diffControlWrap" class="diff-control" hidden>
+              <label for="diffRange" id="diffControlLabel"></label>
+              <input id="diffRange" type="range" min="0" max="100" value="50" class="diff-range">
+              <output id="diffValue" for="diffRange">50%</output>
             </div>
           </div>
 
@@ -1243,7 +1240,7 @@
             <div id="diffSideView" class="diff-side-grid">
               <div class="diff-card">
                 <div class="diff-card-head is-old">
-                  <span>icon-badge.svg (HEAD~1)</span><span>240×140</span>
+                  <span>icon-badge.svg (HEAD~1)</span>
                 </div>
                 <svg viewBox="0 0 300 150" class="diff-svg" aria-hidden="true">
                   <rect x="20" y="20" width="260" height="110" rx="8" fill="#1b2234" stroke="#334163"/>
@@ -1255,7 +1252,7 @@
               </div>
               <div class="diff-card">
                 <div class="diff-card-head is-new">
-                  <span>icon-badge.svg (Working)</span><span>240×140</span>
+                  <span data-i18n="icon-badge.svg (cópia de trabalho)">icon-badge.svg (working tree)</span>
                 </div>
                 <svg viewBox="0 0 300 150" class="diff-svg" aria-hidden="true">
                   <rect x="20" y="20" width="260" height="110" rx="8" fill="#17223f" stroke="#2445e7" stroke-width="2"/>
@@ -1268,7 +1265,7 @@
               </div>
             </div>
 
-            <div id="diffLayeredView" class="diff-layered hidden">
+            <div id="diffLayeredView" class="diff-layered" hidden>
               <svg viewBox="0 0 300 150" class="diff-svg" aria-hidden="true">
                 <rect x="20" y="20" width="260" height="110" rx="8" fill="#1b2234" stroke="#334163"/>
                 <circle cx="72" cy="75" r="24" fill="#64748b"/>
@@ -1286,53 +1283,54 @@
                   <rect x="210" y="100" width="56" height="18" rx="4" fill="#2445e7"/>
                 </svg>
               </div>
-              <div id="diffDividerLine" class="diff-divider hidden" style="left: 50%;">
+              <div id="diffDividerLine" class="diff-divider" hidden style="left: 50%;">
                 <span class="diff-divider-handle" aria-hidden="true">⇄</span>
               </div>
             </div>
           </div>
-          <p class="diff-caption" data-pt="Compare alterações visuais de assets diretamente no inspetor usando os 4 modos nativos.">Compare visual asset changes directly in the inspector using the 4 built-in modes.</p>
+          <p class="diff-caption" data-i18n="Compare alterações visuais de assets diretamente no inspetor usando os 4 modos nativos.">Compare visual asset changes directly in the inspector using the 4 built-in modes.</p>
         </div>
 
-        <div id="panel-mcp" role="tabpanel" aria-labelledby="tab-mcp" class="showcase-panel hidden">
+        <div id="panel-mcp" role="tabpanel" tabindex="0" aria-labelledby="tab-mcp" class="showcase-panel" hidden>
           <div class="mcp-grid">
             <div class="mcp-pane">
               <div class="mcp-pane-head">
-                <span class="mcp-pane-title" data-pt="Busca Semântica Local (Candle + sqlite-vec)">Local Semantic Search (Candle + sqlite-vec)</span>
-                <span class="mcp-offline-tag">offline</span>
+                <span class="mcp-pane-title" data-i18n="Busca Semântica Local (Candle + sqlite-vec)">Local Semantic Search (Candle + sqlite-vec)</span>
+                <span class="mcp-offline-tag" data-i18n="Simulação offline">Offline demo</span>
               </div>
 
               <div class="sem-presets">
-                <button type="button" data-query="worktree" class="sem-preset" data-pt="&quot;lock em worktree&quot;">"worktree lock"</button>
-                <button type="button" data-query="oauth" class="sem-preset" data-pt="&quot;renovação token oauth&quot;">"oauth token refresh"</button>
-                <button type="button" data-query="gpg" class="sem-preset" data-pt="&quot;assinatura gpg perfil&quot;">"gpg profile signing"</button>
+                <button type="button" data-query="worktree" class="sem-preset" data-i18n="lock em worktree">worktree lock</button>
+                <button type="button" data-query="oauth" class="sem-preset" data-i18n="renovação de token OAuth">OAuth token refresh</button>
+                <button type="button" data-query="gpg" class="sem-preset" data-i18n="assinatura GPG por perfil">GPG signing per profile</button>
               </div>
 
-              <input id="semanticInput" type="text" value="worktree lock" data-pt-attribute="value" data-pt="lock em worktree" aria-label="Semantic search query" class="sem-input">
+              <input id="semanticInput" type="search" data-pt-attribute="aria-label" data-i18n="Buscar commits de exemplo" aria-label="Search example commits" class="sem-input">
 
-              <div id="semanticResults" class="sem-results">
+              <div id="semanticResults" class="sem-results" aria-live="polite">
                 <!-- Populated by JS -->
               </div>
             </div>
 
-            <div class="mcp-pane">
+            <div class="mcp-pane" data-copy-feedback>
               <div class="mcp-pane-head">
-                <span class="mcp-pane-title" data-pt="Servidor MCP Integrado">Built-in MCP Server</span>
-                <div class="mcp-clients" role="group" aria-label="MCP client" data-pt-attribute="aria-label" data-pt="Cliente MCP">
-                  <button type="button" data-client="claude" aria-pressed="true" class="mcp-client-btn is-active">Claude Code</button>
-                  <button type="button" data-client="cursor" aria-pressed="false" class="mcp-client-btn">Cursor</button>
-                  <button type="button" data-client="vscode" aria-pressed="false" class="mcp-client-btn">VS Code</button>
+                <span class="mcp-pane-title" data-i18n="Servidor MCP Integrado">Built-in MCP Server</span>
+                <div class="mcp-clients" role="group" aria-label="MCP client" data-pt-attribute="aria-label" data-i18n="Cliente MCP">
+                  <button type="button" id="mcp-client-claude" data-client="claude" aria-pressed="true" class="mcp-client-btn">Claude Code</button>
+                  <button type="button" id="mcp-client-cursor" data-client="cursor" aria-pressed="false" class="mcp-client-btn">Cursor</button>
+                  <button type="button" id="mcp-client-vscode" data-client="vscode" aria-pressed="false" class="mcp-client-btn">VS Code</button>
                 </div>
               </div>
 
-              <pre id="mcpCodeBlock" class="mcp-code thin-scroll"></pre>
+              <pre id="mcpCodeBlock" class="mcp-code thin-scroll" tabindex="0"></pre>
 
               <div class="mcp-foot">
-                <span class="mcp-note" data-pt="Token local obrigatório · Escrita desligada por padrão.">Local token required · Write operations disabled by default.</span>
-                <button id="copyMcpBtn" type="button" class="btn-copy-sm copy-trigger" data-copy="">
-                  <span class="copy-label" data-pt="Copiar config MCP" aria-live="polite">Copy MCP config</span>
+                <span class="mcp-note" data-i18n="Use a porta e o token das configurações do Gitduda. A escrita vem desativada por padrão.">Use the port and token from Gitduda settings. Write operations are disabled by default.</span>
+                <button id="copyMcpBtn" type="button" class="btn-copy-sm copy-trigger" data-copy-source="mcpCodeBlock">
+                  <span data-i18n="Copiar config MCP">Copy MCP config</span>
                 </button>
               </div>
+              <p class="copy-status" role="status"></p>
             </div>
           </div>
         </div>
@@ -1341,79 +1339,79 @@
 
     <section id="specs" class="specs-section" aria-labelledby="specs-title">
       <div class="specs-head">
-        <h2 id="specs-title" data-pt="Especificação Técnica">Technical Specification</h2>
-        <span class="specs-sub" data-pt="Arquitetura local, sem conta nem telemetria">Local-first architecture, no account or telemetry</span>
+        <h2 id="specs-title" data-i18n="Especificação Técnica">Technical Specification</h2>
+        <span class="specs-sub" data-i18n="Arquitetura local, sem conta nem telemetria">Local-first architecture, no account or telemetry</span>
       </div>
 
       <div class="specs-grid">
         <div class="spec-item">
-          <span class="spec-num" data-pt="01 / Performance">01 / Performance</span>
-          <h3 data-pt="Rust + libgit2 na WebView nativa">Rust + libgit2 in the native WebView</h3>
-          <p data-pt="Operações Git executam em Rust via libgit2 enquanto Tauri 2.0 + Lit 3 renderizam na WebView do sistema, com grafo e diffs virtualizados.">Git operations run in Rust via libgit2 while Tauri 2.0 + Lit 3 render in the system WebView, with a virtualized commit graph and diffs.</p>
+          <span class="spec-num" data-i18n="01 / Performance">01 / Performance</span>
+          <h3 data-i18n="Rust + libgit2 na WebView nativa">Rust + libgit2 in the native WebView</h3>
+          <p data-i18n="Operações Git executam em Rust via libgit2 enquanto Tauri 2.0 + Lit 3 renderizam na WebView do sistema, com grafo e diffs virtualizados.">Git operations run in Rust via libgit2 while Tauri 2.0 + Lit 3 render in the system WebView, with a virtualized commit graph and diffs.</p>
         </div>
 
         <div class="spec-item">
-          <span class="spec-num" data-pt="02 / Edição &amp; Histórico">02 / Staging &amp; History</span>
-          <h3 data-pt="Controle granular de working tree e branches">Granular working tree and branch control</h3>
-          <p><span data-pt="Stage por hunk ou linha, rebase interativo, merge em 3 vias, worktrees, recuperação via reflog e abertura rápida no editor com">Hunk and line staging, interactive rebase, three-way merge, worktrees, reflog recovery, and quick editor opening with</span> <kbd>Ctrl+Shift+A</kbd> / <kbd>⌘+Shift+A</kbd>.</p>
+          <span class="spec-num" data-i18n="02 / Edição &amp; Histórico">02 / Staging &amp; History</span>
+          <h3 data-i18n="Controle granular de working tree e branches">Granular working tree and branch control</h3>
+          <p><span data-i18n="Stage por hunk ou linha, rebase interativo, merge em 3 vias, worktrees, recuperação via reflog e abertura rápida no editor com">Hunk and line staging, interactive rebase, three-way merge, worktrees, reflog recovery, and quick editor opening with</span> <kbd>Ctrl+Shift+A</kbd> / <kbd>⌘+Shift+A</kbd>.</p>
         </div>
 
         <div class="spec-item">
-          <span class="spec-num" data-pt="03 / IA &amp; MCP">03 / AI &amp; MCP</span>
-          <h3 data-pt="Embeddings no disco e protocolo MCP seguro">On-disk embeddings and safe MCP protocol</h3>
-          <p data-pt="Busca semântica local com Candle + sqlite-vec, suporte sob demanda a 6 provedores (Ollama, LM Studio, OpenAI, Anthropic, GitHub Models, Gemini) e servidor MCP com escrita desligada por padrão.">Local semantic search with Candle + sqlite-vec, on-demand support for 6 providers (Ollama, LM Studio, OpenAI, Anthropic, GitHub Models, Gemini), and an MCP server with writes disabled by default.</p>
+          <span class="spec-num" data-i18n="03 / IA &amp; MCP">03 / AI &amp; MCP</span>
+          <h3 data-i18n="Embeddings no disco e protocolo MCP seguro">On-disk embeddings and safe MCP protocol</h3>
+          <p data-i18n="Busca semântica local com Candle + sqlite-vec, suporte sob demanda a 6 provedores (Ollama, LM Studio, OpenAI, Anthropic, GitHub Models, Gemini) e servidor MCP com escrita desligada por padrão.">Local semantic search with Candle + sqlite-vec, on-demand support for 6 providers (Ollama, LM Studio, OpenAI, Anthropic, GitHub Models, Gemini), and an MCP server with writes disabled by default.</p>
         </div>
 
         <div class="spec-item">
-          <span class="spec-num" data-pt="04 / Forges &amp; Identidade">04 / Forges &amp; Identity</span>
-          <h3 data-pt="Workflow integrado sem trocar de janela">Integrated workflow without switching windows</h3>
-          <p data-pt="Integração direta com GitHub, GitLab, Azure DevOps, Bitbucket e Jira, além de perfis isolados, assinatura GPG e terminal embutido.">Direct integration with GitHub, GitLab, Azure DevOps, Bitbucket, and Jira, plus isolated profiles, GPG commit signing, and a built-in terminal.</p>
+          <span class="spec-num" data-i18n="04 / Forges &amp; Identidade">04 / Forges &amp; Identity</span>
+          <h3 data-i18n="Workflow integrado sem trocar de janela">Integrated workflow without switching windows</h3>
+          <p data-i18n="Integração direta com GitHub, GitLab, Azure DevOps, Bitbucket e Jira, além de perfis isolados, assinatura GPG e terminal embutido.">Direct integration with GitHub, GitLab, Azure DevOps, Bitbucket, and Jira, plus isolated profiles, GPG commit signing, and a built-in terminal.</p>
         </div>
       </div>
     </section>
 
-    <section id="download" class="install-card" aria-labelledby="install-title">
+    <section id="download" class="install-card" aria-labelledby="install-title" data-copy-feedback>
       <div class="install-head">
         <div>
-          <h2 id="install-title" data-pt="Instalação">Install Gitduda</h2>
-          <p class="install-sub" data-pt="Instaladores oficiais no GitHub Releases ou compilação pelo código-fonte.">Official installers on GitHub Releases or build from source.</p>
+          <h2 id="install-title" data-i18n="Instalação">Install Gitduda</h2>
+          <p class="install-sub" data-i18n="Instaladores oficiais no GitHub Releases ou compilação pelo código-fonte.">Official installers on GitHub Releases or build from source.</p>
           <p id="release-status" class="release-status" role="status">Installers are available on GitHub Releases.</p>
         </div>
 
-        <div class="os-tabs" role="tablist" aria-label="Operating system" data-pt-attribute="aria-label" data-pt="Sistema operacional">
-          <button type="button" id="os-tab-windows" role="tab" aria-selected="true" aria-controls="os-panel-windows" data-os-tab="windows" class="os-tab is-active">Windows</button>
-          <button type="button" id="os-tab-linux" role="tab" aria-selected="false" aria-controls="os-panel-linux" data-os-tab="linux" class="os-tab">Linux</button>
+        <div class="os-tabs" role="tablist" aria-label="Operating system" data-pt-attribute="aria-label" data-i18n="Sistema operacional">
+          <button type="button" id="os-tab-windows" role="tab" aria-selected="true" aria-controls="os-panel-windows" data-os-tab="windows" class="os-tab">Windows</button>
+          <button type="button" id="os-tab-linux" role="tab" aria-selected="false" tabindex="-1" aria-controls="os-panel-linux" data-os-tab="linux" class="os-tab">Linux</button>
         </div>
       </div>
 
       <div id="pacotes">
-        <div id="os-panel-windows" role="tabpanel" aria-labelledby="os-tab-windows" data-os="windows" class="os-panel">
+        <div id="os-panel-windows" role="tabpanel" tabindex="0" aria-labelledby="os-tab-windows" data-os="windows" class="os-panel">
           <div class="download-assets">
-            <a href="https://github.com/rdias612/gitduda/releases" target="_blank" rel="noopener" class="download-asset-link" data-pt="Consultar releases no GitHub ↗">View releases on GitHub ↗</a>
-            <span class="platform-req" data-pt="Windows 10 ou superior, x64">Windows 10 or later, x64</span>
+            <a href="https://github.com/rdias612/gitduda/releases" target="_blank" rel="noopener" class="download-asset-link" data-i18n="Consultar releases no GitHub ↗">View releases on GitHub ↗</a>
+            <span class="platform-req" data-i18n="Windows 10 ou superior, x64">Windows 10 or later, x64</span>
           </div>
 
           <div class="pkg-grid">
             <div class="cmd-box">
-              <div class="cmd-text"><span class="cmd-mgr">winget</span><code class="mono-accent">winget install rdias612.Gitduda</code></div>
-              <button type="button" data-copy="winget install rdias612.Gitduda" class="cmd-copy-btn copy-trigger"><span class="copy-label" data-pt="Copiar">Copy</span></button>
+              <code id="install-winget" class="cmd-text mono-accent select-all">winget install rdias612.Gitduda</code>
+              <button type="button" data-copy-source="install-winget" class="cmd-copy-btn copy-trigger" data-i18n="Copiar comando winget" data-pt-attribute="aria-label" aria-label="Copy winget command"><span data-i18n="Copiar">Copy</span></button>
             </div>
             <div class="cmd-box">
-              <div class="cmd-text"><span class="cmd-mgr">scoop</span><code>scoop install https://raw.githubusercontent.com/rdias612/gitduda/main/packaging/scoop/gitduda.json</code></div>
-              <button type="button" data-copy="scoop install https://raw.githubusercontent.com/rdias612/gitduda/main/packaging/scoop/gitduda.json" class="cmd-copy-btn copy-trigger"><span class="copy-label" data-pt="Copiar">Copy</span></button>
+              <code id="install-scoop" class="cmd-text select-all">scoop install https://raw.githubusercontent.com/rdias612/gitduda/main/packaging/scoop/gitduda.json</code>
+              <button type="button" data-copy-source="install-scoop" class="cmd-copy-btn copy-trigger" data-i18n="Copiar comando Scoop" data-pt-attribute="aria-label" aria-label="Copy Scoop command"><span data-i18n="Copiar">Copy</span></button>
             </div>
           </div>
         </div>
 
-        <div id="os-panel-linux" role="tabpanel" aria-labelledby="os-tab-linux" data-os="linux" class="os-panel hidden">
+        <div id="os-panel-linux" role="tabpanel" tabindex="0" aria-labelledby="os-tab-linux" data-os="linux" class="os-panel" hidden>
           <div class="download-assets">
-            <a href="https://github.com/rdias612/gitduda/releases" target="_blank" rel="noopener" class="download-asset-link" data-pt="Consultar releases no GitHub ↗">View releases on GitHub ↗</a>
-            <span class="platform-req" data-pt="Linux x64 com GTK 3.24+ e WebKitGTK">Linux x64 with GTK 3.24+ and WebKitGTK</span>
+            <a href="https://github.com/rdias612/gitduda/releases" target="_blank" rel="noopener" class="download-asset-link" data-i18n="Consultar releases no GitHub ↗">View releases on GitHub ↗</a>
+            <span class="platform-req" data-i18n="Linux x64 com GTK 3.24+ e WebKitGTK">Linux x64 with GTK 3.24+ and WebKitGTK</span>
           </div>
 
           <div class="linux-note">
-            <span data-pt="Pacotes .deb, .AppImage e .rpm disponíveis nas releases.">.deb, .AppImage, and .rpm packages are available on GitHub Releases.</span>
-            <a href="https://github.com/rdias612/gitduda#build--development" target="_blank" rel="noopener" class="accent-link" data-pt="Compilar pelo código-fonte ↗">Build from source ↗</a>
+            <span data-i18n="Pacotes .deb, .AppImage e .rpm disponíveis nas releases.">.deb, .AppImage, and .rpm packages are available on GitHub Releases.</span>
+            <a href="https://github.com/rdias612/gitduda#build--development" target="_blank" rel="noopener" class="accent-link" data-i18n="Compilar pelo código-fonte ↗">Build from source ↗</a>
           </div>
         </div>
       </div>
@@ -1421,30 +1419,42 @@
       <p class="copy-status" role="status"></p>
 
       <div class="install-foot">
-        <span data-pt="Requisitos: Git 2.20+ no PATH · 4 GB RAM (8 GB rec.) · 500 MB disco">Requirements: Git 2.20+ on PATH · 4 GB RAM (8 GB rec.) · 500 MB disk</span>
-        <a href="https://github.com/rdias612/gitduda#build--development" target="_blank" rel="noopener" class="accent-link" data-pt="Compilar pelo código-fonte ↗">Build from source ↗</a>
+        <span data-i18n="Requisitos: Git 2.20+ no PATH · 4 GB RAM (8 GB rec.) · 500 MB disco">Requirements: Git 2.20+ on PATH · 4 GB RAM (8 GB rec.) · 500 MB disk</span>
+        <a href="https://github.com/rdias612/gitduda#build--development" target="_blank" rel="noopener" class="accent-link" data-i18n="Compilar pelo código-fonte ↗">Build from source ↗</a>
+        <a href="https://github.com/rdias612/gitduda/releases" class="accent-link" data-i18n="Todas as releases">All releases</a>
       </div>
     </section>
 
-    <footer class="footer">
-      <p class="footer-credit">Gitduda · <span data-pt="Derivado do">Forked from</span> <a href="https://github.com/hegsie/gitnado" target="_blank" rel="noopener">Gitnado</a><span data-pt=", de Ben Hegarty"> by Ben Hegarty</span></p>
-      <div class="footer-links">
-        <a href="https://github.com/rdias612/gitduda" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://github.com/rdias612/gitduda/releases" target="_blank" rel="noopener" data-pt="Versões">Releases</a>
-        <a href="https://github.com/rdias612/gitduda/issues" target="_blank" rel="noopener">Issues</a>
-        <a href="https://github.com/rdias612/gitduda/blob/main/LICENSE" target="_blank" rel="noopener" data-pt="Licença MIT">MIT License</a>
-      </div>
-    </footer>
   </main>
 
+  <div class="wrap">
+    <footer class="footer">
+      <p class="footer-credit">Gitduda · <span data-i18n="Derivado do">Forked from</span> <a href="https://github.com/hegsie/gitnado" target="_blank" rel="noopener">Gitnado</a><span data-i18n=", de Ben Hegarty"> by Ben Hegarty</span></p>
+      <nav class="footer-links" aria-label="Project links" data-pt-attribute="aria-label" data-i18n="Links do projeto">
+        <a href="https://github.com/rdias612/gitduda" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/rdias612/gitduda/releases" target="_blank" rel="noopener" data-i18n="Versões">Releases</a>
+        <a href="https://github.com/rdias612/gitduda/issues" target="_blank" rel="noopener">Issues</a>
+        <a href="https://github.com/rdias612/gitduda/blob/main/LICENSE" target="_blank" rel="noopener" data-i18n="Licença MIT">MIT License</a>
+      </nav>
+    </footer>
+  </div>
+
   <script>
+    const root = document.documentElement;
     const languageKey = 'gitduda-site-language';
+    const themeKey = 'gitduda-site-theme';
     const languageSwitch = document.querySelector('.language-switch');
     const languageButtons = languageSwitch.querySelectorAll('[data-language]');
-    const translations = Array.from(document.querySelectorAll('[data-pt]'), (element) => {
+    const themeToggle = document.getElementById('themeToggle');
+    const themeColor = document.querySelector('meta[name="theme-color"]');
+    const translations = Array.from(document.querySelectorAll('[data-i18n], [data-pt]'), (element) => {
       const attribute = element.dataset.ptAttribute;
-      const english = attribute ? element.getAttribute(attribute) : element.textContent;
-      return { element, attribute, english };
+      return {
+        element,
+        attribute,
+        english: attribute ? element.getAttribute(attribute) : element.textContent,
+        portuguese: element.dataset.i18n ?? element.dataset.pt,
+      };
     });
     const releaseStatus = document.getElementById('release-status');
     const messages = {
@@ -1452,43 +1462,321 @@
         releases: releaseStatus.textContent,
         noRelease: 'No stable version was found on GitHub Releases.',
         latest: 'Latest release',
-        copied: 'Command copied.',
-        selected: 'Command selected for copying.',
+        copied: 'Copied to clipboard.',
+        selected: 'Text selected. Use your copy shortcut.',
+        rendered: 'Visible',
+        buffered: 'Buffer',
+        skipped: 'Outside window',
+        viewport: 'Visible rows',
+        overlay: 'Opacity',
+        slider: 'Split position',
+        noResults: 'No example commits match this query.',
       },
       'pt-BR': {
         releases: 'Os instaladores publicados ficam no GitHub Releases.',
         noRelease: 'Nenhuma versão estável foi encontrada no GitHub Releases.',
         latest: 'Última versão publicada',
-        copied: 'Comando copiado.',
-        selected: 'Comando selecionado para copiar.',
+        copied: 'Copiado para a área de transferência.',
+        selected: 'Texto selecionado. Use o atalho de copiar.',
+        rendered: 'Visível',
+        buffered: 'Buffer',
+        skipped: 'Fora da janela',
+        viewport: 'Linhas visíveis',
+        overlay: 'Opacidade',
+        slider: 'Posição do divisor',
+        noResults: 'Nenhum commit de exemplo corresponde à busca.',
       },
     };
-
-    const releasesUrl = 'https://github.com/rdias612/gitduda/releases';
-    const installerLinks = [];
-    const copyStatuses = document.querySelectorAll('.copy-status');
     let language;
-    let latestRelease;
+
+    function readPreference(key) {
+      try {
+        return localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    }
+
+    function savePreference(key, value) {
+      try {
+        localStorage.setItem(key, value);
+      } catch {
+        // Local files and private contexts can restrict storage.
+      }
+    }
 
     function preferredLanguage() {
-      try {
-        const saved = localStorage.getItem(languageKey);
-        if (saved === 'pt-BR' || saved === 'en') return saved;
-      } catch {
-        // Storage can be unavailable, including for local files.
-      }
+      const saved = readPreference(languageKey);
+      if (saved === 'pt-BR' || saved === 'en') return saved;
       return /^pt(?:-|$)/i.test(navigator.language) ? 'pt-BR' : 'en';
     }
 
+    function setLanguage(nextLanguage) {
+      language = nextLanguage;
+      root.lang = language;
+      for (const { element, attribute, english, portuguese } of translations) {
+        const value = language === 'pt-BR' ? portuguese : english;
+        if (attribute) element.setAttribute(attribute, value);
+        else element.textContent = value;
+      }
+      for (const button of languageButtons) {
+        button.setAttribute('aria-pressed', String(button.dataset.language === language));
+      }
+      for (const status of document.querySelectorAll('.copy-status[data-feedback]')) {
+        status.textContent = messages[language][status.dataset.feedback];
+      }
+      renderGraph();
+      updateDiffVisuals();
+      if (semanticPreset) semanticInput.value = semanticPreset.textContent;
+      renderSemanticResults();
+      updateReleaseText();
+    }
+
+    function applyTheme(theme) {
+      const light = theme === 'light';
+      root.classList.toggle('light', light);
+      themeToggle.setAttribute('aria-pressed', String(light));
+      themeColor.content = light ? '#f5f5f1' : '#0f1117';
+    }
+
+    function selectTab(tabs, selected) {
+      for (const tab of tabs) {
+        const active = tab === selected;
+        tab.setAttribute('aria-selected', String(active));
+        tab.tabIndex = active ? 0 : -1;
+        document.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
+      }
+    }
+
+    // Showcase and installer tabs share selection and keyboard navigation.
+    for (const tablist of document.querySelectorAll('[role="tablist"]')) {
+      const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
+      tabs.forEach((tab, index) => {
+        tab.addEventListener('click', () => selectTab(tabs, tab));
+        tab.addEventListener('keydown', (event) => {
+          let next;
+          switch (event.key) {
+            case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
+            case 'ArrowRight': next = (index + 1) % tabs.length; break;
+            case 'Home': next = 0; break;
+            case 'End': next = tabs.length - 1; break;
+            default: return;
+          }
+          event.preventDefault();
+          selectTab(tabs, tabs[next]);
+          tabs[next].focus();
+        });
+      });
+    }
+
+    const osTabs = Array.from(document.querySelectorAll('[data-os-tab]'));
+    const platform = navigator.userAgentData?.platform || navigator.platform;
+    const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const platformNames = { windows: /Win/i, linux: /Linux|X11/i };
+    const detectedOs = mobile ? undefined : osTabs.find((tab) => platformNames[tab.dataset.osTab].test(platform));
+    selectTab(osTabs, detectedOs ?? osTabs[0]);
+
+    const graphList = document.getElementById('virtualGraphList');
+    const graphBadge = document.getElementById('graphViewportBadge');
+    const graphOffsetLabel = document.getElementById('graphOffsetLabel');
+    const graphScrubber = document.getElementById('graphScrubber');
+    const graphWindowSize = 4;
+    const exampleCommits = [
+      ['a94f21c', 'perf(graph): draw visible commit lanes'],
+      ['8d12e04', 'feat(mcp): default to read-only tools'],
+      ['71c0b9a', 'fix(worktree): release index lock after prune'],
+      ['5f38a12', 'refactor(git): simplify history loading'],
+      ['4b89d77', 'feat(search): index commit diffs locally'],
+      ['3a11c60', 'feat(diff): compare images with a split slider'],
+      ['2e94f08', 'fix(auth): refresh the OAuth token before expiry'],
+      ['1c77b31', 'feat(forges): show pull request checks'],
+      ['0f52e19', 'feat(gpg): sign commits with the active profile'],
+    ];
+    graphScrubber.max = exampleCommits.length - graphWindowSize;
+    const graphRows = exampleCommits.map(([hash, message], index) => {
+      const row = document.createElement('div');
+      row.className = 'v-row';
+      // The structure is fixed and both values come from the local sample data.
+      const main = document.createElement('div');
+      main.className = 'v-row-main';
+      const dot = document.createElement('span');
+      dot.className = 'v-dot';
+      const sha = document.createElement('span');
+      sha.className = 'v-sha';
+      sha.textContent = hash;
+      const subject = document.createElement('span');
+      subject.className = 'v-msg';
+      subject.textContent = message;
+      subject.title = message;
+      main.append(dot, sha, subject);
+      const status = document.createElement('span');
+      status.className = 'v-meta';
+      row.append(main, status);
+      row.addEventListener('mouseenter', () => {
+        graphScrubber.value = Math.min(index, Number(graphScrubber.max));
+        renderGraph();
+      });
+      graphList.append(row);
+      return { row, status };
+    });
+
+    function renderGraph() {
+      const start = Number(graphScrubber.value);
+      const end = start + graphWindowSize;
+      const copy = messages[language];
+      graphBadge.textContent = `${copy.viewport} #${start + 1}–#${end}`;
+      graphOffsetLabel.value = `#${start + 1}`;
+      graphRows.forEach(({ row, status }, index) => {
+        const visible = index >= start && index < end;
+        const buffered = index === start - 1 || index === end;
+        row.classList.toggle('is-inside', visible || buffered);
+        row.classList.toggle('is-outside', !visible && !buffered);
+        status.textContent = visible ? copy.rendered : (buffered ? copy.buffered : copy.skipped);
+      });
+    }
+
+    const diffButtons = document.querySelectorAll('[data-diff-mode]');
+    const diffSideView = document.getElementById('diffSideView');
+    const diffLayeredView = document.getElementById('diffLayeredView');
+    const diffTopLayer = document.getElementById('diffTopLayer');
+    const diffDividerLine = document.getElementById('diffDividerLine');
+    const diffControlWrap = document.getElementById('diffControlWrap');
+    const diffControlLabel = document.getElementById('diffControlLabel');
+    const diffRange = document.getElementById('diffRange');
+    const diffValue = document.getElementById('diffValue');
+    let diffMode = 'side';
+
+    function updateDiffVisuals() {
+      const value = Number(diffRange.value);
+      const overlay = diffMode === 'overlay';
+      const slider = diffMode === 'slider';
+      diffSideView.hidden = diffMode !== 'side';
+      diffLayeredView.hidden = diffMode === 'side';
+      diffControlWrap.hidden = !overlay && !slider;
+      diffControlLabel.textContent = overlay ? messages[language].overlay : messages[language].slider;
+      diffValue.value = new Intl.NumberFormat(language, { style: 'percent' }).format(value / 100);
+      diffTopLayer.style.opacity = overlay ? value / 100 : '';
+      diffTopLayer.style.clipPath = slider ? `inset(0 ${100 - value}% 0 0)` : '';
+      diffTopLayer.style.mixBlendMode = diffMode === 'difference' ? 'difference' : '';
+      diffDividerLine.hidden = !slider;
+      diffDividerLine.style.left = `${value}%`;
+    }
+
+    const semanticInput = document.getElementById('semanticInput');
+    const semanticResults = document.getElementById('semanticResults');
+    const semanticPresets = document.querySelectorAll('.sem-preset');
+    let semanticPreset = semanticPresets[0];
+    const semanticTopics = {
+      worktree: {
+        terms: /worktree|workspace|lock|indice|index/,
+        commits: [
+          ['71c0b9a', 'Libera o lock do índice após o prune', 'Release the index lock after pruning'],
+          ['9c41d02', 'Troca o workspace sem stash', 'Switch workspaces without stashing'],
+        ],
+      },
+      oauth: {
+        terms: /oauth|token|renov|refresh|credencia/,
+        commits: [
+          ['2e94f08', 'Renova o token OAuth antes de expirar', 'Refresh OAuth tokens before expiry'],
+          ['3e10a55', 'Armazena credenciais no chaveiro do sistema', 'Store credentials in the system keyring'],
+        ],
+      },
+      gpg: {
+        terms: /gpg|assin|sign|perfil|profile/,
+        commits: [
+          ['0f52e19', 'Assina commits com o perfil ativo', 'Sign commits with the active profile'],
+          ['5d22c10', 'Exibe o status da assinatura no grafo', 'Show signature status in the commit graph'],
+        ],
+      },
+    };
+
+    function renderSemanticResults() {
+      // Match a small, local example corpus without running a model on the site.
+      const query = semanticInput.value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+      const topics = semanticPreset
+        ? [semanticTopics[semanticPreset.dataset.query]]
+        : Object.values(semanticTopics).filter(({ terms }) => terms.test(query));
+      const results = topics.flatMap(({ commits }) => commits).map(([hash, portuguese, english]) => {
+        const row = document.createElement('div');
+        row.className = 'sem-result-row';
+        const title = document.createElement('span');
+        title.className = 'sem-result-title';
+        title.textContent = language === 'pt-BR' ? portuguese : english;
+        const sha = document.createElement('span');
+        sha.className = 'sem-result-sha';
+        sha.textContent = hash;
+        row.append(title, sha);
+        return row;
+      });
+      if (!results.length) {
+        const empty = document.createElement('p');
+        empty.className = 'sem-result-row';
+        empty.textContent = messages[language].noResults;
+        results.push(empty);
+      }
+      semanticResults.replaceChildren(...results);
+    }
+
+    const mcpButtons = document.querySelectorAll('[data-client]');
+    const mcpCodeBlock = document.getElementById('mcpCodeBlock');
+    // Example values mirror the snippets in src/services/mcp-snippets.ts.
+    const mcpConnection = {
+      url: 'http://127.0.0.1:3001/mcp',
+      headers: { Authorization: 'Bearer <GITDUDA_MCP_TOKEN>' },
+    };
+    const mcpConfigs = {
+      claude: `claude mcp add --transport http gitduda ${mcpConnection.url} --header '${mcpConnection.headers.Authorization}'`,
+      cursor: JSON.stringify({ mcpServers: { gitduda: mcpConnection } }, null, 2),
+      vscode: JSON.stringify({ servers: { gitduda: { type: 'http', ...mcpConnection } } }, null, 2),
+    };
+
+    function selectMcpClient(client) {
+      mcpCodeBlock.textContent = mcpConfigs[client];
+      for (const button of mcpButtons) {
+        button.setAttribute('aria-pressed', String(button.dataset.client === client));
+      }
+      const status = mcpCodeBlock.closest('[data-copy-feedback]').querySelector('.copy-status');
+      delete status.dataset.feedback;
+      status.textContent = '';
+    }
+
+    async function copyText(button) {
+      const source = document.getElementById(button.dataset.copySource);
+      const status = button.closest('[data-copy-feedback]').querySelector('.copy-status');
+      let feedback = 'copied';
+      try {
+        await navigator.clipboard.writeText(source.textContent);
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(source);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        feedback = 'selected';
+      }
+      status.dataset.feedback = feedback;
+      status.textContent = messages[language][feedback];
+    }
+
+    const releasesUrl = 'https://github.com/rdias612/gitduda/releases';
+    const releaseBadge = document.getElementById('header-release-badge');
+    // Asset names follow the release workflow (see docs/packaging.md).
+    const groups = {
+      windows: [[/_x64_en-US\.msi$/, 'MSI installer', 'Instalador MSI'], [/_x64-setup\.exe$/, 'EXE installer', 'Instalador EXE']],
+      linux: [[/_amd64\.deb$/, 'Debian / Ubuntu (.deb)'], [/_amd64\.AppImage$/, 'AppImage'], [/\.x86_64\.rpm$/, 'Fedora / RHEL (.rpm)']],
+    };
+    const installerLinks = [];
+    let latestRelease;
+
     function updateReleaseText() {
       const copy = messages[language];
-      const sizeFormatter = new Intl.NumberFormat(language, { maximumFractionDigits: 1 });
-      for (const { link, label, portuguese, size } of installerLinks) {
-        const name = language === 'pt-BR' ? (portuguese ?? label) : label;
-        link.textContent = size > 0 ? name + ' · ' + sizeFormatter.format(size) + ' MB' : name;
+      const sizes = new Intl.NumberFormat(language, { maximumFractionDigits: 1 });
+      for (const { name, sizeLabel, english, portuguese, size } of installerLinks) {
+        name.textContent = language === 'pt-BR' ? portuguese : english;
+        sizeLabel.textContent = size > 0 ? '· ' + sizes.format(size) + ' MB' : '';
       }
 
-      if (!latestRelease?.tag_name) {
+      if (!latestRelease) {
         releaseStatus.textContent = latestRelease === null ? copy.noRelease : copy.releases;
         return;
       }
@@ -1498,80 +1786,10 @@
         ? ''
         : ' · ' + new Intl.DateTimeFormat(language, { dateStyle: 'medium' }).format(published);
       const releaseLink = document.createElement('a');
-      releaseLink.className = 'release-link';
       releaseLink.href = latestRelease.html_url || releasesUrl + '/latest';
       releaseLink.textContent = latestRelease.tag_name;
       releaseStatus.replaceChildren(copy.latest + ' ', releaseLink, date);
     }
-
-    function setLanguage(nextLanguage) {
-      if (nextLanguage === language) return;
-      language = nextLanguage;
-      document.documentElement.lang = language;
-      for (const { element, attribute, english } of translations) {
-        const text = language === 'pt-BR' ? element.dataset.pt : english;
-        if (attribute) element.setAttribute(attribute, text);
-        else element.textContent = text;
-      }
-      for (const button of languageButtons) {
-        button.setAttribute('aria-pressed', String(button.dataset.language === language));
-      }
-      for (const status of copyStatuses) {
-        if (status.dataset.feedback) status.textContent = messages[language][status.dataset.feedback];
-      }
-      updateReleaseText();
-    }
-
-    for (const button of languageButtons) {
-      button.addEventListener('click', () => {
-        setLanguage(button.dataset.language);
-        try {
-          localStorage.setItem(languageKey, language);
-        } catch {
-          // The language can still be changed for the current visit.
-        }
-      });
-    }
-
-    setLanguage(preferredLanguage());
-    languageSwitch.hidden = false;
-
-    const packages = document.querySelectorAll('#pacotes details');
-    const platform = navigator.userAgentData?.platform || navigator.platform;
-    const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    const platformNames = { windows: /Win/i, linux: /Linux|X11/i };
-    if (!mobile) {
-      const current = Object.keys(platformNames).find((name) => platformNames[name].test(platform));
-      if (current) packages.forEach((item) => { item.open = item.dataset.os === current; });
-    }
-
-    document.querySelectorAll('.command button').forEach((button) => {
-      if (!navigator.clipboard?.writeText) return;
-      button.hidden = false;
-      button.addEventListener('click', async () => {
-        const code = button.previousElementSibling;
-        const status = button.closest('.package-body').querySelector('.copy-status');
-        let feedback = 'copied';
-        try {
-          await navigator.clipboard.writeText(code.textContent);
-        } catch {
-          const range = document.createRange();
-          range.selectNodeContents(code);
-          const selection = window.getSelection();
-          selection.removeAllRanges();
-          selection.addRange(range);
-          feedback = 'selected';
-        }
-        status.dataset.feedback = feedback;
-        status.textContent = messages[language][feedback];
-      });
-    });
-
-    // Asset names follow the release workflow (see docs/packaging.md).
-    const groups = {
-      windows: [[/_x64_en-US\.msi$/, 'MSI installer', 'Instalador MSI'], [/_x64-setup\.exe$/, 'EXE installer', 'Instalador EXE']],
-      linux: [[/_amd64\.deb$/, 'Debian / Ubuntu (.deb)'], [/_amd64\.AppImage$/, 'AppImage'], [/\.x86_64\.rpm$/, 'Fedora / RHEL (.rpm)']],
-    };
 
     async function loadRelease() {
       const endpoint = 'https://api.github.com/repos/rdias612/gitduda/releases/latest';
@@ -1586,31 +1804,78 @@
         }
         if (!response.ok) return;
         const release = await response.json();
-        if (!Array.isArray(release.assets)) return;
-        for (const item of packages) {
+        if (!release?.tag_name || !Array.isArray(release.assets)) return;
+
+        for (const panel of document.querySelectorAll('#pacotes [data-os]')) {
           const links = [];
-          for (const [pattern, label, portuguese] of groups[item.dataset.os]) {
-            const asset = release.assets.find((entry) => pattern.test(entry.name));
+          for (const [pattern, english, portuguese = english] of groups[panel.dataset.os]) {
+            const asset = release.assets.find((entry) => pattern.test(entry?.name));
             if (!asset?.browser_download_url) continue;
-            const row = document.createElement('li');
             const link = document.createElement('a');
-            link.className = 'release-link';
+            link.className = 'download-asset-link';
             link.href = asset.browser_download_url;
-            installerLinks.push({ link, label, portuguese, size: asset.size / (1024 * 1024) });
-            row.append(link);
-            links.push(row);
+            const name = document.createElement('span');
+            const sizeLabel = document.createElement('span');
+            sizeLabel.className = 'download-asset-size';
+            link.append(name, sizeLabel);
+            installerLinks.push({ name, sizeLabel, english, portuguese, size: asset.size / (1024 * 1024) });
+            links.push(link);
           }
-          if (links.length) item.querySelector('.download-assets').prepend(...links);
+          panel.querySelector('.download-assets').prepend(...links);
         }
         latestRelease = release;
+        releaseBadge.textContent = release.tag_name;
+        releaseBadge.hidden = false;
         updateReleaseText();
       } catch {
-        // Keep the static links when GitHub cannot be reached.
+        // Static GitHub Releases links stay available when the request fails.
       } finally {
         clearTimeout(timeout);
       }
     }
 
+    for (const button of languageButtons) {
+      button.addEventListener('click', () => {
+        setLanguage(button.dataset.language);
+        savePreference(languageKey, language);
+      });
+    }
+    themeToggle.addEventListener('click', () => {
+      const theme = root.classList.contains('light') ? 'dark' : 'light';
+      applyTheme(theme);
+      savePreference(themeKey, theme);
+    });
+    graphScrubber.addEventListener('input', renderGraph);
+    diffRange.addEventListener('input', updateDiffVisuals);
+    for (const button of diffButtons) {
+      button.addEventListener('click', () => {
+        diffMode = button.dataset.diffMode;
+        for (const mode of diffButtons) mode.setAttribute('aria-pressed', String(mode === button));
+        updateDiffVisuals();
+      });
+    }
+    for (const button of semanticPresets) {
+      button.addEventListener('click', () => {
+        semanticPreset = button;
+        semanticInput.value = button.textContent;
+        renderSemanticResults();
+      });
+    }
+    semanticInput.addEventListener('input', () => {
+      semanticPreset = null;
+      renderSemanticResults();
+    });
+    for (const button of mcpButtons) {
+      button.addEventListener('click', () => selectMcpClient(button.dataset.client));
+    }
+    for (const button of document.querySelectorAll('.copy-trigger')) {
+      button.addEventListener('click', () => copyText(button));
+    }
+
+    applyTheme(readPreference(themeKey));
+    setLanguage(preferredLanguage());
+    languageSwitch.hidden = false;
+    selectMcpClient('claude');
     loadRelease();
   </script>
 </body>
