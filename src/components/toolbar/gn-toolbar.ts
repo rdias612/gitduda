@@ -107,6 +107,30 @@ export class GnToolbar extends LitElement {
         height: 18px;
       }
 
+      .tab-list-btn {
+        flex-shrink: 0;
+      }
+
+      .tab-list-btn.has-workspace {
+        width: auto;
+        gap: var(--spacing-xs);
+        padding: 0 var(--spacing-xs);
+        color: var(--color-text-primary);
+        font-size: var(--font-size-sm);
+      }
+
+      .tab-list-label {
+        min-width: 0;
+        max-width: clamp(64px, 13vw, 160px);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .tab-list-btn svg {
+        flex-shrink: 0;
+      }
+
       .tabs-container {
         display: flex;
         align-items: center;
@@ -1408,6 +1432,9 @@ export class GnToolbar extends LitElement {
   }
 
   render() {
+    const activeWorkspaceName = this.workspaces.find((workspace) => workspace.id === this.activeWorkspaceId)?.name;
+    const switchWorkspaceLabel = msg('Switch workspace or repository');
+
     return html`
       <gn-clone-dialog></gn-clone-dialog>
       <gn-init-dialog></gn-init-dialog>
@@ -1526,14 +1553,15 @@ export class GnToolbar extends LitElement {
         ${this.openRepositories.length > 0 || this.workspaces.length > 0 || this.tabListAnchor
           ? html`
               <button
-                class="menu-btn tab-list-btn"
-                title=${msg('Switch workspace or repository')}
-                aria-label=${msg('Switch workspace or repository')}
+                class="menu-btn tab-list-btn ${activeWorkspaceName ? 'has-workspace' : ''}"
+                title=${activeWorkspaceName || switchWorkspaceLabel}
+                aria-label=${activeWorkspaceName ? `${activeWorkspaceName} — ${switchWorkspaceLabel}` : switchWorkspaceLabel}
                 aria-expanded=${this.tabListAnchor !== null}
                 aria-controls=${this.tabListAnchor ? 'tab-list-menu' : nothing}
                 data-keyboard-nav
                 @click=${this.handleToggleTabList}
               >
+                ${activeWorkspaceName ? html`<span class="tab-list-label">${activeWorkspaceName}</span>` : nothing}
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <polyline points="6 9 12 15 18 9"></polyline>
                 </svg>

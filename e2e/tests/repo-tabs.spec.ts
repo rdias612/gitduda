@@ -257,12 +257,19 @@ test('switching workspaces removes unrelated tabs and keeps the shared tab activ
   const repositoryColumn = page.getByRole('group', { name: 'Open repositories' });
   const sharedTab = toolbar.getByRole('tab', { name: 'sudoku', exact: true });
 
+  await expect(trigger.locator('.tab-list-label')).toHaveCount(0);
   await trigger.click();
   await workspacesColumn.getByRole('button', { name: 'Projetos pessoas' }).click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(trigger).toHaveText('Projetos pessoas');
   await sharedTab.click();
+  await expect(trigger).toHaveText('Projetos pessoas');
 
   await trigger.click();
   await workspacesColumn.getByRole('button', { name: 'Jogos Mobile' }).click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(trigger).toHaveText('Jogos Mobile');
+  await expect(trigger).toHaveAccessibleName('Jogos Mobile — Switch workspace or repository');
   await expect(toolbar.locator('.tab-name')).toHaveText(mobile);
   await expect(sharedTab).toHaveAttribute('aria-selected', 'true');
 
@@ -273,6 +280,7 @@ test('switching workspaces removes unrelated tabs and keeps the shared tab activ
   await workspacesColumn.getByRole('button', { name: 'Projetos pessoas' }).click();
   await expect(toolbar.locator('.tab-name')).toHaveText(personal);
   await expect(sharedTab).toHaveAttribute('aria-selected', 'true');
+  await expect(trigger).toHaveText('Projetos pessoas');
 });
 
 test('long workspaces and repositories lists scroll independently', async ({ page }) => {
