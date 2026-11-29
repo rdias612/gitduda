@@ -1388,10 +1388,8 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     this.hunkLinePairsCache = new WeakMap();
     this.wordDiffCache = new WeakMap();
 
+    void this.initCodeLanguage(filePath);
     try {
-      // Initialize highlighter and detect language
-      await this.initCodeLanguage(filePath);
-
       const result = await gitService.getFileDiff(
         repositoryPath,
         filePath,
@@ -1429,10 +1427,8 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     this.hunkLinePairsCache = new WeakMap();
     this.wordDiffCache = new WeakMap();
 
+    void this.initCodeLanguage(filePath);
     try {
-      // Initialize highlighter and detect language
-      await this.initCodeLanguage(filePath);
-
       const result = await gitService.getCommitFileDiff(
         repositoryPath,
         commitOid,

@@ -752,6 +752,43 @@ test.describe('Diff Error Scenarios', () => {
     );
   });
 
+  test('shows changed lines when the syntax highlighter module fails to load', async ({ page }) => {
+    let wasmRequests = 0;
+    await page.route(/\/wasm(?:-[^/?]+)?\.m?js(?:\?|$)/, async (route) => {
+      wasmRequests++;
+      await route.fulfill({ status: 504 });
+    });
+    await injectCommandMock(page, {
+      get_file_diff: {
+        path: 'src/main.ts',
+        status: 'modified',
+        hunks: [
+          {
+            header: '@@ -1 +1 @@',
+            oldStart: 1,
+            oldLines: 1,
+            newStart: 1,
+            newLines: 1,
+            lines: [
+              { content: 'const oldValue = 1;', origin: 'deletion', oldLineNo: 1, newLineNo: null },
+              { content: 'const newValue = 2;', origin: 'addition', oldLineNo: null, newLineNo: 1 },
+            ],
+          },
+        ],
+        isBinary: false,
+        additions: 1,
+        deletions: 1,
+      },
+    });
+
+    await rightPanel.getUnstagedFile('src/main.ts').click();
+
+    await expect.poll(() => wasmRequests).toBeGreaterThan(0);
+    await expect(page.locator('gn-diff-view .line.code-deletion')).toContainText('const oldValue = 1;');
+    await expect(page.locator('gn-diff-view .line.code-addition')).toContainText('const newValue = 2;');
+    await expect(page.locator('gn-diff-view .error')).toHaveCount(0);
+  });
+
   test('should show error state when get_file_diff fails', async ({ page }) => {
     // Inject error so that fetching the diff throws
     await injectCommandError(page, 'get_file_diff', 'Failed to read file: permission denied');

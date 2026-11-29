@@ -329,19 +329,16 @@ export function detectLanguage(filePath: string): BundledLanguage | null {
  * Check if a language is loaded, load it if not
  */
 async function ensureLanguageLoaded(lang: BundledLanguage): Promise<boolean> {
-  const highlighter = await initHighlighter();
-
-  const loadedLangs = highlighter.getLoadedLanguages();
-  if (loadedLangs.includes(lang)) {
-    return true;
-  }
-
-  // Check if it's a valid bundled language
-  if (!(lang in bundledLanguages)) {
-    return false;
-  }
-
   try {
+    const highlighter = await initHighlighter();
+    if (highlighter.getLoadedLanguages().includes(lang)) {
+      return true;
+    }
+
+    if (!(lang in bundledLanguages)) {
+      return false;
+    }
+
     await highlighter.loadLanguage(lang);
     return true;
   } catch (e) {
@@ -479,8 +476,8 @@ export function highlightLineSync(
 /**
  * Preload a language for future use
  */
-export async function preloadLanguage(language: BundledLanguage): Promise<void> {
-  await ensureLanguageLoaded(language);
+export function preloadLanguage(language: BundledLanguage): Promise<boolean> {
+  return ensureLanguageLoaded(language);
 }
 
 /**

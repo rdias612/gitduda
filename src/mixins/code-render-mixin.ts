@@ -1,7 +1,6 @@
 import { html, LitElement, TemplateResult } from 'lit';
 import { state } from 'lit/decorators.js';
 import {
-  initHighlighter,
   detectLanguage,
   highlightLineSync,
   preloadLanguage,
@@ -33,16 +32,19 @@ export const CodeRenderMixin = <T extends Constructor<LitElement>>(
 ) => {
   class CodeRenderMixinClass extends superClass {
     @state() codeLanguage: BundledLanguage | null = null;
+    private codeLanguageRequestId = 0;
 
     /**
-     * Initialize the Shiki highlighter and detect language from file path.
-     * Call this in your component's data-loading method.
+     * Apply syntax highlighting when the selected file's grammar is ready.
      */
     async initCodeLanguage(filePath: string): Promise<void> {
-      await initHighlighter();
-      this.codeLanguage = detectLanguage(filePath);
-      if (this.codeLanguage) {
-        await preloadLanguage(this.codeLanguage);
+      const requestId = ++this.codeLanguageRequestId;
+      const language = detectLanguage(filePath);
+      if (language === this.codeLanguage) return;
+
+      this.codeLanguage = null;
+      if (language && await preloadLanguage(language) && requestId === this.codeLanguageRequestId) {
+        this.codeLanguage = language;
       }
     }
 
