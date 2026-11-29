@@ -267,6 +267,24 @@ export class AppShell extends LitElement {
         color: var(--color-text-primary);
       }
 
+      .settings-modal::part(dialog) {
+        width: min(900px, 90vw);
+        min-width: 0;
+        height: min(720px, 90vh);
+        box-sizing: border-box;
+      }
+
+      .settings-modal::part(content) {
+        display: flex;
+        flex-direction: column;
+        padding: 0;
+        overflow: hidden;
+      }
+
+      .settings-modal::part(footer) {
+        display: none;
+      }
+
       .skip-link {
         position: absolute;
         top: -100%;
@@ -7153,6 +7171,7 @@ export class AppShell extends LitElement {
       ${dialogs.isOpen('settings')
         ? html`
             <gn-modal
+              class="settings-modal"
               open
               modalTitle=${msg('Settings')}
               @close=${this.handleCloseSettings}

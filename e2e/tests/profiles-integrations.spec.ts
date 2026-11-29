@@ -1536,8 +1536,7 @@ test.describe('Profiles & Accounts discoverability (no repository open)', () => 
   });
 
   test('Settings has a Profiles & Accounts section that opens the manager and closes Settings', async ({ page }) => {
-    await page.keyboard.press('Meta+,');
-    await expect(dialogs.settings.dialog).toBeVisible();
+    await dialogs.settings.openSection('Profiles & Accounts');
 
     const openBtn = page.locator('gn-settings-dialog button', {
       hasText: 'Open Profiles & Accounts',

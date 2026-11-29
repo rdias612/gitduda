@@ -1,4 +1,4 @@
-import { LitElement, html, css, nothing, type PropertyValues } from 'lit';
+import { LitElement, html, css, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { localized, msg, str } from '@lit/localize';
 import {
@@ -42,6 +42,25 @@ import { emitSecuritySettings } from '../../services/security-sync.service.ts';
 import type { McpStatus } from '../../services/mcp.service.ts';
 import '../common/gn-toggle.ts';
 
+const settingsSectionTitles = {
+  appearance: () => msg('Appearance'),
+  graph: () => msg('Graph'),
+  'profiles-accounts': () => msg('Profiles & Accounts'),
+  'git-defaults': () => msg('Git Defaults'),
+  diff: () => msg('Diff'),
+  'external-tools': () => msg('External Tools'),
+  'network-sync': () => msg('Network & Sync'),
+  'agent-guardrails': () => msg('Agent Guardrails'),
+  security: () => msg('Security'),
+  behavior: () => msg('Behavior'),
+  'ai-features': () => msg('AI Features'),
+  'mcp-server': () => msg('MCP Server'),
+  about: () => msg('About'),
+};
+
+type SettingsSection = keyof typeof settingsSectionTitles;
+const settingsSections = Object.keys(settingsSectionTitles) as SettingsSection[];
+
 /**
  * How a provider's state reads in the picker.
  *
@@ -64,10 +83,9 @@ import '../common/gn-toggle.ts';
  * the Security tab calls it; this one now does too.
  *
  * It names the policy by RE-EVALUATING the live one against the provider's own
- * endpoint (`providerNetworkBlockReason`), not by reading a single flag. This
- * screen is one scrolling page: Security sits directly above AI Features, and
- * `probed` is a backend answer fetched once while `offlineMode` is a switch the
- * user can flip in the row above. Pairing the two produced the same complaint
+ * endpoint (`providerNetworkBlockReason`), not by reading a single flag.
+ * `probed` can still reflect an earlier policy after the user flips the switch
+ * in Security. Pairing the two produced the same complaint
  * inverted — the instant offline mode went off, a provider still marked
  * unprobed started blaming a remote allowlist that did not exist. Both halves
  * now come from one evaluation of one live policy, which is what
@@ -108,14 +126,57 @@ export class GnSettingsDialog extends LitElement {
     sharedStyles,
     css`
       :host {
-        display: block;
-        width: 500px;
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        min-height: 0;
+      }
+
+      .settings-layout {
+        display: grid;
+        grid-template-columns: clamp(116px, 25%, 216px) minmax(0, 1fr);
+        flex: 1;
+        min-height: 0;
+      }
+
+      .settings-sidebar {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        overflow: auto;
+        padding: var(--spacing-md) var(--spacing-sm);
+        border-inline-end: 1px solid var(--color-border);
+        background: var(--color-bg-tertiary);
+      }
+
+      .settings-tab {
+        flex: none;
+        padding: 8px clamp(6px, 1.2vw, 12px);
+        border: 1px solid transparent;
+        border-inline-start-width: 3px;
+        background: transparent;
+        font: inherit;
+        text-align: start;
+        overflow-wrap: anywhere;
+      }
+
+      .settings-tab[aria-selected='true'] {
+        border-inline-start-color: var(--color-primary);
+        background: var(--color-bg-selected);
+        font-weight: var(--font-weight-semibold);
+      }
+
+      @media (forced-colors: active) {
+        .settings-tab[aria-selected='true'] {
+          border-inline-start-color: Highlight;
+        }
       }
 
       .settings-content {
-        display: flex;
-        flex-direction: column;
-        gap: 24px;
+        min-width: 0;
+        overflow: auto;
+        padding: clamp(12px, 3vw, 32px);
+        container-type: inline-size;
       }
 
       .settings-section {
@@ -124,12 +185,17 @@ export class GnSettingsDialog extends LitElement {
         gap: 12px;
       }
 
+      .settings-section[hidden] {
+        display: none;
+      }
+
       .section-title {
-        font-size: 14px;
-        font-weight: 600;
+        font-size: var(--font-size-xl);
+        font-weight: var(--font-weight-semibold);
         color: var(--text-primary);
         border-bottom: 1px solid var(--border-color);
-        padding-bottom: 8px;
+        margin: 0 0 4px;
+        padding-bottom: 12px;
       }
 
       .setting-row {
@@ -143,6 +209,8 @@ export class GnSettingsDialog extends LitElement {
         display: flex;
         flex-direction: column;
         gap: 2px;
+        min-width: 0;
+        overflow-wrap: anywhere;
       }
 
       .setting-name {
@@ -190,8 +258,11 @@ export class GnSettingsDialog extends LitElement {
       .footer {
         display: flex;
         justify-content: flex-end;
+        flex-wrap: wrap;
         gap: 8px;
-        padding-top: 16px;
+        padding: var(--spacing-md) var(--spacing-lg);
+        border-top: 1px solid var(--color-border);
+        background: var(--color-bg-tertiary);
       }
 
       button {
@@ -206,6 +277,10 @@ export class GnSettingsDialog extends LitElement {
 
       button:hover {
         background: var(--button-hover-background);
+      }
+
+      .settings-tab[aria-selected='false']:hover {
+        background: var(--color-bg-hover);
       }
 
       button.primary {
@@ -430,9 +505,44 @@ export class GnSettingsDialog extends LitElement {
         font-size: 12px;
         white-space: nowrap;
       }
+
+      .setting-controls {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      @container (max-width: 460px) {
+        .setting-row {
+          flex-wrap: wrap;
+          gap: 8px;
+        }
+
+        .setting-label {
+          flex-basis: 100%;
+        }
+
+        select,
+        input {
+          box-sizing: border-box;
+          max-width: 100%;
+        }
+
+        .path-input-group {
+          flex-wrap: wrap;
+          min-width: 0;
+        }
+
+        .path-input-group input[type="text"] {
+          min-width: 0;
+        }
+      }
     `,
   ];
 
+  @state() private activeSection: SettingsSection = 'appearance';
   @state() private language: Locale = 'en';
   @state() private theme: Theme = 'dark';
   @state() private appVersion = '';
@@ -542,6 +652,7 @@ export class GnSettingsDialog extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     if (this.focusSection === 'external-tools') {
+      this.activeSection = this.focusSection;
       this.pendingEditorFocus = true;
     }
     this.loadSettings();
@@ -564,11 +675,21 @@ export class GnSettingsDialog extends LitElement {
     this.settingsUnsubscribe = null;
   }
 
-  protected updated(changedProperties: PropertyValues): void {
+  protected willUpdate(changedProperties: PropertyValues): void {
     if (changedProperties.has('focusSection')) {
       this.pendingEditorFocus = this.focusSection === 'external-tools';
+      if (this.focusSection) {
+        this.activeSection = this.focusSection;
+      }
     }
+  }
 
+  protected updated(changedProperties: PropertyValues): void {
+    if (changedProperties.has('activeSection')) {
+      this.renderRoot.querySelector('.settings-content')?.scrollTo(0, 0);
+      this.renderRoot.querySelector(`#${this.activeSection}-tab`)
+        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
     // A <select>'s `.value` binding commits before the <option>s rendered inside
     // it in the same Lit update, so a value whose option only appears in that
     // update is dropped and the select falls back to "None". Re-apply both tool
@@ -586,12 +707,7 @@ export class GnSettingsDialog extends LitElement {
     this.syncSelectValue('#language-select', this.language);
 
     if (this.pendingEditorFocus && !this.loadingEditor) {
-      const section = this.shadowRoot?.querySelector<HTMLElement>('#external-tools-section');
-      const select = this.shadowRoot?.querySelector<HTMLSelectElement>('#external-editor-select');
-      section?.scrollIntoView?.({ block: 'center' });
-      if (select && !select.disabled) {
-        select.focus();
-      }
+      this.renderRoot.querySelector<HTMLSelectElement>('#external-editor-select:enabled')?.focus();
       this.pendingEditorFocus = false;
     }
   }
@@ -1697,12 +1813,84 @@ export class GnSettingsDialog extends LitElement {
     `;
   }
 
+  private selectSection(section: SettingsSection): void {
+    this.pendingEditorFocus = false;
+    this.activeSection = section;
+  }
+
+  private handleSectionKeyDown(event: KeyboardEvent): void {
+    const current = settingsSections.indexOf(this.activeSection);
+    const last = settingsSections.length - 1;
+    let next: number;
+
+    switch (event.key) {
+      case 'ArrowUp':
+        next = current === 0 ? last : current - 1;
+        break;
+      case 'ArrowDown':
+        next = current === last ? 0 : current + 1;
+        break;
+      case 'Home':
+        next = 0;
+        break;
+      case 'End':
+        next = last;
+        break;
+      default:
+        return;
+    }
+
+    event.preventDefault();
+    const section = settingsSections[next];
+    this.selectSection(section);
+    this.renderRoot.querySelector<HTMLButtonElement>(`#${section}-tab`)?.focus();
+  }
+
+  private renderSection(section: SettingsSection, content: TemplateResult): TemplateResult {
+    // Keep the controls mounted so switching sections preserves their in-progress state.
+    return html`
+      <section
+        class="settings-section"
+        id=${`${section}-section`}
+        role="tabpanel"
+        aria-labelledby=${`${section}-tab`}
+        tabindex="0"
+        ?hidden=${this.activeSection !== section}
+      >
+        <h3 class="section-title">${settingsSectionTitles[section]()}</h3>
+        ${content}
+      </section>
+    `;
+  }
+
   render() {
     return html`
-      <div class="settings-content">
-        <div class="settings-section">
-          <div class="section-title">${msg('Appearance')}</div>
+      <div class="settings-layout">
+        <div
+          class="settings-sidebar"
+          role="tablist"
+          aria-label=${msg('Settings')}
+          aria-orientation="vertical"
+          @keydown=${this.handleSectionKeyDown}
+        >
+          ${settingsSections.map((section) => html`
+            <button
+              class="settings-tab"
+              type="button"
+              role="tab"
+              id=${`${section}-tab`}
+              aria-controls=${`${section}-section`}
+              aria-selected=${this.activeSection === section ? 'true' : 'false'}
+              tabindex=${this.activeSection === section ? 0 : -1}
+              @click=${() => this.selectSection(section)}
+            >
+              ${settingsSectionTitles[section]()}
+            </button>
+          `)}
+        </div>
 
+        <div class="settings-content">
+          ${this.renderSection('appearance', html`
           <div class="setting-row">
             <div class="setting-label">
               <span class="setting-name">${msg('Language')}</span>
@@ -1755,11 +1943,9 @@ export class GnSettingsDialog extends LitElement {
               <option value="spacious">${msg('Spacious')}</option>
             </select>
           </div>
-        </div>
+          `)}
 
-        <div class="settings-section">
-          <div class="section-title">${msg('Graph')}</div>
-
+          ${this.renderSection('graph', html`
           ${this.renderShowAvatarsRow()}
 
           ${this.renderToggleRow(
@@ -1778,7 +1964,7 @@ export class GnSettingsDialog extends LitElement {
                   : msg('Color palette for branch lanes')}
               </span>
             </div>
-            <div style="display: flex; align-items: center; gap: 8px;">
+            <div class="setting-controls">
               ${this.graphColorSchemeAuto && this.systemHighContrast
                 ? html`<span class="auto-scheme-note" data-testid="graph-scheme-auto-note">${msg('Auto (high contrast)')}</span>`
                 : ''}
@@ -1799,11 +1985,9 @@ export class GnSettingsDialog extends LitElement {
               </div>
             </div>
           </div>
-        </div>
+          `)}
 
-        <div class="settings-section">
-          <div class="section-title">${msg('Profiles & Accounts')}</div>
-
+          ${this.renderSection('profiles-accounts', html`
           <div class="setting-row">
             <div class="setting-label">
               <span class="setting-name">${msg('Manage profiles and accounts')}</span>
@@ -1818,11 +2002,9 @@ export class GnSettingsDialog extends LitElement {
               ${msg('Open Profiles & Accounts')}
             </button>
           </div>
-        </div>
+          `)}
 
-        <div class="settings-section">
-          <div class="section-title">${msg('Git Defaults')}</div>
-
+          ${this.renderSection('git-defaults', html`
           <div class="setting-row">
             <div class="setting-label">
               <span class="setting-name">${msg('Default Branch Name')}</span>
@@ -1855,11 +2037,9 @@ export class GnSettingsDialog extends LitElement {
               </button>
             </div>
           </div>
-        </div>
+          `)}
 
-        <div class="settings-section">
-          <div class="section-title">${msg('Diff')}</div>
-
+          ${this.renderSection('diff', html`
           ${this.renderToggleRow(
             msg('Word Wrap'),
             msg('Wrap long lines in diff view'),
@@ -1909,11 +2089,9 @@ export class GnSettingsDialog extends LitElement {
               style="width: 80px;"
             />
           </div>
-        </div>
+          `)}
 
-        <div class="settings-section" id="external-tools-section">
-          <div class="section-title">${msg('External Tools')}</div>
-
+          ${this.renderSection('external-tools', html`
           <div class="setting-row">
             <div class="setting-label">
               <span class="setting-name">${msg('Editor')}</span>
@@ -2031,11 +2209,9 @@ export class GnSettingsDialog extends LitElement {
               </div>
             `
           }
-        </div>
+          `)}
 
-        <div class="settings-section">
-          <div class="section-title">${msg('Network & Sync')}</div>
-
+          ${this.renderSection('network-sync', html`
           <div class="setting-row">
             <div class="setting-label">
               <span class="setting-name">${msg('Auto-Fetch Interval')}</span>
@@ -2056,11 +2232,9 @@ export class GnSettingsDialog extends LitElement {
             this.fetchOnFocus,
             'fetchOnFocus'
           )}
-        </div>
+          `)}
 
-        <div class="settings-section" id="agent-guardrails">
-          <div class="section-title">${msg('Agent Guardrails')}</div>
-
+          ${this.renderSection('agent-guardrails', html`
           <div class="setting-row">
             <div class="setting-label">
               <span class="setting-name">${msg('Scan Before Push')}</span>
@@ -2103,11 +2277,9 @@ export class GnSettingsDialog extends LitElement {
               style="width: 160px;"
             />
           </div>
-        </div>
+          `)}
 
-        <div class="settings-section">
-          <div class="section-title">${msg('Security')}</div>
-
+          ${this.renderSection('security', html`
           ${this.renderToggleRow(
             msg('Offline Mode'),
             msg(
@@ -2137,11 +2309,9 @@ export class GnSettingsDialog extends LitElement {
               style="width: 220px;"
             />
           </div>
-        </div>
+          `)}
 
-        <div class="settings-section">
-          <div class="section-title">${msg('Behavior')}</div>
-
+          ${this.renderSection('behavior', html`
           ${this.renderToggleRow(
             msg('Reopen Last Repositories'),
             msg(
@@ -2231,11 +2401,9 @@ export class GnSettingsDialog extends LitElement {
             this.showNativeNotifications,
             'showNativeNotifications'
           )}
-        </div>
+          `)}
 
-        <div class="settings-section">
-          <div class="section-title">${msg('AI Features')}</div>
-
+          ${this.renderSection('ai-features', html`
           <div class="setting-row">
             <div class="setting-label">
               <span class="setting-name">${msg('AI Provider')}</span>
@@ -2309,7 +2477,7 @@ export class GnSettingsDialog extends LitElement {
                     ` : nothing}
                   </div>
                 </div>
-                <div style="display: flex; gap: 8px; align-items: center;">
+                <div class="setting-controls">
                   <input
                     type="password"
                     placeholder=${provider.hasApiKey ? '••••••••' : msg('Enter API key...')}
@@ -2353,10 +2521,9 @@ export class GnSettingsDialog extends LitElement {
           </div>
 
           <gn-ai-routing-ledger></gn-ai-routing-ledger>
-        </div>
+          `)}
 
-        <div class="settings-section">
-          <div class="section-title">${msg('MCP Server')}</div>
+          ${this.renderSection('mcp-server', html`
           <div class="setting-row">
             <div class="setting-label">
               <span class="setting-name">${msg('Context Proxy')}</span>
@@ -2364,7 +2531,7 @@ export class GnSettingsDialog extends LitElement {
                 ${msg('Allow external tools (Cursor, VS Code) to query Git context via MCP. Restarts automatically on launch while enabled.')}
               </span>
             </div>
-            <div style="display: flex; gap: 8px; align-items: center;">
+            <div class="setting-controls">
               <span class="status-indicator ${this.mcpStatus.running ? 'configured' : 'not-configured'}">
                 <span class="status-dot"></span>
                 ${this.mcpStatus.running ? msg('Running') : this.mcpEnabled ? msg('Stopped') : msg('Disabled')}
@@ -2497,11 +2664,9 @@ export class GnSettingsDialog extends LitElement {
           <gn-mcp-write-settings></gn-mcp-write-settings>
 
           <gn-mcp-external-servers></gn-mcp-external-servers>
-        </div>
+          `)}
 
-        <div class="settings-section">
-          <div class="section-title">${msg('About')}</div>
-
+          ${this.renderSection('about', html`
           <div class="setting-row">
             <div class="version-info">
               <span class="version-text">
@@ -2525,6 +2690,7 @@ export class GnSettingsDialog extends LitElement {
               ${this.updateStatus === 'checking' ? msg('Checking...') : msg('Check for Updates')}
             </button>
           </div>
+          `)}
         </div>
       </div>
 

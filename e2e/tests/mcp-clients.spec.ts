@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { SettingsDialogPage } from '../pages/dialogs.page';
 import { setupOpenRepository } from '../fixtures/tauri-mock';
 import {
   startCommandCaptureWithMocks,
@@ -15,13 +16,11 @@ const base = {
   get_mcp_status: { running: true, port: 3001, url: 'http://127.0.0.1:3001', lastError: null },
   get_mcp_config: { enabled: true, port: 3001, allowedOrigins: [], authToken: 'tok' },
   get_mcp_write_settings: { enabled: false, policies: [] },
-  get_mcp_stdio_command: { program: '/opt/Gitduda/gitduda', args: ['--mcp-stdio'] },
   get_pending_mcp_consents: [],
 };
 
 async function openSettings(page: Page) {
-  await page.keyboard.press('Meta+,');
-  await expect(page.locator('gn-settings-dialog')).toBeVisible();
+  await new SettingsDialogPage(page).openSection('MCP Server');
 }
 
 const clients = (page: Page) => page.locator('gn-mcp-clients');
@@ -46,14 +45,14 @@ test.describe('MCP client tokens', () => {
     await clients(page).locator('.add-client-btn').click();
 
     await expect(clients(page).locator('.snippet')).toContainText(
-      "claude mcp add --transport http gitduda http://127.0.0.1:3001/mcp --header 'Authorization: Bearer gnc_e2e_token'",
+      "claude mcp add gitduda -e 'GITDUDA_MCP_TOKEN=gnc_e2e_token' -- npx -y @gitduda/mcp-server",
     );
     expect((await findCommand(page, 'create_mcp_client'))[0].args).toEqual({ name: 'Claude Code' });
 
     await clients(page).locator('.tab[data-kind="cursor"]').click();
+    await expect(clients(page).locator('.snippet')).toContainText('"GITDUDA_MCP_TOKEN": "gnc_e2e_token"');
+    await clients(page).locator('.tab[data-kind="http"]').click();
     await expect(clients(page).locator('.snippet')).toContainText('"Authorization": "Bearer gnc_e2e_token"');
-    await clients(page).locator('.tab[data-kind="stdio"]').click();
-    await expect(clients(page).locator('.snippet')).toContainText('/opt/Gitduda/gitduda');
 
     await clients(page).locator('.done-btn').click();
     await expect(clients(page).locator('.new-token')).toHaveCount(0);

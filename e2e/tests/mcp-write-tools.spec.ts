@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { SettingsDialogPage } from '../pages/dialogs.page';
 import { setupOpenRepository } from '../fixtures/tauri-mock';
 import {
   startCommandCaptureWithMocks,
@@ -31,8 +32,7 @@ const request = (id: number, extra: Record<string, unknown> = {}) => ({
 const consent = (page: Page) => page.locator('gn-mcp-consent-dialog');
 
 async function openSettings(page: Page) {
-  await page.keyboard.press('Meta+,');
-  await expect(page.locator('gn-settings-dialog')).toBeVisible();
+  await new SettingsDialogPage(page).openSection('MCP Server');
 }
 
 test.describe('MCP write tools', () => {

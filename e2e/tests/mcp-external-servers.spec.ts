@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { SettingsDialogPage } from '../pages/dialogs.page';
 import { setupOpenRepository } from '../fixtures/tauri-mock';
 import {
   startCommandCaptureWithMocks,
@@ -28,8 +29,7 @@ const base = {
 };
 
 async function openSettings(page: Page) {
-  await page.keyboard.press('Meta+,');
-  await expect(page.locator('gn-settings-dialog')).toBeVisible();
+  await new SettingsDialogPage(page).openSection('MCP Server');
 }
 
 const section = (page: Page) => page.locator('gn-mcp-external-servers');

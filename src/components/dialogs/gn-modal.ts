@@ -261,7 +261,7 @@ export class GnModal extends LitElement {
   render() {
     return html`
       <div class="overlay" @click=${this.handleOverlayClick}></div>
-      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="dialog" part="dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <header class="header">
           <div class="header-left">
             ${this.backButton
@@ -286,10 +286,10 @@ export class GnModal extends LitElement {
               `
             : ''}
         </header>
-        <div class="content">
+        <div class="content" part="content">
           <slot></slot>
         </div>
-        <footer class="footer">
+        <footer class="footer" part="footer">
           <slot name="footer"></slot>
         </footer>
       </div>

@@ -224,6 +224,7 @@ async function renderDialog(): Promise<GnSettingsDialog> {
   const el = await fixture<GnSettingsDialog>(
     html`<gn-settings-dialog></gn-settings-dialog>`,
   );
+  el.shadowRoot!.querySelector<HTMLButtonElement>('#external-tools-tab')!.click();
   await el.updateComplete;
   // Wait for the async external-tools load kicked off by connectedCallback.
   for (let i = 0; i < 50; i++) {
@@ -956,7 +957,7 @@ describe('gn-settings-dialog external editor', () => {
     expect(settingsChangedCount).to.equal(0);
   });
 
-  it('scrolls to external tools and keeps focus on #external-editor-select inside gn-modal when focusSection is external-tools', async () => {
+  it('opens External Tools and focuses the editor selector inside gn-modal when requested', async () => {
     const modal = await fixture<GnModal>(html`
       <gn-modal open modalTitle="Settings">
         <gn-settings-dialog .focusSection=${'external-tools'}></gn-settings-dialog>
@@ -964,13 +965,6 @@ describe('gn-settings-dialog external editor', () => {
     `);
     const dialog = modal.querySelector<GnSettingsDialog>('gn-settings-dialog')!;
     const section = dialog.shadowRoot?.querySelector<HTMLElement>('#external-tools-section');
-    let scrolled = false;
-    if (section) {
-      section.scrollIntoView = () => {
-        scrolled = true;
-      };
-    }
-
     await waitUntil(
       () => dialog.shadowRoot?.querySelector<HTMLSelectElement>('#external-editor-select')?.disabled === false,
       'editor config to load',
@@ -980,7 +974,9 @@ describe('gn-settings-dialog external editor', () => {
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
     const editorSelect = dialog.shadowRoot!.querySelector<HTMLSelectElement>('#external-editor-select')!;
-    expect(scrolled).to.equal(true);
+    expect(section?.hidden).to.equal(false);
+    expect(dialog.shadowRoot?.querySelector('#external-tools-tab')?.getAttribute('aria-selected'))
+      .to.equal('true');
     expect(dialog.shadowRoot?.activeElement).to.equal(editorSelect);
   });
 });

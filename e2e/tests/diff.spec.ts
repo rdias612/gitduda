@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { setupChangesRepository, withModifiedFiles } from '../fixtures/tauri-mock';
 import { RightPanelPage, GraphPanelPage } from '../pages/panels.page';
+import { SettingsDialogPage } from '../pages/dialogs.page';
 import {
   startCommandCapture,
   findCommand,
@@ -1095,8 +1096,7 @@ test.describe('Word Wrap setting', () => {
     await expect(graph.diffOverlay).toBeVisible({ timeout: 5000 });
     await expect(page.locator(DIFF_CONTENT)).not.toHaveClass(/word-wrap/);
 
-    await page.keyboard.press('Meta+,');
-    await expect(page.locator('gn-settings-dialog')).toBeVisible();
+    await new SettingsDialogPage(page).openSection('Diff');
     await wordWrapToggle(page).click();
     await page.locator('gn-settings-dialog button:has-text("Done")').click();
 
@@ -1107,14 +1107,15 @@ test.describe('Word Wrap setting', () => {
     await rightPanel.openFileDiff('src/main.ts');
     await expect(graph.diffOverlay).toBeVisible({ timeout: 5000 });
 
-    await page.keyboard.press('Meta+,');
+    const settings = new SettingsDialogPage(page);
+    await settings.openSection('Diff');
     await expect(wordWrapToggle(page)).not.toBeChecked();
     await page.locator('gn-settings-dialog button:has-text("Done")').click();
 
     await page.locator('gn-diff-view [title="Toggle word wrap"]').click();
     await expect(page.locator(DIFF_CONTENT)).toHaveClass(/word-wrap/);
 
-    await page.keyboard.press('Meta+,');
+    await settings.openSection('Diff');
     await expect(wordWrapToggle(page)).toBeChecked();
   });
 
@@ -1293,8 +1294,7 @@ test.describe('Diff whitespace and context settings', () => {
     await rightPanel.openFileDiff('src/main.ts');
     await expect(graph.diffOverlay).toBeVisible({ timeout: 5000 });
 
-    await page.keyboard.press('Meta+,');
-    await expect(page.locator('gn-settings-dialog')).toBeVisible();
+    await new SettingsDialogPage(page).openSection('Diff');
     await expect(page.locator(SETTINGS_WHITESPACE)).toHaveValue('none');
     await page.locator(SETTINGS_WHITESPACE).selectOption('change');
     await page.locator(SETTINGS_CONTEXT).fill('5');

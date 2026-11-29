@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { setupOpenRepository, setupTauriMocks } from '../fixtures/tauri-mock';
 import { AppPage } from '../pages/app.page';
-import { DialogsPage } from '../pages/dialogs.page';
+import { DialogsPage, SettingsDialogPage } from '../pages/dialogs.page';
 import {
   injectCommandError,
   injectCommandMock,
@@ -41,11 +41,31 @@ test.describe('Settings Dialog', () => {
     await expect(dialogs.settings.themeSelect).toBeVisible();
   });
 
-  test('should have toggle switches for settings', async ({ page }) => {
+  test('shows the selected settings section and supports keyboard navigation', async ({ page }) => {
     await page.keyboard.press('Meta+,');
-    // Settings has toggle switches for showAvatars, showCommitSize, wordWrap, confirmBeforeDiscard
-    // (vim mode toggle is in keyboard shortcuts dialog, not settings)
-    await expect(dialogs.settings.vimModeToggle).toBeVisible();
+    const sidebar = dialogs.settings.dialog.getByRole('tablist', { name: 'Settings' });
+    const panels = dialogs.settings.dialog.getByRole('tabpanel');
+    const appearance = sidebar.getByRole('tab', { name: 'Appearance' });
+    const graph = sidebar.getByRole('tab', { name: 'Graph' });
+
+    await expect(sidebar.getByRole('tab')).toHaveText([
+      'Appearance', 'Graph', 'Profiles & Accounts', 'Git Defaults', 'Diff', 'External Tools',
+      'Network & Sync', 'Agent Guardrails', 'Security', 'Behavior', 'AI Features', 'MCP Server', 'About',
+    ]);
+    await expect(appearance).toHaveAttribute('aria-selected', 'true');
+    await expect(panels).toHaveCount(1);
+    await expect(dialogs.settings.themeSelect).toBeVisible();
+
+    await appearance.press('ArrowDown');
+    await expect(graph).toBeFocused();
+    await expect(graph).toHaveAttribute('aria-selected', 'true');
+    await expect(panels).toHaveCount(1);
+    await expect(dialogs.settings.avatarToggle).toBeVisible();
+    await expect(dialogs.settings.themeSelect).toBeHidden();
+
+    await graph.press('Tab');
+    await expect(panels.getByRole('heading', { name: 'Graph' })).toBeVisible();
+    await expect(panels).toBeFocused();
   });
 });
 
@@ -359,16 +379,14 @@ test.describe('Settings Dialog - Toggle Settings', () => {
   });
 
   test('toggling a setting should persist to settings store', async ({ page }) => {
-    await page.keyboard.press('Meta+,');
-    await expect(dialogs.settings.dialog).toBeVisible();
+    await dialogs.settings.openSection('Graph');
 
-    // Get the initial value of the first toggle (showAvatars)
+    // Get the initial value of Show Avatars.
     const initialValue = await page.evaluate(() => {
       return (window as unknown as WindowWithSettingsStore).__GITDUDA_STORES__?.settingsStore?.getState()?.showAvatars;
     });
 
-    // Toggle the first setting switch
-    await dialogs.settings.toggleVimMode();
+    await dialogs.settings.avatarToggle.click();
 
     // Verify the settings store was updated with the toggled value
     await page.waitForFunction((initial) => {
@@ -687,7 +705,7 @@ test.describe('Settings Dialog - Show Avatars privacy gate', () => {
   }
 
   test('the row names the third party and starts off', async ({ page }) => {
-    await page.keyboard.press('Meta+,');
+    await new SettingsDialogPage(page).openSection('Graph');
     await expect(page.locator(avatarRow)).toBeVisible();
 
     const description = page.locator(`${avatarRow} .setting-description`);
@@ -703,7 +721,7 @@ test.describe('Settings Dialog - Show Avatars privacy gate', () => {
   test('the row is disabled with a reason when Offline Mode is already on', async ({ page }) => {
     await setSecurity(page, { offlineMode: true });
 
-    await page.keyboard.press('Meta+,');
+    await new SettingsDialogPage(page).openSection('Graph');
     await expect(page.locator(avatarRow)).toBeVisible();
 
     await expect(page.locator(avatarToggle)).toBeDisabled();
@@ -715,10 +733,13 @@ test.describe('Settings Dialog - Show Avatars privacy gate', () => {
   test('switching Offline Mode on disables the row without reopening the dialog', async ({
     page,
   }) => {
-    await page.keyboard.press('Meta+,');
+    const settings = new SettingsDialogPage(page);
+    await settings.openSection('Graph');
     await expect(page.locator(avatarToggle)).toBeEnabled();
 
+    await settings.selectSection('Security');
     await page.locator(offlineToggle).click();
+    await settings.selectSection('Graph');
 
     await expect(page.locator(avatarToggle)).toBeDisabled();
     await expect(page.locator(avatarReason)).toContainText('Offline Mode');
@@ -727,7 +748,7 @@ test.describe('Settings Dialog - Show Avatars privacy gate', () => {
   test('an allowlist without gravatar.com disables the row', async ({ page }) => {
     await setSecurity(page, { remoteAllowlist: ['github.com'] });
 
-    await page.keyboard.press('Meta+,');
+    await new SettingsDialogPage(page).openSection('Graph');
 
     await expect(page.locator(avatarToggle)).toBeDisabled();
     await expect(page.locator(avatarReason)).toContainText('allowlist');
@@ -736,14 +757,14 @@ test.describe('Settings Dialog - Show Avatars privacy gate', () => {
   test('an allowlist that includes gravatar.com leaves the row usable', async ({ page }) => {
     await setSecurity(page, { remoteAllowlist: ['gravatar.com'] });
 
-    await page.keyboard.press('Meta+,');
+    await new SettingsDialogPage(page).openSection('Graph');
 
     await expect(page.locator(avatarToggle)).toBeEnabled();
     await expect(page.locator(avatarReason)).toHaveCount(0);
   });
 
   test('opting in turns avatar fetching on in the settings store', async ({ page }) => {
-    await page.keyboard.press('Meta+,');
+    await new SettingsDialogPage(page).openSection('Graph');
 
     await page.locator(avatarToggle).click();
 

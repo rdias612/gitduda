@@ -181,7 +181,7 @@ export class CreateBranchDialogPage extends BaseDialog {
  */
 export class SettingsDialogPage extends BaseDialog {
   readonly themeSelect: Locator;
-  readonly vimModeToggle: Locator;
+  readonly avatarToggle: Locator;
   readonly doneButton: Locator;
   readonly resetButton: Locator;
 
@@ -192,9 +192,7 @@ export class SettingsDialogPage extends BaseDialog {
     this.dialog = page.locator('gn-modal:has(gn-settings-dialog)');
     // Theme select - the select element inside settings-dialog
     this.themeSelect = page.locator('gn-settings-dialog #theme-select');
-    // Toggle switches for boolean settings (showAvatars, showCommitSize, wordWrap, confirmBeforeDiscard)
-    // Note: vim mode toggle is in keyboard shortcuts dialog, not settings
-    this.vimModeToggle = page.locator('gn-settings-dialog gn-toggle').first();
+    this.avatarToggle = this.dialog.getByRole('switch', { name: 'Show Avatars' });
     this.doneButton = page.locator('gn-settings-dialog button:has-text("Done")');
     this.resetButton = page.locator('gn-settings-dialog button:has-text("Reset to Defaults")');
   }
@@ -203,8 +201,15 @@ export class SettingsDialogPage extends BaseDialog {
     await this.themeSelect.selectOption(theme);
   }
 
-  async toggleVimMode(): Promise<void> {
-    await this.vimModeToggle.click();
+  async openSection(name: string): Promise<void> {
+    await this.page.keyboard.press('Meta+,');
+    await this.selectSection(name);
+  }
+
+  async selectSection(name: string): Promise<void> {
+    await this.dialog.getByRole('tablist', { name: 'Settings' })
+      .getByRole('tab', { name, exact: true })
+      .click();
   }
 
   async save(): Promise<void> {

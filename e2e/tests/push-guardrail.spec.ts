@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { setupOpenRepository } from '../fixtures/tauri-mock';
 import { AppPage } from '../pages/app.page';
+import { SettingsDialogPage } from '../pages/dialogs.page';
 import {
   emitBackendEvent,
   findCommand,
@@ -33,7 +34,7 @@ async function openOn(page: Page, head: string): Promise<void> {
 }
 
 async function chooseGuardrail(page: Page, app: AppPage, mode: 'off' | 'warn' | 'block'): Promise<void> {
-  await app.openSettings();
+  await new SettingsDialogPage(page).openSection('Agent Guardrails');
   await app.settingsDialog.locator('#push-guardrail-select').selectOption(mode);
   await page.keyboard.press('Escape');
   await expect(app.settingsDialog.locator('#push-guardrail-select')).toBeHidden();

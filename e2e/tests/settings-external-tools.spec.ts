@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
+import { SettingsDialogPage } from '../pages/dialogs.page';
 import { setupOpenRepository, setupTauriMocks, emptyRepository } from '../fixtures/tauri-mock';
 import {
   startCommandCapture,
@@ -10,8 +11,7 @@ import {
 } from '../fixtures/test-helpers';
 
 async function openSettings(page: Page): Promise<void> {
-  await page.keyboard.press('Meta+,');
-  await expect(page.locator('gn-settings-dialog')).toBeVisible();
+  await new SettingsDialogPage(page).openSection('External Tools');
 }
 
 // =========================================================================

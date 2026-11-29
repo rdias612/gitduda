@@ -64,7 +64,7 @@ describe('gn-settings-dialog Agent Guardrails section', () => {
   });
 
   it('shows the stored values, defaulting to warn on agent branches', async () => {
-    expect(q('#agent-guardrails').textContent).to.contain('Agent Guardrails');
+    expect(q('#agent-guardrails-section').textContent).to.contain('Agent Guardrails');
     expect(q<HTMLSelectElement>('#push-guardrail-select').value).to.equal('warn');
     expect(q<HTMLSelectElement>('#push-guardrail-scope-select').value).to.equal('agent');
     expect(q<HTMLInputElement>('#agent-branch-pattern-input').value).to.equal('agent/*');

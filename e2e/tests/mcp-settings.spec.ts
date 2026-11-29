@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { SettingsDialogPage } from '../pages/dialogs.page';
 import { setupOpenRepository } from '../fixtures/tauri-mock';
 import {
   startCommandCaptureWithMocks,
@@ -44,8 +45,7 @@ function mcpMocks(overrides: Record<string, unknown> = {}): Record<string, unkno
 
 /** Open the settings dialog via keyboard shortcut */
 async function openSettings(page: Page) {
-  await page.keyboard.press('Meta+,');
-  await expect(page.locator('gn-settings-dialog')).toBeVisible();
+  await new SettingsDialogPage(page).openSection('MCP Server');
 }
 
 /** The MCP port input, scoped by its description so other number inputs don't match */
