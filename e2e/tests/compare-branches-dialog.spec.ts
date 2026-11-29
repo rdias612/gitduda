@@ -64,16 +64,22 @@ test.describe('Compare Branches Dialog', () => {
   });
 
   test('shows ahead/behind, commits and changed files for a comparison', async ({ page }) => {
-    await openFromContextMenu(page, 'feature/test');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await openViaCommandPalette(page, 'Compare branches');
+    await page.locator(`${DIALOG} #base-ref-select`).selectOption('origin/main');
+    await page.locator(`${DIALOG} #compare-ref-select`).selectOption('main');
 
-    await page.locator(`${DIALOG} .btn-primary`).click();
+    const compareButton = page.locator(MODAL).getByRole('button', { name: 'Compare', exact: true });
+    await expect(compareButton).toBeEnabled();
+    await expect(compareButton).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await compareButton.click();
     await waitForCommand(page, 'compare_branches');
 
     const calls = await findCommand(page, 'compare_branches');
     expect(calls.length).toBeGreaterThan(0);
     expect(calls[0].args).toMatchObject({
-      base: 'main',
-      compare: 'feature/test',
+      base: 'origin/main',
+      compare: 'main',
       includeCommits: true,
       includeFiles: true,
     });

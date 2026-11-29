@@ -13,7 +13,7 @@
 
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state, query } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
+import { buttonStyles, sharedStyles } from '../../styles/shared-styles.ts';
 import * as gitService from '../../services/git.service.ts';
 import type { BranchComparison, CompareCommit, ChangedFile } from '../../services/git.service.ts';
 import type { Branch } from '../../types/git.types.ts';
@@ -46,6 +46,7 @@ export interface CompareOpenOptions {
 export class GnCompareBranchesDialog extends LitElement {
   static styles = [
     sharedStyles,
+    buttonStyles,
     css`
       .form {
         display: flex;
@@ -815,16 +816,17 @@ export class GnCompareBranchesDialog extends LitElement {
           ${!this.comparing ? this.renderResult() : nothing}
         </div>
 
-        <div slot="footer">
-          <button class="btn btn-secondary" @click=${this.handleModalClose}>Close</button>
-          <button
-            class="btn btn-primary"
-            ?disabled=${!this.canCompare}
-            @click=${this.handleCompare}
-          >
-            ${this.comparing ? 'Comparing…' : 'Compare'}
-          </button>
-        </div>
+        <button slot="footer" class="btn btn-secondary" @click=${this.handleModalClose}>
+          Close
+        </button>
+        <button
+          slot="footer"
+          class="btn btn-primary"
+          ?disabled=${!this.canCompare}
+          @click=${this.handleCompare}
+        >
+          ${this.comparing ? 'Comparing…' : 'Compare'}
+        </button>
       </gn-modal>
     `;
   }
