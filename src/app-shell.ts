@@ -1,4 +1,5 @@
 import { LitElement, html, css, nothing } from 'lit';
+import { isTauri } from '@tauri-apps/api/core';
 import { customElement, state, query } from 'lit/decorators.js';
 import { localized, msg } from '@lit/localize';
 import { buttonStyles, sharedStyles } from './styles/shared-styles.ts';
@@ -10,6 +11,7 @@ import {
 } from './stores/dialog.store.ts';
 import { registerDefaultShortcuts, keyboardService } from './services/keyboard.service.ts';
 import { isOverlayOpen } from './utils/overlay-stack.ts';
+import { isWindows } from './utils/platform.ts';
 import {
   MENU_ACTION_EVENT,
   resolveMenuAction,
@@ -88,6 +90,7 @@ function operationLabel(state: RepositoryState): string {
   return state === 'cherrypick' ? 'cherry-pick' : state;
 }
 import './components/toolbar/gn-toolbar.ts';
+import './components/toolbar/gn-title-bar.ts';
 import './components/welcome/gn-welcome.ts';
 import './components/graph/gn-graph-canvas.ts';
 import './components/panels/gn-diff-view.ts';
@@ -5834,9 +5837,9 @@ export class AppShell extends LitElement {
     });
   }
 
-  /** Run the action a native menu item stands for. */
-  private handleAppMenuAction(id: string): void {
-    if (shouldSuppressMenuAction(id)) return;
+  /** Run the same action from either presentation of the application menu. */
+  private handleAppMenuAction(id: string, native = true): void {
+    if (native && shouldSuppressMenuAction(id)) return;
 
     const action = resolveMenuAction(id, this.getPaletteCommands(), this.appMenuShellHandlers());
     if (!action) {
@@ -6923,6 +6926,7 @@ export class AppShell extends LitElement {
   }
 
   render() {
+    const integratedTitleBar = isTauri() && isWindows();
     return html`
       <a class="skip-link" href="#main-content" @click=${(e: Event) => {
         e.preventDefault();
@@ -6934,12 +6938,17 @@ export class AppShell extends LitElement {
 
       ${this.renderWindowDropOverlay()}
 
+      ${integratedTitleBar ? html`
+        <gn-title-bar
+          .hasRepository=${this.hasOpenRepository()}
+          @app-menu-select=${(event: CustomEvent<string>) => this.handleAppMenuAction(event.detail, false)}
+        ></gn-title-bar>
+      ` : nothing}
       <gn-toolbar
+        .integratedTitleBar=${integratedTitleBar}
         .sidebarExpanded=${this.leftPanelVisible}
         @toggle-repository-sidebar=${this.toggleLeftPanel}
         @checkout-branch=${this.handleCheckoutBranch}
-        @open-settings=${() => { dialogs.open('settings'); }}
-        @open-shortcuts=${() => { dialogs.open('shortcuts'); }}
         @open-command-palette=${() => {
             // Through openCommandPalette, like Ctrl+P. Setting the flag alone
             // skipped the loader, so the toolbar button opened a palette with

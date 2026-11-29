@@ -1008,10 +1008,6 @@
   <source>Command Palette</source>
   <target>Paleta de comandos</target>
 </trans-unit>
-<trans-unit id="saea654a058766cd3">
-  <source>Keyboard Shortcuts (?)</source>
-  <target>Atajos de teclado (?)</target>
-</trans-unit>
 <trans-unit id="s49213f6563f37637">
   <source>Keyboard Shortcuts</source>
   <target>Atajos de teclado</target>
@@ -1200,10 +1196,6 @@
   <source>No branch</source>
   <target>Sin rama</target>
 </trans-unit>
-<trans-unit id="s4f4df9b2d34ceed2">
-  <source>Toggle dark theme</source>
-  <target>Alternar tema oscuro</target>
-</trans-unit>
 <trans-unit id="s12b427464794ca03">
   <source>Fetch</source>
   <target>Fetch</target>
@@ -1243,9 +1235,105 @@
 <trans-unit id="sd1f81284eeb7b503">
   <source>File</source>
   <target>Archivo</target></trans-unit>
+<trans-unit id="s79c469e095f50382">
+  <source>Close Repository Tab</source>
+  <target>Cerrar pestaña del repositorio</target></trans-unit>
+<trans-unit id="s73be7d8b1f3a4629">
+  <source>Close Window</source>
+  <target>Cerrar ventana</target></trans-unit>
+<trans-unit id="s2ad009915a807c75">
+  <source>Repository</source>
+  <target>Repositorio</target></trans-unit>
+<trans-unit id="s4b10686b871c0de0">
+  <source>Sync Branches with Remote</source>
+  <target>Sincronizar ramas con el remoto</target></trans-unit>
+<trans-unit id="s023b9c826ed391f1">
+  <source>Sync Tags with Remote</source>
+  <target>Sincronizar etiquetas con el remoto</target></trans-unit>
+<trans-unit id="scaf478f6e0a25640">
+  <source>Remotes</source>
+  <target>Remotos</target></trans-unit>
+<trans-unit id="s8e308d9eebc2d01a">
+  <source>Clean Working Directory</source>
+  <target>Limpiar el directorio de trabajo</target></trans-unit>
+<trans-unit id="s97475ef32a7550a7">
+  <source>Bisect</source>
+  <target>Bisección</target></trans-unit>
+<trans-unit id="sc0f4254f45363d61">
+  <source>Worktrees</source>
+  <target>Árboles de trabajo</target></trans-unit>
+<trans-unit id="sd1dc3c7a6f4ca2fa">
+  <source>Submodules</source>
+  <target>Submódulos</target></trans-unit>
+<trans-unit id="sf8cf5f7f3c8e2900">
+  <source>Git LFS</source>
+  <target>Git LFS</target></trans-unit>
+<trans-unit id="s4d858ae153b5477b">
+  <source>Hooks</source>
+  <target>Hooks</target></trans-unit>
+<trans-unit id="sb3a1130191d774ed">
+  <source>Git Configuration</source>
+  <target>Configuración de Git</target></trans-unit>
+<trans-unit id="s20308a00db3336ee">
+  <source>.gitignore &amp; .gitattributes</source>
+  <target>.gitignore y .gitattributes</target></trans-unit>
+<trans-unit id="s189cc15aa0e440d0">
+  <source>Repository Health &amp; Maintenance</source>
+  <target>Estado y mantenimiento del repositorio</target></trans-unit>
 <trans-unit id="s7a07940a2b62f185">
   <source>Branch</source>
   <target>Rama</target></trans-unit>
+<trans-unit id="sb4b253c20d6919bb">
+  <source>New Branch</source>
+  <target>Nueva rama</target></trans-unit>
+<trans-unit id="sc4525d2fe5250dbb">
+  <source>Switch Branch</source>
+  <target>Cambiar de rama</target></trans-unit>
+<trans-unit id="sa26402c7e86309a0">
+  <source>Compare Branches</source>
+  <target>Comparar ramas</target></trans-unit>
+<trans-unit id="s8f14771423b3b459">
+  <source>Clean Up Branches</source>
+  <target>Limpiar ramas</target></trans-unit>
+<trans-unit id="s7f59f507e02a2f38">
+  <source>View</source>
+  <target>Ver</target></trans-unit>
+<trans-unit id="s7ee8ef5ebb994fe0">
+  <source>Toggle Left Panel</source>
+  <target>Mostrar u ocultar el panel izquierdo</target></trans-unit>
+<trans-unit id="s5b926963fb2a08e1">
+  <source>Toggle Right Panel</source>
+  <target>Mostrar u ocultar el panel derecho</target></trans-unit>
+<trans-unit id="s226e287b28284784">
+  <source>Toggle Output Panel</source>
+  <target>Mostrar u ocultar el panel de salida</target></trans-unit>
+<trans-unit id="s352719d86112de9a">
+  <source>Help</source>
+  <target>Ayuda</target></trans-unit>
+<trans-unit id="s25e25271f6c45c2e">
+  <source>About Gitduda</source>
+  <target>Acerca de Gitduda</target></trans-unit>
+<trans-unit id="s9df8b2be92f784df">
+  <source>Restore Down</source>
+  <target>Restaurar tamaño</target></trans-unit>
+<trans-unit id="s2b3441b8eece504f">
+  <source>Maximize</source>
+  <target>Maximizar</target></trans-unit>
+<trans-unit id="sfb56f4fc1503ba50">
+  <source>Application Menu</source>
+  <target>Menú de la aplicación</target></trans-unit>
+<trans-unit id="sb85b8efd39f3c6a1">
+  <source>Window Controls</source>
+  <target>Controles de la ventana</target></trans-unit>
+<trans-unit id="s1c109a21525649fd">
+  <source>Minimize</source>
+  <target>Minimizar</target></trans-unit>
+<trans-unit id="s37226ca9a7300b32">
+  <source>Repository Actions</source>
+  <target>Acciones del repositorio</target></trans-unit>
+<trans-unit id="se7e6802be92d5907">
+  <source>New Repository</source>
+  <target>Nuevo repositorio</target></trans-unit>
 <trans-unit id="s6c76b294d740446c">
   <source>Activity</source>
   <target>Actividad</target>

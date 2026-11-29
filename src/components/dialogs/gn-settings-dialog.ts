@@ -1722,7 +1722,7 @@ export class GnSettingsDialog extends LitElement {
 
           <div class="setting-row">
             <div class="setting-label">
-              <span class="setting-name">${msg('Theme')}</span>
+              <label class="setting-name" for="theme-select">${msg('Theme')}</label>
               <span class="setting-description">${msg('Choose your preferred color scheme')}</span>
             </div>
             <select id="theme-select" .value=${this.theme} @change=${this.handleThemeChange}>

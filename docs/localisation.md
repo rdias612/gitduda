@@ -26,6 +26,7 @@ call site is here, and nothing else in `src/` has one.
 - `src/components/sidebar/gn-commit-panel.ts` — draft indicator, issue search, and commit references.
 - `src/components/sidebar/gn-file-status.ts` — staging section headings.
 - `src/components/panels/gn-analytics-panel.ts` — activity periods, timeline, changed files, and repository inventory.
+- `src/components/toolbar/gn-title-bar.ts` — the Windows title bar and application menus.
 - `src/components/toolbar/gn-toolbar.ts` — the workspace and repository
   switcher, tab actions, toolbar shortcuts and their accessible labels.
 - `src/components/welcome/gn-welcome.ts` — the whole component, including its

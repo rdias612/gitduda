@@ -335,6 +335,11 @@ pub fn init_app_menu(app: &AppHandle) -> tauri::Result<()> {
         }
     });
 
+    // Keep the native menu's accelerators while the Windows title bar presents
+    // the menu in the webview.
+    #[cfg(target_os = "windows")]
+    app.hide_menu()?;
+
     tracing::info!("Application menu installed");
     Ok(())
 }

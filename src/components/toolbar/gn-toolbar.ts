@@ -6,8 +6,10 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state, query } from 'lit/decorators.js';
 import { localized, msg, str } from '@lit/localize';
+import appIcon from '../../../src-tauri/icons/32x32.png';
 import { sharedStyles } from '../../styles/shared-styles.ts';
-import { repositoryStore, settingsStore, workspaceStore, type OpenRepository } from '../../stores/index.ts';
+import { settingsIcon } from './settings-icon.ts';
+import { repositoryStore, workspaceStore, type OpenRepository } from '../../stores/index.ts';
 import { openRepository } from '../../services/git.service.ts';
 import { openWorkspace } from '../../services/workspace.service.ts';
 import { openRepositoryDialog } from '../../services/dialog.service.ts';
@@ -30,7 +32,7 @@ import './gn-search-bar.ts';
 import type { GnCloneDialog } from '../dialogs/gn-clone-dialog.ts';
 import type { GnInitDialog } from '../dialogs/gn-init-dialog.ts';
 import type { GnSearchBar, SearchFilter } from './gn-search-bar.ts';
-import { isTopOverlay } from '../../utils/overlay-stack.ts';
+import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts';
 import { RefLockController, isPushRunning } from '../../utils/ref-lock.ts';
 import {
   knownToHaveNoRemote,
@@ -78,6 +80,56 @@ export class GnToolbar extends LitElement {
         -webkit-app-region: no-drag;
       }
 
+      :host([integrated-title-bar]) {
+        min-height: 46px;
+        padding-inline-end: var(--spacing-sm);
+        -webkit-app-region: no-drag;
+      }
+
+      :host([integrated-title-bar]) .tabs-container { min-height: 45px; }
+      :host([integrated-title-bar]) .tabs { flex: 0 1 auto; }
+      :host([integrated-title-bar]) .scroll-btn:not(.visible) { visibility: hidden; }
+      :host([integrated-title-bar]) .menu-buttons { padding-inline-start: 10px; }
+      :host([integrated-title-bar]) .branch-select { max-width: clamp(120px, 19vw, 292px); }
+      :host([integrated-title-bar]) .remote-actions {
+        border-inline-start: 0;
+        border-inline-end: 1px solid var(--color-border);
+      }
+      :host([integrated-title-bar]) .menu-btn.active {
+        background: var(--color-primary-bg);
+        color: var(--color-primary);
+      }
+
+      .toolbar-popover {
+        position: fixed;
+        inset: 79px auto auto var(--repository-actions-left, 10px);
+        min-width: 176px;
+        margin: 0;
+        padding: var(--spacing-xs);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-tertiary);
+        color: var(--color-text-primary);
+        box-shadow: var(--shadow-lg);
+      }
+
+      .toolbar-popover button {
+        display: block;
+        width: 100%;
+        padding: 6px var(--spacing-sm);
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        font-size: var(--font-size-sm);
+        text-align: start;
+        cursor: pointer;
+      }
+
+      .toolbar-popover button:hover { background: var(--color-bg-hover); }
+      .toolbar-popover button:disabled { color: var(--color-text-muted); cursor: default; }
+
       .menu-buttons {
         display: flex;
         gap: var(--spacing-xs);
@@ -94,13 +146,8 @@ export class GnToolbar extends LitElement {
         white-space: nowrap;
       }
 
-      .repository-brand svg {
-        width: 20px;
-        height: 20px;
-        padding: 3px;
-        border-radius: var(--radius-sm);
-        background: var(--color-primary);
-        color: var(--color-text-inverse);
+      .repository-brand img {
+        flex: none;
       }
 
       .branch-select {
@@ -563,13 +610,18 @@ export class GnToolbar extends LitElement {
       }
 
       @media (max-width: 1220px) {
-        .remote-label {
+        :host(:not([integrated-title-bar])) .remote-label {
           display: none;
         }
 
-        .remote-btn {
+        :host(:not([integrated-title-bar])) .remote-btn {
           width: 32px;
         }
+      }
+
+      @media (max-width: 940px) {
+        :host([integrated-title-bar]) .remote-label { display: none; }
+        :host([integrated-title-bar]) .remote-btn { width: 30px; }
       }
 
       /* Nothing to pull/push right now: still clickable (the counts are only
@@ -621,6 +673,7 @@ export class GnToolbar extends LitElement {
   ];
 
   @property({ type: Boolean }) sidebarExpanded = true;
+  @property({ type: Boolean, reflect: true, attribute: 'integrated-title-bar' }) integratedTitleBar = false;
   @state() private openRepositories: OpenRepository[] = [];
   @state() private activeIndex = -1;
   @state() private isLoading = false;
@@ -647,8 +700,6 @@ export class GnToolbar extends LitElement {
 
   private unsubscribe?: () => void;
   private unsubscribeWorkspaces?: () => void;
-  private unsubscribeSettings?: () => void;
-  private readonly darkThemePreference = window.matchMedia('(prefers-color-scheme: dark)');
   private _resizeObserver?: ResizeObserver;
   private focusSearchOnUpdate = false;
 
@@ -678,10 +729,6 @@ export class GnToolbar extends LitElement {
 
     this.syncWorkspaces(workspaceStore.getState());
     this.unsubscribeWorkspaces = workspaceStore.subscribe((state) => this.syncWorkspaces(state));
-    this.unsubscribeSettings = settingsStore.subscribe((state, previous) => {
-      if (state.theme !== previous.theme) this.requestUpdate();
-    });
-    this.darkThemePreference.addEventListener('change', this.handleThemePreferenceChange);
 
     // Listen for focus-search event from app-shell
     this.addEventListener('focus-search', this.openSearch);
@@ -710,8 +757,6 @@ export class GnToolbar extends LitElement {
     super.disconnectedCallback();
     this.unsubscribe?.();
     this.unsubscribeWorkspaces?.();
-    this.unsubscribeSettings?.();
-    this.darkThemePreference.removeEventListener('change', this.handleThemePreferenceChange);
     this._resizeObserver?.disconnect();
     this.removeEventListener('focus-search', this.openSearch);
     this.removeEventListener('open-repository', this.handleMenuOpenRepo);
@@ -721,6 +766,7 @@ export class GnToolbar extends LitElement {
       document.removeEventListener('keydown', this.handleMenuEscape, { capture: true });
       this.menuEscapeListenerAttached = false;
     }
+    this.renderRoot.querySelectorAll('.toolbar-popover').forEach(removeOverlay);
   }
 
   private syncWorkspaces(state: ReturnType<typeof workspaceStore.getState>): void {
@@ -1154,19 +1200,6 @@ export class GnToolbar extends LitElement {
     this.requestUpdate();
   };
 
-  private handleThemePreferenceChange = (): void => {
-    if (settingsStore.getState().theme === 'system') this.requestUpdate();
-  };
-
-  private get isDarkTheme(): boolean {
-    const { theme } = settingsStore.getState();
-    return theme === 'dark' || (theme === 'system' && this.darkThemePreference.matches);
-  }
-
-  private handleToggleTheme(): void {
-    settingsStore.getState().setTheme(this.isDarkTheme ? 'light' : 'dark');
-  }
-
   private async checkSemanticAvailability(repoPath: string): Promise<void> {
     let isReady = false;
     try {
@@ -1241,13 +1274,6 @@ export class GnToolbar extends LitElement {
 
   private handleOpenSettings(): void {
     this.dispatchEvent(new CustomEvent('open-settings', {
-      bubbles: true,
-      composed: true,
-    }));
-  }
-
-  private handleOpenShortcuts(): void {
-    this.dispatchEvent(new CustomEvent('open-shortcuts', {
       bubbles: true,
       composed: true,
     }));
@@ -1413,14 +1439,43 @@ export class GnToolbar extends LitElement {
     }));
   }
 
-  private renderThemeButton() {
+  private handlePopoverToggle(event: ToggleEvent): void {
+    const popover = event.currentTarget as HTMLElement;
+    if (event.newState === 'open') {
+      const trigger = this.renderRoot.querySelector(`[popovertarget="${popover.id}"]`);
+      if (trigger) {
+        popover.style.setProperty('--repository-actions-left', `${trigger.getBoundingClientRect().left}px`);
+      }
+      pushOverlay(popover);
+    } else {
+      removeOverlay(popover);
+    }
+  }
+
+  private popoverAction(event: Event, action: () => void): void {
+    const button = event.currentTarget as HTMLButtonElement;
+    button.closest<HTMLElement>('.toolbar-popover')?.hidePopover();
+    action();
+  }
+
+  private renderRepositoryActions() {
+    const label = msg('Repository Actions');
     return html`
-      <button class="menu-btn" aria-label=${msg('Toggle dark theme')} title=${msg('Toggle dark theme')}
-        aria-pressed=${this.isDarkTheme} @click=${this.handleToggleTheme}>
-        ${this.isDarkTheme
-          ? html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"></path></svg>`
-          : html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19m0-14-1.5 1.5m-11 11L5 19"></path></svg>`}
+      <button class="menu-btn" type="button" popovertarget="repository-actions"
+        aria-label=${label} title=${label}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+        </svg>
       </button>
+      <div id="repository-actions" class="toolbar-popover" popover role="group" aria-label=${label}
+        @beforetoggle=${this.handlePopoverToggle}>
+        <button type="button" autofocus ?disabled=${this.isLoading}
+          @click=${(event: Event) => this.popoverAction(event, () => void this.handleOpenRepo())}>${msg('Open Repository')}</button>
+        <button type="button" ?disabled=${this.isLoading}
+          @click=${(event: Event) => this.popoverAction(event, () => this.handleCloneRepo())}>${msg('Clone Repository')}</button>
+        <button type="button"
+          @click=${(event: Event) => this.popoverAction(event, () => this.handleInitRepo())}>${msg('New Repository')}</button>
+      </div>
     `;
   }
 
@@ -1649,13 +1704,12 @@ export class GnToolbar extends LitElement {
               <rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M9 4v16"></path>
             </svg>
           </button>
-          <div class="repository-brand">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <circle cx="6" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="10" r="3"></circle><path d="M6 9v6m3-8 6 2"></path>
-            </svg>
+          ${this.integratedTitleBar ? nothing : html`<div class="repository-brand">
+            <img src=${appIcon} width="20" height="20" alt="" draggable="false">
             <span>Gitduda</span>
-          </div>
+          </div>`}
         ` : nothing}
+        ${this.integratedTitleBar ? this.renderRepositoryActions() : html`
         <button
           class="menu-btn"
           title=${msg('Open Repository')}
@@ -1692,6 +1746,7 @@ export class GnToolbar extends LitElement {
             <line x1="5" y1="12" x2="19" y2="12"></line>
           </svg>
         </button>
+        `}
         <button
           class="menu-btn"
           title=${msg('Workspaces')}
@@ -1823,39 +1878,17 @@ export class GnToolbar extends LitElement {
             <line x1="9" y1="12" x2="13" y2="12"></line>
           </svg>
         </button>
-        <button
-          class="menu-btn"
-          title=${msg('Keyboard Shortcuts (?)')}
-          aria-label=${msg('Keyboard Shortcuts')}
-          @click=${this.handleOpenShortcuts}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <rect x="2" y="4" width="20" height="16" rx="2" ry="2"></rect>
-            <path d="M6 8h.01"></path>
-            <path d="M10 8h.01"></path>
-            <path d="M14 8h.01"></path>
-            <path d="M18 8h.01"></path>
-            <path d="M8 12h.01"></path>
-            <path d="M12 12h.01"></path>
-            <path d="M16 12h.01"></path>
-            <path d="M7 16h10"></path>
-          </svg>
-        </button>
-        <button
-          class="menu-btn"
-          title=${msg('Settings')}
-          aria-label=${msg('Settings')}
-          @click=${this.handleOpenSettings}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-          </svg>
-        </button>
-      </div>
-
-      <div class="toolbar-section">
-        ${this.renderThemeButton()}
+        ${this.integratedTitleBar ? nothing : html`
+          <button
+            class="menu-btn"
+            type="button"
+            title=${msg('Settings')}
+            aria-label=${msg('Settings')}
+            @click=${this.handleOpenSettings}
+          >
+            ${settingsIcon}
+          </button>
+        `}
       </div>
 
       ${this.showSearch && this.activeRepo ? html`

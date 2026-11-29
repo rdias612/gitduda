@@ -20,6 +20,7 @@ import { test } from 'node:test';
 
 const RUST_MENU = 'src-tauri/src/menu.rs';
 const TS_MENU = 'src/services/app-menu.service.ts';
+const WINDOWS_MENU = 'src/components/toolbar/gn-title-bar.ts';
 
 /** Items declared by the Rust menu table, in display order. */
 function parseRustMenu(source) {
@@ -111,4 +112,11 @@ test('repository-scoped flags agree on both sides', () => {
         'the native item would be clickable with no repository open, or greyed out with one'
     );
   }
+});
+
+test('the Windows title bar exposes the same application menu actions in order', () => {
+  const source = readFileSync(WINDOWS_MENU, 'utf8');
+  const ids = [...source.matchAll(/\['([a-z-]+)', msg\(/g)].map((match) => match[1]);
+  assert.equal(ids.filter((id) => id === 'close-window').length, 1);
+  assert.deepEqual(ids.filter((id) => id !== 'close-window'), rustItems.map((item) => item.id));
 });
