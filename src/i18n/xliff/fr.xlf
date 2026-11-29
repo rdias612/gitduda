@@ -1494,6 +1494,18 @@
 <trans-unit id="s31f1afc1bfe1cb3a">
   <source>Learn more</source>
   <target>En savoir plus</target></trans-unit>
+<trans-unit id="s0f2af9adda74df37">
+  <source>History Layout</source>
+  <target>Disposition de l’historique</target></trans-unit>
+<trans-unit id="s48f33af3de16173f">
+  <source>Place the repository tabs below the commit graph or in the right sidebar.</source>
+  <target>Placez les onglets du dépôt sous le graphe des commits ou dans le panneau latéral droit.</target></trans-unit>
+<trans-unit id="sb760ccd0f6624175">
+  <source>Below the graph (default)</source>
+  <target>Sous le graphe (par défaut)</target></trans-unit>
+<trans-unit id="s6b73b4f93fcaa4e2">
+  <source>Right sidebar (classic)</source>
+  <target>Panneau latéral droit (classique)</target></trans-unit>
 </body>
 </file>
 </xliff>

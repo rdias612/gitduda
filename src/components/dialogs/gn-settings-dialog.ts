@@ -12,6 +12,7 @@ import {
   type Theme,
   type FontSize,
   type Density,
+  type HistoryLayout,
   type GraphColorScheme,
   type PushGuardrailMode,
   type PushGuardrailScope,
@@ -559,6 +560,7 @@ export class GnSettingsDialog extends LitElement {
   @state() private latestVersion = '';
   @state() private fontSize: FontSize = 'medium';
   @state() private density: Density = 'comfortable';
+  @state() private historyLayout: HistoryLayout = 'stacked';
   @state() private graphColorScheme: GraphColorScheme = 'default';
   @state() private graphColorSchemeAuto = true;
   @state() private systemHighContrast = false;
@@ -705,6 +707,7 @@ export class GnSettingsDialog extends LitElement {
     // Same hazard again: the language select and its options render in the same
     // update, so a non-default locale would fall back to the first option.
     this.syncSelectValue('#language-select', this.language);
+    this.syncSelectValue('#history-layout-select', this.historyLayout);
 
     if (this.pendingEditorFocus && !this.loadingEditor) {
       this.renderRoot.querySelector<HTMLSelectElement>('#external-editor-select:enabled')?.focus();
@@ -862,6 +865,7 @@ export class GnSettingsDialog extends LitElement {
     this.theme = settings.theme;
     this.fontSize = settings.fontSize;
     this.density = settings.density;
+    this.historyLayout = settings.historyLayout;
     this.graphColorScheme = settings.graphColorScheme;
     this.graphColorSchemeAuto = settings.graphColorSchemeAuto;
     this.systemHighContrast = settings.systemHighContrast;
@@ -928,6 +932,12 @@ export class GnSettingsDialog extends LitElement {
     const select = e.target as HTMLSelectElement;
     this.density = select.value as Density;
     settingsStore.getState().setDensity(this.density);
+    window.dispatchEvent(new CustomEvent('settings-changed'));
+  }
+
+  private handleHistoryLayoutChange(e: Event): void {
+    this.historyLayout = (e.target as HTMLSelectElement).value as HistoryLayout;
+    settingsStore.getState().setHistoryLayout(this.historyLayout);
     window.dispatchEvent(new CustomEvent('settings-changed'));
   }
 
@@ -1941,6 +1951,20 @@ export class GnSettingsDialog extends LitElement {
               <option value="compact">${msg('Compact')}</option>
               <option value="comfortable">${msg('Comfortable')}</option>
               <option value="spacious">${msg('Spacious')}</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">
+              <label class="setting-name" for="history-layout-select">${msg('History Layout')}</label>
+              <span class="setting-description" id="history-layout-description">
+                ${msg('Place the repository tabs below the commit graph or in the right sidebar.')}
+              </span>
+            </div>
+            <select id="history-layout-select" aria-describedby="history-layout-description"
+              @change=${this.handleHistoryLayoutChange}>
+              <option value="stacked">${msg('Below the graph (default)')}</option>
+              <option value="classic">${msg('Right sidebar (classic)')}</option>
             </select>
           </div>
           `)}

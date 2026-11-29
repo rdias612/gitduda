@@ -12,6 +12,7 @@ import { detectSystemLocale, resolveLocale, setAppLocale, type Locale } from '..
 export type Theme = 'dark' | 'light' | 'system';
 export type FontSize = 'small' | 'medium' | 'large';
 export type Density = 'compact' | 'comfortable' | 'spacious';
+export type HistoryLayout = 'stacked' | 'classic';
 export type GraphColorScheme = 'default' | 'pastel' | 'vibrant' | 'monochrome' | 'high-contrast';
 
 /**
@@ -83,6 +84,7 @@ export interface SettingsState {
   fontSize: FontSize;
   fontFamily: string;
   density: Density;
+  historyLayout: HistoryLayout;
 
   // Git defaults
   defaultBranchName: string;
@@ -150,6 +152,7 @@ export interface SettingsState {
   setFontSize: (size: FontSize) => void;
   setFontFamily: (family: string) => void;
   setDensity: (density: Density) => void;
+  setHistoryLayout: (layout: HistoryLayout) => void;
   setGraphColorScheme: (scheme: GraphColorScheme) => void;
   applySystemContrast: (highContrast: boolean) => void;
   setDefaultBranchName: (name: string) => void;
@@ -187,6 +190,7 @@ const defaultSettings = {
   fontSize: 'medium' as FontSize,
   fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
   density: 'comfortable' as Density,
+  historyLayout: 'stacked' as HistoryLayout,
   defaultBranchName: 'main',
   defaultClonePath: '',
   // Defaults OFF: avatars are images fetched from gravatar.com, which hands a
@@ -350,6 +354,8 @@ export const settingsStore = createStore<SettingsState>()(
         set({ density });
         applyDensity(density);
       },
+
+      setHistoryLayout: (historyLayout) => set({ historyLayout }),
 
       // Choosing a scheme in Settings pins it: the OS high-contrast watcher
       // must never overwrite a deliberate choice.

@@ -1494,6 +1494,18 @@
 <trans-unit id="s31f1afc1bfe1cb3a">
   <source>Learn more</source>
   <target>Más información</target></trans-unit>
+<trans-unit id="s0f2af9adda74df37">
+  <source>History Layout</source>
+  <target>Disposición del historial</target></trans-unit>
+<trans-unit id="s48f33af3de16173f">
+  <source>Place the repository tabs below the commit graph or in the right sidebar.</source>
+  <target>Coloca las pestañas del repositorio debajo del gráfico de commits o en la barra lateral derecha.</target></trans-unit>
+<trans-unit id="sb760ccd0f6624175">
+  <source>Below the graph (default)</source>
+  <target>Debajo del gráfico (predeterminado)</target></trans-unit>
+<trans-unit id="s6b73b4f93fcaa4e2">
+  <source>Right sidebar (classic)</source>
+  <target>Barra lateral derecha (clásico)</target></trans-unit>
 </body>
 </file>
 </xliff>

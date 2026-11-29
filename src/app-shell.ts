@@ -530,6 +530,47 @@ export class AppShell extends LitElement {
         grid-template-rows: minmax(0, var(--history-graph-size)) 8px minmax(0, var(--history-inspector-size));
       }
 
+      .history-split.classic-layout {
+        --classic-panel-width: min(var(--right-panel-width), 47%);
+        --classic-divider-width: 4px;
+        position: relative;
+        grid-template: minmax(0, 1fr) / minmax(0, 1fr) var(--classic-divider-width) var(--classic-panel-width);
+      }
+
+      .classic-layout.sidebar-collapsed {
+        --classic-panel-width: 0px;
+        --classic-divider-width: 0px;
+      }
+
+      .classic-layout .history-lower {
+        grid-column: 3;
+        background: var(--color-bg-secondary);
+      }
+
+      .classic-layout .history-inspector {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .classic-layout .changes-column {
+        flex: 1;
+        min-width: 0;
+      }
+
+      /* Keep each inspector in its tab while covering the graph in the classic layout. */
+      .classic-layout .diff-pane {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-start: 0;
+        inset-inline-end: calc(var(--classic-panel-width) + var(--classic-divider-width));
+        z-index: 1;
+      }
+
+      .history-divider[hidden],
+      .history-panel-heading[hidden],
+      .diff-pane[hidden] {
+        display: none;
+      }
+
       .history-divider {
         position: relative;
         display: grid;
@@ -647,7 +688,7 @@ export class AppShell extends LitElement {
       }
 
       .changes-column {
-        flex: 0 0 min(var(--changes-column-width), 47%);
+        flex: 0 0 min(var(--right-panel-width), 47%);
         min-width: min(238px, 47%);
         min-height: 0;
         background: var(--color-bg-secondary);
@@ -902,7 +943,7 @@ export class AppShell extends LitElement {
 
       .resize-handle-h:hover,
       :host(:is(.resizing-left, .resizing-intersection)) .sidebar-divider,
-      :host(.resizing-right) .changes-divider {
+      :host(.resizing-right) :is(.changes-divider, .classic-divider) {
         background: var(--color-primary);
       }
 
@@ -5077,11 +5118,12 @@ export class AppShell extends LitElement {
       this.resizeStartGraphPercent = this.historyGraphPercent;
     }
     if (type !== 'history') {
-      const isChanges = type === 'right';
-      const column = this.renderRoot?.querySelector(isChanges ? '.changes-column' : '.left-panel');
+      const isRight = type === 'right';
+      const rightColumn = this.isClassicHistoryLayout ? '.history-lower' : '.changes-column';
+      const column = this.renderRoot?.querySelector(isRight ? rightColumn : '.left-panel');
       const renderedWidth = column?.getBoundingClientRect().width;
       this.resizeStartX = e.clientX;
-      this.resizeStartWidth = renderedWidth || (isChanges ? this.rightPanelWidth : this.leftPanelWidth);
+      this.resizeStartWidth = renderedWidth || (isRight ? this.rightPanelWidth : this.leftPanelWidth);
     }
 
     e.preventDefault();
@@ -5117,10 +5159,11 @@ export class AppShell extends LitElement {
       const deltaY = position.y - this.resizeStartY;
       this.setHistoryGraphPercent(this.resizeStartGraphPercent + deltaY * 100 / this.historyResizeHeight);
     }
-    const width = this.resizeStartWidth + position.x - this.resizeStartX;
+    const deltaX = position.x - this.resizeStartX;
     if (this.resizing === 'left' || this.resizing === 'intersection') {
-      this.leftPanelWidth = Math.max(200, Math.min(520, width));
+      this.leftPanelWidth = Math.max(200, Math.min(520, this.resizeStartWidth + deltaX));
     } else if (this.resizing === 'right') {
+      const width = this.resizeStartWidth + (this.isClassicHistoryLayout ? -deltaX : deltaX);
       this.rightPanelWidth = Math.max(238, Math.min(600, width));
     }
   }
@@ -6852,10 +6895,21 @@ export class AppShell extends LitElement {
     return html`<p class="diff-placeholder">${placeholder}</p>`;
   }
 
+  private get isClassicHistoryLayout(): boolean {
+    return settingsStore.getState().historyLayout === 'classic';
+  }
+
   private renderRepositoryViews(repo: OpenRepository) {
     const path = repo.repository.path;
     const history = this.activeRepositoryView === 'history';
     const analytics = this.activeRepositoryView === 'analytics';
+    const classic = this.isClassicHistoryLayout;
+    const showSidebar = !classic || this.rightPanelVisible;
+    const showClassicInspector = classic && (
+      dialogs.isOpen('diff') ||
+      (this.auxiliaryView === this.activeRepositoryView &&
+        (dialogs.isOpen('blame') || dialogs.isOpen('fileHistory')))
+    );
     return html`
       <div class="repository-workspace">
         <header class="panel-heading">
@@ -6867,9 +6921,13 @@ export class AppShell extends LitElement {
             ` : nothing}
           </div>
         </header>
-        <div class="history-split"
-          style="--history-graph-size: ${this.historyGraphPercent}fr; --history-inspector-size: ${100 - this.historyGraphPercent}fr">
-          <div id="history-graph" class="graph-area">
+        <div
+          class="history-split ${classic ? 'classic-layout' : ''} ${showSidebar ? '' : 'sidebar-collapsed'}"
+          style="--history-graph-size: ${this.historyGraphPercent}fr;
+            --history-inspector-size: ${100 - this.historyGraphPercent}fr;
+            --right-panel-width: ${this.rightPanelWidth}px"
+        >
+          <div id="history-graph" class="graph-area" ?inert=${showClassicInspector}>
             <gn-graph-canvas
               repositoryPath=${path}
               .searchFilter=${this.searchFilter}
@@ -6883,6 +6941,7 @@ export class AppShell extends LitElement {
           </div>
           <div
             class="history-divider"
+            ?hidden=${classic}
             role="separator"
             aria-label=${msg('Resize commit graph')}
             aria-orientation="horizontal"
@@ -6897,8 +6956,12 @@ export class AppShell extends LitElement {
           >
             ${this.leftPanelVisible ? html`<span class="resize-intersection" aria-hidden="true"></span>` : nothing}
           </div>
+          ${classic && showSidebar ? html`
+            <div class="resize-handle-h classic-divider"
+              @mousedown=${(e: MouseEvent) => this.handleResizeStart(e, 'right')}></div>
+          ` : nothing}
           <div class="history-lower">
-            <header class="panel-heading history-panel-heading">
+            <header class="panel-heading history-panel-heading" ?hidden=${!showSidebar}>
               ${this.renderRepositoryTabs(repo)}
               ${history && this.rightPanelVisible && this.selectedCommit ? html`
                 <button type="button" @click=${() => this.createTagDialog?.open(this.selectedCommit?.oid)}>
@@ -6915,25 +6978,28 @@ export class AppShell extends LitElement {
                   .githubRepo=${this.commitDetailsGitHub?.repo ?? ''}
                 ></gn-commit-details>
               </div>
-              <div class="diff-pane">${this.renderFileInspector(repo, 'history')}</div>
+              <div class="diff-pane" ?hidden=${classic && !showClassicInspector}>
+                ${this.renderFileInspector(repo, 'history')}
+              </div>
             </section>
             <section id="changes-view" class="workspace-view" role="tabpanel"
-              aria-labelledby="changes-tab" ?hidden=${this.activeRepositoryView !== 'changes'}
-              style="--changes-column-width: ${this.rightPanelWidth}px">
+              aria-labelledby="changes-tab" ?hidden=${this.activeRepositoryView !== 'changes'}>
               <div class="changes-column" ?hidden=${!this.rightPanelVisible}>
                 <gn-changes-panel @commit-draft-changed=${this.handleCommitDraftChanged}></gn-changes-panel>
               </div>
-              <div class="resize-handle-h changes-divider ${this.rightPanelVisible ? '' : 'hidden'}"
+              <div class="resize-handle-h changes-divider ${this.rightPanelVisible && !classic ? '' : 'hidden'}"
                 @mousedown=${(e: MouseEvent) => this.handleResizeStart(e, 'right')}></div>
-              <div class="diff-pane">${this.renderFileInspector(repo, 'changes')}</div>
+              <div class="diff-pane" ?hidden=${classic && !showClassicInspector}>
+                ${this.renderFileInspector(repo, 'changes')}
+              </div>
             </section>
             <section id="analytics-view" class="history-analytics-panel" role="tabpanel"
-              aria-labelledby="analytics-tab" ?hidden=${!analytics}>
+              aria-labelledby="analytics-tab" ?hidden=${!analytics || !showSidebar}>
               <gn-analytics-panel
                 .repositoryPath=${path}
                 .branchName=${repo.currentBranch?.shorthand ?? this.activityBranchRef(repo).replace(/^refs\/heads\//, '')}
                 .branchRef=${this.activityBranchRef(repo)}
-                .active=${analytics}
+                .active=${analytics && showSidebar}
                 @show-activity-period=${this.handleShowActivityPeriod}
               ></gn-analytics-panel>
             </section>
