@@ -66,6 +66,13 @@ interface ContextMenuState {
   x: number;
   y: number;
   branch: Branch | null;
+  /**
+   * The local prefix group ("folder", e.g. "codex") the menu was opened over,
+   * when any. Only the PREFIX is stored: a refresh that ran while the menu was
+   * open replaces `localBranchGroups`, so the group's branches are resolved
+   * again at click time from whatever the list holds now.
+   */
+  groupPrefix: string | null;
 }
 
 /**
@@ -179,7 +186,8 @@ export class GnBranchList extends LitElement {
         color: var(--color-text-secondary);
       }
 
-      .subgroup-header:hover {
+      .subgroup-header:hover,
+      .subgroup-header.context-target {
         background: var(--color-bg-hover);
       }
 
@@ -732,7 +740,7 @@ export class GnBranchList extends LitElement {
     return `${this.repositoryPath}\u0000${groupId}`;
   }
 
-  @state() private contextMenu: ContextMenuState = { visible: false, x: 0, y: 0, branch: null };
+  @state() private contextMenu: ContextMenuState = { visible: false, x: 0, y: 0, branch: null, groupPrefix: null };
   @state() private draggingBranch: Branch | null = null;
   @state() private dropTargetBranch: Branch | null = null;
   @state() private dropAction: 'merge' | 'rebase' | null = null;
@@ -1623,7 +1631,31 @@ export class GnBranchList extends LitElement {
       x: e.clientX,
       y: e.clientY,
       branch,
+      groupPrefix: null,
     };
+  }
+
+  /** Open the context menu over a local prefix group ("folder"). */
+  private handleGroupContextMenu(e: MouseEvent, group: LocalBranchGroup): void {
+    e.preventDefault();
+    e.stopPropagation();
+
+    this.contextMenu = {
+      visible: true,
+      x: e.clientX,
+      y: e.clientY,
+      branch: null,
+      groupPrefix: group.prefix,
+    };
+  }
+
+  /**
+   * The worktree a local branch is checked out in, or null. Worktree branches
+   * cannot be deleted — git refuses with "used by worktree" — so the folder
+   * delete skips them the way checkout reroutes to that worktree's tab.
+   */
+  private worktreeForBranch(branch: Branch): Worktree | null {
+    return this.worktreesByBranch.get(branch.name) ?? this.worktreesByBranch.get(branch.shorthand) ?? null;
   }
 
   private async handleRenameBranch(): Promise<void> {
@@ -1738,6 +1770,149 @@ export class GnBranchList extends LitElement {
         console.error('Delete branch failed:', result.error);
         showToast(`Failed to delete branch: ${result.error?.message ?? 'Unknown error'}`, 'error');
       }
+    } finally {
+      this.releaseOperation(lockedRepo);
+    }
+  }
+
+  /**
+   * "Delete folder branches": delete every LOCAL branch of a prefix group
+   * ("folder") from the context menu opened over its header.
+   *
+   * LOCAL ONLY — no remote is touched, neither its branches nor its refs: each
+   * deletion is a plain `deleteBranch` call, never a `push --delete`. The
+   * current branch (HEAD) and branches checked out in a worktree are skipped —
+   * git refuses to delete either — and listed as kept in the confirm.
+   *
+   * Not-fully-merged branches get ONE escalation confirm for the whole folder
+   * (the same offer the single-branch delete makes per branch) instead of a
+   * prompt per branch.
+   */
+  private async handleDeleteGroupBranches(): Promise<void> {
+    const prefix = this.contextMenu.groupPrefix;
+    // Resolved at click time, not from the menu-open snapshot: a refresh that
+    // ran while the menu was open replaced `localBranchGroups`.
+    const group = prefix ? this.localBranchGroups.find((g) => g.prefix === prefix) : null;
+    // Checked before the claim, so a refused gesture never takes the lock.
+    if (!group) return;
+
+    // Claimed BEFORE the confirm — see handleRenameBranch.
+    const lockedRepo = this.repositoryPath;
+    if (!this.claimOperation(lockedRepo)) return;
+    // Captured BEFORE the confirm await: the deletes must run on the repo the
+    // menu was opened on, even if the user switches tabs while it is up.
+    const repoPath = this.repositoryPath;
+
+    this.contextMenu = { ...this.contextMenu, visible: false };
+
+    const deletable: Branch[] = [];
+    const kept: string[] = [];
+    for (const branch of group.branches) {
+      if (branch.isHead || this.worktreeForBranch(branch)) {
+        kept.push(branch.shorthand);
+      } else {
+        deletable.push(branch);
+      }
+    }
+
+    if (deletable.length === 0) {
+      this.releaseOperation(lockedRepo);
+      showToast(`No deletable branches in "${group.displayName}"`, 'info');
+      return;
+    }
+
+    const keptNote = kept.length > 0
+      ? `\n\nKept: ${kept.join(', ')}${kept.length === 1 ? ' (current branch or checked out in a worktree)' : ' (current branch or checked out in a worktree)'}.`
+      : '';
+    const confirmed = await showConfirm(
+      'Delete Folder Branches',
+      `Delete ${deletable.length} local branch${deletable.length === 1 ? '' : 'es'} in "${group.displayName}"?\n\n` +
+        deletable.map((b) => b.shorthand).join('\n') +
+        keptNote +
+        `\n\nRemote branches are not touched. This action cannot be undone.`,
+      'warning',
+    );
+
+    if (!confirmed) {
+      this.releaseOperation(lockedRepo);
+      return;
+    }
+
+    try {
+      const deleted: string[] = [];
+      const notMerged: Branch[] = [];
+      const failed: string[] = [];
+
+      for (const branch of deletable) {
+        const result = await gitService.deleteBranch(repoPath, branch.name, false);
+        if (result.success) {
+          deleted.push(branch.shorthand);
+        // Same refusal the single-branch delete escalates on: a branch whose
+        // changes were squash-merged is not an ancestor of HEAD, so it needs
+        // force. One confirm for the whole folder, not one per branch.
+        } else if (/not fully merged/i.test(result.error?.message ?? '')) {
+          notMerged.push(branch);
+        } else {
+          failed.push(`${branch.shorthand}: ${result.error?.message ?? 'Unknown error'}`);
+        }
+      }
+
+      const keptUnmerged: string[] = [];
+      if (notMerged.length > 0) {
+        const forceConfirmed = await showConfirm(
+          'Branches Not Fully Merged',
+          `These branches in "${group.displayName}" are not fully merged (their changes may have been squash-merged):\n\n` +
+            notMerged.map((b) => b.shorthand).join('\n') +
+            `\n\nForce delete them anyway?\n\nThis action cannot be undone.`,
+          'warning',
+        );
+        if (forceConfirmed) {
+          for (const branch of notMerged) {
+            const result = await gitService.deleteBranch(repoPath, branch.name, true);
+            if (result.success) {
+              deleted.push(branch.shorthand);
+            } else {
+              failed.push(`${branch.shorthand}: ${result.error?.message ?? 'Unknown error'}`);
+            }
+          }
+        } else {
+          keptUnmerged.push(...notMerged.map((b) => b.shorthand));
+        }
+      }
+
+      await this.loadBranches();
+      this.dispatchBranchesChanged(repoPath);
+
+      // A folder often holds many branches and the list may be filtered or
+      // scrolled away from it, so the outcome is reported — and any branch
+      // that was NOT deleted is named, per the single-branch flow.
+      const summary: string[] = [];
+      if (deleted.length > 0) {
+        summary.push(
+          `Deleted ${deleted.length} branch${deleted.length === 1 ? '' : 'es'} from "${group.displayName}"`,
+        );
+      }
+      if (keptUnmerged.length > 0) {
+        summary.push(`Kept not fully merged: ${keptUnmerged.join(', ')}`);
+      }
+      if (failed.length > 0) {
+        summary.push(`Failed: ${failed.join('; ')}`);
+      }
+      if (summary.length === 0) {
+        summary.push(`No branches deleted from "${group.displayName}"`);
+      }
+      showToast(
+        summary.join('. '),
+        // A kept not-fully-merged branch is the single-branch flow's warning
+        // case, even when NOTHING was deleted (the user declined force).
+        failed.length > 0
+          ? 'error'
+          : keptUnmerged.length > 0
+            ? 'warning'
+            : deleted.length === 0
+              ? 'info'
+              : 'success',
+      );
     } finally {
       this.releaseOperation(lockedRepo);
     }
@@ -2709,16 +2884,18 @@ export class GnBranchList extends LitElement {
     // For prefix groups, render as collapsible subgroup
     const groupId = `local-${group.prefix}`;
     const expanded = this.expandedGroups.has(groupId);
+    const isMenuTarget = this.contextMenu.visible && this.contextMenu.groupPrefix === group.prefix;
 
     return html`
       <div class="subgroup">
-        <div class="subgroup-header"
+        <div class="subgroup-header ${isMenuTarget ? 'context-target' : ''}"
           role="button"
           tabindex="0"
           aria-expanded=${expanded}
           aria-label="${group.displayName} branch group, ${filteredBranches.length} branches"
           @click=${() => this.toggleGroup(groupId)}
           @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.toggleGroup(groupId); } }}
+          @contextmenu=${(e: MouseEvent) => this.handleGroupContextMenu(e, group)}
         >
           <svg class="chevron ${expanded ? 'expanded' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="9 18 15 12 9 6"></polyline>
@@ -2824,9 +3001,63 @@ export class GnBranchList extends LitElement {
     }
   }
 
+  /**
+   * The context menu opened over a local prefix group ("folder"): one delete
+   * entry for the folder's LOCAL branches, remote untouched. Shares the
+   * branch menu's classes so document-click, Escape and keyboard navigation
+   * treat it identically.
+   */
+  private renderGroupContextMenu() {
+    if (!this.contextMenu.visible || !this.contextMenu.groupPrefix) return nothing;
+
+    // Resolved at render time: the group may have vanished (every branch
+    // deleted elsewhere) while the menu was open, and then there is nothing
+    // left to act on.
+    const group = this.localBranchGroups.find((g) => g.prefix === this.contextMenu.groupPrefix);
+    if (!group) return nothing;
+
+    const deletable = group.branches.filter((b) => !b.isHead && !this.worktreeForBranch(b));
+    const keptCount = group.branches.length - deletable.length;
+    const label =
+      deletable.length > 0
+        ? `Delete ${deletable.length} branch${deletable.length === 1 ? '' : 'es'} locally`
+        : 'No deletable branches';
+    const title =
+      deletable.length > 0
+        ? `Deletes every local branch in "${group.displayName}" — the remote is not touched` +
+          (keptCount > 0
+            ? `. Keeps ${keptCount} branch${keptCount === 1 ? '' : 'es'} (current branch or checked out in a worktree).`
+            : '')
+        : `Every branch in "${group.displayName}" is the current branch or checked out in a worktree`;
+
+    return html`
+      <div
+        class="context-menu"
+        role="menu"
+        aria-label="Folder actions"
+        style="left: ${this.contextMenu.x}px; top: ${this.contextMenu.y}px;"
+        @click=${(e: Event) => e.stopPropagation()}
+        @keydown=${(e: KeyboardEvent) => this.handleContextMenuKeydown(e)}
+      >
+        <button
+          class="context-menu-item danger"
+          role="menuitem"
+          ?disabled=${this.operationInProgress || deletable.length === 0}
+          title=${title}
+          @click=${this.handleDeleteGroupBranches}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"></path>
+          </svg>
+          ${label}
+        </button>
+      </div>
+    `;
+  }
+
   private renderContextMenu() {
     if (!this.contextMenu.visible || !this.contextMenu.branch) return nothing;
-
     const branch = this.contextMenu.branch;
     const isLocal = !branch.isRemote;
     const isHead = branch.isHead;
@@ -3314,6 +3545,7 @@ export class GnBranchList extends LitElement {
       })}
 
       ${this.renderContextMenu()}
+      ${this.renderGroupContextMenu()}
     `;
   }
 }
