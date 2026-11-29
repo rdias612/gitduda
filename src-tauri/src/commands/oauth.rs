@@ -635,7 +635,10 @@ pub async fn oauth_start_github_device_flow(
         GITHUB_DEVICE_CODE_URL,
         &[
             ("client_id", &client_id),
-            ("scope", github_scopes(github_workflow_access.unwrap_or(false))),
+            (
+                "scope",
+                github_scopes(github_workflow_access.unwrap_or(false)),
+            ),
         ],
     )
     .await
@@ -660,9 +663,15 @@ pub async fn oauth_poll_github_device_flow(
         GitHubDeviceTokenResponse::Error { error } => match error.as_str() {
             "authorization_pending" => Ok(GitHubDevicePoll::Pending),
             "slow_down" => Ok(GitHubDevicePoll::SlowDown),
-            "access_denied" => Err(GitdudaError::OAuth("GitHub sign-in was declined".to_string())),
-            "expired_token" => Err(GitdudaError::OAuth("GitHub sign-in code expired. Sign in again.".to_string())),
-            _ => Err(GitdudaError::OAuth("GitHub could not complete sign-in".to_string())),
+            "access_denied" => Err(GitdudaError::OAuth(
+                "GitHub sign-in was declined".to_string(),
+            )),
+            "expired_token" => Err(GitdudaError::OAuth(
+                "GitHub sign-in code expired. Sign in again.".to_string(),
+            )),
+            _ => Err(GitdudaError::OAuth(
+                "GitHub could not complete sign-in".to_string(),
+            )),
         },
     }
 }
