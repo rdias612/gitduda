@@ -5,10 +5,9 @@
 //! responses to stdout, one per line. Notifications (answered with 202) produce
 //! no output. The bridge only ever talks to a loopback address.
 //!
-//! Configuration comes from the environment so client config files can set it:
-//! - `GITDUDA_MCP_TOKEN` (required): a client token from Settings > MCP Server
-//! - `GITDUDA_MCP_URL` (optional): defaults to `http://127.0.0.1:3001/mcp`
+//! Environment variables override the local Gitduda bridge configuration.
 
+use super::local_config;
 use std::io::{BufRead, Write};
 
 use serde_json::{json, Value};
@@ -19,7 +18,7 @@ pub const DEFAULT_URL: &str = "http://127.0.0.1:3001/mcp";
 /// repository contents, anywhere but this machine.
 pub fn validate_local_url(url: &str) -> Result<(), String> {
     let parsed = url::Url::parse(url).map_err(|e| format!("Invalid GITDUDA_MCP_URL: {e}"))?;
-    if parsed.scheme() != "http" {
+    if parsed.scheme() != "http" || !parsed.username().is_empty() || parsed.password().is_some() {
         return Err("GITDUDA_MCP_URL must be an http:// loopback address".to_string());
     }
     match parsed.host() {
@@ -46,6 +45,7 @@ pub async fn bridge<R: BufRead, W: Write>(
     validate_local_url(url)?;
     let client = reqwest::Client::builder()
         .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| e.to_string())?;
     for line in input.lines() {
@@ -68,6 +68,9 @@ pub async fn bridge<R: BufRead, W: Write>(
             .await
         {
             Ok(resp) if resp.status().as_u16() == 202 => None,
+            Ok(resp) if matches!(resp.status().as_u16(), 401 | 403) => {
+                Some(error_line(id, -32603, "Gitduda denied access"))
+            }
             Ok(resp) => {
                 let status = resp.status();
                 let body = resp.text().await.unwrap_or_default();
@@ -101,16 +104,46 @@ pub async fn bridge<R: BufRead, W: Write>(
     Ok(())
 }
 
+fn resolve_env_and_config(
+    token: Option<String>,
+    url: Option<String>,
+    path: Option<&std::path::Path>,
+) -> Result<(String, String), String> {
+    let token = token.filter(|t| !t.trim().is_empty());
+    let url = url.filter(|u| !u.trim().is_empty());
+    let file = if token.is_none() || url.is_none() {
+        match path.map(local_config::read_local_config).transpose() {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => return Err("Cannot read local Gitduda MCP configuration".into()),
+        }
+    } else {
+        None
+    };
+    let url = url
+        .or_else(|| file.as_ref().map(|f| f.url.clone()))
+        .unwrap_or_else(|| DEFAULT_URL.into());
+    validate_local_url(&url)?;
+    let token = token
+        .or_else(|| file.map(|f| f.token))
+        .filter(|t| !t.trim().is_empty())
+        .ok_or("Set GITDUDA_MCP_TOKEN or start the MCP server in Gitduda")?;
+    Ok((url, token))
+}
+
 /// Entry point for `gitduda --mcp-stdio`. Returns the process exit code.
 pub fn run_from_env() -> i32 {
-    let token = match std::env::var("GITDUDA_MCP_TOKEN") {
-        Ok(t) if !t.trim().is_empty() => t,
-        _ => {
-            eprintln!("gitduda --mcp-stdio: set GITDUDA_MCP_TOKEN to a client token from Gitduda (Settings > MCP Server)");
+    let (url, token) = match resolve_env_and_config(
+        std::env::var("GITDUDA_MCP_TOKEN").ok(),
+        std::env::var("GITDUDA_MCP_URL").ok(),
+        local_config::default_path().as_deref(),
+    ) {
+        Ok(config) => config,
+        Err(message) => {
+            eprintln!("gitduda --mcp-stdio: {message}");
             return 2;
         }
     };
-    let url = std::env::var("GITDUDA_MCP_URL").unwrap_or_else(|_| DEFAULT_URL.to_string());
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -135,6 +168,21 @@ pub fn run_from_env() -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn environment_overrides_each_local_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bridge/mcp.json");
+        local_config::write_local_config(&path, 4123, "from-file").unwrap();
+        let (url, token) =
+            resolve_env_and_config(Some("from-env".into()), None, Some(&path)).unwrap();
+        assert!(url.ends_with(":4123/mcp"));
+        assert_eq!(token, "from-env");
+        assert_eq!(
+            resolve_env_and_config(None, Some(DEFAULT_URL.into()), Some(&path)).unwrap(),
+            (DEFAULT_URL.into(), "from-file".into())
+        );
+    }
 
     #[test]
     fn only_loopback_urls_are_accepted() {

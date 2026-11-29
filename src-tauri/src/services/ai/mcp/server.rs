@@ -18,6 +18,7 @@ use tokio::sync::RwLock;
 
 use super::clients::ClientRegistry;
 use super::insight::{self, McpContext};
+use super::local_config;
 use super::tools;
 use super::write::{self, Decision, WriteGate};
 
@@ -386,6 +387,7 @@ impl JsonRpcResponse {
 
 /// MCP server instance
 pub struct McpServer {
+    local_config_path: Option<PathBuf>,
     config: McpConfig,
     /// Directory the MCP configuration is persisted in
     config_dir: PathBuf,
@@ -435,6 +437,10 @@ impl McpServer {
         }
 
         let server = Self {
+            #[cfg(not(test))]
+            local_config_path: local_config::default_path(),
+            #[cfg(test)]
+            local_config_path: None,
             auth: Arc::new(StdRwLock::new(AuthSettings::from_config(&config))),
             write_gate: Arc::new(WriteGate::load(&config_dir)),
             context: Arc::new(McpContext::default()),
@@ -452,6 +458,27 @@ impl McpServer {
         }
 
         server
+    }
+
+    #[cfg(test)]
+    fn with_local_config_path(mut self, path: PathBuf) -> Self {
+        self.local_config_path = Some(path);
+        self
+    }
+
+    fn sync_local_config(&self) {
+        let Some(path) = self
+            .local_config_path
+            .as_ref()
+            .filter(|_| self.config.enabled)
+        else {
+            return;
+        };
+        if local_config::write_local_config(path, self.config.port, &self.config.auth_token)
+            .is_err()
+        {
+            tracing::warn!("Failed to persist local MCP bridge configuration");
+        }
     }
 
     /// Persist the current configuration, logging (but not failing on) write errors
@@ -477,6 +504,7 @@ impl McpServer {
         self.config.auth_token = token.clone();
         self.config.save(&self.config_dir)?;
         self.sync_auth();
+        self.sync_local_config();
         tracing::info!("MCP access token regenerated");
         Ok(token)
     }
@@ -533,6 +561,7 @@ impl McpServer {
         self.last_error = None;
         self.config.enabled = true;
         self.persist_config();
+        self.sync_local_config();
 
         tracing::info!("MCP server started on {}", addr);
         Ok(())
@@ -612,6 +641,7 @@ impl McpServer {
         };
         self.config.save(&self.config_dir)?;
         self.sync_auth();
+        self.sync_local_config();
         Ok(())
     }
 
@@ -1167,6 +1197,32 @@ fn parse_content_length(request: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn local_config_tracks_start_rotation_and_port_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bridge/mcp.json");
+        let mut server = McpServer::new(dir.path().to_owned()).with_local_config_path(path.clone());
+        server.config.port = 0;
+        server.start().await.unwrap();
+        assert_eq!(
+            local_config::read_local_config(&path).unwrap().token,
+            server.config.auth_token
+        );
+        let token = server.regenerate_auth_token().unwrap();
+        assert_eq!(local_config::read_local_config(&path).unwrap().token, token);
+        server
+            .set_config(McpConfig {
+                port: 4123,
+                ..server.config.clone()
+            })
+            .unwrap();
+        assert!(local_config::read_local_config(&path)
+            .unwrap()
+            .url
+            .ends_with(":4123/mcp"));
+        server.stop().await.unwrap();
+    }
     use tempfile::TempDir;
 
     /// Build a server backed by a throwaway config directory.

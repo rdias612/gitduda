@@ -5,6 +5,7 @@
 
 pub mod clients;
 pub mod insight;
+pub mod local_config;
 pub mod server;
 pub mod stdio;
 pub mod tools;
