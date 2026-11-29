@@ -6,17 +6,15 @@ This guide covers how to register OAuth applications with each integration provi
 
 1. Go to [GitHub Developer Settings](https://github.com/settings/applications/new)
 2. Fill in:
-   - **Application name**: Gitduda
+   - **Application name**: GitDuda
    - **Homepage URL**: https://github.com/rdias612/gitduda (or your app's website)
-   - **Authorization callback URL**: `http://127.0.0.1/callback`
-     - GitHub's loopback redirect allows any port, so the app can dynamically allocate one
+   - **Redirect URI**: `http://127.0.0.1/callback` if the registration form requires it
+   - **Enable Device Flow**: enabled
 3. Click **Register application**
 4. Copy the **Client ID** - this gets hardcoded in the app
-5. **No client secret needed** - GitHub supports PKCE for public clients
+5. Keep **Expire user access tokens** enabled to issue short-lived tokens with refresh tokens.
 
-### Notes
-- GitHub automatically trusts any port on `127.0.0.1` for the callback, making loopback OAuth simple
-- The app uses PKCE (Proof Key for Code Exchange) for secure authorization without a client secret
+GitDuda opens GitHub in the browser and shows a code to enter there. The device flow uses the public Client ID and supports sign-in and refresh without a client secret. The GitHub consent screen uses the name and owner of the registered app.
 
 ---
 

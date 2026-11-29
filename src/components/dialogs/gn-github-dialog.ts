@@ -7,6 +7,7 @@ import { html, css, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import { sharedStyles } from '../../styles/shared-styles.ts';
 import * as gitService from '../../services/git.service.ts';
+import { resolveRepoAccount } from '../../services/git/shared.ts';
 import { invokeCommand } from '../../services/tauri-api.ts';
 import { loggers, handleExternalLink } from '../../utils/index.ts';
 import { GnProviderDialogBase, providerDialogBaseStyles, type PrReviewComment } from './gn-provider-dialog-base.ts';
@@ -28,7 +29,7 @@ import * as unifiedProfileService from '../../services/unified-profile.service.t
 import type { IntegrationAccount } from '../../types/unified-profile.types.ts';
 import * as credentialService from '../../services/credential.service.ts';
 import * as oauthService from '../../services/oauth.service.ts';
-import { getClientId, isOAuthConfigured } from '../../services/oauth.service.ts';
+import { getClientId, GITHUB_DEVICE_VERIFICATION_URL, isOAuthConfigured } from '../../services/oauth.service.ts';
 import type { OAuthFlowState, OAuthTokenResponse } from '../../types/oauth.types.ts';
 import * as aiService from '../../services/ai.service.ts';
 import { showToast } from '../../services/notification.service.ts';
@@ -181,6 +182,11 @@ export class GnGitHubDialog extends GnProviderDialogBase<
         align-items: center;
         gap: var(--spacing-md);
         padding: var(--spacing-lg);
+      }
+
+      .oauth-device-code {
+        font-size: var(--font-size-lg);
+        font-weight: var(--font-weight-semibold);
       }
 
       .oauth-spinner {
@@ -792,7 +798,7 @@ export class GnGitHubDialog extends GnProviderDialogBase<
     this.runsRequestId++;
   }
 
-  protected async loadInitialData(): Promise<void> {
+  protected async loadInitialData(workflowReauthorization?: { remote?: string }): Promise<void> {
     const generation = ++this.loadGeneration;
     this.initInFlight = true;
     this.isLoading = true;
@@ -822,6 +828,15 @@ export class GnGitHubDialog extends GnProviderDialogBase<
 
       this.accounts = getAccountsByType('github');
       log.debug('Loaded accounts', this.accounts.map(a => ({ id: a.id, name: a.name })));
+      if (workflowReauthorization && this.repositoryPath) {
+        const repoPath = this.repositoryPath;
+        const remote = workflowReauthorization.remote ?? (await gitService.getPushRemote(repoPath)).data;
+        const { account } = await resolveRepoAccount(repoPath, 'github', remote);
+        if (generation !== this.loadGeneration || repoPath !== this.repositoryPath) return;
+        if (account && this.accounts.some(candidate => candidate.id === account.id)) {
+          this.selectedAccountId = account.id;
+        }
+      }
       // Only auto-derive if nothing is selected (fresh open clears it in
       // `updated()`). Manual switches set selectedAccountId before calling
       // loadInitialData(), and must not be overwritten.
@@ -837,7 +852,7 @@ export class GnGitHubDialog extends GnProviderDialogBase<
         if (generation !== this.loadGeneration) return;
       }
       if (this.repositoryPath) {
-        await this.detectRepo();
+        await this.detectRepo(!workflowReauthorization);
       }
     } catch (err) {
       if (generation !== this.loadGeneration) return;
@@ -1354,6 +1369,30 @@ export class GnGitHubDialog extends GnProviderDialogBase<
     // `startOAuth` never rejects — it reports failure through the OAuth state
     // subscriber — so the pinned target is cleared there, not here.
     await oauthService.startOAuth('github', clientId, undefined, this.includeWorkflowAccess);
+  }
+
+  public async startWorkflowReauthorization(remote?: string): Promise<void> {
+    if (this.isOAuthPending || this.oauthPermissionRequest) return;
+
+    this.activeTab = 'connection';
+    this.authMethod = 'oauth';
+    this.showOAuthPermissions = true;
+    this.includeWorkflowAccess = true;
+    this.isAddingAccount = false;
+    this.selectedAccountId = null;
+    this.connectionStatus = null;
+
+    const repoPath = this.repositoryPath;
+    const generation = this.loadGeneration + 1;
+    await this.loadInitialData({ remote });
+    if (!this.open || repoPath !== this.repositoryPath || generation !== this.loadGeneration) return;
+    if (this.isAppConnection(this.selectedAccountId)) {
+      this.showOAuthPermissions = false;
+      this.error = 'Select the GitHub OAuth account you use for this push, then change its permissions.';
+      return;
+    }
+
+    await this.handleStartOAuth();
   }
 
   /**
@@ -2064,15 +2103,25 @@ export class GnGitHubDialog extends GnProviderDialogBase<
     return this.oauthState.status === 'pending' || this.oauthState.status === 'exchanging';
   }
 
+  private async copyDeviceCode(code: string): Promise<void> {
+    const result = await gitService.copyToClipboard(code);
+    if (result.success) showToast('Sign-in code copied', 'success');
+    else showToast('Could not copy the code. Enter it in your browser.', 'error');
+  }
+
   private renderOAuthForm(reauthorizing = false) {
     const oauthConfigured = isOAuthConfigured('github');
+    const code = this.oauthState.deviceUserCode;
     return html`
       <div class="oauth-section">
         ${this.isOAuthPending ? html`
           <div class="oauth-pending">
             <div class="oauth-spinner"></div>
-            <p>${this.oauthState.status === 'exchanging' ? 'Completing sign in...' : 'Waiting for authorization...'}</p>
-            <p class="oauth-hint">Complete the sign in in your browser</p>
+            ${code ? html`
+              <p>Enter this code on <a href=${GITHUB_DEVICE_VERIFICATION_URL} @click=${handleExternalLink}>GitHub</a> to authorize GitDuda.</p>
+              <code class="oauth-device-code">${code}</code>
+              <button class="btn" @click=${() => this.copyDeviceCode(code)}>Copy code</button>
+            ` : html`<p role="status">Requesting a GitHub sign-in code...</p>`}
             <button class="btn" @click=${this.handleCancelOAuth}>Cancel</button>
           </div>
         ` : html`

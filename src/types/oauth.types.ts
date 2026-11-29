@@ -15,7 +15,7 @@ export interface StartOAuthResponse {
    * held server-side and is never returned to the frontend (M5/M11).
    */
   state: string;
-  /** Port if using loopback server (for GitHub) */
+  /** Port if using a loopback server */
   loopbackPort?: number;
 }
 
@@ -52,6 +52,7 @@ export interface OAuthFlowState {
   status: 'idle' | 'pending' | 'exchanging' | 'success' | 'error';
   error?: string;
   provider?: OAuthProvider;
+  deviceUserCode?: string;
 }
 
 /** Pending OAuth authentication (the PKCE verifier lives server-side, keyed by `state`) */

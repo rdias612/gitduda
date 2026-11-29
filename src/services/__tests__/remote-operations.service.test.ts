@@ -470,8 +470,9 @@ describe('remote operations runner', () => {
       await runPush(REPO);
 
       expect(errorToasts()).to.have.length(1);
-      expect(errorToasts()[0]).to.include('lacks permission to change workflows');
-      expect(errorToasts()[0]).to.include('enable workflow access, and sign in again');
+      expect(errorToasts()[0]).to.include('requires workflow access for this push');
+      const toast = uiStore.getState().toasts.find((entry) => entry.type === 'error');
+      expect(toast?.action?.label).to.equal('Sign in again');
     });
 
     it('reports a failure with no suggestion as a plain error, never silently', async () => {

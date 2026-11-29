@@ -1230,7 +1230,11 @@ export async function setupRemoteOperationListeners(): Promise<void> {
         }
       } else {
         // Error notifications
-        showErrorWithSuggestion(result.message, `${result.operation} failed`, { operation: result.operation });
+        showErrorWithSuggestion(result.message, `${result.operation} failed`, {
+          operation: result.operation,
+          repoPath: result.repoPath,
+          remote: result.remote,
+        });
       }
     },
   );

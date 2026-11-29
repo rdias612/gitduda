@@ -1071,12 +1071,14 @@ describe('gn-github-dialog', () => {
         connectionResponse = mockConnectedStatus;
         const originalInvoke = mockInvoke;
         mockInvoke = async (command, args) => {
-          if (command === 'oauth_get_authorize_url') {
-            return { authorizeUrl: 'https://github.com/login/oauth/authorize', state: 'gh-workflow', loopbackPort: 8765 };
+          if (command === 'oauth_start_github_device_flow') {
+            return { deviceCode: 'workflow-device', userCode: '1234-ABCD', expiresIn: 60, interval: 1 };
           }
-          if (command === 'oauth_wait_for_callback') return { state: 'gh-workflow', code: 'code' };
-          if (command === 'oauth_exchange_code') {
-            return { accessToken: 'oauth-token', scope: granted ? 'repo,read:user,workflow' : 'repo,read:user' };
+          if (command === 'oauth_poll_github_device_flow') {
+            return {
+              status: 'complete',
+              tokens: { accessToken: 'oauth-token', scope: granted ? 'repo,read:user,workflow' : 'repo,read:user' },
+            };
           }
           return originalInvoke(command, args);
         };
@@ -1094,14 +1096,15 @@ describe('gn-github-dialog', () => {
         access.click();
         await el.updateComplete;
         root.querySelector<HTMLButtonElement>('.btn-oauth')!.click();
+        await waitUntil(() => root.querySelector('.oauth-device-code')?.textContent === '1234-ABCD');
 
         if (granted) {
-          await waitUntil(() => keyringStore.get('github_token_gh-acc-1') === 'oauth-token', 'replacement token saved');
+          await waitUntil(() => keyringStore.get('github_token_gh-acc-1') === 'oauth-token', 'replacement token saved', { timeout: 3000 });
         } else {
-          await waitUntil(() => root.querySelector('.error-message')?.textContent?.includes('did not grant workflow access'), 'missing permission reported');
+          await waitUntil(() => root.querySelector('.error-message')?.textContent?.includes('did not grant workflow access'), 'missing permission reported', { timeout: 3000 });
           expect(keyringStore.get('github_token_gh-acc-1')).to.equal('ghp_testtoken123456');
         }
-        expect(invokeHistory.find((call) => call.command === 'oauth_get_authorize_url')?.args)
+        expect(invokeHistory.find((call) => call.command === 'oauth_start_github_device_flow')?.args)
           .to.have.property('githubWorkflowAccess', true);
       });
     }
@@ -1142,15 +1145,15 @@ describe('gn-github-dialog', () => {
 
   describe('OAuth failure is surfaced (not a silent dead-end)', () => {
     it('shows an error and a toast when the OAuth flow errors', async () => {
-      // A failing authorize-url makes startOAuth emit OAuth state 'error'. The
+      // A failing device-code request makes startOAuth emit OAuth state 'error'. The
       // spinner only renders for pending/exchanging, so without surfacing the
       // error the form would silently reset to the sign-in button (dead-end).
       mockInvoke = async (command: string, _args?: unknown) => {
         if (command === 'get_unified_profiles_config') {
           return { version: 3, profiles: [], accounts: [], repositoryAssignments: {} };
         }
-        if (command === 'oauth_get_authorize_url') {
-          throw new Error('Authorize URL request failed');
+        if (command === 'oauth_start_github_device_flow') {
+          throw new Error('Device code request failed');
         }
         return null;
       };
@@ -1194,8 +1197,8 @@ describe('gn-github-dialog', () => {
             repositoryAssignments: {},
           };
         }
-        if (command === 'oauth_get_authorize_url') {
-          throw new Error('Authorize URL request failed');
+        if (command === 'oauth_start_github_device_flow') {
+          throw new Error('Device code request failed');
         }
         return previous(command, args);
       };
@@ -1323,6 +1326,9 @@ describe('gn-github-dialog', () => {
       unifiedProfileStore.getState().setAccounts([mockAccount]);
       const previous = mockInvoke;
       mockInvoke = async (command: string, args?: unknown) => {
+        if (command === 'oauth_start_github_device_flow') {
+          return { deviceCode: 'cancel-device', userCode: '1234-ABCD', expiresIn: 60, interval: 1 };
+        }
         if (command === 'oauth_get_authorize_url') {
           const provider = (args as Record<string, string>)?.provider;
           // No loopbackPort: the flow stays pending instead of polling for a

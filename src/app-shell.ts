@@ -199,7 +199,7 @@ import {
 import { showToast, notifyWarning } from './services/notification.service.ts';
 import { handleOpenEditorFailure, openRepositoryInEditor } from './services/open-location.service.ts';
 import { emitSecuritySettings } from './services/security-sync.service.ts';
-import { getGitHubWorkflowPushError, showErrorWithSuggestion } from './services/error-suggestion.service.ts';
+import { getGitHubWorkflowPushSuggestion, showErrorWithSuggestion } from './services/error-suggestion.service.ts';
 import { runFetch, runPull, runPush } from './services/remote-operations.service.ts';
 import { showConfirm, showMessage, showPrompt } from './services/dialog.service.ts';
 import { mergePreviewSummary } from './utils/merge-preview.ts';
@@ -2576,6 +2576,7 @@ export class AppShell extends LitElement {
     window.addEventListener('repository-refresh', this.handleWindowRefresh);
     window.addEventListener('remote-operation-refresh', this.handleRemoteOperationRefresh);
     window.addEventListener('trigger-pull', this.handleTriggerPull);
+    window.addEventListener('reauthorize-github-workflows', this.handleReauthorizeGitHubWorkflows);
     window.addEventListener('force-delete-branch', this.handleForceDeleteBranch as EventListener);
     window.addEventListener('open-settings', this.handleOpenSettings);
     window.addEventListener('open-git-config', this.handleOpenGitConfig);
@@ -2763,6 +2764,7 @@ export class AppShell extends LitElement {
     window.removeEventListener('repository-refresh', this.handleWindowRefresh);
     window.removeEventListener('remote-operation-refresh', this.handleRemoteOperationRefresh);
     window.removeEventListener('trigger-pull', this.handleTriggerPull);
+    window.removeEventListener('reauthorize-github-workflows', this.handleReauthorizeGitHubWorkflows);
     window.removeEventListener('force-delete-branch', this.handleForceDeleteBranch as EventListener);
     window.removeEventListener('open-settings', this.handleOpenSettings);
     window.removeEventListener('open-git-config', this.handleOpenGitConfig);
@@ -4196,6 +4198,25 @@ export class AppShell extends LitElement {
     void this.handlePull(repoPath);
   };
 
+  private handleReauthorizeGitHubWorkflows = async (e: Event): Promise<void> => {
+    const { repoPath: requestedPath, remote } = (e as CustomEvent<{
+      repoPath?: string;
+      remote?: string;
+    }>).detail ?? {};
+    const repoPath = this.resolvePinnedRepo(requestedPath);
+    if (requestedPath && !repoPath) return;
+    if (repoPath) repositoryStore.getState().setActiveByPath(repoPath);
+
+    this.openIntegrationStandalone('github');
+    await this.updateComplete;
+    const dialog = this.githubDialog;
+    if (!dialog) return;
+    await dialog.updateComplete;
+    if (dialog.open && (!repoPath || dialog.repositoryPath === repoPath)) {
+      await dialog.startWorkflowReauthorization(remote);
+    }
+  };
+
   private handleForceDeleteBranch = (
     e: CustomEvent<{ branchName?: string; repoPath?: string }>
   ): void => {
@@ -4566,12 +4587,13 @@ export class AppShell extends LitElement {
     const opId = progressService.startOperation('push', 'Force pushing to remote...', {
       cancellable: true,
     });
-    const result = await gitService.push({
+    const args: NonNullable<Parameters<typeof gitService.push>[0]> = {
       path: repoPath,
       forceWithLease: true,
       silent: true,
       operationId: opId,
-    });
+    };
+    const result = await gitService.push(args);
     if (result.success) {
       progressService.completeOperation(opId);
       // No success toast here: the backend emits remote-operation-completed and
@@ -4588,8 +4610,7 @@ export class AppShell extends LitElement {
         // rejected would match the same branch that produced this toast and
         // offer Force Push again, an unbounded loop over the one action that
         // discards remote commits.
-        const error = result.error?.message || 'Force push failed';
-        showToast(getGitHubWorkflowPushError(error) ?? error, 'error');
+        this.showForcePushError(result.error?.message || 'Force push failed', repoPath, args.remote);
       }
     }
   }
@@ -4664,9 +4685,13 @@ export class AppShell extends LitElement {
     } else if (!gitService.isNetworkGateRefusal(result.error)) {
       // Plain toast, same reason as forcePush: routing through the suggestion
       // service would offer Force Push Tag again.
-      const error = result.error?.message || 'Force push tag failed';
-      showToast(getGitHubWorkflowPushError(error) ?? error, 'error');
+      this.showForcePushError(result.error?.message || 'Force push tag failed', repoPath, destination);
     }
+  }
+
+  private showForcePushError(error: string, repoPath: string, remote?: string): void {
+    const suggestion = getGitHubWorkflowPushSuggestion(error, { repoPath, remote });
+    showToast(suggestion?.message ?? error, 'error', suggestion ? 8000 : undefined, suggestion?.action);
   }
 
   private handleResetToCommit(mode: 'soft' | 'mixed' | 'hard'): Promise<void> {

@@ -78,6 +78,9 @@ const responses: Record<string, unknown> = {};
         state: 'sweep-state',
       });
     }
+    if (command === 'oauth_start_github_device_flow') {
+      return Promise.resolve({ deviceCode: 'sweep-device', userCode: '1234-ABCD', expiresIn: 60, interval: 5 });
+    }
     // A cloud AI provider is SELECTED for the sweep. With NOTHING selected the
     // AI gate deliberately permits the call: `resolve_provider` on the Rust
     // side tries the embedded model first and then skips every provider whose
@@ -1012,7 +1015,7 @@ describe('network gate coverage', () => {
     await oauthService.startOAuth('github', 'client-id');
     unsubscribe();
 
-    expect(invoked.includes('oauth_get_authorize_url'), 'no flow is started').to.equal(false);
+    expect(invoked.includes('oauth_start_github_device_flow'), 'no flow is started').to.equal(false);
     expect(invoked.includes('plugin:shell|open'), 'the browser is never opened').to.equal(false);
     expect(states, 'the dialog is told, the way it is told about every other failure')
       .to.have.lengthOf(1);
@@ -1031,8 +1034,9 @@ describe('network gate coverage', () => {
     invoked.length = 0;
     await oauthService.startOAuth('github', 'client-id');
 
-    expect(invoked.includes('oauth_get_authorize_url')).to.equal(true);
+    expect(invoked.includes('oauth_start_github_device_flow')).to.equal(true);
     expect(invoked.includes('plugin:shell|open')).to.equal(true);
+    oauthService.cancelOAuth('github');
 
     // A list that does not name it refuses, and says which host is missing.
     settingsStore.setState({ offlineMode: false, remoteAllowlist: ['gitlab.com'] });

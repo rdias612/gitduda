@@ -796,6 +796,54 @@ test.describe('Push Operation', () => {
     await expect(pushBadge).toHaveText('3');
   });
 
+  test('workflow access toast starts GitHub reauthorization for the rejected push', async ({ page }) => {
+    const remoteUrl = 'https://github.com/test/work-fork.git';
+    const remotes = [...defaultMockData.remotes, { name: 'fork', url: remoteUrl, pushUrl: null }];
+    const personalAccount = {
+      id: 'personal-gh', name: 'Personal GitHub', integrationType: 'github',
+      config: { type: 'github' }, color: '#4f46e5', cachedUser: null, urlPatterns: [], isDefault: true,
+    };
+    const workAccount = { ...personalAccount, id: 'work-gh', name: 'Work GitHub', isDefault: false };
+    await setupOpenRepository(page, { ...withAheadBehind(3, 0), remotes });
+    await startCommandCaptureWithMocks(page, {
+      get_push_remote: 'fork',
+      get_repository_preferred_account: workAccount,
+      get_unified_profiles_config: {
+        version: 3, profiles: [], accounts: [personalAccount, workAccount], repositoryAssignments: {},
+      },
+      oauth_start_github_device_flow: {
+        deviceCode: 'workflow-device', userCode: '1234-ABCD', expiresIn: 60, interval: 5,
+      },
+      'plugin:shell|open': null,
+    });
+    await injectCommandHang(page, 'oauth_poll_github_device_flow');
+    await injectCommandError(
+      page, 'push', "refusing to allow an OAuth App to create or update workflow without `workflow` scope",
+    );
+    await dashboardButton(page, /Push/i).click();
+
+    const signIn = page.locator('.toast.error').getByRole('button', { name: 'Sign in again' });
+    await expect(signIn).toBeVisible();
+    await addRepo(page, '/tmp/other-repo', 'other-repo');
+    const activeTab = page.locator('gn-toolbar .tab.active');
+    await expect(activeTab).toHaveAttribute('title', '/tmp/other-repo');
+    await signIn.click();
+
+    await expect(activeTab).toHaveAttribute('title', defaultMockData.repository.path);
+    const github = page.locator('gn-github-dialog');
+    await expect(github.locator('gn-account-selector')).toContainText('Work GitHub');
+    await expect(github.locator('.oauth-device-code')).toHaveText('1234-ABCD');
+    await waitForCommand(page, 'plugin:shell|open');
+    expect((await findCommand(page, 'oauth_start_github_device_flow')).at(-1)?.args).toMatchObject({
+      clientId: 'Ov23likmCtnoz50Mkq2w', githubWorkflowAccess: true,
+    });
+    expect((await findCommand(page, 'plugin:shell|open')).at(-1)?.args).toMatchObject({ path: 'https://github.com/login/device' });
+    expect((await findCommand(page, 'get_repository_preferred_account')).at(-1)?.args).toMatchObject({
+      integrationType: 'github', repoUrl: remoteUrl,
+    });
+    expect(await findCommand(page, 'push')).toHaveLength(1);
+  });
+
   test('push refused while the repository is busy says so and keeps the badge', async ({ page }) => {
     await setupOpenRepository(page, withAheadBehind(3, 0));
 

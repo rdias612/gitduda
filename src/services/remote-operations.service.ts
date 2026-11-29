@@ -59,7 +59,7 @@ import {
   releaseRefOp,
   warnRepositoryBusy,
 } from '../utils/ref-lock.ts';
-import type { CommandResult } from '../types/api.types.ts';
+import type { CommandResult, PushCommand } from '../types/api.types.ts';
 
 /** The three operations that share one per-repository slot. */
 export type RemoteOperationKind = 'fetch' | 'pull' | 'push';
@@ -322,12 +322,11 @@ function openConflictResolution(repoPath: string, operationType: 'merge' | 'reba
  */
 function invokeOperation(
   kind: RemoteOperationKind,
-  repoPath: string,
-  operationId: string,
+  args: PushCommand & { silent: true },
 ): Promise<CommandResult<void>> {
-  if (kind === 'fetch') return gitFetch({ path: repoPath, silent: true, operationId });
-  if (kind === 'pull') return gitPull({ path: repoPath, silent: true, operationId });
-  return gitPush({ path: repoPath, silent: true, operationId });
+  if (kind === 'fetch') return gitFetch(args);
+  if (kind === 'pull') return gitPull(args);
+  return gitPush(args);
 }
 
 /**
@@ -376,7 +375,8 @@ async function runRemoteOperation(
     cancellable: true,
   });
   try {
-    const result = await invokeOperation(kind, repoPath, opId);
+    const args: PushCommand & { silent: true } = { path: repoPath, operationId: opId, silent: true };
+    const result = await invokeOperation(kind, args);
     if (result.success) {
       progressService.completeOperation(opId);
       notifyRepositoryRefreshed(repoPath);
@@ -413,6 +413,7 @@ async function runRemoteOperation(
     showErrorWithSuggestion(result.error?.message ?? '', FAILURE_FALLBACK[kind], {
       operation: kind,
       repoPath,
+      remote: args.remote,
     });
   } finally {
     // Belt and braces, and idempotent (both complete and fail just remove the

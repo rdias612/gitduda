@@ -801,6 +801,8 @@ pub fn run() {
             commands::mcp::get_mcp_stdio_command,
             // OAuth authentication
             commands::oauth::oauth_get_authorize_url,
+            commands::oauth::oauth_start_github_device_flow,
+            commands::oauth::oauth_poll_github_device_flow,
             commands::oauth::oauth_exchange_code,
             commands::oauth::oauth_refresh_token,
             commands::oauth::oauth_wait_for_callback,

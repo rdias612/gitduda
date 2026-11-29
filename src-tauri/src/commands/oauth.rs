@@ -11,7 +11,7 @@ use std::time::Duration;
 use crate::error::{GitdudaError, Result};
 use crate::services::loopback_server::{CancelHandle, LoopbackServer};
 use crate::services::oauth::{
-    generate_state, OAuthConfig, OAuthProvider, OAuthTokenResponse, PKCEChallenge,
+    generate_state, github_scopes, OAuthConfig, OAuthProvider, OAuthTokenResponse, PKCEChallenge,
 };
 use once_cell::sync::Lazy;
 
@@ -576,7 +576,98 @@ pub async fn oauth_exchange_code(
     Ok(tokens)
 }
 
-/// Build the form body for a `refresh_token` grant. Bitbucket (and GitHub)
+const GITHUB_DEVICE_CODE_URL: &str = "https://github.com/login/device/code";
+const GITHUB_TOKEN_URL: &str = "https://github.com/login/oauth/access_token";
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubDeviceAuthorization {
+    #[serde(alias = "device_code")]
+    device_code: String,
+    #[serde(alias = "user_code")]
+    user_code: String,
+    #[serde(alias = "expires_in")]
+    expires_in: u64,
+    interval: u64,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum GitHubDevicePoll {
+    Pending,
+    SlowDown,
+    Complete { tokens: OAuthTokenResponse },
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum GitHubDeviceTokenResponse {
+    Error { error: String },
+    Token(OAuthTokenResponse),
+}
+
+async fn github_device_request<T: serde::de::DeserializeOwned>(
+    url: &str,
+    form: &[(&str, &str)],
+) -> Result<T> {
+    crate::services::security::guard_url(url)?;
+    let response = reqwest::Client::new()
+        .post(url)
+        .timeout(Duration::from_secs(15))
+        .header("Accept", "application/json")
+        .form(form)
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|e| GitdudaError::OAuth(format!("GitHub sign-in request failed: {}", e)))?;
+    response
+        .json()
+        .await
+        .map_err(|_| GitdudaError::OAuth("GitHub returned an invalid sign-in response".to_string()))
+}
+
+#[tauri::command]
+pub async fn oauth_start_github_device_flow(
+    client_id: String,
+    github_workflow_access: Option<bool>,
+) -> Result<GitHubDeviceAuthorization> {
+    github_device_request(
+        GITHUB_DEVICE_CODE_URL,
+        &[
+            ("client_id", &client_id),
+            ("scope", github_scopes(github_workflow_access.unwrap_or(false))),
+        ],
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn oauth_poll_github_device_flow(
+    client_id: String,
+    device_code: String,
+) -> Result<GitHubDevicePoll> {
+    let response = github_device_request(
+        GITHUB_TOKEN_URL,
+        &[
+            ("client_id", &client_id),
+            ("device_code", &device_code),
+            ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+        ],
+    )
+    .await?;
+    match response {
+        GitHubDeviceTokenResponse::Token(tokens) => Ok(GitHubDevicePoll::Complete { tokens }),
+        GitHubDeviceTokenResponse::Error { error } => match error.as_str() {
+            "authorization_pending" => Ok(GitHubDevicePoll::Pending),
+            "slow_down" => Ok(GitHubDevicePoll::SlowDown),
+            "access_denied" => Err(GitdudaError::OAuth("GitHub sign-in was declined".to_string())),
+            "expired_token" => Err(GitdudaError::OAuth("GitHub sign-in code expired. Sign in again.".to_string())),
+            _ => Err(GitdudaError::OAuth("GitHub could not complete sign-in".to_string())),
+        },
+    }
+}
+
+/// Build the form body for a `refresh_token` grant. Bitbucket
 /// authenticate the refresh with the client secret, exactly as they do the code
 /// exchange; public PKCE clients (GitLab, Entra) send only the client id.
 fn refresh_token_params<'a>(

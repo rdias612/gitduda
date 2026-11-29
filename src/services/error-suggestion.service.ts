@@ -24,10 +24,21 @@ export interface ErrorContext {
   remote?: string;
 }
 
-export function getGitHubWorkflowPushError(errorMessage: string): string | null {
+export function getGitHubWorkflowPushSuggestion(
+  errorMessage: string,
+  context?: Pick<ErrorContext, 'repoPath' | 'remote'>,
+): ErrorSuggestion | null {
   const message = errorMessage.toLowerCase();
   if (message.includes('oauth app') && /without\s+[`'"]?workflow[`'"]?\s+scope/.test(message)) {
-    return 'GitHub rejected the push because GitDuda lacks permission to change workflows. In GitHub → Connection, choose Change permissions, enable workflow access, and sign in again before retrying.';
+    return {
+      message: 'GitHub requires workflow access for this push. Sign in again to grant it, then retry the push.',
+      action: {
+        label: 'Sign in again',
+        callback: () => window.dispatchEvent(new CustomEvent('reauthorize-github-workflows', {
+          detail: { repoPath: context?.repoPath, remote: context?.remote },
+        })),
+      },
+    };
   }
   return null;
 }
@@ -42,8 +53,8 @@ export function getErrorSuggestion(
 ): ErrorSuggestion | null {
   if (!errorMessage) return null;
 
-  const workflowError = getGitHubWorkflowPushError(errorMessage);
-  if (workflowError) return { message: workflowError };
+  const workflowSuggestion = getGitHubWorkflowPushSuggestion(errorMessage, context);
+  if (workflowSuggestion) return workflowSuggestion;
 
   const msg = errorMessage.toLowerCase();
 

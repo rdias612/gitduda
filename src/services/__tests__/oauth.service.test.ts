@@ -463,7 +463,7 @@ describe('oauth.service - cancel releases the backend loopback server', () => {
     const { startOAuth } = await import('../oauth.service.ts');
     installMock({ ports: [8080, 8085] });
 
-    await startOAuth('github', 'cid');
+    await startOAuth('gitlab', 'cid');
     await startOAuth('bitbucket', 'cid');
     cancelOAuth();
     await new Promise((r) => setTimeout(r, 10));

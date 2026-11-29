@@ -49,9 +49,8 @@ test.describe('offline mode refuses an OAuth sign-in before it starts', () => {
     dialogs = new DialogsPage(page);
     await setupOpenRepository(page);
     await startCommandCaptureWithMocks(page, {
-      oauth_get_authorize_url: {
-        authorizeUrl: 'https://github.com/login/oauth/authorize?client_id=x',
-        state: 'test-state',
+      oauth_start_github_device_flow: {
+        deviceCode: 'test-device', userCode: '1234-ABCD', expiresIn: 60, interval: 5,
       },
     });
   });
@@ -68,7 +67,7 @@ test.describe('offline mode refuses an OAuth sign-in before it starts', () => {
     await expect(message).toContainText(/Settings > Security/i);
 
     // ...and no flow was ever started, so nothing reached the browser.
-    expect(await findCommand(page, 'oauth_get_authorize_url')).toHaveLength(0);
+    expect(await findCommand(page, 'oauth_start_github_device_flow')).toHaveLength(0);
     expect(await findCommand(page, 'plugin:shell|open')).toHaveLength(0);
   });
 
@@ -79,7 +78,7 @@ test.describe('offline mode refuses an OAuth sign-in before it starts', () => {
     await dialogs.github.oauthSignInButton.click();
 
     await expect
-      .poll(async () => (await findCommand(page, 'oauth_get_authorize_url')).length)
+      .poll(async () => (await findCommand(page, 'oauth_start_github_device_flow')).length)
       .toBeGreaterThan(0);
     await expect(page.locator('.toast.error')).toHaveCount(0);
   });

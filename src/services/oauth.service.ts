@@ -2,8 +2,8 @@
  * OAuth service for provider authentication
  *
  * Handles OAuth authentication flows for GitHub, GitLab, Azure DevOps, and Bitbucket.
- * All providers use a loopback server for the callback. GitHub/GitLab/Bitbucket
- * register a `127.0.0.1:port` redirect; Azure DevOps registers a `localhost:port`
+ * GitHub uses the device flow. GitLab and Bitbucket register a `127.0.0.1:port`
+ * redirect; Azure DevOps registers a `localhost:port`
  * redirect (Entra ignores the port only for `localhost`). The server binds
  * `127.0.0.1` and, best-effort, `[::1]`, so a `localhost` callback lands either way.
  */
@@ -28,7 +28,7 @@ import type {
  * See docs/oauth-setup.md for registration instructions
  */
 const OAUTH_CLIENT_IDS: Partial<Record<OAuthProvider, string>> = {
-  github: 'Ov23liQxX14fxt3fRq4u',
+  github: 'Ov23likmCtnoz50Mkq2w',
   gitlab: '90d3d02fefb79e0303aaa54e8c6794bf806e9e8a1de7526bebc4f14288e12fec',
   // Microsoft's Visual Studio first-party public client. It is pre-authorized for
   // the Azure DevOps resource in every tenant, so interactive sign-in needs NO
@@ -47,8 +47,7 @@ const OAUTH_CLIENT_IDS: Partial<Record<OAuthProvider, string>> = {
  * and can be extracted by anyone. This is a known limitation of desktop OAuth apps.
  *
  * Best Practices:
- * - For GitHub: Client secret is optional when using PKCE (Proof Key for Code Exchange).
- *   Consider removing it and using PKCE-only flow.
+ * - GitHub's device flow does not use a client secret.
  * - For Bitbucket: May require client secret for token exchange depending on configuration.
  *
  * Possible Future Improvements:
@@ -60,12 +59,24 @@ const OAUTH_CLIENT_IDS: Partial<Record<OAuthProvider, string>> = {
  * See: https://datatracker.ietf.org/doc/html/rfc7636 (OAuth PKCE)
  */
 const OAUTH_CLIENT_SECRETS: Partial<Record<OAuthProvider, string>> = {
-  github: '5b7d15b2c5658908e0ced1682e53168269513592',
   // Bitbucket requires client secret for token exchange
   bitbucket: 'HAqqaX24y8QSexmnvfbQkEPShUjskmUm',
 };
 
 const log = loggers.oauth;
+
+export const GITHUB_DEVICE_VERIFICATION_URL = 'https://github.com/login/device';
+
+interface GitHubDeviceAuthorization {
+  deviceCode: string;
+  userCode: string;
+  expiresIn: number;
+  interval: number;
+}
+
+type GitHubDevicePoll =
+  | { status: 'pending' | 'slow_down' }
+  | { status: 'complete'; tokens: OAuthTokenResponse };
 
 /**
  * The host a provider's OAuth endpoints live on, so the remote allowlist has a
@@ -212,7 +223,7 @@ async function handleDeepLink(url: string): Promise<void> {
 
   const pending = pendingAuthByProvider.get(providerSegment);
 
-  if (!pending) {
+  if (!pending?.state) {
     log.warn('Received OAuth callback but no pending auth for provider:', providerSegment);
     return;
   }
@@ -312,6 +323,11 @@ export async function startOAuth(
     return;
   }
 
+  if (provider === 'github') {
+    await startGitHubDeviceFlow(clientId, githubWorkflowAccess);
+    return;
+  }
+
   try {
     notifyStateChange({ status: 'pending', provider });
 
@@ -319,7 +335,6 @@ export async function startOAuth(
       provider,
       clientId,
       instanceUrl,
-      githubWorkflowAccess,
     });
     if (!cmdResult.success || !cmdResult.data) {
       throw new Error(cmdResult.error?.message ?? 'Failed to get authorize URL');
@@ -360,6 +375,77 @@ export async function startOAuth(
       error: e instanceof Error ? e.message : 'Failed to start OAuth',
       provider,
     });
+  }
+}
+
+async function startGitHubDeviceFlow(clientId: string, githubWorkflowAccess?: boolean): Promise<void> {
+  const provider = 'github';
+  if (pendingAuthByProvider.has(provider)) return;
+
+  // A device flow has no callback state. Object identity guards against an
+  // in-flight response from a cancelled or replaced sign-in.
+  const pending: PendingOAuth = { provider, state: '', startedAt: Date.now() };
+  pendingAuthByProvider.set(provider, pending);
+  const fail = (error: unknown): void => {
+    if (pendingAuthByProvider.get(provider) !== pending) return;
+    pendingAuthByProvider.delete(provider);
+    notifyStateChange({
+      status: 'error',
+      provider,
+      error: error instanceof Error ? error.message : 'GitHub sign-in failed',
+    });
+  };
+
+  try {
+    notifyStateChange({ status: 'pending', provider });
+    const result = await invokeCommand<GitHubDeviceAuthorization>('oauth_start_github_device_flow', {
+      clientId,
+      githubWorkflowAccess,
+    });
+    if (pendingAuthByProvider.get(provider) !== pending) return;
+    if (!result.success || !result.data) {
+      throw new Error(result.error?.message ?? 'Could not get a GitHub sign-in code');
+    }
+    const authorization = result.data;
+    const expiresAt = performance.now() + authorization.expiresIn * 1000;
+    notifyStateChange({ status: 'pending', provider, deviceUserCode: authorization.userCode });
+    await open(GITHUB_DEVICE_VERIFICATION_URL);
+    void pollGitHubDeviceFlow(pending, clientId, authorization, expiresAt).catch(fail);
+  } catch (error) {
+    fail(error);
+  }
+}
+
+async function pollGitHubDeviceFlow(
+  pending: PendingOAuth,
+  clientId: string,
+  authorization: GitHubDeviceAuthorization,
+  expiresAt: number,
+): Promise<void> {
+  const { provider } = pending;
+  let intervalMs = Math.max(1, authorization.interval) * 1000;
+  while (pendingAuthByProvider.get(provider) === pending) {
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, Math.min(intervalMs, expiresAt - performance.now()))));
+    if (pendingAuthByProvider.get(provider) !== pending) return;
+    if (performance.now() >= expiresAt) throw new Error('GitHub sign-in code expired. Sign in again.');
+
+    const result = await invokeCommand<GitHubDevicePoll>('oauth_poll_github_device_flow', {
+      clientId,
+      deviceCode: authorization.deviceCode,
+    });
+    if (pendingAuthByProvider.get(provider) !== pending) return;
+    if (!result.success || !result.data) {
+      throw new Error(result.error?.message ?? 'GitHub could not complete sign-in');
+    }
+    if (result.data.status === 'complete') {
+      pendingAuthByProvider.delete(provider);
+      notifyStateChange({ status: 'success', provider });
+      window.dispatchEvent(new CustomEvent('oauth-complete', {
+        detail: { provider, tokens: result.data.tokens },
+      }));
+      return;
+    }
+    if (result.data.status === 'slow_down') intervalMs += 5000;
   }
 }
 
@@ -539,9 +625,8 @@ export async function refreshToken(
   if (blocked) throw new Error(blocked);
 
   const clientId = getClientId(provider);
-  // Bitbucket (like GitHub) authenticates the refresh grant with the client
-  // secret, same as the code exchange; PKCE public clients (GitLab, Entra) have
-  // none and send only the client id.
+  // Bitbucket authenticates refresh with a client secret. GitHub device flow
+  // and the public PKCE clients (GitLab, Entra) send only the client id.
   const clientSecret = getClientSecret(provider);
 
   const result = await invokeCommand<OAuthTokenResponse>('oauth_refresh_token', {
