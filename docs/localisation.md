@@ -22,6 +22,7 @@ call site is here, and nothing else in `src/` has one.
 - `src/components/dialogs/gn-sync-refs-dialog.ts` — branch and tag sync
   previews, risk warnings, and confirmation controls.
 - `src/components/dialogs/gn-tag-delete-dialog.ts` — local and remote tag deletion confirmations.
+- `src/components/graph/gn-graph-canvas.ts` — the accessible description for unpushed commits.
 - `src/components/sidebar/gn-changes-panel.ts` — commit panel height controls.
 - `src/components/sidebar/gn-commit-panel.ts` — draft indicator, issue search, and commit references.
 - `src/components/sidebar/gn-file-status.ts` — staging section headings.

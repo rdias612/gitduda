@@ -1,5 +1,6 @@
-import { LitElement, html, css } from 'lit';
+import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state, query } from 'lit/decorators.js';
+import { localized, msg } from '@lit/localize';
 import { sharedStyles } from '../../styles/shared-styles.ts';
 import { loggers, openExternalUrl } from '../../utils/index.ts';
 
@@ -27,6 +28,7 @@ import {
   type GraphColumnLayout,
 } from '../../graph/graph-column.ts';
 import {
+  getBranchHistory,
   getCommitHistory,
   getCommitTotal,
   getRefsByCommit,
@@ -37,7 +39,8 @@ import {
   listPullRequests,
   checkGitHubConnection,
 } from '../../services/git.service.ts';
-import type { Commit, RefsByCommit, RefInfo } from '../../types/git.types.ts';
+import type { BranchHistoryPage, Commit, RefsByCommit, RefInfo } from '../../types/git.types.ts';
+import type { CommandResult } from '../../types/api.types.ts';
 import type { GraphPullRequest } from '../../graph/virtual-scroll.ts';
 import { searchIndexService } from '../../services/search-index.service.ts';
 import { embeddingIndexService } from '../../services/embedding-index.service.ts';
@@ -93,16 +96,24 @@ export interface CommitSelectedEvent {
   refs: RefInfo[];
 }
 
+export type HistoryScope = 'repository' | 'branch';
+
+interface HistoryPage {
+  commits: Commit[];
+  branch?: BranchHistoryPage;
+}
+
 /**
  * Convert a real git Commit to GraphCommit format for graph layout
  */
-function commitToGraphCommit(commit: Commit): GraphCommit {
+function commitToGraphCommit(commit: Commit, unpushed = false): GraphCommit {
   return {
     oid: commit.oid,
     parentIds: commit.parentIds,
     timestamp: commit.timestamp,
     message: commit.summary,
     author: commit.author.name,
+    unpushed,
   };
 }
 
@@ -116,6 +127,7 @@ function commitToGraphCommit(commit: Commit): GraphCommit {
  * - Smooth momentum scrolling
  */
 @customElement('gn-graph-canvas')
+@localized()
 export class GnGraphCanvas extends LitElement {
   static styles = [
     sharedStyles,
@@ -686,6 +698,7 @@ export class GnGraphCanvas extends LitElement {
 
   @property({ type: Number }) commitCount = 1000;
   @property({ type: String }) repositoryPath = '';
+  @property({ type: String }) historyScope: HistoryScope = 'repository';
   @property({ type: Object }) searchFilter: { query: string; author: string; dateFrom: string; dateTo: string; filePath: string; branch: string; searchMode?: string } | null = null;
 
   @state() private layout: GraphLayout | null = null;
@@ -749,8 +762,9 @@ export class GnGraphCanvas extends LitElement {
   // Infinite scroll pagination
   @state() private isLoadingMore = false;
   @state() private hasMoreCommits = true;
-  // True total commit count across all refs (null until fetched)
+  // True total for the current history scope (null until fetched)
   @state() private commitTotal: number | null = null;
+  private branchHistory: Pick<BranchHistoryPage, 'upstream' | 'ahead' | 'snapshot'> | null = null;
   // @state so the empty-state panel and the canvas aria-label repaint when a
   // load lands on zero commits (nothing else in that path changes)
   @state() private totalLoadedCommits = 0;
@@ -1040,8 +1054,9 @@ export class GnGraphCanvas extends LitElement {
   }
 
   willUpdate(changedProperties: Map<string, unknown>): void {
-    // Reload when repository path changes
-    if (changedProperties.has('repositoryPath') && changedProperties.get('repositoryPath') !== undefined) {
+    const repoChanged = changedProperties.has('repositoryPath') && changedProperties.get('repositoryPath') !== undefined;
+    const scopeChanged = changedProperties.has('historyScope') && changedProperties.get('historyScope') !== undefined;
+    if (repoChanged) {
       // Clear existing state when switching repositories
       this.layout = null;
       // The new repository's graph opens on its mainline, wherever the
@@ -1053,6 +1068,7 @@ export class GnGraphCanvas extends LitElement {
       this.hoveredNode = null;
       this.realCommits.clear();
       this.refsByCommit = {};
+      this.branchHistory = null;
       this.notifyLoadedCommitsChanged();
       // A catch-up load in flight for the previous repo must not block the
       // new repo's pagination (its own version guard discards its results)
@@ -1119,13 +1135,34 @@ export class GnGraphCanvas extends LitElement {
       // visited tab, then revalidate in the background (no spinner). A repo
       // seen for the first time takes the normal loading path.
       commitsStore.getState().setActiveRepo(this.repositoryPath || null);
-      const cached = graphCache.get(this.repositoryPath);
+      const cached = this.historyScope === 'repository' ? graphCache.get(this.repositoryPath) : undefined;
       if (cached) {
         this.applyCachedGraph(cached);
         this.loadCommits({ background: true });
       } else {
         this.loadCommits();
       }
+    } else if (scopeChanged) {
+      this.layout = null;
+      this.realCommits.clear();
+      this.refsByCommit = {};
+      this.sortedNodesByRow = [];
+      this.mirrorNodes = [];
+      this.lastMirrorKey = '';
+      this.branchHistory = null;
+      this.commitTotal = null;
+      this.hasCompletedLoad = false;
+      this.totalLoadedCommits = 0;
+      this.validatedCommitCount = 0;
+      this.hasMoreCommits = false;
+      this.showBranchPanel = false;
+      this.hoveredNode = null;
+      this.renderer?.setMultiSelection(this.selectedNodes, null);
+      this.reloadQueued = false;
+      this.scrollState?.setScroll(0, 0);
+      this.syncScrollbarPosition();
+      this.notifyLoadedCommitsChanged();
+      this.loadCommits();
     }
 
     // Reload when search filter changes. Skip when the repository changed in
@@ -1133,7 +1170,7 @@ export class GnGraphCanvas extends LitElement {
     // repositoryPath branch above already started the right load, and a
     // second FOREGROUND load here would cancel the instant cached render
     // with a spinner.
-    if (changedProperties.has('searchFilter') && !changedProperties.has('repositoryPath')) {
+    if (changedProperties.has('searchFilter') && !changedProperties.has('repositoryPath') && !scopeChanged) {
       this.loadCommits();
     }
   }
@@ -1328,7 +1365,7 @@ export class GnGraphCanvas extends LitElement {
     }
     this.refsByCommit = cached.refsByCommit;
     this.notifyLoadedCommitsChanged();
-    this.commits = cached.commits.map(commitToGraphCommit);
+    this.commits = cached.commits.map((commit) => commitToGraphCommit(commit));
     this.totalLoadedCommits = cached.commits.length;
     this.hasMoreCommits = cached.hasMore;
     commitsStore.getState().setCommits(cached.commits, this.repositoryPath);
@@ -1339,6 +1376,26 @@ export class GnGraphCanvas extends LitElement {
     // is a genuinely empty repository, so the empty state may show
     this.hasCompletedLoad = true;
     this.processLayout();
+  }
+
+  private async loadHistoryPage(path: string, limit: number, skip?: number): Promise<CommandResult<HistoryPage>> {
+    if (this.historyScope === 'branch') {
+      const result = await getBranchHistory(path, limit, skip);
+      return { ...result, data: result.data && { commits: result.data.commits, branch: result.data } };
+    }
+    const result = await getCommitHistory({
+      path, limit, allBranches: true, ...(skip === undefined ? {} : { skip }),
+    });
+    return { ...result, data: result.data && { commits: result.data } };
+  }
+
+  private toGraphCommits({ commits, branch }: HistoryPage): GraphCommit[] {
+    const unpushed = new Set(branch?.unpushedOids);
+    return commits.map((commit) => commitToGraphCommit(commit, unpushed.has(commit.oid)));
+  }
+
+  public getBranchHistoryStatus(): Pick<BranchHistoryPage, 'upstream' | 'ahead'> | null {
+    return this.branchHistory;
   }
 
   private async loadCommits(options: { background?: boolean } = {}): Promise<void> {
@@ -1372,13 +1429,8 @@ export class GnGraphCanvas extends LitElement {
     try {
       const hasSearch = this.hasActiveSearch();
 
-      // Always fetch all commits first
       const [commitsResult, refsResult, githubRepoResult] = await Promise.all([
-        getCommitHistory({
-          path: repoPath,
-          limit: this.commitCount,
-          allBranches: true,
-        }),
+        this.loadHistoryPage(repoPath, this.commitCount),
         getRefsByCommit(repoPath),
         detectGitHubRepo(repoPath),
       ]);
@@ -1410,14 +1462,14 @@ export class GnGraphCanvas extends LitElement {
       }
 
       // Store real commits for details panel
+      const page = commitsResult.data;
       this.realCommits.clear();
-      for (const commit of commitsResult.data) {
+      for (const commit of page.commits) {
         this.realCommits.set(commit.oid, commit);
       }
 
       // Store refs
       this.refsByCommit = refsResult.success && refsResult.data ? refsResult.data : {};
-      this.notifyLoadedCommitsChanged();
 
       // If search is active, also fetch matching commits for highlighting
       this.matchedCommitOids.clear();
@@ -1548,33 +1600,38 @@ export class GnGraphCanvas extends LitElement {
       }
 
       // Convert commits to GraphCommit format for layout
-      this.commits = commitsResult.data.map(commitToGraphCommit);
-      this.totalLoadedCommits = commitsResult.data.length;
-      this.hasMoreCommits = commitsResult.data.length >= this.commitCount;
-      commitsStore.getState().setCommits(commitsResult.data, repoPath);
+      this.commits = this.toGraphCommits(page);
+      this.totalLoadedCommits = page.commits.length;
+      this.hasMoreCommits = page.branch
+        ? this.totalLoadedCommits < page.branch.total
+        : this.totalLoadedCommits >= this.commitCount;
+      if (page.branch) {
+        const { upstream, ahead, snapshot, total } = page.branch;
+        this.branchHistory = { upstream, ahead, snapshot };
+        this.commitTotal = total;
+      }
+      this.notifyLoadedCommitsChanged();
+      commitsStore.getState().setCommits(page.commits, repoPath);
       commitsStore.getState().setHasMore(this.hasMoreCommits, repoPath);
 
-      // Fetch the true total in the background (cheap: served from the
-      // backend walk cache) so pagination and the a11y label are exact
-      getCommitTotal(repoPath).then((totalResult) => {
-        if (this.loadVersion !== currentVersion) return;
-        if (totalResult.success && typeof totalResult.data === 'number') {
-          this.commitTotal = totalResult.data;
-          this.hasMoreCommits = this.totalLoadedCommits < totalResult.data;
-          // Grow the scrollbar to span the full history, and re-spread the
-          // minimap dots over the new total so they aren't stretched over
-          // the whole strip
-          this.updateVirtualTotalRows();
-          this.rebuildMinimapDots();
-          this.renderMinimap();
-        }
-      });
-      // Cache this page so switching back to the tab renders instantly
-      cacheGraphPage(repoPath, {
-        commits: commitsResult.data,
-        refsByCommit: this.refsByCommit,
-        hasMore: this.hasMoreCommits,
-      });
+      if (!page.branch) {
+        // The repository walk total is cheap once its first page is loaded.
+        getCommitTotal(repoPath).then((totalResult) => {
+          if (this.loadVersion !== currentVersion) return;
+          if (totalResult.success && typeof totalResult.data === 'number') {
+            this.commitTotal = totalResult.data;
+            this.hasMoreCommits = this.totalLoadedCommits < totalResult.data;
+            this.updateVirtualTotalRows();
+            this.rebuildMinimapDots();
+            this.renderMinimap();
+          }
+        });
+        cacheGraphPage(repoPath, {
+          commits: page.commits,
+          refsByCommit: this.refsByCommit,
+          hasMore: this.hasMoreCommits,
+        });
+      }
       // Any successful load clears a previous failure — including a queued
       // background reload succeeding after a failed foreground load, which
       // would otherwise leave the error panel painted over a healthy graph
@@ -1668,12 +1725,7 @@ export class GnGraphCanvas extends LitElement {
     let failed = false;
 
     try {
-      const result = await getCommitHistory({
-        path: this.repositoryPath,
-        limit: batchSize,
-        skip: this.totalLoadedCommits,
-        allBranches: true,
-      });
+      const result = await this.loadHistoryPage(this.repositoryPath, batchSize, this.totalLoadedCommits);
 
       if (this.loadVersion !== currentVersion) return;
       if (!result.success) {
@@ -1700,7 +1752,17 @@ export class GnGraphCanvas extends LitElement {
         );
         return;
       }
-      if (!result.data?.length) {
+      const page = result.data;
+      // A checkout, push or fetch between pages can change their ordering
+      // or outgoing markers. Restart from the new snapshot before appending.
+      if (page?.branch && (
+        page.branch.snapshot !== this.branchHistory?.snapshot ||
+        page.branch.upstream !== this.branchHistory?.upstream
+      )) {
+        this.refresh();
+        return;
+      }
+      if (!page?.commits.length) {
         // Genuinely no more commits: shrink the scroller back onto the loaded
         // rows (a stale commitTotal had it spanning a longer history) and pull
         // a viewport that was parked out there back onto real rows
@@ -1710,23 +1772,23 @@ export class GnGraphCanvas extends LitElement {
         return;
       }
 
-      for (const commit of result.data) {
+      for (const commit of page.commits) {
         this.realCommits.set(commit.oid, commit);
       }
       this.notifyLoadedCommitsChanged();
-      const newGraphCommits = result.data.map(commitToGraphCommit);
+      const newGraphCommits = this.toGraphCommits(page);
       this.commits = [...this.commits, ...newGraphCommits];
-      this.totalLoadedCommits += result.data.length;
+      this.totalLoadedCommits += page.commits.length;
       this.hasMoreCommits = this.commitTotal !== null
         ? this.totalLoadedCommits < this.commitTotal
-        : result.data.length >= batchSize;
-      commitsStore.getState().appendCommits(result.data, this.repositoryPath);
+        : page.commits.length >= batchSize;
+      commitsStore.getState().appendCommits(page.commits, this.repositoryPath);
       commitsStore.getState().setHasMore(this.hasMoreCommits, this.repositoryPath);
 
       // Incremental append keeps rows/lanes/colors of already-visible
       // commits stable. A branch filter or active search changes which
       // commits are laid out, so those paths take the full recompute.
-      if (this.layout?.appendState && this.hiddenBranches.size === 0 && !this.hasActiveSearch()) {
+      if (this.layout?.appendState && !this.hasHiddenBranches && !this.hasActiveSearch()) {
         this.layout = appendLanes(this.layout, newGraphCommits);
         this.applyLayout();
       } else {
@@ -1750,7 +1812,7 @@ export class GnGraphCanvas extends LitElement {
     // unfiltered: with a branch filter or search active the scrollbar does
     // NOT span the full history, and chaining here would silently pull the
     // whole repository just because the filtered graph is short.
-    if (!failed && this.hiddenBranches.size === 0 && !this.hasActiveSearch()) {
+    if (!failed && !this.hasHiddenBranches && !this.hasActiveSearch()) {
       this.checkLoadMore();
     }
   }
@@ -1783,7 +1845,7 @@ export class GnGraphCanvas extends LitElement {
     // search the scrollbar does not span the full history
     // (updateVirtualTotalRows), so chaining pages there would pull in the
     // whole repository; clamping is the right recovery instead
-    const unfiltered = this.hiddenBranches.size === 0 && !this.hasActiveSearch();
+    const unfiltered = !this.hasHiddenBranches && !this.hasActiveSearch();
     if (this.hasMoreCommits && unfiltered) {
       this.checkLoadMore();
       return;
@@ -1895,6 +1957,10 @@ export class GnGraphCanvas extends LitElement {
     }
   }
 
+  private get hasHiddenBranches(): boolean {
+    return this.historyScope === 'repository' && this.hiddenBranches.size > 0;
+  }
+
   /**
    * Commits to lay out after applying the branch-visibility filter.
    *
@@ -1903,7 +1969,7 @@ export class GnGraphCanvas extends LitElement {
    * With no hidden branches this is all loaded commits.
    */
   private getVisibleCommits(): GraphCommit[] {
-    if (this.hiddenBranches.size === 0) {
+    if (!this.hasHiddenBranches) {
       return this.commits;
     }
 
@@ -1961,6 +2027,7 @@ export class GnGraphCanvas extends LitElement {
   private processLayout(): void {
     const result = computeGraphLayout(this.getVisibleCommits(), { headOid: this.getHeadOid() });
     this.layout = result.layout;
+    this.lastMirrorKey = '';
     this.applyLayout();
   }
 
@@ -1982,7 +2049,12 @@ export class GnGraphCanvas extends LitElement {
 
     // Update virtual scroll
     this.virtualScroll?.setLayout(this.layout);
-    this.virtualScroll?.setRefs(this.refsByCommit);
+    const visibleRefs = this.historyScope === 'branch'
+      ? Object.fromEntries(Object.entries(this.refsByCommit).map(([oid, refs]) => [
+          oid, refs.filter((ref) => ref.isHead || ref.name === this.branchHistory?.upstream),
+        ]))
+      : this.refsByCommit;
+    this.virtualScroll?.setRefs(visibleRefs);
     this.virtualScroll?.setAuthorEmails(authorEmails);
     this.virtualScroll?.setPullRequests(this.pullRequestsByCommit);
 
@@ -2233,7 +2305,7 @@ export class GnGraphCanvas extends LitElement {
    * are shown, so the backend total no longer matches the row count.
    */
   private updateVirtualTotalRows(): void {
-    const unfiltered = this.hiddenBranches.size === 0 && !this.hasActiveSearch();
+    const unfiltered = !this.hasHiddenBranches && !this.hasActiveSearch();
     this.virtualScroll?.setVirtualTotalRows(
       unfiltered && this.hasMoreCommits ? this.commitTotal : null
     );
@@ -2245,7 +2317,7 @@ export class GnGraphCanvas extends LitElement {
   /** Rows the minimap spans (matches the scrollable area, incl. unloaded) */
   private getMinimapTotalRows(): number {
     const loaded = this.layout?.totalRows ?? 0;
-    const unfiltered = this.hiddenBranches.size === 0 && !this.hasActiveSearch();
+    const unfiltered = !this.hasHiddenBranches && !this.hasActiveSearch();
     const virtual = unfiltered && this.hasMoreCommits ? this.commitTotal ?? 0 : 0;
     return Math.max(1, loaded, virtual);
   }
@@ -4014,6 +4086,7 @@ export class GnGraphCanvas extends LitElement {
           <canvas
             tabindex="0"
             role="img"
+            style=${this.layout ? nothing : 'opacity: 0'}
             aria-label="${this.canvasAriaLabel()}"
           ></canvas>
 
@@ -4021,6 +4094,7 @@ export class GnGraphCanvas extends LitElement {
             ? html`
                 <canvas
                   class="minimap-canvas"
+                  style=${this.layout ? nothing : 'opacity: 0'}
                   aria-hidden="true"
                   @mousedown=${this.handleMinimapPointerDown}
                 ></canvas>
@@ -4169,7 +4243,7 @@ export class GnGraphCanvas extends LitElement {
               </svg>
               Columns
             </button>
-            <button
+            ${this.historyScope === 'repository' ? html`<button
               class="toolbar-btn ${this.showBranchPanel ? 'active' : ''}"
               title="Toggle branch visibility"
               @click=${() => { this.showBranchPanel = !this.showBranchPanel; this.showExportMenu = false; this.showColumnsMenu = false; }}
@@ -4181,7 +4255,7 @@ export class GnGraphCanvas extends LitElement {
                 <path d="M18 9a9 9 0 01-9 9"></path>
               </svg>
               Branches
-            </button>
+            </button>` : nothing}
             <button
               class="toolbar-btn ${this.showExportMenu ? 'active' : ''}"
               title="Export graph"
@@ -4214,6 +4288,7 @@ export class GnGraphCanvas extends LitElement {
                   aria-selected=${this.selectedNodes.has(node.oid) ? 'true' : 'false'}
                   aria-setsize=${this.layout?.totalRows ?? this.mirrorNodes.length}
                   aria-posinset=${node.row + 1}
+                  aria-description=${node.commit.unpushed ? msg('Unpushed commit') : nothing}
                 >
                   ${commit?.summary ?? node.commit.message} by
                   ${commit?.author.name ?? node.commit.author}

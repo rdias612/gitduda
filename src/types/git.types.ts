@@ -88,6 +88,15 @@ export interface Branch {
   isStale: boolean;
 }
 
+export interface BranchHistoryPage {
+  commits: Commit[];
+  total: number;
+  upstream: string | null;
+  ahead: number | null;
+  unpushedOids: string[];
+  snapshot: string;
+}
+
 export interface AheadBehind {
   ahead: number;
   behind: number;

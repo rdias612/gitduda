@@ -20,6 +20,7 @@ export interface GraphCommit {
   message: string;
   author: string;
   branch?: string;
+  unpushed?: boolean;
 }
 
 export interface LayoutNode {

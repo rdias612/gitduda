@@ -1,6 +1,7 @@
 //! Commit history, walk cache, search, and file history commands
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 use tauri::command;
@@ -8,23 +9,55 @@ use tauri::command;
 use crate::error::{GitdudaError, Result};
 use crate::models::{Commit, FileHistoryEntry};
 
-/// Cached full revwalk (OIDs only) per repository for the all-branches graph
-/// walk. Paging a raw revwalk with `skip` is O(skip) per request and re-walks
-/// from the roots on every page; caching the walked order makes each page
-/// O(page size). Entries are fingerprinted by every ref tip plus HEAD, so any
-/// commit, fetch, branch move, or tag change invalidates them.
+/// Cache the walked order so graph pagination costs O(page size).
 struct WalkCache {
     fingerprint: u64,
     oids: Vec<git2::Oid>,
+    unpushed: HashSet<git2::Oid>,
     /// Recency marker for LRU eviction — refreshed on every hit
     last_used: std::time::Instant,
+}
+
+#[derive(Hash)]
+enum WalkScope {
+    Repository,
+    Branch {
+        head: git2::Oid,
+        upstream: Option<git2::Oid>,
+    },
+}
+
+struct WalkPage {
+    oids: Vec<git2::Oid>,
+    total: usize,
+    ahead: usize,
+    unpushed_oids: Vec<String>,
+}
+
+impl WalkCache {
+    fn page(&self, skip: usize, limit: usize) -> WalkPage {
+        let oids: Vec<_> = self.oids.iter().skip(skip).take(limit).copied().collect();
+        let unpushed_oids = oids
+            .iter()
+            .filter(|oid| self.unpushed.contains(oid))
+            .map(ToString::to_string)
+            .collect();
+        WalkPage {
+            oids,
+            total: self.oids.len(),
+            ahead: self.unpushed.len(),
+            unpushed_oids,
+        }
+    }
 }
 
 const WALK_CACHE_MAX_ENTRIES: usize = 8;
 const MAX_INSPECTED_COMMITS: usize = 25_000;
 
-fn walk_cache() -> &'static Mutex<HashMap<String, WalkCache>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, WalkCache>>> = OnceLock::new();
+type WalkCacheKey = (String, bool); // repository path and whether the walk is scoped to HEAD
+
+fn walk_cache() -> &'static Mutex<HashMap<WalkCacheKey, WalkCache>> {
+    static CACHE: OnceLock<Mutex<HashMap<WalkCacheKey, WalkCache>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -33,7 +66,6 @@ fn walk_cache() -> &'static Mutex<HashMap<String, WalkCache>> {
 /// between "compute fingerprint" and "seed the walk" can't produce a cache
 /// entry whose fingerprint matches a different ref state than its walk.
 fn refs_snapshot(repo: &git2::Repository) -> (u64, Vec<git2::Oid>) {
-    use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     let mut tips: Vec<git2::Oid> = Vec::new();
 
@@ -66,25 +98,31 @@ fn refs_snapshot(repo: &git2::Repository) -> (u64, Vec<git2::Oid>) {
     (hasher.finish(), tips)
 }
 
-/// Get one page of the all-branches walk plus the true total commit count,
-/// (re)building the cached walk when the repo's refs changed
+/// Get one page and the true total, rebuilding the walk when its tips change.
 fn cached_walk_page(
     repo: &git2::Repository,
     path: &str,
+    scope: WalkScope,
     skip: usize,
     limit: usize,
-) -> Result<(Vec<git2::Oid>, usize)> {
-    let (fingerprint, tips) = refs_snapshot(repo);
+) -> Result<WalkPage> {
+    let key = (path.to_string(), matches!(scope, WalkScope::Branch { .. }));
+    let (fingerprint, tips) = match scope {
+        WalkScope::Repository => refs_snapshot(repo),
+        WalkScope::Branch { head, .. } => {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            scope.hash(&mut hasher);
+            (hasher.finish(), vec![head])
+        }
+    };
 
     // Fast path: serve a warm entry under a short lock
     {
         let mut cache = walk_cache().lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(entry) = cache.get_mut(path) {
+        if let Some(entry) = cache.get_mut(&key) {
             if entry.fingerprint == fingerprint {
                 entry.last_used = std::time::Instant::now();
-                let total = entry.oids.len();
-                let page = entry.oids.iter().skip(skip).take(limit).copied().collect();
-                return Ok((page, total));
+                return Ok(entry.page(skip, limit));
             }
         }
     }
@@ -100,12 +138,33 @@ fn cached_walk_page(
     for tip in &tips {
         let _ = revwalk.push(*tip);
     }
-    let oids: Vec<git2::Oid> = revwalk.flatten().collect();
-    let total = oids.len();
-    let page = oids.iter().skip(skip).take(limit).copied().collect();
+    let oids = revwalk.flatten().collect();
+
+    // Compare reachability, which still identifies the exact outgoing commits
+    // if upstream diverged or a merge brought in commits from another lane.
+    let mut unpushed = HashSet::new();
+    if let WalkScope::Branch {
+        head,
+        upstream: Some(upstream),
+    } = scope
+    {
+        if head != upstream {
+            let mut outgoing = repo.revwalk()?;
+            outgoing.push(head)?;
+            outgoing.hide(upstream)?;
+            unpushed = outgoing.collect::<std::result::Result<_, _>>()?;
+        }
+    }
+    let entry = WalkCache {
+        fingerprint,
+        oids,
+        unpushed,
+        last_used: std::time::Instant::now(),
+    };
+    let page = entry.page(skip, limit);
 
     let mut cache = walk_cache().lock().unwrap_or_else(|e| e.into_inner());
-    if cache.len() >= WALK_CACHE_MAX_ENTRIES && !cache.contains_key(path) {
+    if cache.len() >= WALK_CACHE_MAX_ENTRIES && !cache.contains_key(&key) {
         // Evict the least-recently-used entry (HashMap iteration order is
         // arbitrary, so recency is tracked explicitly)
         if let Some(lru_key) = cache
@@ -116,16 +175,9 @@ fn cached_walk_page(
             cache.remove(&lru_key);
         }
     }
-    cache.insert(
-        path.to_string(),
-        WalkCache {
-            fingerprint,
-            oids,
-            last_used: std::time::Instant::now(),
-        },
-    );
+    cache.insert(key, entry);
 
-    Ok((page, total))
+    Ok(page)
 }
 
 /// Get commit history
@@ -146,8 +198,10 @@ pub async fn get_commit_history(
         if all_branches.unwrap_or(false) {
             // All-branches graph walk: served from the cached walk so deep
             // pagination doesn't re-walk from the roots on every page
-            let (page, _total) = cached_walk_page(&repo, &path, skip_count, limit_count)?;
+            let page =
+                cached_walk_page(&repo, &path, WalkScope::Repository, skip_count, limit_count)?;
             let commits: Vec<Commit> = page
+                .oids
                 .into_iter()
                 .filter_map(|oid| repo.find_commit(oid).ok().map(|c| Commit::from_git2(&c)))
                 .collect();
@@ -194,8 +248,75 @@ pub async fn get_commit_history(
 pub async fn get_commit_total(path: String) -> Result<usize> {
     crate::utils::blocking_git(move || {
         let repo = git2::Repository::open(Path::new(&path))?;
-        let (_page, total) = cached_walk_page(&repo, &path, 0, 0)?;
-        Ok(total)
+        Ok(cached_walk_page(&repo, &path, WalkScope::Repository, 0, 0)?.total)
+    })
+    .await
+}
+
+#[derive(Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchHistoryPage {
+    pub commits: Vec<Commit>,
+    pub total: usize,
+    pub upstream: Option<String>,
+    pub ahead: Option<usize>,
+    pub unpushed_oids: Vec<String>,
+    pub snapshot: String,
+}
+
+/// Commit ancestry of the checked-out HEAD, with commits ahead of its upstream.
+#[command]
+pub async fn get_branch_history(
+    path: String,
+    limit: usize,
+    skip: Option<usize>,
+) -> Result<BranchHistoryPage> {
+    crate::utils::blocking_git(move || {
+        let repo = git2::Repository::open(Path::new(&path))?;
+        let head = match repo.head() {
+            Ok(head) => head,
+            Err(e) if e.code() == git2::ErrorCode::UnbornBranch => {
+                return Ok(BranchHistoryPage::default())
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let head_oid = head.peel_to_commit()?.id();
+        let upstream = if head.is_branch() {
+            git2::Branch::wrap(head.clone())
+                .upstream()
+                .ok()
+                .and_then(|branch| {
+                    let reference = branch.get();
+                    Some((reference.name().ok()?.to_owned(), reference.target()?))
+                })
+        } else {
+            None
+        };
+        let upstream_oid = upstream.as_ref().map(|(_, oid)| *oid);
+        let scope = WalkScope::Branch {
+            head: head_oid,
+            upstream: upstream_oid,
+        };
+        let page = cached_walk_page(&repo, &path, scope, skip.unwrap_or(0), limit)?;
+        let commits = page
+            .oids
+            .into_iter()
+            .map(|oid| {
+                repo.find_commit(oid)
+                    .map(|commit| Commit::from_git2(&commit))
+            })
+            .collect::<std::result::Result<_, _>>()?;
+        Ok(BranchHistoryPage {
+            commits,
+            total: page.total,
+            upstream: upstream.map(|(name, _)| name),
+            ahead: upstream_oid.map(|_| page.ahead),
+            unpushed_oids: page.unpushed_oids,
+            snapshot: format!(
+                "{}:{head_oid}:{upstream_oid:?}",
+                head.name().unwrap_or("HEAD")
+            ),
+        })
     })
     .await
 }

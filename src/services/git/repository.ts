@@ -4,6 +4,7 @@ import { settingsStore } from "../../stores/settings.store.ts";
 import type {
   Repository,
   Commit,
+  BranchHistoryPage,
   StatusEntry,
   FileHunks,
   FileAtCommitResult,
@@ -189,6 +190,14 @@ export async function getCommitHistory(
   args: GetCommitHistoryCommand,
 ): Promise<CommandResult<Commit[]>> {
   return invokeCommand<Commit[]>("get_commit_history", args);
+}
+
+export async function getBranchHistory(
+  path: string,
+  limit: number,
+  skip?: number,
+): Promise<CommandResult<BranchHistoryPage>> {
+  return invokeCommand<BranchHistoryPage>("get_branch_history", { path, limit, skip });
 }
 
 /**

@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { isTauri } from '@tauri-apps/api/core';
 import { customElement, state, query } from 'lit/decorators.js';
-import { localized, msg } from '@lit/localize';
+import { localized, msg, str } from '@lit/localize';
 import { buttonStyles, sharedStyles } from './styles/shared-styles.ts';
 import { repositoryStore, uiStore, type OpenRepository } from './stores/index.ts';
 import {
@@ -157,7 +157,7 @@ import './components/common/gn-progress-indicator.ts';
 import { progressService } from './services/progress.service.ts';
 import type { ProgressOperation } from './components/common/gn-progress-indicator.ts';
 import './components/dashboard/gn-context-dashboard.ts';
-import type { CommitSelectedEvent, GnGraphCanvas } from './components/graph/gn-graph-canvas.ts';
+import type { CommitSelectedEvent, GnGraphCanvas, HistoryScope } from './components/graph/gn-graph-canvas.ts';
 import { evictGraphCache } from './components/graph/gn-graph-canvas.ts';
 import type { GnCreateTagDialog } from './components/dialogs/gn-create-tag-dialog.ts';
 import type { GnCreateBranchDialog } from './components/dialogs/gn-create-branch-dialog.ts';
@@ -631,8 +631,35 @@ export class AppShell extends LitElement {
         gap: var(--spacing-xs);
       }
 
+      .history-heading,
+      .history-scope {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-xs);
+      }
+
+      .history-heading {
+        flex-wrap: wrap;
+        column-gap: var(--spacing-sm);
+        min-width: 0;
+      }
+
+      .history-scope > button[aria-pressed='true'] {
+        border-color: var(--color-primary);
+        color: var(--color-primary);
+        background: var(--color-primary-bg);
+      }
+
+      .history-upstream {
+        color: var(--color-text-secondary);
+        font-size: var(--font-size-xs);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
       .panel-heading > button,
-      .panel-heading-actions > button {
+      .panel-heading-actions > button,
+      .history-scope > button {
         padding: 2px 7px;
         border: 1px solid var(--color-border);
         border-radius: var(--radius-sm);
@@ -645,7 +672,8 @@ export class AppShell extends LitElement {
       }
 
       .panel-heading > button:hover,
-      .panel-heading-actions > button:hover {
+      .panel-heading-actions > button:hover,
+      .history-scope > button:hover {
         color: var(--color-primary);
         background: var(--color-primary-bg);
       }
@@ -1135,6 +1163,8 @@ export class AppShell extends LitElement {
   @state() private diffCommitFile: CommitFile | null = null;
   @state() private diffFilePartiallyStaged = false;
   @state() private activeRepositoryView: RepositoryTab = 'history';
+  @state() private historyScope: HistoryScope = 'repository';
+  @state() private branchHistoryStatus: ReturnType<GnGraphCanvas['getBranchHistoryStatus']> = null;
   @state() private auxiliaryView: RepositoryView = 'history';
   @state() private fileHistoryDiff: CommitFile | null = null;
   @state() private stagingDiffFile = false;
@@ -1723,6 +1753,9 @@ export class AppShell extends LitElement {
     // `staleRepoPaths`; the active one, the common case, did not.
     if (event.eventType === 'config-changed') {
       this.scheduleRemotesReload(event.repoPath);
+      if (this.historyScope === 'branch' && this.graphCanvas?.repositoryPath === event.repoPath) {
+        this.graphCanvas.refresh();
+      }
     }
   };
 
@@ -5338,6 +5371,7 @@ export class AppShell extends LitElement {
    */
   private handleGraphCommitsChanged(): void {
     this.syncGraphPaletteData();
+    this.branchHistoryStatus = this.graphCanvas?.getBranchHistoryStatus() ?? null;
   }
 
   /**
@@ -6904,6 +6938,9 @@ export class AppShell extends LitElement {
   private renderRepositoryViews(repo: OpenRepository) {
     const path = repo.repository.path;
     const history = this.activeRepositoryView === 'history';
+    const branch = this.historyScope === 'branch';
+    const branchStatus = this.graphCanvas?.repositoryPath === path ? this.branchHistoryStatus : null;
+    const ahead = branchStatus?.ahead;
     const analytics = this.activeRepositoryView === 'analytics';
     const classic = this.isClassicHistoryLayout;
     const showSidebar = !classic || this.rightPanelVisible;
@@ -6915,7 +6952,20 @@ export class AppShell extends LitElement {
     return html`
       <div class="repository-workspace">
         <header class="panel-heading">
-          <h2>${msg('Commit graph')}</h2>
+          <div class="history-heading">
+            <h2>${msg('History')}</h2>
+            <div class="history-scope" role="group" aria-label=${msg('History')} data-keyboard-nav>
+              <button type="button" aria-pressed=${!branch}
+                @click=${() => { this.historyScope = 'repository'; }}>${msg('Repository')}</button>
+              <button type="button" aria-pressed=${branch}
+                @click=${() => { this.historyScope = 'branch'; }}>${msg('Branch')}</button>
+            </div>
+            ${branch && branchStatus ? html`
+              <span class="history-upstream" role="status" title=${branchStatus.upstream ?? nothing}>
+                ${ahead == null ? msg('No upstream') : msg(str`↑ ${ahead} to push`)}
+              </span>
+            ` : nothing}
+          </div>
           <div class="panel-heading-actions">
             <button class="history-search" type="button" @click=${this.handleToggleSearch}>${msg('Search commits')}</button>
             ${this.graphFilterBeforeActivity !== undefined ? html`
@@ -6932,6 +6982,7 @@ export class AppShell extends LitElement {
           <div id="history-graph" class="graph-area" ?inert=${showClassicInspector}>
             <gn-graph-canvas
               repositoryPath=${path}
+              .historyScope=${this.historyScope}
               .searchFilter=${this.searchFilter}
               @commit-selected=${this.handleCommitSelected}
               @commit-context-menu=${this.handleCommitContextMenu}

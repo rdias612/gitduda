@@ -1136,10 +1136,6 @@
   <source>No working tree changes.</source>
   <target>No hay cambios en el árbol de trabajo.</target>
 </trans-unit>
-<trans-unit id="sca9c9c6491353da8">
-  <source>Commit graph</source>
-  <target>Grafo de commits</target>
-</trans-unit>
 <trans-unit id="sf103b8dbbc4aac0d">
   <source>Create Tag</source>
   <target>Crear etiqueta</target>
@@ -1506,6 +1502,18 @@
 <trans-unit id="s6b73b4f93fcaa4e2">
   <source>Right sidebar (classic)</source>
   <target>Barra lateral derecha (clásico)</target></trans-unit>
+<trans-unit id="s0a7ec6716f339c8b">
+  <source>No upstream</source>
+  <target>Sin rama de seguimiento</target>
+</trans-unit>
+<trans-unit id="sb8698a7a07a75e15">
+  <source>↑ <x id="0" equiv-text="${ahead}"/> to push</source>
+  <target>↑ <x id="0" equiv-text="${ahead}"/> por enviar</target>
+</trans-unit>
+<trans-unit id="sd1cf9ed3b22d9ec8">
+  <source>Unpushed commit</source>
+  <target>Commit pendiente de envío</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

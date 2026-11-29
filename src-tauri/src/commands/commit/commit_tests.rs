@@ -3,6 +3,116 @@ mod tests {
     use super::super::*;
     use crate::test_utils::TestRepo;
 
+    #[tokio::test]
+    async fn test_branch_history_pages_only_head_and_marks_exact_outgoing_commits() {
+        let fixture = TestRepo::with_initial_commit();
+        let base = fixture.head_oid();
+        let local = fixture.create_commit("Local change", &[("local.txt", "local")]);
+        let repo = fixture.repo();
+        let signature = repo.signature().unwrap();
+        let base_commit = repo.find_commit(base).unwrap();
+        let tree = base_commit.tree().unwrap();
+        let shared = repo
+            .commit(
+                None,
+                &signature,
+                &signature,
+                "Shared side commit",
+                &tree,
+                &[&base_commit],
+            )
+            .unwrap();
+        let shared_commit = repo.find_commit(shared).unwrap();
+        let remote = repo
+            .commit(
+                None,
+                &signature,
+                &signature,
+                "Remote change",
+                &tree,
+                &[&shared_commit],
+            )
+            .unwrap();
+        let local_commit = repo.find_commit(local).unwrap();
+        let merge = repo
+            .commit(
+                Some("HEAD"),
+                &signature,
+                &signature,
+                "Local merge",
+                &tree,
+                &[&local_commit, &shared_commit],
+            )
+            .unwrap();
+
+        repo.remote("canonical", "https://example.com/repo.git")
+            .unwrap();
+        let upstream = "refs/remotes/canonical/release";
+        repo.reference(upstream, remote, true, "test").unwrap();
+        repo.find_branch(&fixture.current_branch(), git2::BranchType::Local)
+            .unwrap()
+            .set_upstream(Some("canonical/release"))
+            .unwrap();
+
+        let first = get_branch_history(fixture.path_str(), 1, None)
+            .await
+            .unwrap();
+        let rest = get_branch_history(fixture.path_str(), 10, Some(1))
+            .await
+            .unwrap();
+        assert_eq!(first.total, 4);
+        assert_eq!(first.ahead, Some(2));
+        assert_eq!(first.upstream.as_deref(), Some(upstream));
+        assert_eq!(first.snapshot, rest.snapshot);
+        assert_eq!(first.commits[0].oid, merge.to_string());
+        assert_eq!(first.unpushed_oids, [merge.to_string()]);
+        assert_eq!(rest.unpushed_oids, [local.to_string()]);
+        assert!(rest
+            .commits
+            .iter()
+            .any(|commit| commit.oid == shared.to_string()));
+        assert!(rest
+            .commits
+            .iter()
+            .all(|commit| commit.oid != remote.to_string()));
+
+        repo.reference(upstream, merge, true, "test push").unwrap();
+        let synced = get_branch_history(fixture.path_str(), 10, None)
+            .await
+            .unwrap();
+        assert_ne!(first.snapshot, synced.snapshot);
+        assert_eq!(synced.ahead, Some(0));
+        assert!(synced.unpushed_oids.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_branch_history_without_tracking_ref() {
+        let fixture = TestRepo::new();
+        let empty = get_branch_history(fixture.path_str(), 10, None)
+            .await
+            .unwrap();
+        assert_eq!(empty.total, 0);
+        assert_eq!(empty.ahead, None);
+
+        let fixture = TestRepo::with_initial_commit();
+        let untracked = get_branch_history(fixture.path_str(), 10, None)
+            .await
+            .unwrap();
+        assert_eq!(untracked.total, 1);
+        assert_eq!(untracked.ahead, None);
+        assert!(untracked.unpushed_oids.is_empty());
+
+        fixture
+            .repo()
+            .set_head_detached(fixture.head_oid())
+            .unwrap();
+        let detached = get_branch_history(fixture.path_str(), 10, None)
+            .await
+            .unwrap();
+        assert_eq!(detached.total, 1);
+        assert_eq!(detached.ahead, None);
+    }
+
     /// follow_renames must actually follow the rename.
     ///
     /// The per-commit diff was built with a pathspec, which filters deltas at

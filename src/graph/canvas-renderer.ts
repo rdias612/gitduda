@@ -1564,16 +1564,21 @@ export class CanvasRenderer {
 
       const prs = data.pullRequestsByCommit?.[node.oid] ?? [];
 
-      // Render commit message (full width now, refs are in separate column)
-      const message = node.commit.message;
+      // Mark outgoing commits individually, including commits on merged lanes.
       ctx.font = '13px -apple-system, BlinkMacSystemFont, sans-serif';
-      ctx.fillStyle = laneColor;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
 
+      let messageX = messageColumnX;
+      if (node.commit.unpushed && availableMessageWidth >= 16) {
+        ctx.fillStyle = theme.statsColors.additions;
+        ctx.fillText('↑', messageX, y);
+        messageX += 16;
+      }
+      ctx.fillStyle = laneColor;
       // Truncate message to fit available space (cached)
-      const displayMessage = this.truncateToWidth(message, availableMessageWidth);
-      ctx.fillText(displayMessage, messageColumnX, y);
+      const displayMessage = this.truncateToWidth(node.commit.message, messageRightEdge - messageX);
+      ctx.fillText(displayMessage, messageX, y);
 
       // Render refs in refs column - show as many as fit
       // Sort refs so the most important ones render first when space is limited:
