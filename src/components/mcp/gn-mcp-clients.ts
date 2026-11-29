@@ -10,7 +10,7 @@ import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { sharedStyles, buttonStyles } from '../../styles/shared-styles.ts';
 import * as mcpService from '../../services/mcp.service.ts';
-import type { McpClientInfo, McpStdioCommand } from '../../services/mcp.service.ts';
+import type { McpClientInfo } from '../../services/mcp.service.ts';
 import { allSnippets, type McpClientKind } from '../../services/mcp-snippets.ts';
 import { showToast } from '../../services/notification.service.ts';
 import { showConfirm } from '../../services/dialog.service.ts';
@@ -149,14 +149,10 @@ export class GnMcpClients extends LitElement {
   /** The just-created client and its token: shown once, then gone. */
   @state() private created: { name: string; token: string } | null = null;
   @state() private activeKind: McpClientKind = 'claude-code';
-  @state() private stdio: McpStdioCommand | null = null;
 
   connectedCallback(): void {
     super.connectedCallback();
     void this.load();
-    void mcpService.getMcpStdioCommand().then((r) => {
-      if (r.success && r.data) this.stdio = r.data;
-    });
   }
 
   async load(): Promise<void> {
@@ -214,7 +210,7 @@ export class GnMcpClients extends LitElement {
 
   private renderCreated() {
     if (!this.created) return nothing;
-    const snippets = allSnippets(this.port, this.created.token, this.stdio);
+    const snippets = allSnippets(this.port, this.created.token);
     const active = snippets.find((s) => s.kind === this.activeKind) ?? snippets[0];
     return html`
       <div class="new-token" role="region" aria-label="New client token">
@@ -255,7 +251,7 @@ export class GnMcpClients extends LitElement {
     return html`
       <div class="name">Connected clients</div>
       <div class="description">
-        Give each MCP client (Claude Code, Cursor, VS Code…) its own token so you can see what
+        Give each MCP client (Claude Code, Codex, Cursor, VS Code, ZCode, Windsurf, OpenCode or HTTP) its own token so you can see what
         is connected and revoke one without affecting the others.
       </div>
       <div class="create-row">

@@ -19,8 +19,6 @@ const mockInvoke: MockInvoke = async (command, args) => {
     case 'revoke_mcp_client':
       clients = [];
       return null;
-    case 'get_mcp_stdio_command':
-      return { program: '/opt/gitduda', args: ['--mcp-stdio'] };
     case 'plugin:dialog|message':
       return confirm ? 'Ok' : 'Cancel';
     case 'plugin:notification|is_permission_granted':
@@ -81,20 +79,20 @@ describe('gn-mcp-clients', () => {
     const el = await render();
     await addClient(el, 'Cursor');
     await waitUntil(() => $(el, '.new-token'), 'token panel not shown');
-    await waitUntil(() => el.shadowRoot!.querySelectorAll('.tab').length === 4, 'stdio tab missing');
+    await waitUntil(() => el.shadowRoot!.querySelectorAll('.tab').length === 8, 'setup tabs missing');
 
     expect(invokeCalls.find((c) => c.command === 'create_mcp_client')!.args).to.deep.equal({ name: 'Cursor' });
-    expect($(el, '.snippet')!.textContent).to.contain('claude mcp add --transport http gitduda http://127.0.0.1:4100/mcp');
+    expect($(el, '.snippet')!.textContent).to.contain('npx -y @gitduda/mcp-server');
     expect($(el, '.snippet')!.textContent).to.contain('gnc_secret');
 
     (el.shadowRoot!.querySelector('.tab[data-kind="vscode"]') as HTMLElement).click();
     await el.updateComplete;
-    expect($(el, '.snippet')!.textContent).to.contain('"type": "http"');
+    expect($(el, '.snippet')!.textContent).to.contain('"type": "stdio"');
 
-    (el.shadowRoot!.querySelector('.tab[data-kind="stdio"]') as HTMLElement).click();
+    (el.shadowRoot!.querySelector('.tab[data-kind="http"]') as HTMLElement).click();
     await el.updateComplete;
-    expect($(el, '.snippet')!.textContent).to.contain('/opt/gitduda');
-    expect($(el, '.snippet')!.textContent).to.contain('GITDUDA_MCP_TOKEN');
+    expect($(el, '.snippet')!.textContent).to.contain('http://127.0.0.1:4100/mcp');
+    expect($(el, '.snippet-head .meta')!.textContent).to.contain('HTTP clients');
 
     expect(el.shadowRoot!.querySelectorAll('.client')).to.have.length(1);
     expect(toasts('success')[0]).to.contain("won't be shown again");
