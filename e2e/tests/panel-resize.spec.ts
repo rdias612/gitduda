@@ -41,6 +41,24 @@ test('dragging the graph divider highlights its full width and resizes only the 
   await expect.poll(() => graphDividerLine(divider)).toEqual(idleLine);
 });
 
+test('the graph can shrink to one eighth of the available split height', async ({ page }) => {
+  const divider = page.getByRole('separator', { name: 'Resize commit graph' });
+  const handle = (await divider.boundingBox())!;
+  const x = handle.x + handle.width / 2;
+  await page.mouse.move(x, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x, 0);
+  await page.mouse.up();
+
+  await expect(divider).toHaveAttribute('aria-valuenow', '12.5');
+  const split = (await page.locator('.history-split').boundingBox())!;
+  const graph = (await page.locator('#history-graph').boundingBox())!;
+  expect(graph.height).toBeCloseTo((split.height - handle.height) / 8, 0);
+
+  await page.reload();
+  await expect(divider).toHaveAttribute('aria-valuenow', '12.5');
+});
+
 test('dragging the divider intersection resizes and highlights both dividers', async ({ page }) => {
   const sidebarDivider = page.locator('.sidebar-divider');
   const graphDivider = page.getByRole('separator', { name: 'Resize commit graph' });

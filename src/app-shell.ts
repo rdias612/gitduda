@@ -34,7 +34,7 @@ type ResizePanel = 'left' | 'right' | 'history' | 'intersection';
 
 const HISTORY_GRAPH_SIZE_KEY = 'gn-history-graph-percent';
 const HISTORY_GRAPH_DEFAULT = 54;
-const HISTORY_GRAPH_MIN = 25;
+const HISTORY_GRAPH_MIN = 12.5;
 const HISTORY_GRAPH_MAX = 80;
 const REPOSITORY_TABS = ['changes', 'history', 'analytics'] as const;
 

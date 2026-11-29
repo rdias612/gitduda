@@ -462,8 +462,7 @@ export class GnToolbar extends LitElement {
       .tab-list-menu {
         --tab-list-width: min(32rem, calc(100vw - 16px));
         top: var(--tab-list-top);
-        left: clamp(8px, calc(var(--tab-list-anchor) - var(--tab-list-width)),
-          calc(100vw - var(--tab-list-width) - 8px));
+        left: clamp(8px, var(--tab-list-anchor), calc(100vw - var(--tab-list-width) - 8px));
         box-sizing: border-box;
         width: var(--tab-list-width);
         max-height: min(20rem, 50vh, calc(100vh - var(--tab-list-top) - 8px));
@@ -935,7 +934,7 @@ export class GnToolbar extends LitElement {
     }
     this.tabContextMenu = null;
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    this.tabListAnchor = { x: rect.right, y: rect.bottom + 4 };
+    this.tabListAnchor = { x: rect.left, y: rect.bottom + 4 };
     await this.updateComplete;
     const firstItem = this.tabListMenu?.querySelector<HTMLButtonElement>('button:not(:disabled)');
     (firstItem ?? this.tabListMenu)?.focus();
@@ -1763,6 +1762,24 @@ export class GnToolbar extends LitElement {
       </div>
 
       <div class="tabs-container toolbar-section">
+        ${this.openRepositories.length > 0 || this.workspaces.length > 0 || this.tabListAnchor
+          ? html`
+              <button
+                class="menu-btn tab-list-btn ${activeWorkspaceName ? 'has-workspace' : ''}"
+                title=${activeWorkspaceName || switchWorkspaceLabel}
+                aria-label=${activeWorkspaceName ? `${activeWorkspaceName} — ${switchWorkspaceLabel}` : switchWorkspaceLabel}
+                aria-expanded=${this.tabListAnchor !== null}
+                aria-controls=${this.tabListAnchor ? 'tab-list-menu' : nothing}
+                data-keyboard-nav
+                @click=${this.handleToggleTabList}
+              >
+                ${activeWorkspaceName ? html`<span class="tab-list-label">${activeWorkspaceName}</span>` : nothing}
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </button>
+            `
+          : nothing}
         <button
           class="scroll-btn ${this.canScrollLeft ? 'visible' : ''}"
           @click=${this.handleScrollLeft}
@@ -1822,24 +1839,6 @@ export class GnToolbar extends LitElement {
             <polyline points="9 18 15 12 9 6"></polyline>
           </svg>
         </button>
-        ${this.openRepositories.length > 0 || this.workspaces.length > 0 || this.tabListAnchor
-          ? html`
-              <button
-                class="menu-btn tab-list-btn ${activeWorkspaceName ? 'has-workspace' : ''}"
-                title=${activeWorkspaceName || switchWorkspaceLabel}
-                aria-label=${activeWorkspaceName ? `${activeWorkspaceName} — ${switchWorkspaceLabel}` : switchWorkspaceLabel}
-                aria-expanded=${this.tabListAnchor !== null}
-                aria-controls=${this.tabListAnchor ? 'tab-list-menu' : nothing}
-                data-keyboard-nav
-                @click=${this.handleToggleTabList}
-              >
-                ${activeWorkspaceName ? html`<span class="tab-list-label">${activeWorkspaceName}</span>` : nothing}
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <polyline points="6 9 12 15 18 9"></polyline>
-                </svg>
-              </button>
-            `
-          : nothing}
       </div>
 
       ${this.activeRepo ? html`

@@ -197,6 +197,10 @@ test('the toolbar opens a workspace and still switches individual repositories',
 
   await trigger.press('Enter');
   await expect(workspaceButton).toBeFocused();
+  const triggerBox = (await trigger.boundingBox())!;
+  const menuBox = (await page.getByRole('region', { name: 'Switch workspace or repository' }).boundingBox())!;
+  expect(menuBox.x).toBeCloseTo(triggerBox.x);
+  expect(menuBox.y).toBeGreaterThan(triggerBox.y + triggerBox.height);
   expect((await workspaceColumn.boundingBox())!.x).toBeLessThan((await repoColumn.boundingBox())!.x);
   await expect(initialRepo).toHaveAttribute('aria-current', 'true');
   await workspaceButton.press('Enter');
@@ -262,6 +266,10 @@ test('switching workspaces removes unrelated tabs and keeps the shared tab activ
   await workspacesColumn.getByRole('button', { name: 'Projetos pessoas' }).click();
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   await expect(trigger).toHaveText('Projetos pessoas');
+  const selectorBox = (await trigger.boundingBox())!;
+  const firstTabBox = (await toolbar.getByRole('tab').first().boundingBox())!;
+  expect(selectorBox.x + selectorBox.width).toBeLessThanOrEqual(firstTabBox.x);
+  expect(selectorBox.y + selectorBox.height / 2).toBeCloseTo(firstTabBox.y + firstTabBox.height / 2);
   await sharedTab.click();
   await expect(trigger).toHaveText('Projetos pessoas');
 
