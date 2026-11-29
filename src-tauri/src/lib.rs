@@ -884,6 +884,7 @@ pub fn run() {
             commands::stats::get_repo_stats,
             commands::stats::get_contributor_stats,
             commands::stats::get_repo_statistics,
+            commands::stats::get_repository_activity,
             // Search / grep
             commands::search::search_in_files,
             commands::search::search_in_diff,

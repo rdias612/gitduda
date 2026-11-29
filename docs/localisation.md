@@ -14,7 +14,7 @@ not hand-kept: `scripts/i18n-coverage.test.mjs` fails if a file gains or loses a
 `msg()` call and this list does not follow. Every file with at least one `msg()`
 call site is here, and nothing else in `src/` has one.
 
-- `src/app-shell.ts` — the Settings modal's title and the update confirmation dialog.
+- `src/app-shell.ts` — repository view tabs and headings, the Settings modal's title, and the update confirmation dialog.
 - `src/components/dialogs/gn-clone-dialog.ts` — the recursive submodule clone option.
 - `src/components/dialogs/gn-settings-dialog.ts` — everything the dialog
   renders (section titles, setting names and descriptions, options, buttons,
@@ -22,7 +22,10 @@ call site is here, and nothing else in `src/` has one.
 - `src/components/dialogs/gn-sync-refs-dialog.ts` — branch and tag sync
   previews, risk warnings, and confirmation controls.
 - `src/components/dialogs/gn-tag-delete-dialog.ts` — local and remote tag deletion confirmations.
-- `src/components/sidebar/gn-commit-panel.ts` — issue search and commit references.
+- `src/components/sidebar/gn-changes-panel.ts` — commit panel height controls.
+- `src/components/sidebar/gn-commit-panel.ts` — draft indicator, issue search, and commit references.
+- `src/components/sidebar/gn-file-status.ts` — staging section headings.
+- `src/components/panels/gn-analytics-panel.ts` — activity periods, timeline, changed files, and repository inventory.
 - `src/components/toolbar/gn-toolbar.ts` — the workspace and repository
   switcher, tab actions, toolbar shortcuts and their accessible labels.
 - `src/components/welcome/gn-welcome.ts` — the whole component, including its

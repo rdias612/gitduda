@@ -178,6 +178,16 @@ export const defaultMockData = {
 
   // Git notes (refs/notes/*) — empty by default, like a fresh clone
   notes: [] as MockNote[],
+
+  repositoryActivity: {
+    commitCount: 0,
+    authorCount: 0,
+    fileCount: 0,
+    dailyCounts: [] as Array<{ date: string; commits: number }>,
+    topFiles: [] as Array<{ path: string; commits: number }>,
+    inventory: { branchCount: 0, tagCount: 0, trackedFiles: 0, trackedBytes: 0 },
+    truncated: false,
+  },
   // Git Flow config — an UNINITIALIZED repo (a read that succeeded). Without
   // this case the command falls through to the unmocked default (null), which
   // the panel reports as a config READ FAILURE.
@@ -746,6 +756,8 @@ export function createMockHandler(mocks: typeof defaultMockData) {
       }
       case 'open_in_configured_editor':
         return { success: true, message: 'Opened in editor' };
+      case 'get_repository_activity':
+        return mocks.repositoryActivity;
 
       // Default - log unmocked commands
       default:
@@ -1266,6 +1278,8 @@ export async function setupTauriMocks(
             return null;
 
           // === Statistics commands ===
+          case 'get_repository_activity':
+            return state.repositoryActivity;
           case 'get_repo_statistics':
             return {
               totalCommits: 0,
@@ -1590,6 +1604,15 @@ export async function setupOpenRepository(
 
   // Initialize the repository store
   await initializeRepositoryStore(page, customMocks);
+}
+
+/** Open a repository and switch to its working-tree view. */
+export async function setupChangesRepository(
+  page: Page,
+  customMocks?: Partial<typeof defaultMockData>
+): Promise<void> {
+  await setupOpenRepository(page, customMocks);
+  await page.locator('#changes-tab').click();
 }
 
 /**

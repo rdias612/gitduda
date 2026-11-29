@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import {
   initializeRepositoryStore,
-  setupOpenRepository,
+  setupChangesRepository,
   withStagedFiles,
 } from '../fixtures/tauri-mock';
 import { RightPanelPage } from '../pages/panels.page';
@@ -33,7 +33,7 @@ test.describe('Commit Panel - Basic', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       status: {
         staged: [
           { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -74,7 +74,7 @@ test.describe('Commit Panel - Amend Mode', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       commits: [
         {
           oid: 'abc123def456',
@@ -109,7 +109,7 @@ test.describe('Commit Panel - Amend Mode', () => {
 
 test.describe('Commit Panel - Conventional Commits', () => {
   test.beforeEach(async ({ page }) => {
-    await setupOpenRepository(page);
+    await setupChangesRepository(page);
   });
 
   test('should have conventional commits toggle', async ({ page }) => {
@@ -161,7 +161,7 @@ test.describe('Commit Panel - Templates', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page);
+    await setupChangesRepository(page);
 
     // Override list_templates to return templates so the template selector appears
     await injectCommandMock(page, {
@@ -211,7 +211,7 @@ test.describe('Commit Panel - AI Generation', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page);
+    await setupChangesRepository(page);
   });
 
   test('should have AI generate button', async () => {
@@ -232,7 +232,7 @@ test.describe('Commit Panel - Character Limit', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page);
+    await setupChangesRepository(page);
   });
 
   test('should show character count', async ({ page }) => {
@@ -276,7 +276,7 @@ test.describe('Commit Panel - Character Limit', () => {
 test.describe('Commit Panel - Character Limit with Staged Files', () => {
   test('should keep commit button enabled when over character limit', async ({ page }) => {
     const rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([{ path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false }])
     );
@@ -295,7 +295,7 @@ test.describe('Commit Panel - Character Limit with Staged Files', () => {
 test.describe('Commit Panel - Resize', () => {
   let rightPanel: RightPanelPage;
 
-  async function dragCommitResizeHandle(page: Parameters<typeof setupOpenRepository>[0], deltaY: number) {
+  async function dragCommitResizeHandle(page: Parameters<typeof setupChangesRepository>[0], deltaY: number) {
     await expect(rightPanel.commitPanel).toBeVisible();
     await expect(rightPanel.commitResizeHandle).toBeVisible();
 
@@ -319,7 +319,10 @@ test.describe('Commit Panel - Resize', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page);
+    await page.setViewportSize({ width: 1280, height: 960 });
+    await setupChangesRepository(page);
+    // Make room to resize the form independently within the lower panel.
+    await page.getByRole('separator', { name: 'Resize commit graph' }).press('Home');
     await page.evaluate(() => {
       localStorage.removeItem('gn-commit-panel-height');
     });
@@ -337,6 +340,7 @@ test.describe('Commit Panel - Resize', () => {
 
     await page.reload();
     await initializeRepositoryStore(page);
+    await rightPanel.switchToChanges();
 
     const persistedPanelBox = await rightPanel.commitPanel.boundingBox();
     expect(persistedPanelBox).not.toBeNull();
@@ -363,7 +367,7 @@ test.describe('Commit Panel - Keyboard Shortcuts', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([{ path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false }])
     );
@@ -409,7 +413,7 @@ test.describe('Commit Panel - Empty State', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       status: {
         staged: [],
         unstaged: [],
@@ -433,7 +437,7 @@ test.describe('Commit Panel - Staged Files Display', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       status: {
         staged: [
           { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -468,7 +472,7 @@ test.describe('Commit Panel - Commit E2E', () => {
 
   test('commit success should clear message and show success feedback', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([{ path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false }])
     );
@@ -489,7 +493,7 @@ test.describe('Commit Panel - Commit E2E', () => {
 
   test('commit success should fire repository-refresh event', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([{ path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false }])
     );
@@ -518,7 +522,7 @@ test.describe('Commit Panel - Commit E2E', () => {
 
   test('commit failure should show error and NOT clear message', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([{ path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false }])
     );
@@ -537,7 +541,7 @@ test.describe('Commit Panel - Commit E2E', () => {
 
   test('amend toggle should populate summary from last commit message', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       commits: [
         {
           oid: 'abc123',
@@ -562,7 +566,7 @@ test.describe('Commit Panel - Commit E2E', () => {
 
   test('AI generate button should invoke generate_commit_message command', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([{ path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false }])
     );
@@ -601,7 +605,7 @@ test.describe('Commit Panel - Commit E2E', () => {
 
   test('commit with amend flag should send amend=true in command args', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       status: {
         staged: [{ path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false }],
         unstaged: [],
@@ -652,7 +656,7 @@ test.describe('Commit Panel - UI Outcome Verification', () => {
 
   test('template selection should insert template text into message textarea', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page);
+    await setupChangesRepository(page);
 
     // Inject templates so the template selector appears
     await injectCommandMock(page, {
@@ -681,7 +685,7 @@ test.describe('Commit Panel - UI Outcome Verification', () => {
 
   test('AI generation should populate message textarea with generated text', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([{ path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false }])
     );
@@ -716,7 +720,7 @@ test.describe('Commit Panel - UI Outcome Verification', () => {
 
   test('generate_commit_message failure should show error feedback', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([{ path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false }])
     );
@@ -763,7 +767,7 @@ test.describe('Commit Panel - UI Outcome Verification', () => {
     // message posts the staged diff to the configured provider, so with a
     // cloud provider selected that promise was broken silently.
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([{ path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false }])
     );
@@ -812,7 +816,7 @@ test.describe('Commit Panel - UI Outcome Verification', () => {
     // Ollama listens on localhost, so nothing leaves the machine and offline
     // mode has no business refusing it.
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([{ path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false }])
     );
@@ -855,7 +859,7 @@ test.describe('Commit Panel - UI Outcome Verification', () => {
     // refusing it here hid every AI affordance and named a cloud risk that
     // cannot arise.
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([{ path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false }])
     );
@@ -929,7 +933,7 @@ test.describe('Commit Panel - Trailers', () => {
 
   test('sign off adds a Signed-off-by trailer to the committed message', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page, withStagedFiles(stagedFile));
+    await setupChangesRepository(page, withStagedFiles(stagedFile));
 
     await startCommandCaptureWithMocks(page, {
       create_commit: { oid: 'signed-1', shortId: 'signed1', summary: 'feat: signed' },
@@ -955,7 +959,7 @@ test.describe('Commit Panel - Trailers', () => {
 
   test('turning sign off back off removes only its own trailer', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page, withStagedFiles(stagedFile));
+    await setupChangesRepository(page, withStagedFiles(stagedFile));
 
     await startCommandCaptureWithMocks(page, {
       create_commit: { oid: 'unsigned-1', shortId: 'unsign1', summary: 'feat: unsigned' },
@@ -982,7 +986,7 @@ test.describe('Commit Panel - Trailers', () => {
 
   test('a recent author can be added as a co-author and reaches the commit', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       ...withStagedFiles(stagedFile),
       commits: [
         commitBy('aaa1111', 'earlier work', { name: 'Grace Hopper', email: 'grace@example.com' }),
@@ -1022,7 +1026,7 @@ test.describe('Commit Panel - Trailers', () => {
 
   test('a co-author can be typed in, removed, and refused when duplicated', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page, withStagedFiles(stagedFile));
+    await setupChangesRepository(page, withStagedFiles(stagedFile));
 
     await rightPanel.commitMessage.fill('feat: manual co-author');
     const coAuthorsButton = page.locator('gn-commit-panel button[aria-controls="coauthor-dropdown"]');
@@ -1060,7 +1064,7 @@ test.describe('Commit Panel - Trailers', () => {
 
   test('amending a commit that already has trailers does not duplicate them', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       commits: [
         commitBy(
           'ccc3333',
@@ -1099,7 +1103,7 @@ test.describe('Commit Panel - Trailers', () => {
 
   test('without a git identity the sign-off control explains itself', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page, withStagedFiles(stagedFile));
+    await setupChangesRepository(page, withStagedFiles(stagedFile));
 
     await injectCommandMock(page, {
       get_user_identity: { name: null, email: null, nameIsGlobal: false, emailIsGlobal: false },
@@ -1127,7 +1131,7 @@ test.describe('Commit Panel - Trailers', () => {
 
   test('configuring an identity from the hint re-enables Sign off', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page, withStagedFiles(stagedFile));
+    await setupChangesRepository(page, withStagedFiles(stagedFile));
 
     // The backend starts with no identity and remembers what the dialog saves,
     // so the round trip is the real one: hint → dialog → save → recovery.

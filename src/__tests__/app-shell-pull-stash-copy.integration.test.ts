@@ -388,6 +388,7 @@ describe('app-shell pull/stash/copy handlers (integration)', () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const shell = el as any;
       dialogs.open('diff');
+      shell.activeRepositoryView = 'changes';
       shell.diffFile = { path: 'src/x.ts', status: 'modified', isStaged: false, isConflicted: false };
 
       shell.handleShowBlame(
@@ -411,6 +412,7 @@ describe('app-shell pull/stash/copy handlers (integration)', () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const shell = el as any;
       dialogs.open('diff');
+      shell.activeRepositoryView = 'changes';
       shell.diffFile = { path: 'src/x.ts', status: 'modified', isStaged: false, isConflicted: false };
 
       shell.handleShowFileHistory(
@@ -546,6 +548,7 @@ describe('app-shell pull/stash/copy handlers (integration)', () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const shell = el as any;
       dialogs.open('diff');
+      shell.activeRepositoryView = 'changes';
       shell.diffFile = { path: 'src/x.ts', status: 'modified', isStaged: false, isConflicted: false };
       shell.diffCommitFile = null;
 

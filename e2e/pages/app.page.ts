@@ -12,7 +12,6 @@ export class AppPage {
   readonly toolbar: Locator;
   readonly leftPanel: Locator;
   readonly centerPanel: Locator;
-  readonly rightPanel: Locator;
   readonly statusBar: Locator;
 
   // Welcome screen
@@ -47,8 +46,7 @@ export class AppPage {
     this.appShell = page.locator('app-shell');
     this.toolbar = page.locator('gn-toolbar');
     this.leftPanel = page.locator('gn-left-panel');
-    this.centerPanel = page.locator('gn-graph-canvas');
-    this.rightPanel = page.locator('gn-right-panel');
+    this.centerPanel = page.locator('#main-content');
     this.statusBar = page.locator('gn-status-bar');
 
     // Welcome screen elements
@@ -98,7 +96,7 @@ export class AppPage {
    */
   async waitForReady(): Promise<void> {
     // Wait for either welcome screen or main view to be visible
-    await this.page.waitForSelector('gn-welcome, gn-graph-canvas', { timeout: 10000 });
+    await this.page.waitForSelector('gn-welcome, #main-content', { timeout: 10000 });
   }
 
   /**

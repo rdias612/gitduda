@@ -86,15 +86,11 @@ describe('app-shell note-change feedback', () => {
       await el.updateComplete;
       (el as any).rightPanelVisible = true;
       await el.updateComplete;
-      // The details panel lives inside the right panel's shadow root.
       await waitUntil(
-        () => el.shadowRoot!.querySelector('gn-right-panel') !== null,
-        'the right panel renders for an open repository',
+        () => el.shadowRoot!.querySelector('gn-commit-details') !== null,
+        'the History view renders details for an open repository',
       );
-      const rightPanel = el.shadowRoot!.querySelector('gn-right-panel');
-      await (rightPanel as unknown as { updateComplete: Promise<unknown> }).updateComplete;
-
-      const details = rightPanel!.shadowRoot!.querySelector('gn-commit-details');
+      const details = el.shadowRoot!.querySelector('gn-commit-details');
       expect(details, 'the commit details panel renders').to.exist;
 
       // Session restore may have toasted on mount; only the note matters here.

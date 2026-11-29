@@ -9,7 +9,7 @@
  */
 
 import { test, expect, type Page } from '@playwright/test';
-import { setupOpenRepository, defaultMockData, withConflicts } from '../fixtures/tauri-mock';
+import { setupChangesRepository, setupOpenRepository, defaultMockData, withConflicts } from '../fixtures/tauri-mock';
 import { startCommandCapture, startCommandCaptureWithMocks, findCommand, injectCommandError, injectCommandHang, injectCommandMock, emitBackendEvent, waitForCommand, openViaCommandPalette } from '../fixtures/test-helpers';
 
 // ============================================================================
@@ -957,7 +957,7 @@ test.describe('Pull Operation', () => {
 
   test('pull with conflicts should show merge state', async ({ page }) => {
     // Start with behind commits
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       ...withAheadBehind(0, 3),
       ...withConflicts(),
     });

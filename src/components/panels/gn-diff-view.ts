@@ -7,6 +7,7 @@ import { codeStyles } from '../../styles/code-styles.ts';
 import * as gitService from '../../services/git.service.ts';
 import { showToast } from '../../services/notification.service.ts';
 import { showConfirm } from '../../services/dialog.service.ts';
+import { positionContextMenu } from '../../utils/context-menu-position.ts';
 import {
   settingsStore,
   clampDiffContextLines,
@@ -189,8 +190,10 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
 
       .header {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
+        gap: var(--spacing-xs) var(--spacing-sm);
         padding: var(--spacing-sm);
         background: var(--color-bg-tertiary);
         border-bottom: 1px solid var(--color-border);
@@ -201,7 +204,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
         display: flex;
         align-items: center;
         gap: var(--spacing-sm);
-        flex: 1;
+        flex: 1 0 auto;
         min-width: 0;
       }
 
@@ -262,9 +265,10 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
 
       .view-controls {
         display: flex;
+        flex-wrap: wrap;
+        align-items: center;
         gap: var(--spacing-xs);
-        flex-shrink: 0;
-        margin-left: var(--spacing-md);
+        min-width: 0;
       }
 
       .view-btn {
@@ -912,6 +916,9 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
         position: fixed;
         z-index: var(--z-dropdown, 100);
         min-width: 180px;
+        box-sizing: border-box;
+        max-height: 100vh;
+        overflow-y: auto;
         background: var(--color-bg-secondary);
         border: 1px solid var(--color-border);
         border-radius: var(--radius-md);
@@ -1166,6 +1173,11 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
   }
 
   async updated(changedProperties: Map<string, unknown>): Promise<void> {
+    if (changedProperties.has('contextMenu') && this.contextMenu.visible) {
+      const menu = this.renderRoot.querySelector<HTMLElement>('.context-menu');
+      if (menu) positionContextMenu(menu, this.contextMenu.x, this.contextMenu.y);
+    }
+
     // A <select>'s `.value` is applied before its <option> children exist, so
     // the property binding alone cannot select the stored mode on first render.
     // Push it in after the options are in the DOM.

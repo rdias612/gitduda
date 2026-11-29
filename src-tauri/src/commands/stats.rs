@@ -1,11 +1,13 @@
 //! Repository statistics command handlers
 //! Commit counts, contributor breakdown, activity timeline
 
-use std::collections::{HashMap, HashSet};
+use chrono::{DateTime, Local, NaiveDate};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::RangeInclusive;
 use std::path::Path;
 use tauri::command;
 
-use crate::error::Result;
+use crate::error::{GitdudaError, Result};
 
 /// Repository statistics overview
 #[derive(Debug, Clone, serde::Serialize)]
@@ -536,6 +538,237 @@ fn count_blob_lines(blob: &git2::Blob) -> u64 {
 const MAX_STATISTICS_COMMITS: usize = 10_000;
 const MAX_CHURN_COMMITS: usize = 1_000;
 
+#[derive(Debug, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepositoryActivity {
+    pub commit_count: usize,
+    pub author_count: usize,
+    pub file_count: usize,
+    pub daily_counts: Vec<DailyActivity>,
+    pub top_files: Vec<ActivityFile>,
+    pub inventory: ActivityInventory,
+    pub truncated: bool,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct DailyActivity {
+    pub date: NaiveDate,
+    pub commits: usize,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct ActivityFile {
+    pub path: String,
+    pub commits: usize,
+}
+
+#[derive(Debug, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityInventory {
+    pub branch_count: usize,
+    pub tag_count: usize,
+    pub tracked_files: usize,
+    pub tracked_bytes: u64,
+}
+
+/// Activity of commits reachable from a single local ref over local calendar dates.
+#[command]
+pub async fn get_repository_activity(
+    path: String,
+    ref_name: String,
+    date_from: String,
+    date_to: String,
+) -> Result<RepositoryActivity> {
+    let date_from = parse_activity_date(&date_from)?;
+    let date_to = parse_activity_date(&date_to)?;
+    if date_from > date_to {
+        return Err(GitdudaError::Custom(
+            "Activity start date must be on or before the end date".into(),
+        ));
+    }
+
+    crate::utils::blocking_git(move || {
+        let repo = git2::Repository::open(Path::new(&path))?;
+        repository_activity(
+            &repo,
+            &ref_name,
+            date_from..=date_to,
+            MAX_STATISTICS_COMMITS,
+        )
+    })
+    .await
+}
+
+fn parse_activity_date(value: &str) -> Result<NaiveDate> {
+    NaiveDate::parse_from_str(value, "%Y-%m-%d")
+        .ok()
+        .filter(|date| value.len() == 10 && date.format("%Y-%m-%d").to_string() == value)
+        .ok_or_else(|| GitdudaError::Custom("Activity dates must use YYYY-MM-DD".into()))
+}
+
+fn activity_tip<'repo>(
+    repo: &'repo git2::Repository,
+    ref_name: &str,
+) -> Result<Option<git2::Commit<'repo>>> {
+    let reference = if ref_name == "HEAD" {
+        match repo.head() {
+            Err(err) if err.code() == git2::ErrorCode::UnbornBranch => return Ok(None),
+            head => head?,
+        }
+    } else {
+        if !ref_name.starts_with("refs/heads/") || !git2::Reference::is_valid_name(ref_name) {
+            return Err(GitdudaError::InvalidReference);
+        }
+        match repo.find_reference(ref_name) {
+            Ok(reference) => reference,
+            Err(err) if err.code() == git2::ErrorCode::NotFound => {
+                if repo.find_reference("HEAD")?.symbolic_target_bytes() == Some(ref_name.as_bytes())
+                {
+                    return Ok(None);
+                }
+                return Err(GitdudaError::BranchNotFound(ref_name.into()));
+            }
+            Err(err) => return Err(err.into()),
+        }
+    };
+    Ok(Some(reference.peel_to_commit()?))
+}
+
+fn repository_activity(
+    repo: &git2::Repository,
+    ref_name: &str,
+    dates: RangeInclusive<NaiveDate>,
+    commit_limit: usize,
+) -> Result<RepositoryActivity> {
+    let tip = activity_tip(repo, ref_name)?;
+    let mut activity = RepositoryActivity::default();
+    for branch in repo.branches(Some(git2::BranchType::Local))? {
+        branch?;
+        activity.inventory.branch_count += 1;
+    }
+    activity.inventory.tag_count = repo.tag_names(None)?.len();
+    let Some(tip) = tip else {
+        return Ok(activity);
+    };
+    let shallow = repo.is_shallow();
+    activity.truncated =
+        read_activity_tip_inventory(repo, &tip, &mut activity.inventory)? || shallow;
+
+    let mut walk = repo.revwalk()?;
+    walk.set_sorting(git2::Sort::TIME)?;
+    walk.push(tip.id())?;
+    let mailmap = repo.mailmap().ok();
+    let mut authors = HashSet::new();
+    let mut dates_count = BTreeMap::<NaiveDate, usize>::new();
+    let mut files_count = HashMap::<Vec<u8>, usize>::new();
+
+    for oid in walk {
+        let commit = repo.find_commit(oid?)?;
+        // Match the committer timestamp used by search_commits' graph date filter.
+        let timestamp = commit.time().seconds();
+        let Some(utc) = DateTime::from_timestamp(timestamp, 0) else {
+            continue;
+        };
+        let local = utc.with_timezone(&Local);
+        let Some(local_date) = utc
+            .naive_utc()
+            .checked_add_offset(*local.offset())
+            .map(|datetime| datetime.date())
+        else {
+            continue;
+        };
+        if !dates.contains(&local_date) {
+            continue;
+        }
+        // Bound the work for the selected period, including periods deep in history.
+        if activity.commit_count == commit_limit {
+            activity.truncated = true;
+            break;
+        }
+
+        activity.commit_count += 1;
+        authors.insert(resolve_author(&commit, mailmap.as_ref()).1);
+        *dates_count.entry(local_date).or_default() += 1;
+
+        // Every reachable commit counts, but counting a merge's first-parent
+        // diff would count the merged branch's file changes a second time.
+        let parent_tree = match commit.parent_count() {
+            0 => None,
+            1 => match commit.parent(0) {
+                Ok(parent) => Some(parent.tree()?),
+                Err(err) if shallow && err.code() == git2::ErrorCode::NotFound => continue,
+                Err(err) => return Err(err.into()),
+            },
+            _ => continue,
+        };
+        let tree = commit.tree()?;
+        let diff = repo.diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), None)?;
+        let paths: HashSet<_> = diff
+            .deltas()
+            .filter_map(|delta| {
+                if delta.status() == git2::Delta::Deleted {
+                    delta.old_file().path_bytes()
+                } else {
+                    delta.new_file().path_bytes()
+                }
+            })
+            .collect();
+        for path in paths {
+            *files_count.entry(path.to_vec()).or_default() += 1;
+        }
+    }
+
+    activity.author_count = authors.len();
+    activity.file_count = files_count.len();
+    activity.daily_counts = dates_count
+        .into_iter()
+        .map(|(date, commits)| DailyActivity { date, commits })
+        .collect();
+    let mut ranked_files: Vec<_> = files_count.into_iter().collect();
+    ranked_files.sort_unstable_by(|(path_a, count_a), (path_b, count_b)| {
+        count_b.cmp(count_a).then_with(|| path_a.cmp(path_b))
+    });
+    activity.top_files = ranked_files
+        .into_iter()
+        .take(10)
+        .map(|(path, commits)| ActivityFile {
+            path: String::from_utf8_lossy(&path).into_owned(),
+            commits,
+        })
+        .collect();
+    Ok(activity)
+}
+
+/// Count paths in the selected snapshot using object headers to read sizes.
+fn read_activity_tip_inventory(
+    repo: &git2::Repository,
+    tip: &git2::Commit,
+    inventory: &mut ActivityInventory,
+) -> Result<bool> {
+    let mut incomplete = false;
+    let odb = repo.odb()?;
+    let mut trees = vec![tip.tree()?];
+    while let Some(tree) = trees.pop() {
+        for entry in tree.iter() {
+            match entry.kind() {
+                Some(git2::ObjectType::Tree) => trees.push(repo.find_tree(entry.id())?),
+                Some(git2::ObjectType::Blob) => {
+                    inventory.tracked_files += 1;
+                    match odb.read_header(entry.id()) {
+                        Ok((size, _)) => inventory.tracked_bytes += size as u64,
+                        // A partial clone can track a blob that is absent locally.
+                        Err(err) if err.code() == git2::ErrorCode::NotFound => incomplete = true,
+                        Err(err) => return Err(err.into()),
+                    }
+                }
+                Some(git2::ObjectType::Commit) => inventory.tracked_files += 1, // Gitlink
+                _ => {}
+            }
+        }
+    }
+    Ok(incomplete)
+}
+
 /// Get comprehensive repository statistics
 #[command]
 pub async fn get_repo_statistics(
@@ -845,6 +1078,233 @@ pub async fn get_repo_statistics(
 mod tests {
     use super::*;
     use crate::test_utils::TestRepo;
+    use chrono::TimeZone;
+
+    fn activity_test_time(day: u32, hour: u32, minute: u32, second: u32) -> git2::Time {
+        let time = Local
+            .with_ymd_and_hms(2024, 3, day, hour, minute, second)
+            .single()
+            .unwrap();
+        // The recorded offset is independent of the calendar used for filtering.
+        git2::Time::new(time.timestamp(), 540)
+    }
+
+    #[tokio::test]
+    async fn test_repository_activity_filters_reachable_commits_over_inclusive_local_dates() {
+        let test = TestRepo::new();
+        let git = test.repo();
+        std::fs::write(
+            test.path.join(".mailmap"),
+            "Alice Proper <alice@proper.com> <alice@old.com>\n",
+        )
+        .unwrap();
+        let seed = commit_with(
+            &git,
+            "Seed",
+            "seed@example.com",
+            activity_test_time(6, 23, 59, 59),
+            "seed",
+            &[("base.txt", Some("b"))],
+            &[],
+            Some("refs/heads/main"),
+        );
+        let main = commit_with(
+            &git,
+            "Alice",
+            "alice@old.com",
+            activity_test_time(7, 0, 0, 0),
+            "main work",
+            &[("shared.txt", Some("main"))],
+            &[seed],
+            Some("refs/heads/main"),
+        );
+        let feature = commit_with(
+            &git,
+            "Alice Proper",
+            "alice@proper.com",
+            activity_test_time(7, 14, 0, 0),
+            "feature work",
+            &[
+                ("feature.txt", Some("feature")),
+                ("shared.txt", Some("bob")),
+            ],
+            &[main],
+            Some("refs/heads/feature"),
+        );
+        let merge = commit_with(
+            &git,
+            "Carol",
+            "carol@example.com",
+            activity_test_time(9, 23, 59, 59),
+            "merge feature",
+            &[
+                ("feature.txt", Some("feature")),
+                ("merge.txt", Some("merge")),
+                ("shared.txt", Some("bob")),
+            ],
+            &[main, feature],
+            Some("refs/heads/main"),
+        );
+        let unrelated = commit_with(
+            &git,
+            "Unrelated",
+            "unrelated@example.com",
+            activity_test_time(8, 12, 0, 0),
+            "outside selected ref",
+            &[("unrelated.txt", Some("unrelated"))],
+            &[seed],
+            Some("refs/heads/unrelated"),
+        );
+        git.reference("refs/remotes/origin/main", unrelated, false, "tracking ref")
+            .unwrap();
+        git.set_head("refs/heads/unrelated").unwrap();
+        git.tag_lightweight("v1", &git.find_object(seed, None).unwrap(), false)
+            .unwrap();
+
+        let activity = get_repository_activity(
+            test.path_str(),
+            "refs/heads/main".into(),
+            "2024-03-07".into(),
+            "2024-03-09".into(),
+        )
+        .await
+        .unwrap();
+        // Also assert the names and date format serialized over IPC.
+        assert_eq!(
+            serde_json::to_value(&activity).unwrap(),
+            serde_json::json!({
+                "commitCount": 3,
+                "authorCount": 2,
+                "fileCount": 2,
+                "dailyCounts": [
+                    { "date": "2024-03-07", "commits": 2 },
+                    { "date": "2024-03-09", "commits": 1 }
+                ],
+                "topFiles": [
+                    { "path": "shared.txt", "commits": 2 },
+                    { "path": "feature.txt", "commits": 1 }
+                ],
+                "inventory": {
+                    "branchCount": 3,
+                    "tagCount": 1,
+                    "trackedFiles": 4,
+                    "trackedBytes": 16
+                },
+                "truncated": false
+            })
+        );
+
+        git.set_head_detached(merge).unwrap();
+        let empty_period = get_repository_activity(
+            test.path_str(),
+            "HEAD".into(),
+            "2024-03-10".into(),
+            "2024-03-10".into(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(empty_period.commit_count, 0);
+        assert_eq!(empty_period.inventory.tracked_files, 4);
+    }
+
+    #[test]
+    fn test_repository_activity_uses_graph_timestamp_and_limits_only_matching_commits() {
+        let test = TestRepo::new();
+        let git = test.repo();
+        let first = commit_with(
+            &git,
+            "Alice",
+            "alice@example.com",
+            activity_test_time(7, 12, 0, 0),
+            "seed",
+            &[("seed.txt", Some("a")), ("zebra.txt", Some("z"))],
+            &[],
+            Some("refs/heads/main"),
+        );
+        let parent = git.find_commit(first).unwrap();
+        let later_author =
+            git2::Signature::new("Bob", "bob@example.com", &activity_test_time(9, 0, 0, 0))
+                .unwrap();
+        let earlier_committer =
+            git2::Signature::new("Bob", "bob@example.com", &activity_test_time(8, 12, 0, 0))
+                .unwrap();
+        git.commit(
+            Some("refs/heads/main"),
+            &later_author,
+            &earlier_committer,
+            "time skew",
+            &parent.tree().unwrap(),
+            &[&parent],
+        )
+        .unwrap();
+
+        let date = NaiveDate::from_ymd_opt(2024, 3, 8).unwrap();
+        let single_day = repository_activity(&git, "refs/heads/main", date..=date, 1).unwrap();
+        assert_eq!(single_day.commit_count, 1, "use the committer timestamp");
+        assert!(
+            !single_day.truncated,
+            "commits outside the period do not count"
+        );
+        assert_eq!(single_day.inventory.tracked_files, 2);
+
+        let first_day = NaiveDate::from_ymd_opt(2024, 3, 7).unwrap();
+        let older_period =
+            repository_activity(&git, "refs/heads/main", first_day..=first_day, 1).unwrap();
+        assert_eq!(
+            older_period.file_count, 2,
+            "walk past newer commits outside the period"
+        );
+        assert!(!older_period.truncated);
+
+        let limited = repository_activity(&git, "refs/heads/main", first_day..=date, 1).unwrap();
+        assert_eq!(limited.commit_count, 1);
+        assert!(limited.truncated, "more matching commits exist");
+
+        let exact = repository_activity(&git, "refs/heads/main", first_day..=date, 2).unwrap();
+        assert_eq!(exact.commit_count, 2);
+        assert_eq!(exact.file_count, 2, "count files added in a root commit");
+        assert_eq!(exact.top_files[0].path, "seed.txt", "break ties by path");
+        assert!(!exact.truncated, "the limit was reached exactly");
+    }
+
+    #[tokio::test]
+    async fn test_repository_activity_handles_unborn_head_and_rejects_invalid_requests() {
+        let test = TestRepo::new();
+        let git = test.repo();
+        let head = git.find_reference("HEAD").unwrap();
+        let unborn = head.symbolic_target().unwrap().unwrap();
+        for ref_name in ["HEAD", unborn] {
+            let activity = get_repository_activity(
+                test.path_str(),
+                ref_name.into(),
+                "2024-03-07".into(),
+                "2024-03-09".into(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(activity.inventory.tracked_files, 0);
+            assert_eq!(activity.commit_count, 0);
+            assert!(!activity.truncated);
+        }
+
+        for (ref_name, date_from, date_to) in [
+            ("HEAD", "2024-02-30", "2024-03-09"),
+            ("HEAD", "2024-3-07", "2024-03-09"),
+            ("HEAD", "2024-03-09", "2024-03-07"),
+            ("refs/heads/a/..", "2024-03-07", "2024-03-09"),
+            ("refs/heads/missing", "2024-03-07", "2024-03-09"),
+            ("refs/remotes/origin/main", "2024-03-07", "2024-03-09"),
+        ] {
+            assert!(get_repository_activity(
+                test.path_str(),
+                ref_name.into(),
+                date_from.into(),
+                date_to.into(),
+            )
+            .await
+            .is_err());
+        }
+    }
 
     #[tokio::test]
     async fn test_get_repo_stats_empty() {

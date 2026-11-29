@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { setupOpenRepository } from '../fixtures/tauri-mock';
+import { setupChangesRepository, setupOpenRepository } from '../fixtures/tauri-mock';
 import { RightPanelPage } from '../pages/panels.page';
 import {
   startCommandCaptureWithMocks,
@@ -61,7 +61,7 @@ async function openIgnoreDialog(page: Page): Promise<void> {
 
 test.describe('Add to .gitignore from the file context menu', () => {
   test.beforeEach(async ({ page }) => {
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       status: {
         staged: [],
         unstaged: [

@@ -329,7 +329,7 @@ describe('app-shell render-path memoisation', () => {
 
       await nextFrame();
       expect(writes()).to.equal(1);
-      expect((el as any).leftPanelWidth).to.equal(305);
+      expect((el as any).leftPanelWidth).to.equal(257);
 
       document.dispatchEvent(new MouseEvent('mouseup'));
       expect(writes()).to.equal(1);
@@ -360,22 +360,22 @@ describe('app-shell render-path memoisation', () => {
       move(190); // last move of the drag — never got its own frame
       document.dispatchEvent(new MouseEvent('mouseup'));
 
-      // 280 (start) + 90 (delta), applied synchronously by the mouseup flush.
-      expect((el as any).leftPanelWidth).to.equal(370);
+      // 232 (start) + 90 (delta), applied synchronously by the mouseup flush.
+      expect((el as any).leftPanelWidth).to.equal(322);
     });
 
-    it('keeps the right panel clamped and inverted, flushing on mouseup', () => {
+    it('widens the changes column to the right and clamps its width', () => {
       const el = makeShell();
       startDrag(el, 'right', 500);
 
-      move(400); // dragging left widens the right panel
+      move(600);
       document.dispatchEvent(new MouseEvent('mouseup'));
       expect((el as any).rightPanelWidth).to.equal(450);
 
       startDrag(el, 'right', 500);
-      move(1000); // far past the minimum
+      move(0);
       document.dispatchEvent(new MouseEvent('mouseup'));
-      expect((el as any).rightPanelWidth).to.equal(280);
+      expect((el as any).rightPanelWidth).to.equal(238);
     });
 
     it('clamps the left panel to its bounds', () => {

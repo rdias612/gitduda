@@ -181,8 +181,8 @@ export class LeftPanelPage {
 }
 
 /**
- * Right Panel Page Object
- * Provides access to file status, staging, and commit
+ * Repository views page object.
+ * Provides access to History, Changes, and their controls.
  */
 export class RightPanelPage {
   readonly page: Page;
@@ -223,12 +223,11 @@ export class RightPanelPage {
 
   constructor(page: Page) {
     this.page = page;
-    this.panel = page.locator('gn-right-panel');
+    this.panel = page.locator('gn-changes-panel');
 
-    // Tabs - use getByRole for buttons with tab-like behavior
-    this.changesTab = page.getByRole('button', { name: /^Changes/ });
-    this.detailsTab = page.getByRole('button', { name: 'Details' });
-    this.analyticsTab = page.getByRole('button', { name: 'Analytics' });
+    this.changesTab = page.locator('#changes-tab');
+    this.detailsTab = page.locator('#history-tab');
+    this.analyticsTab = page.locator('#analytics-tab');
 
     // Analytics panel
     this.analyticsPanel = page.locator('gn-analytics-panel');
@@ -253,7 +252,7 @@ export class RightPanelPage {
     this.commitButton = page.getByRole('button', { name: 'Commit', exact: true });
     // AI generate button - use class selector for reliability (text varies: "Generate with AI" or "Configure AI")
     this.aiGenerateButton = page.locator('gn-commit-panel .generate-btn');
-    this.commitResizeHandle = page.locator('gn-right-panel .commit-resize-handle');
+    this.commitResizeHandle = this.panel.locator('.commit-resize-handle');
 
     // Commit details - gn-commit-details component
     this.commitDetails = page.locator('gn-commit-details');
@@ -377,7 +376,7 @@ export class RightPanelPage {
     // The section structure is: .section-header > .section-title "Staged" + .section-count "N"
     await this.waitForFileStatusSettled();
     try {
-      const stagedSection = this.page.locator('gn-file-status .section-header:has-text("Staged")');
+      const stagedSection = this.fileStatus.locator('.section-header[aria-label^="Staged changes,"]');
       const isVisible = await stagedSection.isVisible({ timeout: 1000 });
       if (!isVisible) return 0;
 
@@ -393,11 +392,11 @@ export class RightPanelPage {
    * Get count of unstaged files
    */
   async getUnstagedCount(): Promise<number> {
-    // The unstaged section shows "Changes" with a .section-count
+    // The unstaged section shows its total in .section-count.
     // When there are no files, the section might not exist
     await this.waitForFileStatusSettled();
     try {
-      const changesSection = this.page.locator('gn-file-status .section-header:has-text("Changes")');
+      const changesSection = this.fileStatus.locator('.section-header[aria-label^="Unstaged changes,"]');
       const isVisible = await changesSection.isVisible({ timeout: 1000 });
       if (!isVisible) return 0;
 
@@ -444,7 +443,7 @@ export class GraphPanelPage {
   constructor(page: Page) {
     this.page = page;
     this.canvas = page.locator('gn-graph-canvas');
-    this.diffOverlay = page.locator('gn-diff-view');
+    this.diffOverlay = page.locator('gn-diff-view:visible');
     this.blameOverlay = page.locator('gn-blame-view');
   }
 

@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { localized, msg } from "@lit/localize";
 import { sharedStyles } from "../../styles/shared-styles.ts";
 import * as gitService from "../../services/git.service.ts";
 import * as watcherService from "../../services/watcher.service.ts";
@@ -10,8 +11,10 @@ import type { StatusEntry, FileStatus } from "../../types/git.types.ts";
 import { repositoryStore } from "../../stores/repository.store.ts";
 import { settingsStore } from "../../stores/settings.store.ts";
 import { isTopOverlay } from "../../utils/overlay-stack.ts";
+import { positionContextMenu } from "../../utils/context-menu-position.ts";
 import {
   tryAcquireRefOp,
+  tryAcquireRefOpOrWarn,
   releaseRefOp,
   isRefOpRunning,
   subscribeRefOps,
@@ -66,6 +69,7 @@ const NO_HISTORY_REASON = "Not committed yet, so there is no history to show";
  * File status component
  * Displays staged and unstaged changes with staging functionality
  */
+@localized()
 @customElement("gn-file-status")
 export class GnFileStatus extends LitElement {
   static styles = [
@@ -94,7 +98,8 @@ export class GnFileStatus extends LitElement {
         display: flex;
         align-items: center;
         gap: 6px;
-        padding: 4px 8px;
+        padding: 5px 8px;
+        background: var(--color-bg-tertiary);
         cursor: pointer;
         -webkit-user-select: none;
         user-select: none;
@@ -118,7 +123,9 @@ export class GnFileStatus extends LitElement {
 
       .section-title {
         flex: 1;
-        font-weight: var(--font-weight-medium);
+        font-weight: var(--font-weight-semibold);
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
       }
 
       .section-count {
@@ -606,6 +613,9 @@ export class GnFileStatus extends LitElement {
         position: fixed;
         z-index: var(--z-dropdown, 100);
         min-width: 180px;
+        box-sizing: border-box;
+        max-height: 100vh;
+        overflow-y: auto;
         background: var(--color-bg-secondary);
         border: 1px solid var(--color-border);
         border-radius: var(--radius-md);
@@ -1441,6 +1451,11 @@ export class GnFileStatus extends LitElement {
   }
 
   async updated(changedProperties: Map<string, unknown>): Promise<void> {
+    if (changedProperties.has("contextMenu") && this.contextMenu.visible) {
+      const menu = this.renderRoot.querySelector<HTMLElement>(".context-menu");
+      if (menu) positionContextMenu(menu, this.contextMenu.x, this.contextMenu.y);
+    }
+
     if (changedProperties.has("repositoryPath") && this.repositoryPath) {
       const previousPath = changedProperties.get("repositoryPath") as
         | string
@@ -1631,7 +1646,7 @@ export class GnFileStatus extends LitElement {
         this.unstagedFiles = newUnstagedFiles;
       }
 
-      // Always emit status-changed on completion so parents (such as gn-right-panel)
+      // Always emit status-changed on completion so parents (such as gn-changes-panel)
       // stay synchronized even when the repo finishes loading with 0 changes.
       this.dispatchEvent(
         new CustomEvent("status-changed", {
@@ -1841,19 +1856,7 @@ export class GnFileStatus extends LitElement {
       return;
     }
 
-    if (file.isConflicted) {
-      this.redirectConflictedToMergeEditor(file);
-      return;
-    }
-
-    const result = await gitService.stageFiles(this.repositoryPath, {
-      paths: [file.path],
-    });
-    if (result.success) {
-      await this.loadStatus();
-    } else {
-      showToast(result.error?.message ?? 'Failed to stage file', 'error');
-    }
+    await this.applyFileStage(this.repositoryPath, file, true);
   }
 
   private async handleUnstageFile(file: StatusEntry, e: Event): Promise<void> {
@@ -1865,13 +1868,57 @@ export class GnFileStatus extends LitElement {
       return;
     }
     
-    const result = await gitService.unstageFiles(this.repositoryPath, {
-      paths: [file.path],
-    });
-    if (result.success) {
+    await this.applyFileStage(this.repositoryPath, file, false);
+  }
+
+  /** Toggle only the file displayed in the diff, regardless of list selection. */
+  public async toggleFileStage(file: StatusEntry): Promise<void> {
+    const repoPath = this.repositoryPath;
+    const isActive = () =>
+      this.repositoryPath === repoPath &&
+      repositoryStore.getState().getActiveRepository()?.repository.path === repoPath;
+    if (!repoPath || !isActive() || !tryAcquireRefOpOrWarn(repoPath)) return;
+
+    try {
+      await this.ensureStatusFresh();
+      if (!this.isConnected || !isActive()) return;
+
+      const files = file.isStaged ? this.stagedFiles : this.unstagedFiles;
+      const current = files.find((entry) => entry.path === file.path);
+      if (
+        !current ||
+        this.statusLoadedForPath !== repoPath ||
+        this.statusCleanSeq !== this.statusDirtySeq
+      ) {
+        showToast(msg('This file is no longer in the selected changes.'), 'info');
+        return;
+      }
+
+      await this.applyFileStage(repoPath, current, !file.isStaged);
+    } finally {
+      releaseRefOp(repoPath);
+    }
+  }
+
+  private async applyFileStage(repoPath: string, file: StatusEntry, stage: boolean): Promise<void> {
+    if (stage && file.isConflicted) {
+      this.redirectConflictedToMergeEditor(file);
+      return;
+    }
+
+    const update = stage ? gitService.stageFiles : gitService.unstageFiles;
+    const result = await update(repoPath, { paths: [file.path] });
+    if (!result.success) {
+      showToast(result.error?.message ?? (stage ? 'Failed to stage file' : 'Failed to unstage file'), 'error');
+      return;
+    }
+
+    if (this.repositoryPath === repoPath && this.isConnected) {
       await this.loadStatus();
     } else {
-      showToast(result.error?.message ?? 'Failed to unstage file', 'error');
+      window.dispatchEvent(new CustomEvent('repository-refresh', {
+        detail: { repoPath },
+      }));
     }
   }
 
@@ -2221,18 +2268,7 @@ export class GnFileStatus extends LitElement {
       await this.handleStageSelected();
       return;
     }
-    if (file.isConflicted) {
-      this.redirectConflictedToMergeEditor(file);
-      return;
-    }
-    const result = await gitService.stageFiles(this.repositoryPath, {
-      paths: [file.path],
-    });
-    if (result.success) {
-      await this.loadStatus();
-    } else {
-      showToast(result.error?.message ?? 'Failed to stage file', 'error');
-    }
+    await this.applyFileStage(this.repositoryPath, file, true);
   }
 
   private async handleContextUnstage(): Promise<void> {
@@ -2243,14 +2279,7 @@ export class GnFileStatus extends LitElement {
       await this.handleUnstageSelected();
       return;
     }
-    const result = await gitService.unstageFiles(this.repositoryPath, {
-      paths: [file.path],
-    });
-    if (result.success) {
-      await this.loadStatus();
-    } else {
-      showToast(result.error?.message ?? 'Failed to unstage file', 'error');
-    }
+    await this.applyFileStage(this.repositoryPath, file, false);
   }
 
   /**
@@ -3363,7 +3392,7 @@ export class GnFileStatus extends LitElement {
           >
             <polyline points="9 18 15 12 9 6"></polyline>
           </svg>
-          <span class="section-title">Staged</span>
+          <span class="section-title">${msg('Staged Changes')}</span>
           <span
             class="section-count"
             title=${filtering
@@ -3409,7 +3438,7 @@ export class GnFileStatus extends LitElement {
           >
             <polyline points="9 18 15 12 9 6"></polyline>
           </svg>
-          <span class="section-title">Changes</span>
+          <span class="section-title">${msg('Unstaged Changes')}</span>
           <span
             class="section-count"
             title=${filtering

@@ -50,10 +50,11 @@ const mockInvoke: MockInvoke = async (command: string) => {
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing';
 import '../gn-commit-panel.ts';
-import type { GnRightPanel } from '../gn-right-panel.ts';
-import '../gn-right-panel.ts';
+import type { GnChangesPanel } from '../gn-changes-panel.ts';
+import '../gn-changes-panel.ts';
 import { resetRefOpLocks } from '../../../utils/ref-lock.ts';
 import { uiStore } from '../../../stores/ui.store.ts';
+import { repositoryStore } from '../../../stores/repository.store.ts';
 
 const REPO_A = '/test/repo-a';
 const REPO_B = '/test/repo-b';
@@ -176,22 +177,36 @@ describe('gn-commit-panel pins its post-commit refresh to the committed repo', (
     expect(details[0]?.repositoryPath).to.equal(REPO_A);
   });
 
-  it('forwards that pin through the right panel re-broadcast', async () => {
-    const el = await fixture<GnRightPanel>(html`<gn-right-panel></gn-right-panel>`);
-    await el.updateComplete;
-    refreshes = [];
+  it('forwards that pin through the changes panel re-broadcast', async () => {
+    repositoryStore.getState().addRepository({
+      path: REPO_B,
+      name: 'repo-b',
+      isValid: true,
+      isBare: false,
+      headRef: 'main',
+      detachedHeadOid: null,
+      state: 'clean',
+      isShallow: false,
+      isPartialClone: false,
+      cloneFilter: null,
+    });
+    try {
+      const el = await fixture<GnChangesPanel>(html`<gn-changes-panel></gn-changes-panel>`);
+      refreshes = [];
 
-    (
-      el as unknown as { handleCommitCreated: (e?: Event) => void }
-    ).handleCommitCreated(
-      new CustomEvent('commit-created', {
-        detail: { commit: COMMIT, repositoryPath: REPO_A },
-      })
-    );
+      el.shadowRoot!.querySelector('gn-commit-panel')!.dispatchEvent(
+        new CustomEvent('commit-created', {
+          detail: { commit: COMMIT, repositoryPath: REPO_A },
+          bubbles: true,
+        })
+      );
 
-    const pinned = refreshes.filter((d) => d?.source !== 'app-shell');
-    expect(pinned, 'the right panel re-broadcasts a refresh of its own').to.have.length(1);
-    expect(pinned[0]?.repoPath).to.equal(REPO_A);
+      const pinned = refreshes.filter((d) => d?.source !== 'app-shell');
+      expect(pinned, 'the changes panel re-broadcasts a refresh of its own').to.have.length(1);
+      expect(pinned[0]?.repoPath).to.equal(REPO_A);
+    } finally {
+      repositoryStore.getState().removeRepository(REPO_B);
+    }
   });
 
   // Guard, not proof: this passes before and after the fix. It exists so the

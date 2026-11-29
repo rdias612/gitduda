@@ -1108,6 +1108,292 @@
   <source>Delete Locally</source>
   <target>Supprimer localement</target>
 </trans-unit>
+<trans-unit id="s09d0ac5696808f4b">
+  <source>Repository views</source>
+  <target>Vues du dépôt</target>
+</trans-unit>
+<trans-unit id="s5b424751e1043b2a">
+  <source>Changes</source>
+  <target>Modifications</target>
+</trans-unit>
+<trans-unit id="sc70cb5a0fb8377ea">
+  <source>Read-only</source>
+  <target>Lecture seule</target>
+</trans-unit>
+<trans-unit id="s8544604ef96520e0">
+  <source>Working tree</source>
+  <target>Arbre de travail</target>
+</trans-unit>
+<trans-unit id="s83f185686cdf6362">
+  <source>Close diff (Esc)</source>
+  <target>Fermer le diff (Échap)</target>
+</trans-unit>
+<trans-unit id="sf7721acb525aa837">
+  <source>Select a file from the commit to see its diff.</source>
+  <target>Sélectionnez un fichier du commit pour afficher son diff.</target>
+</trans-unit>
+<trans-unit id="s8830b8cd9d085baf">
+  <source>Select a changed file to see its diff.</source>
+  <target>Sélectionnez un fichier modifié pour afficher son diff.</target>
+</trans-unit>
+<trans-unit id="sf373d74e7077f270">
+  <source>No working tree changes.</source>
+  <target>Aucune modification dans l’arbre de travail.</target>
+</trans-unit>
+<trans-unit id="sca9c9c6491353da8">
+  <source>Commit graph</source>
+  <target>Graphe des commits</target>
+</trans-unit>
+<trans-unit id="sf103b8dbbc4aac0d">
+  <source>Create Tag</source>
+  <target>Créer un tag</target>
+</trans-unit>
+<trans-unit id="s825c0eb1f81b1bad">
+  <source>Compact commit panel</source>
+  <target>Panneau de commit compact</target>
+</trans-unit>
+<trans-unit id="saf640e4c86024182">
+  <source>S</source>
+  <target>P</target>
+</trans-unit>
+<trans-unit id="s56ca48f24b8ed635">
+  <source>Default commit panel</source>
+  <target>Panneau de commit standard</target>
+</trans-unit>
+<trans-unit id="s5210a6730c68dfa7">
+  <source>Expanded commit panel</source>
+  <target>Panneau de commit agrandi</target>
+</trans-unit>
+<trans-unit id="saf64014c86022b6b">
+  <source>L</source>
+  <target>G</target>
+</trans-unit>
+<trans-unit id="s5e0d2ca826f740cd">
+  <source>Commit panel height</source>
+  <target>Hauteur du panneau de commit</target>
+</trans-unit>
+<trans-unit id="sd9b54958b911d13c">
+  <source>Resize commit panel</source>
+  <target>Redimensionner le panneau de commit</target>
+</trans-unit>
+<trans-unit id="s42f7befd769855f7">
+  <source>Drag to resize the commit panel (double-click to reset)</source>
+  <target>Faites glisser pour redimensionner le panneau de commit (double-cliquez pour réinitialiser)</target>
+</trans-unit>
+<trans-unit id="s1d38ea159eb7063f">
+  <source>Draft saved</source>
+  <target>Brouillon enregistré</target>
+</trans-unit>
+<trans-unit id="sce28c50e7d970e86">
+  <source>Staged Changes</source>
+  <target>Modifications indexées</target>
+</trans-unit>
+<trans-unit id="sb8f10ccefa63f241">
+  <source>Unstaged Changes</source>
+  <target>Modifications non indexées</target>
+</trans-unit>
+<trans-unit id="s6f62ddb0772836e2">
+  <source>Detached HEAD at <x id="0" equiv-text="${detachedOid.slice(0, 7)}"/></source>
+  <target>HEAD détachée à <x id="0" equiv-text="${detachedOid.slice(0, 7)}"/></target>
+</trans-unit>
+<trans-unit id="se64eed546cfa991e">
+  <source>No branch</source>
+  <target>Aucune branche</target>
+</trans-unit>
+<trans-unit id="s4f4df9b2d34ceed2">
+  <source>Toggle dark theme</source>
+  <target>Basculer le thème sombre</target>
+</trans-unit>
+<trans-unit id="s12b427464794ca03">
+  <source>Fetch</source>
+  <target>Fetch</target>
+</trans-unit>
+<trans-unit id="s96b1fe1a2884509e">
+  <source>Pull</source>
+  <target>Pull</target>
+</trans-unit>
+<trans-unit id="s970d041a28d1067d">
+  <source>Push</source>
+  <target>Push</target>
+</trans-unit>
+<trans-unit id="sa72e3a34184a5443">
+  <source>Toggle repository sidebar</source>
+  <target>Afficher ou masquer la barre latérale</target>
+</trans-unit>
+<trans-unit id="sf8c96720203731ca">
+  <source>Unstage File</source>
+  <target>Désindexer le fichier</target>
+</trans-unit>
+<trans-unit id="scd2d0b7e6d45e2e9">
+  <source>Stage File</source>
+  <target>Indexer le fichier</target>
+</trans-unit>
+<trans-unit id="sf8df11d201019793">
+  <source>This file is no longer in the selected changes.</source>
+  <target>Le fichier ne figure plus dans les modifications sélectionnées.</target>
+</trans-unit>
+<trans-unit id="s599caa7a525606e6">
+  <source>Resize commit graph</source>
+  <target>Redimensionner le graphe des commits</target>
+</trans-unit>
+<trans-unit id="s355b21b89ce5d9c5">
+  <source>Details</source>
+  <target>Détails</target>
+</trans-unit>
+<trans-unit id="sd1f81284eeb7b503">
+  <source>File</source>
+  <target>Fichier</target></trans-unit>
+<trans-unit id="s7a07940a2b62f185">
+  <source>Branch</source>
+  <target>Branche</target></trans-unit>
+<trans-unit id="s6c76b294d740446c">
+  <source>Activity</source>
+  <target>Activité</target>
+</trans-unit>
+<trans-unit id="scd3b7d6aee262164">
+  <source>Clear graph filter</source>
+  <target>Effacer le filtre du graphe</target>
+</trans-unit>
+<trans-unit id="scf6378220fdf84ee">
+  <source>Failed to load repository activity</source>
+  <target>Impossible de charger l’activité du dépôt</target>
+</trans-unit>
+<trans-unit id="s7139abc254143236">
+  <source>Commits over time</source>
+  <target>Commits au fil du temps</target>
+</trans-unit>
+<trans-unit id="s383e4b44e65fa40c">
+  <source>View period in graph</source>
+  <target>Voir la période dans le graphe</target>
+</trans-unit>
+<trans-unit id="s10769f6a5b7fa550">
+  <source>Commit activity timeline</source>
+  <target>Chronologie des commits</target>
+</trans-unit>
+<trans-unit id="s8b862af595211bc6">
+  <source><x id="0" equiv-text="${dateLabel}"/> · Commits: <x id="1" equiv-text="${commitCount}"/></source>
+  <target><x id="0" equiv-text="${dateLabel}"/> · Commits : <x id="1" equiv-text="${commitCount}"/></target>
+</trans-unit>
+<trans-unit id="s0711129daae84e4c">
+  <source>No commits in this period.</source>
+  <target>Aucun commit sur cette période.</target>
+</trans-unit>
+<trans-unit id="s4a1aa0c93fd45dce">
+  <source>Peak on <x id="0" equiv-text="${dateLabel}"/> · Commits: <x id="1" equiv-text="${commitCount}"/></source>
+  <target>Pic le <x id="0" equiv-text="${dateLabel}"/> · Commits : <x id="1" equiv-text="${commitCount}"/></target>
+</trans-unit>
+<trans-unit id="s25f86f9d227b7917">
+  <source>Show daily counts</source>
+  <target>Voir le nombre de commits par jour</target>
+</trans-unit>
+<trans-unit id="s8ee3c1a173704c1e">
+  <source>Show counts for each <x id="0" equiv-text="${interval}"/>-day interval</source>
+  <target>Voir le nombre de commits tous les <x id="0" equiv-text="${interval}"/> jours</target>
+</trans-unit>
+<trans-unit id="sac8252732f2edb19">
+  <source>Date</source>
+  <target>Date</target>
+</trans-unit>
+<trans-unit id="s46e90385d82c85bd">
+  <source>Commits</source>
+  <target>Commits</target>
+</trans-unit>
+<trans-unit id="s4c1db57413eda51d">
+  <source>Commits in period</source>
+  <target>Commits sur la période</target>
+</trans-unit>
+<trans-unit id="sbe70b1d3bedec99c">
+  <source>Changed files</source>
+  <target>Fichiers modifiés</target>
+</trans-unit>
+<trans-unit id="sf4823708990f9707">
+  <source>Active authors</source>
+  <target>Auteurs actifs</target>
+</trans-unit>
+<trans-unit id="s0c81ebb45aa4ffac">
+  <source>Local branches</source>
+  <target>Branches locales</target>
+</trans-unit>
+<trans-unit id="s03aa3cfb08dff960">
+  <source>Tags</source>
+  <target>Tags</target>
+</trans-unit>
+<trans-unit id="sfc1dc5ddcf5d4269">
+  <source>Tracked files at the branch tip</source>
+  <target>Fichiers suivis au dernier commit de la branche</target>
+</trans-unit>
+<trans-unit id="s3ae476843d014cbd">
+  <source>Tracked file size at the branch tip</source>
+  <target>Taille des fichiers suivis au dernier commit de la branche</target>
+</trans-unit>
+<trans-unit id="s89190b0460eb7809">
+  <source>Some Git history or objects were unavailable. The activity totals may be partial.</source>
+  <target>Une partie de l’historique ou des objets Git est indisponible. Les totaux d’activité peuvent être incomplets.</target>
+</trans-unit>
+<trans-unit id="s682041642036e579">
+  <source>Most changed files</source>
+  <target>Fichiers les plus modifiés</target>
+</trans-unit>
+<trans-unit id="s97027401cfe7f899">
+  <source>No files changed in this period.</source>
+  <target>Aucun fichier modifié sur cette période.</target>
+</trans-unit>
+<trans-unit id="s9624e8262aad8b13">
+  <source>Commits: <x id="0" equiv-text="${commits}"/></source>
+  <target>Commits : <x id="0" equiv-text="${commits}"/></target>
+</trans-unit>
+<trans-unit id="see6f37157a7cac3a">
+  <source>History of <x id="0" equiv-text="${path}"/></source>
+  <target>Historique de <x id="0" equiv-text="${path}"/></target>
+</trans-unit>
+<trans-unit id="s58c754018ec47b5f">
+  <source>History</source>
+  <target>Historique</target>
+</trans-unit>
+<trans-unit id="sb6499e91ba749ff1">
+  <source>Repository inventory</source>
+  <target>Inventaire du dépôt</target>
+</trans-unit>
+<trans-unit id="sfe3a08f53522f6a2">
+  <source>No repository open</source>
+  <target>Aucun dépôt ouvert</target>
+</trans-unit>
+<trans-unit id="se7717fe302ce2b4e">
+  <source>Repository activity</source>
+  <target>Activité du dépôt</target>
+</trans-unit>
+<trans-unit id="sea2adb1f2047d144">
+  <source>Period</source>
+  <target>Période</target>
+</trans-unit>
+<trans-unit id="sf0cab2483f66aa2e">
+  <source>Custom</source>
+  <target>Personnalisé</target>
+</trans-unit>
+<trans-unit id="sbee2ff8bf381d5c1">
+  <source>Refresh activity</source>
+  <target>Actualiser l’activité</target>
+</trans-unit>
+<trans-unit id="sa6ab5184d6315895">
+  <source>From</source>
+  <target>Du</target>
+</trans-unit>
+<trans-unit id="s09353907b5c79284">
+  <source>To</source>
+  <target>Au</target>
+</trans-unit>
+<trans-unit id="sb8f855b49234b81b">
+  <source>Apply</source>
+  <target>Appliquer</target>
+</trans-unit>
+<trans-unit id="sd528f7a78f9ceafc">
+  <source>The end date must be on or after the start date.</source>
+  <target>La date de fin doit être égale ou postérieure à la date de début.</target>
+</trans-unit>
+<trans-unit id="s2861c7d145ff33ee">
+  <source>Loading activity…</source>
+  <target>Chargement de l’activité…</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

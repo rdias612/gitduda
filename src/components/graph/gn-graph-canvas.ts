@@ -1274,9 +1274,7 @@ export class GnGraphCanvas extends LitElement {
     this.canvasEl?.removeEventListener('contextmenu', this.handleContextMenu);
     this.canvasEl?.removeEventListener('keydown', this.handleKeyDown);
 
-    if (this.animationFrame) {
-      cancelAnimationFrame(this.animationFrame);
-    }
+    this.cancelScheduledRender();
     if (this.zoomFrame) {
       cancelAnimationFrame(this.zoomFrame);
       this.zoomFrame = 0;
@@ -2466,13 +2464,17 @@ export class GnGraphCanvas extends LitElement {
     const scrollbarWidth = 12; // Match CSS scrollbar width
     const width = this.containerEl.clientWidth - scrollbarWidth;
     const height = this.containerEl.clientHeight;
+    if (width <= 0 || height <= 0) return;
 
     this.renderer.resize(width, height);
     // The automatic column width follows the canvas width
     this.reconcileHorizontalScroll();
     this.resizeMinimap();
     this.rebuildMinimapDots();
-    this.scheduleRender();
+    // Resizing clears the bitmap. Repaint before the browser presents this
+    // size so consecutive resize notifications cannot leave it blank.
+    this.cancelScheduledRender();
+    this.renderGraph();
   }
 
   private onScroll(_scrollTop: number, _scrollLeft: number): void {
@@ -3401,6 +3403,13 @@ export class GnGraphCanvas extends LitElement {
       this.animationFrame = 0;
       this.renderGraph();
     });
+  }
+
+  private cancelScheduledRender(): void {
+    if (this.animationFrame) {
+      cancelAnimationFrame(this.animationFrame);
+      this.animationFrame = 0;
+    }
   }
 
   // Column resize methods

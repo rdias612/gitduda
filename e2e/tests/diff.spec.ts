@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { setupOpenRepository, withModifiedFiles } from '../fixtures/tauri-mock';
+import { setupChangesRepository, withModifiedFiles } from '../fixtures/tauri-mock';
 import { RightPanelPage, GraphPanelPage } from '../pages/panels.page';
 import {
   startCommandCapture,
@@ -16,7 +16,7 @@ test.describe('Diff View', () => {
     rightPanel = new RightPanelPage(page);
     graph = new GraphPanelPage(page);
     // Setup with modified files
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false },
@@ -59,7 +59,7 @@ test.describe('Diff View Content', () => {
     rightPanel = new RightPanelPage(page);
     graph = new GraphPanelPage(page);
     // Setup with a file that has diff content
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([{ path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false }])
     );
@@ -90,7 +90,7 @@ test.describe('Binary Files', () => {
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
     // Setup with a binary file
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([{ path: 'image.png', status: 'modified', isStaged: false, isConflicted: false }])
     );
@@ -107,7 +107,7 @@ test.describe('New Files', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([{ path: 'newfile.ts', status: 'untracked', isStaged: false, isConflicted: false }])
     );
@@ -124,7 +124,7 @@ test.describe('Deleted Files', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([{ path: 'deleted.ts', status: 'deleted', isStaged: false, isConflicted: false }])
     );
@@ -141,7 +141,7 @@ test.describe('Renamed Files', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([{ path: 'newname.ts', status: 'renamed', isStaged: false, isConflicted: false }])
     );
@@ -161,7 +161,7 @@ test.describe('Image Diff View', () => {
     rightPanel = new RightPanelPage(page);
     graph = new GraphPanelPage(page);
     // Setup with image files
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'assets/logo.png', status: 'modified', isStaged: false, isConflicted: false },
@@ -200,7 +200,7 @@ test.describe('Image Diff New Files', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'new-image.png', status: 'untracked', isStaged: false, isConflicted: false },
@@ -219,7 +219,7 @@ test.describe('Image Diff Deleted Files', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'deleted-image.jpg', status: 'deleted', isStaged: false, isConflicted: false },
@@ -241,7 +241,7 @@ test.describe('Image Diff Difference Mode', () => {
     rightPanel = new RightPanelPage(page);
     graph = new GraphPanelPage(page);
     // Setup with a modified image file
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'assets/test-image.png', status: 'modified', isStaged: false, isConflicted: false },
@@ -385,7 +385,7 @@ test.describe('Diff View - Text Content Verification', () => {
     graph = new GraphPanelPage(page);
 
     // Setup with a modified file and rich diff content
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/app.ts', status: 'modified', isStaged: false, isConflicted: false },
@@ -488,7 +488,7 @@ test.describe('Diff View - Binary File Handling', () => {
     rightPanel = new RightPanelPage(page);
     graph = new GraphPanelPage(page);
 
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'data/archive.zip', status: 'modified', isStaged: false, isConflicted: false },
@@ -543,7 +543,7 @@ test.describe('Diff View - Stage Hunk', () => {
     rightPanel = new RightPanelPage(page);
     graph = new GraphPanelPage(page);
 
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false },
@@ -743,7 +743,7 @@ test.describe('Diff Error Scenarios', () => {
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
     graph = new GraphPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false },
@@ -811,7 +811,7 @@ test.describe('Diff - UI Outcome Verification', () => {
     graph = new GraphPanelPage(page);
 
     // Setup with a modified file in unstaged
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/staged-test.ts', status: 'modified', isStaged: false, isConflicted: false },
@@ -869,7 +869,7 @@ test.describe('Diff - UI Outcome Verification', () => {
     await stageHunkBtn.click();
 
     // After staging, the staged section should show the file
-    const stagedHeader = page.locator('gn-file-status .section-header:has-text("Staged")');
+    const stagedHeader = page.locator('gn-file-status .section-header[aria-label^="Staged changes,"]');
     await expect(stagedHeader).toBeVisible({ timeout: 5000 });
   });
 
@@ -878,7 +878,7 @@ test.describe('Diff - UI Outcome Verification', () => {
     graph = new GraphPanelPage(page);
 
     // Setup with a modified image file
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'assets/photo.png', status: 'modified', isStaged: false, isConflicted: false },
@@ -984,7 +984,7 @@ test.describe('Diff View - Large diff staging after Load full diff', () => {
     rightPanel = new RightPanelPage(page);
     graph = new GraphPanelPage(page);
 
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false },
@@ -1082,7 +1082,7 @@ test.describe('Word Wrap setting', () => {
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
     graph = new GraphPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false },
@@ -1228,7 +1228,7 @@ test.describe('Diff whitespace and context settings', () => {
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
     graph = new GraphPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false },

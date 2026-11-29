@@ -9,6 +9,7 @@ import {
   type ConflictDialogContext,
 } from './stores/dialog.store.ts';
 import { registerDefaultShortcuts, keyboardService } from './services/keyboard.service.ts';
+import { isOverlayOpen } from './utils/overlay-stack.ts';
 import {
   MENU_ACTION_EVENT,
   resolveMenuAction,
@@ -23,6 +24,17 @@ import { rebasedOntoMessage } from './utils/rebase-messages.ts';
 import * as watcherService from './services/watcher.service.ts';
 
 const log = loggers.app;
+
+type RepositoryView = 'history' | 'changes';
+type RepositoryTab = RepositoryView | 'analytics';
+type CommitFile = { commitOid: string; filePath: string };
+type ResizePanel = 'left' | 'right' | 'history' | 'intersection';
+
+const HISTORY_GRAPH_SIZE_KEY = 'gn-history-graph-percent';
+const HISTORY_GRAPH_DEFAULT = 54;
+const HISTORY_GRAPH_MIN = 25;
+const HISTORY_GRAPH_MAX = 80;
+const REPOSITORY_TABS = ['changes', 'history', 'analytics'] as const;
 
 /**
  * Repository states that have a working abort command.
@@ -80,13 +92,16 @@ import './components/welcome/gn-welcome.ts';
 import './components/graph/gn-graph-canvas.ts';
 import './components/panels/gn-diff-view.ts';
 import type { GnDiffView } from './components/panels/gn-diff-view.ts';
+import './components/panels/gn-commit-details.ts';
+import './components/panels/gn-analytics-panel.ts';
+import type { ActivityGraphPeriod } from './components/panels/gn-analytics-panel.ts';
 import './components/panels/gn-blame-view.ts';
 import './components/panels/gn-output-panel.ts';
 import './components/panels/gn-terminal-panel.ts';
 import type { GnTerminalPanel } from './components/panels/gn-terminal-panel.ts';
 import './components/mcp/gn-mcp-consent-dialog.ts';
 import './components/sidebar/gn-left-panel.ts';
-import './components/sidebar/gn-right-panel.ts';
+import './components/sidebar/gn-changes-panel.ts';
 import './components/dialogs/gn-settings-dialog.ts';
 import './components/dialogs/gn-modal.ts';
 import './components/dialogs/gn-conflict-resolution-dialog.ts';
@@ -366,6 +381,7 @@ export class AppShell extends LitElement {
         background: var(--color-bg-secondary);
         border-right: 1px solid var(--color-border);
         overflow: hidden;
+        max-width: min(29%, 520px);
       }
 
       /* Hidden, NOT unmounted. The panel owns the interactive-rebase,
@@ -384,13 +400,269 @@ export class AppShell extends LitElement {
         flex: 1;
         display: flex;
         flex-direction: column;
-        overflow: hidden;
-        min-width: 400px;
+        min-width: 0;
         position: relative;
       }
 
+      .repository-views {
+        display: flex;
+        gap: 2px;
+        min-width: 0;
+        align-self: stretch;
+        overflow-x: auto;
+      }
+
+      .repository-view-tab {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 1 0 auto;
+        gap: var(--spacing-xs);
+        padding: 4px var(--spacing-sm);
+        border: 1px solid transparent;
+        border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+        background: transparent;
+        color: var(--color-text-secondary);
+        font: inherit;
+        font-size: var(--font-size-sm);
+        font-weight: var(--font-weight-medium);
+        white-space: nowrap;
+        cursor: pointer;
+      }
+
+      .repository-view-tab:hover {
+        background: var(--color-bg-hover);
+        color: var(--color-text-primary);
+      }
+
+      .repository-view-tab[aria-selected='true'] {
+        color: var(--color-primary);
+        background: var(--color-bg-primary);
+        border-color: var(--color-border);
+      }
+
+      .repository-view-tab kbd,
+      .view-count,
+      .draft-indicator,
+      .diff-context {
+        border-radius: var(--radius-sm);
+        padding: 1px 5px;
+        background: var(--color-bg-tertiary);
+        color: var(--color-text-secondary);
+        font-size: var(--font-size-xs);
+        white-space: nowrap;
+      }
+
+      .view-count.has-changes {
+        background: var(--color-primary-bg);
+        color: var(--color-primary);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .draft-indicator {
+        color: var(--color-text-primary);
+        background: var(--color-warning-bg);
+      }
+
+      .workspace-view {
+        flex: 1;
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        overflow: hidden;
+      }
+
+      .workspace-view[hidden],
+      .history-inspector[hidden],
+      .history-analytics-panel[hidden] {
+        display: none;
+      }
+
+      .repository-workspace,
+      .history-lower {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        min-width: 0;
+      }
+
+      .repository-workspace {
+        flex: 1;
+      }
+
+      .history-lower {
+        overflow: hidden;
+      }
+
+      .history-panel-heading {
+        padding-block: 0;
+      }
+
+      .history-panel-heading > button {
+        flex-shrink: 0;
+      }
+
+      .history-split {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-rows: minmax(0, var(--history-graph-size)) 8px minmax(0, var(--history-inspector-size));
+      }
+
+      .history-divider {
+        position: relative;
+        display: grid;
+        place-items: center;
+        cursor: row-resize;
+        background: var(--color-bg-secondary);
+        border-block: 1px solid var(--color-border);
+      }
+
+      .history-divider::before {
+        content: '';
+        width: 32px;
+        height: 2px;
+        background: var(--color-text-muted);
+        border-radius: var(--radius-sm);
+      }
+
+      .history-divider:hover::before,
+      .history-divider:focus-visible::before,
+      :host(:is(.resizing-history, .resizing-intersection)) .history-divider::before {
+        width: 100%;
+        height: 4px;
+        border-radius: 0;
+        background: var(--color-primary);
+      }
+
+      .resize-intersection {
+        position: absolute;
+        /* Extend over the sidebar divider and into the graph and inspector. */
+        inset-inline-start: -8px;
+        inset-block: -5px;
+        width: 16px;
+        z-index: 11;
+        cursor: move;
+      }
+
+      .panel-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--spacing-xs);
+        flex-shrink: 0;
+        min-height: 32px;
+        padding: 3px var(--spacing-sm);
+        border-bottom: 1px solid var(--color-border);
+        background: var(--color-bg-secondary);
+      }
+
+      .panel-heading h2 {
+        margin: 0;
+        min-width: 0;
+        font-size: var(--font-size-sm);
+        font-weight: var(--font-weight-semibold);
+      }
+
+      .panel-heading-actions {
+        display: flex;
+        gap: var(--spacing-xs);
+      }
+
+      .panel-heading > button,
+      .panel-heading-actions > button {
+        padding: 2px 7px;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+        color: var(--color-text-secondary);
+        background: var(--color-bg-tertiary);
+        font: inherit;
+        font-size: var(--font-size-xs);
+        white-space: nowrap;
+        cursor: pointer;
+      }
+
+      .panel-heading > button:hover,
+      .panel-heading-actions > button:hover {
+        color: var(--color-primary);
+        background: var(--color-primary-bg);
+      }
+
+      .history-inspector {
+        flex: 1;
+        display: grid;
+        grid-template-columns: minmax(min(230px, 42%), 38%) minmax(0, 1fr);
+        min-height: 0;
+      }
+
+      .history-inspector.details-hidden {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .history-details {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        min-width: 0;
+        border-right: 1px solid var(--color-border);
+        background: var(--color-bg-secondary);
+      }
+
+      .history-details[hidden],
+      .changes-column[hidden] {
+        display: none;
+      }
+
+      .history-details gn-commit-details {
+        flex: 1;
+        min-height: 0;
+      }
+
+      .history-analytics-panel {
+        display: flex;
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      .changes-column {
+        flex: 0 0 min(var(--changes-column-width), 47%);
+        min-width: min(238px, 47%);
+        min-height: 0;
+        background: var(--color-bg-secondary);
+        border-right: 1px solid var(--color-border);
+        overflow: hidden;
+      }
+
+      .diff-pane {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+        background: var(--color-bg-primary);
+      }
+
+      .diff-placeholder {
+        display: grid;
+        place-items: center;
+        flex: 1;
+        padding: var(--spacing-md);
+        margin: 0;
+        color: var(--color-text-secondary);
+        text-align: center;
+        font-size: var(--font-size-sm);
+      }
+
+      @media (max-width: 940px) {
+        .repository-view-tab kbd {
+          display: none;
+        }
+      }
+
       .output-panel-container {
-        height: 240px;
+        height: min(240px, 27%);
         flex-shrink: 0;
         border-top: 1px solid var(--color-border);
         display: flex;
@@ -399,7 +671,7 @@ export class AppShell extends LitElement {
       }
 
       .terminal-panel-container {
-        height: 280px;
+        height: min(280px, 32%);
         flex-shrink: 0;
         border-top: 1px solid var(--color-border);
         display: flex;
@@ -420,7 +692,7 @@ export class AppShell extends LitElement {
       }
 
       .graph-area {
-        flex: 1;
+        min-height: 0;
         overflow: hidden;
         background: var(--color-bg-primary);
       }
@@ -517,23 +789,22 @@ export class AppShell extends LitElement {
       }
 
       .diff-area {
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        bottom: 0;
+        flex: 1;
+        min-height: 0;
+        min-width: 0;
         display: flex;
         flex-direction: column;
         background: var(--color-bg-primary);
-        z-index: 10;
       }
 
       .diff-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
+        flex-wrap: wrap;
+        gap: var(--spacing-xs);
         padding: var(--spacing-xs) var(--spacing-sm);
-        background: var(--color-bg-tertiary);
+        background: var(--color-bg-secondary);
         border-bottom: 1px solid var(--color-border);
         flex-shrink: 0;
       }
@@ -543,13 +814,20 @@ export class AppShell extends LitElement {
         align-items: center;
         gap: var(--spacing-sm);
         min-width: 0;
-        flex: 1;
+        flex: 1 1 140px;
       }
 
-      .diff-title {
-        font-size: var(--font-size-sm);
-        font-weight: var(--font-weight-semibold);
-        color: var(--color-text-primary);
+      .diff-header-actions {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-xs);
+      }
+
+      .diff-header-actions .btn {
+        padding: 2px var(--spacing-xs);
+        border: 1px solid var(--color-border);
+        white-space: nowrap;
+        font-size: var(--font-size-xs);
       }
 
       .diff-path {
@@ -588,14 +866,7 @@ export class AppShell extends LitElement {
 
       .diff-content {
         flex: 1;
-        overflow: hidden;
-      }
-
-      .right-panel {
-        display: flex;
-        flex-direction: column;
-        background: var(--color-bg-secondary);
-        border-left: 1px solid var(--color-border);
+        min-height: 0;
         overflow: hidden;
       }
 
@@ -609,7 +880,8 @@ export class AppShell extends LitElement {
       }
 
       .resize-handle-h:hover,
-      .resize-handle-h.dragging {
+      :host(:is(.resizing-left, .resizing-intersection)) .sidebar-divider,
+      :host(.resizing-right) .changes-divider {
         background: var(--color-primary);
       }
 
@@ -648,8 +920,16 @@ export class AppShell extends LitElement {
         user-select: none;
       }
 
-      :host(.resizing-h) * {
+      :host(:is(.resizing-left, .resizing-right)) * {
         cursor: col-resize !important;
+      }
+
+      :host(.resizing-history) * {
+        cursor: row-resize !important;
+      }
+
+      :host(.resizing-intersection) * {
+        cursor: move !important;
       }
 
       /* Context Menu */
@@ -790,8 +1070,14 @@ export class AppShell extends LitElement {
   // (`dialogs.isOpen('diff')`); these payload fields stay here because they are
   // re-derived from every status refresh, not fixed at open time.
   @state() private diffFile: StatusEntry | null = null;
-  @state() private diffCommitFile: { commitOid: string; filePath: string } | null = null;
+  @state() private diffCommitFile: CommitFile | null = null;
   @state() private diffFilePartiallyStaged = false;
+  @state() private activeRepositoryView: RepositoryTab = 'history';
+  @state() private auxiliaryView: RepositoryView = 'history';
+  @state() private fileHistoryDiff: CommitFile | null = null;
+  @state() private stagingDiffFile = false;
+  @state() private hasCommitDraft = false;
+  @state() private commitDetailsGitHub: { owner: string; repo: string } | null = null;
   @state() private worktreeDialogInitialBranch = '';
 
   // Blame view state. Open-ness lives in the dialog store, as for the diff.
@@ -808,6 +1094,7 @@ export class AppShell extends LitElement {
 
   // Search/filter
   @state() private searchFilter: SearchFilter | null = null;
+  @state() private graphFilterBeforeActivity?: SearchFilter | null;
 
   // Commit context menu
   @state() private contextMenu: {
@@ -937,9 +1224,6 @@ export class AppShell extends LitElement {
    *  affordance. The drop is accepted in both states. */
   @state() private fileDragActive = false;
 
-  // Right panel tab tracking
-  @state() private activeRightPanelTab: string | undefined;
-
   // Panel dimensions (persisted in localStorage)
   @state() private leftPanelWidth = (() => {
     try {
@@ -948,16 +1232,27 @@ export class AppShell extends LitElement {
     } catch {
       // Ignore storage access errors
     }
-    return 280;
+    return 232;
   })();
   @state() private rightPanelWidth = (() => {
     try {
       const saved = Number(localStorage.getItem('gn-right-panel-width'));
-      if (Number.isFinite(saved) && saved >= 280 && saved <= 600) return saved;
+      if (Number.isFinite(saved) && saved >= 238 && saved <= 600) return saved;
     } catch {
       // Ignore storage access errors
     }
     return 350;
+  })();
+  @state() private historyGraphPercent = (() => {
+    try {
+      const saved = Number(localStorage.getItem(HISTORY_GRAPH_SIZE_KEY));
+      if (Number.isFinite(saved) && saved >= HISTORY_GRAPH_MIN && saved <= HISTORY_GRAPH_MAX) {
+        return saved;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return HISTORY_GRAPH_DEFAULT;
   })();
 
   // Panel visibility
@@ -966,18 +1261,21 @@ export class AppShell extends LitElement {
   @state() private globalLoading = false;
 
   // Resize state
-  private resizing: 'left' | 'right' | null = null;
-  private resizeStartPos = 0;
-  private resizeStartValue = 0;
+  private resizing: ResizePanel | null = null;
+  private resizeStartX = 0;
+  private resizeStartY = 0;
+  private resizeStartWidth = 0;
+  private resizeStartGraphPercent = 0;
+  private historyResizeHeight = 0;
   // Latest un-applied pointer position while dragging a panel divider, and
-  // the frame callback that will apply it. mousemove fires far faster than
-  // the display refreshes, and each width assignment re-renders this whole
+  // the frame callback that will apply it. Mousemove fires far faster than
+  // the display refreshes, and each size assignment re-renders this whole
   // component, so the moves are coalesced into one update per frame.
-  private resizePendingClientX: number | null = null;
+  private resizePendingPosition: { x: number; y: number } | null = null;
   private resizeRafId: number | null = null;
 
   @query('gn-graph-canvas') graphCanvas?: GnGraphCanvas;
-  @query('gn-diff-view') private diffView?: GnDiffView;
+  @query('.working-diff') private diffView?: GnDiffView;
   @query('gn-create-tag-dialog') createTagDialog?: GnCreateTagDialog;
   @query('gn-create-branch-dialog') createBranchDialog?: GnCreateBranchDialog;
   @query('gn-cherry-pick-dialog') private cherryPickDialog?: GnCherryPickDialog;
@@ -1347,13 +1645,8 @@ export class AppShell extends LitElement {
       }
       return;
     }
-    // The ACTIVE repo's tab badges must stay live too — but only when the
-    // right panel is hidden: while it's mounted, gn-file-status already
-    // reloads on these events and mirrors into the store, so hydrating here
-    // as well would just double every status query.
-    if (!this.rightPanelVisible) {
-      this.scheduleBadgeHydration(event.repoPath);
-    }
+    // gn-file-status stays mounted across workspace views, and mirrors
+    // working-tree changes into the active repository's store entry.
     if (event.eventType === 'refs-changed') {
       this.handleRefsChanged();
     }
@@ -1838,9 +2131,14 @@ export class AppShell extends LitElement {
     });
 
     this.activeRepository ??= repositoryStore.getState().getActiveRepository();
+    void this.loadCommitDetailsGitHub(this.activeRepository?.repository.path);
     this.unsubscribe = repositoryStore.subscribe((state) => {
       const newActiveRepo = state.getActiveRepository();
+      const previousStatus = this.activeRepository?.status;
       const repoChanged = this.activeRepository?.repository.path !== newActiveRepo?.repository.path;
+      if (!repoChanged && this.activityBranchRef(newActiveRepo) !== this.activityBranchRef(this.activeRepository)) {
+        this.clearActivityGraphFilter();
+      }
       this.activeRepository = newActiveRepo;
 
       // Repository-scoped menu items must be greyed out the moment the last
@@ -2049,29 +2347,27 @@ export class AppShell extends LitElement {
       // click (e.g. a merge run in an external terminal) hits the diff view's
       // isConflicted guards instead of rendering raw marker text — and stays
       // in sync in the other direction once it's resolved.
-      if (this.diffFile && !repoChanged && newActiveRepo) {
+      if (this.diffFile && !repoChanged && newActiveRepo && newActiveRepo.status !== previousStatus) {
         const fresh =
           newActiveRepo.status.find(
             (f) => f.path === this.diffFile!.path && f.isStaged === this.diffFile!.isStaged
           ) ?? newActiveRepo.status.find((f) => f.path === this.diffFile!.path);
         // Only swap on a real transition — reassigning every refresh would
         // needlessly reload the visible diff.
-        if (
-          fresh &&
-          (fresh.isConflicted !== this.diffFile.isConflicted ||
-            fresh.status !== this.diffFile.status)
-        ) {
+        if (fresh && (
+          fresh.isConflicted !== this.diffFile.isConflicted ||
+          fresh.status !== this.diffFile.status ||
+          fresh.isStaged !== this.diffFile.isStaged
+        )) {
           this.diffFile = fresh;
-        } else if (!fresh && this.diffFile.isConflicted) {
-          // A conflicted file that left the status entirely was resolved and
-          // committed (e.g. Complete Merge) — close the diff rather than
-          // showing a permanently stale "has merge conflicts" interstitial.
-          // Not a gesture, but the same unmount: if the user was mid-edit on
-          // that file the typed text goes with the pane, so say so.
+        } else if (!fresh) {
           this.warnIfDiscardingEdits();
           this.diffFile = null;
-          dialogs.close('diff');
+          this.syncActiveDiff();
         }
+        this.diffFilePartiallyStaged = fresh !== undefined && newActiveRepo.status.some(
+          (f) => f.path === fresh.path && f.isStaged !== fresh.isStaged
+        );
       }
 
       // Start/stop per-repo services as tabs open and close. Every OPEN repo
@@ -2127,6 +2423,11 @@ export class AppShell extends LitElement {
         dialogs.close('diff');
         this.diffFile = null;
         this.diffCommitFile = null;
+        this.diffFilePartiallyStaged = false;
+        this.fileHistoryDiff = null;
+        this.auxiliaryView = 'history';
+        this.hasCommitDraft = false;
+        if (this.activeRepositoryView === 'analytics') this.activeRepositoryView = 'history';
         dialogs.close('blame');
         this.blameFile = null;
         this.blameCommitOid = null;
@@ -2140,6 +2441,8 @@ export class AppShell extends LitElement {
 
         // Clear search filter
         this.searchFilter = null;
+        this.graphFilterBeforeActivity = undefined;
+        void this.loadCommitDetailsGitHub(newActiveRepo?.repository.path);
 
         // Load profile for new repository and check integration
         if (newActiveRepo) {
@@ -2354,7 +2657,9 @@ export class AppShell extends LitElement {
     this.watchedRepoPaths.clear();
     this.staleRepoPaths.clear();
     this.cancelPendingResizeFrame();
-    this.resizePendingClientX = null;
+    this.resizePendingPosition = null;
+    this.classList.remove('resizing', `resizing-${this.resizing}`);
+    this.resizing = null;
     document.removeEventListener('mousemove', this.boundHandleMouseMove);
     document.removeEventListener('mouseup', this.boundHandleMouseUp);
     document.removeEventListener('keydown', this.boundHandleKeyDown);
@@ -2561,17 +2866,76 @@ export class AppShell extends LitElement {
     }
   }
 
-  private handleKeyDown(_e: KeyboardEvent): void {
-    // Keyboard shortcuts are handled by the keyboard service.
-    //
-    // There used to be a `?` arm here "because of the shift key". It matched
-    // with no input-focus check and called preventDefault(), so typing a
-    // question mark ANYWHERE — commit message, search, branch-rename prompt,
-    // hook editor — was impossible: the character was swallowed and the
-    // shortcuts dialog opened instead. keyboard.service registers the same
-    // shortcut and does bail inside inputs, but it bails by returning, and
-    // stopPropagation cannot suppress a sibling listener on the same node,
-    // so this copy always won. The guarded registration is the only one now.
+  private handleKeyDown(e: KeyboardEvent): void {
+    if (!this.activeRepository || e.defaultPrevented || e.isComposing || e.altKey) return;
+    let tabIndex: number;
+    if (!e.ctrlKey && !e.metaKey && !e.shiftKey && /^[123]$/.test(e.key)) {
+      tabIndex = Number(e.key) - 1;
+    } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && /^Digit[123]$/.test(e.code)) {
+      // Preserve the former panel shortcuts. Shift can change e.key into a symbol.
+      tabIndex = Number(e.code.slice(-1)) - 1;
+    } else {
+      return;
+    }
+    if (e.composedPath().some((node) => node instanceof HTMLElement && (
+      node.matches('input, textarea, select, gn-terminal-panel') || node.isContentEditable
+    ))) return;
+    if (isOverlayOpen() || this.hasModalDialogOpen()) return;
+
+    e.preventDefault();
+    this.setRepositoryView(REPOSITORY_TABS[tabIndex]);
+  }
+
+  private setRepositoryView(view: RepositoryTab): void {
+    if (view === this.activeRepositoryView) return;
+    const oldView = this.renderRoot?.querySelector(`#${this.activeRepositoryView}-view`);
+    const moveFocus = oldView?.matches(':focus-within');
+    this.activeRepositoryView = view;
+    this.syncActiveDiff();
+    if (moveFocus) this.focusRepositoryTab(view);
+  }
+
+  private focusRepositoryTab(view: RepositoryTab): void {
+    void this.updateComplete.then(() => {
+      if (this.activeRepositoryView === view) {
+        this.renderRoot.querySelector<HTMLElement>(`#${view}-tab`)?.focus();
+      }
+    });
+  }
+
+  private handleRepositoryTabsKeyDown(e: KeyboardEvent): void {
+    let view: RepositoryTab;
+    if (e.key === 'Home') view = REPOSITORY_TABS[0];
+    else if (e.key === 'End') view = REPOSITORY_TABS[REPOSITORY_TABS.length - 1];
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const current = REPOSITORY_TABS.indexOf(this.activeRepositoryView);
+      const offset = e.key === 'ArrowLeft' ? -1 : 1;
+      view = REPOSITORY_TABS[(current + offset + REPOSITORY_TABS.length) % REPOSITORY_TABS.length];
+    } else return;
+
+    e.preventDefault();
+    this.setRepositoryView(view);
+    this.focusRepositoryTab(view);
+  }
+
+  private handleCommitDraftChanged(e: CustomEvent<{ repositoryPath: string | null; hasDraft: boolean }>): void {
+    if (e.detail.repositoryPath === this.activeRepository?.repository.path) {
+      this.hasCommitDraft = e.detail.hasDraft;
+    }
+  }
+
+  private async loadCommitDetailsGitHub(repoPath?: string): Promise<void> {
+    this.commitDetailsGitHub = null;
+    if (!repoPath) return;
+    try {
+      const result = await gitService.detectGitHubRepo(repoPath);
+      if (result.success && result.data &&
+          this.activeRepository?.repository.path === repoPath) {
+        this.commitDetailsGitHub = result.data;
+      }
+    } catch {
+      // Issue links are optional when the repository's provider is unavailable.
+    }
   }
 
   /**
@@ -2697,9 +3061,9 @@ export class AppShell extends LitElement {
       this.refContextMenu = { ...this.refContextMenu, visible: false };
     } else if (dialogs.isOpen('diff')) {
       this.handleCloseDiff();
-    } else if (dialogs.isOpen('blame')) {
+    } else if (this.auxiliaryView === this.activeRepositoryView && dialogs.isOpen('blame')) {
       this.handleCloseBlame();
-    } else if (dialogs.isOpen('fileHistory')) {
+    } else if (this.auxiliaryView === this.activeRepositoryView && dialogs.isOpen('fileHistory')) {
       this.handleCloseFileHistory();
     }
   }
@@ -4681,12 +5045,27 @@ export class AppShell extends LitElement {
     this.scheduleBadgeHydration(pinnedPath);
   }
 
-  private handleResizeStart(e: MouseEvent, type: 'left' | 'right'): void {
+  private handleResizeStart(e: MouseEvent, type: ResizePanel): void {
+    if (e.button !== 0 || this.resizing) return;
+
+    if (type === 'history' || type === 'intersection') {
+      const divider = e.currentTarget as HTMLElement;
+      this.historyResizeHeight = (divider.parentElement?.clientHeight ?? 0) - divider.offsetHeight;
+      if (this.historyResizeHeight <= 0) return;
+      this.resizeStartY = e.clientY;
+      this.resizeStartGraphPercent = this.historyGraphPercent;
+    }
+    if (type !== 'history') {
+      const isChanges = type === 'right';
+      const column = this.renderRoot?.querySelector(isChanges ? '.changes-column' : '.left-panel');
+      const renderedWidth = column?.getBoundingClientRect().width;
+      this.resizeStartX = e.clientX;
+      this.resizeStartWidth = renderedWidth || (isChanges ? this.rightPanelWidth : this.leftPanelWidth);
+    }
+
     e.preventDefault();
     this.resizing = type;
-    this.resizeStartPos = e.clientX;
-    this.resizeStartValue = type === 'left' ? this.leftPanelWidth : this.rightPanelWidth;
-    this.classList.add('resizing', 'resizing-h');
+    this.classList.add('resizing', `resizing-${type}`);
 
     document.addEventListener('mousemove', this.boundHandleMouseMove);
     document.addEventListener('mouseup', this.boundHandleMouseUp);
@@ -4695,11 +5074,11 @@ export class AppShell extends LitElement {
   private handleResizeMove(e: MouseEvent): void {
     if (!this.resizing) return;
 
-    // Only remember where the pointer is; the width is assigned once per
+    // Only remember where the pointer is; the size is assigned once per
     // frame below. Writing it here re-rendered the whole shell at
     // pointer-event rate (well above the display refresh rate) for a value
     // the user can only ever see once per frame.
-    this.resizePendingClientX = e.clientX;
+    this.resizePendingPosition = { x: e.clientX, y: e.clientY };
     if (this.resizeRafId !== null) return;
     this.resizeRafId = requestAnimationFrame(() => {
       this.resizeRafId = null;
@@ -4707,19 +5086,21 @@ export class AppShell extends LitElement {
     });
   }
 
-  /** Apply the most recent coalesced pointer position to the panel width. */
+  /** Apply the most recent coalesced pointer position to the panel size. */
   private applyPendingResize(): void {
-    const clientX = this.resizePendingClientX;
-    if (clientX === null || !this.resizing) return;
-    this.resizePendingClientX = null;
+    const position = this.resizePendingPosition;
+    if (position === null || !this.resizing) return;
+    this.resizePendingPosition = null;
 
-    const delta = clientX - this.resizeStartPos;
-    if (this.resizing === 'left') {
-      const newWidth = Math.max(200, Math.min(520, this.resizeStartValue + delta));
-      this.leftPanelWidth = newWidth;
-    } else {
-      const newWidth = Math.max(280, Math.min(600, this.resizeStartValue - delta));
-      this.rightPanelWidth = newWidth;
+    if (this.resizing === 'history' || this.resizing === 'intersection') {
+      const deltaY = position.y - this.resizeStartY;
+      this.setHistoryGraphPercent(this.resizeStartGraphPercent + deltaY * 100 / this.historyResizeHeight);
+    }
+    const width = this.resizeStartWidth + position.x - this.resizeStartX;
+    if (this.resizing === 'left' || this.resizing === 'intersection') {
+      this.leftPanelWidth = Math.max(200, Math.min(520, width));
+    } else if (this.resizing === 'right') {
+      this.rightPanelWidth = Math.max(238, Math.min(600, width));
     }
   }
 
@@ -4732,11 +5113,14 @@ export class AppShell extends LitElement {
     this.applyPendingResize();
     const finishedSide = this.resizing;
     this.resizing = null;
-    this.classList.remove('resizing', 'resizing-h');
+    this.classList.remove('resizing', `resizing-${finishedSide}`);
     document.removeEventListener('mousemove', this.boundHandleMouseMove);
     document.removeEventListener('mouseup', this.boundHandleMouseUp);
+    if (finishedSide === 'history' || finishedSide === 'intersection') {
+      this.saveHistoryGraphPercent();
+    }
     try {
-      if (finishedSide === 'left') {
+      if (finishedSide === 'left' || finishedSide === 'intersection') {
         localStorage.setItem('gn-left-panel-width', String(this.leftPanelWidth));
       } else if (finishedSide === 'right') {
         localStorage.setItem('gn-right-panel-width', String(this.rightPanelWidth));
@@ -4744,6 +5128,31 @@ export class AppShell extends LitElement {
     } catch {
       // Ignore storage access errors
     }
+  }
+
+  private setHistoryGraphPercent(percent: number): void {
+    const rounded = Math.round(percent * 10) / 10;
+    this.historyGraphPercent = Math.max(HISTORY_GRAPH_MIN, Math.min(HISTORY_GRAPH_MAX, rounded));
+  }
+
+  private saveHistoryGraphPercent(): void {
+    try {
+      localStorage.setItem(HISTORY_GRAPH_SIZE_KEY, String(this.historyGraphPercent));
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+
+  private handleHistoryDividerKeyDown(e: KeyboardEvent): void {
+    switch (e.key) {
+      case 'ArrowUp': this.setHistoryGraphPercent(this.historyGraphPercent - 3); break;
+      case 'ArrowDown': this.setHistoryGraphPercent(this.historyGraphPercent + 3); break;
+      case 'Home': this.setHistoryGraphPercent(HISTORY_GRAPH_MIN); break;
+      case 'End': this.setHistoryGraphPercent(HISTORY_GRAPH_MAX); break;
+      default: return;
+    }
+    e.preventDefault();
+    this.saveHistoryGraphPercent();
   }
 
   private cancelPendingResizeFrame(): void {
@@ -4754,6 +5163,13 @@ export class AppShell extends LitElement {
   }
 
   private handleCommitSelected(e: CustomEvent<CommitSelectedEvent>): void {
+    if (e.detail.commit && e.detail.commit.oid !== this.selectedCommit?.oid) {
+      this.setRepositoryView('history');
+    }
+    if (this.diffCommitFile && e.detail.commit?.oid !== this.diffCommitFile.commitOid) {
+      this.diffCommitFile = null;
+      this.syncActiveDiff();
+    }
     this.selectedCommit = e.detail.commit;
     this.selectedCommitRefs = e.detail.refs;
     // A plain click sends a one-commit list, which IS the "selection cleared
@@ -4891,39 +5307,34 @@ export class AppShell extends LitElement {
       this.openConflictDialogFromState(file.path);
       return;
     }
-    // Close blame if open
-    dialogs.close('blame');
-    this.blameFile = null;
-    this.blameCommitOid = null;
-    // Close file history if open. It sits last in the center pane's
-    // priority order, so leaving it set hides it under the new diff and then
-    // uncovers it — history for a file the user moved on from — the moment
-    // the diff is closed. Unlike the diff a file-history pane opens
-    // (`handleFileHistoryViewDiff`), this selection comes from the right
-    // panel, not from history, so there is no drill-down to return to.
-    dialogs.close('fileHistory');
-    // Working directory file selected - show diff
+    this.setRepositoryView('changes');
+    this.handleCloseBlame();
+    this.handleCloseFileHistory();
     this.diffFile = file;
     this.diffFilePartiallyStaged = isPartiallyStaged;
-    this.diffCommitFile = null;
-    dialogs.open('diff');
+    this.syncActiveDiff();
   }
 
-  private handleCommitFileSelected(e: CustomEvent<{ commitOid: string; filePath: string }>): void {
-    // Close blame if open
-    dialogs.close('blame');
-    this.blameFile = null;
-    this.blameCommitOid = null;
-    // Close file history if open — same reason as handleFileSelected: it
-    // would otherwise reappear under the user when this diff is closed.
-    dialogs.close('fileHistory');
-    // Commit file selected - show diff
-    this.diffCommitFile = {
-      commitOid: e.detail.commitOid,
-      filePath: e.detail.filePath,
-    };
-    this.diffFile = null;
-    dialogs.open('diff');
+  private handleCommitFileSelected(e: CustomEvent<CommitFile>): void {
+    this.setRepositoryView('history');
+    this.handleCloseBlame();
+    this.handleCloseFileHistory();
+    this.diffCommitFile = { ...e.detail };
+    this.syncActiveDiff();
+  }
+
+  private syncActiveDiff(): void {
+    const view = this.activeRepositoryView;
+    const showingAuxiliary = this.auxiliaryView === view;
+    let hasDiff = view === 'history' && this.diffCommitFile !== null ||
+      view === 'changes' && this.diffFile !== null;
+    if (showingAuxiliary && dialogs.isOpen('fileHistory')) {
+      hasDiff = this.fileHistoryDiff !== null;
+    }
+    if (showingAuxiliary && dialogs.isOpen('blame')) {
+      hasDiff = false;
+    }
+    if (dialogs.isOpen('diff') !== hasDiff) dialogs.setOpen('diff', hasDiff);
   }
 
   /**
@@ -4946,11 +5357,18 @@ export class AppShell extends LitElement {
     }
   }
 
-  private handleCloseDiff(): void {
-    this.warnIfDiscardingEdits();
-    dialogs.close('diff');
-    this.diffFile = null;
-    this.diffCommitFile = null;
+  private handleCloseDiff(view = this.activeRepositoryView): void {
+    if (view === 'analytics') return;
+    if (view === this.auxiliaryView && this.fileHistoryDiff) {
+      this.fileHistoryDiff = null;
+    } else if (view === 'changes') {
+      this.warnIfDiscardingEdits();
+      this.diffFile = null;
+      this.diffFilePartiallyStaged = false;
+    } else {
+      this.diffCommitFile = null;
+    }
+    this.syncActiveDiff();
   }
 
   private handleTagSelected(e: CustomEvent<{ tag: Tag }>): void {
@@ -4967,26 +5385,6 @@ export class AppShell extends LitElement {
     }
   }
 
-  private getDiffTitle(): string {
-    if (this.diffFile) {
-      return this.diffFile.isStaged ? 'Staged Changes' : 'Working Changes';
-    }
-    if (this.diffCommitFile) {
-      return `Commit ${this.diffCommitFile.commitOid.substring(0, 7)}`;
-    }
-    return 'Diff';
-  }
-
-  private getDiffPath(): string {
-    if (this.diffFile) {
-      return this.diffFile.path;
-    }
-    if (this.diffCommitFile) {
-      return this.diffCommitFile.filePath;
-    }
-    return '';
-  }
-
   handleStageAll(): void {
     void this.dispatchToFileStatus('stage-all');
   }
@@ -4995,69 +5393,35 @@ export class AppShell extends LitElement {
     void this.dispatchToFileStatus('unstage-all');
   }
 
-  /**
-   * `trigger-amend` is heard only by `gn-commit-panel`, which lives in the
-   * right panel's Changes tab.
-   *
-   * Right-clicking a commit in the graph selects it first, and a new selection
-   * auto-switches that panel to Details — so amend mode was being turned on
-   * inside a `.tab-panel` with `display: none` and the gesture looked like it
-   * did nothing. With the panel hidden entirely (Ctrl+J) the component is
-   * unmounted and the event had no listener at all. Same class as
-   * dispatchToFileStatus and openBranchCleanup.
-   */
   private async dispatchAmend(commit: Commit): Promise<void> {
-    if (!this.rightPanelVisible) {
-      uiStore.getState().togglePanel('right');
-      await this.updateComplete;
-    }
-    // Optional chaining: a shell that has never rendered has no renderRoot,
-    // and the dispatch below must still happen.
-    const panel = this.renderRoot?.querySelector('gn-right-panel') as
-      | (LitElement & { showChanges?: () => void })
-      | null;
+    const repoPath = this.activeRepository?.repository.path;
+    const panel = await this.revealChangesPanel();
     await panel?.updateComplete;
-    panel?.showChanges?.();
-    await panel?.updateComplete;
+    if (this.activeRepository?.repository.path !== repoPath) return;
     window.dispatchEvent(new CustomEvent('trigger-amend', { detail: { commit } }));
   }
 
-  /**
-   * `stage-all` / `unstage-all` are heard only by `gn-file-status`, which lives
-   * inside the right panel and is unmounted while that panel is hidden — so
-   * with Ctrl+J pressed the `s` / `u` shortcuts and both palette entries
-   * silently did nothing, and there was no other way to stage. Reveal the panel
-   * and let it render before dispatching, exactly as openBranchCleanup does for
-   * the left panel.
-   */
-  private async dispatchToFileStatus(eventName: string): Promise<void> {
+  private async revealChangesPanel(): Promise<HTMLElementTagNameMap['gn-changes-panel'] | null> {
     if (!this.rightPanelVisible) {
       uiStore.getState().togglePanel('right');
-      await this.updateComplete;
     }
-    {
-      const panel = this.renderRoot.querySelector('gn-right-panel') as LitElement | null;
-      await panel?.updateComplete;
-      // Mounted is not the same as ready. gn-file-status registers the listener
-      // in connectedCallback but loads its file list over IPC, so dispatching
-      // as soon as it exists found `unstagedFiles` still empty and
-      // handleStageAll returned at `if (paths.length === 0)` — the first press
-      // did nothing, the second worked. loadStatus is sequence-guarded, so
-      // awaiting it again is safe.
-      const fileStatus = panel?.renderRoot?.querySelector('gn-file-status') as
-        | (LitElement & { ensureStatusFresh?: () => Promise<void> })
-        | null;
-      await fileStatus?.updateComplete;
-      // Require a CURRENT list, not a blind reload. With the panel already
-      // visible — the default — the cached list can belong to the previous repo
-      // after a tab switch, or predate a watcher event still inside its
-      // debounce; either way "Stage all" would act on the wrong set. But
-      // loadStatus always issues a full working-tree walk, so calling it every
-      // time cost two scans per keypress. ensureStatusFresh awaits an in-flight
-      // load, reloads only when something could have changed, and is otherwise
-      // free.
-      await fileStatus?.ensureStatusFresh?.();
-    }
+    this.setRepositoryView('changes');
+    if (this.isConnected) await this.updateComplete;
+    return this.renderRoot?.querySelector('gn-changes-panel') ?? null;
+  }
+
+  private async dispatchToFileStatus(eventName: string): Promise<void> {
+    const repoPath = this.activeRepository?.repository.path;
+    const panel = await this.revealChangesPanel();
+    await panel?.updateComplete;
+    const fileStatus = panel?.shadowRoot?.querySelector<HTMLElement & {
+      updateComplete: Promise<boolean>;
+      ensureStatusFresh?: () => Promise<void>;
+    }>('gn-file-status');
+    // A previous repository's status can still be in flight after tab activation.
+    await fileStatus?.updateComplete;
+    await fileStatus?.ensureStatusFresh?.();
+    if (this.activeRepository?.repository.path !== repoPath) return;
     window.dispatchEvent(new CustomEvent(eventName));
   }
 
@@ -5251,20 +5615,19 @@ export class AppShell extends LitElement {
     dialogs.close('blame');
     this.blameFile = null;
     this.blameCommitOid = null;
+    this.syncActiveDiff();
   }
 
   private handleShowBlame(e: CustomEvent<{ filePath: string; commitOid?: string }>): void {
-    // A fourth app-shell-owned gesture that unmounts the diff pane, and so the
-    // inline editor with it — same teardown as the × and a tab switch.
-    this.warnIfDiscardingEdits();
-    // Close diff if open
-    dialogs.close('diff');
-    this.diffFile = null;
-    this.diffCommitFile = null;
-    // Open blame
+    const view = this.activeRepositoryView === 'analytics' ? 'history' : this.activeRepositoryView;
+    this.setRepositoryView(view);
+    if (this.auxiliaryView !== view) this.handleCloseFileHistory();
+    this.handleCloseDiff(view);
+    this.auxiliaryView = view;
     this.blameFile = e.detail.filePath;
     this.blameCommitOid = e.detail.commitOid ?? null;
     dialogs.open('blame');
+    this.syncActiveDiff();
   }
 
   openSearchDialog(mode: SearchDialogMode): void {
@@ -5302,6 +5665,34 @@ export class AppShell extends LitElement {
     // repo's filter on switch, dimming the new repo's graph for a query the
     // user never applied to it.
     this.searchFilter = e.detail.filter;
+    this.graphFilterBeforeActivity = undefined;
+  }
+
+  private activityBranchRef(repo: OpenRepository | null): string {
+    const ref = repo?.currentBranch?.name ?? repo?.repository.headRef ?? 'HEAD';
+    return ref === 'HEAD' || ref.startsWith('refs/') ? ref : `refs/heads/${ref}`;
+  }
+
+  private handleShowActivityPeriod(e: CustomEvent<ActivityGraphPeriod>): void {
+    const { repositoryPath, refName, dateFrom, dateTo } = e.detail;
+    if (repositoryPath !== this.activeRepository?.repository.path ||
+        refName !== this.activityBranchRef(this.activeRepository)) return;
+    if (this.graphFilterBeforeActivity === undefined) this.graphFilterBeforeActivity = this.searchFilter;
+    this.searchFilter = {
+      query: '',
+      author: '',
+      dateFrom: new Date(`${dateFrom}T00:00:00`).toISOString(),
+      dateTo: new Date(`${dateTo}T23:59:59`).toISOString(),
+      filePath: '',
+      branch: refName,
+      searchMode: 'keyword',
+    };
+  }
+
+  private clearActivityGraphFilter(): void {
+    if (this.graphFilterBeforeActivity === undefined) return;
+    this.searchFilter = this.graphFilterBeforeActivity;
+    this.graphFilterBeforeActivity = undefined;
   }
 
   /**
@@ -6188,6 +6579,7 @@ export class AppShell extends LitElement {
    * silently doing nothing. ALL reveal-in-graph flows must go through this.
    */
   revealCommitInGraph(oid: string): void {
+    this.setRepositoryView('history');
     if (this.graphCanvas?.selectCommit(oid)) {
       return;
     }
@@ -6208,28 +6600,20 @@ export class AppShell extends LitElement {
   }
 
   private handleShowFileHistory(e: CustomEvent<{ filePath: string }>): void {
-    // The center pane renders one view at a time — diff first, then blame,
-    // then file history — while the right panel that raises this event stays
-    // interactive underneath a diff. So opening history has to close whatever
-    // is already up, exactly like handleShowBlame does; otherwise the click
-    // does nothing the user can see and the history pane ambushes them later,
-    // when closing the diff (or Escape) uncovers it. Dropping the diff
-    // unmounts the inline editor with it, same teardown as the x button.
-    this.warnIfDiscardingEdits();
-    // Close diff if open
-    dialogs.close('diff');
-    this.diffFile = null;
-    this.diffCommitFile = null;
-    // Close blame if open
-    dialogs.close('blame');
-    this.blameFile = null;
-    this.blameCommitOid = null;
-    // Open file history
+    const view = this.activeRepositoryView === 'analytics' ? 'history' : this.activeRepositoryView;
+    this.setRepositoryView(view);
+    this.handleCloseDiff(view);
+    this.handleCloseBlame();
+    this.fileHistoryDiff = null;
+    this.auxiliaryView = view;
     dialogs.open('fileHistory', { filePath: e.detail.filePath });
+    this.syncActiveDiff();
   }
 
   private handleCloseFileHistory(): void {
     dialogs.close('fileHistory');
+    this.fileHistoryDiff = null;
+    this.syncActiveDiff();
   }
 
   private handleFileHistoryCommitSelected(e: CustomEvent<{ commit: Commit }>): void {
@@ -6238,13 +6622,9 @@ export class AppShell extends LitElement {
     this.revealCommitInGraph(e.detail.commit.oid);
   }
 
-  private handleFileHistoryViewDiff(e: CustomEvent<{ commitOid: string; filePath: string }>): void {
-    // Open the diff view for this file at the specific commit
-    this.diffCommitFile = {
-      commitOid: e.detail.commitOid,
-      filePath: e.detail.filePath,
-    };
-    dialogs.open('diff');
+  private handleFileHistoryViewDiff(e: CustomEvent<CommitFile>): void {
+    this.fileHistoryDiff = { ...e.detail };
+    this.syncActiveDiff();
   }
 
   private handleVimModeChange(e: CustomEvent<{ enabled: boolean }>): void {
@@ -6315,6 +6695,233 @@ export class AppShell extends LitElement {
     `;
   }
 
+  private renderRepositoryTabs(repo: OpenRepository) {
+    const changes = new Set(repo.status?.map((file) => file.path)).size;
+    const tabs = {
+      changes: {
+        label: msg('Changes'),
+        badge: html`
+          <span class="view-count ${changes > 0 ? 'has-changes' : ''}">${changes}</span>
+          ${this.hasCommitDraft ? html`<span class="draft-indicator">${msg('Draft saved')}</span>` : nothing}
+        `,
+      },
+      history: {
+        label: msg('Details'),
+        badge: this.selectedCommit
+          ? html`<span class="view-count">${this.selectedCommit.oid.slice(0, 7)}</span>`
+          : nothing,
+      },
+      analytics: { label: msg('Activity'), badge: nothing },
+    };
+    return html`
+      <div
+        class="repository-views"
+        role="tablist"
+        aria-label=${msg('Repository views')}
+        data-keyboard-nav
+        @keydown=${this.handleRepositoryTabsKeyDown}
+      >
+        ${REPOSITORY_TABS.map((view, index) => {
+          const { label, badge } = tabs[view];
+          const shortcut = String(index + 1);
+          const selected = this.activeRepositoryView === view;
+          return html`
+            <button
+              type="button" class="repository-view-tab" id=${`${view}-tab`} role="tab"
+              aria-selected=${selected} aria-controls=${`${view}-view`} aria-keyshortcuts=${shortcut}
+              tabindex=${selected ? 0 : -1} @click=${() => this.setRepositoryView(view)}
+            >
+              ${label} ${badge} <kbd aria-hidden="true">${shortcut}</kbd>
+            </button>
+          `;
+        })}
+      </div>
+    `;
+  }
+
+  private renderDiff(repositoryPath: string, view: RepositoryView, file: StatusEntry | null, commitFile: CommitFile | null) {
+    const path = file?.path ?? commitFile?.filePath;
+    const context = commitFile ? msg('Read-only')
+      : file?.isStaged ? msg('Staged Changes') : msg('Working tree');
+    return html`
+      <div class="diff-area">
+        <div class="diff-header">
+          <div class="diff-header-left">
+            <span class="diff-path" title=${path ?? ''}>${path}</span>
+            <span class="diff-context" title=${commitFile?.commitOid ?? ''}>${context}</span>
+          </div>
+          <div class="diff-header-actions">
+            ${file && !file.isConflicted ? html`
+              <button type="button" class="btn btn-secondary"
+                ?disabled=${this.stagingDiffFile || this.isRefOperationInFlight()}
+                @click=${() => this.toggleDiffFileStage(file)}>
+                ${file.isStaged ? msg('Unstage File') : msg('Stage File')}
+              </button>
+            ` : nothing}
+            <button type="button" class="diff-close-btn" @click=${() => this.handleCloseDiff(view)}
+              title=${msg('Close diff (Esc)')} aria-label=${msg('Close diff (Esc)')}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M18 6 6 18M6 6l12 12"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="diff-content">
+          <gn-diff-view
+            class=${file ? 'working-diff' : 'commit-diff'}
+            .repositoryPath=${repositoryPath}
+            .file=${file}
+            .commitFile=${commitFile}
+            .hasPartialStaging=${file !== null && this.diffFilePartiallyStaged}
+            @file-edited=${() => this.handleRefresh()}
+            @status-changed=${() => this.handleRefresh()}
+            @file-cleared=${() => this.handleCloseDiff(view)}
+          ></gn-diff-view>
+        </div>
+      </div>
+    `;
+  }
+
+  private async toggleDiffFileStage(file: StatusEntry): Promise<void> {
+    const repoPath = this.activeRepository?.repository.path;
+    const status = this.renderRoot.querySelector('gn-changes-panel')?.shadowRoot?.querySelector('gn-file-status');
+    if (!status || status.repositoryPath !== repoPath || this.stagingDiffFile) return;
+    this.stagingDiffFile = true;
+    try {
+      await status.toggleFileStage(file);
+    } finally {
+      this.stagingDiffFile = false;
+    }
+  }
+
+  private renderFileInspector(repo: OpenRepository, view: RepositoryView) {
+    const path = repo.repository.path;
+    if (this.auxiliaryView === view) {
+      if (dialogs.isOpen('blame') && this.blameFile) {
+        return html`
+          <gn-blame-view
+            .repositoryPath=${path}
+            .filePath=${this.blameFile}
+            .commitOid=${this.blameCommitOid}
+            @close=${this.handleCloseBlame}
+            @commit-click=${this.handleBlameCommitClick}
+          ></gn-blame-view>
+        `;
+      }
+      if (this.fileHistoryPath) {
+        if (this.fileHistoryDiff) return this.renderDiff(path, view, null, this.fileHistoryDiff);
+        return html`
+          <gn-file-history
+            .repositoryPath=${path}
+            .filePath=${this.fileHistoryPath}
+            @close=${this.handleCloseFileHistory}
+            @commit-selected=${this.handleFileHistoryCommitSelected}
+            @view-diff=${this.handleFileHistoryViewDiff}
+            @show-blame=${this.handleShowBlame}
+          ></gn-file-history>
+        `;
+      }
+    }
+    if (view === 'history' && this.diffCommitFile) return this.renderDiff(path, view, null, this.diffCommitFile);
+    if (view === 'changes' && this.diffFile) return this.renderDiff(path, view, this.diffFile, null);
+    const placeholder = view === 'history'
+      ? msg('Select a file from the commit to see its diff.')
+      : repo.status?.length ? msg('Select a changed file to see its diff.')
+      : msg('No working tree changes.');
+    return html`<p class="diff-placeholder">${placeholder}</p>`;
+  }
+
+  private renderRepositoryViews(repo: OpenRepository) {
+    const path = repo.repository.path;
+    const history = this.activeRepositoryView === 'history';
+    const analytics = this.activeRepositoryView === 'analytics';
+    return html`
+      <div class="repository-workspace">
+        <header class="panel-heading">
+          <h2>${msg('Commit graph')}</h2>
+          <div class="panel-heading-actions">
+            <button class="history-search" type="button" @click=${this.handleToggleSearch}>${msg('Search commits')}</button>
+            ${this.graphFilterBeforeActivity !== undefined ? html`
+              <button type="button" @click=${this.clearActivityGraphFilter}>${msg('Clear graph filter')}</button>
+            ` : nothing}
+          </div>
+        </header>
+        <div class="history-split"
+          style="--history-graph-size: ${this.historyGraphPercent}fr; --history-inspector-size: ${100 - this.historyGraphPercent}fr">
+          <div id="history-graph" class="graph-area">
+            <gn-graph-canvas
+              repositoryPath=${path}
+              .searchFilter=${this.searchFilter}
+              @commit-selected=${this.handleCommitSelected}
+              @commit-context-menu=${this.handleCommitContextMenu}
+              @ref-context-menu=${this.handleRefContextMenu}
+              @checkout-branch=${this.handleCheckoutBranchFromGraph}
+              @graph-notice=${this.handleGraphNotice}
+              @graph-commits-changed=${this.handleGraphCommitsChanged}
+            ></gn-graph-canvas>
+          </div>
+          <div
+            class="history-divider"
+            role="separator"
+            aria-label=${msg('Resize commit graph')}
+            aria-orientation="horizontal"
+            aria-controls="history-graph"
+            aria-valuemin=${HISTORY_GRAPH_MIN}
+            aria-valuemax=${HISTORY_GRAPH_MAX}
+            aria-valuenow=${this.historyGraphPercent}
+            tabindex="0"
+            data-keyboard-nav
+            @mousedown=${(e: MouseEvent) => this.handleResizeStart(e, e.target === e.currentTarget ? 'history' : 'intersection')}
+            @keydown=${this.handleHistoryDividerKeyDown}
+          >
+            ${this.leftPanelVisible ? html`<span class="resize-intersection" aria-hidden="true"></span>` : nothing}
+          </div>
+          <div class="history-lower">
+            <header class="panel-heading history-panel-heading">
+              ${this.renderRepositoryTabs(repo)}
+              ${history && this.rightPanelVisible && this.selectedCommit ? html`
+                <button type="button" @click=${() => this.createTagDialog?.open(this.selectedCommit?.oid)}>
+                  ${msg('Create Tag')}
+                </button>
+              ` : nothing}
+            </header>
+            <section id="history-view" class="history-inspector ${this.rightPanelVisible ? '' : 'details-hidden'}"
+              role="tabpanel" aria-labelledby="history-tab" ?hidden=${!history}>
+              <div class="history-details" ?hidden=${!this.rightPanelVisible}>
+                <gn-commit-details
+                  .repositoryPath=${path} .commit=${this.selectedCommit} .refs=${this.selectedCommitRefs}
+                  .githubOwner=${this.commitDetailsGitHub?.owner ?? ''}
+                  .githubRepo=${this.commitDetailsGitHub?.repo ?? ''}
+                ></gn-commit-details>
+              </div>
+              <div class="diff-pane">${this.renderFileInspector(repo, 'history')}</div>
+            </section>
+            <section id="changes-view" class="workspace-view" role="tabpanel"
+              aria-labelledby="changes-tab" ?hidden=${this.activeRepositoryView !== 'changes'}
+              style="--changes-column-width: ${this.rightPanelWidth}px">
+              <div class="changes-column" ?hidden=${!this.rightPanelVisible}>
+                <gn-changes-panel @commit-draft-changed=${this.handleCommitDraftChanged}></gn-changes-panel>
+              </div>
+              <div class="resize-handle-h changes-divider ${this.rightPanelVisible ? '' : 'hidden'}"
+                @mousedown=${(e: MouseEvent) => this.handleResizeStart(e, 'right')}></div>
+              <div class="diff-pane">${this.renderFileInspector(repo, 'changes')}</div>
+            </section>
+            <section id="analytics-view" class="history-analytics-panel" role="tabpanel"
+              aria-labelledby="analytics-tab" ?hidden=${!analytics}>
+              <gn-analytics-panel
+                .repositoryPath=${path}
+                .branchName=${repo.currentBranch?.shorthand ?? this.activityBranchRef(repo).replace(/^refs\/heads\//, '')}
+                .branchRef=${this.activityBranchRef(repo)}
+                .active=${analytics}
+                @show-activity-period=${this.handleShowActivityPeriod}
+              ></gn-analytics-panel>
+            </section>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   render() {
     return html`
       <a class="skip-link" href="#main-content" @click=${(e: Event) => {
@@ -6328,6 +6935,9 @@ export class AppShell extends LitElement {
       ${this.renderWindowDropOverlay()}
 
       <gn-toolbar
+        .sidebarExpanded=${this.leftPanelVisible}
+        @toggle-repository-sidebar=${this.toggleLeftPanel}
+        @checkout-branch=${this.handleCheckoutBranch}
         @open-settings=${() => { dialogs.open('settings'); }}
         @open-shortcuts=${() => { dialogs.open('shortcuts'); }}
         @open-command-palette=${() => {
@@ -6393,11 +7003,22 @@ export class AppShell extends LitElement {
               </aside>
 
               <div
-                class="resize-handle-h ${this.resizing === 'left' ? 'dragging' : ''} ${this.leftPanelVisible ? '' : 'hidden'}"
+                class="resize-handle-h sidebar-divider ${this.leftPanelVisible ? '' : 'hidden'}"
                 @mousedown=${(e: MouseEvent) => this.handleResizeStart(e, 'left')}
               ></div>
 
-              <main id="main-content" class="center-panel" tabindex="-1">
+              <main id="main-content" class="center-panel" tabindex="-1"
+                @file-selected=${this.handleFileSelected}
+                @select-commit=${this.handleSelectCommit}
+                @commit-file-selected=${this.handleCommitFileSelected}
+                @show-blame=${this.handleShowBlame}
+                @show-file-history=${this.handleShowFileHistory}
+                @copy-sha=${this.handleCopySha}
+                @notes-changed=${this.handleNotesChanged}
+                @open-settings=${() => { dialogs.open('settings'); }}
+                @repository-changed=${(e: CustomEvent<{ repositoryPath?: string }>) =>
+                  this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)}
+              >
                 ${this.activeRepository.repository.state !== 'clean' || this.hasConflictedFiles
                   ? html`
                       <div class="operation-banner ${this.activeRepository.repository.state}">
@@ -6469,78 +7090,7 @@ export class AppShell extends LitElement {
                       </div>
                     `
                   : ''}
-                <div class="graph-area">
-                  <gn-graph-canvas
-                    repositoryPath=${this.activeRepository.repository.path}
-                    .searchFilter=${this.searchFilter}
-                    @commit-selected=${this.handleCommitSelected}
-                    @commit-context-menu=${this.handleCommitContextMenu}
-                    @ref-context-menu=${this.handleRefContextMenu}
-                    @checkout-branch=${this.handleCheckoutBranchFromGraph}
-                    @copy-sha=${this.handleCopySha}
-                    @graph-notice=${this.handleGraphNotice}
-                    @graph-commits-changed=${this.handleGraphCommitsChanged}
-                  ></gn-graph-canvas>
-                </div>
-
-                ${dialogs.isOpen('diff')
-                  ? html`
-                      <div class="diff-area">
-                        <div class="diff-header">
-                          <div class="diff-header-left">
-                            <span class="diff-title">${this.getDiffTitle()}</span>
-                            <span class="diff-path" title="${this.getDiffPath()}">${this.getDiffPath()}</span>
-                          </div>
-                          <button
-                            class="diff-close-btn"
-                            @click=${this.handleCloseDiff}
-                            title="Close diff (Esc)"
-                          >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                              <line x1="18" y1="6" x2="6" y2="18"></line>
-                              <line x1="6" y1="6" x2="18" y2="18"></line>
-                            </svg>
-                          </button>
-                        </div>
-                        <div class="diff-content">
-                          <gn-diff-view
-                            .repositoryPath=${this.activeRepository.repository.path}
-                            .file=${this.diffFile}
-                            .commitFile=${this.diffCommitFile}
-                            .hasPartialStaging=${this.diffFilePartiallyStaged}
-                            @file-edited=${() => this.handleRefresh()}
-                            @status-changed=${() => this.handleRefresh()}
-                            @file-cleared=${this.handleCloseDiff}
-                          ></gn-diff-view>
-                        </div>
-                      </div>
-                    `
-                  : dialogs.isOpen('blame') && this.blameFile
-                    ? html`
-                        <div class="diff-area">
-                          <gn-blame-view
-                            .repositoryPath=${this.activeRepository.repository.path}
-                            .filePath=${this.blameFile}
-                            .commitOid=${this.blameCommitOid}
-                            @close=${this.handleCloseBlame}
-                            @commit-click=${this.handleBlameCommitClick}
-                          ></gn-blame-view>
-                        </div>
-                      `
-                    : dialogs.isOpen('fileHistory') && this.fileHistoryPath
-                      ? html`
-                          <div class="diff-area">
-                            <gn-file-history
-                              .repositoryPath=${this.activeRepository.repository.path}
-                              .filePath=${this.fileHistoryPath}
-                              @close=${this.handleCloseFileHistory}
-                              @commit-selected=${this.handleFileHistoryCommitSelected}
-                              @view-diff=${this.handleFileHistoryViewDiff}
-                              @show-blame=${this.handleShowBlame}
-                            ></gn-file-history>
-                          </div>
-                        `
-                      : ''}
+                ${this.renderRepositoryViews(this.activeRepository)}
                 ${dialogs.isOpen('terminalPanel')
                   ? html`
                       <div class="terminal-panel-container">
@@ -6564,33 +7114,6 @@ export class AppShell extends LitElement {
                   : ''}
               </main>
 
-              ${this.rightPanelVisible ? html`
-                <div
-                  class="resize-handle-h ${this.resizing === 'right' ? 'dragging' : ''}"
-                  @mousedown=${(e: MouseEvent) => this.handleResizeStart(e, 'right')}
-                ></div>
-
-                <aside
-                  class="right-panel"
-                  style="width: ${this.rightPanelWidth}px"
-                  @file-selected=${this.handleFileSelected}
-                  @select-commit=${this.handleSelectCommit}
-                  @commit-file-selected=${this.handleCommitFileSelected}
-                  @show-blame=${this.handleShowBlame}
-                  @show-file-history=${this.handleShowFileHistory}
-                  @copy-sha=${this.handleCopySha}
-                  @notes-changed=${this.handleNotesChanged}
-                  @repository-changed=${(e: CustomEvent<{ repositoryPath?: string }>) =>
-                    this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)}
-                >
-                  <gn-right-panel
-                    .commit=${this.selectedCommit}
-                    .refs=${this.selectedCommitRefs}
-                    @open-settings=${() => { dialogs.open('settings'); }}
-                    @tab-changed=${(e: CustomEvent) => { this.activeRightPanelTab = e.detail?.tab; }}
-                  ></gn-right-panel>
-                </aside>
-              ` : ''}
             </div>
 
             <footer class="status-bar">

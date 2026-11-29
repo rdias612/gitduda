@@ -286,7 +286,7 @@ test.describe('Graph with Multiple Commits', () => {
     expect(selectedOid).toBe('commit2');
   });
 
-  test('selecting a commit should dispatch commit-selected event and update right panel', async ({ page }) => {
+  test('selecting a commit should dispatch commit-selected event and update History', async ({ page }) => {
     await page.evaluate(() => {
       (window as unknown as { __COMMIT_SELECTED_EVENTS__: unknown[] }).__COMMIT_SELECTED_EVENTS__ = [];
       document.addEventListener('commit-selected', (e: Event) => {
@@ -368,7 +368,7 @@ test.describe('Graph Commit Selection', () => {
     expect(selectedOid).toBe('commit1');
   });
 
-  test('selected commit details should appear in the right panel', async ({ page }) => {
+  test('selected commit details should appear below the graph', async ({ page }) => {
     const handle = await getGraphCanvasHandle(page);
     await page.evaluate(
       (el) => {
@@ -1411,7 +1411,7 @@ test.describe('Graph multi-selection actions', () => {
 test.describe('Graph with more lanes than fit', () => {
   let graph: GraphPanelPage;
 
-  const BRANCHES = 80;
+  const BRANCHES = 96;
   // One root and BRANCHES tips branching straight off it: every tip holds
   // its own lane until the root, so the graph is BRANCHES lanes wide
   const commits = [

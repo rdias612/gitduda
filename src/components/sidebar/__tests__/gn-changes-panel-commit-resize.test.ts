@@ -1,5 +1,5 @@
 /**
- * Tests for the commit panel vertical resize handle in gn-right-panel.
+ * Tests for the commit panel vertical resize handle in gn-changes-panel.
  */
 
 // ── Tauri mock (must be set before any imports) ────────────────────────────
@@ -11,9 +11,9 @@ let cbId = 0;
 
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing';
-import type { GnRightPanel } from '../gn-right-panel.ts';
+import type { GnChangesPanel } from '../gn-changes-panel.ts';
 import type { GnCommitPanel } from '../gn-commit-panel.ts';
-import '../gn-right-panel.ts';
+import '../gn-changes-panel.ts';
 import { repositoryStore } from '../../../stores/index.ts';
 import type { Repository } from '../../../types/git.types.ts';
 
@@ -35,7 +35,7 @@ function mockRepo(path: string): Repository {
 }
 
 async function mountPanel(): Promise<{
-  panel: GnRightPanel;
+  panel: GnChangesPanel;
   handle: HTMLElement;
   fileStatusContainer: HTMLElement;
   commitContainer: HTMLElement;
@@ -43,10 +43,10 @@ async function mountPanel(): Promise<{
 }> {
   const wrapper = await fixture<HTMLDivElement>(html`
     <div style="height: 650px; width: 350px;">
-      <gn-right-panel></gn-right-panel>
+      <gn-changes-panel></gn-changes-panel>
     </div>
   `);
-  const panel = wrapper.querySelector('gn-right-panel') as GnRightPanel;
+  const panel = wrapper.querySelector('gn-changes-panel') as GnChangesPanel;
   await panel.updateComplete;
   const commitPanel = panel.shadowRoot!.querySelector('gn-commit-panel') as GnCommitPanel;
   await commitPanel.updateComplete;
@@ -61,7 +61,7 @@ async function mountPanel(): Promise<{
   };
 }
 
-describe('gn-right-panel commit panel resize', () => {
+describe('gn-changes-panel commit panel resize', () => {
   beforeEach(() => {
     localStorage.removeItem(STORAGE_KEY);
     repositoryStore.getState().reset();
@@ -158,6 +158,19 @@ describe('gn-right-panel commit panel resize', () => {
     const updatedHeight = commitContainer.getBoundingClientRect().height;
     expect(updatedHeight).to.be.closeTo(initialHeight + 16, 1);
     expect(Number(localStorage.getItem(STORAGE_KEY))).to.equal(Math.round(initialHeight + 16));
+  });
+
+  it('applies the expanded preset and persists selection', async () => {
+    const { panel, commitContainer } = await mountPanel();
+    const expanded = panel.shadowRoot!.querySelector<HTMLButtonElement>('[aria-label="Expanded commit panel"]')!;
+    expect(expanded.getAttribute('aria-pressed')).to.equal('false');
+
+    expanded.click();
+    await panel.updateComplete;
+
+    expect(expanded.getAttribute('aria-pressed')).to.equal('true');
+    expect(commitContainer.getBoundingClientRect().height).to.be.closeTo(335, 1);
+    expect(localStorage.getItem(STORAGE_KEY)).to.equal('335');
   });
 
   it('ignores invalid localStorage values on mount', async () => {

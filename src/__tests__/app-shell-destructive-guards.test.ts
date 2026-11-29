@@ -319,6 +319,7 @@ describe('app-shell destructive guards', () => {
   describe('closing the diff pane with unsaved editor text', () => {
     function shellWithDirtyEditor(path: string): AppShell {
       const el = shellOnRepo();
+      (el as any).activeRepositoryView = 'changes';
       // `diffView` is a @query getter, so it has to be shadowed on the
       // instance. This stands in for a mounted gn-diff-view whose inline
       // editor holds typed text.
@@ -349,6 +350,7 @@ describe('app-shell destructive guards', () => {
 
     it('a clean editor closes quietly', async () => {
       const el = shellOnRepo();
+      (el as any).activeRepositoryView = 'changes';
       Object.defineProperty(el, 'diffView', {
         configurable: true,
         get: () => ({ hasUnsavedEdits: false, editingPath: null }),

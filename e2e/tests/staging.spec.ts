@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { setupOpenRepository, withModifiedFiles, withStagedFiles } from '../fixtures/tauri-mock';
+import { setupChangesRepository, withModifiedFiles, withStagedFiles } from '../fixtures/tauri-mock';
 import { RightPanelPage } from '../pages/panels.page';
 import {
   startCommandCapture,
@@ -16,7 +16,7 @@ test.describe('File Staging', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false },
@@ -72,7 +72,7 @@ test.describe('Staged Files', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -106,7 +106,7 @@ test.describe('Commit Panel', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([{ path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false }])
     );
@@ -145,7 +145,7 @@ test.describe('Mixed Staged and Unstaged', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       status: {
         staged: [{ path: 'staged.ts', status: 'modified', isStaged: true, isConflicted: false }],
         unstaged: [{ path: 'unstaged.ts', status: 'modified', isStaged: false, isConflicted: false }],
@@ -179,7 +179,7 @@ test.describe('Empty Working Directory', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       status: { staged: [], unstaged: [] },
     });
   });
@@ -209,7 +209,7 @@ test.describe('Staging Operations', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false },
@@ -258,7 +258,7 @@ test.describe('Staging Operations', () => {
 
   test('Unstage All button should invoke unstage_files with all staged file paths', async ({ page }) => {
     // Set up with staged files instead
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -288,7 +288,7 @@ test.describe('Staging Operations', () => {
   });
 
   test('individual file unstage button should invoke unstage_files with that file path', async ({ page }) => {
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -330,7 +330,7 @@ test.describe('Staging Error Handling', () => {
 
   test('stage_files failure should not crash the UI and file list remains visible', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false },
@@ -349,7 +349,7 @@ test.describe('Staging Error Handling', () => {
 
   test('unstage_files failure should keep staged files visible', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -366,7 +366,7 @@ test.describe('Staging Error Handling', () => {
 
   test('commit failure should display error message in commit panel', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -385,7 +385,7 @@ test.describe('Staging Error Handling', () => {
 
   test('get_status failure should display error state in file status component', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false },
@@ -411,7 +411,7 @@ test.describe('Staging to Commit Flow', () => {
 
   test('should invoke create_commit with correct message after staging', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -438,7 +438,7 @@ test.describe('Staging to Commit Flow', () => {
 
   test('successful commit should show success message in commit panel', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -459,7 +459,7 @@ test.describe('Staging to Commit Flow', () => {
 
   test('successful commit should clear the commit message field', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -480,7 +480,7 @@ test.describe('Staging to Commit Flow', () => {
     page,
   }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -492,7 +492,7 @@ test.describe('Staging to Commit Flow', () => {
     });
 
     // Collect every repository-refresh the commit flow emits (the commit panel's
-    // own and the right panel's re-broadcast), skipping app-shell's tagged
+    // own and the Changes panel's re-broadcast), skipping app-shell's tagged
     // self-broadcast. Each must name the repo the commit ran in — an untagged
     // refresh falls back to whichever tab is active.
     await page.evaluate(() => {
@@ -526,7 +526,7 @@ test.describe('Staging to Commit Flow', () => {
 
   test('successful commit should dispatch commit-created event with commit data', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -562,7 +562,7 @@ test.describe('Staging to Commit Flow', () => {
 
   test('commit with description should send full message', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -592,7 +592,7 @@ test.describe('Staging to Commit Flow', () => {
 
   test('Cmd+Enter should trigger commit when message is entered', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -617,7 +617,7 @@ test.describe('Staging to Commit Flow', () => {
 
   test('commit button should be disabled with no staged files and no message', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false },
@@ -638,7 +638,7 @@ test.describe('Staging - UI Outcome Verification', () => {
 
   test('stage files: verify commit button enables after staging', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false },
@@ -663,7 +663,7 @@ test.describe('Staging - UI Outcome Verification', () => {
 
   test('commit success: verify staged file list clears after commit', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -706,7 +706,7 @@ test.describe('Staging Error Toasts and UI Outcome Verification', () => {
 
   test('stage_files failure should show error toast', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false },
@@ -738,7 +738,7 @@ test.describe('Staging Error Toasts and UI Outcome Verification', () => {
 
   test('unstage_files failure should show error toast', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -772,7 +772,7 @@ test.describe('Staging Error Toasts and UI Outcome Verification', () => {
     page,
   }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false },
@@ -811,7 +811,7 @@ test.describe('Staging Error Toasts and UI Outcome Verification', () => {
     page,
   }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -852,7 +852,7 @@ test.describe('Staging - Error Handling', () => {
 
   test('stage_files failure should show error feedback and preserve file state', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false },
@@ -890,7 +890,7 @@ test.describe('Staging - Error Handling', () => {
 
   test('unstage_files failure should show error feedback and preserve file state', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -928,7 +928,7 @@ test.describe('Staging - Error Handling', () => {
 
   test('discard_changes failure should show error feedback', async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false },
@@ -973,7 +973,7 @@ test.describe('Changes filter', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false },
@@ -996,7 +996,7 @@ test.describe('Changes filter', () => {
 
     // The count stays honest about the real total
     const changesCount = page.locator(
-      'gn-file-status .section-header:has-text("Changes") .section-count'
+      'gn-file-status .section-header[aria-label^="Unstaged changes,"] .section-count'
     );
     await expect(changesCount).toHaveText('2 of 4');
 
@@ -1127,7 +1127,7 @@ test.describe('Changes filter', () => {
     // A conflicted file inside the filtered set is dropped before the backend
     // call, so counting the SHOWN files made the toast claim a file the
     // "conflicted file skipped" warning next to it says was left alone.
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/utils/helper.ts', status: 'modified', isStaged: false, isConflicted: false },
@@ -1166,7 +1166,7 @@ test.describe('Changes filter', () => {
     // The filter shows every unstaged file, so it withholds nothing: the file
     // left unstaged was skipped by the conflict guard, which says so itself.
     // Claiming "the filter is hiding the rest" here contradicts that warning.
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withModifiedFiles([
         { path: 'src/utils/helper.ts', status: 'modified', isStaged: false, isConflicted: false },

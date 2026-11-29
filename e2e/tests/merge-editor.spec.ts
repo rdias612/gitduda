@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { setupOpenRepository, withConflicts } from '../fixtures/tauri-mock';
+import { setupChangesRepository, setupOpenRepository, withConflicts } from '../fixtures/tauri-mock';
 import {
   startCommandCapture,
   startCommandCaptureWithMocks,
@@ -458,6 +458,8 @@ test.describe('Merge Editor - Conflict Resolution Dialog', () => {
   test('clicking a conflicted file in the sidebar opens the conflict dialog, not the diff view', async ({
     page,
   }) => {
+    await page.locator('#changes-tab').click();
+
     // Click the SECOND conflicted file — the dialog must open on the file
     // that was actually clicked, not just the first conflict in the list.
     const fileItem = page.locator('gn-file-status .file-item', { hasText: 'another.ts' }).first();
@@ -485,7 +487,7 @@ test.describe('Merge Editor - Live diff transitions', () => {
   test('an open diff transitions when its file becomes conflicted and closes when resolved', async ({
     page,
   }) => {
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       status: {
         staged: [],
         unstaged: [
@@ -536,7 +538,7 @@ test.describe('Merge Editor - Stash source certainty', () => {
     page,
   }) => {
     // Clean repository state with conflicted files = a state-INFERRED stash.
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       status: {
         staged: [],
         unstaged: [

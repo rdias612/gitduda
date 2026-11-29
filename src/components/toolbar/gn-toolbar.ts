@@ -4,10 +4,10 @@
  */
 
 import { LitElement, html, css, nothing } from 'lit';
-import { customElement, state, query } from 'lit/decorators.js';
+import { customElement, property, state, query } from 'lit/decorators.js';
 import { localized, msg, str } from '@lit/localize';
 import { sharedStyles } from '../../styles/shared-styles.ts';
-import { repositoryStore, workspaceStore, type OpenRepository } from '../../stores/index.ts';
+import { repositoryStore, settingsStore, workspaceStore, type OpenRepository } from '../../stores/index.ts';
 import { openRepository } from '../../services/git.service.ts';
 import { openWorkspace } from '../../services/workspace.service.ts';
 import { openRepositoryDialog } from '../../services/dialog.service.ts';
@@ -64,7 +64,9 @@ export class GnToolbar extends LitElement {
       :host {
         display: flex;
         align-items: center;
-        height: 48px;
+        min-height: 48px;
+        flex-wrap: wrap;
+        flex-shrink: 0;
         background: var(--color-bg-secondary);
         border-bottom: 1px solid var(--color-border);
         -webkit-app-region: drag;
@@ -81,6 +83,78 @@ export class GnToolbar extends LitElement {
         gap: var(--spacing-xs);
         padding: 0 var(--spacing-sm);
         border-right: 1px solid var(--color-border);
+      }
+
+      .repository-brand {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-xs);
+        color: var(--color-text-primary);
+        font-weight: var(--font-weight-semibold);
+        white-space: nowrap;
+      }
+
+      .repository-brand svg {
+        width: 20px;
+        height: 20px;
+        padding: 3px;
+        border-radius: var(--radius-sm);
+        background: var(--color-primary);
+        color: var(--color-text-inverse);
+      }
+
+      .branch-select {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-xs);
+        max-width: clamp(90px, 12vw, 200px);
+        min-width: 0;
+        margin: 0 var(--spacing-sm);
+        padding: 0 var(--spacing-xs);
+        height: 30px;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+        background: var(--color-bg-tertiary);
+        color: var(--color-text-secondary);
+      }
+
+      .branch-select svg {
+        flex-shrink: 0;
+      }
+
+      .branch-select select {
+        min-width: 0;
+        border: 0;
+        background: transparent;
+        color: var(--color-text-primary);
+        font: inherit;
+        font-size: var(--font-size-xs);
+        cursor: pointer;
+        text-overflow: ellipsis;
+      }
+
+      .branch-select select:disabled {
+        cursor: default;
+      }
+
+      .branch-select option {
+        background: var(--color-bg-tertiary);
+        color: var(--color-text-primary);
+      }
+
+      .toolbar-search {
+        order: 2;
+        box-sizing: border-box;
+        flex: 0 0 100%;
+        padding: var(--spacing-xs) var(--spacing-sm);
+        border-top: 1px solid var(--color-border);
+        -webkit-app-region: no-drag;
+      }
+
+      @media (max-width: 1100px) {
+        .repository-brand span {
+          display: none;
+        }
       }
 
       .menu-btn {
@@ -137,6 +211,7 @@ export class GnToolbar extends LitElement {
         flex: 1;
         min-width: 0;
         position: relative;
+        min-height: 48px;
       }
 
       .tabs {
@@ -473,6 +548,28 @@ export class GnToolbar extends LitElement {
 
       .remote-btn {
         position: relative;
+        width: auto;
+        padding: 0 var(--spacing-xs);
+        gap: var(--spacing-xs);
+      }
+
+      .remote-btn svg {
+        width: 15px;
+        height: 15px;
+      }
+
+      .remote-label {
+        font-size: var(--font-size-xs);
+      }
+
+      @media (max-width: 1220px) {
+        .remote-label {
+          display: none;
+        }
+
+        .remote-btn {
+          width: 32px;
+        }
       }
 
       /* Nothing to pull/push right now: still clickable (the counts are only
@@ -523,6 +620,7 @@ export class GnToolbar extends LitElement {
     `,
   ];
 
+  @property({ type: Boolean }) sidebarExpanded = true;
   @state() private openRepositories: OpenRepository[] = [];
   @state() private activeIndex = -1;
   @state() private isLoading = false;
@@ -534,6 +632,7 @@ export class GnToolbar extends LitElement {
   @query('gn-init-dialog') private initDialog!: GnInitDialog;
   @query('gn-search-bar') private searchBar!: GnSearchBar;
   @query('.tabs') private tabsContainer!: HTMLElement;
+  @query('.branch-select select') private branchSelect!: HTMLSelectElement | null;
   @query('.tab-list-btn') private tabListButton!: HTMLButtonElement | null;
   @query('.tab-list-menu') private tabListMenu!: HTMLElement | null;
 
@@ -548,7 +647,10 @@ export class GnToolbar extends LitElement {
 
   private unsubscribe?: () => void;
   private unsubscribeWorkspaces?: () => void;
+  private unsubscribeSettings?: () => void;
+  private readonly darkThemePreference = window.matchMedia('(prefers-color-scheme: dark)');
   private _resizeObserver?: ResizeObserver;
+  private focusSearchOnUpdate = false;
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -576,14 +678,13 @@ export class GnToolbar extends LitElement {
 
     this.syncWorkspaces(workspaceStore.getState());
     this.unsubscribeWorkspaces = workspaceStore.subscribe((state) => this.syncWorkspaces(state));
+    this.unsubscribeSettings = settingsStore.subscribe((state, previous) => {
+      if (state.theme !== previous.theme) this.requestUpdate();
+    });
+    this.darkThemePreference.addEventListener('change', this.handleThemePreferenceChange);
 
     // Listen for focus-search event from app-shell
-    this.addEventListener('focus-search', () => {
-      this.showSearch = true;
-      this.updateComplete.then(() => {
-        this.searchBar?.focus();
-      });
-    });
+    this.addEventListener('focus-search', this.openSearch);
 
     // The native menu bar's File items are routed here by app-shell rather
     // than reimplemented: these are the same handlers the toolbar buttons run,
@@ -609,7 +710,10 @@ export class GnToolbar extends LitElement {
     super.disconnectedCallback();
     this.unsubscribe?.();
     this.unsubscribeWorkspaces?.();
+    this.unsubscribeSettings?.();
+    this.darkThemePreference.removeEventListener('change', this.handleThemePreferenceChange);
     this._resizeObserver?.disconnect();
+    this.removeEventListener('focus-search', this.openSearch);
     this.removeEventListener('open-repository', this.handleMenuOpenRepo);
     this.removeEventListener('clone-repository', this.handleMenuCloneRepo);
     this.removeEventListener('init-repository', this.handleMenuInitRepo);
@@ -681,6 +785,12 @@ export class GnToolbar extends LitElement {
   private handleTabClose(e: Event, path: string): void {
     e.stopPropagation();
     repositoryStore.getState().removeRepository(path);
+  }
+
+  private handleTabMouseDown(e: MouseEvent): void {
+    // Chromium starts autoscrolling an overflowing tab strip on mousedown,
+    // then consumes the mouse release before auxclick can close the tab.
+    if (e.button === 1) e.preventDefault();
   }
 
   // Middle-click closes a tab (browser-tab convention)
@@ -1030,12 +1140,31 @@ export class GnToolbar extends LitElement {
   }
 
   private handleToggleSearch(): void {
-    this.showSearch = !this.showSearch;
     if (this.showSearch) {
-      this.updateComplete.then(() => {
-        this.searchBar?.focus();
-      });
+      this.showSearch = false;
+    } else {
+      this.openSearch();
     }
+  }
+
+  private openSearch = (): void => {
+    if (!repositoryStore.getState().getActiveRepository()) return;
+    this.showSearch = true;
+    this.focusSearchOnUpdate = true;
+    this.requestUpdate();
+  };
+
+  private handleThemePreferenceChange = (): void => {
+    if (settingsStore.getState().theme === 'system') this.requestUpdate();
+  };
+
+  private get isDarkTheme(): boolean {
+    const { theme } = settingsStore.getState();
+    return theme === 'dark' || (theme === 'system' && this.darkThemePreference.matches);
+  }
+
+  private handleToggleTheme(): void {
+    settingsStore.getState().setTheme(this.isDarkTheme ? 'light' : 'dark');
   }
 
   private async checkSemanticAvailability(repoPath: string): Promise<void> {
@@ -1061,6 +1190,7 @@ export class GnToolbar extends LitElement {
 
   private handleSearchClose(): void {
     this.showSearch = false;
+    this.focusSearchOnUpdate = false;
     // Clear search
     this.dispatchEvent(new CustomEvent('search-change', {
       detail: { filter: { query: '', author: '', dateFrom: '', dateTo: '', filePath: '', branch: '', searchMode: 'keyword' as const } },
@@ -1195,6 +1325,15 @@ export class GnToolbar extends LitElement {
 
   protected updated(changedProperties: Map<string, unknown>): void {
     super.updated(changedProperties);
+    const repo = this.activeRepo;
+    if (repo && this.branchSelect) this.branchSelect.value = this.currentBranchName(repo);
+    if (this.focusSearchOnUpdate && this.searchBar) {
+      this.focusSearchOnUpdate = false;
+      const searchBar = this.searchBar;
+      void searchBar.updateComplete.then(() => {
+        if (!searchBar.hidden && searchBar.isConnected) searchBar.focus();
+      });
+    }
     this.syncMenuEscapeListener();
     if (changedProperties.has('openRepositories')) {
       this.updateComplete.then(() => this.updateScrollButtons());
@@ -1230,6 +1369,61 @@ export class GnToolbar extends LitElement {
     `;
   }
 
+  private currentBranchName(repo: OpenRepository): string {
+    return repo.currentBranch?.shorthand ?? (repo.repository.detachedHeadOid ? '' : repo.repository.headRef ?? '');
+  }
+
+  private renderBranchSelector(repo: OpenRepository) {
+    const branches = (repo.branches ?? []).filter((branch) => !branch.isRemote);
+    const detachedOid = repo.repository.detachedHeadOid;
+    const currentBranch = this.currentBranchName(repo);
+    const hasCurrentOption = branches.some((branch) => branch.shorthand === currentBranch);
+    const currentLabel = currentBranch || (detachedOid
+      ? msg(str`Detached HEAD at ${detachedOid.slice(0, 7)}`)
+      : msg('No branch'));
+
+    return html`
+      <div class="toolbar-section branch-select" title=${currentLabel}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="6" r="3"></circle>
+          <path d="M6 3v12m12-6a9 9 0 0 1-9 9"></path>
+        </svg>
+        <select
+          aria-label=${msg('Current branch')}
+          ?disabled=${this.lock.busy || !branches.some((branch) => branch.shorthand !== currentBranch)}
+          @change=${(event: Event) => this.handleBranchChange(event, repo, currentBranch)}
+        >
+          ${hasCurrentOption ? nothing : html`<option value=${currentBranch} disabled>${currentLabel}</option>`}
+          ${branches.map((branch) => html`<option value=${branch.shorthand}>${branch.shorthand}</option>`)}
+        </select>
+      </div>
+    `;
+  }
+
+  private handleBranchChange(event: Event, repo: OpenRepository, currentBranch: string): void {
+    const select = event.currentTarget as HTMLSelectElement;
+    const branch = select.value;
+    // Keep showing Git's actual HEAD while checkout is running or if it fails.
+    select.value = currentBranch;
+    if (!branch || branch === currentBranch || this.lock.busy) return;
+    this.dispatchEvent(new CustomEvent('checkout-branch', {
+      detail: { branch, repositoryPath: repo.repository.path },
+      bubbles: true,
+      composed: true,
+    }));
+  }
+
+  private renderThemeButton() {
+    return html`
+      <button class="menu-btn" aria-label=${msg('Toggle dark theme')} title=${msg('Toggle dark theme')}
+        aria-pressed=${this.isDarkTheme} @click=${this.handleToggleTheme}>
+        ${this.isDarkTheme
+          ? html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"></path></svg>`
+          : html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19m0-14-1.5 1.5m-11 11L5 19"></path></svg>`}
+      </button>
+    `;
+  }
+
   private renderRemoteButton(op: RemoteOp) {
     const { disabled, idle, count, label } = this.remoteButtonState(op);
     const icon = {
@@ -1248,6 +1442,7 @@ export class GnToolbar extends LitElement {
         <path d="M5 8l7-7 7 7"></path>
       </svg>`,
     }[op];
+    const buttonText = { fetch: msg('Fetch'), pull: msg('Pull'), push: msg('Push') }[op];
     return html`
       <button
         class="menu-btn remote-btn ${op} ${idle ? 'idle' : ''}"
@@ -1258,6 +1453,7 @@ export class GnToolbar extends LitElement {
         @click=${() => this.handleRemoteAction(op)}
       >
         ${icon}
+        <span class="remote-label" aria-hidden="true">${buttonText}</span>
         ${count > 0
           ? html`<span class="remote-count" aria-hidden="true">${count}</span>`
           : nothing}
@@ -1440,6 +1636,26 @@ export class GnToolbar extends LitElement {
       <gn-init-dialog></gn-init-dialog>
 
       <div class="toolbar-section menu-buttons">
+        ${this.activeRepo ? html`
+          <button
+            type="button"
+            class="menu-btn sidebar-toggle"
+            aria-label=${msg('Toggle repository sidebar')}
+            title=${msg('Toggle repository sidebar')}
+            aria-expanded=${this.sidebarExpanded}
+            @click=${() => this.dispatchEvent(new CustomEvent('toggle-repository-sidebar', { bubbles: true, composed: true }))}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M9 4v16"></path>
+            </svg>
+          </button>
+          <div class="repository-brand">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="6" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="10" r="3"></circle><path d="M6 9v6m3-8 6 2"></path>
+            </svg>
+            <span>Gitduda</span>
+          </div>
+        ` : nothing}
         <button
           class="menu-btn"
           title=${msg('Open Repository')}
@@ -1514,6 +1730,7 @@ export class GnToolbar extends LitElement {
                     aria-label="${repo.repository.name}"
                     title="${repo.repository.path}"
                     @click=${() => this.handleTabClick(index)}
+                    @mousedown=${this.handleTabMouseDown}
                     @auxclick=${(e: MouseEvent) => this.handleTabAuxClick(e, repo.repository.path)}
                     @contextmenu=${(e: MouseEvent) => this.handleTabContextMenu(e, index)}
                   >
@@ -1570,6 +1787,10 @@ export class GnToolbar extends LitElement {
           : nothing}
       </div>
 
+      ${this.activeRepo ? html`
+        ${this.renderBranchSelector(this.activeRepo)}
+      ` : nothing}
+
       ${this.renderRemoteActions()}
 
       ${this.renderTabListMenu()} ${this.renderTabContextMenu()}
@@ -1580,6 +1801,7 @@ export class GnToolbar extends LitElement {
             class="menu-btn ${this.showSearch ? 'active' : ''}"
             title=${msg('Search commits (Ctrl+F)')}
             aria-label=${msg('Search commits')}
+            aria-expanded=${this.showSearch}
             @click=${this.handleToggleSearch}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -1632,8 +1854,13 @@ export class GnToolbar extends LitElement {
         </button>
       </div>
 
+      <div class="toolbar-section">
+        ${this.renderThemeButton()}
+      </div>
+
       ${this.showSearch && this.activeRepo ? html`
         <gn-search-bar
+          class="toolbar-search"
           ?semanticAvailable=${this.semanticAvailable}
           @search-change=${this.handleSearchChange}
           @close=${this.handleSearchClose}

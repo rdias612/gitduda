@@ -132,6 +132,45 @@ describe('gn-toolbar repository tabs', () => {
     mockInvoke = () => Promise.resolve(null);
   });
 
+  it('requests a checkout pinned to the current repository and keeps showing the actual branch', async () => {
+    const path = '/work/api';
+    const main = mockBranch();
+    const feature = { ...main, name: 'feature', shorthand: 'feature', isHead: false };
+    const remote = { ...feature, name: 'origin/feature', shorthand: 'origin/feature', isRemote: true };
+    repositoryStore.getState().addRepository(mockRepo(path, 'api'));
+    repositoryStore.getState().updateRepoData(path, { branches: [feature, main, remote], currentBranch: main });
+    const el = await createToolbar();
+    const select = el.shadowRoot!.querySelector<HTMLSelectElement>('.branch-select select')!;
+    const requests: unknown[] = [];
+    el.addEventListener('checkout-branch', (event) => requests.push((event as CustomEvent).detail));
+
+    expect([...select.options].map((option) => option.value)).to.deep.equal(['feature', 'main']);
+    expect(select.value).to.equal('main');
+    select.value = 'feature';
+    select.dispatchEvent(new Event('change'));
+    expect(requests).to.deep.equal([{ branch: 'feature', repositoryPath: path }]);
+    expect(select.value).to.equal('main');
+
+    repositoryStore.getState().updateRepoData(path, { currentBranch: feature });
+    await el.updateComplete;
+    expect(select.value).to.equal('feature');
+  });
+
+  it('focuses the commit search when requested again', async () => {
+    repositoryStore.getState().addRepository(mockRepo('/work/api', 'api'));
+    const el = await createToolbar();
+    el.dispatchEvent(new CustomEvent('focus-search'));
+    await el.updateComplete;
+    const searchBar = el.shadowRoot!.querySelector<HTMLElement>('gn-search-bar')!;
+
+    const searchButton = el.shadowRoot!.querySelector<HTMLButtonElement>('[aria-label="Search commits"]')!;
+    searchButton.focus();
+    el.dispatchEvent(new CustomEvent('focus-search'));
+    await el.updateComplete;
+    await waitUntil(() => searchBar.shadowRoot!.activeElement?.tagName === 'INPUT', 'Search did not receive focus');
+    expect(el.shadowRoot!.querySelector('gn-search-bar')).to.equal(searchBar);
+  });
+
   describe('tab rendering', () => {
     it('shows the full path as a tooltip on every tab', async () => {
       repositoryStore.getState().addRepository(mockRepo('/work/api', 'api'));
@@ -251,7 +290,11 @@ describe('gn-toolbar repository tabs', () => {
       repositoryStore.getState().addRepository(mockRepo('/repo/two', 'two'));
       const el = await createToolbar();
 
-      tabs(el)[0].dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }));
+      const tab = tabs(el)[0];
+      const down = new MouseEvent('mousedown', { button: 1, bubbles: true, cancelable: true });
+      tab.dispatchEvent(down);
+      expect(down.defaultPrevented).to.equal(true);
+      tab.dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }));
       await el.updateComplete;
 
       const state = repositoryStore.getState();

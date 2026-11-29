@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { setupOpenRepository, withStagedFiles } from '../fixtures/tauri-mock';
+import { setupChangesRepository, setupOpenRepository, withStagedFiles } from '../fixtures/tauri-mock';
 import { RightPanelPage } from '../pages/panels.page';
 import {
   startCommandCapture,
@@ -15,7 +15,7 @@ test.describe('Commit Workflow', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -54,7 +54,7 @@ test.describe('Commit Message Validation', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([{ path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false }])
     );
@@ -86,7 +86,7 @@ test.describe('Commit Without Staged Files', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       status: { staged: [], unstaged: [{ path: 'file.ts', status: 'modified', isStaged: false, isConflicted: false }] },
     });
   });
@@ -110,7 +110,7 @@ test.describe('AI Commit Message Generation', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([{ path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false }])
     );
@@ -125,7 +125,7 @@ test.describe('AI Commit Message Generation', () => {
   });
 });
 
-test.describe('Commit Details Tab', () => {
+test.describe('Repository views', () => {
   let rightPanel: RightPanelPage;
 
   test.beforeEach(async ({ page }) => {
@@ -133,11 +133,11 @@ test.describe('Commit Details Tab', () => {
     await setupOpenRepository(page);
   });
 
-  test('should have Details tab', async () => {
+  test('should have a History tab', async () => {
     await expect(rightPanel.detailsTab).toBeVisible();
   });
 
-  test('should switch to Details tab when clicked', async () => {
+  test('should show commit details in History', async () => {
     await rightPanel.switchToDetails();
     await expect(rightPanel.commitDetails).toBeVisible();
   });
@@ -154,7 +154,7 @@ test.describe('Commit - Event Propagation', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -187,7 +187,7 @@ test.describe('Commit - Error Handling', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -260,7 +260,7 @@ test.describe('Commit - Button State', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -316,7 +316,7 @@ test.describe('Commit - UI Outcome Verification', () => {
 
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
-    await setupOpenRepository(
+    await setupChangesRepository(
       page,
       withStagedFiles([
         { path: 'src/main.ts', status: 'modified', isStaged: true, isConflicted: false },

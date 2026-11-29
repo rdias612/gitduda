@@ -441,12 +441,19 @@ describe('gn-commit-panel default commit message', () => {
 
       const el = await renderCommitPanel([repoAFile1], REPO_PATH_A);
       expect(getSummaryInput(el).value).to.equal('add file src/a1.ts');
+      expect(el.shadowRoot!.querySelector('.draft-badge')).to.be.null;
+
+      const drafts: unknown[] = [];
+      el.parentElement!.addEventListener('commit-draft-changed', (event) => {
+        drafts.push((event as CustomEvent).detail);
+      });
 
       // User writes a custom draft in repo A
       const summaryInput = getSummaryInput(el);
       summaryInput.value = 'Custom draft for repo A';
       summaryInput.dispatchEvent(new Event('input'));
       await el.updateComplete;
+      expect(el.shadowRoot!.querySelector('.draft-badge')).to.exist;
 
       // Switch to repo B with 1 staged file -> should auto-populate without inheriting repo A flags
       el.repositoryPath = REPO_PATH_B;
@@ -481,6 +488,12 @@ describe('gn-commit-panel default commit message', () => {
 
       expect(getSummaryInput(el).value).to.equal('');
       expect(getDescriptionInput(el).value).to.equal('');
+      expect(drafts).to.deep.equal([
+        { repositoryPath: REPO_PATH_A, hasDraft: true },
+        { repositoryPath: REPO_PATH_B, hasDraft: false },
+        { repositoryPath: REPO_PATH_A, hasDraft: true },
+        { repositoryPath: REPO_PATH_B, hasDraft: false },
+      ]);
     });
   });
 

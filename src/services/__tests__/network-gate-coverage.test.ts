@@ -344,7 +344,7 @@ const LOCAL_COMMANDS = new Set([
   'get_profile_preferred_account',
   'get_public_key_content', 'get_pull_remote', 'get_push_remote', 'get_rebase_commits',
   'get_rebase_state', 'get_rebase_todo', 'get_recent_repos', 'get_reflog',
-  'get_refs_by_commit', 'get_remotes', 'get_repo_statistics', 'get_repo_stats',
+  'get_refs_by_commit', 'get_remotes', 'get_repo_statistics', 'get_repo_stats', 'get_repository_activity',
   'get_repository_account', 'get_repository_preferred_account', 'get_repository_stats',
   'get_signing_config', 'get_signing_status', 'get_sorted_file_status',
   'get_sparse_checkout_config', 'get_ssh_config', 'get_ssh_keys', 'get_stashes', 'get_status',

@@ -24,6 +24,7 @@ import {
   warnRepositoryBusy,
   isPushRunning,
 } from '../../utils/ref-lock.ts';
+import { positionContextMenu } from '../../utils/context-menu-position.ts';
 
 type TagSortMode = 'name' | 'date' | 'date-asc';
 
@@ -710,12 +711,7 @@ export class GnTagList extends LitElement {
     if (!menu) return;
 
     const { x, y } = this.contextMenu;
-    const { width, height } = menu.getBoundingClientRect();
-    const maxLeft = Math.max(0, window.innerWidth - width);
-    const maxTop = Math.max(0, window.innerHeight - height);
-    const opensAbove = y > maxTop && y >= height;
-    menu.style.left = `${Math.min(x, maxLeft)}px`;
-    menu.style.top = `${Math.min(opensAbove ? y - height : y, maxTop)}px`;
+    positionContextMenu(menu, x, y);
   };
 
   /**

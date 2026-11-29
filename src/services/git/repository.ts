@@ -948,6 +948,38 @@ export async function getRepoStatistics(
   });
 }
 
+export interface ActivityRange {
+  dateFrom: string;
+  dateTo: string;
+}
+
+export interface RepositoryActivity {
+  commitCount: number;
+  authorCount: number;
+  fileCount: number;
+  dailyCounts: Array<{ date: string; commits: number }>;
+  topFiles: Array<{ path: string; commits: number }>;
+  inventory: {
+    branchCount: number;
+    tagCount: number;
+    trackedFiles: number;
+    trackedBytes: number;
+  };
+  truncated: boolean;
+}
+
+export function getRepositoryActivity(
+  repoPath: string,
+  refName: string,
+  range: ActivityRange,
+): Promise<CommandResult<RepositoryActivity>> {
+  return invokeCommand<RepositoryActivity>("get_repository_activity", {
+    path: repoPath,
+    refName,
+    ...range,
+  });
+}
+
 
 /**
  * Checkout file operations

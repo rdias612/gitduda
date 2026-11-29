@@ -715,7 +715,7 @@ describe('app-shell multi-repo behavior', () => {
   });
 
   describe('active repo badge liveness', () => {
-    it('schedules a badge refresh for the ACTIVE repo when the right panel is hidden', () => {
+    it('lets the mounted file list refresh badges even when its column is hidden', () => {
       const el = createAppShell();
       (el as any).activeRepository = { repository: mockRepo('/repo/active', 'active') };
       (el as any).watchedRepoPaths = new Set(['/repo/active']);
@@ -727,9 +727,7 @@ describe('app-shell multi-repo behavior', () => {
         paths: [],
       });
 
-      expect((el as any).badgeHydrationTimers.has('/repo/active')).to.be.true;
-      // Cleanup the pending timer
-      clearTimeout((el as any).badgeHydrationTimers.get('/repo/active'));
+      expect((el as any).badgeHydrationTimers.has('/repo/active')).to.be.false;
     });
 
     it('skips the badge refresh while the right panel is mounted (it already mirrors status)', () => {

@@ -12,7 +12,7 @@ import {
 /**
  * Helper to select a commit by dispatching the commit-selected event on the graph canvas.
  * The graph canvas is inside app-shell's shadow DOM, so we traverse it manually.
- * The event handler on app-shell sets selectedCommit and auto-switches to the Details tab.
+ * The event handler on app-shell sets the commit shown below the graph in History.
  */
 async function selectCommit(
   page: import('@playwright/test').Page,
@@ -75,7 +75,7 @@ test.describe('Commit Details Panel', () => {
     await selectCommit(page, defaultCommit);
   });
 
-  test('should show commit details panel when Details tab is clicked', async () => {
+  test('should show commit details in History', async () => {
     await rightPanel.switchToDetails();
 
     await expect(rightPanel.commitDetails).toBeVisible();
@@ -542,7 +542,7 @@ test.describe('Commit Details - Restore file from commit', () => {
     await rightPanel.commitFilesChanged.first().click({ button: 'right' });
     await expect(restoreItem(page)).toBeVisible();
     // A document click dismisses it (handleDocumentClick).
-    await page.locator('body').click({ position: { x: 2, y: 2 } });
+    await page.locator('.status-repo-path').click();
     await expect(rightPanel.commitDetails.locator('.context-menu')).toHaveCount(0);
 
     // The deleted file's blob is not in this commit's tree, so restoring it

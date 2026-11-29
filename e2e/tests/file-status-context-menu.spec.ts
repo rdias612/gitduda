@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { setupOpenRepository } from '../fixtures/tauri-mock';
+import { setupChangesRepository } from '../fixtures/tauri-mock';
 import { RightPanelPage } from '../pages/panels.page';
 import {
   startCommandCapture,
@@ -16,7 +16,7 @@ test.describe('File Status Context Menu', () => {
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
 
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       status: {
         staged: [
           { path: 'src/staged-file.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -164,7 +164,7 @@ test.describe('File Status Context Menu', () => {
     const contextMenu = page.locator('.context-menu, .file-context-menu');
     await expect(contextMenu).toBeVisible();
 
-    await page.locator('body').click({ position: { x: 10, y: 10 } });
+    await page.locator('.status-repo-path').click();
 
     await expect(contextMenu).not.toBeVisible();
   });
@@ -198,7 +198,7 @@ test.describe('File Status Context Menu - Command Execution', () => {
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
 
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       status: {
         staged: [
           { path: 'src/staged-file.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -276,7 +276,7 @@ test.describe('File Status Context Menu - Error Handling', () => {
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
 
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       status: {
         staged: [],
         unstaged: [
@@ -323,7 +323,7 @@ test.describe('File Status Context Menu - Stage/Unstage DOM Updates', () => {
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
 
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       status: {
         staged: [
           { path: 'src/staged-file.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -410,7 +410,7 @@ test.describe('File Status Context Menu - Extended Tests', () => {
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
 
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       status: {
         staged: [
           { path: 'src/already-staged.ts', status: 'modified', isStaged: true, isConflicted: false },
@@ -493,7 +493,7 @@ test.describe('File Status Context Menu - Extended Tests', () => {
  * "File history" and "Blame" on a working-tree row.
  *
  * gn-file-status raises the same `show-file-history` / `show-blame` events the
- * commit file list raises, and app-shell's right-panel listener turns them into
+ * commit file list raises, and app-shell's Changes view listeners turns them into
  * the centre-pane panels — so these tests assert the panel actually opens on
  * the clicked path, not merely that a command fired.
  */
@@ -535,7 +535,7 @@ test.describe('File Status Context Menu - History and Blame', () => {
   test.beforeEach(async ({ page }) => {
     rightPanel = new RightPanelPage(page);
 
-    await setupOpenRepository(page, {
+    await setupChangesRepository(page, {
       status: {
         staged: [
           { path: 'src/staged-mod.ts', status: 'modified', isStaged: true, isConflicted: false },

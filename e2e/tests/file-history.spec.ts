@@ -432,7 +432,7 @@ test.describe('File History - Loading State', () => {
 // --------------------------------------------------------------------------
 /**
  * The center pane renders exactly one of diff / blame / file history, in that
- * priority order, while the right panel that raises "show file history" stays
+ * priority order, while the commit details that raise "show file history" stay
  * clickable underneath a diff. If opening history does not close whatever is
  * already up, the click looks like a no-op and the history pane then appears
  * unbidden the moment the user closes the diff (or presses Escape).

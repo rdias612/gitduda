@@ -138,14 +138,14 @@ describe('gn-file-status', () => {
       expect(count!.textContent!.trim()).to.equal('4');
     });
 
-    it('renders unstaged section with title "Changes" and correct count', async () => {
+    it('renders unstaged section with title "Unstaged Changes" and correct count', async () => {
       const el = await renderFileStatus();
 
       const sections = el.shadowRoot!.querySelectorAll('.section');
       const unstagedSection = sections[1];
       const title = unstagedSection.querySelector('.section-title');
       expect(title).to.not.be.null;
-      expect(title!.textContent).to.include('Changes');
+      expect(title!.textContent).to.include('Unstaged Changes');
 
       const count = unstagedSection.querySelector('.section-count');
       expect(count).to.not.be.null;
@@ -1746,6 +1746,30 @@ describe('gn-file-status', () => {
       expect(repo.status.length).to.equal(mockStatusEntries.length);
       expect(repo.stagedFiles.length).to.equal(4);
       expect(repo.unstagedFiles.length).to.equal(4);
+    });
+
+    it('stages only the diff file when several files are selected', async () => {
+      openRepoInStore(REPO_PATH);
+      const file = { path: 'README.md', status: 'deleted', isStaged: false, isConflicted: false } as const;
+      setupDefaultMocks({
+        postStageEntries: mockStatusEntries.map((entry) =>
+          entry.path === file.path ? { ...entry, isStaged: true } : entry
+        ),
+      });
+      const el = await renderFileStatus();
+      const helper = el.shadowRoot!.querySelector<HTMLElement>('.file-item[title="src/utils/helper.ts"]')!;
+      const readme = el.shadowRoot!.querySelector<HTMLElement>('.file-item[title="README.md"]')!;
+      helper.click();
+      readme.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+      await el.updateComplete;
+      expect(el.shadowRoot!.querySelectorAll('.file-item.selected')).to.have.length(2);
+
+      await el.toggleFileStage(file);
+      await el.toggleFileStage(file);
+
+      expect(findCommands('stage_files').map((call) => call.args)).to.deep.equal([
+        { path: REPO_PATH, paths: [file.path] },
+      ]);
     });
 
     it('ignores watcher events from OTHER repos', async () => {

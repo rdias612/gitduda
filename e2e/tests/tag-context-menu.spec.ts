@@ -230,7 +230,7 @@ test.describe('Tag List Context Menu', () => {
     const contextMenu = page.locator('.context-menu, .tag-context-menu');
     await expect(contextMenu).toBeVisible();
 
-    await page.locator('body').click({ position: { x: 10, y: 10 } });
+    await page.locator('.status-repo-path').click();
 
     await expect(contextMenu).not.toBeVisible();
   });
@@ -246,7 +246,7 @@ test.describe('Tag List Context Menu', () => {
     await expect(contextMenu).toBeVisible();
 
     // Close the context menu first by clicking elsewhere
-    await page.locator('body').click({ position: { x: 10, y: 10 } });
+    await page.locator('.status-repo-path').click();
     await expect(contextMenu).not.toBeVisible();
 
     // Right-click a different tag - a new context menu should appear
