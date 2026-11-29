@@ -522,7 +522,9 @@ fn paths_arg(args: &Value, key: &str) -> Result<Vec<String>, String> {
         })
         .unwrap_or_default();
     if list.is_empty() {
-        Err(format!("Missing required argument: {key} (a non-empty list)"))
+        Err(format!(
+            "Missing required argument: {key} (a non-empty list)"
+        ))
     } else {
         Ok(list)
     }
@@ -784,12 +786,7 @@ pub fn prepare(tool: &str, args: &Value, repo_path: &str) -> Result<PreparedWrit
                 paths.len(),
                 if paths.len() == 1 { "" } else { "s" }
             );
-            (
-                current.clone(),
-                summary,
-                details,
-                Action::Discard(paths),
-            )
+            (current.clone(), summary, details, Action::Discard(paths))
         }
         "apply_stash" => {
             let index = usize_arg(args, "index", 0);
@@ -866,7 +863,12 @@ pub fn prepare(tool: &str, args: &Value, repo_path: &str) -> Result<PreparedWrit
                 "{} branch {name}",
                 if force { "Force delete" } else { "Delete" }
             );
-            (Some(name.clone()), summary, details, Action::DeleteBranch { name, force })
+            (
+                Some(name.clone()),
+                summary,
+                details,
+                Action::DeleteBranch { name, force },
+            )
         }
         "create_tag" => {
             let name = required(args, "name")?.to_string();
@@ -874,10 +876,7 @@ pub fn prepare(tool: &str, args: &Value, repo_path: &str) -> Result<PreparedWrit
             if !git2::Branch::name_is_valid(&name).unwrap_or(false) {
                 return Err(format!("Invalid tag name: {name}"));
             }
-            if repo
-                .find_reference(&format!("refs/tags/{name}"))
-                .is_ok()
-            {
+            if repo.find_reference(&format!("refs/tags/{name}")).is_ok() {
                 return Err(format!("Tag already exists: {name}"));
             }
             let spec = str_arg(args, "target").unwrap_or("HEAD");
@@ -958,15 +957,18 @@ pub fn prepare(tool: &str, args: &Value, repo_path: &str) -> Result<PreparedWrit
                 );
             }
             let sha = required(args, "sha")?.to_string();
-            let oid = git2::Oid::from_str(&sha)
-                .map_err(|_| format!("Invalid commit SHA: {sha}"))?;
+            let oid =
+                git2::Oid::from_str(&sha).map_err(|_| format!("Invalid commit SHA: {sha}"))?;
             let commit = repo
                 .find_commit(oid)
                 .map_err(|_| format!("Commit not found: {sha}"))?;
             if commit.parent_count() == 0 {
                 return Err("Cannot revert a root commit".to_string());
             }
-            let mut mainline = args.get("mainline").and_then(Value::as_u64).map(|v| v as u32);
+            let mut mainline = args
+                .get("mainline")
+                .and_then(Value::as_u64)
+                .map(|v| v as u32);
             if commit.parent_count() > 1 {
                 match mainline {
                     Some(m) if m >= 1 && m <= commit.parent_count() as u32 => {}
@@ -1115,13 +1117,9 @@ pub fn execute(prepared: &PreparedWrite) -> Result<Value, String> {
                     Some(commit) => {
                         let head_tree = commit.tree().map_err(err)?;
                         if head_tree.get_path(path_obj).is_ok() {
-                            let literal =
-                                crate::commands::path_utils::literal_git_pathspec(p);
-                            repo.reset_default(
-                                Some(commit.as_object()),
-                                [Path::new(&literal)],
-                            )
-                            .map_err(err)?;
+                            let literal = crate::commands::path_utils::literal_git_pathspec(p);
+                            repo.reset_default(Some(commit.as_object()), [Path::new(&literal)])
+                                .map_err(err)?;
                             index = repo.index().map_err(err)?;
                         } else {
                             index.remove_path(path_obj).map_err(err)?;
@@ -1278,13 +1276,17 @@ pub fn execute(prepared: &PreparedWrite) -> Result<Value, String> {
                     let tag_oid = repo
                         .tag(name, commit.as_object(), &sig, msg, false)
                         .map_err(err)?;
-                    Ok(json!({ "tag": name, "annotated": true, "oid": tag_oid.to_string(), "target": target_oid }))
+                    Ok(
+                        json!({ "tag": name, "annotated": true, "oid": tag_oid.to_string(), "target": target_oid }),
+                    )
                 }
                 None => {
                     let oid = repo
                         .tag_lightweight(name, commit.as_object(), false)
                         .map_err(err)?;
-                    Ok(json!({ "tag": name, "annotated": false, "oid": oid.to_string(), "target": target_oid }))
+                    Ok(
+                        json!({ "tag": name, "annotated": false, "oid": oid.to_string(), "target": target_oid }),
+                    )
                 }
             }
         }
@@ -1298,13 +1300,16 @@ pub fn execute(prepared: &PreparedWrite) -> Result<Value, String> {
                 "mixed" => git2::ResetType::Mixed,
                 "hard" => git2::ResetType::Hard,
                 other => {
-                    return Err(format!("Invalid reset mode: {other}. Use 'soft', 'mixed', or 'hard'"))
+                    return Err(format!(
+                        "Invalid reset mode: {other}. Use 'soft', 'mixed', or 'hard'"
+                    ))
                 }
             };
             let oid = git2::Oid::from_str(target_oid)
                 .map_err(|_| format!("Invalid target: {target_oid}"))?;
             let commit = repo.find_commit(oid).map_err(err)?;
-            repo.reset(commit.as_object(), reset_type, None).map_err(err)?;
+            repo.reset(commit.as_object(), reset_type, None)
+                .map_err(err)?;
             Ok(json!({ "reset": target_oid, "mode": mode }))
         }
         Action::RevertCommit { sha, mainline } => {
@@ -1325,22 +1330,18 @@ pub fn execute(prepared: &PreparedWrite) -> Result<Value, String> {
                         .to_string(),
                 );
             }
-            let oid = git2::Oid::from_str(sha)
-                .map_err(|_| format!("Invalid commit SHA: {sha}"))?;
+            let oid = git2::Oid::from_str(sha).map_err(|_| format!("Invalid commit SHA: {sha}"))?;
             let commit = repo.find_commit(oid).map_err(err)?;
 
             let mut opts = git2::RevertOptions::new();
             if commit.parent_count() > 1 {
                 // Merge commits need the caller to pick a mainline parent.
-                let m = mainline.ok_or_else(|| {
-                    format!("Commit {sha} is a merge; pass mainline (1 or 2).")
-                })?;
+                let m = mainline
+                    .ok_or_else(|| format!("Commit {sha} is a merge; pass mainline (1 or 2)."))?;
                 opts.mainline(m);
             }
             let mut checkout = git2::build::CheckoutBuilder::new();
-            checkout
-                .allow_conflicts(true)
-                .conflict_style_merge(true);
+            checkout.allow_conflicts(true).conflict_style_merge(true);
             opts.checkout_builder(checkout);
 
             repo.revert(&commit, Some(&mut opts)).map_err(err)?;
@@ -1367,11 +1368,7 @@ pub fn execute(prepared: &PreparedWrite) -> Result<Value, String> {
                 ));
             }
 
-            let head = repo
-                .head()
-                .map_err(err)?
-                .peel_to_commit()
-                .map_err(err)?;
+            let head = repo.head().map_err(err)?.peel_to_commit().map_err(err)?;
             let tree_oid = index.write_tree().map_err(err)?;
             // A revert that changes nothing is empty; stop like git does.
             if tree_oid == head.tree_id() {
@@ -1885,12 +1882,7 @@ mod tests {
         // unstage: a tracked path resets the index entry to HEAD's version
         std::fs::write(t.path.join("README.md"), "staged edit").unwrap();
         t.stage_file("README.md");
-        let u2 = prepare(
-            "unstage",
-            &json!({ "paths": ["README.md"] }),
-            &t.path_str(),
-        )
-        .unwrap();
+        let u2 = prepare("unstage", &json!({ "paths": ["README.md"] }), &t.path_str()).unwrap();
         execute(&u2).unwrap();
         {
             let repo = t.repo();
@@ -1937,7 +1929,12 @@ mod tests {
 
         // stash round trip: apply with drop_after, then drop_stash
         std::fs::write(t.path.join("README.md"), "to stash").unwrap();
-        let st = prepare("stash", &json!({ "message": "wip for test" }), &t.path_str()).unwrap();
+        let st = prepare(
+            "stash",
+            &json!({ "message": "wip for test" }),
+            &t.path_str(),
+        )
+        .unwrap();
         execute(&st).unwrap();
 
         // The stash applies cleanly onto the now-clean working tree; a dirty
@@ -1960,11 +1957,9 @@ mod tests {
         execute(&st2).unwrap();
         let ds = prepare("drop_stash", &json!({ "index": 0 }), &t.path_str()).unwrap();
         execute(&ds).unwrap();
-        assert!(
-            prepare("drop_stash", &json!({ "index": 0 }), &t.path_str())
-                .unwrap_err()
-                .contains("No stash")
-        );
+        assert!(prepare("drop_stash", &json!({ "index": 0 }), &t.path_str())
+            .unwrap_err()
+            .contains("No stash"));
     }
 
     #[test]
@@ -2009,10 +2004,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(d.branch.as_deref(), Some("feature"));
-        assert!(d
-            .details
-            .iter()
-            .any(|x| x.contains("unmerged")));
+        assert!(d.details.iter().any(|x| x.contains("unmerged")));
         execute(&d).unwrap();
         assert!(t
             .repo()
@@ -2023,12 +2015,7 @@ mod tests {
         t.create_branch("merged");
         t.checkout_branch("merged");
         t.checkout_branch("main");
-        let d2 = prepare(
-            "delete_branch",
-            &json!({ "name": "merged" }),
-            &t.path_str(),
-        )
-        .unwrap();
+        let d2 = prepare("delete_branch", &json!({ "name": "merged" }), &t.path_str()).unwrap();
         execute(&d2).unwrap();
         assert!(t
             .repo()
@@ -2045,15 +2032,13 @@ mod tests {
         )
         .unwrap();
         t.create_branch("protected/main");
-        assert!(
-            prepare(
-                "delete_branch",
-                &json!({ "name": "protected/main", "force": true }),
-                &t.path_str()
-            )
-            .unwrap_err()
-            .contains("branch rule")
-        );
+        assert!(prepare(
+            "delete_branch",
+            &json!({ "name": "protected/main", "force": true }),
+            &t.path_str()
+        )
+        .unwrap_err()
+        .contains("branch rule"));
         std::fs::remove_file(&rules_path).unwrap();
 
         // create_tag: annotated from a branch target, lightweight from HEAD
@@ -2069,10 +2054,7 @@ mod tests {
             let repo = t.repo();
             let ref_oid = repo.refname_to_id("refs/tags/v1.1").unwrap();
             let tag = repo.find_tag(ref_oid).unwrap();
-            assert_eq!(
-                tag.message().ok().flatten().unwrap_or(""),
-                "release notes"
-            );
+            assert_eq!(tag.message().ok().flatten().unwrap_or(""), "release notes");
         }
         let lw = prepare("create_tag", &json!({ "name": "v2.0" }), &t.path_str()).unwrap();
         assert!(lw.summary.contains("lightweight tag v2.0 on HEAD"));
@@ -2125,15 +2107,13 @@ mod tests {
             "# Test Repo"
         );
         assert!(t.path.join("b.txt").exists());
-        assert!(
-            prepare(
-                "reset",
-                &json!({ "target_ref": "HEAD", "mode": "softish" }),
-                &t.path_str()
-            )
-            .unwrap_err()
-            .contains("Invalid reset mode")
-        );
+        assert!(prepare(
+            "reset",
+            &json!({ "target_ref": "HEAD", "mode": "softish" }),
+            &t.path_str()
+        )
+        .unwrap_err()
+        .contains("Invalid reset mode"));
 
         // revert_commit: creates a new commit undoing the change
         let second = t.create_commit("Add feature file", &[("c.txt", "c\n")]);
@@ -2148,11 +2128,7 @@ mod tests {
         assert!(!t.path.join("c.txt").exists());
         {
             let repo = t.repo();
-            let head = repo
-                .head()
-                .unwrap()
-                .peel_to_commit()
-                .unwrap();
+            let head = repo.head().unwrap().peel_to_commit().unwrap();
             assert!(head
                 .message()
                 .unwrap_or("")
@@ -2160,15 +2136,13 @@ mod tests {
         }
 
         // A root commit cannot be reverted
-        assert!(
-            prepare(
-                "revert_commit",
-                &json!({ "sha": root.to_string() }),
-                &t.path_str()
-            )
-            .unwrap_err()
-            .contains("root commit")
-        );
+        assert!(prepare(
+            "revert_commit",
+            &json!({ "sha": root.to_string() }),
+            &t.path_str()
+        )
+        .unwrap_err()
+        .contains("root commit"));
     }
 
     #[test]

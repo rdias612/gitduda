@@ -694,12 +694,8 @@ fn tool_get_diff(params: DiffParams) -> Result<Value, String> {
             .peel_to_tree()
             .map_err(|e| format!("Failed to get tree for '{}': {}", to_ref, e))?;
 
-        repo.diff_tree_to_tree(
-            Some(&from_tree),
-            Some(&to_tree),
-            diff_opts.as_mut(),
-        )
-        .map_err(|e| format!("Failed to create diff: {}", e))?
+        repo.diff_tree_to_tree(Some(&from_tree), Some(&to_tree), diff_opts.as_mut())
+            .map_err(|e| format!("Failed to create diff: {}", e))?
     } else if let Some(from_ref) = &params.from_ref {
         // Diff from a ref to working directory
         let from_obj = repo
@@ -994,24 +990,21 @@ fn tool_get_file_history(params: FileHistoryParams) -> Result<Value, String> {
             Ok(t) => t,
             Err(_) => continue,
         };
-        let file_in_commit = tree
-            .get_path(std::path::Path::new(&current_path))
-            .is_ok();
+        let file_in_commit = tree.get_path(std::path::Path::new(&current_path)).is_ok();
         if !file_in_commit && !should_follow {
             continue;
         }
         let parent_tree = commit.parent(0).ok().and_then(|p| p.tree().ok());
 
         let mut diff_opts = git2::DiffOptions::new();
-        diff_opts.disable_pathspec_match(true).pathspec(&current_path);
-        let diff = match repo.diff_tree_to_tree(
-            parent_tree.as_ref(),
-            Some(&tree),
-            Some(&mut diff_opts),
-        ) {
-            Ok(d) => d,
-            Err(_) => continue,
-        };
+        diff_opts
+            .disable_pathspec_match(true)
+            .pathspec(&current_path);
+        let diff =
+            match repo.diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), Some(&mut diff_opts)) {
+                Ok(d) => d,
+                Err(_) => continue,
+            };
 
         let mut file_modified;
         let mut renamed_from: Option<String> = None;
@@ -1092,7 +1085,10 @@ fn tool_get_tags(params: RepoParams) -> Result<Value, String> {
                 let tagger = tag.tagger();
                 (
                     tag.message().ok().flatten().map(str::to_string),
-                    tagger.as_ref().and_then(|s| s.name().ok()).map(str::to_string),
+                    tagger
+                        .as_ref()
+                        .and_then(|s| s.name().ok())
+                        .map(str::to_string),
                     tagger.as_ref().map(|s| s.when().seconds()),
                     true,
                     tag.target_id().to_string(),
@@ -1167,10 +1163,7 @@ fn tool_get_worktrees(params: RepoParams) -> Result<Value, String> {
             }
             let mut wt = serde_json::Map::new();
             wt.insert("path".into(), serde_json::json!(path));
-            wt.insert(
-                "isMain".into(),
-                serde_json::json!(worktrees.is_empty()),
-            );
+            wt.insert("isMain".into(), serde_json::json!(worktrees.is_empty()));
             wt.insert("headOid".into(), Value::Null);
             wt.insert("branch".into(), Value::Null);
             wt.insert("isBare".into(), serde_json::json!(false));
@@ -1182,9 +1175,7 @@ fn tool_get_worktrees(params: RepoParams) -> Result<Value, String> {
             if let Some(oid) = line.strip_prefix("HEAD ") {
                 wt.insert("headOid".into(), serde_json::json!(oid));
             } else if let Some(branch_ref) = line.strip_prefix("branch ") {
-                let short = branch_ref
-                    .strip_prefix("refs/heads/")
-                    .unwrap_or(branch_ref);
+                let short = branch_ref.strip_prefix("refs/heads/").unwrap_or(branch_ref);
                 wt.insert("branch".into(), serde_json::json!(short));
             } else if line == "bare" {
                 wt.insert("isBare".into(), serde_json::json!(true));
@@ -1429,15 +1420,8 @@ mod tests {
             .expect("Failed to read HEAD")
             .peel_to_commit()
             .expect("Failed to peel HEAD");
-        repo.commit(
-            Some("HEAD"),
-            &sig,
-            &sig,
-            "Rename file",
-            &tree,
-            &[&parent],
-        )
-        .expect("Failed to commit rename");
+        repo.commit(Some("HEAD"), &sig, &sig, "Rename file", &tree, &[&parent])
+            .expect("Failed to commit rename");
 
         let result = call_tool(
             "get_file_history",
@@ -1502,7 +1486,10 @@ mod tests {
         assert_eq!(arr.len(), 1);
         assert_eq!(arr[0]["index"], 0);
         // git prefixes the message with "On <branch>: "
-        assert!(arr[0]["message"].as_str().unwrap().contains("WIP from test"));
+        assert!(arr[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("WIP from test"));
     }
 
     #[tokio::test]
