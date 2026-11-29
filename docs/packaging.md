@@ -13,9 +13,18 @@ manually from the Actions tab (workflow dispatch) with a release tag such as
 | winget | Windows | PR against `microsoft/winget-pkgs` via Komac | `WINGET_TOKEN` secret, fork of winget-pkgs |
 | Homebrew | macOS (Apple Silicon) | Push to `rdias612/homebrew-gitduda` tap | Tap repository, `HOMEBREW_TAP_TOKEN` secret |
 | Scoop | Windows | Commit to `packaging/scoop/gitduda.json` on `main` | None |
+| npm | Node.js 20+ | Publish `@gitduda/mcp-server` and run its installed CLI | npm scope and `NPM_TOKEN` secret |
 
 Jobs whose secret is missing are skipped, not failed, so the workflow works
 before every channel is set up.
+
+## npm
+
+Create or obtain publish access to the `@gitduda` scope on npm. Add a granular
+access token with write access for the package and permission to publish from
+CI (bypass 2FA) as the repository Actions secret `NPM_TOKEN`. Renew it before
+expiry. The release tag and package version must match. Rerunning the job
+checks the already published version with `npx`.
 
 ## winget
 

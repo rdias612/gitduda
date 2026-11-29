@@ -36,6 +36,7 @@ jobs:
       version: ${{ steps.release.outputs.version }}
       has-winget-token: ${{ steps.secrets.outputs.has-winget-token }}
       has-homebrew-token: ${{ steps.secrets.outputs.has-homebrew-token }}
+      has-npm-token: ${{ steps.secrets.outputs.has-npm-token }}
     steps:
       - name: Resolve tag and version
         id: release
@@ -97,9 +98,51 @@ jobs:
         env:
           WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
+          echo "has-npm-token=$([ -n "$NPM_TOKEN" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "has-winget-token=$([ -n "$WINGET_TOKEN" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "has-homebrew-token=$([ -n "$HOMEBREW_TAP_TOKEN" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  npm:
+    name: Publish MCP bridge to npm
+    needs: preflight
+    if: needs.preflight.outputs.has-npm-token == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.preflight.outputs.tag }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+      - name: Verify release version and test bridge
+        run: |
+          test "$(node -p "require('./mcp-server/package.json').version")" = "$VERSION"
+          node --test mcp-server/test/*.test.mjs
+      - name: Publish missing version
+        working-directory: mcp-server
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if npm view "@gitduda/mcp-server@$VERSION" version --json > "$RUNNER_TEMP/npm-version.json"; then
+            test "$(jq -r . "$RUNNER_TEMP/npm-version.json")" = "$VERSION"
+          else
+            jq -e '.error.code == "E404"' "$RUNNER_TEMP/npm-version.json"
+            npm publish --access public
+          fi
+      - name: Smoke test published version
+        run: |
+          for delay in 0 5 10 20; do
+            sleep "$delay"
+            if npx -y "@gitduda/mcp-server@$VERSION" --check; then exit 0; fi
+          done
+          exit 1
 
   winget:
     name: Publish to winget

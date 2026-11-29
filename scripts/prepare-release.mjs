@@ -6,7 +6,7 @@ import prompts from 'prompts';
 import semver from 'semver';
 
 const cwd = join(import.meta.dirname, '..');
-const files = ['package.json', 'package-lock.json', 'src-tauri/Cargo.toml',
+const files = ['package.json', 'package-lock.json', 'mcp-server/package.json', 'src-tauri/Cargo.toml',
   'src-tauri/Cargo.lock', 'src-tauri/tauri.conf.json'];
 const run = (command, args) => execFileSync(command, args, { cwd, stdio: 'inherit' });
 const npm = (...args) => run(process.execPath, [process.env.npm_execpath, ...args]);

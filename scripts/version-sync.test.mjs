@@ -6,7 +6,9 @@ import { test } from 'node:test';
 const read = (path) => readFileSync(join(import.meta.dirname, '..', path), 'utf8');
 const { version } = JSON.parse(read('package.json'));
 
-test('native release versions match package.json', () => {
+test('native and MCP package versions match package.json', () => {
+  assert.equal(JSON.parse(read('mcp-server/package.json')).version, version,
+    'mcp-server/package.json must match package.json. Run npm run sync-version.');
   const manifest = read('src-tauri/Cargo.toml').split(/(?=^\[)/m)
     .find((section) => section.startsWith('[package]'));
   const locked = read('src-tauri/Cargo.lock').split('[[package]]')

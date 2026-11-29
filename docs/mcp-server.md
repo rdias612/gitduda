@@ -4,7 +4,18 @@ GitDuda embeds an MCP (Model Context Protocol) server that lets clients such as
 Claude Code, Cursor, and VS Code operate the repositories open in the app. The
 server is started in **Settings → MCP Server** and serves two transports:
 **HTTP** (`http://127.0.0.1:<port>/mcp`, authenticated with a Bearer token) and
-**stdio** (`gitduda --mcp-stdio`, a bridge to the local HTTP server).
+**stdio** (`npx -y @gitduda/mcp-server` on Node.js 20+, or `gitduda --mcp-stdio`).
+
+In **Settings → MCP Server**, add a named client to get its own revocable
+token and a ready-to-copy setup for Claude Code, Codex, Cursor, VS Code,
+ZCode, Windsurf or OpenCode. Select **HTTP (direct)** for the endpoint and
+Bearer header for an HTTP client.
+
+Both stdio launchers read `GITDUDA_MCP_TOKEN` and `GITDUDA_MCP_URL`
+independently. Each variable overrides its counterpart in `~/.gitduda/mcp.json`,
+which Gitduda writes with the server's master token when the server starts.
+The default endpoint is `http://127.0.0.1:3001/mcp`. Use
+`npx -y @gitduda/mcp-server --check` to check the installed runtime and version.
 
 Both transports serve the **same catalog**: stdio is a bridge to the HTTP
 server, so `tools/list` is identical on both.

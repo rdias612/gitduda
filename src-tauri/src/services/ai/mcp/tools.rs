@@ -878,11 +878,11 @@ fn diff_files_with_stats(diff: &git2::Diff) -> Result<Vec<Value>, String> {
         })
         .collect();
 
-    for i in 0..files.len() {
+    for (i, file) in files.iter_mut().enumerate() {
         if let Ok(Some(patch)) = git2::Patch::from_diff(diff, i) {
             if let Ok((_, additions, deletions)) = patch.line_stats() {
-                files[i]["additions"] = serde_json::json!(additions);
-                files[i]["deletions"] = serde_json::json!(deletions);
+                file["additions"] = serde_json::json!(additions);
+                file["deletions"] = serde_json::json!(deletions);
             }
         }
     }

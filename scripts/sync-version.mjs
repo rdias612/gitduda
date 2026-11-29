@@ -25,12 +25,12 @@ function updateCargo(text, lockfile) {
     : section).join('');
 }
 
-function updateTauri(text) {
+function updatePackageJson(text) {
   const config = JSON.parse(text);
   if (config.version === version) return text;
   const updated = text.replace(/^([ \t]*"version"\s*:\s*)"[^"]+"/m, '$1' + JSON.stringify(version));
   if (JSON.parse(updated).version !== version) {
-    throw new Error('Expected a top-level version in tauri.conf.json');
+    throw new Error('Expected a top-level version in the JSON manifest');
   }
   return updated;
 }
@@ -38,7 +38,8 @@ function updateTauri(text) {
 const targets = [
   ['src-tauri/Cargo.toml', (text) => updateCargo(text, false)],
   ['src-tauri/Cargo.lock', (text) => updateCargo(text, true)],
-  ['src-tauri/tauri.conf.json', updateTauri],
+  ['src-tauri/tauri.conf.json', updatePackageJson],
+  ['mcp-server/package.json', updatePackageJson],
 ];
 const changes = [];
 for (const [path, update] of targets) {

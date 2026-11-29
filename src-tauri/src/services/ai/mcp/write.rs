@@ -428,7 +428,6 @@ enum Action {
     CreateTag {
         name: String,
         target_oid: String,
-        target_ref: Option<String>,
         message: Option<String>,
     },
     DeleteTag {
@@ -881,9 +880,8 @@ pub fn prepare(tool: &str, args: &Value, repo_path: &str) -> Result<PreparedWrit
             {
                 return Err(format!("Tag already exists: {name}"));
             }
-            let target = str_arg(args, "target").map(str::to_string);
-            let spec = target.clone().unwrap_or_else(|| "HEAD".to_string());
-            let commit = resolve_commit(&repo, Some(&spec))?;
+            let spec = str_arg(args, "target").unwrap_or("HEAD");
+            let commit = resolve_commit(&repo, Some(spec))?;
             let target_oid = commit.id().to_string();
             let message = str_arg(args, "message").map(str::to_string);
             let kind = if message.is_some() {
@@ -900,7 +898,6 @@ pub fn prepare(tool: &str, args: &Value, repo_path: &str) -> Result<PreparedWrit
                 Action::CreateTag {
                     name,
                     target_oid,
-                    target_ref: target,
                     message,
                 },
             )
@@ -1268,7 +1265,6 @@ pub fn execute(prepared: &PreparedWrite) -> Result<Value, String> {
         Action::CreateTag {
             name,
             target_oid,
-            target_ref: _,
             message,
         } => {
             // Re-resolve the target: prepare captured the oid for the preview,
