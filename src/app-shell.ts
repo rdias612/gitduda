@@ -199,7 +199,7 @@ import {
 import { showToast, notifyWarning } from './services/notification.service.ts';
 import { handleOpenEditorFailure, openRepositoryInEditor } from './services/open-location.service.ts';
 import { emitSecuritySettings } from './services/security-sync.service.ts';
-import { showErrorWithSuggestion } from './services/error-suggestion.service.ts';
+import { getGitHubWorkflowPushError, showErrorWithSuggestion } from './services/error-suggestion.service.ts';
 import { runFetch, runPull, runPush } from './services/remote-operations.service.ts';
 import { showConfirm, showMessage, showPrompt } from './services/dialog.service.ts';
 import { mergePreviewSummary } from './utils/merge-preview.ts';
@@ -4555,7 +4555,8 @@ export class AppShell extends LitElement {
         // rejected would match the same branch that produced this toast and
         // offer Force Push again, an unbounded loop over the one action that
         // discards remote commits.
-        showToast(result.error?.message || 'Force push failed', 'error');
+        const error = result.error?.message || 'Force push failed';
+        showToast(getGitHubWorkflowPushError(error) ?? error, 'error');
       }
     }
   }
@@ -4630,7 +4631,8 @@ export class AppShell extends LitElement {
     } else if (!gitService.isNetworkGateRefusal(result.error)) {
       // Plain toast, same reason as forcePush: routing through the suggestion
       // service would offer Force Push Tag again.
-      showToast(result.error?.message || 'Force push tag failed', 'error');
+      const error = result.error?.message || 'Force push tag failed';
+      showToast(getGitHubWorkflowPushError(error) ?? error, 'error');
     }
   }
 

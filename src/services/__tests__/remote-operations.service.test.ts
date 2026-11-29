@@ -462,6 +462,18 @@ describe('remote operations runner', () => {
       expect(toast!.action?.label).to.equal('Pull Now');
     });
 
+    it('explains how to reconnect when GitHub refuses an OAuth push that changes a workflow', async () => {
+      failures.set('push', {
+        code: 'GIT_ERROR',
+        message: "Git error: refs/heads/main: refusing to allow an OAuth App to create or update workflow `.github/workflows/ci.yml` without `workflow` scope",
+      });
+      await runPush(REPO);
+
+      expect(errorToasts()).to.have.length(1);
+      expect(errorToasts()[0]).to.include('lacks permission to change workflows');
+      expect(errorToasts()[0]).to.include('enable workflow access, and sign in again');
+    });
+
     it('reports a failure with no suggestion as a plain error, never silently', async () => {
       failures.set('fetch', { code: 'COMMAND_ERROR', message: 'something went wrong' });
       await runFetch(REPO);

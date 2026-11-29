@@ -96,12 +96,16 @@ pub struct OAuthConfig {
 
 impl OAuthConfig {
     /// Get GitHub OAuth configuration
-    pub fn github(client_id: &str, redirect_port: u16) -> Self {
+    pub fn github(client_id: &str, redirect_port: u16, workflow_access: bool) -> Self {
+        let mut scopes = vec!["repo".to_string(), "read:user".to_string()];
+        if workflow_access {
+            scopes.push("workflow".to_string());
+        }
         Self {
             client_id: client_id.to_string(),
             authorize_url: "https://github.com/login/oauth/authorize".to_string(),
             token_url: "https://github.com/login/oauth/access_token".to_string(),
-            scopes: vec!["repo".to_string(), "read:user".to_string()],
+            scopes,
             redirect_uri: format!("http://127.0.0.1:{}/callback", redirect_port),
         }
     }
@@ -554,7 +558,7 @@ mod tests {
 
     #[test]
     fn test_github_config() {
-        let config = OAuthConfig::github("test-client-id", 12345);
+        let config = OAuthConfig::github("test-client-id", 12345, false);
 
         assert_eq!(config.client_id, "test-client-id");
         assert_eq!(
@@ -652,7 +656,7 @@ mod tests {
 
     #[test]
     fn test_authorize_url_contains_state() {
-        let config = OAuthConfig::github("client", 8080);
+        let config = OAuthConfig::github("client", 8080, false);
         let pkce = PKCEChallenge::new();
         let url = config.build_authorize_url(&pkce, "my-unique-state");
 
@@ -661,7 +665,7 @@ mod tests {
 
     #[test]
     fn test_authorize_url_contains_pkce_challenge() {
-        let config = OAuthConfig::github("client", 8080);
+        let config = OAuthConfig::github("client", 8080, false);
         let pkce = PKCEChallenge::new();
         let url = config.build_authorize_url(&pkce, "state");
 

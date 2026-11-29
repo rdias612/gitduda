@@ -24,6 +24,14 @@ export interface ErrorContext {
   remote?: string;
 }
 
+export function getGitHubWorkflowPushError(errorMessage: string): string | null {
+  const message = errorMessage.toLowerCase();
+  if (message.includes('oauth app') && /without\s+[`'"]?workflow[`'"]?\s+scope/.test(message)) {
+    return 'GitHub rejected the push because GitDuda lacks permission to change workflows. In GitHub → Connection, choose Change permissions, enable workflow access, and sign in again before retrying.';
+  }
+  return null;
+}
+
 /**
  * Match a Git error message to a user-friendly suggestion with optional action.
  * Returns null if no suggestion matches.
@@ -33,6 +41,9 @@ export function getErrorSuggestion(
   context?: ErrorContext
 ): ErrorSuggestion | null {
   if (!errorMessage) return null;
+
+  const workflowError = getGitHubWorkflowPushError(errorMessage);
+  if (workflowError) return { message: workflowError };
 
   const msg = errorMessage.toLowerCase();
 

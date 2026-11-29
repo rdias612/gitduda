@@ -256,6 +256,7 @@ pub async fn oauth_get_authorize_url(
     provider: String,
     instance_url: Option<String>,
     client_id: String,
+    github_workflow_access: Option<bool>,
 ) -> Result<StartOAuthResponse> {
     let provider_enum: OAuthProvider = provider
         .parse()
@@ -271,7 +272,8 @@ pub async fn oauth_get_authorize_url(
             // GitHub requires loopback server
             let server = LoopbackServer::new()?;
             let port = server.port();
-            let config = OAuthConfig::github(&client_id, port);
+            let config =
+                OAuthConfig::github(&client_id, port, github_workflow_access.unwrap_or(false));
 
             // Cleanup expired servers, then store for later retrieval
             let mut servers = PENDING_SERVERS
@@ -913,8 +915,13 @@ mod tests {
     #[tokio::test]
     async fn test_oauth_get_authorize_url_github() {
         let _policy = no_policy();
-        let result =
-            oauth_get_authorize_url("github".to_string(), None, "test-client-id".to_string()).await;
+        let result = oauth_get_authorize_url(
+            "github".to_string(),
+            None,
+            "test-client-id".to_string(),
+            None,
+        )
+        .await;
 
         assert!(result.is_ok());
         let response = result.unwrap();
@@ -938,8 +945,13 @@ mod tests {
     #[tokio::test]
     async fn test_oauth_get_authorize_url_gitlab() {
         let _policy = no_policy();
-        let result =
-            oauth_get_authorize_url("gitlab".to_string(), None, "test-client-id".to_string()).await;
+        let result = oauth_get_authorize_url(
+            "gitlab".to_string(),
+            None,
+            "test-client-id".to_string(),
+            None,
+        )
+        .await;
 
         assert!(result.is_ok());
         let response = result.unwrap();
@@ -956,6 +968,7 @@ mod tests {
             "gitlab".to_string(),
             Some("https://gitlab.example.com".to_string()),
             "test-client-id".to_string(),
+            None,
         )
         .await;
 
@@ -968,8 +981,13 @@ mod tests {
     #[tokio::test]
     async fn test_oauth_get_authorize_url_azure() {
         let _policy = no_policy();
-        let result =
-            oauth_get_authorize_url("azure".to_string(), None, "test-client-id".to_string()).await;
+        let result = oauth_get_authorize_url(
+            "azure".to_string(),
+            None,
+            "test-client-id".to_string(),
+            None,
+        )
+        .await;
 
         assert!(result.is_ok());
         let response = result.unwrap();
@@ -991,6 +1009,7 @@ mod tests {
             "azure".to_string(),
             Some("my-tenant-id".to_string()),
             "test-client-id".to_string(),
+            None,
         )
         .await;
 
@@ -1055,9 +1074,13 @@ mod tests {
             );
             return;
         }
-        let result =
-            oauth_get_authorize_url("bitbucket".to_string(), None, "test-client-id".to_string())
-                .await;
+        let result = oauth_get_authorize_url(
+            "bitbucket".to_string(),
+            None,
+            "test-client-id".to_string(),
+            None,
+        )
+        .await;
 
         assert!(result.is_ok(), "{:?}", result.as_ref().err());
         let response = result.unwrap();
@@ -1080,6 +1103,7 @@ mod tests {
             "invalid-provider".to_string(),
             None,
             "test-client-id".to_string(),
+            None,
         )
         .await;
 
@@ -1089,10 +1113,20 @@ mod tests {
     #[tokio::test]
     async fn test_oauth_get_authorize_url_generates_unique_state() {
         let _policy = no_policy();
-        let result1 =
-            oauth_get_authorize_url("gitlab".to_string(), None, "test-client-id".to_string()).await;
-        let result2 =
-            oauth_get_authorize_url("gitlab".to_string(), None, "test-client-id".to_string()).await;
+        let result1 = oauth_get_authorize_url(
+            "gitlab".to_string(),
+            None,
+            "test-client-id".to_string(),
+            None,
+        )
+        .await;
+        let result2 = oauth_get_authorize_url(
+            "gitlab".to_string(),
+            None,
+            "test-client-id".to_string(),
+            None,
+        )
+        .await;
 
         assert!(result1.is_ok());
         assert!(result2.is_ok());
@@ -1127,12 +1161,27 @@ mod tests {
     #[tokio::test]
     async fn test_oauth_provider_case_insensitive() {
         let _policy = no_policy();
-        let result_lower =
-            oauth_get_authorize_url("github".to_string(), None, "test-client-id".to_string()).await;
-        let result_upper =
-            oauth_get_authorize_url("GITHUB".to_string(), None, "test-client-id".to_string()).await;
-        let result_mixed =
-            oauth_get_authorize_url("GitHub".to_string(), None, "test-client-id".to_string()).await;
+        let result_lower = oauth_get_authorize_url(
+            "github".to_string(),
+            None,
+            "test-client-id".to_string(),
+            None,
+        )
+        .await;
+        let result_upper = oauth_get_authorize_url(
+            "GITHUB".to_string(),
+            None,
+            "test-client-id".to_string(),
+            None,
+        )
+        .await;
+        let result_mixed = oauth_get_authorize_url(
+            "GitHub".to_string(),
+            None,
+            "test-client-id".to_string(),
+            None,
+        )
+        .await;
 
         assert!(result_lower.is_ok());
         assert!(result_upper.is_ok());
@@ -1146,8 +1195,13 @@ mod tests {
     #[tokio::test]
     async fn test_oauth_authorize_url_contains_pkce() {
         let _policy = no_policy();
-        let result =
-            oauth_get_authorize_url("github".to_string(), None, "test-client-id".to_string()).await;
+        let result = oauth_get_authorize_url(
+            "github".to_string(),
+            None,
+            "test-client-id".to_string(),
+            None,
+        )
+        .await;
 
         assert!(result.is_ok());
         let response = result.unwrap();
@@ -1159,16 +1213,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_oauth_authorize_url_contains_scopes() {
+    async fn test_github_authorize_url_requests_workflow_only_when_selected() {
         let _policy = no_policy();
-        let result =
-            oauth_get_authorize_url("github".to_string(), None, "test-client-id".to_string()).await;
 
-        assert!(result.is_ok());
-        let response = result.unwrap();
+        for (workflow_access, expected) in [
+            (None, "repo read:user"),
+            (Some(false), "repo read:user"),
+            (Some(true), "repo read:user workflow"),
+        ] {
+            let response = oauth_get_authorize_url(
+                "github".to_string(),
+                None,
+                "test-client-id".to_string(),
+                workflow_access,
+            )
+            .await
+            .unwrap();
 
-        // GitHub scopes include "repo" and "read:user"
-        assert!(response.authorize_url.contains("scope="));
+            let url = reqwest::Url::parse(&response.authorize_url).unwrap();
+            let scopes = url.query_pairs().find(|(key, _)| key == "scope").unwrap();
+            assert_eq!(scopes.1, expected);
+            oauth_cancel_flow(response.loopback_port.unwrap())
+                .await
+                .unwrap();
+        }
     }
 
     // ==========================================================================
@@ -1291,9 +1359,9 @@ mod tests {
         let _policy = no_policy();
         // Start multiple GitHub OAuth flows — each should get a unique port/state
         let result1 =
-            oauth_get_authorize_url("github".to_string(), None, "client1".to_string()).await;
+            oauth_get_authorize_url("github".to_string(), None, "client1".to_string(), None).await;
         let result2 =
-            oauth_get_authorize_url("github".to_string(), None, "client2".to_string()).await;
+            oauth_get_authorize_url("github".to_string(), None, "client2".to_string(), None).await;
 
         assert!(result1.is_ok());
         assert!(result2.is_ok());
@@ -1678,7 +1746,7 @@ mod tests {
             );
             return;
         }
-        let first = oauth_get_authorize_url("bitbucket".to_string(), None, "cid".to_string())
+        let first = oauth_get_authorize_url("bitbucket".to_string(), None, "cid".to_string(), None)
             .await
             .expect("the first Bitbucket sign-in must bind port 8085");
         assert_eq!(first.loopback_port, Some(BITBUCKET_PORT));
@@ -1692,7 +1760,9 @@ mod tests {
         // attempt fails the same way.
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         let second = loop {
-            match oauth_get_authorize_url("bitbucket".to_string(), None, "cid".to_string()).await {
+            match oauth_get_authorize_url("bitbucket".to_string(), None, "cid".to_string(), None)
+                .await
+            {
                 Ok(second) => break second,
                 Err(_) if std::time::Instant::now() < deadline => {
                     tokio::time::sleep(Duration::from_millis(10)).await;

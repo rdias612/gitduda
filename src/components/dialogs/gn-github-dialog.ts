@@ -132,6 +132,13 @@ export class GnGitHubDialog extends GnProviderDialogBase<
         padding: var(--spacing-lg);
       }
 
+      .oauth-workflow-access {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-sm);
+        cursor: pointer;
+      }
+
       .btn-oauth {
         display: flex;
         align-items: center;
@@ -664,9 +671,12 @@ export class GnGitHubDialog extends GnProviderDialogBase<
   @state() private appInstallations: import('../../services/credential.service.ts').AppInstallation[] = [];
   @state() private loadingInstallations = false;
   @state() private oauthState: OAuthFlowState = { status: 'idle' };
+  @state() private showOAuthPermissions = false;
+  @state() private includeWorkflowAccess = false;
   private oauthUnsubscribe?: () => void;
   private oauthTargetAccountId: string | null | undefined;
   private oauthTargetWasAddingAccount: boolean | undefined;
+  private oauthPermissionRequest?: { workflowAccess: boolean; userId?: number };
   private boundOAuthComplete = this.handleOAuthComplete.bind(this);
 
   // Create PR form
@@ -708,8 +718,7 @@ export class GnGitHubDialog extends GnProviderDialogBase<
           // The flow is over and can no longer emit `oauth-complete`, so release
           // the pinned target — otherwise a later completion would be attributed
           // to whichever account was selected when this failed flow started.
-          this.oauthTargetAccountId = undefined;
-          this.oauthTargetWasAddingAccount = undefined;
+          this.clearOAuthTarget();
         }
       }
     });
@@ -728,6 +737,21 @@ export class GnGitHubDialog extends GnProviderDialogBase<
     super.disconnectedCallback();
     this.oauthUnsubscribe?.();
     window.removeEventListener('oauth-complete', this.boundOAuthComplete as unknown as EventListener);
+  }
+
+  protected override onBeforeOpen(): void {
+    this.resetOAuthPermissions();
+  }
+
+  private resetOAuthPermissions(): void {
+    this.showOAuthPermissions = false;
+    this.includeWorkflowAccess = false;
+  }
+
+  private toggleOAuthPermissions(): void {
+    this.showOAuthPermissions = !this.showOAuthPermissions;
+    this.includeWorkflowAccess = this.connectionStatus?.scopes.includes('workflow') ?? false;
+    this.error = null;
   }
 
   protected resetProviderRepoScopedState(): void {
@@ -892,6 +916,7 @@ export class GnGitHubDialog extends GnProviderDialogBase<
     // The user explicitly selected an existing account, so we're no longer
     // adding a new one — re-enable the subscription's auto-apply branch.
     this.beginAccountSwitch(account.id);
+    this.resetOAuthPermissions();
     this.tokenInput = '';
     this.prRequestId++;
     this.runsRequestId++;
@@ -915,6 +940,7 @@ export class GnGitHubDialog extends GnProviderDialogBase<
     // the new token onto the previously-selected account instead of creating
     // a new one, leaving the user with no way to add additional accounts.
     this.beginAddAccount();
+    this.resetOAuthPermissions();
     this.prRequestId++;
     this.runsRequestId++;
     this.issuesRequestId++;
@@ -1310,6 +1336,7 @@ export class GnGitHubDialog extends GnProviderDialogBase<
   }
 
   private async handleStartOAuth(): Promise<void> {
+    if (this.oauthPermissionRequest) return;
     const clientId = getClientId('github');
     if (!clientId) {
       this.error = 'GitHub OAuth is not configured. Please use a Personal Access Token.';
@@ -1320,9 +1347,13 @@ export class GnGitHubDialog extends GnProviderDialogBase<
     this.error = null;
     this.oauthTargetAccountId = this.selectedAccountId;
     this.oauthTargetWasAddingAccount = this.isAddingAccount;
+    this.oauthPermissionRequest = {
+      workflowAccess: this.includeWorkflowAccess,
+      userId: this.connectionStatus?.user?.id,
+    };
     // `startOAuth` never rejects — it reports failure through the OAuth state
     // subscriber — so the pinned target is cleared there, not here.
-    await oauthService.startOAuth('github', clientId);
+    await oauthService.startOAuth('github', clientId, undefined, this.includeWorkflowAccess);
   }
 
   /**
@@ -1337,8 +1368,13 @@ export class GnGitHubDialog extends GnProviderDialogBase<
     this.error = null;
     // Abandoned flow: release the pinned target so a stray late completion
     // can't be attributed to the account this flow started on.
+    this.clearOAuthTarget();
+  }
+
+  private clearOAuthTarget(): void {
     this.oauthTargetAccountId = undefined;
     this.oauthTargetWasAddingAccount = undefined;
+    this.oauthPermissionRequest = undefined;
   }
 
   private async handleOAuthComplete(event: CustomEvent<{ provider: string; tokens: OAuthTokenResponse }>): Promise<void> {
@@ -1361,8 +1397,8 @@ export class GnGitHubDialog extends GnProviderDialogBase<
         : this.selectedAccountId;
     const targetWasAddingAccount =
       this.oauthTargetWasAddingAccount ?? this.isAddingAccount;
-    this.oauthTargetAccountId = undefined;
-    this.oauthTargetWasAddingAccount = undefined;
+    const permissionRequest = this.oauthPermissionRequest;
+    this.clearOAuthTarget();
 
     const selectionChangedDuringOAuth = (): boolean =>
       this.selectedAccountId !== targetAccountId ||
@@ -1402,6 +1438,23 @@ export class GnGitHubDialog extends GnProviderDialogBase<
         this.error = 'The GitHub account was removed before sign-in completed. Please sign in again.';
         showToast(this.error, 'error');
         return;
+      }
+
+      if (permissionRequest) {
+        const grantedScopes = tokens.scope?.split(/[,\s]+/) ?? verifyResult.data.scopes;
+        let permissionError: string | undefined;
+        if (permissionRequest.userId !== undefined && permissionRequest.userId !== user?.id) {
+          permissionError = 'You signed in with a different GitHub account. Sign in again with the account you are reconnecting.';
+        } else if (permissionRequest.workflowAccess && !grantedScopes.includes('workflow')) {
+          permissionError = 'GitHub did not grant workflow access. Sign in again and approve the workflow permission in GitHub.';
+        } else if (!permissionRequest.workflowAccess && grantedScopes.includes('workflow')) {
+          permissionError = 'GitHub still grants workflow access. Review GitDuda in your GitHub Authorized OAuth Apps settings, then sign in again.';
+        }
+        if (permissionError) {
+          if (wasOpen && !selectionChangedDuringOAuth()) this.error = permissionError;
+          else showToast(permissionError, 'error');
+          return;
+        }
       }
 
       // Create or update global account with OAuth token
@@ -1501,6 +1554,7 @@ export class GnGitHubDialog extends GnProviderDialogBase<
       this.connectionStatus = verifyResult.data;
       this.syncSharedConnectionStatus(true);
       this.oauthState = { status: 'idle' };
+      this.resetOAuthPermissions();
 
       // If the dialog was closed before OAuth completed, its inline status is
       // not visible — surface a toast so the connection isn't a silent no-op.
@@ -2006,6 +2060,53 @@ export class GnGitHubDialog extends GnProviderDialogBase<
     return pr.state;
   }
 
+  private get isOAuthPending(): boolean {
+    return this.oauthState.status === 'pending' || this.oauthState.status === 'exchanging';
+  }
+
+  private renderOAuthForm(reauthorizing = false) {
+    const oauthConfigured = isOAuthConfigured('github');
+    return html`
+      <div class="oauth-section">
+        ${this.isOAuthPending ? html`
+          <div class="oauth-pending">
+            <div class="oauth-spinner"></div>
+            <p>${this.oauthState.status === 'exchanging' ? 'Completing sign in...' : 'Waiting for authorization...'}</p>
+            <p class="oauth-hint">Complete the sign in in your browser</p>
+            <button class="btn" @click=${this.handleCancelOAuth}>Cancel</button>
+          </div>
+        ` : html`
+          ${oauthConfigured ? html`
+            <label class="oauth-workflow-access">
+              <input
+                type="checkbox"
+                .checked=${this.includeWorkflowAccess}
+                @change=${(e: Event) => this.includeWorkflowAccess = (e.target as HTMLInputElement).checked}
+                ?disabled=${this.isLoading}
+              />
+              Allow changes to GitHub Actions workflows
+            </label>
+          ` : nothing}
+          <button
+            class="btn btn-oauth"
+            @click=${() => this.handleStartOAuth()}
+            ?disabled=${this.isLoading || !oauthConfigured}
+          >
+            <svg class="github-icon" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
+            </svg>
+            ${reauthorizing ? 'Sign in again with GitHub' : 'Sign in with GitHub'}
+          </button>
+          ${!oauthConfigured ? html`
+            <p class="oauth-hint">OAuth is not configured. Use a Personal Access Token instead.</p>
+          ` : html`
+            <p class="oauth-hint">Opens GitHub in your browser to sign in</p>
+          `}
+        `}
+      </div>
+    `;
+  }
+
   private renderConnectionTab() {
     if (this.connectionStatus?.connected && this.connectionStatus.user) {
       const user = this.connectionStatus.user;
@@ -2024,15 +2125,23 @@ export class GnGitHubDialog extends GnProviderDialogBase<
             ` : ''}
           </div>
           <div class="connection-actions">
-            <button class="btn btn-danger" @click=${() => this.handleDisconnect()} ?disabled=${this.isLoading}>Disconnect</button>
-            <button class="btn btn-danger-outline" @click=${() => this.handleDeleteIntegration()} ?disabled=${this.isLoading}>Delete</button>
+            ${isOAuthConfigured('github') && !this.isAppConnection(this.selectedAccountId) ? html`
+              <button
+                class="btn"
+                aria-expanded=${this.showOAuthPermissions || this.isOAuthPending}
+                @click=${this.toggleOAuthPermissions}
+                ?disabled=${this.isLoading || this.isOAuthPending}
+              >Change permissions</button>
+            ` : nothing}
+            <button class="btn btn-danger" @click=${() => this.handleDisconnect()} ?disabled=${this.isLoading || this.isOAuthPending}>Disconnect</button>
+            <button class="btn btn-danger-outline" @click=${() => this.handleDeleteIntegration()} ?disabled=${this.isLoading || this.isOAuthPending}>Delete</button>
           </div>
         </div>
+        ${this.showOAuthPermissions || this.isOAuthPending ? this.renderOAuthForm(true) : nothing}
       `;
     }
 
     const oauthConfigured = isOAuthConfigured('github');
-    const isOAuthPending = this.oauthState.status === 'pending' || this.oauthState.status === 'exchanging';
 
     return html`
       <div class="token-form">
@@ -2061,32 +2170,7 @@ export class GnGitHubDialog extends GnProviderDialogBase<
 
         ${this.authMethod === 'oauth' ? html`
           <!-- OAuth Flow (oauth) -->
-          <div class="oauth-section">
-            ${isOAuthPending ? html`
-              <div class="oauth-pending">
-                <div class="oauth-spinner"></div>
-                <p>${this.oauthState.status === 'exchanging' ? 'Completing sign in...' : 'Waiting for authorization...'}</p>
-                <p class="oauth-hint">Complete the sign in in your browser</p>
-                <button class="btn" @click=${this.handleCancelOAuth}>Cancel</button>
-              </div>
-            ` : html`
-              <button
-                class="btn btn-oauth"
-                @click=${() => this.handleStartOAuth()}
-                ?disabled=${this.isLoading || !oauthConfigured}
-              >
-                <svg class="github-icon" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
-                </svg>
-                Sign in with GitHub
-              </button>
-              ${!oauthConfigured ? html`
-                <p class="oauth-hint">OAuth is not configured. Use a Personal Access Token instead.</p>
-              ` : html`
-                <p class="oauth-hint">Opens GitHub in your browser to sign in</p>
-              `}
-            `}
-          </div>
+          ${this.renderOAuthForm()}
         ` : this.authMethod === 'pat' ? html`
           <!-- PAT Form -->
           <div class="form-group">

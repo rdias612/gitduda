@@ -19,7 +19,7 @@ const keyringStore = new Map<string, string>();
   },
 };
 
-import { expect, fixture, html } from '@open-wc/testing';
+import { expect, fixture, html, waitUntil } from '@open-wc/testing';
 import { unifiedProfileStore, selectDefaultGlobalAccount } from '../../../stores/unified-profile.store.ts';
 import { uiStore } from '../../../stores/ui.store.ts';
 import * as oauthService from '../../../services/oauth.service.ts';
@@ -1063,6 +1063,48 @@ describe('gn-github-dialog', () => {
       const toasts = uiStore.getState().toasts;
       expect(toasts.some((t) => t.type === 'error' && /delete record boom/.test(t.message))).to.be.true;
     });
+  });
+
+  describe('OAuth workflow access', () => {
+    for (const granted of [true, false]) {
+      it(`reauthorizes the selected account and ${granted ? 'saves' : 'rejects'} the requested access`, async () => {
+        connectionResponse = mockConnectedStatus;
+        const originalInvoke = mockInvoke;
+        mockInvoke = async (command, args) => {
+          if (command === 'oauth_get_authorize_url') {
+            return { authorizeUrl: 'https://github.com/login/oauth/authorize', state: 'gh-workflow', loopbackPort: 8765 };
+          }
+          if (command === 'oauth_wait_for_callback') return { state: 'gh-workflow', code: 'code' };
+          if (command === 'oauth_exchange_code') {
+            return { accessToken: 'oauth-token', scope: granted ? 'repo,read:user,workflow' : 'repo,read:user' };
+          }
+          return originalInvoke(command, args);
+        };
+
+        const el = await fixture<GnGitHubDialog>(html`<gn-github-dialog .open=${true}></gn-github-dialog>`);
+        await waitForLoad(el);
+        const root = el.shadowRoot!;
+        const changePermissions = root.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!;
+        expect(changePermissions.textContent).to.include('Change permissions');
+        changePermissions.click();
+        await el.updateComplete;
+
+        const access = root.querySelector<HTMLInputElement>('.oauth-workflow-access input')!;
+        expect(access.checked).to.be.false;
+        access.click();
+        await el.updateComplete;
+        root.querySelector<HTMLButtonElement>('.btn-oauth')!.click();
+
+        if (granted) {
+          await waitUntil(() => keyringStore.get('github_token_gh-acc-1') === 'oauth-token', 'replacement token saved');
+        } else {
+          await waitUntil(() => root.querySelector('.error-message')?.textContent?.includes('did not grant workflow access'), 'missing permission reported');
+          expect(keyringStore.get('github_token_gh-acc-1')).to.equal('ghp_testtoken123456');
+        }
+        expect(invokeHistory.find((call) => call.command === 'oauth_get_authorize_url')?.args)
+          .to.have.property('githubWorkflowAccess', true);
+      });
+    }
   });
 
   describe('OAuth completes after dialog closed', () => {
