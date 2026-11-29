@@ -12,6 +12,8 @@ import { workspaceStore } from '../../stores/workspace.store.ts';
 import { openRepositoryDialog, openDialog } from '../../services/dialog.service.ts';
 import { openRepositoryPath } from '../../services/repository-open.service.ts';
 import { showToast } from '../../services/notification.service.ts';
+import { MCP_DOCS_URL, MCP_NPX_COMMAND } from '../../services/mcp-snippets.ts';
+import { openExternalUrl } from '../../utils/external-link.ts';
 import { openWorkspace } from '../../services/workspace.service.ts';
 import type { Workspace } from '../../types/git.types.ts';
 import { loggers } from '../../utils/logger.ts';
@@ -119,9 +121,25 @@ export class GnWelcome extends LitElement {
         font-weight: var(--font-weight-medium);
       }
 
-      .recent-section {
+      .recent-section, .mcp-card {
         width: 100%;
         max-width: 400px;
+      }
+
+      .mcp-command {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--spacing-sm);
+        padding: var(--spacing-sm);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-secondary);
+      }
+
+      .mcp-command code {
+        user-select: all;
+        font-family: var(--font-family-mono);
+        overflow-wrap: anywhere;
       }
 
       .recent-header {
@@ -531,6 +549,15 @@ export class GnWelcome extends LitElement {
     }));
   }
 
+  private async handleCopyMcpCommand(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(MCP_NPX_COMMAND);
+      showToast(msg('Command copied to clipboard'), 'success');
+    } catch {
+      showToast(msg('Failed to copy command'), 'error');
+    }
+  }
+
   render() {
     return html`
       <gn-clone-dialog></gn-clone-dialog>
@@ -709,6 +736,16 @@ export class GnWelcome extends LitElement {
                 </div>
               </div>
             `}
+        <section class="mcp-card">
+          <div class="recent-header">
+            <span class="recent-title">${msg('Connect AI Agents (MCP)')}</span>
+            <button class="clear-btn" @click=${() => void openExternalUrl(MCP_DOCS_URL)}>${msg('Learn more')}</button>
+          </div>
+          <div class="mcp-command">
+            <code>${MCP_NPX_COMMAND}</code>
+            <button class="clear-btn" @click=${this.handleCopyMcpCommand}>${msg('Copy')}</button>
+          </div>
+        </section>
       </div>
     `;
   }

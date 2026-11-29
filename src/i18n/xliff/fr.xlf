@@ -1394,6 +1394,18 @@
   <source>Loading activity…</source>
   <target>Chargement de l’activité…</target>
 </trans-unit>
+<trans-unit id="s1ba27cba9e32c185">
+  <source>Command copied to clipboard</source>
+  <target>Commande copiée dans le presse-papiers</target></trans-unit>
+<trans-unit id="sa53d2ef58fed46cb">
+  <source>Failed to copy command</source>
+  <target>Échec de la copie de la commande</target></trans-unit>
+<trans-unit id="s3b943be33d9545de">
+  <source>Connect AI Agents (MCP)</source>
+  <target>Connecter des agents IA (MCP)</target></trans-unit>
+<trans-unit id="s31f1afc1bfe1cb3a">
+  <source>Learn more</source>
+  <target>En savoir plus</target></trans-unit>
 </body>
 </file>
 </xliff>
