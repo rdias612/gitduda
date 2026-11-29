@@ -4,7 +4,8 @@
 
 .DESCRIPTION
     Por padrao, instala dependencias (se node_modules nao existir) e inicia o app
-    em modo de desenvolvimento via `npm run tauri:dev`.
+    em modo de desenvolvimento via `npm run tauri:dev` com um perfil Cargo
+    compacto, sem simbolos de depuracao Rust e sem compilacao incremental.
 
 .PARAMETER Release
     Compila o binario de release sem gerar instalador (`--no-bundle`) e o executa.
@@ -14,11 +15,15 @@
 
 .PARAMETER Check
     Executa `npm run typecheck` e `npm run lint` antes de iniciar o app.
+
+.PARAMETER FullDebug
+    Usa as configuracoes normais do perfil de desenvolvimento do Cargo.
 #>
 param(
     [switch]$Release,
     [switch]$Install,
-    [switch]$Check
+    [switch]$Check,
+    [switch]$FullDebug
 )
 
 function Assert-Command {
@@ -140,8 +145,23 @@ try {
     }
     else {
         Assert-PortFree -Port 1420
-        Invoke-Step "Iniciando Gitduda em modo dev (npm run tauri:dev)..." {
-            npm run tauri:dev
+
+        $previousDevDebug = $env:CARGO_PROFILE_DEV_DEBUG
+        $previousDevIncremental = $env:CARGO_PROFILE_DEV_INCREMENTAL
+        try {
+            if (-not $FullDebug) {
+                $env:CARGO_PROFILE_DEV_DEBUG = "0"
+                $env:CARGO_PROFILE_DEV_INCREMENTAL = "false"
+                Write-Host "==> Perfil dev compacto do Cargo ativo." -ForegroundColor DarkGray
+            }
+
+            Invoke-Step "Iniciando Gitduda em modo dev (npm run tauri:dev)..." {
+                npm run tauri:dev
+            }
+        }
+        finally {
+            $env:CARGO_PROFILE_DEV_DEBUG = $previousDevDebug
+            $env:CARGO_PROFILE_DEV_INCREMENTAL = $previousDevIncremental
         }
     }
 }

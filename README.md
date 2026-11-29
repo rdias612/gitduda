@@ -33,7 +33,7 @@ Gitduda started as an active fork of [Gitnado](https://github.com/hegsie/gitnado
 - **Sharper Stage-to-Commit Ergonomics** — Explicit **Stage All / Unstage All** buttons, multi-file selection in context menus, and a default commit message pre-filled from staged files.
 - **Workspace & Tag Agility** — Switch workspaces directly from the repository selector, and create branches straight from any tag's context menu.
 - **Safer In-App Updates** — Prompts for explicit confirmation before downloading or installing updates.
-- **Streamlined Windows Dev Tooling** — Ships [`run-dev.ps1`](run-dev.ps1) (`-Release`, `-Install`, `-Check`) and [`run-dev.bat`](run-dev.bat) for one-command local builds.
+- **Streamlined Windows Dev Tooling** — Ships [`run-dev.ps1`](run-dev.ps1) and [`run-dev.bat`](run-dev.bat) for one-command local builds with a compact dev profile.
 
 ### At a Glance
 
@@ -150,17 +150,20 @@ Gitduda is built with **Tauri 2.0**, **Rust (`1.95+`)**, **Lit 3**, **TypeScript
 git clone https://github.com/rdias612/gitduda.git
 cd gitduda
 npm install
-npm run tauri:dev            # Start app in dev mode (builds go to src-tauri/target/release/bundle/)
+npm run tauri:dev            # Start app in dev mode (builds go to src-tauri/target/debug/)
 ```
 
 On **Windows**, the helper scripts bootstrap dependencies and native toolchains automatically (`run-dev.bat` works from Command Prompt with the same flags):
 
 ```powershell
-.\run-dev.ps1                 # Install deps if needed and launch tauri:dev
+.\run-dev.ps1                 # Install deps if needed and launch compact tauri:dev
+.\run-dev.ps1 -FullDebug      # Use the normal Cargo dev profile
 .\run-dev.ps1 -Check          # Run typecheck & lint before launching
 .\run-dev.ps1 -Release        # Build and launch release binary (--no-bundle)
 .\run-dev.ps1 -Install        # Force fresh npm install before launching
 ```
+
+The Windows launcher disables Rust debug information and incremental compilation by default to save disk space. Consecutive Rust builds may take longer. To reclaim space from previous builds, stop the development run and execute `cargo clean --manifest-path src-tauri/Cargo.toml --target-dir src-tauri/target --profile dev`. The next run rebuilds the debug artifacts.
 
 ```bash
 # Verification suite
