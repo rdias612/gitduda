@@ -6,7 +6,6 @@ import appIcon from '../../../src-tauri/icons/32x32.png';
 import { buildMenuUpdates } from '../../services/app-menu.service.ts';
 import { keyboardService } from '../../services/keyboard.service.ts';
 import { sharedStyles } from '../../styles/shared-styles.ts';
-import { settingsIcon } from './settings-icon.ts';
 import { loggers } from '../../utils/logger.ts';
 import {
   isOverlayOpen,
@@ -16,9 +15,9 @@ import {
 } from '../../utils/overlay-stack.ts';
 
 type MenuEntry = [action: string, label: string] | null;
-type MenuSection = { label: string; entries: MenuEntry[] };
+type MenuSection = { label: string; entries: MenuEntry[] } | { label: string; action: () => void };
 
-function menuSections(): MenuSection[] {
+function menuSections(openSettings: () => void): MenuSection[] {
   return [
     {
       label: msg('File'),
@@ -75,6 +74,7 @@ function menuSections(): MenuSection[] {
         ['command-palette', msg('Command Palette')],
       ],
     },
+    { label: msg('Settings'), action: openSettings },
     {
       label: msg('Help'),
       entries: [
@@ -145,19 +145,6 @@ export class GnTitleBar extends LitElement {
       .drag-area {
         align-self: stretch;
         flex: 1 0 8px;
-      }
-      .settings-button {
-        display: grid;
-        place-items: center;
-        width: 30px;
-        height: 28px;
-        margin-inline-end: 8px;
-        padding: 0;
-        border-radius: var(--radius-sm);
-      }
-      .settings-button svg {
-        width: 16px;
-        height: 16px;
       }
       .controls {
         display: flex;
@@ -310,7 +297,13 @@ export class GnTitleBar extends LitElement {
   }
 
   private async showMenu(index: number, lastItem = false): Promise<void> {
+    const trigger = this.triggers[index];
+    if (!trigger) return;
     this.activeTrigger = index;
+    if (!trigger.hasAttribute('aria-haspopup')) {
+      this.closeMenu();
+      return;
+    }
     this.openMenu = index;
     pushOverlay(this);
     await this.updateComplete;
@@ -388,16 +381,17 @@ export class GnTitleBar extends LitElement {
     );
   }
 
-  private openSettings(): void {
+  private openSettings = (): void => {
+    this.dismiss();
     this.dispatchEvent(new CustomEvent('open-settings', { bubbles: true, composed: true }));
-  }
+  };
 
-  private renderMenu(section: MenuSection, index: number) {
+  private renderMenu(entries: MenuEntry[], index: number) {
     if (index !== this.openMenu) return nothing;
     const updates = new Map(buildMenuUpdates(this.hasRepository).map((item) => [item.id, item]));
     return html`
       <div class="menu" id="menu-${index}" role="menu" aria-labelledby="trigger-${index}">
-        ${section.entries.map((entry) => {
+        ${entries.map((entry) => {
           if (!entry) return html`<hr role="separator" />`;
           const [action, label] = entry;
           const update = updates.get(action);
@@ -431,11 +425,13 @@ export class GnTitleBar extends LitElement {
           class="menubar"
           role="menubar"
           aria-label=${msg('Application Menu')}
+          data-keyboard-nav
           @keydown=${this.handleMenuKeydown}
           @focusout=${this.handleFocusOut}
         >
-          ${menuSections().map(
-            (section, index) => html`
+          ${menuSections(this.openSettings).map((section, index) => {
+            const hasMenu = 'entries' in section;
+            return html`
               <div class="menu-anchor" role="none">
                 <button
                   class="trigger"
@@ -443,26 +439,27 @@ export class GnTitleBar extends LitElement {
                   role="menuitem"
                   id="trigger-${index}"
                   tabindex=${index === this.activeTrigger ? 0 : -1}
-                  aria-haspopup="menu"
-                  aria-expanded=${index === this.openMenu}
+                  aria-haspopup=${hasMenu ? 'menu' : nothing}
+                  aria-expanded=${hasMenu ? index === this.openMenu : nothing}
                   @focus=${() => {
                     this.activeTrigger = index;
                   }}
                   @pointerenter=${() => {
-                    if (this.openMenu !== null && this.openMenu !== index)
+                    if (hasMenu && this.openMenu !== null && this.openMenu !== index)
                       void this.showMenu(index);
                   }}
                   @click=${() => {
-                    if (this.openMenu === index) this.closeMenu();
+                    if (!hasMenu) section.action();
+                    else if (this.openMenu === index) this.closeMenu();
                     else void this.showMenu(index);
                   }}
                 >
                   ${section.label}
                 </button>
-                ${this.renderMenu(section, index)}
+                ${hasMenu ? this.renderMenu(section.entries, index) : nothing}
               </div>
-            `,
-          )}
+            `;
+          })}
         </div>
         <div
           class="drag-area"
@@ -470,15 +467,6 @@ export class GnTitleBar extends LitElement {
           aria-hidden="true"
           @pointerdown=${this.dismiss}
         ></div>
-        <button
-          class="settings-button"
-          type="button"
-          title=${msg('Settings')}
-          aria-label=${msg('Settings')}
-          @click=${this.openSettings}
-        >
-          ${settingsIcon}
-        </button>
         <div class="controls" role="group" aria-label=${msg('Window Controls')}>
           <button
             type="button"

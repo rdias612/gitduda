@@ -69,11 +69,20 @@ test('keeps branch, Git actions and on-demand search reachable at minimum width'
 test('opens settings from the title bar and changes theme inside settings', async ({ page }) => {
   const titleBar = page.locator('gn-title-bar');
   const toolbar = page.locator('gn-toolbar');
+  const menubar = titleBar.getByRole('menubar');
   await expect(toolbar.getByRole('button', { name: 'More Tools' })).toHaveCount(0);
   await expect(toolbar.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+  await expect(menubar.getByRole('menuitem')).toHaveText([
+    'File', 'Repository', 'Branch', 'View', 'Settings', 'Help',
+  ]);
 
-  await titleBar.getByRole('button', { name: 'Settings' }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
+  const settingsItem = menubar.getByRole('menuitem', { name: 'Settings', exact: true });
+  await menubar.getByRole('menuitem', { name: 'View', exact: true }).click();
+  await page.keyboard.press('ArrowRight');
+  await expect(settingsItem).toBeFocused();
+  await expect(settings).toHaveCount(0);
+  await page.keyboard.press('Enter');
   await expect(settings).toBeVisible();
   await page
     .locator('gn-settings-dialog')
@@ -81,6 +90,10 @@ test('opens settings from the title bar and changes theme inside settings', asyn
     .selectOption('light');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveCount(0);
+  await settingsItem.click();
+  await expect(settings).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(settings).toHaveCount(0);
   await titleBar.getByRole('menuitem', { name: 'Help', exact: true }).click();
