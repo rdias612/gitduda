@@ -113,10 +113,10 @@ test.describe('Toolbar Buttons', () => {
     await expect(commandPaletteButton).toBeVisible();
   });
 
-  test('should display Keyboard Shortcuts button', async ({ page }) => {
-    const shortcutsButton = page.locator('button[title*="Keyboard Shortcuts"]');
-    await expect(shortcutsButton).toBeVisible();
-  });
+  // The Keyboard Shortcuts button moved from the toolbar to the title bar's
+  // Help menu (issue #31); the entry point is covered in the
+  // "Toolbar Keyboard Shortcuts Dialog" describe below and in
+  // windows-title-bar.spec.ts.
 
   test('should display Settings button', async ({ page }) => {
     const settingsButton = page.locator('button[title="Settings"]');
@@ -303,14 +303,6 @@ test.describe('Toolbar Keyboard Shortcuts Dialog', () => {
     await setupOpenRepository(page);
   });
 
-  test('should open keyboard shortcuts dialog when clicking button', async ({ page }) => {
-    const shortcutsButton = page.locator('button[title*="Keyboard Shortcuts"]');
-    await shortcutsButton.click();
-
-    const shortcutsDialog = page.locator('gn-keyboard-shortcuts-dialog');
-    await expect(shortcutsDialog).toBeVisible();
-  });
-
   test('should open keyboard shortcuts with ? key', async ({ page }) => {
     // Focus the page first, then press ?
     await page.click('body');
@@ -319,10 +311,37 @@ test.describe('Toolbar Keyboard Shortcuts Dialog', () => {
     const shortcutsDialog = page.locator('gn-keyboard-shortcuts-dialog[open]');
     await expect(shortcutsDialog).toBeVisible();
   });
+});
+
+// The shortcuts entry point is the title bar's Help menu, and the title bar
+// only renders when isTauri() && isWindows() — so these tests pose as Windows
+// the same way windows-title-bar.spec.ts does. Without the userAgent and the
+// isTauri flag they would pass on a Windows host and fail on the Linux CI
+// runners, where the toolbar has no shortcuts button anymore (issue #31).
+test.describe('Toolbar Keyboard Shortcuts Dialog (Help menu)', () => {
+  test.use({
+    userAgent:
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/132.0.0.0 Safari/537.36',
+  });
+
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(window, 'isTauri', { value: true }));
+    await setupOpenRepository(page);
+  });
+
+  test('should open keyboard shortcuts dialog from the Help menu', async ({ page }) => {
+    const titleBar = page.locator('gn-title-bar');
+    await titleBar.getByRole('menuitem', { name: 'Help', exact: true }).click();
+    await titleBar.getByRole('menuitem', { name: /Keyboard Shortcuts/ }).click();
+
+    const shortcutsDialog = page.locator('gn-keyboard-shortcuts-dialog[open]');
+    await expect(shortcutsDialog).toBeVisible();
+  });
 
   test('keyboard shortcuts dialog should list shortcuts', async ({ page }) => {
-    const shortcutsButton = page.locator('button[title*="Keyboard Shortcuts"]');
-    await shortcutsButton.click();
+    const titleBar = page.locator('gn-title-bar');
+    await titleBar.getByRole('menuitem', { name: 'Help', exact: true }).click();
+    await titleBar.getByRole('menuitem', { name: /Keyboard Shortcuts/ }).click();
 
     // Wait for dialog to open
     const shortcutsDialog = page.locator('gn-keyboard-shortcuts-dialog[open]');
