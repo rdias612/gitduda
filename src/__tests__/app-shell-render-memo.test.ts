@@ -27,7 +27,7 @@ import type { AppShell } from '../app-shell.ts';
 import '../app-shell.ts';
 import { repositoryStore } from '../stores/index.ts';
 import { dialogs } from '../stores/dialog.store.ts';
-import type { Commit, Repository } from '../types/git.types.ts';
+import type { BranchHistoryPage, Commit, Repository } from '../types/git.types.ts';
 import type { PaletteCommand } from '../components/dialogs/gn-command-palette.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -195,6 +195,7 @@ describe('app-shell render-path memoisation', () => {
         repositoryPath: string;
         getLoadedCommits: () => Commit[];
         getTagTips: () => Array<{ name: string; oid: string }>;
+        getBranchHistoryStatus: () => Pick<BranchHistoryPage, 'upstream' | 'ahead'> | null;
       } | null,
     ): void {
       Object.defineProperty(el, 'graphCanvas', {
@@ -211,10 +212,12 @@ describe('app-shell render-path memoisation', () => {
 
       const commits = [makeCommit('b'.repeat(40), 'First')];
       const tags = [{ name: 'v1.0.0', oid: 'b'.repeat(40) }];
+      const branchStatus = { upstream: 'origin/main', ahead: 2 };
       stubCanvas(el, {
         repositoryPath: '/repo/one',
         getLoadedCommits: () => commits,
         getTagTips: () => tags,
+        getBranchHistoryStatus: () => branchStatus,
       });
 
       (el as any).handleGraphCommitsChanged();
@@ -222,6 +225,7 @@ describe('app-shell render-path memoisation', () => {
       expect((el as any).graphPaletteCommits).to.deep.equal(commits);
       expect((el as any).graphPaletteTags).to.deep.equal(tags);
       expect((el as any).graphPaletteRepositoryPath).to.equal('/repo/one');
+      expect((el as any).branchHistoryStatus).to.deep.equal(branchStatus);
     });
 
     it('picks up commits appended by a later load', () => {
@@ -231,6 +235,7 @@ describe('app-shell render-path memoisation', () => {
         repositoryPath: '/repo/one',
         getLoadedCommits: () => commits,
         getTagTips: () => [],
+        getBranchHistoryStatus: () => null,
       });
 
       (el as any).handleGraphCommitsChanged();
@@ -248,6 +253,7 @@ describe('app-shell render-path memoisation', () => {
         repositoryPath: '/repo/two',
         getLoadedCommits: () => [makeCommit('e'.repeat(40), 'Only')],
         getTagTips: () => [{ name: 'v2', oid: 'e'.repeat(40) }],
+        getBranchHistoryStatus: () => null,
       });
 
       (el as any).syncGraphPaletteData();
@@ -266,6 +272,7 @@ describe('app-shell render-path memoisation', () => {
         repositoryPath: '/repo/one',
         getLoadedCommits: () => [makeCommit('f'.repeat(40), 'Only')],
         getTagTips: () => [{ name: 'v1', oid: 'f'.repeat(40) }],
+        getBranchHistoryStatus: () => null,
       });
       (el as any).syncGraphPaletteData();
       expect((el as any).graphPaletteCommits).to.have.length(1);
@@ -284,6 +291,7 @@ describe('app-shell render-path memoisation', () => {
         repositoryPath: '/repo/one',
         getLoadedCommits: () => commits,
         getTagTips: () => [{ name: 'v9', oid: 'a'.repeat(40) }],
+        getBranchHistoryStatus: () => null,
       });
 
       // No repository open: openCommandPalette takes the no-repo branch and
