@@ -994,6 +994,87 @@ describe('gn-toolbar repository tabs', () => {
       expect(repositoryStore.getState().error).to.contain('not a git repository');
     });
   });
+
+  describe('open multiple repositories', () => {
+    beforeEach(() => {
+      uiStore.setState({ toasts: [] });
+    });
+
+    it('opens all selected repositories and shows a success toast', async () => {
+      mockInvoke = (command: string, args?: unknown) => {
+        if (command === 'plugin:dialog|open') {
+          return Promise.resolve(['/repos/alpha', '/repos/beta']);
+        }
+        if (command === 'open_repository') {
+          const path = (args as { path?: string } | undefined)?.path ?? '';
+          const name = path.split('/').pop() || path;
+          return Promise.resolve(mockRepo(path, name));
+        }
+        return Promise.resolve(null);
+      };
+
+      const el = await createToolbar();
+      await (el as unknown as { handleOpenRepo: () => Promise<void> }).handleOpenRepo();
+
+      const state = repositoryStore.getState();
+      expect(state.openRepositories.map((r) => r.repository.path)).to.deep.equal([
+        '/repos/alpha',
+        '/repos/beta',
+      ]);
+      expect(state.activeIndex).to.equal(1);
+
+      const toasts = uiStore.getState().toasts;
+      const successToast = toasts.find((t) => t.type === 'success');
+      expect(successToast, 'a success toast is surfaced to the user').to.exist;
+      expect(successToast!.message).to.equal('Opened 2 repositories');
+    });
+
+    it('opens valid repositories and surfaces warning and error toasts on partial failure', async () => {
+      mockInvoke = (command: string, args?: unknown) => {
+        if (command === 'plugin:dialog|open') {
+          return Promise.resolve(['/repos/alpha', '/not/a/repo']);
+        }
+        if (command === 'open_repository') {
+          const path = (args as { path?: string } | undefined)?.path ?? '';
+          if (path === '/not/a/repo') {
+            return Promise.reject({ message: 'not a git repository' });
+          }
+          const name = path.split('/').pop() || path;
+          return Promise.resolve(mockRepo(path, name));
+        }
+        return Promise.resolve(null);
+      };
+
+      const el = await createToolbar();
+      await (el as unknown as { handleOpenRepo: () => Promise<void> }).handleOpenRepo();
+
+      const state = repositoryStore.getState();
+      expect(state.openRepositories.map((r) => r.repository.path)).to.deep.equal(['/repos/alpha']);
+
+      const toasts = uiStore.getState().toasts;
+      const warningToast = toasts.find((t) => t.type === 'warning');
+      const errorToast = toasts.find((t) => t.type === 'error');
+      expect(warningToast, 'a warning toast summarizes partial success').to.exist;
+      expect(warningToast!.message).to.equal('Opened 1 of 2 repositories');
+      expect(errorToast, 'an error toast surfaces the failed repository message').to.exist;
+      expect(errorToast!.message).to.contain('not a git repository');
+    });
+
+    for (const dialogResult of [null, []] as Array<null | string[]>) {
+      it(`does not modify the store or emit toasts when cancelled (${JSON.stringify(dialogResult)})`, async () => {
+        mockInvoke = (command: string) => {
+          if (command === 'plugin:dialog|open') return Promise.resolve(dialogResult);
+          return Promise.resolve(null);
+        };
+
+        const el = await createToolbar();
+        await (el as unknown as { handleOpenRepo: () => Promise<void> }).handleOpenRepo();
+
+        expect(repositoryStore.getState().openRepositories).to.have.lengthOf(0);
+        expect(uiStore.getState().toasts).to.have.lengthOf(0);
+      });
+    }
+  });
 });
 
 describe('gn-toolbar menu bar routed actions', () => {

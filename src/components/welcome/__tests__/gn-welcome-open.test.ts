@@ -138,4 +138,48 @@ describe('gn-welcome repository open', () => {
     expect(toasts[0].message).to.contain('/gone');
     expect(repositoryStore.getState().isLoading).to.equal(false);
   });
+
+  it('opens all selected repositories from handleOpen and emits a success toast', async () => {
+    mockResponses['plugin:dialog|open'] = () => ['/ws/alpha', '/ws/beta'];
+    mockResponses['open_repository'] = (args) => mockRepoPayload(args.path as string);
+    const el = document.createElement('gn-welcome') as HTMLElement;
+
+    await (el as any).handleOpen();
+
+    const state = repositoryStore.getState();
+    expect(state.openRepositories.map((r) => r.repository.path)).to.deep.equal([
+      '/ws/alpha',
+      '/ws/beta',
+    ]);
+    expect(state.activeIndex).to.equal(1);
+
+    const toasts = uiStore.getState().toasts;
+    const successToast = toasts.find((t) => t.type === 'success');
+    expect(successToast).to.exist;
+    expect(successToast!.message).to.equal('Opened 2 repositories');
+  });
+
+  it('opens valid repositories and reports warning and error toasts on partial failure in handleOpen', async () => {
+    mockResponses['plugin:dialog|open'] = () => ['/ws/alpha', '/ws/gone'];
+    mockResponses['open_repository'] = (args) => {
+      if (args.path === '/ws/gone') {
+        throw new Error('failed to open repository: /ws/gone');
+      }
+      return mockRepoPayload(args.path as string);
+    };
+    const el = document.createElement('gn-welcome') as HTMLElement;
+
+    await (el as any).handleOpen();
+
+    const state = repositoryStore.getState();
+    expect(state.openRepositories.map((r) => r.repository.path)).to.deep.equal(['/ws/alpha']);
+
+    const toasts = uiStore.getState().toasts;
+    const warningToast = toasts.find((t) => t.type === 'warning');
+    const errorToast = toasts.find((t) => t.type === 'error');
+    expect(warningToast).to.exist;
+    expect(warningToast!.message).to.equal('Opened 1 of 2 repositories');
+    expect(errorToast).to.exist;
+    expect(errorToast!.message).to.contain('failed to open repository: /ws/gone');
+  });
 });
