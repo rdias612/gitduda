@@ -434,9 +434,6 @@
 <trans-unit id="s3a28f5d7ecab6d1c">
   <source>MCP Client Configuration</source>
   <target>Configuração do cliente MCP</target></trans-unit>
-<trans-unit id="s0487f33d9ddaabde">
-  <source>About</source>
-  <target>Sobre</target></trans-unit>
 <trans-unit id="se19df7d58cd5fff7">
   <source>Version:</source>
   <target>Versão:</target></trans-unit>
@@ -1537,6 +1534,10 @@
 <trans-unit id="saee99ec39a056de3">
   <source>Display the minimap overview strip in the commit graph</source>
   <target>Exibir a faixa de visão geral do minimapa no grafo de commits</target>
+</trans-unit>
+<trans-unit id="s83128cc6be8ddc59">
+  <source>A fully-featured, open-source, cross-platform Git GUI client.</source>
+  <target>Um cliente gráfico Git completo, de código aberto e multiplataforma.</target>
 </trans-unit>
 </body>
 </file>
