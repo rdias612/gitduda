@@ -4,8 +4,9 @@ use std::path::Path;
 use tauri::{command, AppHandle, Emitter, State};
 
 use super::{
-    await_remote_task, ensure_pullable, fetch_late_event, guard_remote_op, late_failure,
-    network_deadline, network_timeout, operation_monitor, transfer_failure,
+    await_remote_task, configure_ssh_non_interactive, ensure_pullable, fetch_late_event,
+    guard_remote_op, late_failure, network_deadline, network_timeout, operation_monitor,
+    run_git_network_command, transfer_failure,
 };
 use crate::error::{GitdudaError, Result};
 use crate::models::{FetchAllResult, RemoteFetchResult, RemoteFetchStatus, RemoteOperationResult};
@@ -780,6 +781,214 @@ pub async fn pull(
     Ok(())
 }
 
+/// Selected transport strategy for an SSH remote fetch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SshFetchTransportPlan {
+    /// Try OpenSSH via `git` CLI first; fall back to Profile HTTPS if auth fails.
+    SshFirstWithHttpsFallback,
+    /// Skip SSH and fetch directly via Profile HTTPS fallback.
+    HttpsFallbackDirect,
+    /// Use OpenSSH via `git` CLI only (no fallback token/canonical URL available).
+    SshOnly,
+}
+
+/// Pure transport decision for SSH remote fetches.
+pub(super) fn select_ssh_fetch_transport(
+    has_ssh_key: bool,
+    has_token: bool,
+    has_canonical_url: bool,
+) -> SshFetchTransportPlan {
+    let can_fallback = has_token && has_canonical_url;
+    match (has_ssh_key, can_fallback) {
+        (true, true) => SshFetchTransportPlan::SshFirstWithHttpsFallback,
+        (false, true) => SshFetchTransportPlan::HttpsFallbackDirect,
+        (_, false) => SshFetchTransportPlan::SshOnly,
+    }
+}
+
+/// Count updated/created/pruned refs from `git fetch` stderr output under `LC_ALL=C`.
+pub(super) fn count_cli_updated_refs(stderr: &str) -> u32 {
+    stderr.lines().filter(|line| line.contains(" -> ")).count() as u32
+}
+
+/// Fetch from an SSH remote via the system `git` CLI (OpenSSH).
+///
+/// Uses `git` CLI instead of `libgit2` so `~/.ssh/config` (`Host` aliases,
+/// custom `IdentityFile`, `IdentitiesOnly`), `core.sshCommand`, and `ssh-agent`
+/// are honoured with full OpenSSH fidelity.
+pub(super) fn fetch_via_cli(
+    path: &str,
+    remote_name: &str,
+    prune: bool,
+    tags: bool,
+    deadline: Option<std::time::Instant>,
+    monitor: &TransferMonitor,
+) -> Result<u32> {
+    let mut cmd = crate::utils::create_command("git");
+    cmd.arg("-C").arg(path).arg("fetch");
+    if prune {
+        cmd.arg("--prune");
+    }
+    if tags {
+        cmd.arg("--tags");
+    }
+    cmd.arg("--").arg(remote_name);
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    configure_ssh_non_interactive(&mut cmd, Some(Path::new(path)));
+
+    let output = run_git_network_command(cmd, monitor, deadline, "Fetch")?;
+
+    if !output.status.success() {
+        let raw_stderr = String::from_utf8_lossy(&output.stderr);
+        let stderr = crate::utils::redact_secrets(
+            &crate::commands::credentials::redact_credentials_in_text(&raw_stderr),
+        );
+        return Err(GitdudaError::OperationFailed(format!(
+            "git fetch failed: {}",
+            stderr.trim()
+        )));
+    }
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    Ok(count_cli_updated_refs(&stderr))
+}
+
+/// Fetch from an SSH remote by rewriting it in-memory to its canonical HTTPS
+/// URL and authenticating with the Profile token via a host-scoped credential
+/// helper (never mutating `.git/config` and never putting tokens in `argv`).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn fetch_via_https_fallback(
+    path: &str,
+    remote_name: &str,
+    original_url: &str,
+    canonical_https_url: &str,
+    prune: bool,
+    tags: bool,
+    token: &str,
+    deadline: Option<std::time::Instant>,
+    monitor: &TransferMonitor,
+) -> Result<u32> {
+    crate::services::security::guard_remote_url(canonical_https_url)?;
+
+    let mut cmd = crate::utils::create_command("git");
+    cmd.arg("-C")
+        .arg(path)
+        .arg("-c")
+        .arg(format!(
+            "url.{}.insteadOf={}",
+            canonical_https_url, original_url
+        ))
+        .arg("fetch");
+    if prune {
+        cmd.arg("--prune");
+    }
+    if tags {
+        cmd.arg("--tags");
+    }
+    cmd.arg("--").arg(remote_name);
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    cmd.stdin(std::process::Stdio::null());
+    crate::utils::apply_token_credential_helper(&mut cmd, token, canonical_https_url);
+
+    let output = run_git_network_command(cmd, monitor, deadline, "Fetch")?;
+
+    if !output.status.success() {
+        let raw_stderr = String::from_utf8_lossy(&output.stderr);
+        let stderr = crate::utils::redact_secrets(
+            &crate::commands::credentials::redact_credentials_in_text(&raw_stderr),
+        );
+        return Err(GitdudaError::OperationFailed(format!(
+            "git fetch failed: {}",
+            stderr.trim()
+        )));
+    }
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    Ok(count_cli_updated_refs(&stderr))
+}
+
+/// Fetch an SSH remote with SSH-first priority and safe fallback to Profile HTTPS.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fetch_ssh_with_fallback(
+    path: &str,
+    remote_name: &str,
+    remote_url: &str,
+    prune: bool,
+    tags: bool,
+    token: Option<&str>,
+    deadline: Option<std::time::Instant>,
+    monitor: &TransferMonitor,
+) -> Result<u32> {
+    let has_ssh_key =
+        crate::services::ssh_config::has_configured_ssh_key(Some(Path::new(path)), remote_url);
+    let non_empty_token = token.map(str::trim).filter(|t| !t.is_empty());
+    let canonical_url = if non_empty_token.is_some() {
+        crate::services::ssh_config::resolve_canonical_https_url(
+            remote_url,
+            dirs::home_dir().as_deref(),
+        )
+    } else {
+        None
+    };
+
+    match select_ssh_fetch_transport(
+        has_ssh_key,
+        non_empty_token.is_some(),
+        canonical_url.is_some(),
+    ) {
+        SshFetchTransportPlan::SshFirstWithHttpsFallback => {
+            match fetch_via_cli(path, remote_name, prune, tags, deadline, monitor) {
+                Ok(refs_updated) => Ok(refs_updated),
+                Err(err) if crate::services::ssh_config::is_ssh_auth_failure(&err.to_string()) => {
+                    let (Some(tok), Some(canonical)) = (non_empty_token, canonical_url.as_deref())
+                    else {
+                        return Err(err);
+                    };
+                    tracing::info!(
+                        "SSH authentication failed for remote '{}', falling back to HTTPS profile token",
+                        remote_name
+                    );
+                    fetch_via_https_fallback(
+                        path,
+                        remote_name,
+                        remote_url,
+                        canonical,
+                        prune,
+                        tags,
+                        tok,
+                        deadline,
+                        monitor,
+                    )
+                }
+                Err(err) => Err(err),
+            }
+        }
+        SshFetchTransportPlan::HttpsFallbackDirect => {
+            let (Some(tok), Some(canonical)) = (non_empty_token, canonical_url.as_deref()) else {
+                return fetch_via_cli(path, remote_name, prune, tags, deadline, monitor);
+            };
+            tracing::info!(
+                "No SSH key configured for remote '{}', using HTTPS profile token fallback",
+                remote_name
+            );
+            fetch_via_https_fallback(
+                path,
+                remote_name,
+                remote_url,
+                canonical,
+                prune,
+                tags,
+                tok,
+                deadline,
+                monitor,
+            )
+        }
+        SshFetchTransportPlan::SshOnly => {
+            fetch_via_cli(path, remote_name, prune, tags, deadline, monitor)
+        }
+    }
+}
+
 /// Internal fetch without event emission (used by `fetch` and by pull).
 ///
 /// `monitor` carries the user's cancellation token and the progress sink;
@@ -806,6 +1015,25 @@ pub(crate) fn fetch_internal(
     let mut git_remote = repo
         .find_remote(remote_name)
         .map_err(|_| GitdudaError::RemoteNotFound(remote_name.to_string()))?;
+
+    let remote_url = git_remote.url().map(|u| u.to_string());
+    if let Some(ref url) = remote_url {
+        if crate::services::ssh_config::is_ssh_remote(url) {
+            drop(git_remote);
+            drop(repo);
+            fetch_ssh_with_fallback(
+                path,
+                remote_name,
+                url,
+                prune,
+                false,
+                token.as_deref(),
+                deadline,
+                &monitor,
+            )?;
+            return Ok(());
+        }
+    }
 
     let (mut fetch_opts, abort) = credentials_service::get_fetch_options_with_monitor(
         token, deadline,
@@ -948,6 +1176,24 @@ pub(super) fn fetch_single_remote(
     let mut git_remote = repo
         .find_remote(remote_name)
         .map_err(|_| GitdudaError::RemoteNotFound(remote_name.to_string()))?;
+
+    let remote_url = git_remote.url().map(|u| u.to_string());
+    if let Some(ref url) = remote_url {
+        if crate::services::ssh_config::is_ssh_remote(url) {
+            drop(git_remote);
+            drop(repo);
+            return fetch_ssh_with_fallback(
+                path,
+                remote_name,
+                url,
+                prune,
+                tags,
+                token.as_deref(),
+                None,
+                &TransferMonitor::disabled(),
+            );
+        }
+    }
 
     // Collect refspecs
     let mut refspecs: Vec<String> = git_remote

@@ -9,13 +9,14 @@ mod push_ops;
 #[path = "remote/remote_tests.rs"]
 mod test_suite;
 
-pub(crate) use fetch_pull::resolve_fetch_remote;
 pub use fetch_pull::*;
 #[cfg(test)]
 use fetch_pull::{
-    fast_forward_to, fetch_internal, fetch_single_remote, merge_fetched_commit, pull_branch,
-    pull_should_rebase,
+    count_cli_updated_refs, fast_forward_to, fetch_internal, fetch_single_remote,
+    fetch_via_https_fallback, merge_fetched_commit, pull_branch, pull_should_rebase,
+    select_ssh_fetch_transport, SshFetchTransportPlan,
 };
+pub(crate) use fetch_pull::{fetch_ssh_with_fallback, resolve_fetch_remote};
 
 #[cfg(test)]
 use push_ops::push_branch;
@@ -350,6 +351,166 @@ fn network_timeout(timeout_secs: Option<u64>) -> Option<std::time::Duration> {
 /// blocking task — the same thing `clone_repository` computes for its own.
 fn network_deadline(timeout_secs: Option<u64>) -> Option<std::time::Instant> {
     network_timeout(timeout_secs).map(|d| std::time::Instant::now() + d)
+}
+
+/// How polling a spawned network `git` child process ended.
+pub(crate) enum NetworkChildOutcome {
+    Finished(std::process::ExitStatus),
+    Cancelled,
+    TimedOut,
+    WaitFailed(String),
+}
+
+/// Poll a spawned network `git` child to completion, honouring cancellation and
+/// an optional wall-clock deadline only while the child is genuinely still
+/// running (reap-first ordering so an already-exited child keeps its real
+/// status).
+pub(crate) fn poll_network_child(
+    child: &mut std::process::Child,
+    monitor: &TransferMonitor,
+    deadline: Option<std::time::Instant>,
+) -> NetworkChildOutcome {
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return NetworkChildOutcome::Finished(status),
+            Ok(None) => {}
+            Err(e) => return NetworkChildOutcome::WaitFailed(e.to_string()),
+        }
+
+        if monitor.is_cancelled() {
+            return NetworkChildOutcome::Cancelled;
+        }
+
+        if crate::utils::deadline_passed(deadline) {
+            return NetworkChildOutcome::TimedOut;
+        }
+
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+/// Kill and reap a child the poll gave up on, preserving a `success()` exit
+/// status if the child finished in the narrow window between `try_wait` and
+/// `kill`.
+pub(crate) fn reap_abandoned_child(
+    child: &mut std::process::Child,
+    abnormal: NetworkChildOutcome,
+) -> NetworkChildOutcome {
+    let _ = child.kill();
+    match child.wait() {
+        Ok(status) if status.success() => NetworkChildOutcome::Finished(status),
+        _ => abnormal,
+    }
+}
+
+/// Run a prepared network `git` CLI command to completion with dedicated
+/// `stdout`/`stderr` drain threads, cancellation and deadline enforcement, and
+/// Output-panel reporting via [`crate::utils::GitCommand::report_run`].
+pub(crate) fn run_git_network_command(
+    mut cmd: crate::utils::GitCommand,
+    monitor: &TransferMonitor,
+    deadline: Option<std::time::Instant>,
+    op_label: &str,
+) -> Result<std::process::Output> {
+    if monitor.is_cancelled() {
+        return Err(GitdudaError::OperationCancelled);
+    }
+
+    if crate::utils::deadline_passed(deadline) {
+        return Err(GitdudaError::OperationTimeout(format!(
+            "{} operation timed out",
+            op_label
+        )));
+    }
+
+    let started = std::time::Instant::now();
+    let op_lower = op_label.to_ascii_lowercase();
+
+    cmd.stdout(std::process::Stdio::piped());
+    cmd.stderr(std::process::Stdio::piped());
+
+    let mut child = cmd.spawn().map_err(|e| {
+        GitdudaError::OperationFailed(format!("Failed to execute git {}: {}", op_lower, e))
+    })?;
+
+    let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut pipe) = pipe {
+                use std::io::Read;
+                let _ = pipe.read_to_end(&mut buf);
+            }
+            buf
+        })
+    };
+    let stdout_reader = drain(
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
+    );
+    let stderr_reader = drain(
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
+    );
+
+    let outcome = match poll_network_child(&mut child, monitor, deadline) {
+        finished @ NetworkChildOutcome::Finished(_) => finished,
+        abnormal => reap_abandoned_child(&mut child, abnormal),
+    };
+    let status = match outcome {
+        NetworkChildOutcome::Finished(status) => status,
+        abnormal => {
+            let _ = stdout_reader.join();
+            let _ = stderr_reader.join();
+            return Err(match abnormal {
+                NetworkChildOutcome::Cancelled => GitdudaError::OperationCancelled,
+                NetworkChildOutcome::TimedOut => {
+                    GitdudaError::OperationTimeout(format!("{} operation timed out", op_label))
+                }
+                NetworkChildOutcome::WaitFailed(e) => GitdudaError::OperationFailed(format!(
+                    "Failed to wait for git {}: {}",
+                    op_lower, e
+                )),
+                NetworkChildOutcome::Finished(_) => unreachable!("handled above"),
+            });
+        }
+    };
+
+    let output = std::process::Output {
+        status,
+        stdout: stdout_reader.join().unwrap_or_default(),
+        stderr: stderr_reader.join().unwrap_or_default(),
+    };
+    cmd.report_run(started, &output);
+    Ok(output)
+}
+
+/// Configure a `git` CLI subprocess for non-interactive OpenSSH execution.
+///
+/// Always redirects `stdin` to null so SSH cannot hang waiting for interactive
+/// prompts. Sets `GIT_SSH_COMMAND="ssh -o BatchMode=yes"` only when the user
+/// has neither `GIT_SSH_COMMAND` in the environment nor `core.sshCommand` in
+/// Git config, preserving custom SSH commands intact.
+pub(crate) fn configure_ssh_non_interactive(
+    cmd: &mut crate::utils::GitCommand,
+    repo_path: Option<&Path>,
+) {
+    let has_env_git_ssh_command = std::env::var_os("GIT_SSH_COMMAND").is_some();
+    configure_ssh_non_interactive_with_env(cmd, repo_path, has_env_git_ssh_command);
+}
+
+fn configure_ssh_non_interactive_with_env(
+    cmd: &mut crate::utils::GitCommand,
+    repo_path: Option<&Path>,
+    has_env_git_ssh_command: bool,
+) {
+    cmd.stdin(std::process::Stdio::null());
+    if !has_env_git_ssh_command && !crate::services::ssh_config::has_core_ssh_command(repo_path) {
+        cmd.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
+    }
 }
 
 /// Await a spawned remote operation under `timeout`, without abandoning it.

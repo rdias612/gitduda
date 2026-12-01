@@ -3207,4 +3207,189 @@ mod tests {
             "expected clear gone-upstream message, got: {msg}"
         );
     }
+
+    // ---- SSH / Profile coexistence: CLI fetch, non-interactive SSH, transport & timeout ----
+
+    #[test]
+    fn count_cli_updated_refs_counts_branch_tag_forced_and_pruned_updates() {
+        let stderr = "\
+From github-rdias612:rdias612/racha
+   a1b2c3d..e4f5a6b  main       -> origin/main
+ * [new branch]      feature    -> origin/feature
+ * [new tag]         v1.0.0     -> v1.0.0
+ + 1111111...2222222 hotfix     -> origin/hotfix  (forced update)
+ - [deleted]         (none)     -> origin/old-branch
+remote: Enumerating objects: 5, done.
+";
+        assert_eq!(count_cli_updated_refs(stderr), 5);
+        assert_eq!(count_cli_updated_refs(""), 0);
+        assert_eq!(
+            count_cli_updated_refs("From github.com:org/repo\nAlready up to date.\n"),
+            0
+        );
+    }
+
+    #[test]
+    fn configure_ssh_non_interactive_sets_batch_mode_when_no_custom_ssh_command() {
+        let repo = TestRepo::with_initial_commit();
+        let mut cmd = create_command("git");
+
+        configure_ssh_non_interactive_with_env(&mut cmd, Some(&repo.path), false);
+
+        let ssh_env = cmd
+            .get_envs()
+            .find(|(k, _)| *k == std::ffi::OsStr::new("GIT_SSH_COMMAND"))
+            .and_then(|(_, v)| v.and_then(|s| s.to_str()));
+        assert_eq!(ssh_env, Some("ssh -o BatchMode=yes"));
+    }
+
+    #[test]
+    fn configure_ssh_non_interactive_respects_existing_env_git_ssh_command() {
+        let repo = TestRepo::with_initial_commit();
+        let mut cmd = create_command("git");
+
+        configure_ssh_non_interactive_with_env(&mut cmd, Some(&repo.path), true);
+
+        let ssh_env = cmd
+            .get_envs()
+            .find(|(k, _)| *k == std::ffi::OsStr::new("GIT_SSH_COMMAND"));
+        assert!(
+            ssh_env.is_none(),
+            "existing GIT_SSH_COMMAND in environment must not be overridden"
+        );
+    }
+
+    #[test]
+    fn configure_ssh_non_interactive_respects_repo_core_ssh_command() {
+        let repo = TestRepo::with_initial_commit();
+        repo.repo()
+            .config()
+            .unwrap()
+            .set_str(
+                "core.sshCommand",
+                "ssh -i /custom/key -o IdentitiesOnly=yes",
+            )
+            .unwrap();
+
+        let mut cmd = create_command("git");
+        configure_ssh_non_interactive_with_env(&mut cmd, Some(&repo.path), false);
+
+        let ssh_env = cmd
+            .get_envs()
+            .find(|(k, _)| *k == std::ffi::OsStr::new("GIT_SSH_COMMAND"));
+        assert!(
+            ssh_env.is_none(),
+            "user-configured core.sshCommand must not be overridden by GIT_SSH_COMMAND"
+        );
+    }
+
+    #[test]
+    fn select_ssh_fetch_transport_chooses_expected_strategy() {
+        assert_eq!(
+            select_ssh_fetch_transport(true, true, true),
+            SshFetchTransportPlan::SshFirstWithHttpsFallback
+        );
+        assert_eq!(
+            select_ssh_fetch_transport(false, true, true),
+            SshFetchTransportPlan::HttpsFallbackDirect
+        );
+        assert_eq!(
+            select_ssh_fetch_transport(true, false, true),
+            SshFetchTransportPlan::SshOnly
+        );
+        assert_eq!(
+            select_ssh_fetch_transport(true, true, false),
+            SshFetchTransportPlan::SshOnly
+        );
+        assert_eq!(
+            select_ssh_fetch_transport(false, false, true),
+            SshFetchTransportPlan::SshOnly
+        );
+        assert_eq!(
+            select_ssh_fetch_transport(false, true, false),
+            SshFetchTransportPlan::SshOnly
+        );
+    }
+
+    #[test]
+    fn run_git_network_command_aborts_on_cancelled_monitor() {
+        let mut cmd = create_command("git");
+        cmd.arg("hash-object").arg("--stdin");
+        cmd.stdin(std::process::Stdio::piped());
+
+        let (monitor, token, _events) = cancellable_monitor("op-net-cancel");
+        token.cancel();
+
+        let err = run_git_network_command(cmd, &monitor, None, "Fetch")
+            .expect_err("a cancelled network command must fail with OperationCancelled");
+        assert!(matches!(err, GitdudaError::OperationCancelled));
+    }
+
+    #[test]
+    fn run_git_network_command_aborts_when_deadline_has_passed() {
+        let mut cmd = create_command("git");
+        cmd.arg("hash-object").arg("--stdin");
+        cmd.stdin(std::process::Stdio::piped());
+
+        let expired = Some(Instant::now() - Duration::from_secs(1));
+        let err = run_git_network_command(cmd, &TransferMonitor::disabled(), expired, "Fetch")
+            .expect_err("an expired deadline must fail with OperationTimeout");
+        assert!(matches!(err, GitdudaError::OperationTimeout(_)));
+    }
+
+    #[test]
+    fn poll_network_child_times_out_for_running_child() {
+        let mut child = still_running_child();
+        let expired = Some(Instant::now() - Duration::from_secs(1));
+
+        let outcome = poll_network_child(&mut child, &TransferMonitor::disabled(), expired);
+
+        let _ = child.kill();
+        let _ = child.wait();
+
+        assert!(
+            matches!(outcome, NetworkChildOutcome::TimedOut),
+            "a still-running child past its deadline must report TimedOut"
+        );
+    }
+
+    #[test]
+    fn fetch_via_https_fallback_is_blocked_by_offline_mode_and_allowlist() {
+        let repo = TestRepo::with_initial_commit();
+        repo.add_remote("origin", "git@github-rdias612:rdias612/racha.git");
+
+        {
+            let _guard = crate::services::security::test_support::offline();
+            let err = fetch_via_https_fallback(
+                &repo.path_str(),
+                "origin",
+                "git@github-rdias612:rdias612/racha.git",
+                "https://github.com/rdias612/racha.git",
+                false,
+                false,
+                "ghp_testtoken1234567890",
+                None,
+                &TransferMonitor::disabled(),
+            )
+            .expect_err("offline mode must block HTTPS fallback before spawning git");
+            assert!(matches!(err, GitdudaError::NetworkBlocked(_)));
+        }
+
+        {
+            let _guard = crate::services::security::test_support::allowlist(&["gitlab.com"]);
+            let err = fetch_via_https_fallback(
+                &repo.path_str(),
+                "origin",
+                "git@github-rdias612:rdias612/racha.git",
+                "https://github.com/rdias612/racha.git",
+                false,
+                false,
+                "ghp_testtoken1234567890",
+                None,
+                &TransferMonitor::disabled(),
+            )
+            .expect_err("allowlist must block canonical HTTPS host not on the list");
+            assert!(matches!(err, GitdudaError::NetworkBlocked(_)));
+        }
+    }
 }

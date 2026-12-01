@@ -440,144 +440,60 @@ pub(super) enum PushOutcome {
     WaitFailed(String),
 }
 
+impl From<super::NetworkChildOutcome> for PushOutcome {
+    fn from(outcome: super::NetworkChildOutcome) -> Self {
+        match outcome {
+            super::NetworkChildOutcome::Finished(status) => Self::Finished(status),
+            super::NetworkChildOutcome::Cancelled => Self::Cancelled,
+            super::NetworkChildOutcome::WaitFailed(e) => Self::WaitFailed(e),
+            super::NetworkChildOutcome::TimedOut => {
+                unreachable!("push polling does not pass an in-process deadline")
+            }
+        }
+    }
+}
+
+impl From<PushOutcome> for super::NetworkChildOutcome {
+    fn from(outcome: PushOutcome) -> Self {
+        match outcome {
+            PushOutcome::Finished(status) => Self::Finished(status),
+            PushOutcome::Cancelled => Self::Cancelled,
+            PushOutcome::WaitFailed(e) => Self::WaitFailed(e),
+        }
+    }
+}
+
 /// Poll a spawned `git push` to completion, honouring a cancellation only for
 /// as long as the child is genuinely still running.
 ///
-/// The reap comes FIRST and the sleep last, deliberately. Reading the cancel
-/// flag before `try_wait` reported pushes that had already landed as
-/// cancelled: the poll sleeps 100ms between iterations, so a push that exited
-/// during a sleep, followed by a Cancel click before the loop woke, took the
-/// cancel branch on the next iteration — `kill` was a no-op on the exited
-/// child, the real exit status was thrown away, and the user was told "Push
-/// cancelled" for a `--force-with-lease` that had already overwritten the
-/// remote branch (no Output panel entry, no sidebar refresh). Reaping first
-/// keeps the invariant the frontend is documented on in
-/// `services/git.service.ts`: OPERATION_CANCELLED is only ever returned for a
-/// push that really was aborted. `commands::repository`'s CLI clone polls the
-/// same way.
+/// Thin wrapper around [`super::poll_network_child`] preserving the
+/// `PushOutcome` contract covered by unit tests.
 pub(super) fn poll_push_child(
     child: &mut std::process::Child,
     monitor: &TransferMonitor,
 ) -> PushOutcome {
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return PushOutcome::Finished(status),
-            Ok(None) => {}
-            Err(e) => return PushOutcome::WaitFailed(e.to_string()),
-        }
-
-        if monitor.is_cancelled() {
-            return PushOutcome::Cancelled;
-        }
-
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
+    super::poll_network_child(child, monitor, None).into()
 }
 
 /// Kill and reap a child the poll gave up on, and say what it really was.
 ///
-/// `poll_push_child` reads the cancel flag AFTER `try_wait` reports the child
-/// still running, so a push that exits between those two reads is handed over
-/// as `Cancelled`: the kill below is a no-op on it, and reaping it as
-/// cancelled would throw its real exit status away — the same misreport the
-/// reap-first ordering exists to prevent, shrunk from the 100ms sleep to a
-/// few instructions but not closed. The status `wait` returns after the kill
-/// is the truth: a `success()` there is a push that landed on the remote, and
-/// the user has to be told so. A killed child does not report success (it is
-/// signalled on Unix and exits non-zero on Windows), so a push that really
-/// was stopped stays cancelled.
+/// Thin wrapper around [`super::reap_abandoned_child`] preserving the
+/// `PushOutcome` contract covered by unit tests.
 pub(super) fn reap_abandoned_push(
     child: &mut std::process::Child,
     abnormal: PushOutcome,
 ) -> PushOutcome {
-    let _ = child.kill();
-    match child.wait() {
-        Ok(status) if status.success() => PushOutcome::Finished(status),
-        _ => abnormal,
-    }
+    super::reap_abandoned_child(child, abnormal.into()).into()
 }
 
 /// Run a prepared `git push` to completion, killing it if the user cancels.
 ///
-/// `Command::output()` blocks until the child exits, which is why the force
-/// push had no cancellation point at all. Spawning and polling gives it one.
-/// Both pipes are drained on their own threads: git push writes its progress
-/// to stderr, and leaving a piped stream unread deadlocks the child once the
-/// pipe buffer fills — the same trap `clone_repository` documents.
+/// Thin wrapper around [`super::run_git_network_command`].
 pub(super) fn run_push_command(
-    mut cmd: crate::utils::GitCommand,
+    cmd: crate::utils::GitCommand,
     monitor: &TransferMonitor,
 ) -> Result<std::process::Output> {
-    if monitor.is_cancelled() {
-        return Err(GitdudaError::OperationCancelled);
-    }
-
-    // The child is driven by hand below so a cancellation can kill it, which
-    // means `GitCommand::output()` never runs and never reports the push to the
-    // Output panel. Time it here and report the result explicitly instead.
-    let started = std::time::Instant::now();
-
-    cmd.stdout(std::process::Stdio::piped());
-    cmd.stderr(std::process::Stdio::piped());
-
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| GitdudaError::OperationFailed(format!("Failed to execute git push: {}", e)))?;
-
-    let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            if let Some(mut pipe) = pipe {
-                use std::io::Read;
-                let _ = pipe.read_to_end(&mut buf);
-            }
-            buf
-        })
-    };
-    let stdout_reader = drain(
-        child
-            .stdout
-            .take()
-            .map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
-    );
-    let stderr_reader = drain(
-        child
-            .stderr
-            .take()
-            .map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
-    );
-
-    // Single exit path for every abnormal outcome, the shape the CLI clone in
-    // `commands::repository` uses: kill the child and join the drain threads
-    // once, instead of repeating that in each early return.
-    let outcome = match poll_push_child(&mut child, monitor) {
-        finished @ PushOutcome::Finished(_) => finished,
-        // Killed and reaped before returning: an orphaned `git push` would
-        // keep talking to the remote after the user was told it stopped.
-        abnormal => reap_abandoned_push(&mut child, abnormal),
-    };
-    let status = match outcome {
-        PushOutcome::Finished(status) => status,
-        abnormal => {
-            let _ = stdout_reader.join();
-            let _ = stderr_reader.join();
-            return Err(match abnormal {
-                PushOutcome::Cancelled => GitdudaError::OperationCancelled,
-                PushOutcome::WaitFailed(e) => {
-                    GitdudaError::OperationFailed(format!("Failed to wait for git push: {}", e))
-                }
-                PushOutcome::Finished(_) => unreachable!("handled above"),
-            });
-        }
-    };
-
-    let output = std::process::Output {
-        status,
-        stdout: stdout_reader.join().unwrap_or_default(),
-        stderr: stderr_reader.join().unwrap_or_default(),
-    };
-    cmd.report_run(started, &output);
-    Ok(output)
+    super::run_git_network_command(cmd, monitor, None, "Push")
 }
 
 /// Push via git CLI (used for --force-with-lease and --tags which git2 doesn't support)
