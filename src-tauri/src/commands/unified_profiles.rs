@@ -380,11 +380,50 @@ pub async fn get_profile_preferred_account(
         .cloned())
 }
 
-/// Resolve the preferred account for a repository, accounting for account-level
-/// URL patterns.
+/// Resolve the preferred account for a repository against a given config and
+/// optional home directory (for `~/.ssh/config` alias expansion).
 ///
 /// Precedence (most repo-specific first):
-/// 1. An account of `integration_type` whose `url_patterns` match `repo_url`.
+/// 1. Account `url_patterns` matching the original `repo_url`.
+/// 2. When `repo_url` is an SSH remote, account `url_patterns` matching its
+///    canonical `https://` URL expanded from `~/.ssh/config`.
+/// 3. The profile's explicit `default_accounts[integration_type]`.
+/// 4. The global default account for the type.
+fn resolve_repository_preferred_account(
+    config: &UnifiedProfilesConfig,
+    profile_id: &str,
+    integration_type: &IntegrationType,
+    repo_url: Option<&str>,
+    home_dir: Option<&Path>,
+) -> Option<IntegrationAccount> {
+    if let Some(url) = repo_url {
+        if let Some(account) = config.find_account_by_url_pattern(integration_type, url) {
+            return Some(account.clone());
+        }
+        if crate::services::ssh_config::is_ssh_remote(url) {
+            if let Some(canonical_url) =
+                crate::services::ssh_config::resolve_canonical_https_url(url, home_dir)
+            {
+                if let Some(account) =
+                    config.find_account_by_url_pattern(integration_type, &canonical_url)
+                {
+                    return Some(account.clone());
+                }
+            }
+        }
+    }
+
+    config
+        .get_profile_preferred_account(profile_id, integration_type)
+        .cloned()
+}
+
+/// Resolve the preferred account for a repository, accounting for account-level
+/// URL patterns (including SSH `Host` alias expansion via `~/.ssh/config`).
+///
+/// Precedence (most repo-specific first):
+/// 1. An account of `integration_type` whose `url_patterns` match `repo_url`
+///    (or its canonical HTTPS URL when `repo_url` is an SSH remote).
 /// 2. The profile's explicit `default_accounts[integration_type]`.
 /// 3. The global default account for the type.
 #[command]
@@ -394,14 +433,56 @@ pub async fn get_repository_preferred_account(
     repo_url: Option<String>,
 ) -> Result<Option<IntegrationAccount>> {
     let config = load_unified_profiles_config()?;
-    Ok(config
-        .get_repository_preferred_account(&profile_id, &integration_type, repo_url.as_deref())
-        .cloned())
+    let home_dir = dirs::home_dir();
+    Ok(resolve_repository_preferred_account(
+        &config,
+        &profile_id,
+        &integration_type,
+        repo_url.as_deref(),
+        home_dir.as_deref(),
+    ))
 }
 
 // =============================================================================
 // Profile Detection and Assignment Commands
 // =============================================================================
+
+/// Detect the profile for a repository given its path, optional remote URL, and
+/// optional home directory (for `~/.ssh/config` alias expansion).
+///
+/// Precedence:
+/// 1. Manual repository assignment.
+/// 2. Profile `url_patterns` matching the original `remote_url`.
+/// 3. When `remote_url` is an SSH remote, profile `url_patterns` matching its
+///    canonical `https://` URL expanded from `~/.ssh/config`.
+/// 4. The default profile.
+fn detect_profile_for_remote_url(
+    config: &UnifiedProfilesConfig,
+    repo_path: &str,
+    remote_url: Option<&str>,
+    home_dir: Option<&Path>,
+) -> Option<UnifiedProfile> {
+    if let Some(profile) = config.get_assigned_profile(repo_path) {
+        return Some(profile.clone());
+    }
+
+    if let Some(url) = remote_url {
+        if let Some(profile) = config.find_matching_profile(url) {
+            return Some(profile.clone());
+        }
+        if crate::services::ssh_config::is_ssh_remote(url) {
+            if let Some(canonical_url) =
+                crate::services::ssh_config::resolve_canonical_https_url(url, home_dir)
+            {
+                if let Some(profile) = config.find_matching_profile(&canonical_url) {
+                    return Some(profile.clone());
+                }
+            }
+        }
+    }
+
+    config.get_default_profile().cloned()
+}
 
 /// Detect which profile should be used for a repository based on URL patterns
 #[command]
@@ -409,20 +490,19 @@ pub async fn detect_unified_profile_for_repository(path: String) -> Result<Optio
     let config = load_unified_profiles_config()?;
     let repo_path = Path::new(&path);
 
-    // First check for manual assignment
+    // First check for manual assignment (avoids spawning git when already assigned)
     if let Some(profile) = config.get_assigned_profile(&path) {
         return Ok(Some(profile.clone()));
     }
 
-    // Get the remote URL and try to match
-    if let Some(remote_url) = get_remote_url(repo_path) {
-        if let Some(profile) = config.find_matching_profile(&remote_url) {
-            return Ok(Some(profile.clone()));
-        }
-    }
-
-    // Return default profile if no match
-    Ok(config.get_default_profile().cloned())
+    let remote_url = get_remote_url(repo_path);
+    let home_dir = dirs::home_dir();
+    Ok(detect_profile_for_remote_url(
+        &config,
+        &path,
+        remote_url.as_deref(),
+        home_dir.as_deref(),
+    ))
 }
 
 /// Get the assigned profile for a repository (checking assignment first, then auto-detect)
@@ -1888,5 +1968,162 @@ mod tests {
             0o600,
             "config file must be owner-read/write only (0600)"
         );
+    }
+
+    // =========================================================================
+    // SSH alias expansion in profile detection & preferred account resolution
+    // =========================================================================
+
+    fn write_test_ssh_config(home_dir: &Path, content: &str) {
+        let ssh_dir = home_dir.join(".ssh");
+        std::fs::create_dir_all(&ssh_dir).expect("create .ssh dir");
+        std::fs::write(ssh_dir.join("config"), content).expect("write ssh config");
+    }
+
+    #[test]
+    fn test_detect_profile_expands_ssh_host_alias() {
+        let temp_home = tempfile::tempdir().expect("create temp home");
+        write_test_ssh_config(
+            temp_home.path(),
+            "Host github-rdias612\n    HostName github.com\n    User git\n",
+        );
+
+        let mut config = UnifiedProfilesConfig::default();
+
+        let mut default_profile = UnifiedProfile::new(
+            "Default".to_string(),
+            "Default User".to_string(),
+            "default@example.com".to_string(),
+        );
+        default_profile.is_default = true;
+        config.save_profile(default_profile);
+
+        let mut personal_profile = UnifiedProfile::new(
+            "Personal".to_string(),
+            "Rodrigo".to_string(),
+            "rdias612@example.com".to_string(),
+        );
+        personal_profile.url_patterns = vec!["https://github.com/rdias612/*".to_string()];
+        let personal_id = personal_profile.id.clone();
+        config.save_profile(personal_profile);
+
+        let detected = detect_profile_for_remote_url(
+            &config,
+            "/tmp/racha",
+            Some("git@github-rdias612:rdias612/racha.git"),
+            Some(temp_home.path()),
+        );
+        assert_eq!(detected.map(|p| p.id), Some(personal_id));
+    }
+
+    #[test]
+    fn test_detect_profile_explicit_alias_pattern_takes_precedence() {
+        let temp_home = tempfile::tempdir().expect("create temp home");
+        write_test_ssh_config(
+            temp_home.path(),
+            "Host github-rdias612\n    HostName github.com\n",
+        );
+
+        let mut config = UnifiedProfilesConfig::default();
+
+        let mut canonical_profile = UnifiedProfile::new(
+            "Canonical".to_string(),
+            "Canonical".to_string(),
+            "canonical@example.com".to_string(),
+        );
+        canonical_profile.url_patterns = vec!["https://github.com/rdias612/*".to_string()];
+        config.save_profile(canonical_profile);
+
+        let mut alias_profile = UnifiedProfile::new(
+            "Alias Specific".to_string(),
+            "Alias".to_string(),
+            "alias@example.com".to_string(),
+        );
+        alias_profile.url_patterns = vec!["github-rdias612/rdias612/*".to_string()];
+        let alias_id = alias_profile.id.clone();
+        config.save_profile(alias_profile);
+
+        let detected = detect_profile_for_remote_url(
+            &config,
+            "/tmp/racha",
+            Some("git@github-rdias612:rdias612/racha.git"),
+            Some(temp_home.path()),
+        );
+        assert_eq!(detected.map(|p| p.id), Some(alias_id));
+    }
+
+    #[test]
+    fn test_preferred_account_canonical_tier1_wins_over_profile_and_global_defaults() {
+        let temp_home = tempfile::tempdir().expect("create temp home");
+        write_test_ssh_config(
+            temp_home.path(),
+            "Host github-rdias612\n    HostName github.com\n",
+        );
+
+        let mut config = UnifiedProfilesConfig::default();
+
+        let mut global_default = IntegrationAccount::new_github("Global Default".to_string());
+        global_default.is_default = true;
+        config.save_account(global_default);
+
+        let profile_default = IntegrationAccount::new_github("Profile Default".to_string());
+        let profile_default_id = profile_default.id.clone();
+        config.save_account(profile_default);
+
+        let mut rdias_account = IntegrationAccount::new_github("rdias612".to_string());
+        rdias_account.url_patterns = vec!["https://github.com/rdias612/*".to_string()];
+        let rdias_id = rdias_account.id.clone();
+        config.save_account(rdias_account);
+
+        let mut profile = UnifiedProfile::new(
+            "Work".to_string(),
+            "Work User".to_string(),
+            "work@example.com".to_string(),
+        );
+        profile.set_default_account(IntegrationType::GitHub, profile_default_id);
+        let profile_id = profile.id.clone();
+        config.save_profile(profile);
+
+        let preferred = resolve_repository_preferred_account(
+            &config,
+            &profile_id,
+            &IntegrationType::GitHub,
+            Some("git@github-rdias612:rdias612/racha.git"),
+            Some(temp_home.path()),
+        );
+        assert_eq!(
+            preferred.map(|a| a.id),
+            Some(rdias_id),
+            "Tier 1 canonical URL match must beat profile and global defaults"
+        );
+    }
+
+    #[test]
+    fn test_preferred_account_explicit_alias_pattern_beats_canonical_pattern() {
+        let temp_home = tempfile::tempdir().expect("create temp home");
+        write_test_ssh_config(
+            temp_home.path(),
+            "Host github-rdias612\n    HostName github.com\n",
+        );
+
+        let mut config = UnifiedProfilesConfig::default();
+
+        let mut canonical_account = IntegrationAccount::new_github("Canonical".to_string());
+        canonical_account.url_patterns = vec!["https://github.com/rdias612/*".to_string()];
+        config.save_account(canonical_account);
+
+        let mut alias_account = IntegrationAccount::new_github("Alias".to_string());
+        alias_account.url_patterns = vec!["github-rdias612/rdias612/*".to_string()];
+        let alias_id = alias_account.id.clone();
+        config.save_account(alias_account);
+
+        let preferred = resolve_repository_preferred_account(
+            &config,
+            "any-profile",
+            &IntegrationType::GitHub,
+            Some("git@github-rdias612:rdias612/racha.git"),
+            Some(temp_home.path()),
+        );
+        assert_eq!(preferred.map(|a| a.id), Some(alias_id));
     }
 }

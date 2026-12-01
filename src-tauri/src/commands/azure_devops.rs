@@ -347,6 +347,7 @@ pub async fn detect_ado_repo(
         let remotes = repo
             .remotes()
             .map_err(|e| GitdudaError::OperationFailed(format!("Failed to get remotes: {}", e)))?;
+        let home_dir = dirs::home_dir();
 
         for candidate in remotes.iter().flatten().flatten() {
             if remote_name
@@ -357,7 +358,8 @@ pub async fn detect_ado_repo(
             }
             if let Ok(remote) = repo.find_remote(candidate) {
                 if let Ok(url) = remote.url() {
-                    if let Some(repo_info) = parse_ado_url(url) {
+                    if let Some(repo_info) = parse_ado_url_with_ssh_config(url, home_dir.as_deref())
+                    {
                         return Ok(Some(DetectedAdoRepo {
                             organization: repo_info.0,
                             project: repo_info.1,
@@ -372,6 +374,24 @@ pub async fn detect_ado_repo(
         Ok(None)
     })
     .await
+}
+
+/// Parse Azure DevOps URL, expanding SSH `Host` aliases via `~/.ssh/config` when needed.
+fn parse_ado_url_with_ssh_config(
+    url: &str,
+    home_dir: Option<&std::path::Path>,
+) -> Option<(String, String, String)> {
+    if let Some(parsed) = parse_ado_url(url) {
+        return Some(parsed);
+    }
+    if crate::services::ssh_config::is_ssh_remote(url) {
+        if let Some(canonical) =
+            crate::services::ssh_config::resolve_canonical_https_url(url, home_dir)
+        {
+            return parse_ado_url(&canonical);
+        }
+    }
+    None
 }
 
 /// Get a single pull request by ID
@@ -2857,5 +2877,30 @@ mod tests {
         .await
         .expect_err("offline mode should block add_ado_pr_comment");
         assert!(matches!(post_err, GitdudaError::NetworkBlocked(_)));
+    }
+
+    #[test]
+    fn test_parse_ado_url_with_ssh_config_alias() {
+        let temp_home = tempfile::tempdir().expect("create temp home");
+        let ssh_dir = temp_home.path().join(".ssh");
+        std::fs::create_dir_all(&ssh_dir).expect("create .ssh dir");
+        std::fs::write(
+            ssh_dir.join("config"),
+            "Host work-ado\n    HostName ssh.dev.azure.com\n    User git\n",
+        )
+        .expect("write ssh config");
+
+        let parsed = parse_ado_url_with_ssh_config(
+            "git@work-ado:v3/myorg/myproj/myrepo",
+            Some(temp_home.path()),
+        );
+        assert_eq!(
+            parsed,
+            Some((
+                "myorg".to_string(),
+                "myproj".to_string(),
+                "myrepo".to_string()
+            ))
+        );
     }
 }

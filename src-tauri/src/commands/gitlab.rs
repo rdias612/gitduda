@@ -350,6 +350,7 @@ pub async fn detect_gitlab_repo(
         let remotes = repo
             .remotes()
             .map_err(|e| GitdudaError::OperationFailed(format!("Failed to get remotes: {}", e)))?;
+        let home_dir = dirs::home_dir();
 
         for candidate in remotes.iter().flatten().flatten() {
             if remote_name
@@ -360,7 +361,9 @@ pub async fn detect_gitlab_repo(
             }
             if let Ok(remote) = repo.find_remote(candidate) {
                 if let Ok(url) = remote.url() {
-                    if let Some(repo_info) = parse_gitlab_url(url) {
+                    if let Some(repo_info) =
+                        parse_gitlab_url_with_ssh_config(url, home_dir.as_deref())
+                    {
                         return Ok(Some(DetectedGitLabRepo {
                             instance_url: repo_info.0,
                             project_path: repo_info.1,
@@ -374,6 +377,23 @@ pub async fn detect_gitlab_repo(
         Ok(None)
     })
     .await
+}
+
+/// Parse GitLab URL, expanding SSH `Host` aliases via `~/.ssh/config` when needed.
+fn parse_gitlab_url_with_ssh_config(
+    url: &str,
+    home_dir: Option<&std::path::Path>,
+) -> Option<(String, String)> {
+    if crate::services::ssh_config::is_ssh_remote(url) {
+        if let Some(canonical) =
+            crate::services::ssh_config::resolve_canonical_https_url(url, home_dir)
+        {
+            if let Some(parsed) = parse_gitlab_url(&canonical) {
+                return Some(parsed);
+            }
+        }
+    }
+    parse_gitlab_url(url)
 }
 
 fn parse_gitlab_url(url: &str) -> Option<(String, String)> {
@@ -2106,5 +2126,42 @@ mod tests {
         .await
         .expect_err("offline mode should block add_gitlab_mr_comment");
         assert!(matches!(post_err, GitdudaError::NetworkBlocked(_)));
+    }
+
+    #[test]
+    fn test_parse_gitlab_url_with_ssh_config_alias() {
+        let temp_home = tempfile::tempdir().expect("create temp home");
+        let ssh_dir = temp_home.path().join(".ssh");
+        std::fs::create_dir_all(&ssh_dir).expect("create .ssh dir");
+        std::fs::write(
+            ssh_dir.join("config"),
+            "Host work-gl\n    HostName gitlab.com\n    User git\n\n\
+             Host gitlab-work\n    HostName gitlab.com\n    User git\n",
+        )
+        .expect("write ssh config");
+
+        let parsed = parse_gitlab_url_with_ssh_config(
+            "git@work-gl:team/sub/project.git",
+            Some(temp_home.path()),
+        );
+        assert_eq!(
+            parsed,
+            Some((
+                "https://gitlab.com".to_string(),
+                "team/sub/project".to_string()
+            ))
+        );
+
+        let parsed_gitlab_alias = parse_gitlab_url_with_ssh_config(
+            "git@gitlab-work:team/sub/project.git",
+            Some(temp_home.path()),
+        );
+        assert_eq!(
+            parsed_gitlab_alias,
+            Some((
+                "https://gitlab.com".to_string(),
+                "team/sub/project".to_string()
+            ))
+        );
     }
 }

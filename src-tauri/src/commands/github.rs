@@ -386,6 +386,8 @@ pub async fn detect_github_repo(
         let repo = git2::Repository::open(&path)
             .map_err(|e| GitdudaError::RepositoryNotFound(e.to_string()))?;
 
+        let home_dir = dirs::home_dir();
+
         // Check all remotes for GitHub URLs
         for candidate in repo.remotes()?.iter().flatten().flatten() {
             if remote_name
@@ -396,7 +398,8 @@ pub async fn detect_github_repo(
             }
             if let Ok(remote) = repo.find_remote(candidate) {
                 if let Ok(url) = remote.url() {
-                    if let Some(parsed) = parse_github_url(url) {
+                    if let Some(parsed) = parse_github_url_with_ssh_config(url, home_dir.as_deref())
+                    {
                         return Ok(Some(DetectedGitHubRepo {
                             owner: parsed.0,
                             repo: parsed.1,
@@ -410,6 +413,24 @@ pub async fn detect_github_repo(
         Ok(None)
     })
     .await
+}
+
+/// Parse GitHub URL, expanding SSH `Host` aliases via `~/.ssh/config` when needed.
+fn parse_github_url_with_ssh_config(
+    url: &str,
+    home_dir: Option<&std::path::Path>,
+) -> Option<(String, String)> {
+    if let Some(parsed) = parse_github_url(url) {
+        return Some(parsed);
+    }
+    if crate::services::ssh_config::is_ssh_remote(url) {
+        if let Some(canonical) =
+            crate::services::ssh_config::resolve_canonical_https_url(url, home_dir)
+        {
+            return parse_github_url(&canonical);
+        }
+    }
+    None
 }
 
 /// Parse GitHub URL to extract owner and repo
@@ -3729,6 +3750,31 @@ mod tests {
         .await
         .expect_err("offline mode should block add_github_pr_comment");
         assert!(matches!(post_err, GitdudaError::NetworkBlocked(_)));
+    }
+
+    #[test]
+    fn test_parse_github_url_with_ssh_config_alias() {
+        let temp_home = tempfile::tempdir().expect("create temp home");
+        let ssh_dir = temp_home.path().join(".ssh");
+        std::fs::create_dir_all(&ssh_dir).expect("create .ssh dir");
+        std::fs::write(
+            ssh_dir.join("config"),
+            "Host github-rdias612\n    HostName github.com\n    User git\n",
+        )
+        .expect("write ssh config");
+
+        let parsed = parse_github_url_with_ssh_config(
+            "git@github-rdias612:rdias612/racha.git",
+            Some(temp_home.path()),
+        );
+        assert_eq!(parsed, Some(("rdias612".to_string(), "racha".to_string())));
+
+        // Non-GitHub alias must still return None.
+        let unmatched = parse_github_url_with_ssh_config(
+            "git@unknown-host:rdias612/racha.git",
+            Some(temp_home.path()),
+        );
+        assert!(unmatched.is_none());
     }
 }
 

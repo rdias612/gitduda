@@ -532,6 +532,13 @@ pub async fn delete_ssh_key(key_name: String) -> Result<()> {
     Ok(())
 }
 
+/// Resolve an SSH remote URL (including `~/.ssh/config` `Host` aliases) into its
+/// canonical `https://` URL, or `None` if `url` is not a valid SSH remote.
+#[command]
+pub fn resolve_canonical_remote_url(url: String) -> Option<String> {
+    crate::services::ssh_config::resolve_canonical_https_url(&url, dirs::home_dir().as_deref())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1108,5 +1115,13 @@ mod tests {
         assert!(!host.contains("github"));
         assert!(!host.contains("gitlab"));
         assert!(!host.contains("bitbucket"));
+    }
+
+    #[test]
+    fn test_resolve_canonical_remote_url_ignores_https() {
+        assert_eq!(
+            resolve_canonical_remote_url("https://github.com/rdias612/racha.git".to_string()),
+            None
+        );
     }
 }

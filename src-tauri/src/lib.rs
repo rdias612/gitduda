@@ -573,6 +573,7 @@ pub fn run() {
             commands::ssh::list_agent_keys,
             commands::ssh::get_public_key_content,
             commands::ssh::delete_ssh_key,
+            commands::ssh::resolve_canonical_remote_url,
             commands::config::get_config_value,
             commands::config::set_config_value,
             commands::config::unset_config_value,

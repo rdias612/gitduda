@@ -633,6 +633,21 @@ impl UnifiedProfilesConfig {
         self.get_default_account(integration_type)
     }
 
+    /// Find the first global account of `integration_type` whose `url_patterns`
+    /// match `url`.
+    pub fn find_account_by_url_pattern(
+        &self,
+        integration_type: &IntegrationType,
+        url: &str,
+    ) -> Option<&IntegrationAccount> {
+        self.accounts.iter().find(|a| {
+            &a.integration_type == integration_type
+                && a.url_patterns
+                    .iter()
+                    .any(|pattern| url_matches_pattern(url, pattern))
+        })
+    }
+
     /// Resolve the preferred account for a given repository.
     ///
     /// This extends [`get_profile_preferred_account`][Self::get_profile_preferred_account]
@@ -658,12 +673,7 @@ impl UnifiedProfilesConfig {
     ) -> Option<&IntegrationAccount> {
         // Tier 1: account whose url_patterns match the repo URL (most specific).
         if let Some(url) = repo_url {
-            if let Some(account) = self.accounts.iter().find(|a| {
-                &a.integration_type == integration_type
-                    && a.url_patterns
-                        .iter()
-                        .any(|pattern| url_matches_pattern(url, pattern))
-            }) {
+            if let Some(account) = self.find_account_by_url_pattern(integration_type, url) {
                 return Some(account);
             }
         }
@@ -1560,5 +1570,31 @@ mod tests {
 
         let removed = config.clear_profile_default_account(&profile_id, &IntegrationType::GitHub);
         assert!(!removed);
+    }
+
+    #[test]
+    fn test_find_account_by_url_pattern_matches_only_matching_type() {
+        let (config, _profile_id, _global_id, _profile_default_id, pattern_id) =
+            make_repo_pref_config();
+
+        let matched = config.find_account_by_url_pattern(
+            &IntegrationType::GitHub,
+            "https://github.com/work-org/racha.git",
+        );
+        assert_eq!(matched.map(|a| a.id.as_str()), Some(pattern_id.as_str()));
+
+        // Different integration type must not match even if URL matches.
+        let wrong_type = config.find_account_by_url_pattern(
+            &IntegrationType::GitLab,
+            "https://github.com/work-org/racha.git",
+        );
+        assert!(wrong_type.is_none());
+
+        // Non-matching URL returns None without falling back to defaults.
+        let no_match = config.find_account_by_url_pattern(
+            &IntegrationType::GitHub,
+            "https://github.com/other-org/repo.git",
+        );
+        assert!(no_match.is_none());
     }
 }
