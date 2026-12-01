@@ -93,6 +93,9 @@ export interface SettingsState {
   // Graph settings
   showAvatars: boolean;
   showCommitSize: boolean;
+  showAuthorColumn: boolean;
+  showDateColumn: boolean;
+  showMinimap: boolean;
   graphRowHeight: number;
   graphColorScheme: GraphColorScheme;
   // False once the user picks a scheme themselves. While true the scheme
@@ -159,6 +162,9 @@ export interface SettingsState {
   setDefaultClonePath: (path: string) => void;
   setShowAvatars: (show: boolean) => void;
   setShowCommitSize: (show: boolean) => void;
+  setShowAuthorColumn: (show: boolean) => void;
+  setShowDateColumn: (show: boolean) => void;
+  setShowMinimap: (show: boolean) => void;
   setGraphRowHeight: (height: number) => void;
   setDiffContextLines: (lines: number) => void;
   setWordWrap: (wrap: boolean) => void;
@@ -199,6 +205,9 @@ const defaultSettings = {
   // Existing installs keep whatever they had — see the v5 migration below.
   showAvatars: false,
   showCommitSize: true,
+  showAuthorColumn: false,
+  showDateColumn: false,
+  showMinimap: true,
   graphRowHeight: 40,
   graphColorScheme: 'default' as GraphColorScheme,
   graphColorSchemeAuto: true,
@@ -235,6 +244,8 @@ const defaultSettings = {
 };
 
 const LEGACY_DIFF_WORD_WRAP_KEY = 'gitduda-diff-word-wrap';
+const LEGACY_GRAPH_OPTIONAL_COLUMNS_KEY = 'gitduda-graph-optional-columns';
+const LEGACY_GRAPH_MINIMAP_KEY = 'gitduda-graph-minimap';
 
 /**
  * The diff view used to keep word wrap in its own localStorage key, and its
@@ -252,6 +263,41 @@ function adoptLegacyDiffWordWrap(state: SettingsState): void {
     return; // Storage unavailable — nothing to carry over.
   }
   state.setWordWrap(legacy === 'true');
+}
+
+/**
+ * The graph canvas used to keep optional columns (`author`, `date`) and
+ * minimap visibility in its own localStorage keys. Adopt any existing user
+ * choices once into the shared settings store, then drop the legacy keys.
+ */
+function adoptLegacyGraphDisplaySettings(state: SettingsState): void {
+  try {
+    const legacyColumns = localStorage.getItem(LEGACY_GRAPH_OPTIONAL_COLUMNS_KEY);
+    if (legacyColumns !== null) {
+      localStorage.removeItem(LEGACY_GRAPH_OPTIONAL_COLUMNS_KEY);
+      try {
+        const parsed = JSON.parse(legacyColumns) as { author?: unknown; date?: unknown };
+        if (typeof parsed?.author === 'boolean') {
+          state.setShowAuthorColumn(parsed.author);
+        }
+        if (typeof parsed?.date === 'boolean') {
+          state.setShowDateColumn(parsed.date);
+        }
+      } catch {
+        // Malformed legacy value — drop it and keep defaults.
+      }
+    }
+
+    const legacyMinimap = localStorage.getItem(LEGACY_GRAPH_MINIMAP_KEY);
+    if (legacyMinimap !== null) {
+      localStorage.removeItem(LEGACY_GRAPH_MINIMAP_KEY);
+      if (legacyMinimap === 'true' || legacyMinimap === 'false') {
+        state.setShowMinimap(legacyMinimap === 'true');
+      }
+    }
+  } catch {
+    // Storage unavailable — nothing to carry over.
+  }
 }
 
 /**
@@ -387,6 +433,12 @@ export const settingsStore = createStore<SettingsState>()(
 
       setShowCommitSize: (showCommitSize) => set({ showCommitSize }),
 
+      setShowAuthorColumn: (showAuthorColumn) => set({ showAuthorColumn }),
+
+      setShowDateColumn: (showDateColumn) => set({ showDateColumn }),
+
+      setShowMinimap: (showMinimap) => set({ showMinimap }),
+
       setGraphRowHeight: (graphRowHeight) => set({ graphRowHeight }),
 
       // Clamped here rather than at each control, so a stepper, the Settings
@@ -474,6 +526,7 @@ export const settingsStore = createStore<SettingsState>()(
           applyDensity(state.density);
           applyGraphColorScheme(state.graphColorScheme);
           adoptLegacyDiffWordWrap(state);
+          adoptLegacyGraphDisplaySettings(state);
         }
       },
     }
