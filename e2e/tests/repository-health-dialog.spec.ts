@@ -92,6 +92,34 @@ test.describe('Repository Health Dialog - Statistics', () => {
 
     await expect(healthDialog.getByText(/Pack/i).first()).toBeVisible();
   });
+
+  test('lays the eight statistics out four per row', async ({ page }) => {
+    await openHealthDialog(page);
+
+    const healthDialog = page.locator('gn-repository-health-dialog');
+    const tiles = healthDialog.locator('.stats-grid .stat-card');
+    await expect(tiles.first()).toBeVisible();
+    await expect(tiles).toHaveCount(8);
+
+    // Four columns: tiles 0-3 share one top edge, 4-7 the next.
+    const tops = await tiles.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    const firstRow = tops.filter((t) => t === tops[0]).length;
+    expect(firstRow).toBe(4);
+  });
+
+  test('Refresh reloads the statistics without closing the dialog', async ({ page }) => {
+    await openHealthDialog(page);
+
+    const healthDialog = page.locator('gn-repository-health-dialog');
+    await startCommandCapture(page);
+
+    const refresh = healthDialog.locator('button.secondary', { hasText: /Refresh/i });
+    await expect(refresh).toBeVisible();
+    await refresh.click();
+
+    await waitForCommand(page, 'get_repository_stats');
+    await expect(healthDialog).toBeVisible();
+  });
 });
 
 test.describe('Repository Health Dialog - Maintenance Actions', () => {
@@ -193,11 +221,15 @@ test.describe('Repository Health Dialog - Recommendations', () => {
 
     const healthDialog = page.locator('gn-repository-health-dialog');
 
-    // With loose > 500 and packCount > 10, recommendations are shown
-    const recommendations = healthDialog.locator('.recommendation');
+    // With loose > 500 and packCount > 10, recommendations are shown in the banner
+    const recommendations = healthDialog.locator('.rec-list li');
     await expect(recommendations.first()).toBeVisible();
     const recCount = await recommendations.count();
     expect(recCount).toBeGreaterThan(0);
+
+    // The banner is the diagnosis, so it leads: it precedes the stats grid.
+    const banner = healthDialog.locator('.health-banner.warning');
+    await expect(banner).toBeVisible();
   });
 
   test('should show warning styling for high loose objects', async ({ page }) => {

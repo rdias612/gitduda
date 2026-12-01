@@ -5,7 +5,7 @@
 
 import { localized } from '@lit/localize';
 import { getAppLocale } from '../../i18n/index.ts';
-import { LitElement, html, css } from 'lit';
+import { LitElement, html, css, type TemplateResult } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { sharedStyles } from '../../styles/shared-styles.ts';
 import * as gitService from '../../services/git.service.ts';
@@ -41,6 +41,41 @@ interface HealthStats {
   latestCommitDate: number | null;
 }
 
+/** Same thresholds the recommendation engine uses to flag a stat. */
+const LOOSE_OBJECT_WARN_THRESHOLD = 500;
+const PACK_COUNT_WARN_THRESHOLD = 10;
+
+const STAT_ICONS: Record<string, TemplateResult> = {
+  commit: html`<circle cx="12" cy="12" r="3"></circle><line x1="3" y1="12" x2="9" y2="12"></line><line x1="15" y1="12" x2="21" y2="12"></line>`,
+  users: html`<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path>`,
+  branch: html`<line x1="6" y1="3" x2="6" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path>`,
+  tag: html`<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line>`,
+  harddrive: html`<line x1="22" y1="12" x2="2" y2="12"></line><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path>`,
+  box: html`<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>`,
+  layers: html`<polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline>`,
+  archive: html`<polyline points="21 8 21 21 3 21 3 8"></polyline><rect x="1" y="3" width="22" height="5"></rect><line x1="10" y1="12" x2="14" y2="12"></line>`,
+  check: html`<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline>`,
+  warn: html`<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line>`,
+  gc: html`<polyline points="23 4 23 10 17 10"></polyline><path d="M21 12a9 9 0 1 1-6.219-8.56"></path>`,
+  'gc-aggressive': html`<circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line>`,
+  fsck: html`<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="12" y1="18" x2="12" y2="12"></line><line x1="9" y1="15" x2="15" y2="15"></line>`,
+  prune: html`<polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>`,
+  refresh: html`<polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>`,
+  'chevron-right': html`<polyline points="9 18 15 12 9 6"></polyline>`,
+};
+
+/** Display names for the running banner; keyed by runningAction. */
+const ACTION_LABELS: Record<string, string> = {
+  gc: 'Garbage Collection',
+  'gc-aggressive': 'Aggressive GC',
+  fsck: 'File System Check',
+  prune: 'Prune',
+};
+
+function icon(name: string, cls?: string): TemplateResult {
+  return html`<svg class=${cls ?? ''} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${STAT_ICONS[name]}</svg>`;
+}
+
 @customElement('gn-repository-health-dialog')
 @localized()
 export class GnRepositoryHealthDialog extends LitElement {
@@ -49,119 +84,241 @@ export class GnRepositoryHealthDialog extends LitElement {
     css`
       :host {
         display: block;
-        width: 500px;
+        width: 100%;
       }
 
       .content {
         display: flex;
         flex-direction: column;
-        gap: 20px;
+        gap: var(--spacing-md);
+      }
+
+      /* Health banner: the diagnosis leads, so it is read first. */
+      .health-banner {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 10px 14px;
+        border-radius: var(--radius-md);
+        border: 1px solid transparent;
+      }
+
+      .health-banner.healthy {
+        background: var(--color-success-bg);
+        border-color: color-mix(in srgb, var(--color-success) 25%, transparent);
+      }
+
+      .health-banner.warning {
+        background: var(--color-warning-bg);
+        border-color: color-mix(in srgb, var(--color-warning) 30%, transparent);
+      }
+
+      .health-banner.running {
+        background: var(--color-primary-bg);
+        border-color: color-mix(in srgb, var(--color-primary) 30%, transparent);
+      }
+
+      .health-banner-main {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        min-width: 0;
+        flex: 1;
+      }
+
+      .health-banner-icon {
+        width: 18px;
+        height: 18px;
+        flex-shrink: 0;
+        margin-top: 1px;
+      }
+
+      .health-banner.healthy .health-banner-icon { color: var(--color-success); }
+      .health-banner.warning .health-banner-icon { color: var(--color-warning); }
+      .health-banner.running .health-banner-icon { color: var(--color-primary); }
+
+      .health-banner-text {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+      }
+
+      .health-banner-title {
+        font-size: 13px;
+        font-weight: var(--font-weight-semibold);
+        line-height: 1.3;
+      }
+
+      .health-banner.healthy .health-banner-title { color: var(--color-success); }
+      .health-banner.warning .health-banner-title { color: var(--color-warning); }
+      .health-banner.running .health-banner-title { color: var(--color-primary); }
+
+      .health-banner-sub {
+        font-size: var(--font-size-sm);
+        color: var(--color-text-secondary);
+        line-height: 1.35;
+      }
+
+      .rec-list {
+        margin: 2px 0 0;
+        padding: 0;
+        list-style: none;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .rec-list li {
+        position: relative;
+        padding-left: 12px;
+        font-size: var(--font-size-sm);
+        color: var(--color-text-primary);
+        line-height: 1.4;
+      }
+
+      .rec-list li::before {
+        content: "•";
+        position: absolute;
+        left: 0;
+        color: var(--color-warning);
+        font-weight: bold;
+      }
+
+      .health-meta {
+        flex-shrink: 0;
+        font-size: var(--font-size-xs);
+        color: var(--color-text-secondary);
+        white-space: nowrap;
+        padding-top: 1px;
+      }
+
+      .section-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--spacing-sm);
+      }
+
+      .section-hint {
+        font-size: var(--font-size-xs);
+        color: var(--color-text-muted);
+      }
+
+      .section-block {
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-sm);
       }
 
       .stats-grid {
         display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 12px;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 6px;
       }
 
       .stat-card {
-        padding: 12px;
-        background: var(--color-bg-tertiary);
-        border-radius: var(--radius-md);
         display: flex;
         flex-direction: column;
+        justify-content: center;
+        gap: 2px;
+        padding: 7px 10px;
+        background: var(--color-bg-primary);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+      }
+
+      .stat-card.has-warning {
+        border-color: color-mix(in srgb, var(--color-warning) 50%, transparent);
+        background: linear-gradient(180deg, var(--color-warning-bg) 0%, var(--color-bg-primary) 100%);
+      }
+
+      .stat-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px;
+      }
+
+      .stat-icon {
+        width: 12px;
+        height: 12px;
+        color: var(--color-text-muted);
+        flex-shrink: 0;
+      }
+
+      .stat-bottom {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
         gap: 4px;
       }
 
       .stat-label {
-        font-size: var(--font-size-xs);
-        color: var(--color-text-muted);
+        font-size: 10px;
+        font-weight: var(--font-weight-medium);
         text-transform: uppercase;
-        letter-spacing: 0.05em;
+        letter-spacing: 0.04em;
+        color: var(--color-text-secondary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
       .stat-value {
-        font-size: var(--font-size-lg);
+        font-size: 15px;
         font-weight: var(--font-weight-semibold);
+        font-variant-numeric: tabular-nums;
         color: var(--color-text-primary);
+        line-height: 1.2;
       }
 
       .stat-value.warning {
         color: var(--color-warning);
       }
 
-      .stat-value.success {
-        color: var(--color-success);
+      .stat-tag {
+        font-size: 9.5px;
+        font-weight: var(--font-weight-semibold);
+        padding: 0 4px;
+        border-radius: var(--radius-sm);
+        background: var(--color-warning-bg);
+        color: var(--color-warning);
+        white-space: nowrap;
+        line-height: 1.4;
       }
 
       .section-title {
-        font-size: var(--font-size-sm);
+        font-size: var(--font-size-xs);
         font-weight: var(--font-weight-semibold);
-        color: var(--color-text-primary);
-        margin-bottom: 8px;
-        border-bottom: 1px solid var(--color-border);
-        padding-bottom: 8px;
-      }
-
-      .recommendations {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-      }
-
-      .recommendation {
-        display: flex;
-        align-items: flex-start;
-        gap: 8px;
-        padding: 10px;
-        background: var(--color-bg-tertiary);
-        border-radius: var(--radius-md);
-        border-left: 3px solid var(--color-warning);
-      }
-
-      .recommendation-icon {
-        width: 16px;
-        height: 16px;
-        color: var(--color-warning);
-        flex-shrink: 0;
-        margin-top: 2px;
-      }
-
-      .recommendation-text {
-        font-size: var(--font-size-sm);
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
         color: var(--color-text-secondary);
       }
 
-      .no-recommendations {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 10px;
-        background: var(--color-bg-tertiary);
-        border-radius: var(--radius-md);
-        border-left: 3px solid var(--color-success);
-        color: var(--color-success);
-        font-size: var(--font-size-sm);
-      }
-
-      .actions {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
+      .actions-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--spacing-sm);
       }
 
       .action-btn {
         display: flex;
         align-items: center;
-        gap: 10px;
-        padding: 10px 14px;
-        background: var(--color-bg-tertiary);
+        gap: 12px;
+        padding: 11px 12px;
+        width: 100%;
+        background: var(--color-bg-primary);
         border: 1px solid var(--color-border);
         border-radius: var(--radius-md);
         color: var(--color-text-primary);
+        font-family: inherit;
+        text-align: left;
         cursor: pointer;
-        transition: all var(--transition-fast);
-        font-size: var(--font-size-sm);
+        transition:
+          background var(--transition-fast),
+          border-color var(--transition-fast);
       }
 
       .action-btn:hover:not(:disabled) {
@@ -170,28 +327,118 @@ export class GnRepositoryHealthDialog extends LitElement {
       }
 
       .action-btn:disabled {
-        opacity: 0.5;
+        opacity: 0.48;
         cursor: not-allowed;
       }
 
-      .action-icon {
-        width: 18px;
-        height: 18px;
-        color: var(--color-text-muted);
+      .action-btn.recommended {
+        border-color: color-mix(in srgb, var(--color-warning) 55%, transparent);
+      }
+
+      .action-btn.running {
+        opacity: 1;
+        border-color: var(--color-primary);
+        background: var(--color-primary-bg);
+        cursor: wait;
+      }
+
+      .action-icon-wrap {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 34px;
+        height: 34px;
+        border-radius: var(--radius-md);
+        background: var(--color-bg-tertiary);
+        border: 1px solid var(--color-border);
+        color: var(--color-text-secondary);
+        flex-shrink: 0;
+      }
+
+      .action-icon-wrap svg {
+        width: 17px;
+        height: 17px;
+      }
+
+      .action-btn:hover:not(:disabled) .action-icon-wrap {
+        color: var(--color-primary);
+        border-color: color-mix(in srgb, var(--color-primary) 40%, transparent);
+        background: var(--color-primary-bg);
+      }
+
+      .action-btn.recommended .action-icon-wrap {
+        color: var(--color-warning);
+        background: var(--color-warning-bg);
+        border-color: color-mix(in srgb, var(--color-warning) 35%, transparent);
+      }
+
+      .action-btn.destructive:hover:not(:disabled) .action-icon-wrap {
+        color: var(--color-error);
+        background: var(--color-error-bg);
+        border-color: color-mix(in srgb, var(--color-error) 40%, transparent);
+      }
+
+      .action-btn.running .action-icon-wrap {
+        color: var(--color-primary);
+        background: transparent;
+        border-color: transparent;
       }
 
       .action-info {
         flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .action-title-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
       }
 
       .action-title {
-        font-weight: var(--font-weight-medium);
+        font-size: 13px;
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-text-primary);
+        line-height: 1.25;
       }
 
+      .action-pill {
+        font-size: 10px;
+        font-weight: var(--font-weight-semibold);
+        padding: 1px 6px;
+        border-radius: var(--radius-full);
+        letter-spacing: 0.02em;
+        line-height: 1.35;
+      }
+
+      .action-pill.rec { background: var(--color-warning-bg); color: var(--color-warning); }
+      .action-pill.safe { background: var(--color-bg-tertiary); color: var(--color-text-secondary); border: 1px solid var(--color-border); }
+      .action-pill.caution { background: var(--color-error-bg); color: var(--color-error); }
+
       .action-desc {
-        font-size: var(--font-size-xs);
+        font-size: 11.5px;
+        color: var(--color-text-secondary);
+        line-height: 1.3;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .action-chevron {
+        width: 15px;
+        height: 15px;
         color: var(--color-text-muted);
-        margin-top: 2px;
+        flex-shrink: 0;
+        transition: transform var(--transition-fast), color var(--transition-fast);
+      }
+
+      .action-btn:hover:not(:disabled) .action-chevron {
+        color: var(--color-primary);
+        transform: translateX(2px);
       }
 
       .loading {
@@ -204,24 +451,107 @@ export class GnRepositoryHealthDialog extends LitElement {
 
       .footer {
         display: flex;
-        justify-content: flex-end;
-        gap: 8px;
-        padding-top: 16px;
-        border-top: 1px solid var(--color-border);
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        width: 100%;
+      }
+
+      .footer-status {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-sm);
+        font-size: var(--font-size-sm);
+        color: var(--color-text-secondary);
+        min-width: 0;
+      }
+
+      .status-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex-shrink: 0;
+        background: var(--color-success);
+      }
+
+      .status-dot.warning { background: var(--color-warning); }
+      .status-dot.running { background: var(--color-primary); }
+
+      .footer-buttons {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-sm);
+        flex-shrink: 0;
       }
 
       button.primary {
         background: var(--color-primary);
-        color: white;
+        color: var(--color-text-inverse);
         border: none;
-        padding: 8px 16px;
+        padding: 7px 18px;
         border-radius: var(--radius-sm);
         cursor: pointer;
-        font-size: var(--font-size-sm);
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: var(--font-weight-semibold);
       }
 
-      button.primary:hover {
-        opacity: 0.9;
+      button.primary:hover:not(:disabled) {
+        background: var(--color-primary-hover);
+      }
+
+      button.primary:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      button.secondary {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 12px;
+        font-family: inherit;
+        font-size: var(--font-size-sm);
+        font-weight: var(--font-weight-medium);
+        color: var(--color-text-primary);
+        background: var(--color-bg-secondary);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+        cursor: pointer;
+        transition: all var(--transition-fast);
+      }
+
+      button.secondary svg {
+        width: 13px;
+        height: 13px;
+      }
+
+      button.secondary:hover:not(:disabled) {
+        background: var(--color-bg-hover);
+        border-color: var(--color-border-strong);
+      }
+
+      button.secondary:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      @keyframes spin {
+        to { transform: rotate(360deg); }
+      }
+
+      .spin {
+        animation: spin 0.85s linear infinite;
+      }
+
+      @media (max-width: 680px) {
+        .stats-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .actions-grid {
+          grid-template-columns: 1fr;
+        }
       }
     `,
   ];
@@ -396,7 +726,7 @@ export class GnRepositoryHealthDialog extends LitElement {
         sizeKb = countResult.data.sizeKb;
 
         // Recommend GC if too many loose objects
-        if (looseObjectCount > 500) {
+        if (looseObjectCount > LOOSE_OBJECT_WARN_THRESHOLD) {
           recommendations.push('Many loose objects detected. Running garbage collection will improve performance.');
         }
       }
@@ -405,7 +735,7 @@ export class GnRepositoryHealthDialog extends LitElement {
         packCount = packsResult.data.packCount;
 
         // Recommend repack if too many pack files
-        if (packCount > 10) {
+        if (packCount > PACK_COUNT_WARN_THRESHOLD) {
           recommendations.push('Multiple pack files detected. Repacking will consolidate data and save space.');
         }
       }
@@ -640,6 +970,154 @@ export class GnRepositoryHealthDialog extends LitElement {
     return `${(kb / (1024 * 1024)).toFixed(2)} GB`;
   }
 
+  /** Relative label for the banner's "latest commit" context. */
+  private formatRelativeTime(ts: number | null): string | null {
+    if (!ts) return null;
+    const minutes = Math.round((Date.now() - ts) / 60000);
+    if (minutes < 1) return 'just now';
+    if (minutes < 60) return `${minutes}m ago`;
+    const hours = Math.round(minutes / 60);
+    if (hours < 24) return `${hours}h ago`;
+    return `${Math.round(hours / 24)}d ago`;
+  }
+
+  private renderBanner(): TemplateResult {
+    const stats = this.stats!;
+    const running = this.runningAction;
+
+    if (running) {
+      const action = ACTION_LABELS[running] ?? running;
+      return html`
+        <div class="health-banner running" role="status">
+          <div class="health-banner-main">
+            ${icon('gc', 'health-banner-icon spin')}
+            <div class="health-banner-text">
+              <div class="health-banner-title">Running ${action}…</div>
+              <div class="health-banner-sub">Controls unlock when the operation completes.</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (stats.recommendations.length > 0) {
+      const count = stats.recommendations.length;
+      return html`
+        <div class="health-banner warning" role="status">
+          <div class="health-banner-main">
+            ${icon('warn', 'health-banner-icon')}
+            <div class="health-banner-text">
+              <div class="health-banner-title">
+                ${count} maintenance recommendation${count === 1 ? '' : 's'}
+              </div>
+              <ul class="rec-list">
+                ${stats.recommendations.map(rec => html`<li>${rec}</li>`)}
+              </ul>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    const latest = this.formatRelativeTime(stats.latestCommitDate);
+    return html`
+      <div class="health-banner healthy" role="status">
+        <div class="health-banner-main">
+          ${icon('check', 'health-banner-icon')}
+          <div class="health-banner-text">
+            <div class="health-banner-title">Repository is healthy</div>
+            <div class="health-banner-sub">No maintenance needed - object store and references are well optimized.</div>
+          </div>
+        </div>
+        ${latest ? html`<span class="health-meta">Latest commit: ${latest}</span>` : ''}
+      </div>
+    `;
+  }
+
+  private renderActionCard(
+    id: string,
+    title: string,
+    desc: string,
+    onRun: () => void,
+    opts: { readOnly?: boolean; destructive?: boolean } = {},
+  ): TemplateResult {
+    const running = this.runningAction === id;
+    // fsck writes nothing, so it only waits on another maintenance run — the
+    // same split the click handlers apply (tryAcquireMaintenanceReadOnly).
+    const blocked = id === 'fsck'
+      ? isMaintenanceRunning(this.pinnedRepoPath)
+      : this.maintenanceBlocked;
+    const disabled = !!this.runningAction || blocked;
+    // The recommendation engine flags loose objects for GC; surface that link.
+    const recommended = !this.runningAction
+      && id === 'gc'
+      && this.stats!.looseObjectCount > LOOSE_OBJECT_WARN_THRESHOLD;
+
+    let pill: TemplateResult = html``;
+    if (recommended) {
+      pill = html`<span class="action-pill rec">Recommended</span>`;
+    } else if (opts.readOnly) {
+      pill = html`<span class="action-pill safe">Read-only</span>`;
+    } else if (opts.destructive) {
+      pill = html`<span class="action-pill caution">Destructive</span>`;
+    }
+
+    return html`
+      <button
+        class="action-btn ${recommended ? 'recommended' : ''} ${opts.destructive ? 'destructive' : ''} ${running ? 'running' : ''}"
+        @click=${onRun}
+        ?disabled=${disabled}
+      >
+        <span class="action-icon-wrap">
+          ${running ? icon('gc', 'spin') : icon(id)}
+        </span>
+        <span class="action-info">
+          <span class="action-title-row">
+            <span class="action-title">${running ? 'Running…' : title}</span>
+            ${pill}
+          </span>
+          <span class="action-desc">${desc}</span>
+        </span>
+        ${icon('chevron-right', 'action-chevron')}
+      </button>
+    `;
+  }
+
+  private footerStatusClass(): string {
+    if (this.runningAction) return 'running';
+    if (this.stats?.recommendations.length) return 'warning';
+    return '';
+  }
+
+  private footerStatusText(): string {
+    if (this.runningAction) return 'Maintenance in progress - Done is disabled until it completes';
+    const count = this.stats?.recommendations.length ?? 0;
+    if (count > 0) return `${count} recommendation${count === 1 ? '' : 's'} - see above`;
+    return 'All checks passed - no maintenance needed';
+  }
+
+  private renderStatTile(
+    label: string,
+    value: string | number | null,
+    icon_: string,
+    warning = false,
+    warnThreshold: number | null = null,
+  ): TemplateResult {
+    const shown = value == null ? '—' : String(value);
+    return html`
+      <div class="stat-card ${warning ? 'has-warning' : ''}">
+        <div class="stat-top">
+          <span class="stat-label">${label}</span>
+          ${icon(icon_, 'stat-icon')}
+        </div>
+        <div class="stat-bottom">
+          <span class="stat-value ${warning ? 'warning' : ''}">${shown}</span>
+          ${warning && warnThreshold != null ? html`<span class="stat-tag">>${warnThreshold}</span>` : ''}
+        </div>
+      </div>
+    `;
+  }
+
   render() {
     if (this.loading) {
       return html`
@@ -664,146 +1142,38 @@ export class GnRepositoryHealthDialog extends LitElement {
 
     return html`
       <div class="content">
-        <!-- Statistics -->
-        <div>
-          <div class="section-title">Repository Statistics</div>
+        ${this.renderBanner()}
+
+        <div class="section-block">
+          <div class="section-header">
+            <span class="section-title">Repository Statistics</span>
+            <span class="section-hint">
+              ${this.stats.stashCount != null && this.stats.stashCount > 0
+                ? html`${this.stats.stashCount} stash${this.stats.stashCount === 1 ? '' : 'es'} saved`
+                : 'Overview & object store'}
+            </span>
+          </div>
           <div class="stats-grid">
-            <div class="stat-card">
-              <span class="stat-label">Total Commits</span>
-              <span class="stat-value">${this.stats.totalCommits != null ? this.stats.totalCommits.toLocaleString(getAppLocale()) : '—'}</span>
-            </div>
-            <div class="stat-card">
-              <span class="stat-label">Contributors</span>
-              <span class="stat-value">${this.stats.totalContributors != null ? this.stats.totalContributors.toLocaleString(getAppLocale()) : '—'}</span>
-            </div>
-            <div class="stat-card">
-              <span class="stat-label">Total Objects</span>
-              <span class="stat-value">${this.stats.objectCount.toLocaleString(getAppLocale())}</span>
-            </div>
-            <div class="stat-card">
-              <span class="stat-label">Repository Size</span>
-              <span class="stat-value">${this.formatSize(this.stats.sizeKb)}</span>
-            </div>
-            <div class="stat-card">
-              <span class="stat-label">Loose Objects</span>
-              <span class="stat-value ${this.stats.looseObjectCount > 500 ? 'warning' : ''}">${this.stats.looseObjectCount.toLocaleString(getAppLocale())}</span>
-            </div>
-            <div class="stat-card">
-              <span class="stat-label">Pack Files</span>
-              <span class="stat-value ${this.stats.packCount > 10 ? 'warning' : ''}">${this.stats.packCount}</span>
-            </div>
-            <div class="stat-card">
-              <span class="stat-label">Branches</span>
-              <span class="stat-value">${this.stats.branchCount != null ? this.stats.branchCount : '—'}</span>
-            </div>
-            <div class="stat-card">
-              <span class="stat-label">Tags</span>
-              <span class="stat-value">${this.stats.tagCount != null ? this.stats.tagCount : '—'}</span>
-            </div>
+            ${this.renderStatTile('Total Commits', this.stats.totalCommits != null ? this.stats.totalCommits.toLocaleString(getAppLocale()) : '—', 'commit')}
+            ${this.renderStatTile('Contributors', this.stats.totalContributors != null ? this.stats.totalContributors.toLocaleString(getAppLocale()) : '—', 'users')}
+            ${this.renderStatTile('Branches', this.stats.branchCount != null ? this.stats.branchCount : '—', 'branch')}
+            ${this.renderStatTile('Tags', this.stats.tagCount != null ? this.stats.tagCount : '—', 'tag')}
+            ${this.renderStatTile('Repository Size', this.formatSize(this.stats.sizeKb), 'harddrive')}
+            ${this.renderStatTile('Total Objects', this.stats.objectCount.toLocaleString(getAppLocale()), 'box')}
+            ${this.renderStatTile('Loose Objects', this.stats.looseObjectCount.toLocaleString(getAppLocale()), 'layers', this.stats.looseObjectCount > LOOSE_OBJECT_WARN_THRESHOLD, LOOSE_OBJECT_WARN_THRESHOLD)}
+            ${this.renderStatTile('Pack Files', String(this.stats.packCount), 'archive', this.stats.packCount > PACK_COUNT_WARN_THRESHOLD, PACK_COUNT_WARN_THRESHOLD)}
           </div>
         </div>
-
-        <!-- Recommendations -->
-        <div>
-          <div class="section-title">Recommendations</div>
-          ${this.stats.recommendations.length > 0 ? html`
-            <div class="recommendations">
-              ${this.stats.recommendations.map(rec => html`
-                <div class="recommendation">
-                  <svg class="recommendation-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
-                    <line x1="12" y1="9" x2="12" y2="13"></line>
-                    <line x1="12" y1="17" x2="12.01" y2="17"></line>
-                  </svg>
-                  <span class="recommendation-text">${rec}</span>
-                </div>
-              `)}
-            </div>
-          ` : html`
-            <div class="no-recommendations">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 16px; height: 16px;">
-                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
-                <polyline points="22 4 12 14.01 9 11.01"></polyline>
-              </svg>
-              Repository is healthy - no maintenance needed
-            </div>
-          `}
-        </div>
-
-        <!-- Maintenance Actions -->
-        <div>
-          <div class="section-title">Maintenance Actions</div>
-          <div class="actions">
-            <button
-              class="action-btn"
-              @click=${() => this.runGc(false)}
-              ?disabled=${!!this.runningAction || this.maintenanceBlocked}
-            >
-              <svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="23 4 23 10 17 10"></polyline>
-                <path d="M21 12a9 9 0 1 1-6.219-8.56"></path>
-              </svg>
-              <div class="action-info">
-                <div class="action-title">
-                  ${this.runningAction === 'gc' ? 'Running...' : 'Garbage Collection'}
-                </div>
-                <div class="action-desc">Clean up loose objects and optimize repository</div>
-              </div>
-            </button>
-
-            <button
-              class="action-btn"
-              @click=${() => this.runGc(true)}
-              ?disabled=${!!this.runningAction || this.maintenanceBlocked}
-            >
-              <svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="10"></circle>
-                <line x1="12" y1="8" x2="12" y2="12"></line>
-                <line x1="12" y1="16" x2="12.01" y2="16"></line>
-              </svg>
-              <div class="action-info">
-                <div class="action-title">
-                  ${this.runningAction === 'gc-aggressive' ? 'Running...' : 'Aggressive GC'}
-                </div>
-                <div class="action-desc">Thorough cleanup - may take longer</div>
-              </div>
-            </button>
-
-            <button
-              class="action-btn"
-              @click=${this.runFsck}
-              ?disabled=${!!this.runningAction || isMaintenanceRunning(this.pinnedRepoPath)}
-            >
-              <svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                <polyline points="14 2 14 8 20 8"></polyline>
-                <line x1="12" y1="18" x2="12" y2="12"></line>
-                <line x1="9" y1="15" x2="15" y2="15"></line>
-              </svg>
-              <div class="action-info">
-                <div class="action-title">
-                  ${this.runningAction === 'fsck' ? 'Running...' : 'File System Check'}
-                </div>
-                <div class="action-desc">Verify repository integrity</div>
-              </div>
-            </button>
-
-            <button
-              class="action-btn"
-              @click=${this.runPrune}
-              ?disabled=${!!this.runningAction || this.maintenanceBlocked}
-            >
-              <svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="3 6 5 6 21 6"></polyline>
-                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-              </svg>
-              <div class="action-info">
-                <div class="action-title">
-                  ${this.runningAction === 'prune' ? 'Running...' : 'Prune Unreachable Objects'}
-                </div>
-                <div class="action-desc">Remove orphaned objects not reachable from any ref</div>
-              </div>
-            </button>
+        <div class="section-block">
+          <div class="section-header">
+            <span class="section-title">Maintenance Actions</span>
+            <span class="section-hint">Click an action to run it</span>
+          </div>
+          <div class="actions-grid">
+            ${this.renderActionCard('gc', 'Garbage Collection', 'Clean up loose objects and optimize repository', this.runGc.bind(this, false))}
+            ${this.renderActionCard('gc-aggressive', 'Aggressive GC', 'Thorough cleanup - may take longer', this.runGc.bind(this, true))}
+            ${this.renderActionCard('fsck', 'File System Check', 'Verify repository integrity', this.runFsck.bind(this), { readOnly: true })}
+            ${this.renderActionCard('prune', 'Prune Unreachable Objects', 'Remove orphaned objects not reachable from any ref', this.runPrune.bind(this), { destructive: true })}
           </div>
         </div>
       </div>
@@ -816,11 +1186,25 @@ export class GnRepositoryHealthDialog extends LitElement {
              because something elsewhere touched the repo kills the button the
              user aims at for a reason that has nothing to do with it — the
              same copy-paste reverted on gn-clean-dialog's Cancel. -->
-        <button
-          class="primary"
-          ?disabled=${!!this.runningAction}
-          @click=${this.handleClose}
-        >Done</button>
+        <div class="footer-status">
+          <span class="status-dot ${this.footerStatusClass()}"></span>
+          <span>${this.footerStatusText()}</span>
+        </div>
+        <div class="footer-buttons">
+          <button
+            class="secondary"
+            ?disabled=${!!this.runningAction || this.loading}
+            @click=${() => this.loadHealthStats()}
+          >
+            ${icon('refresh')}
+            Refresh
+          </button>
+          <button
+            class="primary"
+            ?disabled=${!!this.runningAction}
+            @click=${this.handleClose}
+          >Done</button>
+        </div>
       </div>
     `;
   }

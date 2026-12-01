@@ -1038,12 +1038,12 @@ export class RepositoryHealthDialogPage extends BaseDialog {
   constructor(page: Page) {
     super(page, 'gn-repository-health-dialog');
     this.statCards = page.locator('gn-repository-health-dialog .stat-card');
-    this.gcButton = page.locator('gn-repository-health-dialog button', { hasText: 'Run GC' });
-    this.aggressiveGcButton = page.locator('gn-repository-health-dialog button', { hasText: 'Aggressive' });
-    this.fsckButton = page.locator('gn-repository-health-dialog button', { hasText: 'Check' });
-    this.pruneButton = page.locator('gn-repository-health-dialog button', { hasText: 'Prune' });
+    this.gcButton = page.locator('gn-repository-health-dialog .action-btn', { hasText: 'Garbage Collection' });
+    this.aggressiveGcButton = page.locator('gn-repository-health-dialog .action-btn', { hasText: 'Aggressive' });
+    this.fsckButton = page.locator('gn-repository-health-dialog .action-btn', { hasText: 'Check' });
+    this.pruneButton = page.locator('gn-repository-health-dialog .action-btn', { hasText: 'Prune' });
     this.doneButton = page.locator('gn-repository-health-dialog button', { hasText: 'Done' });
-    this.recommendations = page.locator('gn-repository-health-dialog .recommendation');
+    this.recommendations = page.locator('gn-repository-health-dialog .rec-list li');
   }
 
   async runGc(): Promise<void> {

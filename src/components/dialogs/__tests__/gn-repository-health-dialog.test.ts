@@ -49,6 +49,7 @@ import {
   resetMaintenanceLocks,
 } from '../../../utils/maintenance-confirms.ts';
 import { uiStore } from '../../../stores/ui.store.ts';
+import { tryAcquireRefOp, releaseRefOp } from '../../../utils/ref-lock.ts';
 import type { GnRepositoryHealthDialog } from '../gn-repository-health-dialog.ts';
 
 const REPO_PATH = '/test/repo';
@@ -303,5 +304,176 @@ describe('gn-repository-health-dialog maintenance lock', () => {
     expect(el.shadowRoot!.textContent).to.include('Failed to load health information');
     expect(el.shadowRoot!.textContent).to.not.include('Repository is healthy');
     expect(uiStore.getState().toasts.some((t) => t.type === 'error')).to.be.true;
+  });
+});
+
+describe('gn-repository-health-dialog compact layout', () => {
+  beforeEach(() => {
+    resetMaintenanceLocks();
+    mockInvoke = defaultMockInvoke;
+    invokeHistory.length = 0;
+  });
+
+  afterEach(() => {
+    resetMaintenanceLocks();
+    mockInvoke = defaultMockInvoke;
+  });
+
+  /** Stats mock that yields `recs` recommendations and warned tiles. */
+  function statsMock(opts: { loose: number; packs: number }): MockInvoke {
+    return async (command: string) => {
+      if (command === 'plugin:notification|is_permission_granted') return false;
+      if (command === 'get_repository_stats') return { count: 1000, loose: opts.loose, sizeKb: 2048 };
+      if (command === 'get_pack_info') return { packCount: opts.packs, packSizeKb: 1024 };
+      if (command === 'get_branches' || command === 'get_tags' || command === 'get_stashes') return [];
+      if (command === 'get_repo_stats') {
+        return { totalCommits: 42, totalContributors: 3, firstCommitDate: 0, latestCommitDate: Date.now() - 3_600_000 };
+      }
+      return null;
+    };
+  }
+
+  async function settle(el: GnRepositoryHealthDialog): Promise<void> {
+    await new Promise((r) => setTimeout(r, 20));
+    await el.updateComplete;
+  }
+
+  it('lays statistics out as eight tiles in a single grid', async () => {
+    mockInvoke = statsMock({ loose: 10, packs: 1 });
+    const el = await render();
+    await settle(el);
+
+    const tiles = el.shadowRoot!.querySelectorAll('.stats-grid .stat-card');
+    expect(tiles.length, 'eight metrics, four per row').to.equal(8);
+    expect(el.shadowRoot!.querySelector('.stat-card.has-warning'), 'nothing above threshold').to.be.null;
+  });
+
+  it('flags loose objects and pack files above their thresholds', async () => {
+    mockInvoke = statsMock({ loose: 800, packs: 14 });
+    const el = await render();
+    await settle(el);
+
+    const warned = el.shadowRoot!.querySelectorAll('.stat-card.has-warning');
+    expect(warned.length).to.equal(2);
+    expect(el.shadowRoot!.textContent).to.include('>500');
+    expect(el.shadowRoot!.textContent).to.include('>10');
+  });
+
+  it('puts the diagnosis in a banner above the statistics', async () => {
+    mockInvoke = statsMock({ loose: 800, packs: 1 });
+    const el = await render();
+    await settle(el);
+
+    const banner = el.shadowRoot!.querySelector('.health-banner.warning');
+    expect(banner, 'a recommendation renders the warning banner').to.not.be.null;
+    expect(banner!.querySelectorAll('.rec-list li').length).to.equal(1);
+
+    // The banner leads: it precedes the stats grid in document order.
+    const content = el.shadowRoot!.querySelector('.content')!;
+    expect(content.firstElementChild).to.equal(banner);
+  });
+
+  it('renders the healthy banner when nothing is recommended', async () => {
+    mockInvoke = statsMock({ loose: 10, packs: 1 });
+    const el = await render();
+    await settle(el);
+
+    const banner = el.shadowRoot!.querySelector('.health-banner.healthy');
+    expect(banner, 'healthy banner').to.not.be.null;
+    expect(banner!.textContent).to.include('Repository is healthy');
+    expect(el.shadowRoot!.querySelector('.health-meta')?.textContent).to.include('Latest commit: 1h ago');
+  });
+
+  it('labels GC as recommended when loose objects exceed the threshold', async () => {
+    mockInvoke = statsMock({ loose: 800, packs: 1 });
+    const el = await render();
+    await settle(el);
+
+    const gc = Array.from(el.shadowRoot!.querySelectorAll('.action-btn'))
+      .find((b) => /Garbage Collection/.test(b.textContent ?? ''))!;
+    expect(gc.classList.contains('recommended')).to.be.true;
+    expect(gc.querySelector('.action-pill.rec')?.textContent).to.include('Recommended');
+  });
+
+  it('marks fsck read-only and prune destructive', async () => {
+    mockInvoke = statsMock({ loose: 10, packs: 1 });
+    const el = await render();
+    await settle(el);
+
+    const card = (title: RegExp): Element => Array.from(el.shadowRoot!.querySelectorAll('.action-btn'))
+      .find((b) => title.test(b.textContent ?? ''))!;
+
+    expect(card(/File System Check/).querySelector('.action-pill.safe')?.textContent).to.include('Read-only');
+    expect(card(/Prune/).classList.contains('destructive')).to.be.true;
+    expect(card(/Prune/).querySelector('.action-pill.caution')?.textContent).to.include('Destructive');
+  });
+
+  it('Refresh reloads the stats and keeps the dialog open', async () => {
+    mockInvoke = statsMock({ loose: 10, packs: 1 });
+    const el = await render();
+    await settle(el);
+    invokeHistory.length = 0;
+
+    const refresh = Array.from(el.shadowRoot!.querySelectorAll('button.secondary'))
+      .find((b) => /Refresh/.test(b.textContent ?? '')) as HTMLButtonElement;
+    refresh.click();
+    await settle(el);
+
+    expect(findCommands('get_repository_stats').length).to.be.greaterThan(0);
+    expect(el.isRunning, 'a reload is not a maintenance run').to.equal(false);
+  });
+
+  it('disables Refresh and Done while an action runs', async () => {
+    let resolveGc!: (v: unknown) => void;
+    mockInvoke = async (command: string) => {
+      if (command === 'run_gc') return new Promise((r) => { resolveGc = r; });
+      if (command === 'plugin:dialog|message') return 'Ok';
+      if (command === 'get_repository_stats') return { count: 1000, loose: 10, sizeKb: 2048 };
+      if (command === 'get_pack_info') return { packCount: 1, packSizeKb: 1024 };
+      return null;
+    };
+
+    const el = await render();
+    await settle(el);
+
+    const gc = internalOf(el).runGc(false);
+    await settle(el);
+    expect(el.isRunning).to.be.true;
+
+    const refresh = Array.from(el.shadowRoot!.querySelectorAll('button.secondary'))
+      .find((b) => /Refresh/.test(b.textContent ?? '')) as HTMLButtonElement;
+    const done = el.shadowRoot!.querySelector('button.primary') as HTMLButtonElement;
+    expect(refresh.disabled).to.be.true;
+    expect(done.disabled).to.be.true;
+    expect(el.shadowRoot!.querySelector('.health-banner.running'), 'running banner').to.not.be.null;
+
+    resolveGc(null);
+    await gc;
+    // runGc reloads the stats on success. That reload flips `loading`, which
+    // swaps the whole template through the loading branch and BACK — so the
+    // footer is re-created and a button captured earlier is a detached node.
+    await settle(el);
+    const doneAfter = el.shadowRoot!.querySelector('button.primary') as HTMLButtonElement;
+    expect(doneAfter.disabled, 'Done revives once the run lands').to.equal(false);
+  });
+
+  it('keeps fsck clickable while only the working tree is locked', async () => {
+    mockInvoke = statsMock({ loose: 10, packs: 1 });
+    const el = await render();
+    await settle(el);
+
+    expect(tryAcquireRefOp(REPO_PATH)).to.be.true;
+    await el.updateComplete;
+
+    const card = (title: RegExp): HTMLButtonElement => Array.from(el.shadowRoot!.querySelectorAll('.action-btn'))
+      .find((b) => title.test(b.textContent ?? '')) as HTMLButtonElement;
+
+    expect(card(/Garbage Collection/).disabled).to.be.true;
+    expect(card(/Prune/).disabled).to.be.true;
+    expect(card(/File System Check/).disabled, 'fsck writes nothing').to.equal(false);
+
+    releaseRefOp(REPO_PATH);
+    await el.updateComplete;
+    expect(card(/Garbage Collection/).disabled).to.equal(false);
   });
 });

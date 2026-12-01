@@ -286,6 +286,17 @@ export class AppShell extends LitElement {
         display: none;
       }
 
+      /* Repository Health: wider so statistics and actions sit side by side
+         instead of stacking into a tall column. */
+      .health-modal::part(dialog) {
+        width: min(740px, 90vw);
+        min-width: 0;
+      }
+
+      .health-modal::part(content) {
+        padding: var(--spacing-md) var(--spacing-lg) var(--spacing-md);
+      }
+
       .skip-link {
         position: absolute;
         top: -100%;
@@ -7775,6 +7786,7 @@ export class AppShell extends LitElement {
 
       ${this.activeRepository && dialogs.isOpen('repositoryHealth') ? html`
         <gn-modal
+          class="health-modal"
           modalTitle="Repository Health"
           ?open=${dialogs.isOpen('repositoryHealth')}
           @close=${this.handleRepositoryHealthClose}
