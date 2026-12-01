@@ -81,6 +81,18 @@ describe('settings.store', () => {
       expect(settingsStore.getState().showCommitSize).to.be.true;
     });
 
+    it('should NOT show author column by default', () => {
+      expect(settingsStore.getState().showAuthorColumn).to.be.false;
+    });
+
+    it('should NOT show date column by default', () => {
+      expect(settingsStore.getState().showDateColumn).to.be.false;
+    });
+
+    it('should show minimap by default', () => {
+      expect(settingsStore.getState().showMinimap).to.be.true;
+    });
+
     it('should have 3 diff context lines by default', () => {
       expect(settingsStore.getState().diffContextLines).to.equal(3);
     });
@@ -235,6 +247,27 @@ describe('settings.store', () => {
       expect(settingsStore.getState().showCommitSize).to.be.false;
     });
 
+    it('should set show author column', () => {
+      settingsStore.getState().setShowAuthorColumn(true);
+      expect(settingsStore.getState().showAuthorColumn).to.be.true;
+      settingsStore.getState().setShowAuthorColumn(false);
+      expect(settingsStore.getState().showAuthorColumn).to.be.false;
+    });
+
+    it('should set show date column', () => {
+      settingsStore.getState().setShowDateColumn(true);
+      expect(settingsStore.getState().showDateColumn).to.be.true;
+      settingsStore.getState().setShowDateColumn(false);
+      expect(settingsStore.getState().showDateColumn).to.be.false;
+    });
+
+    it('should set show minimap', () => {
+      settingsStore.getState().setShowMinimap(false);
+      expect(settingsStore.getState().showMinimap).to.be.false;
+      settingsStore.getState().setShowMinimap(true);
+      expect(settingsStore.getState().showMinimap).to.be.true;
+    });
+
     it('should set graph row height', () => {
       settingsStore.getState().setGraphRowHeight(50);
       expect(settingsStore.getState().graphRowHeight).to.equal(50);
@@ -369,6 +402,18 @@ describe('settings.store', () => {
       settingsStore.getState().setGraphColorScheme('vibrant');
       settingsStore.getState().resetToDefaults();
       expect(settingsStore.getState().graphColorScheme).to.equal('default');
+    });
+
+    it('should reset graph display options to defaults', () => {
+      settingsStore.getState().setShowAuthorColumn(true);
+      settingsStore.getState().setShowDateColumn(true);
+      settingsStore.getState().setShowMinimap(false);
+
+      settingsStore.getState().resetToDefaults();
+
+      expect(settingsStore.getState().showAuthorColumn).to.be.false;
+      expect(settingsStore.getState().showDateColumn).to.be.false;
+      expect(settingsStore.getState().showMinimap).to.be.true;
     });
 
     it('should reset default clone path', () => {
@@ -845,6 +890,68 @@ describe('settings.store', () => {
       rehydrate();
 
       expect(settingsStore.getState().wordWrap, 'a real setting is not clobbered').to.be.true;
+    });
+  });
+
+  describe('legacy graph display keys', () => {
+    const LEGACY_COLUMNS_KEY = 'gitduda-graph-optional-columns';
+    const LEGACY_MINIMAP_KEY = 'gitduda-graph-minimap';
+
+    const rehydrate = (): void => {
+      (settingsStore as unknown as { persist: { rehydrate: () => void } }).persist.rehydrate();
+    };
+
+    afterEach(() => {
+      localStorage.removeItem(LEGACY_COLUMNS_KEY);
+      localStorage.removeItem(LEGACY_MINIMAP_KEY);
+    });
+
+    it('adopts legacy optional columns and minimap preferences and drops the old keys', () => {
+      localStorage.setItem(LEGACY_COLUMNS_KEY, JSON.stringify({ author: true, date: true }));
+      localStorage.setItem(LEGACY_MINIMAP_KEY, 'false');
+
+      rehydrate();
+
+      expect(settingsStore.getState().showAuthorColumn).to.be.true;
+      expect(settingsStore.getState().showDateColumn).to.be.true;
+      expect(settingsStore.getState().showMinimap).to.be.false;
+      expect(localStorage.getItem(LEGACY_COLUMNS_KEY)).to.be.null;
+      expect(localStorage.getItem(LEGACY_MINIMAP_KEY)).to.be.null;
+    });
+
+    it('drops malformed legacy column data without clobbering defaults or minimap adoption', () => {
+      localStorage.setItem(LEGACY_COLUMNS_KEY, '{not-json');
+      localStorage.setItem(LEGACY_MINIMAP_KEY, 'false');
+
+      rehydrate();
+
+      expect(settingsStore.getState().showAuthorColumn).to.be.false;
+      expect(settingsStore.getState().showDateColumn).to.be.false;
+      expect(settingsStore.getState().showMinimap).to.be.false;
+      expect(localStorage.getItem(LEGACY_COLUMNS_KEY)).to.be.null;
+      expect(localStorage.getItem(LEGACY_MINIMAP_KEY)).to.be.null;
+    });
+
+    it('ignores invalid legacy minimap values and still drops the old key', () => {
+      settingsStore.getState().setShowMinimap(true);
+      localStorage.setItem(LEGACY_MINIMAP_KEY, 'maybe');
+
+      rehydrate();
+
+      expect(settingsStore.getState().showMinimap).to.be.true;
+      expect(localStorage.getItem(LEGACY_MINIMAP_KEY)).to.be.null;
+    });
+
+    it('preserves store settings when no legacy keys exist', () => {
+      settingsStore.getState().setShowAuthorColumn(true);
+      settingsStore.getState().setShowDateColumn(false);
+      settingsStore.getState().setShowMinimap(false);
+
+      rehydrate();
+
+      expect(settingsStore.getState().showAuthorColumn).to.be.true;
+      expect(settingsStore.getState().showDateColumn).to.be.false;
+      expect(settingsStore.getState().showMinimap).to.be.false;
     });
   });
 

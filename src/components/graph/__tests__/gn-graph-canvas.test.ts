@@ -187,6 +187,9 @@ describe('gn-graph-canvas', () => {
     clearHistory();
     setupDefaultMocks();
     // Clear persisted graph settings so tests don't leak into each other
+    settingsStore.getState().setShowAuthorColumn(false);
+    settingsStore.getState().setShowDateColumn(false);
+    settingsStore.getState().setShowMinimap(true);
     try {
       localStorage.removeItem(`gitduda-hidden-branches-${REPO_PATH}`);
       localStorage.removeItem('gitduda-graph-zoom');
@@ -953,11 +956,8 @@ describe('gn-graph-canvas', () => {
   // ── Per-repo graph cache ─────────────────────────────────────────────
   describe('optional columns', () => {
     beforeEach(() => {
-      try {
-        localStorage.removeItem('gitduda-graph-optional-columns');
-      } catch {
-        // Ignore
-      }
+      settingsStore.getState().setShowAuthorColumn(false);
+      settingsStore.getState().setShowDateColumn(false);
     });
 
     it('opens the Columns menu with author/date checkboxes', async () => {
@@ -984,7 +984,7 @@ describe('gn-graph-canvas', () => {
       }
     });
 
-    it('toggling a column updates the renderer config and persists', async () => {
+    it('toggling a column updates the renderer config and persists in settingsStore', async () => {
       const el = await renderCanvas();
 
       el.toggleOptionalColumn('author');
@@ -999,15 +999,13 @@ describe('gn-graph-canvas', () => {
       expect(config.showAuthorColumn).to.be.true;
       expect(config.showDateColumn).to.be.false;
 
-      const saved = JSON.parse(localStorage.getItem('gitduda-graph-optional-columns')!);
-      expect(saved).to.deep.equal({ author: true, date: false });
+      expect(settingsStore.getState().showAuthorColumn).to.be.true;
+      expect(settingsStore.getState().showDateColumn).to.be.false;
     });
 
-    it('restores persisted column visibility on connect', async () => {
-      localStorage.setItem(
-        'gitduda-graph-optional-columns',
-        JSON.stringify({ author: true, date: true })
-      );
+    it('restores persisted column visibility from settingsStore on connect', async () => {
+      settingsStore.getState().setShowAuthorColumn(true);
+      settingsStore.getState().setShowDateColumn(true);
       const el = await renderCanvas();
 
       const internals = el as unknown as {
@@ -1016,6 +1014,20 @@ describe('gn-graph-canvas', () => {
       };
       expect(internals.showAuthorColumn).to.be.true;
       expect(internals.showDateColumn).to.be.true;
+    });
+
+    it('updates live when author/date column defaults change in settingsStore', async () => {
+      const el = await renderCanvas();
+
+      settingsStore.getState().setShowAuthorColumn(true);
+      settingsStore.getState().setShowDateColumn(true);
+      await el.updateComplete;
+
+      const renderer = (el as unknown as {
+        renderer: { config: { showAuthorColumn: boolean; showDateColumn: boolean } };
+      }).renderer;
+      expect(renderer.config.showAuthorColumn).to.be.true;
+      expect(renderer.config.showDateColumn).to.be.true;
     });
   });
 
@@ -1633,20 +1645,37 @@ describe('gn-graph-canvas', () => {
       await el.updateComplete;
       await new Promise((r) => setTimeout(r, 20));
       expect(el.shadowRoot!.querySelector('.minimap-canvas')).to.be.null;
-      expect(localStorage.getItem('gitduda-graph-minimap')).to.equal('false');
+      expect(settingsStore.getState().showMinimap).to.be.false;
 
       mapBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await el.updateComplete;
       await new Promise((r) => setTimeout(r, 20));
       expect(el.shadowRoot!.querySelector('.minimap-canvas')).to.not.be.null;
-      expect(localStorage.getItem('gitduda-graph-minimap')).to.equal('true');
+      expect(settingsStore.getState().showMinimap).to.be.true;
     });
 
-    it('restores the persisted minimap preference on connect', async () => {
-      localStorage.setItem('gitduda-graph-minimap', 'false');
+    it('restores the persisted minimap preference from settingsStore on connect', async () => {
+      settingsStore.getState().setShowMinimap(false);
       const el = await renderCanvas();
 
       expect(el.shadowRoot!.querySelector('.minimap-canvas')).to.be.null;
+    });
+
+    it('updates minimap visibility live when toggled via settingsStore', async () => {
+      const el = await renderCanvas();
+      el.style.height = '228px';
+      await el.updateComplete;
+
+      settingsStore.getState().setShowMinimap(false);
+      await el.updateComplete;
+      expect(el.shadowRoot!.querySelector('.minimap-canvas')).to.be.null;
+
+      settingsStore.getState().setShowMinimap(true);
+      await el.updateComplete;
+      await new Promise((r) => setTimeout(r, 20));
+      const minimap = el.shadowRoot!.querySelector('.minimap-canvas') as HTMLCanvasElement | null;
+      expect(minimap).to.not.be.null;
+      expect(minimap!.height).to.be.greaterThan(0);
     });
 
     it('maps minimap clicks to proportional scroll positions', async () => {
@@ -2943,9 +2972,13 @@ describe('gn-graph-canvas SVG export node sizing', () => {
   beforeEach(() => {
     clearHistory();
     setupDefaultMocks();
+    settingsStore.getState().setShowAuthorColumn(false);
+    settingsStore.getState().setShowDateColumn(false);
+    settingsStore.getState().setShowMinimap(true);
     try {
       localStorage.removeItem('gitduda-graph-zoom');
       localStorage.removeItem('gitduda-graph-optional-columns');
+      localStorage.removeItem('gitduda-graph-minimap');
     } catch {
       // Ignore
     }
