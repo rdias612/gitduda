@@ -20,6 +20,7 @@ pub mod provider_http;
 pub mod pty;
 pub mod remote_ops;
 pub mod security;
+pub mod ssh_config;
 pub mod transfer_monitor;
 pub mod update_service;
 pub mod watcher_service;
