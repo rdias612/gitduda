@@ -1017,7 +1017,7 @@ pub(crate) fn fetch_internal(
         .map_err(|_| GitdudaError::RemoteNotFound(remote_name.to_string()))?;
 
     let remote_url = git_remote.url().map(|u| u.to_string());
-    if let Some(ref url) = remote_url {
+    if let Ok(ref url) = remote_url {
         if crate::services::ssh_config::is_ssh_remote(url) {
             drop(git_remote);
             drop(repo);
@@ -1178,7 +1178,7 @@ pub(super) fn fetch_single_remote(
         .map_err(|_| GitdudaError::RemoteNotFound(remote_name.to_string()))?;
 
     let remote_url = git_remote.url().map(|u| u.to_string());
-    if let Some(ref url) = remote_url {
+    if let Ok(ref url) = remote_url {
         if crate::services::ssh_config::is_ssh_remote(url) {
             drop(git_remote);
             drop(repo);
