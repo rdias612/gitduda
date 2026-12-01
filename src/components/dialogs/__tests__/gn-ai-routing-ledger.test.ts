@@ -126,4 +126,42 @@ describe('gn-ai-routing-ledger', () => {
     expect(clearCall).to.exist;
     expect(el.ledgerEntries.length).to.equal(0);
   });
+
+  it('stacks tier info above provider pills without overlap or horizontal overflow', async () => {
+    mockResponses.get_ai_providers = [
+      { providerType: 'ollama', name: 'Ollama', available: true, probed: true, requiresApiKey: false, hasApiKey: false, endpoint: 'http://localhost:11434', models: [], selectedModel: null },
+      { providerType: 'lm_studio', name: 'LM Studio', available: false, probed: true, requiresApiKey: false, hasApiKey: false, endpoint: 'http://localhost:1234', models: [], selectedModel: null },
+      { providerType: 'openai', name: 'OpenAI', available: false, probed: true, requiresApiKey: true, hasApiKey: false, endpoint: 'https://api.openai.com', models: [], selectedModel: null },
+      { providerType: 'anthropic', name: 'Anthropic Claude', available: true, probed: true, requiresApiKey: true, hasApiKey: true, endpoint: 'https://api.anthropic.com', models: [], selectedModel: null },
+      { providerType: 'github_models', name: 'GitHub Models', available: false, probed: true, requiresApiKey: true, hasApiKey: false, endpoint: 'https://models.inference.ai.azure.com', models: [], selectedModel: null },
+      { providerType: 'google', name: 'Google Gemini', available: false, probed: true, requiresApiKey: true, hasApiKey: false, endpoint: 'https://generativelanguage.googleapis.com', models: [], selectedModel: null },
+    ];
+
+    const wrapper = await fixture<HTMLDivElement>(
+      html`<div style="width: 560px;"><gn-ai-routing-ledger></gn-ai-routing-ledger></div>`,
+    );
+    const el = wrapper.querySelector('gn-ai-routing-ledger') as GnAiRoutingLedger;
+    await el.refreshAll();
+    await el.updateComplete;
+
+    const card = el.shadowRoot!.querySelector<HTMLElement>('#per-task-routing-card')!;
+    const cardRect = card.getBoundingClientRect();
+    const tierRows = Array.from(el.shadowRoot!.querySelectorAll<HTMLElement>('.tier-row'));
+    expect(tierRows.length).to.equal(3);
+
+    for (const row of tierRows) {
+      const infoRect = row.querySelector<HTMLElement>('.tier-info')!.getBoundingClientRect();
+      const controlsRect = row.querySelector<HTMLElement>('.tier-controls')!.getBoundingClientRect();
+
+      expect(controlsRect.top).to.be.at.least(infoRect.bottom);
+      expect(infoRect.width).to.be.greaterThan(cardRect.width * 0.7);
+
+      const pills = Array.from(row.querySelectorAll<HTMLElement>('.tier-provider-btn'));
+      expect(pills.length).to.equal(7);
+      for (const pill of pills) {
+        const pillRect = pill.getBoundingClientRect();
+        expect(pillRect.right).to.be.at.most(cardRect.right + 1);
+      }
+    }
+  });
 });

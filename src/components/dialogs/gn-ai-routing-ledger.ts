@@ -123,56 +123,62 @@ export class GnAiRoutingLedger extends LitElement {
 
       .tier-row {
         display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--spacing-md);
-        padding: var(--spacing-sm) 0;
+        flex-direction: column;
+        align-items: stretch;
+        gap: var(--spacing-sm);
+        padding: 12px 0;
         border-bottom: 1px solid var(--color-border);
       }
 
       .tier-row:last-child {
         border-bottom: none;
+        padding-bottom: 0;
       }
 
       .tier-info {
         display: flex;
         flex-direction: column;
         gap: 2px;
-        flex: 1;
         min-width: 0;
       }
 
       .tier-name {
         font-size: var(--font-size-sm);
-        font-weight: var(--font-weight-medium);
+        font-weight: var(--font-weight-semibold);
         color: var(--color-text-primary);
+        line-height: var(--line-height-tight);
       }
 
       .tier-desc {
         font-size: var(--font-size-xs);
         color: var(--color-text-secondary);
+        line-height: var(--line-height-normal);
       }
 
       .tier-controls {
         display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: var(--spacing-xs);
+        flex-direction: column;
+        align-items: flex-start;
+        gap: var(--spacing-sm);
+        min-width: 0;
       }
 
       .tier-provider-pills {
         display: flex;
         flex-wrap: wrap;
-        gap: 4px;
+        gap: 6px;
+        width: 100%;
       }
 
       .tier-provider-btn {
-        padding: 3px 8px;
+        padding: 4px 10px;
         background: var(--color-bg-tertiary);
         border: 1px solid var(--color-border);
         border-radius: var(--radius-sm);
         color: var(--color-text-secondary);
         font-size: var(--font-size-xs);
+        line-height: var(--line-height-tight);
+        white-space: nowrap;
         cursor: pointer;
         transition: all var(--transition-fast);
       }
@@ -186,6 +192,11 @@ export class GnAiRoutingLedger extends LitElement {
         background: var(--color-primary);
         border-color: var(--color-primary);
         color: white;
+      }
+
+      .tier-model-input {
+        width: 240px;
+        max-width: 100%;
       }
 
       input[type='text'] {
@@ -498,7 +509,6 @@ export class GnAiRoutingLedger extends LitElement {
                             meta.tier,
                             (e.target as HTMLInputElement).value,
                           )}
-                        style="width: 150px;"
                       />
                     `
                   : nothing}
