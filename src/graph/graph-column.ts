@@ -29,6 +29,22 @@ export const MIN_VISIBLE_LANES = 3;
 /** Share of the canvas width the column takes when the user has not sized it */
 export const AUTO_GRAPH_COLUMN_SHARE = 0.35;
 
+/** Automatic graph-column width stays readable and does not consume large screens */
+export const MIN_AUTO_GRAPH_COLUMN_WIDTH = 240;
+export const MAX_AUTO_GRAPH_COLUMN_WIDTH = 420;
+
+/** Adaptive default width for the lane column */
+export function computeAutoGraphColumnWidth(canvasWidth: number): number {
+  if (!Number.isFinite(canvasWidth) || canvasWidth <= 0) {
+    return MIN_AUTO_GRAPH_COLUMN_WIDTH;
+  }
+  const preferred = Math.round(canvasWidth * AUTO_GRAPH_COLUMN_SHARE);
+  return Math.max(
+    MIN_AUTO_GRAPH_COLUMN_WIDTH,
+    Math.min(MAX_AUTO_GRAPH_COLUMN_WIDTH, preferred)
+  );
+}
+
 export interface GraphColumnParams {
   /** Highest lane number in the layout */
   maxLane: number;

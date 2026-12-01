@@ -7,7 +7,10 @@ import { expect } from '@open-wc/testing';
 import {
   AUTO_GRAPH_COLUMN_SHARE,
   MIN_VISIBLE_LANES,
+  MIN_AUTO_GRAPH_COLUMN_WIDTH,
+  MAX_AUTO_GRAPH_COLUMN_WIDTH,
   clampScrollLeft,
+  computeAutoGraphColumnWidth,
   computeGraphColumnLayout,
   hiddenLaneCounts,
   isInsideGraphColumn,
@@ -114,6 +117,12 @@ describe('computeGraphColumnLayout', () => {
 
   it('exports the automatic share used for the default width', () => {
     expect(AUTO_GRAPH_COLUMN_SHARE).to.be.greaterThan(0).and.lessThan(1);
+  });
+
+  it('bounds the adaptive automatic width for small and wide canvases', () => {
+    expect(computeAutoGraphColumnWidth(600)).to.equal(MIN_AUTO_GRAPH_COLUMN_WIDTH);
+    expect(computeAutoGraphColumnWidth(1200)).to.equal(420);
+    expect(computeAutoGraphColumnWidth(2000)).to.equal(MAX_AUTO_GRAPH_COLUMN_WIDTH);
   });
 });
 

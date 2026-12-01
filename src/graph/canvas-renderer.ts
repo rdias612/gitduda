@@ -12,9 +12,9 @@ import type { RenderData, GraphPullRequest } from './virtual-scroll.ts';
 import type { RefInfo, RefType } from '../types/git.types.ts';
 import { md5 } from '../utils/md5.ts';
 import {
-  AUTO_GRAPH_COLUMN_SHARE,
   clampScrollLeft,
   computeGraphColumnLayout,
+  computeAutoGraphColumnWidth,
   hiddenLaneCounts,
   laneScreenX,
   type GraphColumnLayout,
@@ -806,6 +806,36 @@ export class CanvasRenderer {
   private static readonly REFS_TO_MESSAGE_GAP = 12;
 
   /**
+   * Shared text-column geometry used by headers, rows, and resize handles.
+   * Keeping this calculation in one place prevents header and row alignment
+   * from drifting apart.
+   */
+  private getTextColumnLayout(column: GraphColumnLayout): {
+    graphEndX: number;
+    avatarColumnX: number;
+    avatarSize: number;
+    refsColumnX: number;
+    refsColumnWidth: number;
+    messageColumnX: number;
+  } {
+    const graphEndX = column.right;
+    const avatarColumnX = graphEndX + CanvasRenderer.GRAPH_TO_AVATAR_GAP;
+    const avatarSize = CanvasRenderer.AVATAR_SIZE;
+    const refsColumnX = avatarColumnX + avatarSize + CanvasRenderer.AVATAR_TO_REFS_GAP;
+    const refsColumnWidth = this.config.refsColumnWidth;
+    const messageColumnX = refsColumnX + refsColumnWidth + CanvasRenderer.REFS_TO_MESSAGE_GAP;
+
+    return {
+      graphEndX,
+      avatarColumnX,
+      avatarSize,
+      refsColumnX,
+      refsColumnWidth,
+      messageColumnX,
+    };
+  }
+
+  /**
    * Widest the graph column may be on this canvas before the text columns
    * (avatar, refs, a minimum-width message, stats, time) stop fitting.
    */
@@ -834,7 +864,7 @@ export class CanvasRenderer {
   getGraphColumnLayout(maxLane: number, left: number): GraphColumnLayout {
     const canvasWidth = this.canvas.width / this.dpr;
     const preferredWidth =
-      this.config.graphColumnWidth ?? Math.round(canvasWidth * AUTO_GRAPH_COLUMN_SHARE);
+      this.config.graphColumnWidth ?? computeAutoGraphColumnWidth(canvasWidth);
     return computeGraphColumnLayout({
       maxLane,
       laneWidth: this.config.laneWidth,
@@ -1095,19 +1125,11 @@ export class CanvasRenderer {
     const canvasWidth = this.canvas.width / this.dpr;
 
     // Calculate column positions from the graph column's right edge
-    const graphEndX = column.right;
-    const avatarColumnX = graphEndX + CanvasRenderer.GRAPH_TO_AVATAR_GAP;
-    const avatarSize = CanvasRenderer.AVATAR_SIZE;
-    const messageColumnX = avatarColumnX + avatarSize + 12;
+    const { messageColumnX } = this.getTextColumnLayout(column);
     // Rows start the message AFTER the refs column — the optional-column
     // drop decision must use the same origin as renderRefLabels or headers
     // and cells could disagree about which columns exist
-    const rowMessageColumnX =
-      avatarColumnX +
-      avatarSize +
-      CanvasRenderer.AVATAR_TO_REFS_GAP +
-      config.refsColumnWidth +
-      CanvasRenderer.REFS_TO_MESSAGE_GAP;
+    const rowMessageColumnX = messageColumnX;
     const hidden = hiddenLaneCounts(column, config.laneWidth, scrollLeft);
 
     // Right-aligned columns (use config values)
@@ -1470,12 +1492,13 @@ export class CanvasRenderer {
 
     // Calculate column positions (left to right) from the graph column's
     // right edge, so they stay on screen however many lanes the graph has
-    const graphEndX = column.right;
-    const avatarColumnX = graphEndX + CanvasRenderer.GRAPH_TO_AVATAR_GAP;
-    const avatarSize = CanvasRenderer.AVATAR_SIZE;
-    const refsColumnX = avatarColumnX + avatarSize + CanvasRenderer.AVATAR_TO_REFS_GAP;
-    const refsColumnWidth = config.refsColumnWidth;
-    const messageColumnX = refsColumnX + refsColumnWidth + CanvasRenderer.REFS_TO_MESSAGE_GAP;
+    const {
+      avatarColumnX,
+      avatarSize,
+      refsColumnX,
+      refsColumnWidth,
+      messageColumnX,
+    } = this.getTextColumnLayout(column);
 
     // Right-aligned columns (use config values)
     const {
@@ -2409,14 +2432,9 @@ export class CanvasRenderer {
     refsEnd: number;
     statsStart: number;
   } {
-    const { config } = this;
-
     // Calculate column positions (must match renderRefLabels logic)
-    const graphEndX = this.getGraphColumnLayout(maxLane, offsetX).right;
-    const avatarColumnX = graphEndX + CanvasRenderer.GRAPH_TO_AVATAR_GAP;
-    const refsColumnX =
-      avatarColumnX + CanvasRenderer.AVATAR_SIZE + CanvasRenderer.AVATAR_TO_REFS_GAP;
-    const refsColumnWidth = config.refsColumnWidth;
+    const column = this.getGraphColumnLayout(maxLane, offsetX);
+    const { graphEndX, refsColumnX, refsColumnWidth } = this.getTextColumnLayout(column);
 
     const { statsColumnX } = this.getRightColumnLayout();
 

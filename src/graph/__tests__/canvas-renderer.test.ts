@@ -676,9 +676,17 @@ describe('CanvasRenderer graph column', () => {
     const column = renderer.getGraphColumnLayout(99, PADDING);
 
     expect(column.fullLaneWidth).to.equal(100 * LANE);
-    expect(column.width).to.equal(Math.round(1200 * 0.35));
+    expect(column.width).to.equal(420);
     expect(column.maxScrollLeft).to.equal(100 * LANE - column.width);
     renderer.destroy();
+  });
+
+  it('bounds the adaptive automatic width', () => {
+    const wide = makeWideRenderer(2000);
+
+    expect(wide.getGraphColumnLayout(99, PADDING).width).to.equal(420);
+
+    wide.destroy();
   });
 
   it('honours a user-chosen column width', () => {
@@ -849,9 +857,11 @@ describe('CanvasRenderer graph column', () => {
 
     for (const scrollLeft of [0, column.maxScrollLeft / 2, column.maxScrollLeft]) {
       const textXs: number[] = [];
+      const commitHeaderXs: number[] = [];
       const originalFillText = internals.ctx.fillText.bind(internals.ctx);
       internals.ctx.fillText = (text: string, x: number, y: number, maxWidth?: number) => {
         if (text === 'msg') textXs.push(x);
+        if (text === 'COMMIT') commitHeaderXs.push(x);
         originalFillText(text, x, y, maxWidth);
       };
       renderWide(renderer, scrollLeft);
@@ -860,6 +870,9 @@ describe('CanvasRenderer graph column', () => {
       const expectedMessageX = column.right + 20 + 22 + 8 + 200 + 12;
       expect(textXs, `scrollLeft ${scrollLeft}`).to.deep.equal([
         expectedMessageX,
+        expectedMessageX,
+      ]);
+      expect(commitHeaderXs, `commit header at scrollLeft ${scrollLeft}`).to.deep.equal([
         expectedMessageX,
       ]);
     }
