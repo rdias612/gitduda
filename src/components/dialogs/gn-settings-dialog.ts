@@ -568,6 +568,9 @@ export class GnSettingsDialog extends LitElement {
   @state() private defaultClonePath = '';
   @state() private showAvatars = false;
   @state() private showCommitSize = true;
+  @state() private showAuthorColumn = false;
+  @state() private showDateColumn = false;
+  @state() private showMinimap = true;
   @state() private wordWrap = true;
   @state() private diffIgnoreWhitespace: DiffWhitespaceMode = 'none';
   @state() private diffContextLines = 3;
@@ -664,6 +667,9 @@ export class GnSettingsDialog extends LitElement {
       this.graphColorScheme = state.graphColorScheme;
       this.graphColorSchemeAuto = state.graphColorSchemeAuto;
       this.systemHighContrast = state.systemHighContrast;
+      this.showAuthorColumn = state.showAuthorColumn;
+      this.showDateColumn = state.showDateColumn;
+      this.showMinimap = state.showMinimap;
     });
     this.loadVersion();
     this.loadAiProviders();
@@ -873,6 +879,9 @@ export class GnSettingsDialog extends LitElement {
     this.defaultClonePath = settings.defaultClonePath;
     this.showAvatars = settings.showAvatars;
     this.showCommitSize = settings.showCommitSize;
+    this.showAuthorColumn = settings.showAuthorColumn;
+    this.showDateColumn = settings.showDateColumn;
+    this.showMinimap = settings.showMinimap;
     this.wordWrap = settings.wordWrap;
     this.diffIgnoreWhitespace = settings.diffIgnoreWhitespace;
     this.diffContextLines = settings.diffContextLines;
@@ -1472,6 +1481,18 @@ export class GnSettingsDialog extends LitElement {
         this.showCommitSize = value;
         store.setShowCommitSize(value);
         break;
+      case 'showAuthorColumn':
+        this.showAuthorColumn = value;
+        store.setShowAuthorColumn(value);
+        break;
+      case 'showDateColumn':
+        this.showDateColumn = value;
+        store.setShowDateColumn(value);
+        break;
+      case 'showMinimap':
+        this.showMinimap = value;
+        store.setShowMinimap(value);
+        break;
       case 'wordWrap':
         this.wordWrap = value;
         store.setWordWrap(value);
@@ -1977,6 +1998,27 @@ export class GnSettingsDialog extends LitElement {
             msg('Scale node size based on changes'),
             this.showCommitSize,
             'showCommitSize'
+          )}
+
+          ${this.renderToggleRow(
+            msg('Show Author Column'),
+            msg('Display the author column in the commit graph by default'),
+            this.showAuthorColumn,
+            'showAuthorColumn'
+          )}
+
+          ${this.renderToggleRow(
+            msg('Show Date Column'),
+            msg('Display the date column in the commit graph by default'),
+            this.showDateColumn,
+            'showDateColumn'
+          )}
+
+          ${this.renderToggleRow(
+            msg('Show Minimap'),
+            msg('Display the minimap overview strip in the commit graph'),
+            this.showMinimap,
+            'showMinimap'
           )}
 
           <div class="setting-row">
