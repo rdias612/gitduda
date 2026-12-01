@@ -12,7 +12,13 @@ import {
 type WindowWithSettingsStore = Window & {
   __GITDUDA_STORES__?: {
     settingsStore?: {
-      getState: () => { theme?: string; showAvatars?: boolean };
+      getState: () => {
+        theme?: string;
+        showAvatars?: boolean;
+        showAuthorColumn?: boolean;
+        showDateColumn?: boolean;
+        showMinimap?: boolean;
+      };
     };
   };
 };
@@ -416,6 +422,50 @@ test.describe('Settings Dialog - Toggle Settings', () => {
 
     // Theme select should still be 'light'
     await expect(dialogs.settings.themeSelect).toHaveValue('light');
+  });
+
+  test('toggling Author, Date and Minimap in Graph settings updates store and graph live', async ({ page }) => {
+    const minimap = page.locator('gn-graph-canvas .minimap-canvas');
+    await expect(minimap).toBeVisible();
+
+    await dialogs.settings.openSection('Graph');
+
+    await expect(dialogs.settings.authorColumnToggle).toHaveAttribute('aria-checked', 'false');
+    await expect(dialogs.settings.dateColumnToggle).toHaveAttribute('aria-checked', 'false');
+    await expect(dialogs.settings.minimapToggle).toHaveAttribute('aria-checked', 'true');
+
+    await dialogs.settings.authorColumnToggle.click();
+    await dialogs.settings.dateColumnToggle.click();
+    await dialogs.settings.minimapToggle.click();
+
+    await page.waitForFunction(() => {
+      const state = (window as unknown as WindowWithSettingsStore).__GITDUDA_STORES__?.settingsStore?.getState();
+      return (
+        state?.showAuthorColumn === true &&
+        state?.showDateColumn === true &&
+        state?.showMinimap === false
+      );
+    });
+
+    await dialogs.settings.closeWithEscape();
+    await expect(minimap).toHaveCount(0);
+
+    // The graph Columns menu reflects the new defaults immediately
+    await page.locator('gn-graph-canvas .toolbar-btn', { hasText: 'Columns' }).click();
+    const checkboxes = page.locator('gn-graph-canvas .columns-menu input[type="checkbox"]');
+    await expect(checkboxes).toHaveCount(2);
+    await expect(checkboxes.nth(0)).toBeChecked();
+    await expect(checkboxes.nth(1)).toBeChecked();
+
+    // Reopening Settings → Graph keeps the persisted toggle states and re-enabling minimap restores it
+    await dialogs.settings.openSection('Graph');
+    await expect(dialogs.settings.authorColumnToggle).toHaveAttribute('aria-checked', 'true');
+    await expect(dialogs.settings.dateColumnToggle).toHaveAttribute('aria-checked', 'true');
+    await expect(dialogs.settings.minimapToggle).toHaveAttribute('aria-checked', 'false');
+
+    await dialogs.settings.minimapToggle.click();
+    await dialogs.settings.closeWithEscape();
+    await expect(minimap).toBeVisible();
   });
 });
 
