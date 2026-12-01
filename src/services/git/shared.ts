@@ -732,6 +732,104 @@ export async function findGitLabAccountForHost(host: string) {
  * username/password pair Bitbucket wants and sends an OAuth access token as
  * `x-token-auth`, so the one token slot carries either kind.
  */
+function isSshRemoteUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (/^ssh:\/\//i.test(trimmed)) return true;
+  return !trimmed.includes("://") && scpLikeHost(trimmed) !== null;
+}
+
+function isKnownCloneProviderHost(host: string): boolean {
+  return (
+    host === "github.com" ||
+    host.endsWith(".github.com") ||
+    host === "dev.azure.com" ||
+    host === "ssh.dev.azure.com" ||
+    host.endsWith(".visualstudio.com") ||
+    host === "gitlab.com" ||
+    host.endsWith(".gitlab.com") ||
+    host === "bitbucket.org" ||
+    host.endsWith(".bitbucket.org")
+  );
+}
+
+async function lookupCloneTokenByHost(url: string, host: string): Promise<string | undefined> {
+  if (host === "github.com" || host.endsWith(".github.com")) {
+    const { getGitHubToken } = await import("./providers.ts");
+    const result = await getGitHubToken();
+    return result.success && result.data ? result.data : undefined;
+  }
+
+  if (
+    host === "dev.azure.com" ||
+    host === "ssh.dev.azure.com" ||
+    host.endsWith(".visualstudio.com")
+  ) {
+    const org = adoUrlOrganization(url, host);
+    const adoAccount = org ? await findAdoAccountForOrg(org) : undefined;
+    if (adoAccount) {
+      const { getFreshAccountToken } = await import("../credential.service.ts");
+      // Refreshes an expiring Entra OAuth token, so a long-lived session
+      // still clones with a valid credential.
+      const token = await getFreshAccountToken("azure-devops", adoAccount.id, "azure");
+      if (token) return token;
+    }
+    // Legacy single-token storage, for a user who never created an account.
+    // Deliberately not getAdoToken(): that falls back to the default account
+    // whatever its organization, which would hand another org's token over.
+    const { AzureDevOpsCredentials } = await import("../credential.service.ts");
+    const token = await AzureDevOpsCredentials.getToken();
+    return token ?? undefined;
+  }
+
+  const gitlabAccount = await findGitLabAccountForHost(host);
+  if (gitlabAccount) {
+    const { getFreshAccountToken } = await import("../credential.service.ts");
+    // Refresh-aware for the same reason the Azure DevOps branch is: a GitLab
+    // account connected by OAuth holds an access token that expires, and the
+    // stored one may already be dead. A PAT account has no OAuth bundle, so
+    // this returns its stored token unchanged.
+    const token = await getFreshAccountToken(
+      "gitlab",
+      gitlabAccount.id,
+      "gitlab",
+      gitlabAccount.config.type === "gitlab" ? gitlabAccount.config.instanceUrl : undefined,
+    );
+    if (token) return token;
+  }
+  if (host === "gitlab.com" || host.endsWith(".gitlab.com")) {
+    // Legacy single-token storage, for a user who never created an account.
+    // Deliberately not getGitLabToken(): that falls back to the default
+    // account whatever its instance, which would hand a self-hosted
+    // instance's token to gitlab.com.
+    const { GitLabCredentials } = await import("../credential.service.ts");
+    const token = await GitLabCredentials.getToken();
+    if (token) return token;
+  }
+
+  if (host === "bitbucket.org" || host.endsWith(".bitbucket.org")) {
+    const { selectDefaultGlobalAccount } = await import("../../stores/unified-profile.store.ts");
+    const {
+      getFreshTokenForAccount,
+      BitbucketCredentials,
+      formatBitbucketAppPasswordCredential,
+    } = await import("../credential.service.ts");
+    const bitbucketAccount = selectDefaultGlobalAccount("bitbucket");
+    if (bitbucketAccount) {
+      const token = await getFreshTokenForAccount(bitbucketAccount);
+      if (token) return token;
+    }
+    // Legacy single-credential storage: a username/app-password pair, carried
+    // in the same prefixed form the per-account slot uses.
+    const legacy = await BitbucketCredentials.getCredentials();
+    if (legacy) {
+      return formatBitbucketAppPasswordCredential(legacy.username, legacy.password);
+    }
+  }
+
+  return undefined;
+}
+
 export async function getCloneToken(
   url: string,
   account?: IntegrationAccount | null,
@@ -749,76 +847,23 @@ export async function getCloneToken(
       // unauthenticated when another account for the host could still work.
     }
 
-    if (host === "github.com" || host.endsWith(".github.com")) {
-      const { getGitHubToken } = await import("./providers.ts");
-      const result = await getGitHubToken();
-      return result.success && result.data ? result.data : undefined;
-    }
+    const directToken = await lookupCloneTokenByHost(url, host);
+    if (directToken) return directToken;
 
-    if (
-      host === "dev.azure.com" ||
-      host === "ssh.dev.azure.com" ||
-      host.endsWith(".visualstudio.com")
-    ) {
-      const org = adoUrlOrganization(url, host);
-      const adoAccount = org ? await findAdoAccountForOrg(org) : undefined;
-      if (adoAccount) {
-        const { getFreshAccountToken } = await import("../credential.service.ts");
-        // Refreshes an expiring Entra OAuth token, so a long-lived session
-        // still clones with a valid credential.
-        const token = await getFreshAccountToken("azure-devops", adoAccount.id, "azure");
-        if (token) return token;
-      }
-      // Legacy single-token storage, for a user who never created an account.
-      // Deliberately not getAdoToken(): that falls back to the default account
-      // whatever its organization, which would hand another org's token over.
-      const { AzureDevOpsCredentials } = await import("../credential.service.ts");
-      const token = await AzureDevOpsCredentials.getToken();
-      return token ?? undefined;
-    }
-
-    const gitlabAccount = await findGitLabAccountForHost(host);
-    if (gitlabAccount) {
-      const { getFreshAccountToken } = await import("../credential.service.ts");
-      // Refresh-aware for the same reason the Azure DevOps branch is: a GitLab
-      // account connected by OAuth holds an access token that expires, and the
-      // stored one may already be dead. A PAT account has no OAuth bundle, so
-      // this returns its stored token unchanged.
-      const token = await getFreshAccountToken(
-        "gitlab",
-        gitlabAccount.id,
-        "gitlab",
-        gitlabAccount.config.type === "gitlab" ? gitlabAccount.config.instanceUrl : undefined,
+    // Slow path for SSH host aliases defined in ~/.ssh/config: ask the backend
+    // to expand the alias to its canonical HTTPS URL without duplicating the
+    // SSH config parser in TypeScript.
+    if (!account && isSshRemoteUrl(url) && !isKnownCloneProviderHost(host)) {
+      const canonicalResult = await invokeCommand<string | null>(
+        "resolve_canonical_remote_url",
+        { url },
       );
-      if (token) return token;
-    }
-    if (host === "gitlab.com" || host.endsWith(".gitlab.com")) {
-      // Legacy single-token storage, for a user who never created an account.
-      // Deliberately not getGitLabToken(): that falls back to the default
-      // account whatever its instance, which would hand a self-hosted
-      // instance's token to gitlab.com.
-      const { GitLabCredentials } = await import("../credential.service.ts");
-      const token = await GitLabCredentials.getToken();
-      if (token) return token;
-    }
-
-    if (host === "bitbucket.org" || host.endsWith(".bitbucket.org")) {
-      const { selectDefaultGlobalAccount } = await import("../../stores/unified-profile.store.ts");
-      const {
-        getFreshTokenForAccount,
-        BitbucketCredentials,
-        formatBitbucketAppPasswordCredential,
-      } = await import("../credential.service.ts");
-      const bitbucketAccount = selectDefaultGlobalAccount("bitbucket");
-      if (bitbucketAccount) {
-        const token = await getFreshTokenForAccount(bitbucketAccount);
-        if (token) return token;
-      }
-      // Legacy single-credential storage: a username/app-password pair, carried
-      // in the same prefixed form the per-account slot uses.
-      const legacy = await BitbucketCredentials.getCredentials();
-      if (legacy) {
-        return formatBitbucketAppPasswordCredential(legacy.username, legacy.password);
+      const canonicalUrl = canonicalResult.success ? canonicalResult.data : null;
+      if (canonicalUrl && cloneUrlIsCredentialSafe(canonicalUrl)) {
+        const canonicalHost = cloneUrlHost(canonicalUrl);
+        if (canonicalHost && canonicalHost !== host) {
+          return await lookupCloneTokenByHost(canonicalUrl, canonicalHost);
+        }
       }
     }
   } catch (err) {
@@ -1103,14 +1148,36 @@ export async function getRemoteToken(
   ]);
   const sourceHost = sourceUrl ? cloneUrlHost(sourceUrl) : null;
   const targetHost = targetUrl ? cloneUrlHost(targetUrl) : null;
-  return sourceHost &&
-    targetHost &&
-    sourceHost === targetHost &&
-    (!resolved.credentialHost || resolved.credentialHost === targetHost) &&
-    targetUrl &&
-    cloneUrlIsCredentialSafe(targetUrl)
-    ? resolved.token
-    : undefined;
+  if (
+    !sourceHost ||
+    !targetHost ||
+    sourceHost !== targetHost ||
+    !targetUrl ||
+    !cloneUrlIsCredentialSafe(targetUrl)
+  ) {
+    return undefined;
+  }
+
+  if (!resolved.credentialHost || resolved.credentialHost === targetHost) {
+    return resolved.token;
+  }
+
+  // Slow path for SSH host aliases: when the credential is pinned to a
+  // canonical host (e.g. "github.com") and the remote uses an ~/.ssh/config
+  // alias (e.g. "github-rdias612"), resolve the canonical URL on the backend
+  // and still enforce strict host isolation against the resolved host.
+  if (isSshRemoteUrl(targetUrl)) {
+    const canonicalResult = await invokeCommand<string | null>(
+      "resolve_canonical_remote_url",
+      { url: targetUrl },
+    );
+    const canonicalUrl = canonicalResult.success ? canonicalResult.data : null;
+    if (canonicalUrl && resolved.credentialHost === cloneUrlHost(canonicalUrl)) {
+      return resolved.token;
+    }
+  }
+
+  return undefined;
 }
 
 /**

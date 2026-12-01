@@ -459,4 +459,48 @@ describe('error-suggestion.service', () => {
       expect(result!.action!.label).to.equal('Pull Now');
     });
   });
+
+  describe('unresolved SSH host / DNS errors', () => {
+    it('suggests checking ~/.ssh/config or Profile credentials for "failed to resolve address"', () => {
+      const result = getErrorSuggestion(
+        'failed to resolve address for github-rdias612: Não é possível resolver este host',
+        { operation: 'fetch' },
+      );
+      expect(result).to.not.be.null;
+      expect(result!.message).to.include('~/.ssh/config');
+      expect(result!.message).to.include('Profile');
+      expect(result!.action).to.not.be.undefined;
+      expect(result!.action!.label).to.equal('Open Settings');
+    });
+
+    it('matches OpenSSH "Could not resolve hostname", localized "este host", and "host not found"', () => {
+      for (const message of [
+        'ssh: Could not resolve hostname github-rdias612: Name or service not known',
+        'Não é possível resolver este host',
+        'Host not found: github-rdias612',
+      ]) {
+        const result = getErrorSuggestion(message, { operation: 'pull' });
+        expect(result, `expected suggestion for "${message}"`).to.not.be.null;
+        expect(result!.message).to.include('~/.ssh/config');
+        expect(result!.action!.label).to.equal('Open Settings');
+      }
+    });
+
+    it('dispatches open-settings event when Open Settings is clicked', () => {
+      const result = getErrorSuggestion('ssh: Could not resolve hostname github-rdias612');
+      expect(result).to.not.be.null;
+
+      let dispatched = false;
+      const handler = (): void => {
+        dispatched = true;
+      };
+      window.addEventListener('open-settings', handler);
+      try {
+        result!.action!.callback();
+      } finally {
+        window.removeEventListener('open-settings', handler);
+      }
+      expect(dispatched).to.be.true;
+    });
+  });
 });

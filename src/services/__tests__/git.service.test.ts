@@ -10,6 +10,7 @@ import {
   push as gitPush,
   resetAdoGitCredentialSyncCache,
 } from '../git.service.ts';
+import { getRemoteToken, getCloneToken } from '../git/shared.ts';
 import { unifiedProfileStore } from '../../stores/unified-profile.store.ts';
 import { createEmptyIntegrationAccount } from '../../types/unified-profile.types.ts';
 import type { IntegrationAccount } from '../../types/unified-profile.types.ts';
@@ -1114,5 +1115,167 @@ describe('git.service - getRepoToken repo-aware account resolution', () => {
     await gitFetch({ path: '/repo', silent: true });
 
     expect(fetchToken, 'legacy setups keep working').to.equal('legacy-tok');
+  });
+});
+
+describe('git.service - SSH alias token resolution (getRemoteToken / getCloneToken)', () => {
+  const keyring = new Map<string, string>();
+  const ALIAS_SSH_URL = 'git@github-rdias612:rdias612/racha.git';
+  const CANONICAL_GH_URL = 'https://github.com/rdias612/racha.git';
+
+  function seedToken(integrationType: string, accountId: string, token: string) {
+    const key = `${integrationType}_token_${accountId}`;
+    keyring.set(key, token);
+    keyring.set(`${key}_oauth`, JSON.stringify({
+      accessToken: token,
+      refreshToken: 'r',
+      expiresAt: Date.now() + 3_600_000,
+    }));
+  }
+
+  afterEach(() => {
+    unifiedProfileStore.getState().reset();
+    keyring.clear();
+    mockInvoke = () => Promise.resolve(null);
+  });
+
+  it('getRemoteToken returns the Profile token when an SSH alias resolves to credentialHost', async () => {
+    const personal: IntegrationAccount = {
+      ...createEmptyIntegrationAccount('github'),
+      id: 'gh-rdias612',
+      isDefault: true,
+    };
+    unifiedProfileStore.getState().setAccounts([personal]);
+    seedToken('github', 'gh-rdias612', 'rdias612-tok');
+
+    let canonicalLookupArgs: unknown = null;
+    mockInvoke = async (command: string, args?: unknown) => {
+      const a = args as Record<string, unknown> | undefined;
+      if (command === 'detect_github_repo') {
+        return { owner: 'rdias612', repo: 'racha', remoteName: 'origin' };
+      }
+      if (command === 'get_remotes') {
+        return [{ name: 'origin', url: ALIAS_SSH_URL, pushUrl: null }];
+      }
+      if (command === 'get_assigned_unified_profile') return { id: 'profile-personal' };
+      if (command === 'get_repository_preferred_account') return personal;
+      if (command === 'get_keyring_token') return keyring.get(a!.key as string) ?? null;
+      if (command === 'resolve_canonical_remote_url') {
+        canonicalLookupArgs = a;
+        return CANONICAL_GH_URL;
+      }
+      return null;
+    };
+
+    const token = await getRemoteToken('/repo', 'origin');
+
+    expect(canonicalLookupArgs).to.deep.equal({ url: ALIAS_SSH_URL });
+    expect(token).to.equal('rdias612-tok');
+  });
+
+  it('getRemoteToken withholds the token when the SSH alias resolves to a different host than credentialHost', async () => {
+    const personal: IntegrationAccount = {
+      ...createEmptyIntegrationAccount('github'),
+      id: 'gh-rdias612',
+      isDefault: true,
+    };
+    unifiedProfileStore.getState().setAccounts([personal]);
+    seedToken('github', 'gh-rdias612', 'rdias612-tok');
+
+    mockInvoke = async (command: string, args?: unknown) => {
+      const a = args as Record<string, unknown> | undefined;
+      if (command === 'detect_github_repo') {
+        return { owner: 'rdias612', repo: 'racha', remoteName: 'origin' };
+      }
+      if (command === 'get_remotes') {
+        return [{ name: 'origin', url: ALIAS_SSH_URL, pushUrl: null }];
+      }
+      if (command === 'get_assigned_unified_profile') return { id: 'profile-personal' };
+      if (command === 'get_repository_preferred_account') return personal;
+      if (command === 'get_keyring_token') return keyring.get(a!.key as string) ?? null;
+      if (command === 'resolve_canonical_remote_url') {
+        return 'https://gitlab.com/rdias612/racha.git';
+      }
+      return null;
+    };
+
+    const token = await getRemoteToken('/repo', 'origin');
+
+    expect(token, 'must not leak a github.com token to a host resolving to gitlab.com').to.be.undefined;
+  });
+
+  it('getCloneToken resolves a GitHub token for an SSH alias via resolve_canonical_remote_url', async () => {
+    const personal: IntegrationAccount = {
+      ...createEmptyIntegrationAccount('github'),
+      id: 'gh-rdias612',
+      isDefault: true,
+    };
+    unifiedProfileStore.getState().setAccounts([personal]);
+    seedToken('github', 'gh-rdias612', 'rdias612-clone-tok');
+
+    let canonicalLookupArgs: unknown = null;
+    mockInvoke = async (command: string, args?: unknown) => {
+      const a = args as Record<string, unknown> | undefined;
+      if (command === 'resolve_canonical_remote_url') {
+        canonicalLookupArgs = a;
+        return CANONICAL_GH_URL;
+      }
+      if (command === 'get_keyring_token') return keyring.get(a!.key as string) ?? null;
+      return null;
+    };
+
+    const token = await getCloneToken(ALIAS_SSH_URL);
+
+    expect(canonicalLookupArgs).to.deep.equal({ url: ALIAS_SSH_URL });
+    expect(token).to.equal('rdias612-clone-tok');
+  });
+
+  it('getCloneToken resolves an Azure DevOps org token for an SSH alias via resolve_canonical_remote_url', async () => {
+    const adoWork: IntegrationAccount = {
+      ...createEmptyIntegrationAccount('azure-devops', 'workorg'),
+      id: 'ado-work',
+      isDefault: true,
+    };
+    unifiedProfileStore.getState().setAccounts([adoWork]);
+    seedToken('azure-devops', 'ado-work', 'ado-work-tok');
+
+    mockInvoke = async (command: string, args?: unknown) => {
+      const a = args as Record<string, unknown> | undefined;
+      if (command === 'resolve_canonical_remote_url') {
+        return 'https://dev.azure.com/workorg/proj/_git/repo';
+      }
+      if (command === 'get_keyring_token') return keyring.get(a!.key as string) ?? null;
+      return null;
+    };
+
+    const token = await getCloneToken('git@ado-work:v3/workorg/proj/repo');
+
+    expect(token).to.equal('ado-work-tok');
+  });
+
+  it('getCloneToken never returns a token for cleartext http:// URLs', async () => {
+    const personal: IntegrationAccount = {
+      ...createEmptyIntegrationAccount('github'),
+      id: 'gh-rdias612',
+      isDefault: true,
+    };
+    unifiedProfileStore.getState().setAccounts([personal]);
+    seedToken('github', 'gh-rdias612', 'rdias612-clone-tok');
+
+    let canonicalCalled = false;
+    mockInvoke = async (command: string, args?: unknown) => {
+      const a = args as Record<string, unknown> | undefined;
+      if (command === 'resolve_canonical_remote_url') {
+        canonicalCalled = true;
+        return CANONICAL_GH_URL;
+      }
+      if (command === 'get_keyring_token') return keyring.get(a!.key as string) ?? null;
+      return null;
+    };
+
+    const token = await getCloneToken('http://github-rdias612/rdias612/racha.git');
+
+    expect(token).to.be.undefined;
+    expect(canonicalCalled).to.be.false;
   });
 });

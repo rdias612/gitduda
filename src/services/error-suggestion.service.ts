@@ -199,6 +199,24 @@ export function getErrorSuggestion(
     };
   }
 
+  // Unresolved remote host or SSH alias (libgit2 DNS failure, OpenSSH hostname
+  // lookup failure, or localized Windows DNS messages like "este host").
+  if (
+    msg.includes('failed to resolve address') ||
+    msg.includes('could not resolve hostname') ||
+    msg.includes('este host') ||
+    msg.includes('host not found')
+  ) {
+    return {
+      message:
+        'Could not resolve the remote host. Check your SSH host alias in ~/.ssh/config or your Profile credentials in Settings.',
+      action: {
+        label: 'Open Settings',
+        callback: () => window.dispatchEvent(new CustomEvent('open-settings')),
+      },
+    };
+  }
+
   // Rebase in progress
   if (msg.includes('rebase in progress') || msg.includes('rebase already started')) {
     return {
