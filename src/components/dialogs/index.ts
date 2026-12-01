@@ -6,6 +6,7 @@ export { GnCloneDialog } from './gn-clone-dialog.ts';
 export { GnInitDialog } from './gn-init-dialog.ts';
 export { GnCreateBranchDialog } from './gn-create-branch-dialog.ts';
 export { GnSettingsDialog } from './gn-settings-dialog.ts';
+export { GnAboutDialog } from './gn-about-dialog.ts';
 export { GnCreateTagDialog } from './gn-create-tag-dialog.ts';
 export { GnInteractiveRebaseDialog } from './gn-interactive-rebase-dialog.ts';
 export { GnConflictResolutionDialog } from './gn-conflict-resolution-dialog.ts';

@@ -53,6 +53,7 @@ export const DIALOG_REGISTRY = {
   // --- Repo-independent: usable with no repository open. ---
   settings: { repoScoped: false },
   shortcuts: { repoScoped: false },
+  about: { repoScoped: false },
   commandPalette: { repoScoped: false },
   workspaceManager: { repoScoped: false },
   ssh: { repoScoped: false },
