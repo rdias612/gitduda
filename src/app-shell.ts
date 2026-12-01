@@ -534,12 +534,17 @@ export class AppShell extends LitElement {
         --classic-panel-width: min(var(--right-panel-width), 47%);
         --classic-divider-width: 4px;
         position: relative;
+        isolation: isolate;
         grid-template: minmax(0, 1fr) / minmax(0, 1fr) var(--classic-divider-width) var(--classic-panel-width);
       }
 
       .classic-layout.sidebar-collapsed {
         --classic-panel-width: 0px;
         --classic-divider-width: 0px;
+      }
+
+      .classic-layout .graph-area {
+        isolation: isolate;
       }
 
       .classic-layout .history-lower {
@@ -562,7 +567,7 @@ export class AppShell extends LitElement {
         inset-block: 0;
         inset-inline-start: 0;
         inset-inline-end: calc(var(--classic-panel-width) + var(--classic-divider-width));
-        z-index: 1;
+        z-index: 10;
       }
 
       .history-divider[hidden],
