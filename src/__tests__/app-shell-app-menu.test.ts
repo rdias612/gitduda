@@ -183,6 +183,13 @@ describe('app-shell application menu routing', () => {
     expect(dialogs.isOpen('shortcuts')).to.be.true;
   });
 
+  it('opens the in-app about dialog from Help', () => {
+    const el = shell(null);
+    dialogs.reset();
+    runMenuAction(el, 'about');
+    expect(dialogs.isOpen('about')).to.be.true;
+  });
+
   it('closes the active repository tab from File', () => {
     const el = shell('/repo/active');
     repositoryStore.getState().addRepository(mockRepo('/repo/active', 'active'));
