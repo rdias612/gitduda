@@ -745,15 +745,13 @@ export class GnGraphCanvas extends LitElement {
     return Math.max(0, containerRect.right - buttonRect.right);
   }
 
-  // Optional columns (author name, absolute date)
+  // Optional columns (author name, absolute date) — persisted in settingsStore
   @state() private showColumnsMenu = false;
   @state() private showAuthorColumn = false;
   @state() private showDateColumn = false;
-  private readonly OPTIONAL_COLUMNS_KEY = 'gitduda-graph-optional-columns';
 
-  // Minimap
+  // Minimap — visibility persisted in settingsStore
   @state() private showMinimap = true;
-  private readonly MINIMAP_KEY = 'gitduda-graph-minimap';
   private readonly MINIMAP_WIDTH = 56;
   /** Offscreen layer with one dot per commit, rebuilt on layout changes */
   private minimapDots: HTMLCanvasElement | null = null;
@@ -884,29 +882,17 @@ export class GnGraphCanvas extends LitElement {
     this.loadColumnWidths();
     this.loadHiddenBranches();
     this.loadZoomLevel();
-    this.loadOptionalColumns();
-    this.loadMinimapPreference();
-  }
-
-  private loadMinimapPreference(): void {
-    try {
-      const saved = localStorage.getItem(this.MINIMAP_KEY);
-      if (saved !== null) {
-        this.showMinimap = saved === 'true';
-      }
-    } catch {
-      // Ignore storage errors, keep default
-    }
+    const { showAuthorColumn, showDateColumn, showMinimap } = settingsStore.getState();
+    this.showAuthorColumn = showAuthorColumn;
+    this.showDateColumn = showDateColumn;
+    this.showMinimap = showMinimap;
   }
 
   /** Toggle the minimap overview strip */
   public async toggleMinimap(): Promise<void> {
-    this.showMinimap = !this.showMinimap;
-    try {
-      localStorage.setItem(this.MINIMAP_KEY, String(this.showMinimap));
-    } catch {
-      // Ignore storage errors
-    }
+    const next = !this.showMinimap;
+    this.showMinimap = next;
+    settingsStore.getState().setShowMinimap(next);
     await this.updateComplete;
     if (this.showMinimap) {
       this.resizeMinimap();
@@ -915,38 +901,15 @@ export class GnGraphCanvas extends LitElement {
     }
   }
 
-  private loadOptionalColumns(): void {
-    try {
-      const saved = localStorage.getItem(this.OPTIONAL_COLUMNS_KEY);
-      if (saved) {
-        const { author, date } = JSON.parse(saved);
-        this.showAuthorColumn = author === true;
-        this.showDateColumn = date === true;
-      }
-    } catch {
-      // Ignore parse errors, keep defaults
-    }
-  }
-
-  private saveOptionalColumns(): void {
-    try {
-      localStorage.setItem(
-        this.OPTIONAL_COLUMNS_KEY,
-        JSON.stringify({ author: this.showAuthorColumn, date: this.showDateColumn })
-      );
-    } catch {
-      // Ignore storage errors
-    }
-  }
-
   /** Toggle the optional author/date columns */
   public toggleOptionalColumn(column: 'author' | 'date'): void {
     if (column === 'author') {
       this.showAuthorColumn = !this.showAuthorColumn;
+      settingsStore.getState().setShowAuthorColumn(this.showAuthorColumn);
     } else {
       this.showDateColumn = !this.showDateColumn;
+      settingsStore.getState().setShowDateColumn(this.showDateColumn);
     }
-    this.saveOptionalColumns();
     this.renderer?.setConfig({
       showAuthorColumn: this.showAuthorColumn,
       showDateColumn: this.showDateColumn,
@@ -1225,16 +1188,31 @@ export class GnGraphCanvas extends LitElement {
       getThemeFromCSS()
     );
 
-    // Keep avatar fetching and node scaling in sync with the settings toggles.
-    // Offline Mode and the remote allowlist feed the same effective flag, so
-    // switching Offline Mode on stops further avatar loads immediately.
+    // Keep graph display options in sync with the settings toggles.
+    // Offline Mode and the remote allowlist feed the same effective avatar
+    // flag, so switching Offline Mode on stops further avatar loads immediately.
     this.settingsUnsubscribe = settingsStore.subscribe((state) => {
+      const minimapChanged = state.showMinimap !== this.showMinimap;
+      this.showAuthorColumn = state.showAuthorColumn;
+      this.showDateColumn = state.showDateColumn;
+      this.showMinimap = state.showMinimap;
       this.renderer?.setConfig({
         fetchAvatars: shouldFetchAvatars(state),
         scaleNodesByCommitSize: state.showCommitSize,
+        showAuthorColumn: state.showAuthorColumn,
+        showDateColumn: state.showDateColumn,
       });
       this.renderer?.markDirty();
       this.scheduleRender();
+      if (minimapChanged && state.showMinimap) {
+        void this.updateComplete.then(() => {
+          if (this.showMinimap) {
+            this.resizeMinimap();
+            this.rebuildMinimapDots();
+            this.renderMinimap();
+          }
+        });
+      }
     });
 
     // Listen for theme changes via data-theme attribute, and for graph colour
