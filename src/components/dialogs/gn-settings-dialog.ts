@@ -20,11 +20,6 @@ import {
 import type { DiffWhitespaceMode } from '../../types/api.types.ts';
 import { supportedLocales, resolveLocale, type Locale } from '../../i18n/index.ts';
 import { sharedStyles } from '../../styles/shared-styles.ts';
-import {
-  getAppVersion,
-  checkForUpdate,
-  type UpdateCheckEvent,
-} from '../../services/update.service.ts';
 import { openCloneDestinationDialog, showConfirm } from '../../services/dialog.service.ts';
 import * as aiService from '../../services/ai.service.ts';
 import * as mcpService from '../../services/mcp.service.ts';
@@ -56,7 +51,6 @@ const settingsSectionTitles = {
   behavior: () => msg('Behavior'),
   'ai-features': () => msg('AI Features'),
   'mcp-server': () => msg('MCP Server'),
-  about: () => msg('About'),
 };
 
 type SettingsSection = keyof typeof settingsSectionTitles;
@@ -298,37 +292,6 @@ export class GnSettingsDialog extends LitElement {
         color: var(--error-color);
       }
 
-      .version-info {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-      }
-
-      .version-text {
-        font-size: 13px;
-        color: var(--text-secondary);
-      }
-
-      .version-number {
-        font-weight: 600;
-        color: var(--text-primary);
-      }
-
-      .update-status {
-        font-size: 12px;
-        color: var(--text-secondary);
-      }
-
-      .update-status.available {
-        color: var(--accent-color);
-      }
-
-      .check-update-btn {
-        padding: 4px 8px;
-        font-size: 12px;
-        min-width: auto;
-      }
-
       .progress-bar {
         height: 4px;
         background: var(--border-color);
@@ -367,13 +330,6 @@ export class GnSettingsDialog extends LitElement {
         font-size: 11px;
         color: var(--error-color);
         margin-top: 4px;
-      }
-
-      /* The About row lays its status out inline next to the version, so the
-         shared .error-text top margin would drop it off the baseline. */
-      .error-text.update-error {
-        margin-top: 0;
-        font-size: 12px;
       }
 
       .mcp-token-controls {
@@ -546,18 +502,7 @@ export class GnSettingsDialog extends LitElement {
   @state() private activeSection: SettingsSection = 'appearance';
   @state() private language: Locale = 'en';
   @state() private theme: Theme = 'dark';
-  @state() private appVersion = '';
-  @state() private updateStatus:
-    | 'idle'
-    | 'checking'
-    | 'available'
-    | 'up-to-date'
-    | 'failed' = 'idle';
-  /** Why the last check did not produce an answer — a security-gate refusal
-   * naming the setting that refused it, or the backend's error. */
-  @state() private updateError: string | null = null;
   @state() private resetting = false;
-  @state() private latestVersion = '';
   @state() private fontSize: FontSize = 'medium';
   @state() private density: Density = 'comfortable';
   @state() private historyLayout: HistoryLayout = 'stacked';
@@ -671,7 +616,6 @@ export class GnSettingsDialog extends LitElement {
       this.showDateColumn = state.showDateColumn;
       this.showMinimap = state.showMinimap;
     });
-    this.loadVersion();
     this.loadAiProviders();
     this.loadExternalToolsConfig();
     this.loadMcpStatus();
@@ -726,10 +670,6 @@ export class GnSettingsDialog extends LitElement {
     if (select && select.value !== (value ?? '')) {
       select.value = value ?? '';
     }
-  }
-
-  private async loadVersion(): Promise<void> {
-    this.appVersion = await getAppVersion();
   }
 
   private async loadAiProviders(): Promise<void> {
@@ -841,28 +781,6 @@ export class GnSettingsDialog extends LitElement {
             str`${aiService.getProviderDisplayName(providerType)} is not available. Check your API key and try again.`,
           );
     }
-  }
-
-  private async handleCheckForUpdate(): Promise<void> {
-    this.updateStatus = 'checking';
-    this.updateError = null;
-    const result = await checkForUpdate();
-    if (result.success && result.data) {
-      if (result.data.updateAvailable) {
-        this.updateStatus = 'available';
-        this.latestVersion = result.data.latestVersion ?? '';
-        this.dispatchEvent(new CustomEvent<UpdateCheckEvent>('update-found', { detail: result.data }));
-      } else {
-        this.updateStatus = 'up-to-date';
-      }
-      return;
-    }
-    // A refusal from the security gate names the setting that refused it and
-    // how to undo it; anything else is a failed check. Both used to collapse
-    // into `idle`, which showed the user nothing at all.
-    this.updateStatus = 'failed';
-    this.updateError =
-      result.error?.message ?? msg('Could not check for updates. Try again later.');
   }
 
   private loadSettings(): void {
@@ -2730,32 +2648,6 @@ export class GnSettingsDialog extends LitElement {
           <gn-mcp-write-settings></gn-mcp-write-settings>
 
           <gn-mcp-external-servers></gn-mcp-external-servers>
-          `)}
-
-          ${this.renderSection('about', html`
-          <div class="setting-row">
-            <div class="version-info">
-              <span class="version-text">
-                ${msg('Version:')} <span class="version-number">${this.appVersion || msg('Loading...')}</span>
-              </span>
-              ${this.updateStatus === 'checking' ? html`
-                <span class="update-status">${msg('Checking for updates...')}</span>
-              ` : this.updateStatus === 'available' ? html`
-                <span class="update-status available">${msg(str`Update available: v${this.latestVersion}`)}</span>
-              ` : this.updateStatus === 'up-to-date' ? html`
-                <span class="update-status">${msg("You're up to date!")}</span>
-              ` : this.updateStatus === 'failed' ? html`
-                <span class="error-text update-error">${this.updateError}</span>
-              ` : ''}
-            </div>
-            <button
-              class="check-update-btn"
-              @click=${this.handleCheckForUpdate}
-              ?disabled=${this.updateStatus === 'checking'}
-            >
-              ${this.updateStatus === 'checking' ? msg('Checking...') : msg('Check for Updates')}
-            </button>
-          </div>
           `)}
         </div>
       </div>

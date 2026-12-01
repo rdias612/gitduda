@@ -7316,8 +7316,6 @@ export class AppShell extends LitElement {
               <gn-settings-dialog
                 .focusSection=${dialogs.context('settings')?.focusSection ?? null}
                 @close=${this.handleCloseSettings}
-                @update-found=${(event: CustomEvent<updateService.UpdateCheckEvent>) =>
-                  this.offerUpdate(event.detail)}
                 @open-profile-manager=${() => { dialogs.open('profileManager'); }}
               ></gn-settings-dialog>
             </gn-modal>
