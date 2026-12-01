@@ -106,6 +106,7 @@ import './components/mcp/gn-mcp-consent-dialog.ts';
 import './components/sidebar/gn-left-panel.ts';
 import './components/sidebar/gn-changes-panel.ts';
 import './components/dialogs/gn-settings-dialog.ts';
+import './components/dialogs/gn-about-dialog.ts';
 import './components/dialogs/gn-modal.ts';
 import './components/dialogs/gn-conflict-resolution-dialog.ts';
 import type { GitflowFinishContext } from './components/dialogs/gn-conflict-resolution-dialog.ts';
@@ -201,7 +202,7 @@ import { handleOpenEditorFailure, openRepositoryInEditor } from './services/open
 import { emitSecuritySettings } from './services/security-sync.service.ts';
 import { getGitHubWorkflowPushSuggestion, showErrorWithSuggestion } from './services/error-suggestion.service.ts';
 import { runFetch, runPull, runPush } from './services/remote-operations.service.ts';
-import { showConfirm, showMessage, showPrompt } from './services/dialog.service.ts';
+import { showConfirm, showPrompt } from './services/dialog.service.ts';
 import { mergePreviewSummary } from './utils/merge-preview.ts';
 import {
   confirmGarbageCollection,
@@ -6005,7 +6006,7 @@ export class AppShell extends LitElement {
         dialogs.open('shortcuts');
       },
       about: () => {
-        void this.showAboutDialog();
+        dialogs.open('about');
       },
     };
   }
@@ -6021,19 +6022,6 @@ export class AppShell extends LitElement {
       return;
     }
     toolbar.dispatchEvent(new CustomEvent(eventName));
-  }
-
-  private async showAboutDialog(): Promise<void> {
-    try {
-      const version = await updateService.getAppVersion();
-      await showMessage(
-        'About Gitduda',
-        `Gitduda ${version}\n\nA fully-featured, open-source, cross-platform Git GUI client.`
-      );
-    } catch (error) {
-      log.warn('Failed to show the About dialog:', error);
-      showToast('Could not show application information', 'error');
-    }
   }
 
   /**
@@ -7332,6 +7320,22 @@ export class AppShell extends LitElement {
                   this.offerUpdate(event.detail)}
                 @open-profile-manager=${() => { dialogs.open('profileManager'); }}
               ></gn-settings-dialog>
+            </gn-modal>
+          `
+        : ''}
+
+      ${dialogs.isOpen('about')
+        ? html`
+            <gn-modal
+              class="about-modal"
+              open
+              modalTitle=${msg('About Gitduda')}
+              @close=${() => { dialogs.close('about'); }}
+            >
+              <gn-about-dialog
+                @update-found=${(event: CustomEvent<updateService.UpdateCheckEvent>) =>
+                  this.offerUpdate(event.detail)}
+              ></gn-about-dialog>
             </gn-modal>
           `
         : ''}
