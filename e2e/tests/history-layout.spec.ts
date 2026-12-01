@@ -1,8 +1,70 @@
-import { expect, test } from '@playwright/test';
-import { defaultMockData, setupOpenRepository } from '../fixtures/tauri-mock';
+import { expect, test, type Page } from '@playwright/test';
+import {
+  defaultMockData,
+  setupChangesRepository,
+  setupOpenRepository,
+  withModifiedFiles,
+} from '../fixtures/tauri-mock';
 import { injectCommandMock } from '../fixtures/test-helpers';
 import { AppPage } from '../pages/app.page';
 import { SettingsDialogPage } from '../pages/dialogs.page';
+import { RightPanelPage } from '../pages/panels.page';
+
+async function expectOverlayPaintedAboveGraph(page: Page, diffSelector: string): Promise<void> {
+  const result = await page.evaluate((selector) => {
+    const shell = document.querySelector('gn-app-shell');
+    const root = shell?.shadowRoot;
+    if (!root) return { error: 'gn-app-shell shadowRoot not found' };
+
+    const graphArea = root.querySelector<HTMLElement>('#history-graph');
+    const diffPane = root.querySelector<HTMLElement>(selector);
+    const graphCanvasHost = graphArea?.querySelector<HTMLElement>('gn-graph-canvas');
+    const graphCanvas = graphCanvasHost?.shadowRoot?.querySelector<HTMLElement>('canvas[role="img"]');
+    const graphToolbar = graphCanvasHost?.shadowRoot?.querySelector<HTMLElement>('.graph-toolbar');
+    if (!graphArea || !diffPane || !graphCanvas) {
+      return { error: 'missing graph or diff elements' };
+    }
+
+    // Temporarily clear `inert` so elementFromPoint reflects actual CSS paint/stacking order
+    // instead of skipping an opaque canvas painted in front of the diff pane.
+    const wasInert = graphArea.inert;
+    graphArea.inert = false;
+    try {
+      const diffRect = diffPane.getBoundingClientRect();
+      const centerX = diffRect.left + diffRect.width / 2;
+      const centerY = diffRect.top + diffRect.height / 2;
+      const topAtCenter = root.elementFromPoint(centerX, centerY);
+
+      const toolbarRect = graphToolbar?.getBoundingClientRect();
+      const topAtToolbar = toolbarRect && toolbarRect.width > 0 && toolbarRect.height > 0
+        ? root.elementFromPoint(
+            toolbarRect.left + toolbarRect.width / 2,
+            toolbarRect.top + toolbarRect.height / 2,
+          )
+        : topAtCenter;
+
+      return {
+        centerCoveredByDiff: topAtCenter === diffPane || diffPane.contains(topAtCenter),
+        toolbarCoveredByDiff: topAtToolbar === diffPane || diffPane.contains(topAtToolbar),
+        graphIsolation: getComputedStyle(graphArea).isolation,
+        diffZIndex: Number(getComputedStyle(diffPane).zIndex),
+        topAtCenterTag: topAtCenter?.tagName ?? null,
+        topAtToolbarTag: topAtToolbar?.tagName ?? null,
+      };
+    } finally {
+      graphArea.inert = wasInert;
+    }
+  }, diffSelector);
+
+  expect(result).toEqual(
+    expect.objectContaining({
+      centerCoveredByDiff: true,
+      toolbarCoveredByDiff: true,
+      graphIsolation: 'isolate',
+    }),
+  );
+  expect((result as { diffZIndex: number }).diffZIndex).toBeGreaterThanOrEqual(10);
+}
 
 test('shows the current branch and identifies the commits pending push', async ({ page }) => {
   await page.addInitScript(() => {
@@ -103,6 +165,7 @@ test('switches between layouts without losing the selected commit or diff', asyn
   await expect(details.locator('.commit-oid')).toHaveText('abc123d');
   await expect(diff.locator('gn-diff-view')).toBeVisible();
   expect(await diff.boundingBox()).toEqual(await graph.boundingBox());
+  await expectOverlayPaintedAboveGraph(page, '#history-view .diff-pane');
   expect((await details.boundingBox())!.x).toBeGreaterThan((await graph.boundingBox())!.x);
   await diff.getByRole('button', { name: 'Close diff (Esc)' }).click();
   await expect(diff).toBeHidden();
@@ -126,4 +189,67 @@ test('switches between layouts without losing the selected commit or diff', asyn
   await layout.selectOption('stacked');
   await settings.save();
   await expect(graphDivider).toBeVisible();
+});
+
+test('paints changes diff, blame, and file history above the graph in classic layout', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'gitduda-settings',
+      JSON.stringify({ version: 8, state: { language: 'en', historyLayout: 'classic' } }),
+    );
+  });
+  await setupChangesRepository(
+    page,
+    withModifiedFiles([
+      { path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false },
+    ]),
+  );
+  await injectCommandMock(page, {
+    get_file_blame: [
+      {
+        lineNumber: 1,
+        content: 'console.log("hello");',
+        commitOid: defaultMockData.commits[0].oid,
+        commitShortId: defaultMockData.commits[0].shortId,
+        authorName: 'Test User',
+        authorEmail: 'test@example.com',
+        timestamp: defaultMockData.commits[0].timestamp,
+        summary: defaultMockData.commits[0].summary,
+        isBoundary: false,
+      },
+    ],
+    get_file_history: [
+      {
+        commit: defaultMockData.commits[0],
+        path: 'src/main.ts',
+      },
+    ],
+  });
+
+  const rightPanel = new RightPanelPage(page);
+  const graph = page.locator('#history-graph');
+  const changesDiff = page.locator('#changes-view .diff-pane');
+
+  await rightPanel.openFileDiff('src/main.ts');
+  await expect(changesDiff.locator('gn-diff-view')).toBeVisible();
+  expect(await changesDiff.boundingBox()).toEqual(await graph.boundingBox());
+  await expectOverlayPaintedAboveGraph(page, '#changes-view .diff-pane');
+
+  await changesDiff.getByRole('button', { name: 'Close diff (Esc)' }).click();
+  await expect(changesDiff).toBeHidden();
+
+  const fileRow = rightPanel.getUnstagedFile('src/main.ts');
+  await fileRow.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Blame' }).click();
+  await expect(changesDiff.locator('gn-blame-view')).toBeVisible();
+  await expectOverlayPaintedAboveGraph(page, '#changes-view .diff-pane');
+
+  await fileRow.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'File history' }).click();
+  await expect(changesDiff.locator('gn-file-history')).toBeVisible();
+  await expectOverlayPaintedAboveGraph(page, '#changes-view .diff-pane');
+
+  await page.keyboard.press('Escape');
+  await expect(changesDiff).toBeHidden();
 });
