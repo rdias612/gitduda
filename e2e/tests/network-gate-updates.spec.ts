@@ -1,5 +1,4 @@
 import { test, expect, type Page } from '@playwright/test';
-import { SettingsDialogPage } from '../pages/dialogs.page';
 import { setupOpenRepository } from '../fixtures/tauri-mock';
 import {
   emitBackendEvent,
@@ -63,15 +62,16 @@ async function setSecurity(
 }
 
 async function openSettings(page: Page) {
-  await new SettingsDialogPage(page).openSection('About');
+  await emitBackendEvent(page, 'app-menu-action', 'about');
+  await expect(page.locator('gn-about-dialog')).toBeVisible();
 }
 
 function checkButton(page: Page) {
-  return page.locator('gn-settings-dialog .check-update-btn');
+  return page.locator('gn-about-dialog .check-update-btn');
 }
 
 function updateError(page: Page) {
-  return page.locator('gn-settings-dialog .update-error');
+  return page.locator('gn-about-dialog .update-error');
 }
 
 test.describe('Settings Dialog — the updater respects the network gate', () => {
@@ -120,7 +120,7 @@ test.describe('Settings Dialog — the updater respects the network gate', () =>
     await expect
       .poll(async () => (await findCommand(page, 'check_for_update')).length)
       .toBeGreaterThan(0);
-    await expect(page.locator('gn-settings-dialog .update-status.available')).toContainText('0.9.0');
+    await expect(page.locator('gn-about-dialog .update-status.available')).toContainText('0.9.0');
     await expect(updateError(page)).toHaveCount(0);
   });
 
@@ -133,7 +133,7 @@ test.describe('Settings Dialog — the updater respects the network gate', () =>
     await expect
       .poll(async () => (await findCommand(page, 'check_for_update')).length)
       .toBeGreaterThan(0);
-    await expect(page.locator('gn-settings-dialog .update-status.available')).toContainText('0.9.0');
+    await expect(page.locator('gn-about-dialog .update-status.available')).toContainText('0.9.0');
     await expect(updateError(page)).toHaveCount(0);
   });
 
@@ -178,7 +178,7 @@ test.describe('Settings Dialog — the updater respects the network gate', () =>
 
     await expect(updateError(page)).toBeVisible();
     await expect(updateError(page)).toContainText('cdn.example.net');
-    await expect(page.locator('gn-settings-dialog .update-status.available')).toHaveCount(0);
+    await expect(page.locator('gn-about-dialog .update-status.available')).toHaveCount(0);
     await expect(checkButton(page)).toBeEnabled();
   });
 
@@ -223,7 +223,7 @@ test.describe('Update confirmation', () => {
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(dialog).toBeHidden();
-    await expect(page.locator('gn-settings-dialog')).toBeVisible();
+    await expect(page.locator('gn-about-dialog')).toBeVisible();
     expect(await findCommand(page, 'download_and_install_update')).toHaveLength(0);
 
     await checkButton(page).click();
@@ -256,7 +256,7 @@ test.describe('Update confirmation', () => {
     await expect(dialog).toBeHidden();
     await openSettings(page);
     await checkButton(page).click();
-    await expect(page.locator('gn-settings-dialog .update-status')).toHaveText("You're up to date!");
+    await expect(page.locator('gn-about-dialog .update-status')).toHaveText("You're up to date!");
     await expect(dialog).toBeHidden();
     expect(await findCommand(page, 'download_and_install_update')).toHaveLength(0);
   });

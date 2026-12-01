@@ -75,6 +75,13 @@ test.describe('Application menu — with a repository open', () => {
     await expect(page.locator('gn-keyboard-shortcuts-dialog[open]')).toBeVisible();
   });
 
+  test('Help ▸ About Gitduda opens the in-app about dialog', async ({ page }) => {
+    await chooseMenuItem(page, 'about');
+
+    await expect(page.locator('gn-modal.about-modal')).toBeVisible();
+    await expect(page.locator('gn-about-dialog')).toBeVisible();
+  });
+
   test('File ▸ Close Repository Tab closes the active tab', async ({ page }) => {
     await expect(page.locator('gn-toolbar .tab')).toHaveCount(1);
 

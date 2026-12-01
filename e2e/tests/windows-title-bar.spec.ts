@@ -99,4 +99,9 @@ test('opens settings from the title bar and changes theme inside settings', asyn
   await titleBar.getByRole('menuitem', { name: 'Help', exact: true }).click();
   await titleBar.getByRole('menuitem', { name: /Keyboard Shortcuts/ }).click();
   await expect(page.locator('gn-keyboard-shortcuts-dialog[open]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await titleBar.getByRole('menuitem', { name: 'Help', exact: true }).click();
+  await titleBar.getByRole('menuitem', { name: /About Gitduda/ }).click();
+  await expect(page.locator('gn-modal.about-modal')).toBeVisible();
+  await expect(page.locator('gn-about-dialog')).toBeVisible();
 });

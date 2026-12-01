@@ -224,6 +224,23 @@ export class SettingsDialogPage extends BaseDialog {
 }
 
 /**
+ * About Dialog Page Object
+ */
+export class AboutDialogPage extends BaseDialog {
+  readonly checkUpdateButton: Locator;
+  readonly updateStatus: Locator;
+  readonly updateError: Locator;
+
+  constructor(page: Page) {
+    super(page, 'gn-modal:has(gn-about-dialog)');
+    this.dialog = page.locator('gn-modal:has(gn-about-dialog)');
+    this.checkUpdateButton = page.locator('gn-about-dialog .check-update-btn');
+    this.updateStatus = page.locator('gn-about-dialog .update-status');
+    this.updateError = page.locator('gn-about-dialog .update-error');
+  }
+}
+
+/**
  * Profile Manager Dialog Page Object
  */
 export class ProfileManagerDialogPage extends BaseDialog {

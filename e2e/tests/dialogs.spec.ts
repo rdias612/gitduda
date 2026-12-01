@@ -56,7 +56,7 @@ test.describe('Settings Dialog', () => {
 
     await expect(sidebar.getByRole('tab')).toHaveText([
       'Appearance', 'Graph', 'Profiles & Accounts', 'Git Defaults', 'Diff', 'External Tools',
-      'Network & Sync', 'Agent Guardrails', 'Security', 'Behavior', 'AI Features', 'MCP Server', 'About',
+      'Network & Sync', 'Agent Guardrails', 'Security', 'Behavior', 'AI Features', 'MCP Server',
     ]);
     await expect(appearance).toHaveAttribute('aria-selected', 'true');
     await expect(panels).toHaveCount(1);
