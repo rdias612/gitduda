@@ -1514,6 +1514,30 @@
   <source>Unpushed commit</source>
   <target>Commit pendente de push</target>
 </trans-unit>
+<trans-unit id="sf3ce22d6a227215f">
+  <source>Show Author Column</source>
+  <target>Mostrar coluna de autor</target>
+</trans-unit>
+<trans-unit id="s654d7d198041e674">
+  <source>Display the author column in the commit graph by default</source>
+  <target>Exibir a coluna de autor no grafo de commits por padrão</target>
+</trans-unit>
+<trans-unit id="s828145397e9deaba">
+  <source>Show Date Column</source>
+  <target>Mostrar coluna de data</target>
+</trans-unit>
+<trans-unit id="s62400d1bc32b7abb">
+  <source>Display the date column in the commit graph by default</source>
+  <target>Exibir a coluna de data no grafo de commits por padrão</target>
+</trans-unit>
+<trans-unit id="s7386c211cbf34983">
+  <source>Show Minimap</source>
+  <target>Mostrar minimapa</target>
+</trans-unit>
+<trans-unit id="saee99ec39a056de3">
+  <source>Display the minimap overview strip in the commit graph</source>
+  <target>Exibir a faixa de visão geral do minimapa no grafo de commits</target>
+</trans-unit>
 </body>
 </file>
 </xliff>
