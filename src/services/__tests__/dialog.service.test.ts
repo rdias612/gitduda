@@ -122,32 +122,33 @@ describe('dialog.service', () => {
   });
 
   describe('openRepositoryDialog', () => {
-    it('should return a string path', async () => {
-      invokeResult = '/home/user/repo';
+    it('should return all selected repository paths and request multiple directory selection', async () => {
+      invokeResult = ['/first/repo', '/second/repo'];
       const result = await openRepositoryDialog();
-      expect(result).to.equal('/home/user/repo');
+      expect(result).to.deep.equal(['/first/repo', '/second/repo']);
       expect(invokeLog[0].args).to.have.property('options').that.includes({
+        title: 'Open Repository',
         directory: true,
-        multiple: false,
+        multiple: true,
       });
     });
 
-    it('should return null on cancel', async () => {
+    it('should normalize a single string path to an array', async () => {
+      invokeResult = '/home/user/repo';
+      const result = await openRepositoryDialog();
+      expect(result).to.deep.equal(['/home/user/repo']);
+    });
+
+    it('should return empty array on cancel', async () => {
       invokeResult = null;
       const result = await openRepositoryDialog();
-      expect(result).to.be.null;
+      expect(result).to.deep.equal([]);
     });
 
-    it('should return first element when result is array', async () => {
-      invokeResult = ['/first/repo', '/second/repo'];
-      const result = await openRepositoryDialog();
-      expect(result).to.equal('/first/repo');
-    });
-
-    it('should return null for empty array result', async () => {
+    it('should return empty array for empty array result', async () => {
       invokeResult = [];
       const result = await openRepositoryDialog();
-      expect(result).to.be.null;
+      expect(result).to.deep.equal([]);
     });
   });
 

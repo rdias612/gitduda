@@ -10,9 +10,12 @@ import appIcon from '../../../src-tauri/icons/32x32.png';
 import { sharedStyles } from '../../styles/shared-styles.ts';
 import { settingsIcon } from './settings-icon.ts';
 import { repositoryStore, workspaceStore, type OpenRepository } from '../../stores/index.ts';
-import { openRepository } from '../../services/git.service.ts';
 import { openWorkspace } from '../../services/workspace.service.ts';
 import { openRepositoryDialog } from '../../services/dialog.service.ts';
+import {
+  openRepositoryPaths,
+  reportOpenRepositoriesOutcome,
+} from '../../services/repository-open.service.ts';
 import { showToast } from '../../services/notification.service.ts';
 import type { Workspace } from '../../types/git.types.ts';
 import {
@@ -20,7 +23,6 @@ import {
   openRepositoryInFileManager,
   openRepositoryInEditor,
 } from '../../services/open-location.service.ts';
-import { searchIndexService } from '../../services/search-index.service.ts';
 import { embeddingIndexService } from '../../services/embedding-index.service.ts';
 import { loggers } from '../../utils/logger.ts';
 
@@ -777,38 +779,12 @@ export class GnToolbar extends LitElement {
   private async handleOpenRepo(): Promise<void> {
     log.debug('handleOpenRepo called');
     try {
-      const path = await openRepositoryDialog();
-      log.debug('Got path:', path);
-      if (!path) return;
+      const paths = await openRepositoryDialog();
+      log.debug('Got paths:', paths);
+      if (paths.length === 0) return;
 
-      const store = repositoryStore.getState();
-      store.setLoading(true);
-
-      try {
-        const result = await openRepository({ path });
-        if (result.success && result.data) {
-          store.addRepository(result.data);
-          // Build search index in background (non-blocking)
-          searchIndexService.buildIndex(path);
-          // Build embedding index and check semantic availability
-          embeddingIndexService.buildIndex(path).then(() => {
-            this.checkSemanticAvailability(path);
-          }).catch((err) => {
-            log.warn('Failed to build embedding index:', err);
-          });
-        } else {
-          const message = result.error?.message ?? 'Failed to open repository';
-          store.setError(message);
-          // repositoryStore.error has no render sink, so surface it directly.
-          showToast(message, 'error');
-        }
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Unknown error';
-        store.setError(message);
-        showToast(message, 'error');
-      } finally {
-        store.setLoading(false);
-      }
+      const outcome = await openRepositoryPaths(paths);
+      reportOpenRepositoriesOutcome(outcome);
     } catch (error) {
       log.error('Error in handleOpenRepo:', error);
       showToast(error instanceof Error ? error.message : 'Failed to open repository', 'error');

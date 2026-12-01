@@ -59,25 +59,16 @@ export async function openDialog(options: OpenDialogOptions = {}): Promise<strin
 /**
  * Open a folder picker dialog specifically for repositories
  */
-export async function openRepositoryDialog(): Promise<string | null> {
-  const result = await openDialog({
-    title: 'Open Repository',
-    directory: true,
-    multiple: false,
-  });
-
-  if (Array.isArray(result)) {
-    return result[0] ?? null;
-  }
-  return result;
+export async function openRepositoryDialog(): Promise<string[]> {
+  return openRepositoriesDialog('Open Repository');
 }
 
 /**
  * Open a folder picker for adding repositories to a workspace.
  */
-export async function openRepositoriesDialog(): Promise<string[]> {
+export async function openRepositoriesDialog(title = 'Select Repositories'): Promise<string[]> {
   const result = await openDialog({
-    title: 'Select Repositories',
+    title,
     directory: true,
     multiple: true,
   });

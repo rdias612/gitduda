@@ -10,7 +10,11 @@ import { sharedStyles } from '../../styles/shared-styles.ts';
 import { repositoryStore, type RecentRepository } from '../../stores/index.ts';
 import { workspaceStore } from '../../stores/workspace.store.ts';
 import { openRepositoryDialog, openDialog } from '../../services/dialog.service.ts';
-import { openRepositoryPath } from '../../services/repository-open.service.ts';
+import {
+  openRepositoryPath,
+  openRepositoryPaths,
+  reportOpenRepositoriesOutcome,
+} from '../../services/repository-open.service.ts';
 import { showToast } from '../../services/notification.service.ts';
 import { MCP_DOCS_URL, MCP_NPX_COMMAND } from '../../services/mcp-snippets.ts';
 import { openExternalUrl } from '../../utils/external-link.ts';
@@ -425,10 +429,11 @@ export class GnWelcome extends LitElement {
   private async handleOpen(): Promise<void> {
     log.debug('handleOpen called');
     try {
-      const path = await openRepositoryDialog();
-      log.debug('Got path:', path);
-      if (!path) return;
-      await this.openRepoByPath(path);
+      const paths = await openRepositoryDialog();
+      log.debug('Got paths:', paths);
+      if (paths.length === 0) return;
+      const outcome = await openRepositoryPaths(paths);
+      reportOpenRepositoriesOutcome(outcome, msg('Failed to open repository'));
     } catch (error) {
       log.error('Error in handleOpen:', error);
       showToast(
