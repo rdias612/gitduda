@@ -327,7 +327,8 @@ describe('gn-repository-health-dialog compact layout', () => {
       if (command === 'get_pack_info') return { packCount: opts.packs, packSizeKb: 1024 };
       if (command === 'get_branches' || command === 'get_tags' || command === 'get_stashes') return [];
       if (command === 'get_repo_stats') {
-        return { totalCommits: 42, totalContributors: 3, firstCommitDate: 0, latestCommitDate: Date.now() - 3_600_000 };
+        // Commit times arrive from the backend in seconds.
+        return { totalCommits: 42, totalContributors: 3, firstCommitDate: 0, latestCommitDate: Math.floor(Date.now() / 1000) - 3_600 };
       }
       return null;
     };
@@ -381,7 +382,8 @@ describe('gn-repository-health-dialog compact layout', () => {
     const banner = el.shadowRoot!.querySelector('.health-banner.healthy');
     expect(banner, 'healthy banner').to.not.be.null;
     expect(banner!.textContent).to.include('Repository is healthy');
-    expect(el.shadowRoot!.querySelector('.health-meta')?.textContent).to.include('Latest commit: 1h ago');
+    expect(el.shadowRoot!.querySelector('.health-meta')?.textContent).to.include('Latest commit 1h ago');
+    expect(el.shadowRoot!.querySelector('.health-banner-text')?.textContent).to.include('no maintenance needed');
   });
 
   it('labels GC as recommended when loose objects exceed the threshold', async () => {

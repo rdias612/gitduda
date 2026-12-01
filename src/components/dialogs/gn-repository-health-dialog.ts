@@ -96,10 +96,10 @@ export class GnRepositoryHealthDialog extends LitElement {
       /* Health banner: the diagnosis leads, so it is read first. */
       .health-banner {
         display: flex;
-        align-items: flex-start;
+        align-items: center;
         justify-content: space-between;
         gap: 12px;
-        padding: 10px 14px;
+        padding: 6px 12px;
         border-radius: var(--radius-md);
         border: 1px solid transparent;
       }
@@ -121,17 +121,17 @@ export class GnRepositoryHealthDialog extends LitElement {
 
       .health-banner-main {
         display: flex;
-        align-items: flex-start;
-        gap: 10px;
+        align-items: baseline;
+        gap: 8px;
         min-width: 0;
         flex: 1;
       }
 
       .health-banner-icon {
-        width: 18px;
-        height: 18px;
+        width: 15px;
+        height: 15px;
         flex-shrink: 0;
-        margin-top: 1px;
+        align-self: center;
       }
 
       .health-banner.healthy .health-banner-icon { color: var(--color-success); }
@@ -140,15 +140,16 @@ export class GnRepositoryHealthDialog extends LitElement {
 
       .health-banner-text {
         display: flex;
-        flex-direction: column;
-        gap: 4px;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: 0 6px;
         min-width: 0;
       }
 
       .health-banner-title {
-        font-size: 13px;
+        font-size: var(--font-size-sm);
         font-weight: var(--font-weight-semibold);
-        line-height: 1.3;
+        line-height: 1.4;
       }
 
       .health-banner.healthy .health-banner-title { color: var(--color-success); }
@@ -158,10 +159,11 @@ export class GnRepositoryHealthDialog extends LitElement {
       .health-banner-sub {
         font-size: var(--font-size-sm);
         color: var(--color-text-secondary);
-        line-height: 1.35;
+        line-height: 1.4;
       }
 
       .rec-list {
+        flex-basis: 100%;
         margin: 2px 0 0;
         padding: 0;
         list-style: none;
@@ -973,7 +975,8 @@ export class GnRepositoryHealthDialog extends LitElement {
   /** Relative label for the banner's "latest commit" context. */
   private formatRelativeTime(ts: number | null): string | null {
     if (!ts) return null;
-    const minutes = Math.round((Date.now() - ts) / 60000);
+    // The backend reports commit times in seconds, not milliseconds.
+    const minutes = Math.round((Date.now() - ts * 1000) / 60000);
     if (minutes < 1) return 'just now';
     if (minutes < 60) return `${minutes}m ago`;
     const hours = Math.round(minutes / 60);
@@ -992,8 +995,7 @@ export class GnRepositoryHealthDialog extends LitElement {
           <div class="health-banner-main">
             ${icon('gc', 'health-banner-icon spin')}
             <div class="health-banner-text">
-              <div class="health-banner-title">Running ${action}…</div>
-              <div class="health-banner-sub">Controls unlock when the operation completes.</div>
+              <span class="health-banner-title">Running ${action}…</span>
             </div>
           </div>
         </div>
@@ -1007,9 +1009,9 @@ export class GnRepositoryHealthDialog extends LitElement {
           <div class="health-banner-main">
             ${icon('warn', 'health-banner-icon')}
             <div class="health-banner-text">
-              <div class="health-banner-title">
+              <span class="health-banner-title">
                 ${count} maintenance recommendation${count === 1 ? '' : 's'}
-              </div>
+              </span>
               <ul class="rec-list">
                 ${stats.recommendations.map(rec => html`<li>${rec}</li>`)}
               </ul>
@@ -1025,11 +1027,11 @@ export class GnRepositoryHealthDialog extends LitElement {
         <div class="health-banner-main">
           ${icon('check', 'health-banner-icon')}
           <div class="health-banner-text">
-            <div class="health-banner-title">Repository is healthy</div>
-            <div class="health-banner-sub">No maintenance needed - object store and references are well optimized.</div>
+            <span class="health-banner-title">Repository is healthy</span>
+            <span class="health-banner-sub">- no maintenance needed</span>
           </div>
         </div>
-        ${latest ? html`<span class="health-meta">Latest commit: ${latest}</span>` : ''}
+        ${latest ? html`<span class="health-meta">Latest commit ${latest}</span>` : ''}
       </div>
     `;
   }
