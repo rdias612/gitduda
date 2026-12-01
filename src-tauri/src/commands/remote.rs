@@ -24,8 +24,8 @@ pub(crate) use push_ops::resolve_push_remote;
 pub use push_ops::*;
 #[cfg(test)]
 use push_ops::{
-    poll_push_child, push_remote_url, push_single_remote, push_via_cli, reap_abandoned_push,
-    run_push_command, PushOutcome,
+    build_push_cli_command, poll_push_child, push_remote_url, push_single_remote, push_via_cli,
+    push_via_https_fallback, reap_abandoned_push, run_push_command, PushOutcome,
 };
 
 use std::path::Path;

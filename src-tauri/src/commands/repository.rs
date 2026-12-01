@@ -144,17 +144,10 @@ fn validate_clone_url(url: &str) -> Result<()> {
     Ok(())
 }
 
-/// Build the `git clone` invocation used by the CLI fallback path.
-///
-/// The token is deliberately NOT spliced into the URL. An argv is world
-/// readable in the process list for the whole life of the clone, and git
-/// echoes the URL back in its own error text, which the clone dialog renders.
-/// It is handed to git out of band instead, through a one-shot credential
-/// helper that reads it from the child's environment — the same mechanism the
-/// force-push path in remote.rs uses. As a side effect the token no longer has
-/// to survive URL syntax, so one containing `/`, `@` or `:` works.
+/// Append the `clone` subcommand, optional flags, and `-- <url> <dest>` to `cmd`.
 #[allow(clippy::too_many_arguments)]
-fn build_clone_command(
+fn append_clone_args(
+    cmd: &mut crate::utils::GitCommand,
     url: &str,
     dest: &Path,
     bare: bool,
@@ -163,16 +156,7 @@ fn build_clone_command(
     filter: Option<&str>,
     single_branch: bool,
     recurse_submodules: bool,
-    token: Option<&str>,
-) -> crate::utils::GitCommand {
-    // `create_command` is what pins `LC_ALL=C`. That is not cosmetic here:
-    // `parse_cli_clone_progress` matches git's English stage names
-    // ("Receiving objects", "Resolving deltas"). Under a localized git those
-    // strings are translated, every stderr line parses as `None`, and a
-    // shallow, partial or single-branch clone sits at 0% until it finishes.
-    // It also suppresses the Windows console window and the credential prompt,
-    // the way every other git shell-out in the app does.
-    let mut cmd = create_command("git");
+) {
     cmd.arg("clone");
 
     // `--progress` is not cosmetic either: git only writes transfer progress to
@@ -209,11 +193,57 @@ fn build_clone_command(
     cmd.arg("--");
     cmd.arg(url);
     cmd.arg(dest);
+}
 
-    // Only HTTPS can consume a token; the previous in-URL form was gated the
-    // same way, so an ssh:// or git:// clone keeps using the user's own
-    // credentials exactly as before.
-    if let (Some(token_value), true) = (token, url.starts_with("https://")) {
+/// Build the `git clone` invocation used by the CLI fallback path.
+///
+/// The token is deliberately NOT spliced into the URL. An argv is world
+/// readable in the process list for the whole life of the clone, and git
+/// echoes the URL back in its own error text, which the clone dialog renders.
+/// It is handed to git out of band instead, through a one-shot credential
+/// helper that reads it from the child's environment — the same mechanism the
+/// force-push path in remote.rs uses. As a side effect the token no longer has
+/// to survive URL syntax, so one containing `/`, `@` or `:` works.
+#[allow(clippy::too_many_arguments)]
+fn build_clone_command(
+    url: &str,
+    dest: &Path,
+    bare: bool,
+    branch: Option<&str>,
+    depth: Option<u32>,
+    filter: Option<&str>,
+    single_branch: bool,
+    recurse_submodules: bool,
+    token: Option<&str>,
+) -> crate::utils::GitCommand {
+    // `create_command` is what pins `LC_ALL=C`. That is not cosmetic here:
+    // `parse_cli_clone_progress` matches git's English stage names
+    // ("Receiving objects", "Resolving deltas"). Under a localized git those
+    // strings are translated, every stderr line parses as `None`, and a
+    // shallow, partial or single-branch clone sits at 0% until it finishes.
+    // It also suppresses the Windows console window and the credential prompt,
+    // the way every other git shell-out in the app does.
+    let mut cmd = create_command("git");
+    append_clone_args(
+        &mut cmd,
+        url,
+        dest,
+        bare,
+        branch,
+        depth,
+        filter,
+        single_branch,
+        recurse_submodules,
+    );
+
+    if crate::services::ssh_config::is_ssh_remote(url) {
+        // SSH clones must never receive HTTPS tokens in their environment, and
+        // must run non-interactively so OpenSSH does not hang waiting on stdin.
+        crate::commands::remote::configure_ssh_non_interactive(&mut cmd, None);
+    } else if let (Some(token_value), true) = (token, url.starts_with("https://")) {
+        // Only HTTPS can consume a token; the previous in-URL form was gated the
+        // same way, so an ssh:// or git:// clone keeps using the user's own
+        // credentials exactly as before.
         // The same username rules as the git2 path: `git` for every provider
         // that ignores the username, and Bitbucket's app-password split or
         // `x-token-auth` where it does not.
@@ -243,13 +273,53 @@ fn build_clone_command(
     cmd
 }
 
+/// Build the `git -c url.<canonical>.insteadOf=<ssh_url> clone ...` command
+/// for falling back from an SSH clone URL to an authenticated Profile HTTPS
+/// endpoint.
+///
+/// `-c` is placed strictly BEFORE `clone` so Git only applies the rewrite in
+/// memory for this invocation and never persists `insteadOf` into the cloned
+/// repository's `.git/config`.
+#[allow(clippy::too_many_arguments)]
+fn build_clone_https_fallback_command(
+    ssh_url: &str,
+    canonical_https_url: &str,
+    dest: &Path,
+    bare: bool,
+    branch: Option<&str>,
+    depth: Option<u32>,
+    filter: Option<&str>,
+    single_branch: bool,
+    recurse_submodules: bool,
+    token: &str,
+) -> crate::utils::GitCommand {
+    let mut cmd = create_command("git");
+    cmd.arg("-c")
+        .arg(format!("url.{}.insteadOf={}", canonical_https_url, ssh_url));
+    append_clone_args(
+        &mut cmd,
+        ssh_url,
+        dest,
+        bare,
+        branch,
+        depth,
+        filter,
+        single_branch,
+        recurse_submodules,
+    );
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    cmd.stdin(std::process::Stdio::null());
+    crate::utils::apply_token_credential_helper(&mut cmd, token, canonical_https_url);
+    cmd
+}
+
 /// Wrap git's stderr in the error the clone dialog displays, with any
-/// credentials embedded in a URL stripped first.
+/// credentials embedded in a URL or secret tokens stripped first.
 fn clone_failed(stderr: &str) -> GitdudaError {
-    GitdudaError::Custom(format!(
-        "git clone failed: {}",
-        crate::commands::credentials::redact_credentials_in_text(stderr.trim())
-    ))
+    let redacted = crate::utils::redact_secrets(
+        &crate::commands::credentials::redact_credentials_in_text(stderr.trim()),
+    );
+    GitdudaError::Custom(format!("git clone failed: {}", redacted))
 }
 
 /// Detect if a repository is a partial clone and extract the filter
@@ -678,26 +748,19 @@ pub async fn clone_repository(
         let app_for_progress = app.clone();
         let token_clone = token.clone();
 
-        // Use git CLI when features unsupported by git2 are requested
+        // Use git CLI when features unsupported by git2 are requested, or for
+        // SSH remotes so `~/.ssh/config` aliases, custom `IdentityFile`, and
+        // `core.sshCommand` work with full OpenSSH fidelity.
         let single_branch = single_branch.unwrap_or(false);
         let recurse_submodules = recurse_submodules.unwrap_or(false);
-        let needs_cli = depth.is_some() || filter.is_some() || single_branch || recurse_submodules;
+        let is_ssh = crate::services::ssh_config::is_ssh_remote(&url_clone);
+        let needs_cli =
+            depth.is_some() || filter.is_some() || single_branch || recurse_submodules || is_ssh;
 
         if needs_cli {
-            // git2 doesn't support --depth, --filter, --single-branch, or --recurse-submodules, so fall back to git CLI
+            // git2 doesn't support --depth, --filter, --single-branch, --recurse-submodules,
+            // or `~/.ssh/config` aliases, so use git CLI
             let result = tokio::task::spawn_blocking(move || {
-                let cmd = build_clone_command(
-                    &url_clone,
-                    &dest_path,
-                    bare,
-                    branch.as_deref(),
-                    depth,
-                    filter.as_deref(),
-                    single_branch,
-                    recurse_submodules,
-                    token_clone.as_deref(),
-                );
-
                 // The timeout is enforced HERE as well as by the outer
                 // tokio::time::timeout. That one only drops the future — this
                 // blocking task, and the git process it spawned, would keep
@@ -706,15 +769,125 @@ pub async fn clone_repository(
                     .filter(|secs| *secs > 0)
                     .map(|secs| std::time::Instant::now() + std::time::Duration::from_secs(secs));
 
-                run_clone_command(
-                    cmd,
-                    &dest_path,
-                    &CLONE_CANCELLED,
-                    deadline,
-                    move |progress| {
-                        let _ = app_for_progress.emit("clone-progress", progress);
-                    },
-                )?;
+                if is_ssh {
+                    let has_ssh_key =
+                        crate::services::ssh_config::has_configured_ssh_key(None, &url_clone);
+                    let non_empty_token = token_clone
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|t| !t.is_empty());
+                    let canonical_url = if non_empty_token.is_some() {
+                        crate::services::ssh_config::resolve_canonical_https_url(
+                            &url_clone,
+                            dirs::home_dir().as_deref(),
+                        )
+                    } else {
+                        None
+                    };
+
+                    let dest_existed_before = dest_path.exists();
+
+                    let run_https_fallback = |canonical: &str, tok: &str| -> Result<()> {
+                        crate::services::security::guard_remote_url(canonical)?;
+                        if !dest_existed_before && dest_path.exists() {
+                            let _ = std::fs::remove_dir_all(&dest_path);
+                        }
+                        let cmd = build_clone_https_fallback_command(
+                            &url_clone,
+                            canonical,
+                            &dest_path,
+                            bare,
+                            branch.as_deref(),
+                            depth,
+                            filter.as_deref(),
+                            single_branch,
+                            recurse_submodules,
+                            tok,
+                        );
+                        let app_fb = app_for_progress.clone();
+                        run_clone_command(
+                            cmd,
+                            &dest_path,
+                            &CLONE_CANCELLED,
+                            deadline,
+                            move |progress| {
+                                let _ = app_fb.emit("clone-progress", progress);
+                            },
+                        )
+                    };
+
+                    if has_ssh_key || non_empty_token.is_none() || canonical_url.is_none() {
+                        let cmd = build_clone_command(
+                            &url_clone,
+                            &dest_path,
+                            bare,
+                            branch.as_deref(),
+                            depth,
+                            filter.as_deref(),
+                            single_branch,
+                            recurse_submodules,
+                            None,
+                        );
+                        let app_ssh = app_for_progress.clone();
+                        match run_clone_command(
+                            cmd,
+                            &dest_path,
+                            &CLONE_CANCELLED,
+                            deadline,
+                            move |progress| {
+                                let _ = app_ssh.emit("clone-progress", progress);
+                            },
+                        ) {
+                            Ok(()) => {}
+                            Err(err)
+                                if crate::services::ssh_config::is_ssh_auth_failure(
+                                    &err.to_string(),
+                                ) =>
+                            {
+                                if let (Some(tok), Some(canonical)) =
+                                    (non_empty_token, canonical_url.as_deref())
+                                {
+                                    tracing::info!(
+                                        "SSH authentication failed during clone, falling back to HTTPS profile token"
+                                    );
+                                    run_https_fallback(canonical, tok)?;
+                                } else {
+                                    return Err(err);
+                                }
+                            }
+                            Err(err) => return Err(err),
+                        }
+                    } else if let (Some(tok), Some(canonical)) =
+                        (non_empty_token, canonical_url.as_deref())
+                    {
+                        tracing::info!(
+                            "No SSH key configured for clone URL, using HTTPS profile token fallback"
+                        );
+                        run_https_fallback(canonical, tok)?;
+                    }
+                } else {
+                    let cmd = build_clone_command(
+                        &url_clone,
+                        &dest_path,
+                        bare,
+                        branch.as_deref(),
+                        depth,
+                        filter.as_deref(),
+                        single_branch,
+                        recurse_submodules,
+                        token_clone.as_deref(),
+                    );
+
+                    run_clone_command(
+                        cmd,
+                        &dest_path,
+                        &CLONE_CANCELLED,
+                        deadline,
+                        move |progress| {
+                            let _ = app_for_progress.emit("clone-progress", progress);
+                        },
+                    )?;
+                }
 
                 git2::Repository::open(&dest_path)
                     .map_err(|e| GitdudaError::Custom(format!("Failed to open cloned repo: {}", e)))
@@ -2117,8 +2290,82 @@ mod tests {
         );
         assert_eq!(env_of(&ssh, "GITDUDA_CLONE_TOKEN"), None);
         assert_eq!(env_of(&ssh, "GITDUDA_CLONE_USERNAME"), None);
+        assert_eq!(env_of(&ssh, "GITDUDA_GIT_TOKEN"), None);
         assert_eq!(env_of(&ssh, "GIT_CONFIG_COUNT"), None);
         assert!(args_of(&ssh).contains(&"ssh://git@host/o/r.git".to_string()));
+    }
+
+    #[test]
+    fn test_build_clone_command_scp_ssh_alias_never_injects_tokens() {
+        let cmd = build_clone_command(
+            "git@github-rdias612:rdias612/racha.git",
+            Path::new("/tmp/racha"),
+            false,
+            None,
+            None,
+            None,
+            false,
+            false,
+            Some("ghp_secret_must_not_leak"),
+        );
+
+        assert_eq!(env_of(&cmd, "GITDUDA_CLONE_TOKEN"), None);
+        assert_eq!(env_of(&cmd, "GITDUDA_CLONE_USERNAME"), None);
+        assert_eq!(env_of(&cmd, "GITDUDA_GIT_TOKEN"), None);
+        assert_eq!(env_of(&cmd, "GIT_CONFIG_COUNT"), None);
+        let args = args_of(&cmd);
+        assert!(
+            args.iter().all(|a| !a.contains("ghp_secret_must_not_leak")),
+            "token must never appear in argv: {:?}",
+            args
+        );
+    }
+
+    #[test]
+    fn test_build_clone_https_fallback_places_c_before_clone_and_scopes_token() {
+        let ssh_url = "git@github-rdias612:rdias612/racha.git";
+        let canonical = "https://github.com/rdias612/racha.git";
+        let cmd = build_clone_https_fallback_command(
+            ssh_url,
+            canonical,
+            Path::new("/tmp/racha"),
+            false,
+            Some("main"),
+            Some(1),
+            None,
+            true,
+            false,
+            "ghp_fallback_token",
+        );
+
+        let args = args_of(&cmd);
+        let c_idx = args
+            .iter()
+            .position(|a| a == "-c")
+            .expect("-c must be present for HTTPS clone fallback");
+        let clone_idx = args
+            .iter()
+            .position(|a| a == "clone")
+            .expect("clone subcommand must be present");
+        assert!(
+            c_idx < clone_idx,
+            "-c insteadOf must appear strictly before clone so git does not persist it into .git/config: {:?}",
+            args
+        );
+        assert_eq!(
+            args[c_idx + 1],
+            format!("url.{}.insteadOf={}", canonical, ssh_url)
+        );
+        assert!(
+            args.iter().all(|a| !a.contains("ghp_fallback_token")),
+            "token must never appear in argv: {:?}",
+            args
+        );
+        assert_eq!(
+            env_of(&cmd, "GITDUDA_GIT_TOKEN"),
+            Some("ghp_fallback_token".to_string())
+        );
+        assert_eq!(env_of(&cmd, "GIT_TERMINAL_PROMPT"), Some("0".to_string()));
     }
 
     /// Guard for the extraction: the flags the CLI path exists for, and the

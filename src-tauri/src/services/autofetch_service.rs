@@ -9,6 +9,11 @@ use tokio::sync::RwLock;
 use tokio::task::JoinHandle;
 
 const FETCH_REMOTE_CHANGED: &str = "FETCH_REMOTE_CHANGED";
+const AUTOFETCH_SSH_TIMEOUT: Duration = Duration::from_secs(60);
+
+fn autofetch_ssh_deadline(now: std::time::Instant) -> std::time::Instant {
+    now + AUTOFETCH_SSH_TIMEOUT
+}
 
 /// Auto-fetch state for a single repository
 struct RepoFetchState {
@@ -229,6 +234,26 @@ async fn perform_fetch(
             .map_err(|e| format!("Failed to find remote: {}", e))?;
         if remote.url().ok() != Some(expected_remote_url.as_str()) {
             return Err(FETCH_REMOTE_CHANGED.to_string());
+        }
+
+        if crate::services::ssh_config::is_ssh_remote(&expected_remote_url) {
+            drop(remote);
+            drop(repo);
+            let deadline = Some(autofetch_ssh_deadline(std::time::Instant::now()));
+            crate::commands::remote::fetch_ssh_with_fallback(
+                &path,
+                &remote_name,
+                &expected_remote_url,
+                false,
+                false,
+                token.as_deref(),
+                deadline,
+                &crate::services::transfer_monitor::TransferMonitor::disabled(),
+            )
+            .map_err(|e| format!("Fetch failed: {}", e))?;
+            let repo =
+                git2::Repository::open(&path).map_err(|e| format!("Failed to open repo: {}", e))?;
+            return get_remote_status_internal(&repo);
         }
 
         // Use the shared credentials helper (reads from OS keyring via `security` CLI
@@ -493,6 +518,39 @@ mod tests {
         assert_eq!(
             stagger_offset("/repo", Duration::from_secs(1)),
             Duration::ZERO
+        );
+    }
+
+    #[test]
+    fn test_autofetch_ssh_deadline_is_sixty_seconds() {
+        let now = std::time::Instant::now();
+        let deadline = autofetch_ssh_deadline(now);
+        assert_eq!(deadline.duration_since(now), Duration::from_secs(60));
+    }
+
+    #[tokio::test]
+    async fn test_perform_fetch_routes_ssh_remote_through_cli() {
+        let test_repo = TestRepo::with_initial_commit();
+        let ssh_url = "git@github-rdias612:rdias612/racha.git";
+        {
+            let repo = test_repo.repo();
+            repo.remote("origin", ssh_url).unwrap();
+            // Force a deterministic, offline-safe CLI failure that only the
+            // system `git` CLI path (`fetch_ssh_with_fallback`) honours.
+            repo.config()
+                .unwrap()
+                .set_str("core.sshCommand", "git --unknown-autofetch-ssh-sentinel")
+                .unwrap();
+        }
+
+        let err = perform_fetch(&test_repo.path_str(), "origin", ssh_url, None)
+            .await
+            .expect_err("sentinel core.sshCommand must fail deterministically");
+
+        assert!(
+            err.contains("git fetch failed:"),
+            "SSH remote must be routed through git CLI fetch_ssh_with_fallback, got: {}",
+            err
         );
     }
 }

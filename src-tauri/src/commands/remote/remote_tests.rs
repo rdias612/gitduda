@@ -3392,4 +3392,141 @@ remote: Enumerating objects: 5, done.
             assert!(matches!(err, GitdudaError::NetworkBlocked(_)));
         }
     }
+
+    #[test]
+    fn build_push_cli_command_ssh_never_injects_token_env() {
+        let repo = TestRepo::with_initial_commit();
+        let cmd = build_push_cli_command(
+            &repo.path_str(),
+            "origin",
+            "main",
+            false,
+            false,
+            false,
+            false,
+            Some("ghp_secret_must_not_leak"),
+            Some("git@github-rdias612:rdias612/racha.git"),
+            None,
+        );
+
+        let token_env = cmd
+            .get_envs()
+            .find(|(k, _)| *k == std::ffi::OsStr::new("GITDUDA_GIT_TOKEN"));
+        assert!(
+            token_env.is_none(),
+            "SSH push must never inject GITDUDA_GIT_TOKEN into the subprocess environment"
+        );
+        let cred_env = cmd
+            .get_envs()
+            .find(|(k, _)| *k == std::ffi::OsStr::new("GIT_CONFIG_COUNT"));
+        assert!(
+            cred_env.is_none(),
+            "SSH push must not configure an HTTPS credential helper"
+        );
+        let args: Vec<String> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            args.iter().all(|a| !a.contains("ghp_secret_must_not_leak")),
+            "token must never appear in argv: {:?}",
+            args
+        );
+    }
+
+    #[test]
+    fn build_push_cli_command_https_fallback_places_c_before_push_and_scopes_token() {
+        let repo = TestRepo::with_initial_commit();
+        let ssh_url = "git@github-rdias612:rdias612/racha.git";
+        let canonical = "https://github.com/rdias612/racha.git";
+        let cmd = build_push_cli_command(
+            &repo.path_str(),
+            "origin",
+            "main",
+            false,
+            false,
+            false,
+            true,
+            Some("ghp_fallback_token"),
+            Some(ssh_url),
+            Some((ssh_url, canonical)),
+        );
+
+        let args: Vec<String> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let c_idx = args
+            .iter()
+            .position(|a| a == "-c")
+            .expect("-c must be present for HTTPS fallback");
+        let push_idx = args
+            .iter()
+            .position(|a| a == "push")
+            .expect("push subcommand must be present");
+        assert!(
+            c_idx < push_idx,
+            "-c insteadOf must appear before push subcommand: {:?}",
+            args
+        );
+        assert_eq!(
+            args[c_idx + 1],
+            format!("url.{}.insteadOf={}", canonical, ssh_url)
+        );
+        assert!(
+            args.iter().all(|a| !a.contains("ghp_fallback_token")),
+            "token must never appear in argv: {:?}",
+            args
+        );
+
+        let token_env = cmd
+            .get_envs()
+            .find(|(k, _)| *k == std::ffi::OsStr::new("GITDUDA_GIT_TOKEN"))
+            .and_then(|(_, v)| v.and_then(|s| s.to_str()));
+        assert_eq!(token_env, Some("ghp_fallback_token"));
+    }
+
+    #[test]
+    fn push_via_https_fallback_is_blocked_by_offline_mode_and_allowlist() {
+        let repo = TestRepo::with_initial_commit();
+        repo.add_remote("origin", "git@github-rdias612:rdias612/racha.git");
+
+        {
+            let _guard = crate::services::security::test_support::offline();
+            let err = push_via_https_fallback(
+                &repo.path_str(),
+                "origin",
+                "git@github-rdias612:rdias612/racha.git",
+                "https://github.com/rdias612/racha.git",
+                "main",
+                false,
+                false,
+                false,
+                false,
+                "ghp_testtoken1234567890",
+                &TransferMonitor::disabled(),
+            )
+            .expect_err("offline mode must block HTTPS push fallback before spawning git");
+            assert!(matches!(err, GitdudaError::NetworkBlocked(_)));
+        }
+
+        {
+            let _guard = crate::services::security::test_support::allowlist(&["gitlab.com"]);
+            let err = push_via_https_fallback(
+                &repo.path_str(),
+                "origin",
+                "git@github-rdias612:rdias612/racha.git",
+                "https://github.com/rdias612/racha.git",
+                "main",
+                false,
+                false,
+                false,
+                false,
+                "ghp_testtoken1234567890",
+                &TransferMonitor::disabled(),
+            )
+            .expect_err("allowlist must block canonical HTTPS host not on the list");
+            assert!(matches!(err, GitdudaError::NetworkBlocked(_)));
+        }
+    }
 }

@@ -4,8 +4,8 @@ use std::path::Path;
 use tauri::{command, AppHandle, Emitter, State};
 
 use super::{
-    await_remote_task, guard_push_destinations, guard_remote_op, late_failure, network_timeout,
-    operation_monitor, transfer_failure,
+    await_remote_task, configure_ssh_non_interactive, guard_push_destinations, guard_remote_op,
+    late_failure, network_timeout, operation_monitor, transfer_failure,
 };
 use crate::error::{GitdudaError, Result};
 use crate::models::{MultiPushResult, RemoteOperationResult, RemotePushResult};
@@ -186,6 +186,26 @@ pub(crate) fn push_branch(
     let should_set_upstream = set_upstream_val || branch_lacks_upstream;
 
     let monitor = monitor.with_message(format!("Pushing to {}", remote_for_task));
+    let push_url = push_remote_url(path_for_task, &remote_for_task);
+
+    if let Some(ref url) = push_url {
+        if crate::services::ssh_config::is_ssh_remote(url) {
+            drop(repo);
+            push_ssh_with_fallback(
+                path_for_task,
+                &remote_for_task,
+                url,
+                &branch_name,
+                force_val,
+                use_force_with_lease,
+                use_push_tags,
+                should_set_upstream,
+                token.as_deref(),
+                &monitor,
+            )?;
+            return Ok((remote_for_task, branch_name));
+        }
+    }
 
     if use_force_with_lease || use_push_tags {
         push_via_cli(
@@ -496,13 +516,19 @@ pub(super) fn run_push_command(
     super::run_git_network_command(cmd, monitor, None, "Push")
 }
 
-/// Push via git CLI (used for --force-with-lease and --tags which git2 doesn't support)
+/// Build a `git push` CLI command.
 ///
-/// Unlike the git2 path this one CAN be stopped mid-transfer: the child is
-/// spawned rather than run to completion, and a cancellation kills it — the
-/// same shape `clone_repository`'s CLI path uses.
+/// For SSH remotes (when `https_fallback` is `None` and `remote_url` is SSH),
+/// tokens are never injected into the subprocess environment and OpenSSH is
+/// configured non-interactively so `~/.ssh/config` and `core.sshCommand` work
+/// without hanging on prompts.
+///
+/// For HTTPS fallback (`https_fallback = Some((original_url, canonical_https_url))`),
+/// `-c url.<canonical>.insteadOf=<original>` is placed before `push` (never
+/// mutating `.git/config`) and the Profile token is scoped to the canonical
+/// HTTPS host via a credential helper.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn push_via_cli(
+pub(super) fn build_push_cli_command(
     path: &str,
     remote_name: &str,
     branch_name: &str,
@@ -510,11 +536,19 @@ pub(super) fn push_via_cli(
     force_with_lease: bool,
     push_tags: bool,
     set_upstream: bool,
-    token: Option<String>,
-    monitor: &TransferMonitor,
-) -> Result<()> {
+    token: Option<&str>,
+    remote_url: Option<&str>,
+    https_fallback: Option<(&str, &str)>,
+) -> crate::utils::GitCommand {
     let mut cmd = create_command("git");
-    cmd.arg("-C").arg(path).arg("push");
+    cmd.arg("-C").arg(path);
+    if let Some((original_url, canonical_https_url)) = https_fallback {
+        cmd.arg("-c").arg(format!(
+            "url.{}.insteadOf={}",
+            canonical_https_url, original_url
+        ));
+    }
+    cmd.arg("push");
 
     // force_with_lease takes priority over force
     if force_with_lease {
@@ -551,48 +585,233 @@ pub(super) fn push_via_cli(
     cmd.arg(remote_name);
     cmd.arg(branch_name);
 
-    // Feed the token through a credential helper, the way the git2 path does
-    // with Cred::userpass_plaintext.
-    //
-    // This used to set GIT_ASKPASS=echo, which makes git run `echo <prompt>` —
-    // so it authenticated with the literal string "Username for
-    // 'https://...'" as the username and the prompt text as the password.
-    // GIT_TOKEN is not a variable git reads, and clearing credential.helper
-    // also disabled the user's own helper, so the fallback could not save it.
-    // The net effect was that Force Push — the only route through this
-    // function — failed to authenticate on HTTPS precisely BECAUSE a token was
-    // found, while pushing with no token stored worked.
-    //
-    // Scoped to the remote's own host, so the token is offered to the host it
-    // belongs to and nowhere else.
-    if let Some(ref token_value) = token {
-        if let Some(remote_url) = push_remote_url(path, remote_name) {
-            crate::utils::apply_token_credential_helper(&mut cmd, token_value, &remote_url);
+    if let Some((_, canonical_https_url)) = https_fallback {
+        cmd.env("GIT_TERMINAL_PROMPT", "0");
+        cmd.stdin(std::process::Stdio::null());
+        if let Some(token_value) = token {
+            crate::utils::apply_token_credential_helper(&mut cmd, token_value, canonical_https_url);
         }
+    } else if remote_url.is_some_and(crate::services::ssh_config::is_ssh_remote) {
+        // SSH subprocesses must never receive HTTPS tokens in their environment.
+        cmd.env("GIT_TERMINAL_PROMPT", "0");
+        configure_ssh_non_interactive(&mut cmd, Some(Path::new(path)));
+    } else if let (Some(token_value), Some(url)) = (token, remote_url) {
+        // Feed the token through a credential helper, the way the git2 path does
+        // with Cred::userpass_plaintext.
+        //
+        // This used to set GIT_ASKPASS=echo, which makes git run `echo <prompt>` —
+        // so it authenticated with the literal string "Username for
+        // 'https://...'" as the username and the prompt text as the password.
+        // GIT_TOKEN is not a variable git reads, and clearing credential.helper
+        // also disabled the user's own helper, so the fallback could not save it.
+        // The net effect was that Force Push — the only route through this
+        // function — failed to authenticate on HTTPS precisely BECAUSE a token was
+        // found, while pushing with no token stored worked.
+        //
+        // Scoped to the remote's own host, so the token is offered to the host it
+        // belongs to and nowhere else.
+        crate::utils::apply_token_credential_helper(&mut cmd, token_value, url);
     }
+
+    cmd
+}
+
+/// Format a failed `git push` CLI invocation with credentials and secrets redacted.
+fn format_push_cli_failure(stderr: &str, force_with_lease: bool) -> GitdudaError {
+    // git older than 2.30 has no --force-if-includes. Say so instead of
+    // reporting a bare "unknown option", and do NOT retry without it: the
+    // whole point of the flag is that the lease is unsafe on this app
+    // without it, so silently dropping it would trade a clear error for a
+    // force push that can discard a colleague's commits.
+    if force_with_lease && stderr.contains("force-if-includes") {
+        return GitdudaError::OperationFailed(
+            "Force push needs git 2.30 or newer for its safety check (--force-if-includes). Please update git."
+                .to_string(),
+        );
+    }
+    let redacted = crate::utils::redact_secrets(
+        &crate::commands::credentials::redact_credentials_in_text(stderr),
+    );
+    GitdudaError::OperationFailed(format!("git push failed: {}", redacted.trim()))
+}
+
+/// Push via git CLI (used for SSH remotes, --force-with-lease, and --tags)
+///
+/// Unlike the git2 path this one CAN be stopped mid-transfer: the child is
+/// spawned rather than run to completion, and a cancellation kills it — the
+/// same shape `clone_repository`'s CLI path uses.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn push_via_cli(
+    path: &str,
+    remote_name: &str,
+    branch_name: &str,
+    force: bool,
+    force_with_lease: bool,
+    push_tags: bool,
+    set_upstream: bool,
+    token: Option<String>,
+    monitor: &TransferMonitor,
+) -> Result<()> {
+    let remote_url = push_remote_url(path, remote_name);
+    let cmd = build_push_cli_command(
+        path,
+        remote_name,
+        branch_name,
+        force,
+        force_with_lease,
+        push_tags,
+        set_upstream,
+        token.as_deref(),
+        remote_url.as_deref(),
+        None,
+    );
 
     let output = run_push_command(cmd, monitor)?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        // git older than 2.30 has no --force-if-includes. Say so instead of
-        // reporting a bare "unknown option", and do NOT retry without it: the
-        // whole point of the flag is that the lease is unsafe on this app
-        // without it, so silently dropping it would trade a clear error for a
-        // force push that can discard a colleague's commits.
-        if force_with_lease && stderr.contains("force-if-includes") {
-            return Err(GitdudaError::OperationFailed(
-                "Force push needs git 2.30 or newer for its safety check (--force-if-includes). Please update git."
-                    .to_string(),
-            ));
-        }
-        return Err(GitdudaError::OperationFailed(format!(
-            "git push failed: {}",
-            stderr.trim()
-        )));
+        return Err(format_push_cli_failure(&stderr, force_with_lease));
     }
 
     Ok(())
+}
+
+/// Push an SSH remote by rewriting it in-memory to its canonical HTTPS URL and
+/// authenticating with the Profile token via a host-scoped credential helper.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn push_via_https_fallback(
+    path: &str,
+    remote_name: &str,
+    original_url: &str,
+    canonical_https_url: &str,
+    branch_name: &str,
+    force: bool,
+    force_with_lease: bool,
+    push_tags: bool,
+    set_upstream: bool,
+    token: &str,
+    monitor: &TransferMonitor,
+) -> Result<()> {
+    crate::services::security::guard_remote_url(canonical_https_url)?;
+
+    let cmd = build_push_cli_command(
+        path,
+        remote_name,
+        branch_name,
+        force,
+        force_with_lease,
+        push_tags,
+        set_upstream,
+        Some(token),
+        Some(original_url),
+        Some((original_url, canonical_https_url)),
+    );
+
+    let output = run_push_command(cmd, monitor)?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format_push_cli_failure(&stderr, force_with_lease));
+    }
+
+    Ok(())
+}
+
+/// Push to an SSH remote with SSH-first priority and safe fallback to Profile HTTPS.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn push_ssh_with_fallback(
+    path: &str,
+    remote_name: &str,
+    remote_url: &str,
+    branch_name: &str,
+    force: bool,
+    force_with_lease: bool,
+    push_tags: bool,
+    set_upstream: bool,
+    token: Option<&str>,
+    monitor: &TransferMonitor,
+) -> Result<()> {
+    let has_ssh_key =
+        crate::services::ssh_config::has_configured_ssh_key(Some(Path::new(path)), remote_url);
+    let non_empty_token = token.map(str::trim).filter(|t| !t.is_empty());
+    let canonical_url = if non_empty_token.is_some() {
+        crate::services::ssh_config::resolve_canonical_https_url(
+            remote_url,
+            dirs::home_dir().as_deref(),
+        )
+    } else {
+        None
+    };
+
+    if has_ssh_key {
+        match push_via_cli(
+            path,
+            remote_name,
+            branch_name,
+            force,
+            force_with_lease,
+            push_tags,
+            set_upstream,
+            None,
+            monitor,
+        ) {
+            Ok(()) => Ok(()),
+            Err(err) if crate::services::ssh_config::is_ssh_auth_failure(&err.to_string()) => {
+                let (Some(tok), Some(canonical)) = (non_empty_token, canonical_url.as_deref())
+                else {
+                    return Err(err);
+                };
+                tracing::info!(
+                    "SSH authentication failed while pushing to '{}', falling back to HTTPS profile token",
+                    remote_name
+                );
+                push_via_https_fallback(
+                    path,
+                    remote_name,
+                    remote_url,
+                    canonical,
+                    branch_name,
+                    force,
+                    force_with_lease,
+                    push_tags,
+                    set_upstream,
+                    tok,
+                    monitor,
+                )
+            }
+            Err(err) => Err(err),
+        }
+    } else if let (Some(tok), Some(canonical)) = (non_empty_token, canonical_url.as_deref()) {
+        tracing::info!(
+            "No SSH key configured for push remote '{}', using HTTPS profile token fallback",
+            remote_name
+        );
+        push_via_https_fallback(
+            path,
+            remote_name,
+            remote_url,
+            canonical,
+            branch_name,
+            force,
+            force_with_lease,
+            push_tags,
+            set_upstream,
+            tok,
+            monitor,
+        )
+    } else {
+        push_via_cli(
+            path,
+            remote_name,
+            branch_name,
+            force,
+            force_with_lease,
+            push_tags,
+            set_upstream,
+            None,
+            monitor,
+        )
+    }
 }
 
 /// Internal function to push to a single remote (used by push_to_multiple_remotes)
@@ -619,6 +838,24 @@ pub(super) fn push_single_remote(
                  Remove the rule first.",
                 branch_name
             ));
+        }
+    }
+
+    if let Some(ref push_url) = push_remote_url(path, remote_name) {
+        if crate::services::ssh_config::is_ssh_remote(push_url) {
+            return push_ssh_with_fallback(
+                path,
+                remote_name,
+                push_url,
+                branch_name,
+                force,
+                force_with_lease,
+                push_tags,
+                false,
+                token.as_deref(),
+                &TransferMonitor::disabled(),
+            )
+            .map_err(|e| e.to_string());
         }
     }
 
