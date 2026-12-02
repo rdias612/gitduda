@@ -1340,7 +1340,7 @@ describe('gn-clone-dialog', () => {
       expect((clone!.args as { token?: string }).token).to.equal('tok-rian-d-moreira-opl');
     });
 
-    it('does not fall back to default account token when selected account has no stored token', async () => {
+    it('shows an error and does not invoke clone_repository when selected account has no stored token for HTTPS URL', async () => {
       unifiedProfileStore.getState().setAccounts([defaultAccount, secondaryAccount]);
       const calls: { command: string; args?: unknown }[] = [];
       mockAccountKeyring(calls, {
@@ -1363,10 +1363,20 @@ describe('gn-clone-dialog', () => {
       await el.updateComplete;
 
       await (el as unknown as { handleClone: () => Promise<void> }).handleClone();
+      await el.updateComplete;
 
       const clone = calls.find((c) => c.command === 'clone_repository');
-      expect(clone, 'the clone command runs').to.exist;
-      expect((clone!.args as { token?: string }).token).to.equal(undefined);
+      expect(clone, 'clone_repository must not run without a token for the selected account').to.be.undefined;
+
+      const internal = el as unknown as { error: string; isCloning: boolean };
+      expect(internal.isCloning).to.equal(false);
+      expect(internal.error).to.equal(
+        'Selected account "rian-d-moreira-opl" has no stored access token. Reconnect it or add a Personal Access Token in Profiles & Accounts.',
+      );
+
+      const errorEl = el.shadowRoot!.querySelector('.error-message');
+      expect(errorEl).to.exist;
+      expect(errorEl!.textContent).to.include('has no stored access token');
     });
 
     it('disables #clone-account while cloning and clears urlAccountId on reset()', async () => {

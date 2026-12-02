@@ -16,6 +16,7 @@ import {
   updateSubmodules,
 } from '../../services/git.service.ts';
 import { openCloneDestinationDialog } from '../../services/dialog.service.ts';
+import { getFreshTokenForAccount } from '../../services/credential.service.ts';
 import { showToast } from '../../services/notification.service.ts';
 import { repositoryStore } from '../../stores/index.ts';
 import { settingsStore } from '../../stores/settings.store.ts';
@@ -664,20 +665,35 @@ export class GnCloneDialog extends LitElement {
         ? `${this.destination}/${this.repoName}`
         : this.destination;
 
+      const trimmedUrl = this.url.trim();
       const urlAccount =
         this.source === 'url' && this.urlAccountId
           ? (this.accounts.find((account) => account.id === this.urlAccountId) ?? null)
           : null;
 
+      let explicitAccountToken: string | undefined;
+      if (this.source === 'url' && urlAccount && /^https:\/\//i.test(trimmedUrl)) {
+        const token = await getFreshTokenForAccount(urlAccount);
+        if (!token) {
+          this.error = `Selected account "${getAccountDisplayLabel(urlAccount)}" has no stored access token. Reconnect it or add a Personal Access Token in Profiles & Accounts.`;
+          this.isCloning = false;
+          this.isCancelling = false;
+          this.cleanupListener();
+          return;
+        }
+        explicitAccountToken = token;
+      }
+
       const result = await cloneRepository(
         {
-          url: this.url.trim(),
+          url: trimmedUrl,
           path: fullPath,
           ...(branch ? { branch } : {}),
           ...(this.depth !== null ? { depth: this.depth } : {}),
           ...(this.filter ? { filter: this.filter } : {}),
           ...(this.singleBranch ? { singleBranch: true } : {}),
           ...(this.recurseSubmodules ? { recurseSubmodules: true } : {}),
+          ...(explicitAccountToken ? { token: explicitAccountToken } : {}),
         },
         this.source === 'url'
           ? {
