@@ -806,25 +806,39 @@ export class GnSettingsDialog extends LitElement {
 
     const result = await aiService.testAiProvider(providerType);
     this.testingProvider = null;
+    await this.loadAiProviders({ probe: false });
 
     if (result.success && result.data) {
       this.providerTestStatus = { ...this.providerTestStatus, [providerType]: 'success' };
     } else {
       this.providerTestStatus = { ...this.providerTestStatus, [providerType]: 'failed' };
+      const displayName = aiService.getProviderDisplayName(providerType);
       // A security-gate refusal names the setting that refused and how to undo
       // it. Overwriting that with "check your API key" sent the user to fix a
       // key that was never the problem.
-      this.aiError = gitService.isNetworkGateRefusal(result.error)
-        ? (result.error?.message ?? msg('Blocked by security settings'))
-        : providerType === 'github_copilot'
-          ? msg(
-              str`${aiService.getProviderDisplayName(providerType)} is not available. Install the CLI or run copilot login.`,
-            )
-          : msg(
-              str`${aiService.getProviderDisplayName(providerType)} is not available. Check your API key and try again.`,
-            );
+      if (gitService.isNetworkGateRefusal(result.error)) {
+        this.aiError = result.error?.message ?? msg('Blocked by security settings');
+      } else if (providerType === 'github_copilot') {
+        const cliStatus = this.aiProviders.find((p) => p.providerType === providerType)?.cliStatus;
+        if (cliStatus?.state === 'not_installed') {
+          this.aiError = msg(str`${displayName} is not installed. Install the CLI and try again.`);
+        } else if (cliStatus?.state === 'needs_auth') {
+          this.aiError = msg(
+            str`${displayName} requires authentication. Run copilot login in a terminal.`,
+          );
+        } else if (cliStatus?.state === 'error' && cliStatus.message) {
+          this.aiError = msg(str`${displayName} failed: ${cliStatus.message}`);
+        } else {
+          this.aiError = msg(
+            str`${displayName} is not available. Install the CLI or run copilot login.`,
+          );
+        }
+      } else {
+        this.aiError = msg(
+          str`${displayName} is not available. Check your API key and try again.`,
+        );
+      }
     }
-    await this.loadAiProviders({ probe: false });
   }
 
   private loadSettings(): void {

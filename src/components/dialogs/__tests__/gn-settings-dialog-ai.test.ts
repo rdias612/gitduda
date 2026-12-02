@@ -154,6 +154,84 @@ describe('gn-settings-dialog provider test feedback', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect((el as any).providerTestStatus['open_ai']).to.equal('success');
   });
+
+  it('surfaces backend cliStatus error details when Copilot CLI test fails with an error', async () => {
+    const prevProviders = aiProvidersResult;
+    aiProvidersResult = [
+      {
+        providerType: 'github_copilot',
+        name: 'GitHub Copilot CLI',
+        endpoint: '',
+        requiresApiKey: false,
+        hasApiKey: false,
+        available: false,
+        probed: true,
+        models: [],
+        selectedModel: null,
+        cliStatus: {
+          state: 'error',
+          resolvedPath: 'C:\\WinGet\\copilot.exe',
+          accountLabel: null,
+          message: 'GitHub Copilot CLI timed out',
+        },
+      },
+    ];
+    try {
+      const el = await fixture<GnSettingsDialog>(
+        html`<gn-settings-dialog></gn-settings-dialog>`,
+      );
+
+      testProviderResult = false;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (el as any).handleTestProvider('github_copilot');
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      expect((el as any).aiError).to.equal(
+        'GitHub Copilot CLI failed: GitHub Copilot CLI timed out',
+      );
+    } finally {
+      aiProvidersResult = prevProviders;
+    }
+  });
+
+  it('surfaces needs_auth guidance when Copilot CLI requires login', async () => {
+    const prevProviders = aiProvidersResult;
+    aiProvidersResult = [
+      {
+        providerType: 'github_copilot',
+        name: 'GitHub Copilot CLI',
+        endpoint: '',
+        requiresApiKey: false,
+        hasApiKey: false,
+        available: false,
+        probed: true,
+        models: [],
+        selectedModel: null,
+        cliStatus: {
+          state: 'needs_auth',
+          resolvedPath: 'C:\\WinGet\\copilot.exe',
+          accountLabel: null,
+          message: 'Run `copilot login` in a terminal to authenticate.',
+        },
+      },
+    ];
+    try {
+      const el = await fixture<GnSettingsDialog>(
+        html`<gn-settings-dialog></gn-settings-dialog>`,
+      );
+
+      testProviderResult = false;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (el as any).handleTestProvider('github_copilot');
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      expect((el as any).aiError).to.equal(
+        'GitHub Copilot CLI requires authentication. Run copilot login in a terminal.',
+      );
+    } finally {
+      aiProvidersResult = prevProviders;
+    }
+  });
 });
 
 /**
