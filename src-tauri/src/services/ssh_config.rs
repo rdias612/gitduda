@@ -319,13 +319,11 @@ fn apply_directive(block: &mut SshHostBlock, kw: &str, value: &str, home_dir: Op
         "identityfile" => {
             block.identity_files.push(expand_tilde(cleaned, home_dir));
         }
-        "identitiesonly" => {
-            if block.identities_only.is_none() {
-                match cleaned.to_ascii_lowercase().as_str() {
-                    "yes" => block.identities_only = Some(true),
-                    "no" => block.identities_only = Some(false),
-                    _ => {}
-                }
+        "identitiesonly" if block.identities_only.is_none() => {
+            match cleaned.to_ascii_lowercase().as_str() {
+                "yes" => block.identities_only = Some(true),
+                "no" => block.identities_only = Some(false),
+                _ => {}
             }
         }
         _ => {}

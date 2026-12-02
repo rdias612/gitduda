@@ -20,7 +20,6 @@ pub(crate) struct AcpConfig {
 pub(crate) enum AcpAuthStatus {
     Authenticated,
     NeedsAuth,
-    Error,
 }
 
 #[derive(Debug, Clone)]
@@ -31,15 +30,7 @@ pub(crate) struct AcpProbeResult {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct AcpSessionResult {
-    pub session_id: String,
-    pub account_label: Option<String>,
-    pub models: Vec<String>,
-}
-
-#[derive(Debug, Clone)]
 pub(crate) struct AcpPromptResult {
-    pub chunks: Vec<String>,
     pub text: String,
 }
 
@@ -504,7 +495,6 @@ pub(crate) async fn prompt(
                     transport.shutdown().await;
                     return Ok(AcpPromptResult {
                         text: chunks.join(""),
-                        chunks,
                     });
                 }
             }
@@ -696,7 +686,6 @@ rl.on('line', (line) => {
             .await
             .unwrap();
         assert_eq!(result.text, "hello world");
-        assert_eq!(result.chunks.len(), 2);
     }
 
     #[tokio::test]

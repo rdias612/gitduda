@@ -156,11 +156,6 @@ impl GithubCopilotProvider {
                                         .to_string(),
                                 ),
                             ),
-                            AcpAuthStatus::Error => (
-                                false,
-                                CliAvailabilityState::Error,
-                                Some("Unable to query GitHub Copilot CLI authentication.".to_string()),
-                            ),
                         };
                         let models = if result.models.is_empty() {
                             COPILOT_MODELS.iter().map(|model| model.to_string()).collect()

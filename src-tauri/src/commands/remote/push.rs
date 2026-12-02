@@ -454,12 +454,14 @@ pub(super) fn push_remote_url(path: &str, remote_name: &str) -> Option<String> {
 }
 
 /// How polling a spawned `git push` ended.
+#[cfg(test)]
 pub(super) enum PushOutcome {
     Finished(std::process::ExitStatus),
     Cancelled,
     WaitFailed(String),
 }
 
+#[cfg(test)]
 impl From<super::NetworkChildOutcome> for PushOutcome {
     fn from(outcome: super::NetworkChildOutcome) -> Self {
         match outcome {
@@ -473,6 +475,7 @@ impl From<super::NetworkChildOutcome> for PushOutcome {
     }
 }
 
+#[cfg(test)]
 impl From<PushOutcome> for super::NetworkChildOutcome {
     fn from(outcome: PushOutcome) -> Self {
         match outcome {
@@ -488,6 +491,7 @@ impl From<PushOutcome> for super::NetworkChildOutcome {
 ///
 /// Thin wrapper around [`super::poll_network_child`] preserving the
 /// `PushOutcome` contract covered by unit tests.
+#[cfg(test)]
 pub(super) fn poll_push_child(
     child: &mut std::process::Child,
     monitor: &TransferMonitor,
@@ -499,6 +503,7 @@ pub(super) fn poll_push_child(
 ///
 /// Thin wrapper around [`super::reap_abandoned_child`] preserving the
 /// `PushOutcome` contract covered by unit tests.
+#[cfg(test)]
 pub(super) fn reap_abandoned_push(
     child: &mut std::process::Child,
     abnormal: PushOutcome,
