@@ -331,4 +331,63 @@ describe('gn-ai-routing-ledger', () => {
       'Empty response from AI',
     );
   });
+
+  it('renders a model dropdown when the selected provider has models and updates task route on change', async () => {
+    mockResponses.get_ai_providers = [
+      {
+        providerType: 'github_copilot',
+        name: 'GitHub Copilot CLI',
+        available: true,
+        probed: true,
+        requiresApiKey: false,
+        hasApiKey: false,
+        endpoint: 'https://api.githubcopilot.com',
+        models: ['gpt-4.1', 'claude-sonnet-4'],
+        selectedModel: 'gpt-4.1',
+      },
+      {
+        providerType: 'open_ai',
+        name: 'OpenAI',
+        available: false,
+        probed: true,
+        requiresApiKey: true,
+        hasApiKey: false,
+        endpoint: 'https://api.openai.com',
+        models: [],
+        selectedModel: null,
+      },
+    ];
+    mockResponses.get_active_ai_provider = 'open_ai';
+
+    const el = await fixture<GnAiRoutingLedger>(
+      html`<gn-ai-routing-ledger></gn-ai-routing-ledger>`,
+    );
+    await el.refreshAll();
+    await el.updateComplete;
+
+    await el.handleTierProviderChange('fast_text', 'github_copilot');
+    await el.updateComplete;
+
+    const fastRow = el.shadowRoot!.querySelector<HTMLElement>('.tier-row[data-tier="fast_text"]')!;
+    const modelSelect = fastRow.querySelector<HTMLSelectElement>('select.tier-model-select')!;
+    expect(modelSelect).to.exist;
+    expect(fastRow.querySelector('.tier-model-input')).to.be.null;
+    expect(Array.from(modelSelect.options).map((o) => o.textContent!.trim())).to.deep.equal([
+      'Default (gpt-4.1)',
+      'gpt-4.1',
+      'claude-sonnet-4',
+    ]);
+
+    invokedCommands = [];
+    modelSelect.value = 'claude-sonnet-4';
+    modelSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitUntil(() => el.taskRoutes.fast_text?.model === 'claude-sonnet-4');
+
+    const setRouteCall = invokedCommands.find((c) => c.command === 'set_ai_task_route');
+    expect(setRouteCall).to.exist;
+    expect(setRouteCall!.args).to.deep.equal({
+      tier: 'fast_text',
+      route: { provider: 'github_copilot', model: 'claude-sonnet-4' },
+    });
+  });
 });

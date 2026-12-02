@@ -185,7 +185,8 @@ export class GnAiRoutingLedger extends LitElement {
         max-width: 100%;
       }
 
-      .tier-provider-select {
+      .tier-provider-select,
+      .tier-model-select {
         padding: 5px 8px;
         background: var(--color-bg-tertiary);
         border: 1px solid var(--color-border);
@@ -197,7 +198,13 @@ export class GnAiRoutingLedger extends LitElement {
         cursor: pointer;
       }
 
+      .tier-model-select {
+        min-width: 180px;
+        max-width: 240px;
+      }
+
       .tier-provider-select:focus,
+      .tier-model-select:focus,
       input[type='text']:focus {
         outline: none;
         border-color: var(--color-primary);
@@ -624,6 +631,20 @@ export class GnAiRoutingLedger extends LitElement {
               const route = this.taskRoutes[meta.tier];
               const selectedProvider = route?.provider ?? '';
               const selectedModel = route?.model ?? '';
+              const selectedProviderInfo = selectedProvider
+                ? this.providers.find((p) => p.providerType === selectedProvider)
+                : undefined;
+              const trimmedSelectedModel = selectedModel.trim();
+              const availableModels: string[] = [];
+              for (const model of selectedProviderInfo?.models ?? []) {
+                const trimmed = model.trim();
+                if (trimmed && !availableModels.includes(trimmed)) {
+                  availableModels.push(trimmed);
+                }
+              }
+              if (trimmedSelectedModel && !availableModels.includes(trimmedSelectedModel)) {
+                availableModels.push(trimmedSelectedModel);
+              }
               return html`
                 <div class="tier-row" data-tier=${meta.tier}>
                   <div class="tier-info">
@@ -656,18 +677,50 @@ export class GnAiRoutingLedger extends LitElement {
                     </select>
                     ${selectedProvider
                       ? html`
-                          <input
-                            type="text"
-                            class="tier-model-input"
-                            data-tier=${meta.tier}
-                            placeholder="Model override (optional)"
-                            .value=${selectedModel}
-                            @change=${(e: Event) =>
-                              this.handleTierModelChange(
-                                meta.tier,
-                                (e.target as HTMLInputElement).value,
-                              )}
-                          />
+                          ${availableModels.length > 0
+                            ? html`
+                                <select
+                                  class="tier-model-select"
+                                  data-tier=${meta.tier}
+                                  aria-label="${meta.label} model"
+                                  .value=${selectedModel}
+                                  @change=${(e: Event) =>
+                                    this.handleTierModelChange(
+                                      meta.tier,
+                                      (e.target as HTMLSelectElement).value,
+                                    )}
+                                >
+                                  <option value="" ?selected=${!selectedModel}>
+                                    ${selectedProviderInfo?.selectedModel
+                                      ? `Default (${selectedProviderInfo.selectedModel})`
+                                      : 'Default model'}
+                                  </option>
+                                  ${availableModels.map(
+                                    (model) => html`
+                                      <option
+                                        value=${model}
+                                        ?selected=${selectedModel === model}
+                                      >
+                                        ${model}
+                                      </option>
+                                    `,
+                                  )}
+                                </select>
+                              `
+                            : html`
+                                <input
+                                  type="text"
+                                  class="tier-model-input"
+                                  data-tier=${meta.tier}
+                                  placeholder="Model override (optional)"
+                                  .value=${selectedModel}
+                                  @change=${(e: Event) =>
+                                    this.handleTierModelChange(
+                                      meta.tier,
+                                      (e.target as HTMLInputElement).value,
+                                    )}
+                                />
+                              `}
                           <button
                             type="button"
                             class="small-btn tier-reset-btn"
