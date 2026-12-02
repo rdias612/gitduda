@@ -602,12 +602,8 @@ async fn run_prompt(
                         }
                     }
                     if let Some(params) = message.get("params") {
-                        if params.get("sessionUpdate").and_then(Value::as_str) == Some("agent_message_chunk") {
-                            if let Some(text) = params.pointer("/update/content/0/text").and_then(Value::as_str) {
-                                chunks.push(text.to_string());
-                            } else if let Some(text) = params.pointer("/content/0/text").and_then(Value::as_str) {
-                                chunks.push(text.to_string());
-                            }
+                        if let Some(text) = extract_agent_message_chunk(params) {
+                            chunks.push(text);
                         }
                     }
                     continue;
@@ -673,23 +669,60 @@ fn extract_account_label(value: &Value) -> Option<String> {
         })
 }
 
+fn push_unique_model(out: &mut Vec<String>, candidate: Option<&str>) {
+    if let Some(trimmed) = candidate.map(str::trim).filter(|s| !s.is_empty()) {
+        if !out.iter().any(|existing| existing == trimmed) {
+            out.push(trimmed.to_string());
+        }
+    }
+}
+
+fn extract_models_from_array(entries: &[Value], out: &mut Vec<String>, prefer_value: bool) {
+    for entry in entries {
+        let candidate = entry
+            .as_str()
+            .or_else(|| {
+                if prefer_value {
+                    entry.get("value").and_then(Value::as_str)
+                } else {
+                    None
+                }
+            })
+            .or_else(|| entry.get("modelId").and_then(Value::as_str))
+            .or_else(|| entry.get("id").and_then(Value::as_str))
+            .or_else(|| entry.get("value").and_then(Value::as_str))
+            .or_else(|| entry.get("name").and_then(Value::as_str));
+        push_unique_model(out, candidate);
+    }
+}
+
 fn extract_models(value: &Value) -> Vec<String> {
-    value
-        .get("models")
+    let mut models = Vec::new();
+
+    if let Some(array) = value.get("models").and_then(Value::as_array) {
+        extract_models_from_array(array, &mut models, false);
+    }
+
+    if let Some(array) = value
+        .pointer("/models/availableModels")
         .and_then(Value::as_array)
-        .map(|models| {
-            models
-                .iter()
-                .filter_map(|model| {
-                    model
-                        .as_str()
-                        .or_else(|| model.get("id").and_then(Value::as_str))
-                        .or_else(|| model.get("name").and_then(Value::as_str))
-                })
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
+    {
+        extract_models_from_array(array, &mut models, false);
+    }
+
+    if let Some(options) = value.get("configOptions").and_then(Value::as_array) {
+        for option in options {
+            let is_model_option = option.get("id").and_then(Value::as_str) == Some("model")
+                || option.get("category").and_then(Value::as_str) == Some("model");
+            if is_model_option {
+                if let Some(entries) = option.get("options").and_then(Value::as_array) {
+                    extract_models_from_array(entries, &mut models, true);
+                }
+            }
+        }
+    }
+
+    models
 }
 
 fn merge_models(primary: Vec<String>, fallback: Vec<String>) -> Vec<String> {
@@ -700,6 +733,50 @@ fn merge_models(primary: Vec<String>, fallback: Vec<String>) -> Vec<String> {
         }
     }
     merged
+}
+
+fn extract_text_from_content(content: &Value) -> Option<String> {
+    if let Some(obj) = content.as_object() {
+        return obj
+            .get("text")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+    }
+    if let Some(items) = content.as_array() {
+        let joined: String = items
+            .iter()
+            .filter_map(|item| item.get("text").and_then(Value::as_str))
+            .collect();
+        if !joined.is_empty() {
+            return Some(joined);
+        }
+    }
+    None
+}
+
+fn extract_agent_message_chunk(params: &Value) -> Option<String> {
+    let session_update = params
+        .pointer("/update/sessionUpdate")
+        .and_then(Value::as_str)
+        .or_else(|| params.get("sessionUpdate").and_then(Value::as_str));
+    if session_update != Some("agent_message_chunk") {
+        return None;
+    }
+
+    let content = params
+        .pointer("/update/content")
+        .or_else(|| params.get("content"))?;
+    let text = extract_text_from_content(content)?;
+
+    // Copilot CLI emits a synthetic notice without messageId when --available-tools= disables tools.
+    let has_message_id =
+        params.pointer("/update/messageId").is_some() || params.get("messageId").is_some();
+    if !has_message_id && text.trim_start().starts_with("Info: Disabled tools:") {
+        return None;
+    }
+
+    Some(text)
 }
 
 fn extract_result_text(response: &Value) -> String {
@@ -991,5 +1068,268 @@ rl.on('line', (line) => {
 
         let bearer = sanitize_error("Authorization: Bearer secret_token_xyz");
         assert_eq!(bearer, "Authorization: Bearer [REDACTED]");
+    }
+
+    #[test]
+    fn extract_models_parses_available_models_and_deduplicates() {
+        let payload = json!({
+            "models": {
+                "currentModelId": "claude-sonnet-5.5",
+                "availableModels": [
+                    { "modelId": "auto", "name": "Auto" },
+                    { "modelId": "auto", "name": "Auto" },
+                    { "modelId": " claude-sonnet-5.5 ", "name": "Claude Sonnet 5.5" },
+                    { "modelId": "   ", "name": "Ignored" },
+                    { "modelId": "claude-haiku-4.5", "name": "Claude Haiku 4.5" }
+                ]
+            }
+        });
+
+        assert_eq!(
+            extract_models(&payload),
+            vec!["auto", "claude-sonnet-5.5", "claude-haiku-4.5"]
+        );
+    }
+
+    #[test]
+    fn extract_models_falls_back_to_config_options() {
+        let payload = json!({
+            "configOptions": [
+                {
+                    "id": "mode",
+                    "category": "mode",
+                    "options": [{ "value": "agent", "name": "Agent" }]
+                },
+                {
+                    "id": "model",
+                    "category": "model",
+                    "options": [
+                        { "value": "auto", "name": "Auto" },
+                        { "value": "gpt-5.3-codex", "name": "GPT-5.3-Codex" }
+                    ]
+                }
+            ]
+        });
+
+        assert_eq!(extract_models(&payload), vec!["auto", "gpt-5.3-codex"]);
+    }
+
+    #[test]
+    fn extract_models_supports_legacy_flat_arrays() {
+        let payload = json!({
+            "models": [
+                "gpt-4o",
+                { "id": "gpt-4o-mini", "name": "GPT-4o mini" },
+                { "name": "o1-mini" },
+                "gpt-4o"
+            ]
+        });
+
+        assert_eq!(
+            extract_models(&payload),
+            vec!["gpt-4o", "gpt-4o-mini", "o1-mini"]
+        );
+    }
+
+    #[tokio::test]
+    async fn prompt_forwards_model_flag_when_configured_and_omits_when_none() {
+        let temp = TempDir::new().unwrap();
+        let script = temp.path().join("mock_argv.js");
+        let script_source = r#"
+const readline = require('readline');
+const args = process.argv.slice(2);
+const rl = readline.createInterface({ input: process.stdin });
+rl.on('line', (line) => {
+  let message;
+  try { message = JSON.parse(line); } catch (_) { return; }
+  if (!message.method) return;
+  if (message.method === 'initialize') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{protocolVersion:1}}) + '\n');
+  } else if (message.method === 'session/new') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{sessionId:'s1'}}) + '\n');
+  } else if (message.method === 'session/prompt') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{content:[{type:'text', text:JSON.stringify(args)}]}}) + '\n');
+  } else if (message.method === 'session/cancel') {
+    process.exit(0);
+  }
+});
+"#;
+        fs::write(&script, script_source).unwrap();
+
+        #[cfg(windows)]
+        let executable = {
+            let exe = temp.path().join("mock-copilot-args.cmd");
+            let mut file = fs::File::create(&exe).unwrap();
+            writeln!(file, "@echo off").unwrap();
+            writeln!(
+                file,
+                "\"{}\" \"{}\" %*",
+                std::env::var("NODE_EXE").unwrap_or_else(|_| "node.exe".to_string()),
+                script.to_string_lossy()
+            )
+            .unwrap();
+            exe
+        };
+
+        #[cfg(not(windows))]
+        let executable = {
+            let exe = temp.path().join("mock-copilot-args");
+            let mut file = fs::File::create(&exe).unwrap();
+            writeln!(file, "#!/bin/sh").unwrap();
+            writeln!(
+                file,
+                "exec node '{}' \"$@\"",
+                script.to_string_lossy().replace('\'', "'\\''")
+            )
+            .unwrap();
+            drop(file);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            exe
+        };
+
+        let mut with_model = config(executable.clone(), temp.path().to_path_buf(), 5000);
+        with_model.model = Some("claude-haiku-4.5".to_string());
+        let with_model_res = prompt(with_model, "", "Hello", None).await.unwrap();
+        let argv_with_model: Vec<String> = serde_json::from_str(&with_model_res.text).unwrap();
+        assert!(argv_with_model
+            .windows(2)
+            .any(|pair| pair == ["--model", "claude-haiku-4.5"]));
+
+        let without_model = config(executable, temp.path().to_path_buf(), 5000);
+        let without_model_res = prompt(without_model, "", "Hello", None).await.unwrap();
+        let argv_without_model: Vec<String> =
+            serde_json::from_str(&without_model_res.text).unwrap();
+        assert!(!argv_without_model.iter().any(|arg| arg == "--model"));
+    }
+
+    #[test]
+    fn extract_agent_message_chunk_parses_real_copilot_acp_object_chunks_and_skips_disabled_tools_notice(
+    ) {
+        let real_chunk = json!({
+            "sessionId": "s1",
+            "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": { "type": "text", "text": "feat: add " },
+                "messageId": "msg-1"
+            }
+        });
+        assert_eq!(
+            extract_agent_message_chunk(&real_chunk).as_deref(),
+            Some("feat: add ")
+        );
+
+        let disabled_tools_notice = json!({
+            "sessionId": "s1",
+            "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": { "type": "text", "text": "Info: Disabled tools: powershell, view" }
+            }
+        });
+        assert_eq!(extract_agent_message_chunk(&disabled_tools_notice), None);
+
+        let usage_update = json!({
+            "sessionId": "s1",
+            "update": {
+                "sessionUpdate": "usage_update",
+                "used": 100
+            }
+        });
+        assert_eq!(extract_agent_message_chunk(&usage_update), None);
+
+        let thought_chunk = json!({
+            "sessionId": "s1",
+            "update": {
+                "sessionUpdate": "agent_thought_chunk",
+                "content": { "type": "text", "text": "thinking..." }
+            }
+        });
+        assert_eq!(extract_agent_message_chunk(&thought_chunk), None);
+
+        let legacy_array_chunk = json!({
+            "sessionUpdate": "agent_message_chunk",
+            "content": [{ "type": "text", "text": "legacy chunk" }]
+        });
+        assert_eq!(
+            extract_agent_message_chunk(&legacy_array_chunk).as_deref(),
+            Some("legacy chunk")
+        );
+    }
+
+    #[tokio::test]
+    async fn prompt_streams_real_acp_nested_update_chunks() {
+        let temp = TempDir::new().unwrap();
+        let script = temp.path().join("mock_real_acp_stream.js");
+        let script_source = r#"
+const readline = require('readline');
+const rl = readline.createInterface({ input: process.stdin });
+rl.on('line', (line) => {
+  let message;
+  try { message = JSON.parse(line); } catch (_) { return; }
+  if (!message.method) return;
+  if (message.method === 'initialize') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{protocolVersion:1}}) + '\n');
+  } else if (message.method === 'session/new') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{sessionId:'s-real'}}) + '\n');
+  } else if (message.method === 'session/prompt') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', method:'session/update', params:{sessionId:'s-real', update:{sessionUpdate:'agent_message_chunk', content:{type:'text', text:'Info: Disabled tools: powershell, view'}}}}) + '\n');
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', method:'session/update', params:{sessionId:'s-real', update:{sessionUpdate:'usage_update', used:42, size:1000}}}) + '\n');
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', method:'session/update', params:{sessionId:'s-real', update:{sessionUpdate:'agent_message_chunk', content:{type:'text', text:'feat'}, messageId:'m-1'}}}) + '\n');
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', method:'session/update', params:{sessionId:'s-real', update:{sessionUpdate:'agent_message_chunk', content:{type:'text', text:': fix parser'}, messageId:'m-1'}}}) + '\n');
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{stopReason:'end_turn', usage:{inputTokens:42, outputTokens:4}}}) + '\n');
+  } else if (message.method === 'session/cancel') {
+    process.exit(0);
+  }
+});
+"#;
+        fs::write(&script, script_source).unwrap();
+
+        #[cfg(windows)]
+        let executable = {
+            let exe = temp.path().join("mock-copilot-stream.cmd");
+            let mut file = fs::File::create(&exe).unwrap();
+            writeln!(file, "@echo off").unwrap();
+            writeln!(
+                file,
+                "\"{}\" \"{}\" %*",
+                std::env::var("NODE_EXE").unwrap_or_else(|_| "node.exe".to_string()),
+                script.to_string_lossy()
+            )
+            .unwrap();
+            exe
+        };
+
+        #[cfg(not(windows))]
+        let executable = {
+            let exe = temp.path().join("mock-copilot-stream");
+            let mut file = fs::File::create(&exe).unwrap();
+            writeln!(file, "#!/bin/sh").unwrap();
+            writeln!(
+                file,
+                "exec node '{}' \"$@\"",
+                script.to_string_lossy().replace('\'', "'\\''")
+            )
+            .unwrap();
+            drop(file);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            exe
+        };
+
+        let result = prompt(
+            config(executable, temp.path().to_path_buf(), 5000),
+            "System",
+            "User",
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.text, "feat: fix parser");
     }
 }

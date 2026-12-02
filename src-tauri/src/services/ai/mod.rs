@@ -78,7 +78,7 @@ impl AiProviderType {
             AiProviderType::LmStudio => "local-model",
             AiProviderType::OpenAi => "gpt-4o-mini",
             AiProviderType::Anthropic => "claude-haiku-4-5",
-            AiProviderType::GithubCopilot => "gpt-4o",
+            AiProviderType::GithubCopilot => "auto",
             AiProviderType::GoogleGemini => "gemini-2.0-flash",
         }
     }
@@ -948,6 +948,9 @@ impl AiService {
         model: Option<String>,
     ) -> Result<(), String> {
         self.ensure_config_save_allowed()?;
+        let model = model
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
         let settings = self.config.providers.entry(provider_type).or_default();
         settings.model = model;
         self.save_config()
@@ -1347,13 +1350,15 @@ impl AiService {
     pub(crate) async fn run_auto_detect_providers(
         candidates: Vec<(AiProviderType, Arc<dyn AiProvider>)>,
     ) -> Vec<AiProviderType> {
-        let checks = candidates.into_iter().map(|(provider_type, provider)| async move {
-            if provider.is_available().await {
-                Some(provider_type)
-            } else {
-                None
-            }
-        });
+        let checks = candidates
+            .into_iter()
+            .map(|(provider_type, provider)| async move {
+                if provider.is_available().await {
+                    Some(provider_type)
+                } else {
+                    None
+                }
+            });
         join_all(checks).await.into_iter().flatten().collect()
     }
 
@@ -2189,7 +2194,10 @@ rl.on('line', (line) => {
             let store = Arc::new(MemorySecretStore::default());
             let mut service = store_service(&dir, &store);
             service
-                .set_endpoint(AiProviderType::Ollama, Some("http://127.0.0.1:1".to_string()))
+                .set_endpoint(
+                    AiProviderType::Ollama,
+                    Some("http://127.0.0.1:1".to_string()),
+                )
                 .unwrap();
             service
                 .set_endpoint(
@@ -2339,6 +2347,51 @@ rl.on('line', (line) => {
 
             let raw = std::fs::read_to_string(dir.path().join("ai_config.json")).unwrap();
             assert_eq!(raw, legacy);
+        }
+
+        #[tokio::test]
+        async fn set_model_for_copilot_persists_and_clears_whitespace() {
+            let _policy = no_policy();
+            let dir = tempfile::tempdir().unwrap();
+            let store = Arc::new(MemorySecretStore::default());
+            let mut service = store_service(&dir, &store);
+
+            service
+                .set_model(
+                    AiProviderType::GithubCopilot,
+                    Some("  claude-haiku-4.5  ".to_string()),
+                )
+                .unwrap();
+
+            let loaded = AiConfig::load_with(dir.path(), store.as_ref()).unwrap();
+            assert_eq!(
+                loaded.providers[&AiProviderType::GithubCopilot]
+                    .model
+                    .as_deref(),
+                Some("claude-haiku-4.5")
+            );
+
+            let snapshot = service.get_providers_snapshot().await;
+            let copilot = snapshot
+                .iter()
+                .find(|p| p.provider_type == AiProviderType::GithubCopilot)
+                .unwrap();
+            assert_eq!(copilot.selected_model.as_deref(), Some("claude-haiku-4.5"));
+
+            service
+                .set_model(AiProviderType::GithubCopilot, Some("   ".to_string()))
+                .unwrap();
+            let reloaded = AiConfig::load_with(dir.path(), store.as_ref()).unwrap();
+            assert!(reloaded.providers[&AiProviderType::GithubCopilot]
+                .model
+                .is_none());
+
+            let snapshot_after = service.get_providers_snapshot().await;
+            let copilot_after = snapshot_after
+                .iter()
+                .find(|p| p.provider_type == AiProviderType::GithubCopilot)
+                .unwrap();
+            assert!(copilot_after.selected_model.is_none());
         }
     }
 }

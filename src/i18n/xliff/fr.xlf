@@ -1619,6 +1619,22 @@
   <source><x id="0" equiv-text="${displayName}"/> failed: <x id="1" equiv-text="${cliStatus.message}"/></source>
   <target><x id="0" equiv-text="${displayName}"/> a échoué : <x id="1" equiv-text="${cliStatus.message}"/></target>
 </trans-unit>
+<trans-unit id="s4e44c4676e2191e4">
+  <source>Copilot CLI Model</source>
+  <target>Modèle Copilot CLI</target>
+</trans-unit>
+<trans-unit id="sb92716923ab6bf56">
+  <source>Choose which LLM GitHub Copilot CLI uses for AI requests</source>
+  <target>Choisissez quel LLM GitHub Copilot CLI utilise pour les requêtes IA</target>
+</trans-unit>
+<trans-unit id="sc3a79773e62f2bd5">
+  <source>Click Test to load available models from Copilot CLI, or leave on default</source>
+  <target>Cliquez sur Tester pour charger les modèles disponibles depuis Copilot CLI ou laissez la valeur par défaut</target>
+</trans-unit>
+<trans-unit id="sf985349cc28b0e57">
+  <source>Default (Copilot CLI)</source>
+  <target>Par défaut (Copilot CLI)</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

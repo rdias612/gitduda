@@ -847,4 +847,111 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
     expect(select).to.exist;
     expect(select!.value).to.equal('anthropic');
   });
+
+  it('renders Copilot CLI model selector with probed models and syncs selectedModel', async () => {
+    aiProvidersResult = [
+      makeCopilot({
+        available: true,
+        probed: true,
+        models: ['auto', 'claude-sonnet-5.5', 'claude-haiku-4.5'],
+        selectedModel: 'claude-haiku-4.5',
+      }),
+    ];
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`);
+    await waitUntil(
+      () => el.shadowRoot?.querySelector('#copilot-model-select') !== null,
+      '#copilot-model-select never rendered',
+    );
+    await el.updateComplete;
+
+    const select = el.shadowRoot!.querySelector<HTMLSelectElement>('#copilot-model-select');
+    expect(select).to.exist;
+    expect(Array.from(select!.options).map((o) => o.value)).to.deep.equal([
+      '',
+      'auto',
+      'claude-sonnet-5.5',
+      'claude-haiku-4.5',
+    ]);
+    expect(select!.value).to.equal('claude-haiku-4.5');
+  });
+
+  it('preserves saved Copilot CLI selectedModel in #copilot-model-select before probing', async () => {
+    aiProvidersResult = [
+      makeCopilot({
+        probed: false,
+        models: [],
+        selectedModel: 'gpt-5.3-codex',
+      }),
+    ];
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`);
+    await waitUntil(
+      () => el.shadowRoot?.querySelector('#copilot-model-select') !== null,
+      '#copilot-model-select never rendered',
+    );
+    await el.updateComplete;
+
+    const select = el.shadowRoot!.querySelector<HTMLSelectElement>('#copilot-model-select');
+    expect(select).to.exist;
+    expect(Array.from(select!.options).map((o) => o.value)).to.deep.equal([
+      '',
+      'gpt-5.3-codex',
+    ]);
+    expect(select!.value).to.equal('gpt-5.3-codex');
+  });
+
+  it('persists Copilot CLI model changes and clears to null on default selection', async () => {
+    aiProvidersResult = [
+      makeCopilot({
+        available: true,
+        probed: true,
+        models: ['auto', 'claude-haiku-4.5'],
+        selectedModel: null,
+      }),
+    ];
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`);
+    await waitUntil(
+      () => el.shadowRoot?.querySelector('#copilot-model-select') !== null,
+      '#copilot-model-select never rendered',
+    );
+    await el.updateComplete;
+
+    const select = el.shadowRoot!.querySelector<HTMLSelectElement>('#copilot-model-select')!;
+    let settingsChangedCount = 0;
+    const listener = () => {
+      settingsChangedCount += 1;
+    };
+    window.addEventListener('ai-settings-changed', listener);
+    try {
+      select.value = 'claude-haiku-4.5';
+      select.dispatchEvent(new Event('change'));
+
+      await waitUntil(
+        () => settingsChangedCount === 1,
+        'ai-settings-changed was not dispatched after setting Copilot model',
+      );
+      const setCall = invokedCalls.find((c) => c.command === 'set_ai_model');
+      expect(setCall?.args).to.deep.equal({
+        providerType: 'github_copilot',
+        model: 'claude-haiku-4.5',
+      });
+
+      invokedCalls = [];
+      select.value = '';
+      select.dispatchEvent(new Event('change'));
+      await waitUntil(
+        () => settingsChangedCount === 2,
+        'ai-settings-changed was not dispatched after resetting Copilot model',
+      );
+      const clearCall = invokedCalls.find((c) => c.command === 'set_ai_model');
+      expect(clearCall?.args).to.deep.equal({
+        providerType: 'github_copilot',
+        model: null,
+      });
+    } finally {
+      window.removeEventListener('ai-settings-changed', listener);
+    }
+  });
 });

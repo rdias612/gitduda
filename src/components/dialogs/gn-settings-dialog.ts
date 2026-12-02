@@ -668,6 +668,8 @@ export class GnSettingsDialog extends LitElement {
     this.syncSelectValue('#language-select', this.language);
     this.syncSelectValue('#history-layout-select', this.historyLayout);
     this.syncSelectValue('#ai-provider-select', this.activeProvider);
+    const copilotProvider = this.aiProviders.find((p) => p.providerType === 'github_copilot');
+    this.syncSelectValue('#copilot-model-select', copilotProvider?.selectedModel ?? null);
 
     if (this.pendingEditorFocus && !this.loadingEditor) {
       this.renderRoot.querySelector<HTMLSelectElement>('#external-editor-select:enabled')?.focus();
@@ -754,6 +756,18 @@ export class GnSettingsDialog extends LitElement {
     if (result.success) {
       this.activeProvider = providerType;
       window.dispatchEvent(new CustomEvent('ai-settings-changed'));
+      if (providerType === 'github_copilot') {
+        const copilot = this.aiProviders.find((p) => p.providerType === 'github_copilot');
+        const blocked =
+          copilot &&
+          providerNetworkBlockReason(copilot.endpoint, {
+            offlineMode: this.offlineMode,
+            remoteAllowlist: this.remoteAllowlist,
+          }) !== null;
+        if (copilot && !copilot.probed && !blocked) {
+          void this.loadAiProviders({ probe: true });
+        }
+      }
     } else {
       this.aiError = result.error?.message ?? msg('Failed to set provider');
     }
@@ -2526,6 +2540,17 @@ export class GnSettingsDialog extends LitElement {
                 offlineMode: this.offlineMode,
                 remoteAllowlist: this.remoteAllowlist,
               }) !== null;
+            const copilotModels: string[] = [];
+            for (const model of provider.models) {
+              const trimmed = model.trim();
+              if (trimmed && !copilotModels.includes(trimmed)) {
+                copilotModels.push(trimmed);
+              }
+            }
+            const selectedModel = provider.selectedModel?.trim() || '';
+            if (selectedModel && !copilotModels.includes(selectedModel)) {
+              copilotModels.push(selectedModel);
+            }
 
             return html`
               <div class="setting-row">
@@ -2583,6 +2608,32 @@ export class GnSettingsDialog extends LitElement {
                     ${isTesting ? msg('Testing...') : msg('Test')}
                   </button>
                 </div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('Copilot CLI Model')}</span>
+                  <span class="setting-description">
+                    ${provider.models.length > 0
+                      ? msg('Choose which LLM GitHub Copilot CLI uses for AI requests')
+                      : msg('Click Test to load available models from Copilot CLI, or leave on default')}
+                  </span>
+                </div>
+                <select
+                  id="copilot-model-select"
+                  aria-label=${msg('Copilot CLI Model')}
+                  .value=${selectedModel}
+                  @change=${(e: Event) =>
+                    this.handleModelChange('github_copilot', (e.target as HTMLSelectElement).value)}
+                >
+                  <option value="">${msg('Default (Copilot CLI)')}</option>
+                  ${copilotModels.map(
+                    (model) => html`
+                      <option value=${model} ?selected=${selectedModel === model}>
+                        ${model}
+                      </option>
+                    `,
+                  )}
+                </select>
               </div>
             `;
           })}

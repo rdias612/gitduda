@@ -208,7 +208,10 @@ impl GithubCopilotProvider {
                 match acp_client::probe(config).await {
                     Ok(result) => {
                         let models = if result.models.is_empty() {
-                            COPILOT_MODELS.iter().map(|model| model.to_string()).collect()
+                            COPILOT_MODELS
+                                .iter()
+                                .map(|model| model.to_string())
+                                .collect()
                         } else {
                             result.models
                         };
@@ -342,7 +345,10 @@ impl AiProvider for GithubCopilotProvider {
         let config = AcpConfig {
             executable_path: executable,
             cwd: Self::cwd(cwd),
-            model: model.map(str::to_string),
+            model: model
+                .map(str::trim)
+                .filter(|m| !m.is_empty())
+                .map(str::to_string),
             timeout: Duration::from_secs(60),
         };
         let prompt = acp_client::prompt(
@@ -382,7 +388,10 @@ impl AiProvider for GithubCopilotProvider {
         let config = AcpConfig {
             executable_path: executable,
             cwd: Self::cwd(cwd),
-            model: model.map(str::to_string),
+            model: model
+                .map(str::trim)
+                .filter(|m| !m.is_empty())
+                .map(str::to_string),
             timeout: Duration::from_secs(120),
         };
         acp_client::prompt(config, system_prompt, user_prompt, None)
