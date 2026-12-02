@@ -271,15 +271,7 @@ impl AcpTransport {
 
                     if message.get("id").and_then(Value::as_u64) == Some(id) {
                         if let Some(error) = message.get("error") {
-                            let code = error.get("code").and_then(Value::as_i64).unwrap_or(0);
-                            let text = error.get("message").and_then(Value::as_str).unwrap_or("");
-                            let auth_hint = code == -32000
-                                || text.to_lowercase().contains("auth")
-                                || text.to_lowercase().contains("login");
-                            if auth_hint {
-                                return Err(AcpError::AuthRequired);
-                            }
-                            return Err(AcpError::Process(text.to_string()));
+                            return Err(classify_jsonrpc_error(error));
                         }
                         return Ok(message.get("result").cloned().unwrap_or(Value::Null));
                     }
@@ -622,12 +614,7 @@ async fn run_prompt(
                 }
                 if message.get("id").and_then(Value::as_u64) == Some(id) {
                     if let Some(error) = message.get("error") {
-                        let code = error.get("code").and_then(Value::as_i64).unwrap_or(0);
-                        let text = error.get("message").and_then(Value::as_str).unwrap_or("");
-                        if code == -32000 || text.to_lowercase().contains("auth") || text.to_lowercase().contains("login") {
-                            return Err(AcpError::AuthRequired);
-                        }
-                        return Err(AcpError::Process(text.to_string()));
+                        return Err(classify_jsonrpc_error(error));
                     }
                     let result_text = extract_result_text(&message);
                     if !result_text.is_empty() && chunks.is_empty() {
@@ -640,6 +627,31 @@ async fn run_prompt(
             }
         }
     }
+}
+
+fn classify_jsonrpc_error(error: &Value) -> AcpError {
+    let code = error.get("code").and_then(Value::as_i64).unwrap_or(0);
+    let text = error.get("message").and_then(Value::as_str).unwrap_or("");
+    let lower = text.to_lowercase();
+    let status = error.pointer("/data/status").and_then(Value::as_u64);
+    let category = error
+        .pointer("/data/category")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+
+    let is_permission_denied = status == Some(403)
+        || category.eq_ignore_ascii_case("permission_denied")
+        || lower.contains("not authorized to use");
+
+    if is_permission_denied {
+        return AcpError::Process(sanitize_error(text.trim()));
+    }
+
+    if code == -32000 || lower.contains("auth") || lower.contains("login") {
+        return AcpError::AuthRequired;
+    }
+
+    AcpError::Process(sanitize_error(text.trim()))
 }
 
 fn extract_account_label(value: &Value) -> Option<String> {
@@ -932,6 +944,25 @@ rl.on('line', (line) => {
             elapsed < Duration::from_millis(4000),
             "probe exceeded shared timeout budget plus shutdown: {elapsed:?}"
         );
+    }
+
+    #[test]
+    fn classify_jsonrpc_error_distinguishes_403_permission_denied_from_auth_required() {
+        let forbidden = json!({
+            "code": -32603,
+            "message": "403 \"unauthorized: not authorized to use this Copilot feature\n\"",
+            "data": { "category": "permission_denied", "status": 403 }
+        });
+        match classify_jsonrpc_error(&forbidden) {
+            AcpError::Process(msg) => assert!(msg.contains("403")),
+            other => panic!("expected Process error for 403 permission_denied, got {other:?}"),
+        }
+
+        let needs_login = json!({
+            "code": -32000,
+            "message": "Authentication required. Run copilot login."
+        });
+        assert_eq!(classify_jsonrpc_error(&needs_login), AcpError::AuthRequired);
     }
 
     #[tokio::test]
