@@ -58,7 +58,7 @@ export interface RenderConfig {
   fetchAvatars: boolean;
   /** Show icons in ref labels */
   showRefIcons: boolean;
-  /** Width of the refs column in pixels (default 200) */
+  /** Width of the refs column in pixels (default 160) */
   refsColumnWidth: number;
   /** Width of the stats column in pixels (default 80) */
   statsColumnWidth: number;
@@ -68,7 +68,7 @@ export interface RenderConfig {
   showDateColumn: boolean;
   /**
    * Preferred on-screen width of the graph (lane) column in pixels, or
-   * null for the automatic default (a share of the canvas width). The
+   * null for the automatic default (a small visible lane set). The
    * column never grows past what the lanes need, and never so wide that
    * the message column loses its minimum width; wider graphs scroll
    * horizontally inside the column. See `graph-column.ts`.
@@ -152,7 +152,7 @@ const DEFAULT_CONFIG: RenderConfig = {
   // literal `false` because it paints once, synchronously.
   fetchAvatars: false,
   showRefIcons: true,
-  refsColumnWidth: 200,
+  refsColumnWidth: 160,
   statsColumnWidth: 80,
   graphColumnWidth: null,
   showAuthorColumn: false,
@@ -819,9 +819,13 @@ export class CanvasRenderer {
     messageColumnX: number;
   } {
     const graphEndX = column.right;
-    const avatarColumnX = graphEndX + CanvasRenderer.GRAPH_TO_AVATAR_GAP;
+    const avatarColumnX = this.config.showAvatars
+      ? graphEndX + CanvasRenderer.GRAPH_TO_AVATAR_GAP
+      : graphEndX;
     const avatarSize = CanvasRenderer.AVATAR_SIZE;
-    const refsColumnX = avatarColumnX + avatarSize + CanvasRenderer.AVATAR_TO_REFS_GAP;
+    const refsColumnX = this.config.showAvatars
+      ? avatarColumnX + avatarSize + CanvasRenderer.AVATAR_TO_REFS_GAP
+      : graphEndX + CanvasRenderer.GRAPH_TO_AVATAR_GAP - 8;
     const refsColumnWidth = this.config.refsColumnWidth;
     const messageColumnX = refsColumnX + refsColumnWidth + CanvasRenderer.REFS_TO_MESSAGE_GAP;
 
@@ -841,10 +845,13 @@ export class CanvasRenderer {
    */
   private getMaxGraphColumnWidth(left: number): number {
     const { statsColumnX } = this.getRightColumnLayout();
+    const graphToRefsWidth = this.config.showAvatars
+      ? CanvasRenderer.GRAPH_TO_AVATAR_GAP +
+        CanvasRenderer.AVATAR_SIZE +
+        CanvasRenderer.AVATAR_TO_REFS_GAP
+      : CanvasRenderer.GRAPH_TO_AVATAR_GAP - 8;
     const textColumnsWidth =
-      CanvasRenderer.GRAPH_TO_AVATAR_GAP +
-      CanvasRenderer.AVATAR_SIZE +
-      CanvasRenderer.AVATAR_TO_REFS_GAP +
+      graphToRefsWidth +
       this.config.refsColumnWidth +
       CanvasRenderer.REFS_TO_MESSAGE_GAP +
       CanvasRenderer.MIN_MESSAGE_WIDTH +
@@ -864,7 +871,8 @@ export class CanvasRenderer {
   getGraphColumnLayout(maxLane: number, left: number): GraphColumnLayout {
     const canvasWidth = this.canvas.width / this.dpr;
     const preferredWidth =
-      this.config.graphColumnWidth ?? computeAutoGraphColumnWidth(canvasWidth);
+      this.config.graphColumnWidth ??
+      computeAutoGraphColumnWidth(canvasWidth, this.config.laneWidth, maxLane);
     return computeGraphColumnLayout({
       maxLane,
       laneWidth: this.config.laneWidth,
@@ -1544,45 +1552,53 @@ export class CanvasRenderer {
         ctx.globalAlpha = 1.0;
       }
 
-      // Render avatar in avatar column
-      const authorEmail = data.authorEmails?.[node.oid];
-      const avatarRadius = avatarSize / 2;
-      const avatarCenterX = avatarColumnX + avatarRadius;
+      // Render avatar in avatar column only when the setting is enabled.
+      if (config.showAvatars) {
+        const authorEmail = data.authorEmails?.[node.oid];
+        const avatarRadius = avatarSize / 2;
+        const avatarCenterX = avatarColumnX + avatarRadius;
 
-      // Store avatar hitbox for tooltip detection
-      this.avatarHitboxes.push({
-        x: avatarCenterX,
-        y,
-        radius: avatarRadius,
-        authorName: node.commit.author,
-        authorEmail: authorEmail ?? '',
-        oid: node.oid,
-      });
+        // Store avatar hitbox for tooltip detection
+        this.avatarHitboxes.push({
+          x: avatarCenterX,
+          y,
+          radius: avatarRadius,
+          authorName: node.commit.author,
+          authorEmail: authorEmail ?? '',
+          oid: node.oid,
+        });
 
-      const avatar = authorEmail && config.fetchAvatars
-        ? this.getCachedAvatar(authorEmail)
-        : undefined;
-      if (avatar) {
-        // Draw actual Gravatar image
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(avatarCenterX, y, avatarRadius - 1, 0, Math.PI * 2);
-        ctx.clip();
-        ctx.drawImage(avatar, avatarCenterX - avatarRadius + 1, y - avatarRadius + 1, avatarSize - 2, avatarSize - 2);
-        ctx.restore();
-      } else {
-        if (authorEmail) {
-          // Kick off a load; no-ops when fetching is disabled, already in
-          // flight, or a recent attempt failed
-          this.loadAvatar(authorEmail);
+        const avatar = authorEmail && config.fetchAvatars
+          ? this.getCachedAvatar(authorEmail)
+          : undefined;
+        if (avatar) {
+          // Draw actual Gravatar image
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(avatarCenterX, y, avatarRadius - 1, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.drawImage(avatar, avatarCenterX - avatarRadius + 1, y - avatarRadius + 1, avatarSize - 2, avatarSize - 2);
+          ctx.restore();
+        } else {
+          if (authorEmail) {
+            // Kick off a load; no-ops when fetching is disabled, already in
+            // flight, or a recent attempt failed
+            this.loadAvatar(authorEmail);
+          }
+          this.drawInitialsAvatar(avatarCenterX, y, avatarRadius, avatarSize, node.commit.author);
         }
-        this.drawInitialsAvatar(avatarCenterX, y, avatarRadius, avatarSize, node.commit.author);
       }
 
       // Draw signature badge if commit is signed
       const signature = this.commitSignatures.get(node.oid);
-      if (signature?.signed) {
-        this.drawVerifiedBadge(avatarCenterX + avatarRadius - 2, y + avatarRadius - 2, signature.valid);
+      if (config.showAvatars && signature?.signed) {
+        const badgeRadius = avatarSize / 2;
+        const badgeCenterX = avatarColumnX + badgeRadius;
+        this.drawVerifiedBadge(
+          badgeCenterX + badgeRadius - 2,
+          y + badgeRadius - 2,
+          signature.valid
+        );
       }
 
       const prs = data.pullRequestsByCommit?.[node.oid] ?? [];

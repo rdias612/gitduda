@@ -671,20 +671,20 @@ describe('CanvasRenderer graph column', () => {
     renderer.destroy();
   });
 
-  it('caps a wide graph at a share of the canvas by default', () => {
+  it('caps a wide graph to a few visible lanes by default', () => {
     const renderer = makeWideRenderer(1200);
     const column = renderer.getGraphColumnLayout(99, PADDING);
 
     expect(column.fullLaneWidth).to.equal(100 * LANE);
-    expect(column.width).to.equal(420);
+    expect(column.width).to.equal(8 * LANE);
     expect(column.maxScrollLeft).to.equal(100 * LANE - column.width);
     renderer.destroy();
   });
 
-  it('bounds the adaptive automatic width', () => {
+  it('keeps the same bounded lane width on wide canvases', () => {
     const wide = makeWideRenderer(2000);
 
-    expect(wide.getGraphColumnLayout(99, PADDING).width).to.equal(420);
+    expect(wide.getGraphColumnLayout(99, PADDING).width).to.equal(8 * LANE);
 
     wide.destroy();
   });
@@ -704,7 +704,7 @@ describe('CanvasRenderer graph column', () => {
     const internals = renderer as unknown as {
       getRightColumnLayout(messageColumnX?: number): { messageRightEdge: number };
     };
-    // Message starts after avatar (20 + 22 + 8), refs (200) and gap (12)
+    // Message starts after the refs column (160) and gap (12)
     const messageColumnX = bounds.refsEnd + 12;
     const { messageRightEdge } = internals.getRightColumnLayout(messageColumnX);
 
@@ -720,9 +720,18 @@ describe('CanvasRenderer graph column', () => {
     const column = renderer.getGraphColumnLayout(99, PADDING);
 
     expect(bounds.graphEnd).to.equal(column.right);
-    expect(bounds.refsEnd).to.equal(column.right + 20 + 22 + 8 + 200);
+    expect(bounds.refsEnd).to.equal(column.right + 12 + 160);
     expect(bounds.refsEnd).to.be.lessThan(bounds.statsStart);
     expect(bounds.statsStart).to.be.lessThan(1200);
+    renderer.destroy();
+  });
+
+  it('reserves the avatar column only when avatars are enabled', () => {
+    const renderer = makeWideRenderer(1200, { showAvatars: true });
+    const bounds = renderer.getColumnBoundaries(99, PADDING);
+    const column = renderer.getGraphColumnLayout(99, PADDING);
+
+    expect(bounds.refsEnd).to.equal(column.right + 20 + 22 + 8 + 160);
     renderer.destroy();
   });
 
@@ -867,7 +876,7 @@ describe('CanvasRenderer graph column', () => {
       renderWide(renderer, scrollLeft);
       internals.ctx.fillText = originalFillText;
 
-      const expectedMessageX = column.right + 20 + 22 + 8 + 200 + 12;
+      const expectedMessageX = column.right + 12 + 160 + 12;
       expect(textXs, `scrollLeft ${scrollLeft}`).to.deep.equal([
         expectedMessageX,
         expectedMessageX,

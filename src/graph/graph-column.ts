@@ -26,23 +26,17 @@
 /** Fewest lanes the column keeps visible, whatever the text columns need */
 export const MIN_VISIBLE_LANES = 3;
 
-/** Share of the canvas width the column takes when the user has not sized it */
-export const AUTO_GRAPH_COLUMN_SHARE = 0.35;
-
-/** Automatic graph-column width stays readable and does not consume large screens */
-export const MIN_AUTO_GRAPH_COLUMN_WIDTH = 240;
-export const MAX_AUTO_GRAPH_COLUMN_WIDTH = 420;
+/** Few lanes kept visible by the automatic width for wide histories */
+export const DEFAULT_VISIBLE_LANES = 8;
 
 /** Adaptive default width for the lane column */
-export function computeAutoGraphColumnWidth(canvasWidth: number): number {
-  if (!Number.isFinite(canvasWidth) || canvasWidth <= 0) {
-    return MIN_AUTO_GRAPH_COLUMN_WIDTH;
-  }
-  const preferred = Math.round(canvasWidth * AUTO_GRAPH_COLUMN_SHARE);
-  return Math.max(
-    MIN_AUTO_GRAPH_COLUMN_WIDTH,
-    Math.min(MAX_AUTO_GRAPH_COLUMN_WIDTH, preferred)
-  );
+export function computeAutoGraphColumnWidth(
+  _canvasWidth: number,
+  laneWidth: number,
+  maxLane: number
+): number {
+  const fullLaneWidth = (Math.max(0, maxLane) + 1) * laneWidth;
+  return Math.min(fullLaneWidth, DEFAULT_VISIBLE_LANES * laneWidth);
 }
 
 export interface GraphColumnParams {

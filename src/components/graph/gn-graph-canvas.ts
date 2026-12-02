@@ -779,7 +779,7 @@ export class GnGraphCanvas extends LitElement {
   private lastMirrorKey = '';
 
   // Column resize state
-  @state() private refsColumnWidth = 200;
+  @state() private refsColumnWidth = 160;
   @state() private statsColumnWidth = 80;
   /**
    * User-chosen width of the graph (lane) column, or null for the
@@ -1173,6 +1173,7 @@ export class GnGraphCanvas extends LitElement {
         refsColumnWidth: this.refsColumnWidth,
         statsColumnWidth: this.statsColumnWidth,
         graphColumnWidth: this.graphColumnWidth,
+        showAvatars: settingsStore.getState().showAvatars,
         showAuthorColumn: this.showAuthorColumn,
         showDateColumn: this.showDateColumn,
         // The "Show Avatars" app setting controls whether author avatars
@@ -1199,6 +1200,7 @@ export class GnGraphCanvas extends LitElement {
       this.renderer?.setConfig({
         fetchAvatars: shouldFetchAvatars(state),
         scaleNodesByCommitSize: state.showCommitSize,
+        showAvatars: state.showAvatars,
         showAuthorColumn: state.showAuthorColumn,
         showDateColumn: state.showDateColumn,
       });
@@ -3468,7 +3470,7 @@ export class GnGraphCanvas extends LitElement {
       const saved = localStorage.getItem(this.COLUMN_STORAGE_KEY);
       if (saved) {
         const { refs, stats, graph } = JSON.parse(saved);
-        this.refsColumnWidth = refs ?? 200;
+        this.refsColumnWidth = refs ?? 160;
         this.statsColumnWidth = stats ?? 80;
         this.graphColumnWidth = typeof graph === 'number' && graph > 0 ? graph : null;
       }
@@ -3650,6 +3652,7 @@ export class GnGraphCanvas extends LitElement {
         fetchAvatars: false,
         refsColumnWidth: this.refsColumnWidth,
         statsColumnWidth: this.statsColumnWidth,
+        showAvatars: settingsStore.getState().showAvatars,
         showAuthorColumn: this.showAuthorColumn,
         showDateColumn: this.showDateColumn,
         scaleNodesByCommitSize: settingsStore.getState().showCommitSize,
