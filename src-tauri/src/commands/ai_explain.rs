@@ -167,12 +167,13 @@ pub async fn explain_git_target(
     let is_local = service.is_local_provider(provider_type);
 
     let response = service
-        .generate_text_for_feature(
+        .generate_text_for_feature_in_dir(
             "explain_git_target",
             crate::services::ai::AiTaskTier::CodeReview,
             EXPLAIN_SYSTEM_PROMPT,
             &prompt_context,
             Some(1200),
+            Some(std::path::Path::new(&path)),
         )
         .await?;
 
@@ -247,12 +248,13 @@ pub async fn suggest_branch_name(
     guard_ai_request(&service)?;
 
     let response = service
-        .generate_text_for_feature(
+        .generate_text_for_feature_in_dir(
             "suggest_branch_name",
             crate::services::ai::AiTaskTier::FastText,
             BRANCH_NAME_SYSTEM_PROMPT,
             &user_prompt,
             Some(400),
+            Some(std::path::Path::new(&path)),
         )
         .await?;
 
@@ -281,12 +283,13 @@ pub async fn suggest_stash_message(
     guard_ai_request(&service)?;
 
     let response = service
-        .generate_text_for_feature(
+        .generate_text_for_feature_in_dir(
             "suggest_stash_message",
             crate::services::ai::AiTaskTier::FastText,
             STASH_MESSAGE_SYSTEM_PROMPT,
             &user_prompt,
             Some(150),
+            Some(std::path::Path::new(&path)),
         )
         .await?;
 

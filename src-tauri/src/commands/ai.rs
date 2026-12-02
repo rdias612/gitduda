@@ -191,7 +191,7 @@ pub async fn generate_commit_message(
     let service = state.read().await;
     guard_ai_request(&service)?;
     service
-        .generate_commit_message(diff)
+        .generate_commit_message_in_dir(diff, Some(std::path::Path::new(&repo_path)))
         .await
         .map_err(GitdudaError::OperationFailed)
 }

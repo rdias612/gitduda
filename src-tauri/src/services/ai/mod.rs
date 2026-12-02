@@ -20,7 +20,6 @@ use tokio::sync::RwLock;
 use config::{api_key_account, ConfigLoadError, KeyringSecretStore, SecretStore};
 pub use config::{AiConfig, AiTaskRoute, AiTaskTier, ProviderSettings};
 pub use ledger::{AiLedger, AiLedgerEntry, AiPrivacySummary, NewAiLedgerEntry};
-use providers::resolve_copilot_executable;
 pub use providers::{
     AnthropicProvider, GeminiProvider, GithubCopilotProvider, OllamaProvider,
     OpenAiCompatibleProvider,
@@ -201,6 +200,14 @@ pub trait AiProvider: Send + Sync {
     /// List available models from the provider
     async fn list_models(&self) -> Result<Vec<String>, String>;
 
+    /// Return Copilot CLI availability metadata without requiring an API key.
+    async fn cli_status(&self) -> Option<CliProviderStatus> {
+        None
+    }
+
+    /// Clear short-lived provider probes.
+    async fn invalidate_cache(&self) {}
+
     /// Generate a commit message from a diff
     async fn generate_commit_message(
         &self,
@@ -216,6 +223,29 @@ pub trait AiProvider: Send + Sync {
         model: Option<&str>,
         max_tokens: Option<u32>,
     ) -> Result<String, String>;
+
+    /// Generate a commit message in the active repository directory.
+    async fn generate_commit_message_in_dir(
+        &self,
+        diff: &str,
+        model: Option<&str>,
+        _cwd: Option<&std::path::Path>,
+    ) -> Result<GeneratedCommitMessage, String> {
+        self.generate_commit_message(diff, model).await
+    }
+
+    /// Generate text in the active repository directory.
+    async fn generate_text_in_dir(
+        &self,
+        system_prompt: &str,
+        user_prompt: &str,
+        model: Option<&str>,
+        max_tokens: Option<u32>,
+        _cwd: Option<&std::path::Path>,
+    ) -> Result<String, String> {
+        self.generate_text(system_prompt, user_prompt, model, max_tokens)
+            .await
+    }
 }
 
 /// The commit message generation prompt
@@ -790,38 +820,19 @@ impl AiService {
                 let executable_path =
                     settings.and_then(|settings| settings.executable_path.clone());
                 let cli_status = if provider_type == AiProviderType::GithubCopilot {
-                    let resolved = resolve_copilot_executable(executable_path.as_deref());
-                    if let Some(resolved) = resolved {
-                        let state = if probed {
-                            CliAvailabilityState::NeedsAuth
-                        } else {
-                            CliAvailabilityState::OfflineBlocked
-                        };
-                        let message = if probed {
-                            Some("Run `copilot login` in a terminal to authenticate.".to_string())
-                        } else {
-                            Some(
-                                "Copilot CLI is installed, but offline mode or the remote allowlist blocks ACP."
-                                    .to_string(),
-                            )
-                        };
-                        Some(CliProviderStatus {
-                            state,
-                            resolved_path: Some(resolved.to_string_lossy().to_string()),
-                            account_label: None,
-                            message,
-                        })
-                    } else {
-                        Some(CliProviderStatus {
-                            state: CliAvailabilityState::NotInstalled,
-                            resolved_path: None,
-                            account_label: None,
-                            message: Some(
-                                "Install GitHub Copilot CLI with `winget install GitHub.Copilot` or `npm install -g @github/copilot`."
-                                    .to_string(),
-                            ),
-                        })
+                    let mut status = provider.cli_status().await;
+                    if !probed {
+                        if let Some(status_value) = status.as_mut() {
+                            if status_value.resolved_path.is_some() {
+                                status_value.state = CliAvailabilityState::OfflineBlocked;
+                                status_value.message = Some(
+                                    "Copilot CLI is installed, but offline mode or the remote allowlist blocks ACP."
+                                        .to_string(),
+                                );
+                            }
+                        }
                     }
+                    status
                 } else {
                     None
                 };
@@ -1093,6 +1104,7 @@ impl AiService {
             .get(&provider_type)
             .ok_or_else(|| format!("Provider {:?} not found", provider_type))?;
 
+        provider.invalidate_cache().await;
         Ok(provider.is_available().await)
     }
 
@@ -1100,6 +1112,15 @@ impl AiService {
     pub async fn generate_commit_message(
         &self,
         diff: String,
+    ) -> Result<GeneratedCommitMessage, String> {
+        self.generate_commit_message_in_dir(diff, None).await
+    }
+
+    /// Generate a commit message in the active repository directory.
+    pub async fn generate_commit_message_in_dir(
+        &self,
+        diff: String,
+        cwd: Option<&std::path::Path>,
     ) -> Result<GeneratedCommitMessage, String> {
         let (provider, provider_type, model_override) =
             self.resolve_provider_for_tier(AiTaskTier::FastText).await?;
@@ -1122,7 +1143,7 @@ impl AiService {
         let start = std::time::Instant::now();
 
         let result = provider
-            .generate_commit_message(&truncated_diff, model_override.as_deref())
+            .generate_commit_message_in_dir(&truncated_diff, model_override.as_deref(), cwd)
             .await;
 
         let duration_ms = start.elapsed().as_millis() as u64;
@@ -1174,6 +1195,27 @@ impl AiService {
         user_prompt: &str,
         max_tokens: Option<u32>,
     ) -> Result<String, String> {
+        self.generate_text_for_feature_in_dir(
+            feature,
+            tier,
+            system_prompt,
+            user_prompt,
+            max_tokens,
+            None,
+        )
+        .await
+    }
+
+    /// Generate free-form text for a feature in the active repository directory.
+    pub async fn generate_text_for_feature_in_dir(
+        &self,
+        feature: &str,
+        tier: AiTaskTier,
+        system_prompt: &str,
+        user_prompt: &str,
+        max_tokens: Option<u32>,
+        cwd: Option<&std::path::Path>,
+    ) -> Result<String, String> {
         let (provider, provider_type, model_override) =
             self.resolve_provider_for_tier(tier).await?;
 
@@ -1185,11 +1227,12 @@ impl AiService {
         let start = std::time::Instant::now();
 
         let result = provider
-            .generate_text(
+            .generate_text_in_dir(
                 system_prompt,
                 user_prompt,
                 model_override.as_deref(),
                 max_tokens,
+                cwd,
             )
             .await;
 
@@ -1419,8 +1462,173 @@ mod tests {
             service.config.providers.entry(pt).or_default().endpoint =
                 Some("http://127.0.0.1:1".to_string());
         }
+        service
+            .config
+            .providers
+            .entry(AiProviderType::GithubCopilot)
+            .or_default()
+            .executable_path = Some("__gitduda_nonexistent_copilot__".to_string());
         service.init_providers();
         service
+    }
+
+    fn copilot_mock_executable(dir: &tempfile::TempDir) -> std::path::PathBuf {
+        let script = dir.path().join("copilot-acp-mock.js");
+        std::fs::write(
+            &script,
+            r#"
+const readline = require('readline');
+const rl = readline.createInterface({ input: process.stdin });
+rl.on('line', (line) => {
+  let message;
+  try { message = JSON.parse(line); } catch (_) { return; }
+  if (!message.method) return;
+  if (message.method === 'initialize') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{protocolVersion:1, models:['gpt-4o'], account:{login:'octocat'}}}) + '\n');
+  } else if (message.method === 'session/new') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{sessionId:'session-44', models:['gpt-4o'], accountLabel:'octocat'}}) + '\n');
+  } else if (message.method === 'session/prompt') {
+    const prompt = message.params && message.params.prompt && message.params.prompt[0] ? message.params.prompt[0].text : '';
+    const commit = prompt.includes('Generate a concise git commit message');
+    const text = commit
+      ? 'feat(ai): integrate Copilot ACP\n\nAdd the Copilot CLI transport.'
+      : JSON.stringify({summary:'Copilot CLI explained the diff',details:['ACP was used','No tools were granted'],risks:['No destructive operations'],tests:'Mock transport'});
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', method:'session/update', params:{sessionUpdate:'agent_message_chunk', update:{content:[{type:'text', text}]}}}) + '\n');
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{content:[{type:'text', text}]}}) + '\n');
+  } else if (message.method === 'session/cancel') {
+    process.exit(0);
+  }
+});
+"#,
+        )
+        .unwrap();
+
+        #[cfg(windows)]
+        {
+            let executable = dir.path().join("copilot-mock.cmd");
+            let mut file = std::fs::File::create(&executable).unwrap();
+            use std::io::Write;
+            writeln!(file, "@echo off").unwrap();
+            writeln!(
+                file,
+                "\"{}\" \"{}\" %*",
+                std::env::var("NODE_EXE").unwrap_or_else(|_| "node.exe".to_string()),
+                script.to_string_lossy()
+            )
+            .unwrap();
+            executable
+        }
+
+        #[cfg(not(windows))]
+        {
+            let executable = dir.path().join("copilot-mock");
+            let mut file = std::fs::File::create(&executable).unwrap();
+            use std::io::Write;
+            writeln!(file, "#!/bin/sh").unwrap();
+            writeln!(
+                file,
+                "exec node '{}' \"$@\"",
+                script.to_string_lossy().replace('\'', "'\\''")
+            )
+            .unwrap();
+            drop(file);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755))
+                    .unwrap();
+            }
+            executable
+        }
+    }
+
+    #[tokio::test]
+    async fn copilot_in_dir_generates_commit_message_and_records_ledger() {
+        let _policy = no_policy();
+        let dir = tempfile::tempdir().unwrap();
+        let executable = copilot_mock_executable(&dir);
+        let mut service = test_service(&dir);
+        service
+            .config
+            .providers
+            .entry(AiProviderType::GithubCopilot)
+            .or_default()
+            .executable_path = Some(executable.to_string_lossy().to_string());
+        service.config.active_provider = Some(AiProviderType::GithubCopilot);
+        service.init_providers();
+
+        let message = service
+            .generate_commit_message_in_dir(
+                "diff --git a/src/a.ts b/src/a.ts\n+export const a = 1;\n".to_string(),
+                Some(dir.path()),
+            )
+            .await
+            .unwrap();
+
+        assert!(message.summary.starts_with("feat(ai):"));
+        assert!(message.body.is_some());
+        let ledger = service.get_ledger();
+        assert_eq!(ledger[0].provider_type, AiProviderType::GithubCopilot);
+        assert!(!ledger[0].is_local);
+        assert_eq!(ledger[0].feature, "commit_message");
+    }
+
+    #[tokio::test]
+    async fn copilot_in_dir_explains_diff_as_structured_text() {
+        let _policy = no_policy();
+        let dir = tempfile::tempdir().unwrap();
+        let executable = copilot_mock_executable(&dir);
+        let mut service = test_service(&dir);
+        service
+            .config
+            .providers
+            .entry(AiProviderType::GithubCopilot)
+            .or_default()
+            .executable_path = Some(executable.to_string_lossy().to_string());
+        service.config.active_provider = Some(AiProviderType::GithubCopilot);
+        service.init_providers();
+
+        let response = service
+            .generate_text_for_feature_in_dir(
+                "explain_diff",
+                AiTaskTier::CodeReview,
+                "Explain the diff as JSON",
+                "Explain this diff: diff --git a/a.rs b/a.rs",
+                Some(1200),
+                Some(dir.path()),
+            )
+            .await
+            .unwrap();
+
+        assert!(response.contains("Copilot CLI explained the diff"));
+        assert!(serde_json::from_str::<serde_json::Value>(&response).is_ok());
+    }
+
+    #[tokio::test]
+    async fn copilot_is_blocked_before_acp_in_offline_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let executable = copilot_mock_executable(&dir);
+        let mut service = test_service(&dir);
+        service
+            .config
+            .providers
+            .entry(AiProviderType::GithubCopilot)
+            .or_default()
+            .executable_path = Some(executable.to_string_lossy().to_string());
+        service.config.active_provider = Some(AiProviderType::GithubCopilot);
+        service.init_providers();
+        let _offline = crate::services::security::test_support::offline();
+
+        let error = service
+            .generate_commit_message_in_dir(
+                "diff --git a/a.rs b/a.rs".to_string(),
+                Some(dir.path()),
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            error.to_lowercase().contains("offline") || error.to_lowercase().contains("security")
+        );
     }
 
     fn set_key(service: &mut AiService, pt: AiProviderType, key: &str) {

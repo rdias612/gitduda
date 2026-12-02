@@ -1,14 +1,17 @@
-//! GitHub Copilot CLI provider.
-//!
-//! The legacy HTTP implementation is retained only until the ACP transport is
-//! wired in the next implementation step.
+//! GitHub Copilot CLI provider implemented through ACP stdio.
 
+use super::acp_client::{self, AcpAuthStatus, AcpConfig, AcpError};
 use crate::services::ai::{
-    AiProvider, AiProviderType, GeneratedCommitMessage, COMMIT_MESSAGE_PROMPT,
+    AiProvider, AiProviderType, CliAvailabilityState, CliProviderStatus, GeneratedCommitMessage,
+    COMMIT_MESSAGE_PROMPT,
 };
 use async_trait::async_trait;
-use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use tokio::sync::Mutex;
+
+const COPILOT_MODELS: &[&str] = &["gpt-4o", "gpt-4o-mini", "o1-mini", "o1-preview"];
+const PROBE_TTL: Duration = Duration::from_secs(15);
 
 pub(crate) fn resolve_copilot_executable(custom_path: Option<&str>) -> Option<PathBuf> {
     if let Some(custom) = custom_path.map(str::trim).filter(|path| !path.is_empty()) {
@@ -70,70 +73,154 @@ pub(crate) fn resolve_copilot_executable(custom_path: Option<&str>) -> Option<Pa
     None
 }
 
-/// OpenAI-style chat completion request
-#[derive(Serialize)]
-struct ChatCompletionRequest {
-    model: String,
-    messages: Vec<ChatMessage>,
-    max_tokens: u32,
-    temperature: f32,
+#[derive(Debug, Clone)]
+struct CopilotProbeSnapshot {
+    available: bool,
+    models: Vec<String>,
+    status: CliProviderStatus,
 }
 
-/// Chat message
-#[derive(Serialize)]
-struct ChatMessage {
-    role: String,
-    content: String,
-}
-
-/// Chat completion response
-#[derive(Deserialize)]
-struct ChatCompletionResponse {
-    choices: Vec<ChatChoice>,
-}
-
-/// Chat choice
-#[derive(Deserialize)]
-struct ChatChoice {
-    message: ResponseMessage,
-}
-
-/// Response message
-#[derive(Deserialize)]
-struct ResponseMessage {
-    content: String,
-}
-
-/// GitHub Copilot available models (subset of what's available)
-const COPILOT_MODELS: &[&str] = &["gpt-4o", "gpt-4o-mini", "o1-mini", "o1-preview"];
-
-/// GitHub Models provider implementation
 pub struct GithubCopilotProvider {
-    endpoint: String,
-    api_key: Option<String>,
-    client: reqwest::Client,
-    executable_path: Option<String>,
+    custom_executable_path: Option<String>,
+    probe_cache: Mutex<Option<(Instant, CopilotProbeSnapshot)>>,
 }
 
 impl GithubCopilotProvider {
-    /// Create a new GitHub Models provider
-    pub fn new(endpoint: String, api_key: Option<String>) -> Self {
+    pub fn new(_endpoint: String, _api_key: Option<String>) -> Self {
         Self {
-            endpoint,
-            api_key,
-            client: reqwest::Client::new(),
-            executable_path: None,
+            custom_executable_path: None,
+            probe_cache: Mutex::new(None),
         }
     }
 
     pub fn with_executable_path(mut self, executable_path: Option<String>) -> Self {
-        self.executable_path = executable_path;
+        self.custom_executable_path = executable_path;
         self
     }
 
-    /// Build the chat completions endpoint URL
-    fn chat_url(&self) -> String {
-        format!("{}/chat/completions", self.endpoint.trim_end_matches('/'))
+    fn resolved_executable(&self) -> Option<PathBuf> {
+        resolve_copilot_executable(self.custom_executable_path.as_deref())
+    }
+
+    fn cwd(cwd: Option<&Path>) -> PathBuf {
+        cwd.map(Path::to_path_buf)
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_else(std::env::temp_dir)
+    }
+
+    async fn probe(&self) -> CopilotProbeSnapshot {
+        {
+            let cache = self.probe_cache.lock().await;
+            if let Some((cached_at, snapshot)) = cache.as_ref() {
+                if cached_at.elapsed() < PROBE_TTL {
+                    return snapshot.clone();
+                }
+            }
+        }
+
+        let snapshot = match self.resolved_executable() {
+            None => CopilotProbeSnapshot {
+                available: false,
+                models: Vec::new(),
+                status: CliProviderStatus {
+                    state: CliAvailabilityState::NotInstalled,
+                    resolved_path: None,
+                    account_label: None,
+                    message: Some(
+                        "Install GitHub Copilot CLI with `winget install GitHub.Copilot` or `npm install -g @github/copilot`."
+                            .to_string(),
+                    ),
+                },
+            },
+            Some(executable) => {
+                let config = AcpConfig {
+                    executable_path: executable.clone(),
+                    cwd: std::env::current_dir()
+                        .unwrap_or_else(|_| std::env::temp_dir()),
+                    model: None,
+                    timeout: Duration::from_secs(20),
+                };
+                match acp_client::probe(config).await {
+                    Ok(result) => {
+                        let (available, state, message) = match result.auth_status {
+                            AcpAuthStatus::Authenticated => (
+                                true,
+                                CliAvailabilityState::Authenticated,
+                                Some("GitHub Copilot CLI authenticated".to_string()),
+                            ),
+                            AcpAuthStatus::NeedsAuth => (
+                                false,
+                                CliAvailabilityState::NeedsAuth,
+                                Some(
+                                    "Run `copilot login` in a terminal to authenticate."
+                                        .to_string(),
+                                ),
+                            ),
+                            AcpAuthStatus::Error => (
+                                false,
+                                CliAvailabilityState::Error,
+                                Some("Unable to query GitHub Copilot CLI authentication.".to_string()),
+                            ),
+                        };
+                        let models = if result.models.is_empty() {
+                            COPILOT_MODELS.iter().map(|model| model.to_string()).collect()
+                        } else {
+                            result.models
+                        };
+                        CopilotProbeSnapshot {
+                            available,
+                            models,
+                            status: CliProviderStatus {
+                                state,
+                                resolved_path: Some(executable.to_string_lossy().to_string()),
+                                account_label: result.account_label,
+                                message,
+                            },
+                        }
+                    }
+                    Err(AcpError::NotInstalled) => CopilotProbeSnapshot {
+                        available: false,
+                        models: Vec::new(),
+                        status: CliProviderStatus {
+                            state: CliAvailabilityState::NotInstalled,
+                            resolved_path: None,
+                            account_label: None,
+                            message: Some(
+                                "Install GitHub Copilot CLI with `winget install GitHub.Copilot` or `npm install -g @github/copilot`."
+                                    .to_string(),
+                            ),
+                        },
+                    },
+                    Err(AcpError::AuthRequired) => CopilotProbeSnapshot {
+                        available: false,
+                        models: Vec::new(),
+                        status: CliProviderStatus {
+                            state: CliAvailabilityState::NeedsAuth,
+                            resolved_path: Some(executable.to_string_lossy().to_string()),
+                            account_label: None,
+                            message: Some(
+                                "Run `copilot login` in a terminal to authenticate."
+                                    .to_string(),
+                            ),
+                        },
+                    },
+                    Err(error) => CopilotProbeSnapshot {
+                        available: false,
+                        models: Vec::new(),
+                        status: CliProviderStatus {
+                            state: CliAvailabilityState::Error,
+                            resolved_path: Some(executable.to_string_lossy().to_string()),
+                            account_label: None,
+                            message: Some(error.to_string()),
+                        },
+                    },
+                }
+            }
+        };
+
+        let mut cache = self.probe_cache.lock().await;
+        *cache = Some((Instant::now(), snapshot.clone()));
+        snapshot
     }
 }
 
@@ -148,13 +235,54 @@ impl AiProvider for GithubCopilotProvider {
     }
 
     async fn is_available(&self) -> bool {
-        // GitHub Models requires a token
-        self.api_key.is_some()
+        self.probe().await.available
     }
 
     async fn list_models(&self) -> Result<Vec<String>, String> {
-        // Return static list of known models
-        Ok(COPILOT_MODELS.iter().map(|s| s.to_string()).collect())
+        let snapshot = self.probe().await;
+        if snapshot.available {
+            Ok(snapshot.models)
+        } else {
+            Ok(COPILOT_MODELS
+                .iter()
+                .map(|model| model.to_string())
+                .collect())
+        }
+    }
+
+    async fn cli_status(&self) -> Option<CliProviderStatus> {
+        {
+            let cache = self.probe_cache.lock().await;
+            if let Some((cached_at, snapshot)) = cache.as_ref() {
+                if cached_at.elapsed() < PROBE_TTL {
+                    return Some(snapshot.status.clone());
+                }
+            }
+        }
+
+        match self.resolved_executable() {
+            Some(executable) => Some(CliProviderStatus {
+                state: CliAvailabilityState::NeedsAuth,
+                resolved_path: Some(executable.to_string_lossy().to_string()),
+                account_label: None,
+                message: Some(
+                    "Run `copilot login` in a terminal to authenticate.".to_string(),
+                ),
+            }),
+            None => Some(CliProviderStatus {
+                state: CliAvailabilityState::NotInstalled,
+                resolved_path: None,
+                account_label: None,
+                message: Some(
+                    "Install GitHub Copilot CLI with `winget install GitHub.Copilot` or `npm install -g @github/copilot`."
+                        .to_string(),
+                ),
+            }),
+        }
+    }
+
+    async fn invalidate_cache(&self) {
+        *self.probe_cache.lock().await = None;
     }
 
     async fn generate_commit_message(
@@ -162,61 +290,34 @@ impl AiProvider for GithubCopilotProvider {
         diff: &str,
         model: Option<&str>,
     ) -> Result<GeneratedCommitMessage, String> {
-        let api_key = self
-            .api_key
-            .as_ref()
-            .ok_or("GitHub token not configured. Create a token at github.com/settings/tokens")?;
+        self.generate_commit_message_in_dir(diff, model, None).await
+    }
 
-        let model_name = model.unwrap_or(AiProviderType::GithubCopilot.default_model());
-
-        let messages = vec![
-            ChatMessage {
-                role: "system".to_string(),
-                content: "You are a helpful assistant that generates concise git commit messages. Follow conventional commit format.".to_string(),
-            },
-            ChatMessage {
-                role: "user".to_string(),
-                content: format!("{}{}", COMMIT_MESSAGE_PROMPT, diff),
-            },
-        ];
-
-        let request_body = ChatCompletionRequest {
-            model: model_name.to_string(),
-            messages,
-            max_tokens: 256,
-            temperature: 0.3,
+    async fn generate_commit_message_in_dir(
+        &self,
+        diff: &str,
+        model: Option<&str>,
+        cwd: Option<&Path>,
+    ) -> Result<GeneratedCommitMessage, String> {
+        let executable = self.resolved_executable().ok_or_else(|| {
+            "GitHub Copilot CLI is not installed. Install it with `winget install GitHub.Copilot` or `npm install -g @github/copilot`."
+                .to_string()
+        })?;
+        let config = AcpConfig {
+            executable_path: executable,
+            cwd: Self::cwd(cwd),
+            model: model.map(str::to_string),
+            timeout: Duration::from_secs(60),
         };
-
-        let response = self
-            .client
-            .post(self.chat_url())
-            .header("Authorization", format!("Bearer {}", api_key))
-            .header("Content-Type", "application/json")
-            .json(&request_body)
-            .timeout(std::time::Duration::from_secs(60))
-            .send()
-            .await
-            .map_err(|e| format!("Failed to connect to GitHub Models: {}", e))?;
-
-        if !response.status().is_success() {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            return Err(format!("GitHub Models API error ({}): {}", status, body));
-        }
-
-        let result: ChatCompletionResponse = response
-            .json()
-            .await
-            .map_err(|e| format!("Failed to parse GitHub Models response: {}", e))?;
-
-        let content = result
-            .choices
-            .first()
-            .map(|c| c.message.content.clone())
-            .ok_or("No response from GitHub Models")?;
-
-        // Parse the response
-        parse_commit_message(&content)
+        let prompt = acp_client::prompt(
+            config,
+            "You are a helpful assistant that generates concise git commit messages. Follow conventional commit format.",
+            &format!("{COMMIT_MESSAGE_PROMPT}{diff}"),
+            None,
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+        parse_commit_message(&prompt.text)
     }
 
     async fn generate_text(
@@ -226,106 +327,69 @@ impl AiProvider for GithubCopilotProvider {
         model: Option<&str>,
         max_tokens: Option<u32>,
     ) -> Result<String, String> {
-        let api_key = self
-            .api_key
-            .as_ref()
-            .ok_or("GitHub token not configured. Create a token at github.com/settings/tokens")?;
+        self.generate_text_in_dir(system_prompt, user_prompt, model, max_tokens, None)
+            .await
+    }
 
-        let model_name = model.unwrap_or(AiProviderType::GithubCopilot.default_model());
-
-        let messages = vec![
-            ChatMessage {
-                role: "system".to_string(),
-                content: system_prompt.to_string(),
-            },
-            ChatMessage {
-                role: "user".to_string(),
-                content: user_prompt.to_string(),
-            },
-        ];
-
-        let request_body = ChatCompletionRequest {
-            model: model_name.to_string(),
-            messages,
-            max_tokens: max_tokens.unwrap_or(2048),
-            temperature: 0.2,
+    async fn generate_text_in_dir(
+        &self,
+        system_prompt: &str,
+        user_prompt: &str,
+        model: Option<&str>,
+        _max_tokens: Option<u32>,
+        cwd: Option<&Path>,
+    ) -> Result<String, String> {
+        let executable = self.resolved_executable().ok_or_else(|| {
+            "GitHub Copilot CLI is not installed. Install it with `winget install GitHub.Copilot` or `npm install -g @github/copilot`."
+                .to_string()
+        })?;
+        let config = AcpConfig {
+            executable_path: executable,
+            cwd: Self::cwd(cwd),
+            model: model.map(str::to_string),
+            timeout: Duration::from_secs(120),
         };
-
-        let response = self
-            .client
-            .post(self.chat_url())
-            .header("Authorization", format!("Bearer {}", api_key))
-            .header("Content-Type", "application/json")
-            .json(&request_body)
-            .timeout(std::time::Duration::from_secs(120))
-            .send()
+        acp_client::prompt(config, system_prompt, user_prompt, None)
             .await
-            .map_err(|e| format!("Failed to connect to GitHub Models: {}", e))?;
-
-        if !response.status().is_success() {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            return Err(format!("GitHub Models API error ({}): {}", status, body));
-        }
-
-        let result: ChatCompletionResponse = response
-            .json()
-            .await
-            .map_err(|e| format!("Failed to parse GitHub Models response: {}", e))?;
-
-        result
-            .choices
-            .first()
-            .map(|c| c.message.content.trim().to_string())
-            .ok_or_else(|| "No response from GitHub Models".to_string())
+            .map(|result| result.text.trim().to_string())
+            .map_err(|error| error.to_string())
     }
 }
 
-/// Parse raw AI response into structured commit message
 fn parse_commit_message(text: &str) -> Result<GeneratedCommitMessage, String> {
     let text = text.trim();
-
-    // Remove any markdown code blocks if present
     let text = text
         .strip_prefix("```")
-        .and_then(|s| s.strip_suffix("```"))
+        .and_then(|text| text.strip_suffix("```"))
         .unwrap_or(text)
         .trim();
-
     let lines: Vec<&str> = text.lines().collect();
-
     if lines.is_empty() {
         return Err("Empty response from AI".to_string());
     }
-
-    // First non-empty line is the summary
     let summary = lines
         .iter()
-        .find(|l| !l.trim().is_empty())
-        .map(|s| s.trim().to_string())
+        .find(|line| !line.trim().is_empty())
+        .map(|line| line.trim().to_string())
         .ok_or("No commit message generated")?;
-
-    // Rest becomes the body (if there's content after a blank line)
     let body = if lines.len() > 2 {
         let body_start = lines
             .iter()
-            .position(|l| l.trim().is_empty())
-            .map(|i| i + 1)
+            .position(|line| line.trim().is_empty())
+            .map(|index| index + 1)
             .unwrap_or(lines.len());
-
         if body_start < lines.len() {
-            let body_text: String = lines[body_start..]
+            let body_text = lines[body_start..]
                 .iter()
-                .map(|s| s.trim())
+                .map(|line| line.trim())
                 .collect::<Vec<_>>()
                 .join("\n")
                 .trim()
                 .to_string();
-
-            if !body_text.is_empty() {
-                Some(body_text)
-            } else {
+            if body_text.is_empty() {
                 None
+            } else {
+                Some(body_text)
             }
         } else {
             None
@@ -333,7 +397,6 @@ fn parse_commit_message(text: &str) -> Result<GeneratedCommitMessage, String> {
     } else {
         None
     };
-
     Ok(GeneratedCommitMessage { summary, body })
 }
 
