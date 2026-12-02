@@ -11,6 +11,7 @@ pub mod mcp_client;
 pub mod providers;
 
 use async_trait::async_trait;
+use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -200,6 +201,20 @@ pub trait AiProvider: Send + Sync {
 
     /// List available models from the provider
     async fn list_models(&self) -> Result<Vec<String>, String>;
+
+    /// Probe availability and available models in a single pass.
+    async fn probe(&self) -> (bool, Vec<String>) {
+        if self.is_available().await {
+            (true, self.list_models().await.unwrap_or_default())
+        } else {
+            (false, Vec::new())
+        }
+    }
+
+    /// Return cached or zero-I/O probe results without opening sockets or spawning processes.
+    async fn cached_probe(&self) -> Option<(bool, Vec<String>)> {
+        None
+    }
 
     /// Return Copilot CLI availability metadata without requiring an API key.
     async fn cli_status(&self) -> Option<CliProviderStatus> {
@@ -548,6 +563,70 @@ User request: {query}
 Reflog:
 "#;
 
+/// Owned probe task for evaluating a provider without holding [`AiService`] locks.
+pub(crate) struct ProviderProbeTask {
+    provider_type: AiProviderType,
+    provider: Arc<dyn AiProvider>,
+    name: String,
+    network_allowed: bool,
+    should_live_probe: bool,
+    requires_api_key: bool,
+    has_api_key: bool,
+    key_error: Option<String>,
+    endpoint: String,
+    selected_model: Option<String>,
+    executable_path: Option<String>,
+}
+
+impl ProviderProbeTask {
+    async fn execute(self, allow_live_probe: bool) -> AiProviderInfo {
+        let (probed, available, models) = if !self.network_allowed {
+            (false, false, Vec::new())
+        } else if allow_live_probe && self.should_live_probe {
+            let (available, models) = self.provider.probe().await;
+            (true, available, models)
+        } else {
+            match self.provider.cached_probe().await {
+                Some((available, models)) => (true, available, models),
+                None => (false, false, Vec::new()),
+            }
+        };
+
+        let cli_status = if self.provider_type == AiProviderType::GithubCopilot {
+            let mut status = self.provider.cli_status().await;
+            if !self.network_allowed {
+                if let Some(status_value) = status.as_mut() {
+                    if status_value.resolved_path.is_some() {
+                        status_value.state = CliAvailabilityState::OfflineBlocked;
+                        status_value.message = Some(
+                            "Copilot CLI is installed, but offline mode or the remote allowlist blocks ACP."
+                                .to_string(),
+                        );
+                    }
+                }
+            }
+            status
+        } else {
+            None
+        };
+
+        AiProviderInfo {
+            provider_type: self.provider_type,
+            name: self.name,
+            available,
+            probed,
+            requires_api_key: self.requires_api_key,
+            has_api_key: self.has_api_key,
+            key_error: self.key_error,
+            endpoint: self.endpoint,
+            models,
+            selected_model: self.selected_model,
+            executable_path: self.executable_path,
+            cli_status,
+        }
+    }
+}
+
 /// AI Service managing providers and configuration
 pub struct AiService {
     config_dir: PathBuf,
@@ -558,7 +637,7 @@ pub struct AiService {
     /// a legacy plaintext key still on disk is not overwritten and lost. The
     /// parsed non-secret settings remain in `config` for the UI.
     secret_error: Option<String>,
-    providers: HashMap<AiProviderType, Box<dyn AiProvider>>,
+    providers: HashMap<AiProviderType, Arc<dyn AiProvider>>,
     /// Bounded ring-buffer ledger of AI activity for privacy transparency
     ledger: std::sync::Mutex<AiLedger>,
 }
@@ -595,107 +674,61 @@ impl AiService {
         service
     }
 
+    /// Build a single provider instance from current settings.
+    fn build_provider(&self, provider_type: AiProviderType) -> Arc<dyn AiProvider> {
+        let settings = self
+            .config
+            .providers
+            .get(&provider_type)
+            .cloned()
+            .unwrap_or_default();
+        let endpoint = settings
+            .endpoint
+            .unwrap_or_else(|| provider_type.default_endpoint().to_string());
+
+        match provider_type {
+            AiProviderType::Ollama => Arc::new(OllamaProvider::new(endpoint)),
+            AiProviderType::LmStudio => Arc::new(OpenAiCompatibleProvider::new(
+                AiProviderType::LmStudio,
+                "LM Studio".to_string(),
+                endpoint,
+                None, // No API key for local
+            )),
+            AiProviderType::OpenAi => Arc::new(OpenAiCompatibleProvider::new(
+                AiProviderType::OpenAi,
+                "OpenAI".to_string(),
+                endpoint,
+                settings.api_key,
+            )),
+            AiProviderType::Anthropic => {
+                Arc::new(AnthropicProvider::new(endpoint, settings.api_key))
+            }
+            AiProviderType::GithubCopilot => Arc::new(
+                GithubCopilotProvider::new(endpoint, settings.api_key)
+                    .with_executable_path(settings.executable_path),
+            ),
+            AiProviderType::GoogleGemini => {
+                Arc::new(GeminiProvider::new(endpoint, settings.api_key))
+            }
+        }
+    }
+
+    /// Rebuild a single provider without discarding caches on unrelated providers.
+    fn reinit_provider(&mut self, provider_type: AiProviderType) {
+        let provider = self.build_provider(provider_type);
+        self.providers.insert(provider_type, provider);
+    }
+
     /// Initialize all providers
     fn init_providers(&mut self) {
-        // Ollama provider
-        let ollama_settings = self
-            .config
-            .providers
-            .get(&AiProviderType::Ollama)
-            .cloned()
-            .unwrap_or_default();
-        let ollama = OllamaProvider::new(
-            ollama_settings
-                .endpoint
-                .unwrap_or_else(|| AiProviderType::Ollama.default_endpoint().to_string()),
-        );
-        self.providers
-            .insert(AiProviderType::Ollama, Box::new(ollama));
+        for provider_type in AiProviderType::all() {
+            self.reinit_provider(provider_type);
+        }
+    }
 
-        // LM Studio provider (OpenAI compatible)
-        let lm_settings = self
-            .config
-            .providers
-            .get(&AiProviderType::LmStudio)
-            .cloned()
-            .unwrap_or_default();
-        let lm_studio = OpenAiCompatibleProvider::new(
-            AiProviderType::LmStudio,
-            "LM Studio".to_string(),
-            lm_settings
-                .endpoint
-                .unwrap_or_else(|| AiProviderType::LmStudio.default_endpoint().to_string()),
-            None, // No API key for local
-        );
-        self.providers
-            .insert(AiProviderType::LmStudio, Box::new(lm_studio));
-
-        // OpenAI provider
-        let openai_settings = self
-            .config
-            .providers
-            .get(&AiProviderType::OpenAi)
-            .cloned()
-            .unwrap_or_default();
-        let openai = OpenAiCompatibleProvider::new(
-            AiProviderType::OpenAi,
-            "OpenAI".to_string(),
-            openai_settings
-                .endpoint
-                .unwrap_or_else(|| AiProviderType::OpenAi.default_endpoint().to_string()),
-            openai_settings.api_key,
-        );
-        self.providers
-            .insert(AiProviderType::OpenAi, Box::new(openai));
-
-        // Anthropic provider
-        let anthropic_settings = self
-            .config
-            .providers
-            .get(&AiProviderType::Anthropic)
-            .cloned()
-            .unwrap_or_default();
-        let anthropic = AnthropicProvider::new(
-            anthropic_settings
-                .endpoint
-                .unwrap_or_else(|| AiProviderType::Anthropic.default_endpoint().to_string()),
-            anthropic_settings.api_key,
-        );
-        self.providers
-            .insert(AiProviderType::Anthropic, Box::new(anthropic));
-
-        // GitHub Copilot provider
-        let copilot_settings = self
-            .config
-            .providers
-            .get(&AiProviderType::GithubCopilot)
-            .cloned()
-            .unwrap_or_default();
-        let copilot = GithubCopilotProvider::new(
-            copilot_settings
-                .endpoint
-                .unwrap_or_else(|| AiProviderType::GithubCopilot.default_endpoint().to_string()),
-            copilot_settings.api_key,
-        )
-        .with_executable_path(copilot_settings.executable_path.clone());
-        self.providers
-            .insert(AiProviderType::GithubCopilot, Box::new(copilot));
-
-        // Google Gemini provider
-        let gemini_settings = self
-            .config
-            .providers
-            .get(&AiProviderType::GoogleGemini)
-            .cloned()
-            .unwrap_or_default();
-        let gemini = GeminiProvider::new(
-            gemini_settings
-                .endpoint
-                .unwrap_or_else(|| AiProviderType::GoogleGemini.default_endpoint().to_string()),
-            gemini_settings.api_key,
-        );
-        self.providers
-            .insert(AiProviderType::GoogleGemini, Box::new(gemini));
+    /// Clone a shared provider handle for async work outside the service lock.
+    pub(crate) fn provider(&self, provider_type: AiProviderType) -> Option<Arc<dyn AiProvider>> {
+        self.providers.get(&provider_type).cloned()
     }
 
     /// Get the current configuration
@@ -796,74 +829,75 @@ impl AiService {
             .record(entry)
     }
 
-    /// Get information about all providers
-    pub async fn get_providers_info(&self) -> Vec<AiProviderInfo> {
-        let mut infos = Vec::new();
+    /// Return an instant snapshot of all providers using only in-memory config
+    /// and cached probe results (no sockets opened, no subprocesses spawned).
+    pub async fn get_providers_snapshot(&self) -> Vec<AiProviderInfo> {
+        let tasks = self.prepare_provider_probes(false);
+        join_all(tasks.into_iter().map(|task| task.execute(false))).await
+    }
 
+    /// Collect owned probe tasks so callers can drop the service lock before awaiting I/O.
+    pub(crate) fn prepare_provider_probes(
+        &self,
+        include_inactive_copilot: bool,
+    ) -> Vec<ProviderProbeTask> {
+        let copilot_routed = self.config.active_provider == Some(AiProviderType::GithubCopilot)
+            || self
+                .config
+                .task_routes
+                .values()
+                .any(|route| route.provider == AiProviderType::GithubCopilot);
+
+        let mut tasks = Vec::new();
         for provider_type in AiProviderType::all() {
-            if let Some(provider) = self.providers.get(&provider_type) {
-                let settings = self.config.providers.get(&provider_type);
-                // Probing is itself a network request for a cloud provider, and
-                // this list is what Settings renders — including the switch the
-                // user needs in order to turn that provider off. So when the
-                // security settings forbid reaching it, report it unprobed
-                // instead of reaching out or hiding it.
-                let probed = self.provider_network_allowed(provider_type);
-                let (available, models) = if probed {
-                    (
-                        provider.is_available().await,
-                        provider.list_models().await.unwrap_or_default(),
-                    )
-                } else {
-                    (false, Vec::new())
-                };
+            let Some(provider) = self.providers.get(&provider_type) else {
+                continue;
+            };
+            let settings = self.config.providers.get(&provider_type);
+            // Probing is itself a network request for a cloud provider, and
+            // this list is what Settings renders — including the switch the
+            // user needs in order to turn that provider off. So when the
+            // security settings forbid reaching it, report it unprobed
+            // instead of reaching out or hiding it.
+            let network_allowed = self.provider_network_allowed(provider_type);
+            let should_live_probe = network_allowed
+                && (provider_type != AiProviderType::GithubCopilot
+                    || include_inactive_copilot
+                    || copilot_routed);
 
-                let executable_path =
-                    settings.and_then(|settings| settings.executable_path.clone());
-                let cli_status = if provider_type == AiProviderType::GithubCopilot {
-                    let mut status = provider.cli_status().await;
-                    if !probed {
-                        if let Some(status_value) = status.as_mut() {
-                            if status_value.resolved_path.is_some() {
-                                status_value.state = CliAvailabilityState::OfflineBlocked;
-                                status_value.message = Some(
-                                    "Copilot CLI is installed, but offline mode or the remote allowlist blocks ACP."
-                                        .to_string(),
-                                );
-                            }
-                        }
-                    }
-                    status
+            tasks.push(ProviderProbeTask {
+                provider_type,
+                provider: Arc::clone(provider),
+                name: provider.name().to_string(),
+                network_allowed,
+                should_live_probe,
+                requires_api_key: provider_type.requires_api_key(),
+                has_api_key: settings.and_then(|s| s.api_key.as_ref()).is_some(),
+                key_error: if provider_type.requires_api_key() {
+                    self.secret_error
+                        .clone()
+                        .or_else(|| self.config.key_errors.get(&provider_type).cloned())
                 } else {
                     None
-                };
-
-                infos.push(AiProviderInfo {
-                    provider_type,
-                    name: provider.name().to_string(),
-                    available,
-                    probed,
-                    requires_api_key: provider_type.requires_api_key(),
-                    has_api_key: settings.and_then(|s| s.api_key.as_ref()).is_some(),
-                    key_error: if provider_type.requires_api_key() {
-                        self.secret_error
-                            .clone()
-                            .or_else(|| self.config.key_errors.get(&provider_type).cloned())
-                    } else {
-                        None
-                    },
-                    endpoint: settings
-                        .and_then(|s| s.endpoint.clone())
-                        .unwrap_or_else(|| provider_type.default_endpoint().to_string()),
-                    models,
-                    selected_model: settings.and_then(|s| s.model.clone()),
-                    executable_path,
-                    cli_status,
-                });
-            }
+                },
+                endpoint: settings
+                    .and_then(|s| s.endpoint.clone())
+                    .unwrap_or_else(|| provider_type.default_endpoint().to_string()),
+                selected_model: settings.and_then(|s| s.model.clone()),
+                executable_path: settings.and_then(|s| s.executable_path.clone()),
+            });
         }
+        tasks
+    }
 
-        infos
+    /// Execute prepared provider probes concurrently without holding [`AiService`].
+    pub(crate) async fn run_provider_probes(tasks: Vec<ProviderProbeTask>) -> Vec<AiProviderInfo> {
+        join_all(tasks.into_iter().map(|task| task.execute(true))).await
+    }
+
+    /// Get information about all providers
+    pub async fn get_providers_info(&self) -> Vec<AiProviderInfo> {
+        Self::run_provider_probes(self.prepare_provider_probes(false)).await
     }
 
     /// Set the active provider
@@ -902,8 +936,8 @@ impl AiService {
             self.config.active_provider = Some(provider_type);
         }
 
-        // Reinitialize providers to pick up new key
-        self.init_providers();
+        // Rebuild only the edited provider to preserve unrelated provider caches
+        self.reinit_provider(provider_type);
         self.save_config()
     }
 
@@ -931,7 +965,7 @@ impl AiService {
             .filter(|path| !path.is_empty());
         let settings = self.config.providers.entry(provider_type).or_default();
         settings.executable_path = executable_path;
-        self.init_providers();
+        self.reinit_provider(provider_type);
         self.save_config()
     }
 
@@ -945,8 +979,8 @@ impl AiService {
         let settings = self.config.providers.entry(provider_type).or_default();
         settings.endpoint = endpoint;
 
-        // Reinitialize providers to use new endpoint
-        self.init_providers();
+        // Rebuild only the edited provider to use new endpoint
+        self.reinit_provider(provider_type);
         self.save_config()
     }
 
@@ -1291,24 +1325,41 @@ impl AiService {
         .await
     }
 
-    /// Auto-detect available local providers
-    pub async fn auto_detect_providers(&self) -> Vec<AiProviderType> {
-        let mut available = Vec::new();
-
-        for provider_type in [AiProviderType::Ollama, AiProviderType::LmStudio] {
+    /// Collect permitted local providers to probe for auto-detection.
+    pub(crate) fn prepare_auto_detect_providers(
+        &self,
+    ) -> Vec<(AiProviderType, Arc<dyn AiProvider>)> {
+        [AiProviderType::Ollama, AiProviderType::LmStudio]
+            .into_iter()
             // Normally loopback and therefore always probeable, but either can
             // be pointed at a remote host in Settings.
-            if !self.provider_network_allowed(provider_type) {
-                continue;
-            }
-            if let Some(provider) = self.providers.get(&provider_type) {
-                if provider.is_available().await {
-                    available.push(provider_type);
-                }
-            }
-        }
+            .filter(|provider_type| self.provider_network_allowed(*provider_type))
+            .filter_map(|provider_type| {
+                self.providers
+                    .get(&provider_type)
+                    .cloned()
+                    .map(|provider| (provider_type, provider))
+            })
+            .collect()
+    }
 
-        available
+    /// Run auto-detection probes in parallel without holding [`AiService`].
+    pub(crate) async fn run_auto_detect_providers(
+        candidates: Vec<(AiProviderType, Arc<dyn AiProvider>)>,
+    ) -> Vec<AiProviderType> {
+        let checks = candidates.into_iter().map(|(provider_type, provider)| async move {
+            if provider.is_available().await {
+                Some(provider_type)
+            } else {
+                None
+            }
+        });
+        join_all(checks).await.into_iter().flatten().collect()
+    }
+
+    /// Auto-detect available local providers
+    pub async fn auto_detect_providers(&self) -> Vec<AiProviderType> {
+        Self::run_auto_detect_providers(self.prepare_auto_detect_providers()).await
     }
 }
 
@@ -1474,11 +1525,22 @@ mod tests {
     }
 
     fn copilot_mock_executable(dir: &tempfile::TempDir) -> std::path::PathBuf {
+        copilot_mock_executable_with_log(dir, None)
+    }
+
+    fn copilot_mock_executable_with_log(
+        dir: &tempfile::TempDir,
+        invocations_log: Option<&std::path::Path>,
+    ) -> std::path::PathBuf {
+        let log_prelude = invocations_log
+            .map(|path| {
+                let log_json = serde_json::to_string(&path.to_string_lossy().as_ref()).unwrap();
+                format!("const fs = require('fs');\nfs.appendFileSync({log_json}, '1\\n');\n")
+            })
+            .unwrap_or_default();
         let script = dir.path().join("copilot-acp-mock.js");
-        std::fs::write(
-            &script,
-            r#"
-const readline = require('readline');
+        let source = r#"
+__LOG_PRELUDE__const readline = require('readline');
 const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', (line) => {
   let message;
@@ -1500,9 +1562,8 @@ rl.on('line', (line) => {
     process.exit(0);
   }
 });
-"#,
-        )
-        .unwrap();
+"#;
+        std::fs::write(&script, source.replace("__LOG_PRELUDE__", &log_prelude)).unwrap();
 
         #[cfg(windows)]
         {
@@ -1818,7 +1879,7 @@ rl.on('line', (line) => {
             .unwrap();
         service
             .providers
-            .insert(AiProviderType::Anthropic, Box::new(StubProvider));
+            .insert(AiProviderType::Anthropic, Arc::new(StubProvider));
 
         let badge = service
             .active_route_info(Some(AiTaskTier::FastText))
@@ -1857,6 +1918,147 @@ rl.on('line', (line) => {
 
         service.clear_ledger();
         assert!(service.get_ledger().is_empty());
+    }
+
+    #[tokio::test]
+    async fn get_providers_snapshot_is_instant_and_never_spawns_copilot() {
+        let _policy = no_policy();
+        let dir = tempfile::tempdir().unwrap();
+        let invocations_log = dir.path().join("invocations.log");
+        let executable = copilot_mock_executable_with_log(&dir, Some(&invocations_log));
+        let mut service = test_service(&dir);
+        service
+            .config
+            .providers
+            .entry(AiProviderType::GithubCopilot)
+            .or_default()
+            .executable_path = Some(executable.to_string_lossy().to_string());
+        service.config.active_provider = Some(AiProviderType::GithubCopilot);
+        service.init_providers();
+
+        let infos = service.get_providers_snapshot().await;
+
+        assert!(
+            !invocations_log.exists(),
+            "snapshot must not spawn Copilot CLI"
+        );
+
+        let copilot = infos
+            .iter()
+            .find(|i| i.provider_type == AiProviderType::GithubCopilot)
+            .unwrap();
+        assert!(!copilot.probed);
+        assert!(!copilot.available);
+        assert_eq!(
+            copilot.cli_status.as_ref().unwrap().state,
+            CliAvailabilityState::Unchecked
+        );
+
+        let openai = infos
+            .iter()
+            .find(|i| i.provider_type == AiProviderType::OpenAi)
+            .unwrap();
+        assert!(openai.probed);
+        assert!(!openai.available);
+        assert!(openai.models.is_empty());
+
+        let anthropic = infos
+            .iter()
+            .find(|i| i.provider_type == AiProviderType::Anthropic)
+            .unwrap();
+        assert!(anthropic.probed);
+        assert!(!anthropic.available);
+        assert!(!anthropic.models.is_empty());
+
+        let gemini = infos
+            .iter()
+            .find(|i| i.provider_type == AiProviderType::GoogleGemini)
+            .unwrap();
+        assert!(gemini.probed);
+        assert!(!gemini.available);
+        assert!(!gemini.models.is_empty());
+    }
+
+    #[tokio::test]
+    async fn get_providers_info_skips_inactive_copilot_live_probe() {
+        let _policy = no_policy();
+        let dir = tempfile::tempdir().unwrap();
+        let invocations_log = dir.path().join("invocations.log");
+        let executable = copilot_mock_executable_with_log(&dir, Some(&invocations_log));
+        let mut service = test_service(&dir);
+        service
+            .config
+            .providers
+            .entry(AiProviderType::GithubCopilot)
+            .or_default()
+            .executable_path = Some(executable.to_string_lossy().to_string());
+        service.init_providers();
+
+        // Inactive and unrouted Copilot skips live ACP probe
+        let infos = service.get_providers_info().await;
+        assert!(
+            !invocations_log.exists(),
+            "inactive Copilot must not be live-probed"
+        );
+        let copilot = infos
+            .iter()
+            .find(|i| i.provider_type == AiProviderType::GithubCopilot)
+            .unwrap();
+        assert!(!copilot.probed);
+        assert_eq!(
+            copilot.cli_status.as_ref().unwrap().state,
+            CliAvailabilityState::Unchecked
+        );
+
+        // Once routed on a task tier, live probe runs and caches Authenticated status
+        service
+            .set_task_route(
+                AiTaskTier::CodeReview,
+                Some(AiTaskRoute {
+                    provider: AiProviderType::GithubCopilot,
+                    model: None,
+                }),
+            )
+            .unwrap();
+        let routed_infos = service.get_providers_info().await;
+        assert_eq!(
+            std::fs::read_to_string(&invocations_log)
+                .unwrap()
+                .lines()
+                .count(),
+            1
+        );
+        let copilot_routed = routed_infos
+            .iter()
+            .find(|i| i.provider_type == AiProviderType::GithubCopilot)
+            .unwrap();
+        assert!(copilot_routed.probed);
+        assert!(copilot_routed.available);
+        assert_eq!(
+            copilot_routed.cli_status.as_ref().unwrap().state,
+            CliAvailabilityState::Authenticated
+        );
+    }
+
+    #[tokio::test]
+    async fn openai_compatible_list_models_and_probe_without_key_make_no_network_calls() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let provider = OpenAiCompatibleProvider::new(
+            AiProviderType::OpenAi,
+            "OpenAI".to_string(),
+            format!("http://{addr}/v1"),
+            None,
+        );
+
+        assert!(provider.list_models().await.unwrap().is_empty());
+        assert_eq!(provider.probe().await, (false, Vec::new()));
+        assert_eq!(provider.cached_probe().await, Some((false, Vec::new())));
+        assert!(matches!(
+            listener.accept(),
+            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock
+        ));
     }
 
     mod api_key_storage {
@@ -1976,6 +2178,73 @@ rl.on('line', (line) => {
                 .iter()
                 .filter(|i| !i.requires_api_key)
                 .all(|i| i.key_error.is_none()));
+        }
+
+        #[tokio::test]
+        async fn set_api_key_preserves_unrelated_provider_cache() {
+            let _policy = no_policy();
+            let dir = tempfile::tempdir().unwrap();
+            let invocations_log = dir.path().join("invocations.log");
+            let executable = copilot_mock_executable_with_log(&dir, Some(&invocations_log));
+            let store = Arc::new(MemorySecretStore::default());
+            let mut service = store_service(&dir, &store);
+            service
+                .set_endpoint(AiProviderType::Ollama, Some("http://127.0.0.1:1".to_string()))
+                .unwrap();
+            service
+                .set_endpoint(
+                    AiProviderType::LmStudio,
+                    Some("http://127.0.0.1:1".to_string()),
+                )
+                .unwrap();
+            service
+                .set_executable_path(
+                    AiProviderType::GithubCopilot,
+                    Some(executable.to_string_lossy().to_string()),
+                )
+                .unwrap();
+            service
+                .set_active_provider(AiProviderType::GithubCopilot)
+                .unwrap();
+
+            let initial = service.get_providers_info().await;
+            let copilot_initial = initial
+                .iter()
+                .find(|i| i.provider_type == AiProviderType::GithubCopilot)
+                .unwrap();
+            assert!(copilot_initial.probed);
+            assert!(copilot_initial.available);
+            assert_eq!(
+                std::fs::read_to_string(&invocations_log)
+                    .unwrap()
+                    .lines()
+                    .count(),
+                1
+            );
+
+            // Saving an OpenAI key rebuilds only OpenAI, preserving Copilot's probe cache.
+            service
+                .set_api_key(AiProviderType::OpenAi, Some("sk-unrelated".to_string()))
+                .unwrap();
+
+            let snapshot = service.get_providers_snapshot().await;
+            let copilot_after = snapshot
+                .iter()
+                .find(|i| i.provider_type == AiProviderType::GithubCopilot)
+                .unwrap();
+            assert!(copilot_after.probed);
+            assert!(copilot_after.available);
+            assert_eq!(
+                copilot_after.cli_status.as_ref().unwrap().state,
+                CliAvailabilityState::Authenticated
+            );
+            assert_eq!(
+                std::fs::read_to_string(&invocations_log)
+                    .unwrap()
+                    .lines()
+                    .count(),
+                1
+            );
         }
 
         #[test]

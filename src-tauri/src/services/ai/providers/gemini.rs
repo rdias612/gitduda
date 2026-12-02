@@ -124,6 +124,13 @@ impl AiProvider for GeminiProvider {
         Ok(GEMINI_MODELS.iter().map(|s| s.to_string()).collect())
     }
 
+    async fn cached_probe(&self) -> Option<(bool, Vec<String>)> {
+        Some((
+            self.api_key.is_some(),
+            GEMINI_MODELS.iter().map(|s| s.to_string()).collect(),
+        ))
+    }
+
     async fn generate_commit_message(
         &self,
         diff: &str,

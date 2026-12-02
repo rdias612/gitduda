@@ -7,6 +7,10 @@ use crate::services::ai::{
 };
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
+use tokio::sync::Mutex;
+
+const PROBE_TTL: Duration = Duration::from_secs(30);
 
 /// OpenAI chat completion request
 #[derive(Serialize)]
@@ -61,6 +65,7 @@ pub struct OpenAiCompatibleProvider {
     endpoint: String,
     api_key: Option<String>,
     client: reqwest::Client,
+    probe_cache: Mutex<Option<(Instant, bool, Vec<String>)>>,
 }
 
 impl OpenAiCompatibleProvider {
@@ -77,6 +82,7 @@ impl OpenAiCompatibleProvider {
             endpoint,
             api_key,
             client: reqwest::Client::new(),
+            probe_cache: Mutex::new(None),
         }
     }
 
@@ -88,6 +94,17 @@ impl OpenAiCompatibleProvider {
     /// Build the chat completions endpoint URL
     fn chat_url(&self) -> String {
         format!("{}/chat/completions", self.endpoint.trim_end_matches('/'))
+    }
+
+    /// Filter and sort model IDs, preferring flagship GPT models first.
+    fn sort_model_ids(models: ModelsResponse) -> Vec<String> {
+        let mut model_ids: Vec<String> = models.data.into_iter().map(|m| m.id).collect();
+        model_ids.sort_by(|a, b| {
+            let a_preferred = a.contains("gpt-4") || a.contains("gpt-3.5");
+            let b_preferred = b.contains("gpt-4") || b.contains("gpt-3.5");
+            b_preferred.cmp(&a_preferred).then(a.cmp(b))
+        });
+        model_ids
     }
 }
 
@@ -102,32 +119,18 @@ impl AiProvider for OpenAiCompatibleProvider {
     }
 
     async fn is_available(&self) -> bool {
-        // For cloud providers, check if API key is set
-        if self.provider_type.requires_api_key() && self.api_key.is_none() {
-            return false;
-        }
-
-        // Try to list models
-        let mut request = self
-            .client
-            .get(self.models_url())
-            .timeout(std::time::Duration::from_secs(5));
-
-        if let Some(key) = &self.api_key {
-            request = request.header("Authorization", format!("Bearer {}", key));
-        }
-
-        match request.send().await {
-            Ok(response) => response.status().is_success(),
-            Err(_) => false,
-        }
+        self.probe().await.0
     }
 
     async fn list_models(&self) -> Result<Vec<String>, String> {
+        if self.provider_type.requires_api_key() && self.api_key.is_none() {
+            return Ok(Vec::new());
+        }
+
         let mut request = self
             .client
             .get(self.models_url())
-            .timeout(std::time::Duration::from_secs(10));
+            .timeout(Duration::from_secs(10));
 
         if let Some(key) = &self.api_key {
             request = request.header("Authorization", format!("Bearer {}", key));
@@ -147,17 +150,57 @@ impl AiProvider for OpenAiCompatibleProvider {
             .await
             .map_err(|e| format!("Failed to parse response: {}", e))?;
 
-        // Filter and sort models - for OpenAI, prefer GPT models
-        let mut model_ids: Vec<String> = models.data.into_iter().map(|m| m.id).collect();
+        Ok(Self::sort_model_ids(models))
+    }
 
-        // Sort with preferred models first
-        model_ids.sort_by(|a, b| {
-            let a_preferred = a.contains("gpt-4") || a.contains("gpt-3.5");
-            let b_preferred = b.contains("gpt-4") || b.contains("gpt-3.5");
-            b_preferred.cmp(&a_preferred).then(a.cmp(b))
-        });
+    async fn probe(&self) -> (bool, Vec<String>) {
+        if self.provider_type.requires_api_key() && self.api_key.is_none() {
+            let result = (false, Vec::new());
+            *self.probe_cache.lock().await = Some((Instant::now(), result.0, result.1.clone()));
+            return result;
+        }
 
-        Ok(model_ids)
+        let mut request = self
+            .client
+            .get(self.models_url())
+            .timeout(Duration::from_secs(5));
+
+        if let Some(key) = &self.api_key {
+            request = request.header("Authorization", format!("Bearer {}", key));
+        }
+
+        let result = match request.send().await {
+            Ok(response) if response.status().is_success() => {
+                let models = response
+                    .json::<ModelsResponse>()
+                    .await
+                    .map(Self::sort_model_ids)
+                    .unwrap_or_default();
+                (true, models)
+            }
+            _ => (false, Vec::new()),
+        };
+
+        *self.probe_cache.lock().await = Some((Instant::now(), result.0, result.1.clone()));
+        result
+    }
+
+    async fn cached_probe(&self) -> Option<(bool, Vec<String>)> {
+        if self.provider_type.requires_api_key() && self.api_key.is_none() {
+            return Some((false, Vec::new()));
+        }
+        let cache = self.probe_cache.lock().await;
+        cache.as_ref().and_then(|(cached_at, available, models)| {
+            if cached_at.elapsed() < PROBE_TTL {
+                Some((*available, models.clone()))
+            } else {
+                None
+            }
+        })
+    }
+
+    async fn invalidate_cache(&self) {
+        *self.probe_cache.lock().await = None;
     }
 
     async fn generate_commit_message(

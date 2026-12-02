@@ -32,9 +32,20 @@ fn guard_ai_request(service: &AiService) -> Result<()> {
 
 /// Get list of all AI providers with their status
 #[command]
-pub async fn get_ai_providers(state: State<'_, AiState>) -> Result<Vec<AiProviderInfo>> {
-    let service = state.read().await;
-    Ok(service.get_providers_info().await)
+pub async fn get_ai_providers(
+    state: State<'_, AiState>,
+    probe: Option<bool>,
+) -> Result<Vec<AiProviderInfo>> {
+    if probe.unwrap_or(false) {
+        let tasks = {
+            let service = state.read().await;
+            service.prepare_provider_probes(false)
+        };
+        Ok(AiService::run_provider_probes(tasks).await)
+    } else {
+        let service = state.read().await;
+        Ok(service.get_providers_snapshot().await)
+    }
 }
 
 /// Get the currently active AI provider
@@ -101,19 +112,26 @@ pub async fn test_ai_provider(
     state: State<'_, AiState>,
     provider_type: AiProviderType,
 ) -> Result<bool> {
-    let service = state.read().await;
-    crate::services::security::guard_endpoint(&service.endpoint_for(provider_type))?;
-    service
-        .test_provider(provider_type)
-        .await
-        .map_err(GitdudaError::OperationFailed)
+    let provider = {
+        let service = state.read().await;
+        crate::services::security::guard_endpoint(&service.endpoint_for(provider_type))?;
+        service.provider(provider_type).ok_or_else(|| {
+            GitdudaError::OperationFailed(format!("Provider {:?} not found", provider_type))
+        })?
+    };
+
+    provider.invalidate_cache().await;
+    Ok(provider.is_available().await)
 }
 
 /// Auto-detect available local AI providers (Ollama, LM Studio)
 #[command]
 pub async fn auto_detect_ai_providers(state: State<'_, AiState>) -> Result<Vec<AiProviderType>> {
-    let service = state.read().await;
-    Ok(service.auto_detect_providers().await)
+    let candidates = {
+        let service = state.read().await;
+        service.prepare_auto_detect_providers()
+    };
+    Ok(AiService::run_auto_detect_providers(candidates).await)
 }
 
 /// Get per-task AI routing overrides

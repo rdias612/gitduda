@@ -46,7 +46,7 @@ export interface AiProviderInfo {
   selectedModel: string | null;
   executablePath?: string | null;
   cliStatus?: {
-    state: 'not_installed' | 'needs_auth' | 'authenticated' | 'offline_blocked' | 'error';
+    state: 'not_installed' | 'unchecked' | 'needs_auth' | 'authenticated' | 'offline_blocked' | 'error';
     resolvedPath?: string | null;
     accountLabel?: string | null;
     message?: string | null;
@@ -406,8 +406,11 @@ export function providerNetworkBlockReason(
  * user reaches the controls that turn a cloud provider off. Blocking it would
  * make offline mode hide the way out of offline mode.
  */
-export async function getAiProviders(): Promise<CommandResult<AiProviderInfo[]>> {
-  return invokeCommand<AiProviderInfo[]>('get_ai_providers');
+export async function getAiProviders(
+  options?: { probe?: boolean },
+): Promise<CommandResult<AiProviderInfo[]>> {
+  const probe = typeof options === 'object' && options !== null ? Boolean(options.probe) : false;
+  return invokeCommand<AiProviderInfo[]>('get_ai_providers', { probe });
 }
 
 /**

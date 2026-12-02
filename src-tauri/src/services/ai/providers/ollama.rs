@@ -7,6 +7,10 @@ use crate::services::ai::{
 };
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
+use tokio::sync::Mutex;
+
+const PROBE_TTL: Duration = Duration::from_secs(30);
 
 /// Ollama API request for generation
 #[derive(Serialize)]
@@ -38,6 +42,7 @@ struct OllamaModel {
 pub struct OllamaProvider {
     endpoint: String,
     client: reqwest::Client,
+    probe_cache: Mutex<Option<(Instant, bool, Vec<String>)>>,
 }
 
 impl OllamaProvider {
@@ -46,6 +51,7 @@ impl OllamaProvider {
         Self {
             endpoint,
             client: reqwest::Client::new(),
+            probe_cache: Mutex::new(None),
         }
     }
 }
@@ -61,19 +67,7 @@ impl AiProvider for OllamaProvider {
     }
 
     async fn is_available(&self) -> bool {
-        // Try to list models - if we get a response, Ollama is running
-        let url = format!("{}/api/tags", self.endpoint);
-
-        match self
-            .client
-            .get(&url)
-            .timeout(std::time::Duration::from_secs(2))
-            .send()
-            .await
-        {
-            Ok(response) => response.status().is_success(),
-            Err(_) => false,
-        }
+        self.probe().await.0
     }
 
     async fn list_models(&self) -> Result<Vec<String>, String> {
@@ -82,7 +76,7 @@ impl AiProvider for OllamaProvider {
         let response = self
             .client
             .get(&url)
-            .timeout(std::time::Duration::from_secs(5))
+            .timeout(Duration::from_secs(5))
             .send()
             .await
             .map_err(|e| format!("Failed to connect to Ollama: {}", e))?;
@@ -97,6 +91,46 @@ impl AiProvider for OllamaProvider {
             .map_err(|e| format!("Failed to parse Ollama response: {}", e))?;
 
         Ok(models.models.into_iter().map(|m| m.name).collect())
+    }
+
+    async fn probe(&self) -> (bool, Vec<String>) {
+        let url = format!("{}/api/tags", self.endpoint);
+
+        let result = match self
+            .client
+            .get(&url)
+            .timeout(Duration::from_secs(2))
+            .send()
+            .await
+        {
+            Ok(response) if response.status().is_success() => {
+                let models = response
+                    .json::<OllamaModelsResponse>()
+                    .await
+                    .map(|body| body.models.into_iter().map(|m| m.name).collect())
+                    .unwrap_or_default();
+                (true, models)
+            }
+            _ => (false, Vec::new()),
+        };
+
+        *self.probe_cache.lock().await = Some((Instant::now(), result.0, result.1.clone()));
+        result
+    }
+
+    async fn cached_probe(&self) -> Option<(bool, Vec<String>)> {
+        let cache = self.probe_cache.lock().await;
+        cache.as_ref().and_then(|(cached_at, available, models)| {
+            if cached_at.elapsed() < PROBE_TTL {
+                Some((*available, models.clone()))
+            } else {
+                None
+            }
+        })
+    }
+
+    async fn invalidate_cache(&self) {
+        *self.probe_cache.lock().await = None;
     }
 
     async fn generate_commit_message(

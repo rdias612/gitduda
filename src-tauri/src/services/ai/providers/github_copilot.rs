@@ -156,7 +156,6 @@ impl GithubCopilotProvider {
         })
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) async fn cached_probe_snapshot(&self) -> Option<(bool, Vec<String>)> {
         self.cached_snapshot()
             .await
@@ -252,11 +251,11 @@ impl AiProvider for GithubCopilotProvider {
     }
 
     async fn is_available(&self) -> bool {
-        self.probe().await.available
+        GithubCopilotProvider::probe(self).await.available
     }
 
     async fn list_models(&self) -> Result<Vec<String>, String> {
-        let snapshot = self.probe().await;
+        let snapshot = GithubCopilotProvider::probe(self).await;
         if snapshot.available {
             Ok(snapshot.models)
         } else {
@@ -265,6 +264,21 @@ impl AiProvider for GithubCopilotProvider {
                 .map(|model| model.to_string())
                 .collect())
         }
+    }
+
+    async fn probe(&self) -> (bool, Vec<String>) {
+        let snapshot = GithubCopilotProvider::probe(self).await;
+        (snapshot.available, snapshot.models)
+    }
+
+    async fn cached_probe(&self) -> Option<(bool, Vec<String>)> {
+        if let Some(cached) = self.cached_probe_snapshot().await {
+            return Some(cached);
+        }
+        if self.resolved_executable().is_none() {
+            return Some((false, Vec::new()));
+        }
+        None
     }
 
     async fn cli_status(&self) -> Option<CliProviderStatus> {
