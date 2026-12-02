@@ -455,10 +455,9 @@ impl LoopbackServer {
         }
     }
 
-    /// Background artwork for the post-sign-in page, embedded at compile time:
-    /// the loopback server answers exactly one request, so it cannot serve a
-    /// separate image file. Inlined as a data URI by `success_page_html`.
-    const OAUTH_BACKGROUND_JPEG: &[u8] = include_bytes!("../../assets/oauth-background.jpg");
+    /// Gitduda artwork embedded at compile time: the loopback server answers
+    /// exactly one request, so it cannot serve separate image files.
+    const GITDUDA_ICON_PNG: &[u8] = include_bytes!("../../icons/icon-source.png");
 
     /// The page shown in the browser after a successful sign-in.
     ///
@@ -468,62 +467,193 @@ impl LoopbackServer {
     /// script-initiated closing.
     fn success_page_html() -> String {
         use base64::Engine as _;
-        let background =
-            base64::engine::general_purpose::STANDARD.encode(Self::OAUTH_BACKGROUND_JPEG);
+        let icon = base64::engine::general_purpose::STANDARD.encode(Self::GITDUDA_ICON_PNG);
         format!(
-            r#"<!DOCTYPE html>
+            r##"<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Authorization Successful</title>
     <style>
+        :root {{
+            color-scheme: dark;
+            --bg-page: #0f1117;
+            --bg-surface: #151821;
+            --border-hairline: #232734;
+            --text-primary: #edf0f7;
+            --text-secondary: #8e96aa;
+            --text-mono-accent: #9df5ce;
+            --brand: #2445e7;
+            --cyan: #4fc3f7;
+        }}
+        * {{ box-sizing: border-box; }}
         html, body {{ height: 100%; margin: 0; }}
         body {{
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            color: #e7edf7;
-            background: #0b1630 url("data:image/jpeg;base64,{background}") no-repeat right center / cover;
+            overflow: hidden;
+            color: var(--text-primary);
+            background:
+                radial-gradient(circle at 78% 18%, rgba(36, 69, 231, 0.18), transparent 23rem),
+                radial-gradient(circle at 92% 82%, rgba(79, 195, 247, 0.07), transparent 28rem),
+                var(--bg-page);
         }}
         .container {{
+            position: fixed;
+            z-index: 2;
             box-sizing: border-box;
+            width: min(420px, calc(100vw - 48px));
             max-width: 420px;
-            margin: 24px;
-            padding: 36px 40px;
-            background: rgba(11, 22, 48, 0.72);
-            border: 1px solid rgba(95, 211, 201, 0.35);
-            border-radius: 14px;
-            backdrop-filter: blur(10px);
-            -webkit-backdrop-filter: blur(10px);
-            box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
+            left: clamp(24px, 8vw, 128px);
+            top: 50%;
+            transform: translateY(-50%);
+            padding: 28px 32px 30px;
+            background: rgba(21, 24, 33, 0.94);
+            border: 1px solid var(--border-hairline);
+            border-radius: 16px;
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            box-shadow: 0 28px 80px rgba(0, 0, 0, 0.48);
+        }}
+        .brand {{
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 26px;
+            font-size: 15px;
+            font-weight: 700;
+        }}
+        .brand-mark {{
+            width: 34px;
+            height: 34px;
+            border-radius: 9px;
+            object-fit: cover;
         }}
         .check {{
-            width: 44px; height: 44px; border-radius: 50%;
-            background: rgba(95, 211, 201, 0.16); color: #5fd3c9;
-            display: inline-grid; place-items: center; margin-bottom: 16px;
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            background: rgba(157, 245, 206, 0.10);
+            color: var(--text-mono-accent);
+            border: 1px solid rgba(157, 245, 206, 0.22);
+            display: inline-grid;
+            place-items: center;
+            margin-bottom: 18px;
         }}
-        .check svg {{ width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }}
-        h1 {{ margin: 0 0 8px; font-size: 24px; letter-spacing: -0.01em; }}
-        p {{ margin: 0; color: #9fb0cc; line-height: 1.5; }}
-        p + p {{ margin-top: 10px; font-size: 13px; opacity: 0.8; }}
-        @media (min-width: 900px) {{
-            body {{ justify-content: flex-start; }}
-            .container {{ margin-left: 8vw; }}
+        .check svg {{
+            width: 24px;
+            height: 24px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 2.5;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }}
+        h1 {{
+            margin: 0 0 9px;
+            font-size: 24px;
+            line-height: 1.2;
+            letter-spacing: -0.02em;
+        }}
+        .lead {{
+            margin: 0;
+            color: var(--text-secondary);
+            line-height: 1.55;
+        }}
+        .close-note {{
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 20px 0 0;
+            padding-top: 16px;
+            border-top: 1px solid var(--border-hairline);
+            color: #adb5c7;
+            font-size: 13px;
+        }}
+        .status-dot {{
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--text-mono-accent);
+            box-shadow: 0 0 12px rgba(157, 245, 206, 0.65);
+        }}
+        .hero-icon {{
+            position: fixed;
+            z-index: 1;
+            right: clamp(48px, 8vw, 160px);
+            top: 50%;
+            width: clamp(300px, 34vw, 520px);
+            transform: translateY(-50%);
+            filter: drop-shadow(0 32px 70px rgba(36, 69, 231, 0.28));
+            pointer-events: none;
+        }}
+        .graph-art {{
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            opacity: 0.9;
+            pointer-events: none;
+        }}
+        @media (max-width: 899px) {{
+            body {{ display: grid; place-items: center; }}
+            .container {{
+                left: auto;
+                top: auto;
+                position: relative;
+                transform: none;
+            }}
+            .hero-icon {{
+                width: 180px;
+                right: 24px;
+                top: 24px;
+                transform: none;
+                opacity: 0.28;
+            }}
+            .graph-art {{ opacity: 0.48; }}
         }}
     </style>
 </head>
 <body>
+    <svg class="graph-art" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs>
+            <linearGradient id="line" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#2445e7" stop-opacity="0.10"/>
+                <stop offset="0.55" stop-color="#4fc3f7" stop-opacity="0.62"/>
+                <stop offset="1" stop-color="#9df5ce" stop-opacity="0.20"/>
+            </linearGradient>
+            <filter id="glow" x="-100%" y="-100%" width="300%" height="300%">
+                <feGaussianBlur stdDeviation="8" result="blur"/>
+                <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+        </defs>
+        <g fill="none" stroke="url(#line)" stroke-width="2">
+            <path d="M820 980 C900 820 840 700 930 590 C1040 455 1210 510 1280 360 C1320 270 1270 170 1360 20"/>
+            <path d="M930 590 C790 520 780 390 620 330 C500 285 470 170 520 20"/>
+            <path d="M1280 360 C1140 330 1080 250 1120 100"/>
+            <path d="M620 330 C720 220 770 120 820 -20"/>
+        </g>
+        <g filter="url(#glow)">
+            <circle cx="930" cy="590" r="7" fill="#9df5ce"/>
+            <circle cx="1280" cy="360" r="7" fill="#9df5ce"/>
+            <circle cx="620" cy="330" r="7" fill="#4fc3f7"/>
+            <circle cx="1120" cy="100" r="6" fill="#4fc3f7"/>
+        </g>
+    </svg>
+    <img class="hero-icon" src="data:image/png;base64,{icon}" alt="Gitduda">
     <div class="container">
+        <div class="brand">
+            <img class="brand-mark" src="data:image/png;base64,{icon}" alt="">
+            <span>Gitduda</span>
+        </div>
         <div class="check"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
         <h1>Authorization Successful</h1>
-        <p>You can close this window and return to Gitduda.</p>
-        <p>This window closes by itself in a few seconds.</p>
+        <p class="lead">Authentication completed. You can close this window and return to Gitduda.</p>
+        <p class="close-note"><span class="status-dot"></span>This window closes automatically.</p>
     </div>
     <script>setTimeout(() => window.close(), 3000);</script>
 </body>
-</html>"#
+</html>"##
         )
     }
 
@@ -546,31 +676,49 @@ impl LoopbackServer {
             r#"<!DOCTYPE html>
 <html>
 <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Authorization Failed</title>
     <style>
+        :root {{
+            color-scheme: dark;
+            --bg-page: #0f1117;
+            --bg-surface: #151821;
+            --border-hairline: #232734;
+            --text-primary: #edf0f7;
+            --text-secondary: #8e96aa;
+        }}
+        * {{ box-sizing: border-box; }}
+        html, body {{ height: 100%; margin: 0; }}
         body {{
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
             display: flex;
             justify-content: center;
             align-items: center;
-            height: 100vh;
-            margin: 0;
-            background: linear-gradient(135deg, #ff6b6b 0%, #ee5a5a 100%);
-            color: white;
+            background: radial-gradient(circle at 50% 20%, rgba(36, 69, 231, 0.16), transparent 24rem), var(--bg-page);
+            color: var(--text-primary);
         }}
         .container {{
             text-align: center;
-            padding: 40px;
-            background: rgba(255,255,255,0.1);
-            border-radius: 12px;
-            backdrop-filter: blur(10px);
+            width: min(420px, calc(100vw - 48px));
+            padding: 28px 32px 30px;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-hairline);
+            border-radius: 16px;
+            box-shadow: 0 28px 80px rgba(0, 0, 0, 0.48);
         }}
-        h1 {{ margin: 0 0 10px 0; }}
-        p {{ margin: 0; opacity: 0.9; }}
+        .brand {{
+            margin-bottom: 22px;
+            font-size: 15px;
+            font-weight: 700;
+        }}
+        h1 {{ margin: 0 0 10px 0; font-size: 24px; }}
+        p {{ margin: 0; color: var(--text-secondary); line-height: 1.5; }}
     </style>
 </head>
 <body>
     <div class="container">
+        <div class="brand">Gitduda</div>
         <h1>Authorization Failed</h1>
         <p>{}</p>
     </div>
@@ -682,21 +830,25 @@ mod tests {
     // --- post-sign-in page -------------------------------------------------
 
     #[test]
-    fn success_page_embeds_background_artwork_as_data_uri() {
+    fn success_page_embeds_gitduda_icon_as_data_uri() {
         use base64::Engine as _;
         let html = LoopbackServer::success_page_html();
 
         let start = html
-            .find("data:image/jpeg;base64,")
-            .expect("background is inlined as a JPEG data URI");
-        let payload = &html[start + "data:image/jpeg;base64,".len()..];
+            .find("data:image/png;base64,")
+            .expect("Gitduda icon is inlined as a PNG data URI");
+        let payload = &html[start + "data:image/png;base64,".len()..];
         let end = payload.find('"').expect("data URI is quoted");
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(&payload[..end])
             .expect("payload is valid base64");
 
-        assert_eq!(bytes, LoopbackServer::OAUTH_BACKGROUND_JPEG);
-        assert_eq!(&bytes[..2], &[0xFF, 0xD8], "embedded asset is a JPEG");
+        assert_eq!(bytes, LoopbackServer::GITDUDA_ICON_PNG);
+        assert_eq!(
+            &bytes[..8],
+            &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A],
+            "embedded asset is a PNG"
+        );
         assert!(
             bytes.len() > 10_000,
             "asset is the real artwork, not a stub"
@@ -709,6 +861,8 @@ mod tests {
         assert!(html.contains("<title>Authorization Successful</title>"));
         assert!(html.contains("Authorization Successful</h1>"));
         assert!(html.contains("return to Gitduda"));
+        assert!(html.contains("class=\"hero-icon\""));
+        assert!(html.contains("alt=\"Gitduda\""));
         assert!(html.contains("window.close()"));
         // format! braces must all have been consumed — no CSS left doubled.
         assert!(!html.contains("{{") && !html.contains("}}"));
