@@ -130,15 +130,16 @@ describe('gn-ai-routing-ledger', () => {
     expect(el.ledgerEntries.length).to.equal(0);
   });
 
-  it('stacks tier info above provider pills without overlap or horizontal overflow', async () => {
+  it('renders clean tier select controls without horizontal overflow and supports override and reset', async () => {
     mockResponses.get_ai_providers = [
       { providerType: 'ollama', name: 'Ollama', available: true, probed: true, requiresApiKey: false, hasApiKey: false, endpoint: 'http://localhost:11434', models: [], selectedModel: null },
       { providerType: 'lm_studio', name: 'LM Studio', available: false, probed: true, requiresApiKey: false, hasApiKey: false, endpoint: 'http://localhost:1234', models: [], selectedModel: null },
-      { providerType: 'openai', name: 'OpenAI', available: false, probed: true, requiresApiKey: true, hasApiKey: false, endpoint: 'https://api.openai.com', models: [], selectedModel: null },
+      { providerType: 'open_ai', name: 'OpenAI', available: false, probed: true, requiresApiKey: true, hasApiKey: false, endpoint: 'https://api.openai.com', models: [], selectedModel: null },
       { providerType: 'anthropic', name: 'Anthropic Claude', available: true, probed: true, requiresApiKey: true, hasApiKey: true, endpoint: 'https://api.anthropic.com', models: [], selectedModel: null },
       { providerType: 'github_copilot', name: 'GitHub Copilot CLI', available: false, probed: true, requiresApiKey: false, hasApiKey: false, endpoint: 'https://api.githubcopilot.com', models: [], selectedModel: null },
-      { providerType: 'google', name: 'Google Gemini', available: false, probed: true, requiresApiKey: true, hasApiKey: false, endpoint: 'https://generativelanguage.googleapis.com', models: [], selectedModel: null },
+      { providerType: 'google_gemini', name: 'Google Gemini', available: false, probed: true, requiresApiKey: true, hasApiKey: false, endpoint: 'https://generativelanguage.googleapis.com', models: [], selectedModel: null },
     ];
+    mockResponses.get_active_ai_provider = 'anthropic';
 
     const wrapper = await fixture<HTMLDivElement>(
       html`<div style="width: 560px;"><gn-ai-routing-ledger></gn-ai-routing-ledger></div>`,
@@ -151,21 +152,56 @@ describe('gn-ai-routing-ledger', () => {
     const cardRect = card.getBoundingClientRect();
     const tierRows = Array.from(el.shadowRoot!.querySelectorAll<HTMLElement>('.tier-row'));
     expect(tierRows.length).to.equal(3);
+    expect(card.querySelector('.routing-custom-count')).to.be.null;
+    expect(card.querySelector('#reset-all-routes-btn')).to.be.null;
 
     for (const row of tierRows) {
-      const infoRect = row.querySelector<HTMLElement>('.tier-info')!.getBoundingClientRect();
+      const select = row.querySelector<HTMLSelectElement>('select.tier-provider-select')!;
+      expect(select).to.exist;
+      expect(select.options.length).to.equal(7);
+      expect(select.options[0].value).to.equal('');
+      expect(select.options[0].textContent!.trim()).to.equal('Default (Anthropic Claude)');
+      expect(select.options[1].textContent!.trim()).to.equal('Ollama');
+      expect(select.textContent).to.not.include('Local');
+      expect(select.textContent).to.not.include('Cloud');
+
       const controlsRect = row.querySelector<HTMLElement>('.tier-controls')!.getBoundingClientRect();
-
-      expect(controlsRect.top).to.be.at.least(infoRect.bottom);
-      expect(infoRect.width).to.be.greaterThan(cardRect.width * 0.7);
-
-      const pills = Array.from(row.querySelectorAll<HTMLElement>('.tier-provider-btn'));
-      expect(pills.length).to.equal(7);
-      for (const pill of pills) {
-        const pillRect = pill.getBoundingClientRect();
-        expect(pillRect.right).to.be.at.most(cardRect.right + 1);
-      }
+      expect(controlsRect.right).to.be.at.most(cardRect.right + 1);
+      expect(row.querySelector('.tier-model-input')).to.be.null;
     }
+
+    const fastSelect = tierRows[0].querySelector<HTMLSelectElement>('select.tier-provider-select')!;
+    fastSelect.value = 'open_ai';
+    fastSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitUntil(() => el.taskRoutes.fast_text?.provider === 'open_ai');
+    await el.updateComplete;
+
+    expect(card.querySelector('.routing-custom-count')!.textContent!.trim()).to.equal('1 customized');
+    expect(card.querySelector('#reset-all-routes-btn')).to.exist;
+
+    const modelInput = tierRows[0].querySelector<HTMLInputElement>('.tier-model-input')!;
+    expect(modelInput).to.exist;
+    expect(modelInput.getBoundingClientRect().right).to.be.at.most(cardRect.right + 1);
+    modelInput.value = 'gpt-4o-mini';
+    modelInput.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitUntil(() => el.taskRoutes.fast_text?.model === 'gpt-4o-mini');
+
+    const rowResetBtn = tierRows[0].querySelector<HTMLButtonElement>('.tier-reset-btn')!;
+    expect(rowResetBtn).to.exist;
+    rowResetBtn.click();
+    await waitUntil(() => !el.taskRoutes.fast_text);
+    await el.updateComplete;
+
+    expect(card.querySelector('.routing-custom-count')).to.be.null;
+
+    await el.handleTierProviderChange('code_review', 'google_gemini');
+    await el.updateComplete;
+    expect(card.querySelector('.routing-custom-count')!.textContent!.trim()).to.equal('1 customized');
+
+    card.querySelector<HTMLButtonElement>('#reset-all-routes-btn')!.click();
+    await waitUntil(() => !el.taskRoutes.code_review);
+    await el.updateComplete;
+    expect(card.querySelector('.routing-custom-count')).to.be.null;
   });
 
   it('does not invoke get_ai_providers or get_active_ai_provider when managedByParent is true', async () => {
@@ -217,5 +253,82 @@ describe('gn-ai-routing-ledger', () => {
     );
     expect(el.shadowRoot!.querySelector('#privacy-guarantee-badge')!.classList.contains('local')).to
       .be.true;
+  });
+
+  it('expands a ledger entry to inspect Prompt and Response tabs and failed error details', async () => {
+    mockResponses.get_ai_ledger = [
+      {
+        id: 1,
+        timestamp: 1710000000,
+        feature: 'commit_message',
+        taskTier: 'fast_text',
+        providerType: 'github_copilot',
+        model: 'mai-code-2-flash',
+        isLocal: false,
+        promptBytes: 600,
+        responseBytes: 42,
+        estimatedTokens: 160,
+        durationMs: 850,
+        success: true,
+        errorMessage: null,
+        promptPreview: 'Generate commit message...',
+        promptText: 'Full prompt with 14 staged files',
+        responseText: 'feat(ai): inspect full prompt and response',
+      },
+      {
+        id: 2,
+        timestamp: 1710000010,
+        feature: 'vibe_check',
+        taskTier: 'code_review',
+        providerType: 'github_copilot',
+        model: 'mai-code-2-flash',
+        isLocal: false,
+        promptBytes: 300,
+        responseBytes: 0,
+        estimatedTokens: 75,
+        durationMs: 410,
+        success: false,
+        errorMessage: 'Empty response from AI',
+        promptPreview: 'Check staged diff...',
+        promptText: '=== System Prompt ===\nCheck diff',
+        responseText: null,
+      },
+    ];
+
+    const el = await fixture<GnAiRoutingLedger>(
+      html`<gn-ai-routing-ledger .managedByParent=${true}></gn-ai-routing-ledger>`,
+    );
+    await el.refreshAll();
+    await el.updateComplete;
+
+    const inspectButtons = el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.toggle-preview-btn');
+    expect(inspectButtons.length).to.equal(2);
+    expect(inspectButtons[0].textContent!.trim()).to.equal('Inspect');
+
+    inspectButtons[0].click();
+    await el.updateComplete;
+
+    const detailRow = el.shadowRoot!.querySelector<HTMLElement>('.ledger-detail-row[data-detail-entry-id="1"]');
+    expect(detailRow).to.exist;
+    expect(detailRow!.querySelector('.ledger-payload')!.textContent).to.equal(
+      'Full prompt with 14 staged files',
+    );
+
+    const responseTab = detailRow!.querySelector<HTMLButtonElement>('.ledger-tab-btn[data-tab="response"]')!;
+    responseTab.click();
+    await el.updateComplete;
+
+    expect(detailRow!.querySelector('.ledger-payload')!.textContent).to.equal(
+      'feat(ai): inspect full prompt and response',
+    );
+
+    inspectButtons[1].click();
+    await el.updateComplete;
+    const failedRow = el.shadowRoot!.querySelector<HTMLElement>('.ledger-detail-row[data-detail-entry-id="2"]')!;
+    failedRow.querySelector<HTMLButtonElement>('.ledger-tab-btn[data-tab="response"]')!.click();
+    await el.updateComplete;
+    expect(failedRow.querySelector('.ledger-error-banner')!.textContent).to.equal(
+      'Empty response from AI',
+    );
   });
 });

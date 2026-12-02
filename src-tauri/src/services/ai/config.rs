@@ -142,6 +142,10 @@ pub struct AiConfig {
     #[serde(default)]
     pub task_routes: HashMap<AiTaskTier, AiTaskRoute>,
 
+    /// Optional user-defined instructions appended when generating commit messages
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_prompt: Option<String>,
+
     /// Provider-specific keyring read failures. This is runtime state only;
     /// non-secret AI settings remain usable when one provider's key is unreadable.
     #[serde(skip)]

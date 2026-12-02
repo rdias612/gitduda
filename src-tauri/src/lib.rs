@@ -736,6 +736,8 @@ pub fn run() {
             commands::ai::set_ai_provider,
             commands::ai::set_ai_api_key,
             commands::ai::set_ai_model,
+            commands::ai::get_ai_commit_prompt,
+            commands::ai::set_ai_commit_prompt,
             commands::ai::set_ai_executable_path,
             commands::ai::test_ai_provider,
             commands::ai::auto_detect_ai_providers,

@@ -264,6 +264,18 @@ pub trait AiProvider: Send + Sync {
     }
 }
 
+/// Default instructions for commit message generation (without trailing diff header).
+pub const DEFAULT_COMMIT_MESSAGE_INSTRUCTIONS: &str = r#"Generate a concise git commit message for the following diff.
+Use conventional commit format: type(scope): description
+Types: feat, fix, docs, style, refactor, test, chore
+
+Rules:
+- Summary line should be 50 characters or less
+- Use imperative mood ("add" not "added")
+- Do not end summary with a period
+- If the change is simple, just provide the summary
+- Only add a body if the change needs explanation"#;
+
 /// The commit message generation prompt
 pub const COMMIT_MESSAGE_PROMPT: &str = r#"Generate a concise git commit message for the following diff.
 Use conventional commit format: type(scope): description
@@ -278,6 +290,15 @@ Rules:
 
 Diff:
 "#;
+
+/// Commit message prompt configuration exposed to Settings UI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiCommitPromptInfo {
+    pub prompt: String,
+    pub default_prompt: String,
+    pub is_custom: bool,
+}
 
 /// Maximum diff size, in BYTES, to send to the AI provider.
 pub const MAX_DIFF_BYTES: usize = 12000;
@@ -987,6 +1008,37 @@ impl AiService {
         self.save_config()
     }
 
+    /// Get commit message prompt info for Settings (pre-filled with default if custom is unset).
+    pub fn get_commit_prompt_info(&self) -> AiCommitPromptInfo {
+        let is_custom = self.config.commit_prompt.is_some();
+        let prompt = self
+            .config
+            .commit_prompt
+            .clone()
+            .unwrap_or_else(|| DEFAULT_COMMIT_MESSAGE_INSTRUCTIONS.to_string());
+        AiCommitPromptInfo {
+            prompt,
+            default_prompt: DEFAULT_COMMIT_MESSAGE_INSTRUCTIONS.to_string(),
+            is_custom,
+        }
+    }
+
+    /// Get optional user-defined instructions for commit message generation.
+    pub fn get_commit_prompt(&self) -> Option<String> {
+        self.config.commit_prompt.clone()
+    }
+
+    /// Set or reset user-defined instructions for commit message generation.
+    pub fn set_commit_prompt(&mut self, prompt: Option<String>) -> Result<(), String> {
+        self.ensure_config_save_allowed()?;
+        self.config.commit_prompt = prompt
+            .map(|value| value.trim().to_string())
+            .filter(|value| {
+                !value.is_empty() && value != DEFAULT_COMMIT_MESSAGE_INSTRUCTIONS.trim()
+            });
+        self.save_config()
+    }
+
     /// Why an AI request would fail right now, or `None` if it would succeed.
     pub async fn unavailable_reason(&self) -> Option<String> {
         self.resolve_provider().await.err()
@@ -1173,20 +1225,56 @@ impl AiService {
             diff
         };
 
+        let custom_prompt = self
+            .config
+            .commit_prompt
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
         let model_name = model_override
             .clone()
             .unwrap_or_else(|| provider_type.default_model().to_string());
         let is_local = self.is_local_provider(provider_type);
-        let prompt_bytes = COMMIT_MESSAGE_PROMPT.len() + truncated_diff.len();
-        let start = std::time::Instant::now();
+        let (full_prompt, result) = if let Some(custom) = custom_prompt {
+            let user_prompt = format!("{custom}\n\nDiff:\n{truncated_diff}");
+            let start = std::time::Instant::now();
+            let raw_result = provider
+                .generate_text_in_dir(
+                    "You are a helpful assistant that generates concise git commit messages.",
+                    &user_prompt,
+                    model_override.as_deref(),
+                    Some(1000),
+                    cwd,
+                )
+                .await
+                .and_then(|text| parse_commit_message_text(&text));
+            (
+                user_prompt,
+                (raw_result, start.elapsed().as_millis() as u64),
+            )
+        } else {
+            let full_prompt = format!("{COMMIT_MESSAGE_PROMPT}{truncated_diff}");
+            let start = std::time::Instant::now();
+            let msg_result = provider
+                .generate_commit_message_in_dir(&truncated_diff, model_override.as_deref(), cwd)
+                .await;
+            (
+                full_prompt,
+                (msg_result, start.elapsed().as_millis() as u64),
+            )
+        };
 
-        let result = provider
-            .generate_commit_message_in_dir(&truncated_diff, model_override.as_deref(), cwd)
-            .await;
-
-        let duration_ms = start.elapsed().as_millis() as u64;
+        let prompt_bytes = full_prompt.len();
+        let (result, duration_ms) = result;
         match &result {
             Ok(msg) => {
+                let response_text = match &msg.body {
+                    Some(body) if !body.trim().is_empty() => {
+                        format!("{}\n\n{}", msg.summary, body)
+                    }
+                    _ => msg.summary.clone(),
+                };
                 let response_bytes =
                     msg.summary.len() + msg.body.as_ref().map(|b| b.len()).unwrap_or(0);
                 self.record_ledger_entry(NewAiLedgerEntry {
@@ -1200,7 +1288,8 @@ impl AiService {
                     duration_ms,
                     success: true,
                     error_message: None,
-                    prompt: truncated_diff,
+                    prompt: full_prompt,
+                    response: Some(response_text),
                 });
             }
             Err(err) => {
@@ -1215,7 +1304,8 @@ impl AiService {
                     duration_ms,
                     success: false,
                     error_message: Some(err.clone()),
-                    prompt: truncated_diff,
+                    prompt: full_prompt,
+                    response: None,
                 });
             }
         }
@@ -1262,6 +1352,11 @@ impl AiService {
             .unwrap_or_else(|| provider_type.default_model().to_string());
         let is_local = self.is_local_provider(provider_type);
         let prompt_bytes = system_prompt.len() + user_prompt.len();
+        let full_prompt = if system_prompt.is_empty() {
+            user_prompt.to_string()
+        } else {
+            format!("=== System Prompt ===\n{system_prompt}\n\n=== User Prompt ===\n{user_prompt}")
+        };
         let start = std::time::Instant::now();
 
         let result = provider
@@ -1288,7 +1383,8 @@ impl AiService {
                     duration_ms,
                     success: true,
                     error_message: None,
-                    prompt: user_prompt.to_string(),
+                    prompt: full_prompt,
+                    response: Some(response.clone()),
                 });
             }
             Err(err) => {
@@ -1303,7 +1399,8 @@ impl AiService {
                     duration_ms,
                     success: false,
                     error_message: Some(err.clone()),
-                    prompt: user_prompt.to_string(),
+                    prompt: full_prompt,
+                    response: None,
                 });
             }
         }
@@ -1394,6 +1491,51 @@ pub(crate) fn truncate_at_char_boundary(s: &str, max_bytes: usize) -> &str {
 /// Create the AI service state
 pub fn create_ai_state(config_dir: PathBuf) -> AiState {
     Arc::new(RwLock::new(AiService::new(config_dir)))
+}
+
+/// Parse a plain-text LLM response into a commit summary and optional body.
+pub(crate) fn parse_commit_message_text(text: &str) -> Result<GeneratedCommitMessage, String> {
+    let text = text.trim();
+    let text = text
+        .strip_prefix("```")
+        .and_then(|inner| inner.strip_suffix("```"))
+        .unwrap_or(text)
+        .trim();
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.is_empty() {
+        return Err("Empty response from AI".to_string());
+    }
+    let summary = lines
+        .iter()
+        .find(|line| !line.trim().is_empty())
+        .map(|line| line.trim().to_string())
+        .ok_or("No commit message generated")?;
+    let body = if lines.len() > 2 {
+        let body_start = lines
+            .iter()
+            .position(|line| line.trim().is_empty())
+            .map(|index| index + 1)
+            .unwrap_or(lines.len());
+        if body_start < lines.len() {
+            let body_text = lines[body_start..]
+                .iter()
+                .map(|line| line.trim())
+                .collect::<Vec<_>>()
+                .join("\n")
+                .trim()
+                .to_string();
+            if body_text.is_empty() {
+                None
+            } else {
+                Some(body_text)
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    Ok(GeneratedCommitMessage { summary, body })
 }
 
 #[cfg(test)]
@@ -1894,6 +2036,9 @@ rl.on('line', (line) => {
         assert!(!badge.is_local);
         assert_eq!(badge.tier, Some(AiTaskTier::FastText));
 
+        service
+            .set_commit_prompt(Some("Write in Portuguese (pt-BR)".to_string()))
+            .unwrap();
         let _ = service
             .generate_commit_message("diff --git a/x b/x".to_string())
             .await
@@ -1913,8 +2058,16 @@ rl.on('line', (line) => {
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].feature, "vibe_check");
         assert_eq!(entries[0].task_tier, AiTaskTier::CodeReview);
+        assert!(entries[0].prompt_text.contains("=== System Prompt ==="));
+        assert!(entries[0].prompt_text.contains("sys"));
+        assert!(entries[0].prompt_text.contains("user diff"));
+        assert!(entries[0].response_text.is_some());
         assert_eq!(entries[1].feature, "commit_message");
         assert_eq!(entries[1].task_tier, AiTaskTier::FastText);
+        assert!(entries[1]
+            .prompt_text
+            .contains("Write in Portuguese (pt-BR)"));
+        assert!(entries[1].response_text.is_some());
 
         let summary = service.get_privacy_summary();
         assert_eq!(summary.total_calls, 2);
@@ -2392,6 +2545,60 @@ rl.on('line', (line) => {
                 .find(|p| p.provider_type == AiProviderType::GithubCopilot)
                 .unwrap();
             assert!(copilot_after.selected_model.is_none());
+        }
+
+        #[tokio::test]
+        async fn set_commit_prompt_persists_and_clears_whitespace() {
+            let _policy = no_policy();
+            let dir = tempfile::tempdir().unwrap();
+            let store = Arc::new(MemorySecretStore::default());
+            let mut service = store_service(&dir, &store);
+
+            assert!(service.get_commit_prompt().is_none());
+            let initial_info = service.get_commit_prompt_info();
+            assert!(!initial_info.is_custom);
+            assert_eq!(initial_info.prompt, DEFAULT_COMMIT_MESSAGE_INSTRUCTIONS);
+            assert_eq!(
+                initial_info.default_prompt,
+                DEFAULT_COMMIT_MESSAGE_INSTRUCTIONS
+            );
+
+            service
+                .set_commit_prompt(Some(
+                    "  Custom commit instructions with bullet list.  ".to_string(),
+                ))
+                .unwrap();
+            assert_eq!(
+                service.get_commit_prompt().as_deref(),
+                Some("Custom commit instructions with bullet list.")
+            );
+            let custom_info = service.get_commit_prompt_info();
+            assert!(custom_info.is_custom);
+            assert_eq!(
+                custom_info.prompt,
+                "Custom commit instructions with bullet list."
+            );
+
+            let loaded = AiConfig::load_with(dir.path(), store.as_ref()).unwrap();
+            assert_eq!(
+                loaded.commit_prompt.as_deref(),
+                Some("Custom commit instructions with bullet list.")
+            );
+
+            // Saving unchanged default normalizes back to None (is_custom = false).
+            service
+                .set_commit_prompt(Some(DEFAULT_COMMIT_MESSAGE_INSTRUCTIONS.to_string()))
+                .unwrap();
+            assert!(service.get_commit_prompt().is_none());
+            assert!(!service.get_commit_prompt_info().is_custom);
+
+            service
+                .set_commit_prompt(Some("Custom".to_string()))
+                .unwrap();
+            service.set_commit_prompt(Some("   ".to_string())).unwrap();
+            assert!(service.get_commit_prompt().is_none());
+            let reloaded = AiConfig::load_with(dir.path(), store.as_ref()).unwrap();
+            assert!(reloaded.commit_prompt.is_none());
         }
     }
 }

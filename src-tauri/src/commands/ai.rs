@@ -5,8 +5,8 @@
 use crate::error::{GitdudaError, Result};
 use crate::services::ai::mcp_client::{self, SharedExternalServers};
 use crate::services::ai::{
-    AiLedgerEntry, AiPrivacySummary, AiProviderInfo, AiProviderType, AiService, AiState,
-    AiTaskRoute, AiTaskTier, AiUnavailable, AnalysisFinding, CommitSplitSuggestion,
+    AiCommitPromptInfo, AiLedgerEntry, AiPrivacySummary, AiProviderInfo, AiProviderType, AiService,
+    AiState, AiTaskRoute, AiTaskTier, AiUnavailable, AnalysisFinding, CommitSplitSuggestion,
     ConflictExplanation, ConflictResolutionSuggestion, FindingCategory, GeneratedChangelog,
     GeneratedCommitMessage, GeneratedPrDescription, ReflogMatch, RiskLevel, Severity,
     StagedAnalysis, CHANGELOG_PROMPT, COMMIT_SPLIT_PROMPT, CONFLICT_EXPLAIN_PROMPT,
@@ -90,6 +90,22 @@ pub async fn set_ai_model(
     let mut service = state.write().await;
     service
         .set_model(provider_type, model)
+        .map_err(GitdudaError::OperationFailed)
+}
+
+/// Get commit message prompt configuration (pre-filled with default if unset)
+#[command]
+pub async fn get_ai_commit_prompt(state: State<'_, AiState>) -> Result<AiCommitPromptInfo> {
+    let service = state.read().await;
+    Ok(service.get_commit_prompt_info())
+}
+
+/// Set or clear optional user-defined instructions for commit message generation
+#[command]
+pub async fn set_ai_commit_prompt(state: State<'_, AiState>, prompt: Option<String>) -> Result<()> {
+    let mut service = state.write().await;
+    service
+        .set_commit_prompt(prompt)
         .map_err(GitdudaError::OperationFailed)
 }
 
@@ -948,6 +964,40 @@ fn get_staged_diff(repo_path: &str) -> Result<String> {
 
     // Convert diff to string
     let mut diff_str = String::new();
+    let delta_count = diff.deltas().len();
+    if delta_count == 0 {
+        return Ok(diff_str);
+    }
+
+    diff_str.push_str(&format!("Staged files ({delta_count}):\n"));
+    for delta in diff.deltas() {
+        let status = match delta.status() {
+            git2::Delta::Added => "A",
+            git2::Delta::Deleted => "D",
+            git2::Delta::Modified => "M",
+            git2::Delta::Renamed => "R",
+            git2::Delta::Copied => "C",
+            git2::Delta::Typechange => "T",
+            _ => "?",
+        };
+        let path = delta
+            .new_file()
+            .path()
+            .or_else(|| delta.old_file().path())
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default();
+        diff_str.push_str(&format!("- {status} {path}\n"));
+    }
+    if let Ok(stats) = diff.stats() {
+        diff_str.push_str(&format!(
+            "({} files changed, +{}/-{})\n\n",
+            stats.files_changed(),
+            stats.insertions(),
+            stats.deletions()
+        ));
+    } else {
+        diff_str.push('\n');
+    }
 
     diff.print(git2::DiffFormat::Patch, |_delta, _hunk, line| {
         if let Ok(content) = std::str::from_utf8(line.content()) {
@@ -1089,6 +1139,9 @@ mod tests {
         let result = get_staged_diff(&repo.path_str());
         assert!(result.is_ok());
         let diff = result.unwrap();
+        assert!(diff.starts_with("Staged files (2):\n"));
+        assert!(diff.contains("- A file1.txt\n"));
+        assert!(diff.contains("- A file2.txt\n"));
         assert!(diff.contains("+Content 1"));
         assert!(diff.contains("+Content 2"));
     }

@@ -1635,6 +1635,26 @@
   <source>Default (Copilot CLI)</source>
   <target>Predeterminado (Copilot CLI)</target>
 </trans-unit>
+<trans-unit id="sc0fb83f170efd19e">
+  <source>Failed to save commit message prompt</source>
+  <target>Error al guardar el prompt del mensaje de commit</target>
+</trans-unit>
+<trans-unit id="sbc1134a69fb68e8a">
+  <source>Failed to reset commit message prompt</source>
+  <target>Error al restablecer el prompt del mensaje de commit</target>
+</trans-unit>
+<trans-unit id="s06793113911675d7">
+  <source>Commit Message Prompt</source>
+  <target>Prompt del mensaje de commit</target>
+</trans-unit>
+<trans-unit id="s211c780dbd157945">
+  <source>Instructions sent to the AI when generating commit messages. Edit to customize format, detail level, or style.</source>
+  <target>Instrucciones enviadas a la IA al generar mensajes de commit. Edítalas para personalizar el formato, nivel de detalle o estilo.</target>
+</trans-unit>
+<trans-unit id="sf786171004dde79c">
+  <source>Reset to Default</source>
+  <target>Restablecer predeterminado</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

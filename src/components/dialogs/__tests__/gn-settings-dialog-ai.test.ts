@@ -21,6 +21,11 @@ let testProviderResult: unknown = null;
  */
 let aiProvidersResult: unknown[] = [];
 let activeAiProviderResult: unknown = null;
+let commitPromptResult: { prompt: string; defaultPrompt: string; isCustom: boolean } = {
+  prompt: 'Default commit prompt',
+  defaultPrompt: 'Default commit prompt',
+  isCustom: false,
+};
 let getAiProvidersHandler: ((args?: { probe?: boolean }) => Promise<unknown> | unknown) | null = null;
 let invokedCalls: Array<{ command: string; args?: unknown }> = [];
 
@@ -44,6 +49,10 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
     case 'set_ai_api_key':
       return null;
     case 'set_ai_executable_path':
+      return null;
+    case 'get_ai_commit_prompt':
+      return commitPromptResult;
+    case 'set_ai_commit_prompt':
       return null;
     case 'get_app_version':
       return '0.1.0';
@@ -603,6 +612,11 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
     invokedCalls = [];
     aiProvidersResult = [];
     activeAiProviderResult = null;
+    commitPromptResult = {
+      prompt: 'Default commit prompt',
+      defaultPrompt: 'Default commit prompt',
+      isCustom: false,
+    };
     getAiProvidersHandler = null;
     testProviderResult = null;
   });
@@ -610,6 +624,11 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
   afterEach(() => {
     aiProvidersResult = [];
     activeAiProviderResult = null;
+    commitPromptResult = {
+      prompt: 'Default commit prompt',
+      defaultPrompt: 'Default commit prompt',
+      isCustom: false,
+    };
     getAiProvidersHandler = null;
     invokedCalls = [];
     settingsStore.getState().setOfflineMode(originalOffline);
@@ -953,5 +972,54 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
     } finally {
       window.removeEventListener('ai-settings-changed', listener);
     }
+  });
+
+  it('pre-fills default commit prompt, saves edits, and resets to default in AI Features settings', async () => {
+    commitPromptResult = {
+      prompt: 'Generate a concise git commit message for the following diff.',
+      defaultPrompt: 'Generate a concise git commit message for the following diff.',
+      isCustom: false,
+    };
+    aiProvidersResult = [makeCopilot()];
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`);
+    await waitUntil(
+      () =>
+        (el.shadowRoot?.querySelector<HTMLTextAreaElement>('#ai-commit-prompt-input')?.value ?? '') ===
+        'Generate a concise git commit message for the following diff.',
+      'default commit prompt did not pre-fill #ai-commit-prompt-input',
+    );
+
+    const textarea = el.shadowRoot!.querySelector<HTMLTextAreaElement>('#ai-commit-prompt-input')!;
+    const saveBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-commit-prompt-save')!;
+    const resetBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-commit-prompt-reset')!;
+    expect(resetBtn.disabled).to.be.true;
+    expect(textarea.getAttribute('placeholder')).to.be.null;
+
+    textarea.value = '  Custom prompt with detailed bullet points.  ';
+    textarea.dispatchEvent(new Event('input'));
+    await el.updateComplete;
+    expect(resetBtn.disabled).to.be.false;
+
+    invokedCalls = [];
+    saveBtn.click();
+    await waitUntil(
+      () => invokedCalls.some((c) => c.command === 'set_ai_commit_prompt'),
+      'set_ai_commit_prompt was not invoked on Save',
+    );
+    expect(invokedCalls.find((c) => c.command === 'set_ai_commit_prompt')?.args).to.deep.equal({
+      prompt: 'Custom prompt with detailed bullet points.',
+    });
+
+    invokedCalls = [];
+    resetBtn.click();
+    await waitUntil(
+      () => textarea.value === 'Generate a concise git commit message for the following diff.',
+      'textarea did not restore default prompt after clicking Reset to Default',
+    );
+    expect(invokedCalls.find((c) => c.command === 'set_ai_commit_prompt')?.args).to.deep.equal({
+      prompt: null,
+    });
+    expect(resetBtn.disabled).to.be.true;
   });
 });

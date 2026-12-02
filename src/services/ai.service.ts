@@ -460,6 +460,31 @@ export async function setAiModel(
 }
 
 /**
+ * Commit message prompt configuration returned by the backend
+ */
+export interface AiCommitPromptInfo {
+  prompt: string;
+  defaultPrompt: string;
+  isCustom: boolean;
+}
+
+/**
+ * Get commit message prompt configuration (pre-filled with default if unset)
+ */
+export async function getAiCommitPrompt(): Promise<CommandResult<AiCommitPromptInfo>> {
+  return invokeCommand<AiCommitPromptInfo>('get_ai_commit_prompt');
+}
+
+/**
+ * Set or reset user-defined instructions for commit message generation
+ */
+export async function setAiCommitPrompt(
+  prompt: string | null
+): Promise<CommandResult<void>> {
+  return invokeCommand<void>('set_ai_commit_prompt', { prompt });
+}
+
+/**
  * Test if a provider is available
  *
  * Gated on the provider *named here*, not the active one: "Test" on the OpenAI
@@ -815,6 +840,8 @@ export interface AiLedgerEntry {
   success: boolean;
   errorMessage: string | null;
   promptPreview: string;
+  promptText?: string;
+  responseText?: string | null;
 }
 
 /**
