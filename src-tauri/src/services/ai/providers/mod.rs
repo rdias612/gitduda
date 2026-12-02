@@ -1,5 +1,6 @@
 //! AI provider implementations
 
+pub(crate) mod acp_client;
 mod anthropic;
 mod gemini;
 mod github_copilot;
