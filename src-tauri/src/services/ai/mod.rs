@@ -409,6 +409,8 @@ pub struct StagedAnalysis {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GeneratedPrDescription {
+    #[serde(default)]
+    pub title: String,
     pub body: String,
 }
 
@@ -460,9 +462,12 @@ Diff:
 "#;
 
 /// System prompt for PR description generation
-pub const PR_DESCRIPTION_PROMPT: &str = r#"Generate a pull request description in Markdown based on the following commits and diff statistics. Return ONLY the markdown body (no JSON wrapper).
+pub const PR_DESCRIPTION_PROMPT: &str = r#"Generate a pull request title and description based on the following commits and diff statistics. Return ONLY a JSON object (no markdown fences) with this structure:
+{"title": "...", "body": "..."}
 
-Structure:
+Field rules:
+- title: Concise pull request title (maximum 72 characters, present tense, summarizing the overall purpose of the PR). If the provided PR Title is already specific (non-empty and not "Untitled PR" or "Untitled MR"), refine it or keep it coherent; if it is empty, "Untitled PR", or "Untitled MR", generate an appropriate title.
+- body: Markdown description following this exact structure:
 ## Summary
 2-3 sentences describing what this PR does and why.
 
@@ -474,7 +479,7 @@ Structure:
 - What should be tested
 - Any areas of risk
 
-Rules:
+Rules for body:
 - Focus on "what" and "why", not "how"
 - Keep it concise — no more than 15 bullets total
 - Use present tense ("Adds", "Fixes", "Updates")

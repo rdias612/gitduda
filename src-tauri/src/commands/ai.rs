@@ -710,9 +710,32 @@ pub async fn generate_pr_description(
         .await
         .map_err(GitdudaError::OperationFailed)?;
 
-    Ok(GeneratedPrDescription {
-        body: response.trim().to_string(),
-    })
+    let fallback_title = {
+        let trimmed = title.trim();
+        if trimmed.is_empty() || trimmed == "Untitled PR" || trimmed == "Untitled MR" {
+            ""
+        } else {
+            trimmed
+        }
+    };
+
+    Ok(parse_pr_description(&response, fallback_title))
+}
+
+fn parse_pr_description(response: &str, fallback_title: &str) -> GeneratedPrDescription {
+    let trimmed = response.trim();
+    let json_str = strip_code_fences(trimmed);
+    if let Ok(mut parsed) = serde_json::from_str::<GeneratedPrDescription>(json_str) {
+        if parsed.title.trim().is_empty() && !fallback_title.is_empty() {
+            parsed.title = fallback_title.to_string();
+        }
+        return parsed;
+    }
+
+    GeneratedPrDescription {
+        title: fallback_title.to_string(),
+        body: trimmed.to_string(),
+    }
 }
 
 /// Suggest splitting staged changes into multiple commits
@@ -1450,5 +1473,48 @@ mod tests {
         let result = parse_reflog_match(response);
         assert!(result.is_ok());
         assert_eq!(result.unwrap().index, 5);
+    }
+
+    // ========================================================================
+    // parse_pr_description Tests
+    // ========================================================================
+
+    #[test]
+    fn test_parse_pr_description_valid_json() {
+        let response = r###"{"title": "Add AI PR title generation", "body": "## Summary\nAdds title generation."}"###;
+        let parsed = parse_pr_description(response, "");
+        assert_eq!(parsed.title, "Add AI PR title generation");
+        assert_eq!(parsed.body, "## Summary\nAdds title generation.");
+    }
+
+    #[test]
+    fn test_parse_pr_description_with_code_fences() {
+        let response = "```json\n{\"title\": \"Fix auth timeout\", \"body\": \"## Summary\\nFixes timeout.\"}\n```";
+        let parsed = parse_pr_description(response, "");
+        assert_eq!(parsed.title, "Fix auth timeout");
+        assert_eq!(parsed.body, "## Summary\nFixes timeout.");
+    }
+
+    #[test]
+    fn test_parse_pr_description_missing_title() {
+        let response = r###"{"body": "## Summary\nUpdates dependencies."}"###;
+        let parsed_empty_fallback = parse_pr_description(response, "");
+        assert_eq!(parsed_empty_fallback.title, "");
+        assert_eq!(parsed_empty_fallback.body, "## Summary\nUpdates dependencies.");
+
+        let parsed_with_fallback = parse_pr_description(response, "Update deps");
+        assert_eq!(parsed_with_fallback.title, "Update deps");
+        assert_eq!(parsed_with_fallback.body, "## Summary\nUpdates dependencies.");
+    }
+
+    #[test]
+    fn test_parse_pr_description_markdown_fallback() {
+        let response = "  ## Summary\nPure markdown response.\n\n## Changes\n- Updated module  ";
+        let parsed = parse_pr_description(response, "Existing title");
+        assert_eq!(parsed.title, "Existing title");
+        assert_eq!(
+            parsed.body,
+            "## Summary\nPure markdown response.\n\n## Changes\n- Updated module"
+        );
     }
 }

@@ -599,6 +599,7 @@ export interface StagedAnalysis {
 }
 
 export interface GeneratedPrDescription {
+  title: string;
   body: string;
 }
 
