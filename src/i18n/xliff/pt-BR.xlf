@@ -1599,6 +1599,14 @@
   <source>copilot (PATH)</source>
   <target>copilot (CAMINHO)</target>
 </trans-unit>
+<trans-unit id="sb7c3770a2015812f">
+  <source>Not checked</source>
+  <target>Não verificado</target>
+</trans-unit>
+<trans-unit id="sb125541d4eda42fb">
+  <source>Click Test to verify Copilot CLI authentication</source>
+  <target>Clique em Testar para verificar a autenticação do Copilot CLI</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

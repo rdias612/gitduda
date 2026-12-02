@@ -20,13 +20,21 @@ let testProviderResult: unknown = null;
  * `probed` is the backend's answer and the dialog re-asks for it.
  */
 let aiProvidersResult: unknown[] = [];
+let activeAiProviderResult: unknown = null;
+let getAiProvidersHandler: ((args?: { probe?: boolean }) => Promise<unknown> | unknown) | null = null;
+let invokedCalls: Array<{ command: string; args?: unknown }> = [];
 
-const mockInvoke: MockInvoke = async (command: string) => {
+const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
+  invokedCalls.push({ command, args });
   if (command === 'plugin:notification|is_permission_granted') return false;
 
   switch (command) {
     case 'get_ai_providers':
-      return aiProvidersResult;
+      return getAiProvidersHandler
+        ? getAiProvidersHandler(args as { probe?: boolean } | undefined)
+        : aiProvidersResult;
+    case 'get_active_ai_provider':
+      return activeAiProviderResult;
     case 'test_ai_provider':
       return testProviderResult;
     case 'set_ai_model':
@@ -464,5 +472,301 @@ describe('gn-settings-dialog provider status label, driven through the dialog', 
     expect(label).to.not.contain('remote allowlist');
     expect(label).to.not.contain('offline');
     expect(label).to.contain('(Not checked)');
+  });
+});
+
+describe('gn-settings-dialog progressive AI loading and UX', () => {
+  let originalOffline: boolean;
+  let originalAllowlist: string[];
+
+  function makeProvider(overrides: Partial<AiProviderInfo> = {}): AiProviderInfo {
+    return {
+      providerType: 'open_ai',
+      name: 'OpenAI',
+      available: false,
+      probed: false,
+      requiresApiKey: true,
+      hasApiKey: false,
+      endpoint: 'https://api.openai.com/v1',
+      models: [],
+      selectedModel: null,
+      ...overrides,
+    };
+  }
+
+  function makeCopilot(overrides: Partial<AiProviderInfo> = {}): AiProviderInfo {
+    return makeProvider({
+      providerType: 'github_copilot',
+      name: 'GitHub Copilot CLI',
+      requiresApiKey: false,
+      hasApiKey: false,
+      endpoint: 'https://api.githubcopilot.com',
+      executablePath: 'copilot',
+      cliStatus: {
+        state: 'unchecked',
+        resolvedPath: '/usr/bin/copilot',
+        accountLabel: null,
+        message: null,
+      },
+      ...overrides,
+    });
+  }
+
+  function findAiSettingRow(el: GnSettingsDialog, settingName: string): Element | undefined {
+    return Array.from(el.shadowRoot?.querySelectorAll('#ai-features-section .setting-row') ?? []).find(
+      (row) => row.querySelector('.setting-name')?.textContent?.trim() === settingName,
+    );
+  }
+
+  beforeEach(() => {
+    const store = settingsStore.getState();
+    originalOffline = store.offlineMode;
+    originalAllowlist = store.remoteAllowlist;
+    invokedCalls = [];
+    aiProvidersResult = [];
+    activeAiProviderResult = null;
+    getAiProvidersHandler = null;
+    testProviderResult = null;
+  });
+
+  afterEach(() => {
+    aiProvidersResult = [];
+    activeAiProviderResult = null;
+    getAiProvidersHandler = null;
+    invokedCalls = [];
+    settingsStore.getState().setOfflineMode(originalOffline);
+    settingsStore.getState().setRemoteAllowlist(originalAllowlist);
+  });
+
+  it('calls get_ai_providers with { probe: false } once on open and renders API key and Copilot CLI inputs immediately', async () => {
+    aiProvidersResult = [
+      makeCopilot(),
+      makeProvider({ providerType: 'open_ai', name: 'OpenAI' }),
+      makeProvider({
+        providerType: 'anthropic',
+        name: 'Anthropic Claude',
+        endpoint: 'https://api.anthropic.com',
+      }),
+    ];
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`);
+    await waitUntil(
+      () => el.shadowRoot?.querySelector('#ai-features-section input[type="password"]') !== null,
+      'API key inputs did not render immediately from snapshot',
+    );
+    const ledger = el.shadowRoot?.querySelector('gn-ai-routing-ledger') as
+      | (HTMLElement & { updateComplete: Promise<unknown> })
+      | null;
+    expect(ledger).to.exist;
+    await ledger!.updateComplete;
+    await el.updateComplete;
+    await new Promise((r) => setTimeout(r, 0));
+
+    const getProvidersCalls = invokedCalls.filter((c) => c.command === 'get_ai_providers');
+    expect(getProvidersCalls).to.deep.equal([
+      { command: 'get_ai_providers', args: { probe: false } },
+    ]);
+    const getActiveCalls = invokedCalls.filter((c) => c.command === 'get_active_ai_provider');
+    expect(getActiveCalls).to.have.length(1);
+
+    const apiKeyInputs = el.shadowRoot!.querySelectorAll('#ai-features-section input[type="password"]');
+    expect(apiKeyInputs.length).to.equal(2);
+    const copilotInput = el.shadowRoot!.querySelector<HTMLInputElement>(
+      '#ai-features-section input[placeholder="copilot (PATH)"]',
+    );
+    expect(copilotInput).to.exist;
+    expect(copilotInput!.value).to.equal('copilot');
+  });
+
+  it('triggers a single progressive probe on switching to ai-features while keeping inputs visible and showing Checking...', async () => {
+    const snapshotProviders = [
+      makeCopilot(),
+      makeProvider({ providerType: 'open_ai', name: 'OpenAI' }),
+    ];
+    let resolveProbe!: (value: unknown[]) => void;
+    const pendingProbe = new Promise<unknown[]>((resolve) => {
+      resolveProbe = resolve;
+    });
+
+    getAiProvidersHandler = (args) => (args?.probe ? pendingProbe : snapshotProviders);
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`);
+    await waitUntil(
+      () => el.shadowRoot?.querySelector('#ai-features-section input[type="password"]') !== null,
+      'snapshot inputs did not render',
+    );
+    await el.updateComplete;
+
+    expect(
+      invokedCalls.filter(
+        (c) =>
+          c.command === 'get_ai_providers' &&
+          (c.args as { probe?: boolean } | undefined)?.probe === true,
+      ),
+    ).to.have.length(0);
+
+    const aiTab = el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-features-tab');
+    expect(aiTab).to.exist;
+    aiTab!.click();
+    await el.updateComplete;
+
+    const probeCalls = invokedCalls.filter(
+      (c) =>
+        c.command === 'get_ai_providers' &&
+        (c.args as { probe?: boolean } | undefined)?.probe === true,
+    );
+    expect(probeCalls).to.have.length(1);
+
+    const aiSection = el.shadowRoot!.querySelector<HTMLElement>('#ai-features-section');
+    expect(aiSection).to.exist;
+    expect(aiSection!.hidden).to.be.false;
+    expect(el.shadowRoot!.querySelector('#ai-features-section input[type="password"]')).to.exist;
+    expect(
+      el.shadowRoot!.querySelector('#ai-features-section input[placeholder="copilot (PATH)"]'),
+    ).to.exist;
+
+    const refreshRow = findAiSettingRow(el, 'Local Providers');
+    expect(refreshRow).to.exist;
+    const refreshBtn = refreshRow!.querySelector<HTMLButtonElement>('button');
+    expect(refreshBtn).to.exist;
+    expect(refreshBtn!.disabled).to.be.true;
+    expect(refreshBtn!.textContent?.trim()).to.equal('Checking...');
+
+    resolveProbe([
+      makeCopilot({
+        available: true,
+        probed: true,
+        cliStatus: {
+          state: 'authenticated',
+          resolvedPath: '/usr/bin/copilot',
+          accountLabel: 'octocat',
+          message: null,
+        },
+      }),
+      makeProvider({ providerType: 'open_ai', name: 'OpenAI', probed: true }),
+    ]);
+
+    await waitUntil(
+      () =>
+        findAiSettingRow(el, 'Local Providers')?.querySelector('button')?.textContent?.trim() ===
+        'Refresh',
+      'Refresh button did not return from Checking...',
+    );
+    expect(
+      findAiSettingRow(el, 'Local Providers')!.querySelector<HTMLButtonElement>('button')!.disabled,
+    ).to.be.false;
+
+    // Switching away and back does not re-trigger the automatic probe.
+    el.shadowRoot!.querySelector<HTMLButtonElement>('#appearance-tab')?.click();
+    await el.updateComplete;
+    aiTab!.click();
+    await el.updateComplete;
+
+    expect(
+      invokedCalls.filter(
+        (c) =>
+          c.command === 'get_ai_providers' &&
+          (c.args as { probe?: boolean } | undefined)?.probe === true,
+      ),
+    ).to.have.length(1);
+  });
+
+  it('shows Not checked and keeps Test enabled for unchecked Copilot CLI, disabling only when offline or allowlist blocks', async () => {
+    settingsStore.getState().setOfflineMode(false);
+    settingsStore.getState().setRemoteAllowlist([]);
+    aiProvidersResult = [makeCopilot()];
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`);
+    await waitUntil(
+      () => findAiSettingRow(el, 'GitHub Copilot CLI') !== undefined,
+      'GitHub Copilot CLI row never rendered',
+    );
+    await el.updateComplete;
+
+    const copilotRow = findAiSettingRow(el, 'GitHub Copilot CLI')!;
+    expect(copilotRow.querySelector('.status-indicator')?.textContent?.trim()).to.equal(
+      'Not checked',
+    );
+    expect(copilotRow.querySelector('.setting-description')?.textContent?.trim()).to.equal(
+      'Click Test to verify Copilot CLI authentication',
+    );
+    expect(
+      providerStatusLabel(makeCopilot(), { offlineMode: false, remoteAllowlist: [] }),
+    ).to.equal('(Not checked)');
+
+    const testButton = Array.from(copilotRow.querySelectorAll('button')).find(
+      (btn) => btn.textContent?.trim() === 'Test',
+    );
+    expect(testButton).to.exist;
+    expect(testButton!.disabled).to.be.false;
+
+    // Offline mode disables the Copilot CLI Test button.
+    settingsStore.getState().setOfflineMode(true);
+    const offlineEl = await fixture<GnSettingsDialog>(
+      html`<gn-settings-dialog></gn-settings-dialog>`,
+    );
+    await waitUntil(
+      () => findAiSettingRow(offlineEl, 'GitHub Copilot CLI') !== undefined,
+      'GitHub Copilot CLI row never rendered in offline mode',
+    );
+    await offlineEl.updateComplete;
+
+    const offlineTestBtn = Array.from(
+      findAiSettingRow(offlineEl, 'GitHub Copilot CLI')!.querySelectorAll('button'),
+    ).find((btn) => btn.textContent?.trim() === 'Test');
+    expect(offlineTestBtn).to.exist;
+    expect(offlineTestBtn!.disabled).to.be.true;
+
+    // A remote allowlist that omits api.githubcopilot.com also disables the Test button.
+    settingsStore.getState().setOfflineMode(false);
+    settingsStore.getState().setRemoteAllowlist(['github.com']);
+    const allowlistEl = await fixture<GnSettingsDialog>(
+      html`<gn-settings-dialog></gn-settings-dialog>`,
+    );
+    await waitUntil(
+      () => findAiSettingRow(allowlistEl, 'GitHub Copilot CLI') !== undefined,
+      'GitHub Copilot CLI row never rendered with allowlist',
+    );
+    await allowlistEl.updateComplete;
+
+    const allowlistTestBtn = Array.from(
+      findAiSettingRow(allowlistEl, 'GitHub Copilot CLI')!.querySelectorAll('button'),
+    ).find((btn) => btn.textContent?.trim() === 'Test');
+    expect(allowlistTestBtn).to.exist;
+    expect(allowlistTestBtn!.disabled).to.be.true;
+  });
+
+  it('syncs #ai-provider-select value when activeProvider and aiProviders arrive in the same update', async () => {
+    aiProvidersResult = [
+      makeProvider({
+        providerType: 'ollama',
+        name: 'Ollama',
+        requiresApiKey: false,
+        probed: true,
+        available: true,
+        endpoint: 'http://localhost:11434',
+      }),
+      makeProvider({
+        providerType: 'anthropic',
+        name: 'Anthropic Claude',
+        hasApiKey: true,
+        probed: true,
+        available: true,
+        endpoint: 'https://api.anthropic.com',
+      }),
+      makeCopilot(),
+    ];
+    activeAiProviderResult = 'anthropic';
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`);
+    await waitUntil(
+      () => el.shadowRoot?.querySelector('#ai-provider-select option[value="anthropic"]') !== null,
+      '#ai-provider-select options never rendered',
+    );
+    await el.updateComplete;
+
+    const select = el.shadowRoot!.querySelector<HTMLSelectElement>('#ai-provider-select');
+    expect(select).to.exist;
+    expect(select!.value).to.equal('anthropic');
   });
 });

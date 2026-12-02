@@ -1,4 +1,4 @@
-import { expect, fixture, html } from '@open-wc/testing';
+import { expect, fixture, html, waitUntil } from '@open-wc/testing';
 import '../gn-ai-routing-ledger.ts';
 import type { GnAiRoutingLedger } from '../gn-ai-routing-ledger.ts';
 
@@ -10,7 +10,10 @@ let mockResponses: Record<string, unknown> = {};
   invoke: ((command: string, args?: unknown) => {
     invokedCommands.push({ command, args });
     if (command in mockResponses) {
-      return Promise.resolve(mockResponses[command]);
+      const value = mockResponses[command];
+      return Promise.resolve(
+        typeof value === 'function' ? (value as (a?: unknown) => unknown)(args) : value,
+      );
     }
     return Promise.resolve(null);
   }) as MockInvoke,
@@ -163,5 +166,56 @@ describe('gn-ai-routing-ledger', () => {
         expect(pillRect.right).to.be.at.most(cardRect.right + 1);
       }
     }
+  });
+
+  it('does not invoke get_ai_providers or get_active_ai_provider when managedByParent is true', async () => {
+    const el = await fixture<GnAiRoutingLedger>(
+      html`<gn-ai-routing-ledger .managedByParent=${true}></gn-ai-routing-ledger>`,
+    );
+    await el.refreshAll();
+    await el.updateComplete;
+
+    expect(invokedCommands.some((c) => c.command === 'get_ai_providers')).to.be.false;
+    expect(invokedCommands.some((c) => c.command === 'get_active_ai_provider')).to.be.false;
+    expect(invokedCommands.some((c) => c.command === 'get_ai_task_routes')).to.be.true;
+    expect(invokedCommands.some((c) => c.command === 'get_ai_ledger')).to.be.true;
+    expect(invokedCommands.some((c) => c.command === 'get_ai_privacy_summary')).to.be.true;
+  });
+
+  it('shows Loading... instead of 100% Local on #privacy-guarantee-badge before routing data loads', async () => {
+    let resolveSummary!: (value: unknown) => void;
+    const pendingSummary = new Promise((resolve) => {
+      resolveSummary = resolve;
+    });
+    mockResponses.get_ai_privacy_summary = () => pendingSummary;
+    mockResponses.get_ai_ledger = [];
+
+    const el = await fixture<GnAiRoutingLedger>(
+      html`<gn-ai-routing-ledger .managedByParent=${true}></gn-ai-routing-ledger>`,
+    );
+    await el.updateComplete;
+
+    const badge = el.shadowRoot!.querySelector('#privacy-guarantee-badge');
+    expect(badge).to.exist;
+    expect(badge!.textContent!.trim()).to.equal('Loading...');
+    expect(badge!.textContent).to.not.include('100% Local');
+    expect(badge!.classList.contains('local')).to.be.false;
+
+    resolveSummary({
+      totalCalls: 0,
+      localCalls: 0,
+      cloudCalls: 0,
+      totalEstimatedTokens: 0,
+      localPercentage: 100,
+    });
+
+    await waitUntil(
+      () =>
+        el.shadowRoot?.querySelector('#privacy-guarantee-badge')?.textContent?.trim() ===
+        '100% Local',
+      'privacy badge did not transition from Loading... once routing data loaded',
+    );
+    expect(el.shadowRoot!.querySelector('#privacy-guarantee-badge')!.classList.contains('local')).to
+      .be.true;
   });
 });
