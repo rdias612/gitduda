@@ -1,7 +1,7 @@
 import { localized } from '@lit/localize';
 import { getAppLocale } from '../../i18n/index.ts';
 import { LitElement, html, css, nothing } from 'lit';
-import { customElement, state } from 'lit/decorators.js';
+import { customElement, property, state } from 'lit/decorators.js';
 import { sharedStyles } from '../../styles/shared-styles.ts';
 import * as aiService from '../../services/ai.service.ts';
 import type {
@@ -289,8 +289,9 @@ export class GnAiRoutingLedger extends LitElement {
     `,
   ];
 
-  @state() public providers: AiProviderInfo[] = [];
-  @state() public activeProvider: AiProviderType | null = null;
+  @property({ attribute: false }) public providers: AiProviderInfo[] = [];
+  @property({ attribute: false }) public activeProvider: AiProviderType | null = null;
+  @property({ type: Boolean }) public managedByParent = false;
   @state() public taskRoutes: Partial<Record<AiTaskTier, AiTaskRoute>> = {};
   @state() public ledgerEntries: AiLedgerEntry[] = [];
   @state() public privacySummary: AiPrivacySummary = {
@@ -301,6 +302,7 @@ export class GnAiRoutingLedger extends LitElement {
     localPercentage: 100,
   };
   @state() private expandedEntryIds: Set<number> = new Set();
+  @state() private routingLoaded = false;
 
   override connectedCallback(): void {
     super.connectedCallback();
@@ -308,20 +310,21 @@ export class GnAiRoutingLedger extends LitElement {
   }
 
   public async refreshAll(): Promise<void> {
-    const [providersRes, activeRes, routesRes, ledgerRes, summaryRes] = await Promise.all([
-      aiService.getAiProviders(),
-      aiService.getActiveAiProvider(),
+    const providersPromise = this.managedByParent
+      ? null
+      : aiService.getAiProviders({ probe: false }).then((providersRes) => {
+          if (providersRes.success && providersRes.data) {
+            this.providers = providersRes.data;
+          }
+        });
+
+    const [routesRes, ledgerRes, summaryRes, activeRes] = await Promise.all([
       aiService.getAiTaskRoutes(),
       aiService.getAiLedger(),
       aiService.getAiPrivacySummary(),
+      this.managedByParent ? Promise.resolve(null) : aiService.getActiveAiProvider(),
     ]);
 
-    if (providersRes.success && providersRes.data) {
-      this.providers = providersRes.data;
-    }
-    if (activeRes.success) {
-      this.activeProvider = activeRes.data ?? null;
-    }
     if (routesRes.success && routesRes.data) {
       this.taskRoutes = routesRes.data;
     }
@@ -330,6 +333,14 @@ export class GnAiRoutingLedger extends LitElement {
     }
     if (summaryRes.success && summaryRes.data) {
       this.privacySummary = summaryRes.data;
+    }
+    if (activeRes && activeRes.success) {
+      this.activeProvider = activeRes.data ?? null;
+    }
+    this.routingLoaded = true;
+
+    if (providersPromise) {
+      await providersPromise;
     }
   }
 
@@ -418,15 +429,18 @@ export class GnAiRoutingLedger extends LitElement {
   }
 
   override render() {
+    const isPending = !this.routingLoaded && this.privacySummary.totalCalls === 0;
     const isLocal = this.isCompletelyLocal();
-    const badgeClass = isLocal ? 'local' : 'cloud';
-    const badgeLabel = isLocal ? '100% Local' : 'Cloud Routing';
+    const badgeClass = isPending
+      ? 'privacy-badge'
+      : `privacy-badge ${isLocal ? 'local' : 'cloud'}`;
+    const badgeLabel = isPending ? 'Loading...' : isLocal ? '100% Local' : 'Cloud Routing';
 
     return html`
       <div class="panel-card" id="privacy-guarantee-card">
         <div class="card-header">
           <span class="card-title">Privacy Guarantee & Routing Summary</span>
-          <span class="privacy-badge ${badgeClass}" id="privacy-guarantee-badge">
+          <span class=${badgeClass} id="privacy-guarantee-badge">
             ${badgeLabel}
           </span>
         </div>

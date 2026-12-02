@@ -113,6 +113,7 @@ export function providerStatusLabel(
   if (provider.available) return msg('(Available)');
   if (provider.requiresApiKey && !provider.hasApiKey) return msg('(API key required)');
   if (provider.cliStatus?.state === 'not_installed') return msg('(Not installed)');
+  if (provider.cliStatus?.state === 'unchecked') return msg('(Not checked)');
   if (provider.cliStatus?.state === 'needs_auth') return msg('(Login required)');
   if (provider.cliStatus?.state === 'offline_blocked') return msg('(Blocked - offline)');
   return msg('(Unavailable)');
@@ -553,6 +554,9 @@ export class GnSettingsDialog extends LitElement {
   @state() private providerTestStatus: Record<string, 'untested' | 'success' | 'failed'> = {};
   @state() private apiKeyInputs: Record<string, string> = {};
   @state() private copilotExecutableInput = '';
+  @state() private probingAiProviders = false;
+  private aiProvidersProbedOnce = false;
+  private activeProviderLoaded = false;
 
   // MCP settings
   @state() private mcpStatus: McpStatus = {
@@ -621,7 +625,7 @@ export class GnSettingsDialog extends LitElement {
       this.showDateColumn = state.showDateColumn;
       this.showMinimap = state.showMinimap;
     });
-    this.loadAiProviders();
+    void this.loadAiProviders({ probe: false });
     this.loadExternalToolsConfig();
     this.loadMcpStatus();
   }
@@ -663,6 +667,7 @@ export class GnSettingsDialog extends LitElement {
     // update, so a non-default locale would fall back to the first option.
     this.syncSelectValue('#language-select', this.language);
     this.syncSelectValue('#history-layout-select', this.historyLayout);
+    this.syncSelectValue('#ai-provider-select', this.activeProvider);
 
     if (this.pendingEditorFocus && !this.loadingEditor) {
       this.renderRoot.querySelector<HTMLSelectElement>('#external-editor-select:enabled')?.focus();
@@ -677,31 +682,42 @@ export class GnSettingsDialog extends LitElement {
     }
   }
 
-  private async loadAiProviders(): Promise<void> {
+  private async loadAiProviders(options?: { probe?: boolean }): Promise<void> {
+    const probe = options?.probe ?? false;
     const token = ++this.aiProvidersLoadToken;
-    const [providersResult, activeResult] = await Promise.all([
-      aiService.getAiProviders(),
-      aiService.getActiveAiProvider(),
-    ]);
+    this.probingAiProviders = probe;
 
-    // A later load was started while this one was in flight — a second security
-    // change, or the Refresh button — so that one's answer is the current one
-    // and this reply is stale. Dropping it also covers a dialog that closed
-    // mid-flight: a detached element must not keep rewriting its own state.
-    if (token !== this.aiProvidersLoadToken || !this.isConnected) return;
+    try {
+      const shouldFetchActive = !probe || !this.activeProviderLoaded;
+      const [providersResult, activeResult] = await Promise.all([
+        aiService.getAiProviders({ probe }),
+        shouldFetchActive ? aiService.getActiveAiProvider() : Promise.resolve(null),
+      ]);
 
-    if (providersResult.success && providersResult.data) {
-      this.aiProviders = providersResult.data;
-      const keyError = providersResult.data.find(p => p.keyError)?.keyError;
-      if (keyError) this.aiError = keyError;
-      const copilot = providersResult.data.find(p => p.providerType === 'github_copilot');
-      if (copilot && this.copilotExecutableInput === '') {
-        this.copilotExecutableInput = copilot.executablePath || '';
+      // A later load was started while this one was in flight — a second security
+      // change, or the Refresh button — so that one's answer is the current one
+      // and this reply is stale. Dropping it also covers a dialog that closed
+      // mid-flight: a detached element must not keep rewriting its own state.
+      if (token !== this.aiProvidersLoadToken || !this.isConnected) return;
+
+      if (providersResult.success && providersResult.data) {
+        this.aiProviders = providersResult.data;
+        const keyError = providersResult.data.find(p => p.keyError)?.keyError;
+        if (keyError) this.aiError = keyError;
+        const copilot = providersResult.data.find(p => p.providerType === 'github_copilot');
+        if (copilot && this.copilotExecutableInput === '') {
+          this.copilotExecutableInput = copilot.executablePath || '';
+        }
       }
-    }
 
-    if (activeResult.success && activeResult.data !== undefined) {
-      this.activeProvider = activeResult.data;
+      if (activeResult?.success && activeResult.data !== undefined) {
+        this.activeProvider = activeResult.data;
+        this.activeProviderLoaded = true;
+      }
+    } finally {
+      if (probe && token === this.aiProvidersLoadToken) {
+        this.probingAiProviders = false;
+      }
     }
   }
 
@@ -729,7 +745,7 @@ export class GnSettingsDialog extends LitElement {
       offlineMode: this.offlineMode,
       remoteAllowlist: this.remoteAllowlist,
     });
-    await this.loadAiProviders();
+    await this.loadAiProviders({ probe: true });
   }
 
   private async handleProviderSelect(providerType: AiProviderType): Promise<void> {
@@ -752,7 +768,7 @@ export class GnSettingsDialog extends LitElement {
     const apiKey = this.apiKeyInputs[providerType] || '';
     const result = await aiService.setAiApiKey(providerType, apiKey || null);
     if (result.success) {
-      await this.loadAiProviders();
+      await this.loadAiProviders({ probe: false });
       window.dispatchEvent(new CustomEvent('ai-settings-changed'));
     } else {
       this.aiError = result.error?.message ?? msg('Failed to save API key');
@@ -766,7 +782,7 @@ export class GnSettingsDialog extends LitElement {
       this.copilotExecutableInput.trim() || null,
     );
     if (result.success) {
-      await this.loadAiProviders();
+      await this.loadAiProviders({ probe: false });
       window.dispatchEvent(new CustomEvent('ai-settings-changed'));
     } else {
       this.aiError = result.error?.message ?? msg('Failed to save executable path');
@@ -777,7 +793,7 @@ export class GnSettingsDialog extends LitElement {
     this.aiError = null;
     const result = await aiService.setAiModel(providerType, model || null);
     if (result.success) {
-      await this.loadAiProviders();
+      await this.loadAiProviders({ probe: false });
       window.dispatchEvent(new CustomEvent('ai-settings-changed'));
     } else {
       this.aiError = result.error?.message ?? msg('Failed to set model');
@@ -808,7 +824,7 @@ export class GnSettingsDialog extends LitElement {
               str`${aiService.getProviderDisplayName(providerType)} is not available. Check your API key and try again.`,
             );
     }
-    await this.loadAiProviders();
+    await this.loadAiProviders({ probe: false });
   }
 
   private loadSettings(): void {
@@ -1793,6 +1809,10 @@ export class GnSettingsDialog extends LitElement {
   private selectSection(section: SettingsSection): void {
     this.pendingEditorFocus = false;
     this.activeSection = section;
+    if (section === 'ai-features' && !this.aiProvidersProbedOnce) {
+      this.aiProvidersProbedOnce = true;
+      void this.loadAiProviders({ probe: true });
+    }
   }
 
   private handleSectionKeyDown(event: KeyboardEvent): void {
@@ -2424,6 +2444,7 @@ export class GnSettingsDialog extends LitElement {
               </span>
             </div>
             <select
+              id="ai-provider-select"
               .value=${this.activeProvider || ''}
               @change=${(e: Event) => {
                 const value = (e.target as HTMLSelectElement).value;
@@ -2468,21 +2489,29 @@ export class GnSettingsDialog extends LitElement {
                 ? provider.cliStatus?.accountLabel
                   ? msg(str`Authenticated (${provider.cliStatus.accountLabel})`)
                   : msg('Authenticated')
-                : state === 'needs_auth'
-                  ? msg('Login required')
-                  : state === 'not_installed'
-                    ? msg('Not installed')
-                    : state === 'offline_blocked'
-                      ? msg('Blocked (Offline)')
-                      : provider.available
-                        ? msg('Authenticated')
-                        : msg('Unavailable');
+                : state === 'unchecked'
+                  ? msg('Not checked')
+                  : state === 'needs_auth'
+                    ? msg('Login required')
+                    : state === 'not_installed'
+                      ? msg('Not installed')
+                      : state === 'offline_blocked'
+                        ? msg('Blocked (Offline)')
+                        : provider.available
+                          ? msg('Authenticated')
+                          : msg('Unavailable');
             const statusClass =
               state === 'authenticated' || provider.available
                 ? 'configured'
                 : state === 'offline_blocked'
                   ? 'not-configured'
                   : 'not-configured';
+            const copilotBlocked =
+              state === 'offline_blocked' ||
+              providerNetworkBlockReason(provider.endpoint, {
+                offlineMode: this.offlineMode,
+                remoteAllowlist: this.remoteAllowlist,
+              }) !== null;
 
             return html`
               <div class="setting-row">
@@ -2507,13 +2536,19 @@ export class GnSettingsDialog extends LitElement {
                             ${msg('Install with winget install GitHub.Copilot or npm install -g @github/copilot')}
                           </span>
                         `
-                      : state === 'needs_auth'
+                      : state === 'unchecked'
                         ? html`
                             <span class="setting-description">
-                              ${msg('Run copilot login in a terminal')}
+                              ${msg('Click Test to verify Copilot CLI authentication')}
                             </span>
                           `
-                        : nothing}
+                        : state === 'needs_auth'
+                          ? html`
+                              <span class="setting-description">
+                                ${msg('Run copilot login in a terminal')}
+                              </span>
+                            `
+                          : nothing}
                 </div>
                 <div class="setting-controls">
                   <input
@@ -2529,7 +2564,7 @@ export class GnSettingsDialog extends LitElement {
                   </button>
                   <button
                     @click=${() => this.handleTestProvider(provider.providerType)}
-                    ?disabled=${isTesting || provider.probed === false}
+                    ?disabled=${isTesting || copilotBlocked}
                   >
                     ${isTesting ? msg('Testing...') : msg('Test')}
                   </button>
@@ -2605,13 +2640,18 @@ export class GnSettingsDialog extends LitElement {
               </span>
             </div>
             <button
-              @click=${() => this.loadAiProviders()}
+              @click=${() => this.loadAiProviders({ probe: true })}
+              ?disabled=${this.probingAiProviders}
             >
-              ${msg('Refresh')}
+              ${this.probingAiProviders ? msg('Checking...') : msg('Refresh')}
             </button>
           </div>
 
-          <gn-ai-routing-ledger></gn-ai-routing-ledger>
+          <gn-ai-routing-ledger
+            .providers=${this.aiProviders}
+            .activeProvider=${this.activeProvider}
+            .managedByParent=${true}
+          ></gn-ai-routing-ledger>
           `)}
 
           ${this.renderSection('mcp-server', html`
