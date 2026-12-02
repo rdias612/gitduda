@@ -549,7 +549,7 @@
   <source>Could not check for updates. Try again later.</source>
   <target>Não foi possível verificar as atualizações. Tente novamente mais tarde.</target></trans-unit>
 <trans-unit id="s8c04b169bee5549b">
-  <source><x id="0" equiv-text="${aiService.getProviderDisplayName(providerType)}"/> is not available. Check your API key and try again.</source>
+  <source><x id="0" equiv-text="${displayName}"/> is not available. Check your API key and try again.</source>
   <target><x id="0" equiv-text="${aiService.getProviderDisplayName(providerType)}"/> não está disponível. Verifique sua chave de API e tente novamente.</target></trans-unit>
 <trans-unit id="s32793431a738a1be">
   <source>Failed to set provider</source>
@@ -1552,7 +1552,7 @@
   <target>Falha ao salvar o caminho do executável</target>
 </trans-unit>
 <trans-unit id="s46ba78c9908e704e">
-  <source><x id="0" equiv-text="${aiService.getProviderDisplayName(providerType)}"/> is not available. Install the CLI or run copilot login.</source>
+  <source><x id="0" equiv-text="${displayName}"/> is not available. Install the CLI or run copilot login.</source>
   <target><x id="0" equiv-text="${aiService.getProviderDisplayName(providerType)}"/> não está disponível. Instale o CLI ou execute copilot login.</target>
 </trans-unit>
 <trans-unit id="s7619b04e549d98fe">
@@ -1606,6 +1606,18 @@
 <trans-unit id="sb125541d4eda42fb">
   <source>Click Test to verify Copilot CLI authentication</source>
   <target>Clique em Testar para verificar a autenticação do Copilot CLI</target>
+</trans-unit>
+<trans-unit id="sf49d2e397fe09e46">
+  <source><x id="0" equiv-text="${displayName}"/> is not installed. Install the CLI and try again.</source>
+  <target><x id="0" equiv-text="${displayName}"/> não está instalado. Instale o CLI e tente novamente.</target>
+</trans-unit>
+<trans-unit id="s15ebd0f460c745b5">
+  <source><x id="0" equiv-text="${displayName}"/> requires authentication. Run copilot login in a terminal.</source>
+  <target><x id="0" equiv-text="${displayName}"/> requer autenticação. Execute copilot login em um terminal.</target>
+</trans-unit>
+<trans-unit id="s1c9c735a014f51de">
+  <source><x id="0" equiv-text="${displayName}"/> failed: <x id="1" equiv-text="${cliStatus.message}"/></source>
+  <target><x id="0" equiv-text="${displayName}"/> falhou: <x id="1" equiv-text="${cliStatus.message}"/></target>
 </trans-unit>
 </body>
 </file>
