@@ -2,11 +2,13 @@
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
-use tokio::sync::mpsc;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch, Mutex};
+
+const STDERR_BUFFER_CAP: usize = 8192;
 
 #[derive(Debug, Clone)]
 pub(crate) struct AcpConfig {
@@ -74,13 +76,24 @@ pub(crate) fn sanitize_error(message: &str) -> String {
             start = token_start + "[REDACTED]".len();
         }
     }
-    if let Some(relative) = safe.find("Bearer ") {
-        let token_start = relative;
+    let mut start = 0;
+    while let Some(relative) = safe[start..].find("Bearer ") {
+        let bearer_start = start + relative;
+        let after_bearer = bearer_start + "Bearer ".len();
+        let token_start = safe[after_bearer..]
+            .find(|ch: char| !ch.is_whitespace())
+            .map(|offset| after_bearer + offset)
+            .unwrap_or(safe.len());
         let token_end = safe[token_start..]
             .find(char::is_whitespace)
             .map(|offset| token_start + offset)
             .unwrap_or(safe.len());
-        safe.replace_range(token_start..token_end, "Bearer [REDACTED]");
+        if token_end > token_start {
+            safe.replace_range(bearer_start..token_end, "Bearer [REDACTED]");
+            start = bearer_start + "Bearer [REDACTED]".len();
+        } else {
+            start = after_bearer;
+        }
     }
     safe
 }
@@ -89,6 +102,8 @@ struct AcpTransport {
     child: Child,
     stdin: tokio::process::ChildStdin,
     receiver: mpsc::UnboundedReceiver<Value>,
+    stderr_buf: Arc<Mutex<Vec<u8>>>,
+    stderr_task: Option<tokio::task::JoinHandle<()>>,
     next_id: u64,
     session_id: Option<String>,
 }
@@ -145,14 +160,27 @@ impl AcpTransport {
             .stdout
             .take()
             .ok_or_else(|| AcpError::Process("ACP stdout unavailable".to_string()))?;
-        if let Some(stderr) = child.stderr.take() {
+        let stderr_buf = Arc::new(Mutex::new(Vec::new()));
+        let stderr_task = child.stderr.take().map(|stderr| {
+            let buffer = Arc::clone(&stderr_buf);
             tokio::spawn(async move {
                 use tokio::io::AsyncReadExt;
                 let mut stderr = stderr;
-                let mut bytes = Vec::new();
-                let _ = stderr.read_to_end(&mut bytes).await;
-            });
-        }
+                let mut chunk = [0u8; 1024];
+                loop {
+                    match stderr.read(&mut chunk).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => {
+                            let mut guard = buffer.lock().await;
+                            if guard.len() < STDERR_BUFFER_CAP {
+                                let remaining = STDERR_BUFFER_CAP - guard.len();
+                                guard.extend_from_slice(&chunk[..read.min(remaining)]);
+                            }
+                        }
+                    }
+                }
+            })
+        });
 
         let (sender, receiver) = mpsc::unbounded_channel();
         tokio::spawn(async move {
@@ -175,6 +203,8 @@ impl AcpTransport {
             child,
             stdin,
             receiver,
+            stderr_buf,
+            stderr_task,
             next_id: 0,
             session_id: None,
         })
@@ -280,14 +310,33 @@ impl AcpTransport {
             .map_err(|error| AcpError::Process(error.to_string()))
     }
 
+    async fn stderr_summary(&self) -> Option<String> {
+        let guard = self.stderr_buf.lock().await;
+        if guard.is_empty() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&guard);
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(sanitize_error(trimmed))
+        }
+    }
+
     async fn shutdown(&mut self) {
         if let Some(session_id) = self.session_id.take() {
-            let _ = self
-                .notify("session/cancel", json!({"sessionId": session_id}))
-                .await;
+            let _ = tokio::time::timeout(
+                Duration::from_millis(200),
+                self.notify("session/cancel", json!({"sessionId": session_id})),
+            )
+            .await;
         }
         let _ = self.stdin.shutdown().await;
         terminate_child_tree(&mut self.child).await;
+        if let Some(task) = self.stderr_task.take() {
+            let _ = tokio::time::timeout(Duration::from_millis(150), task).await;
+        }
     }
 }
 
@@ -298,17 +347,22 @@ impl Drop for AcpTransport {
 }
 
 async fn terminate_child_tree(child: &mut Child) {
+    if matches!(child.try_wait(), Ok(Some(_))) {
+        return;
+    }
     #[cfg(windows)]
     if let Some(pid) = child.id() {
-        use std::os::windows::process::CommandExt;
-        let mut command = std::process::Command::new("taskkill");
+        let mut command = Command::new("taskkill");
         command
             .arg("/PID")
             .arg(pid.to_string())
             .arg("/T")
             .arg("/F")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .creation_flags(0x08000000);
-        let _ = command.spawn();
+        let _ = tokio::time::timeout(Duration::from_secs(2), command.status()).await;
     }
     let _ = child.kill().await;
 }
@@ -331,69 +385,162 @@ fn is_windows_wrapper(path: &Path) -> bool {
     }
 }
 
+fn remaining_timeout(deadline: tokio::time::Instant) -> Result<Duration, AcpError> {
+    let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+    if remaining.is_zero() {
+        Err(AcpError::Timeout)
+    } else {
+        Ok(remaining)
+    }
+}
+
+fn finalize_outcome<T>(
+    outcome: Result<T, AcpError>,
+    operation: &'static str,
+    stderr: Option<&str>,
+) -> Result<T, AcpError> {
+    match outcome {
+        Ok(value) => Ok(value),
+        Err(AcpError::Timeout) => {
+            if let Some(stderr_text) = stderr {
+                tracing::warn!(operation, stderr = %stderr_text, "ACP {} timed out", operation);
+            } else {
+                tracing::warn!(operation, "ACP {} timed out", operation);
+            }
+            Err(AcpError::Timeout)
+        }
+        Err(AcpError::Process(message)) => {
+            let safe_message = sanitize_error(&message);
+            if let Some(stderr_text) = stderr {
+                tracing::warn!(
+                    operation,
+                    error = %safe_message,
+                    stderr = %stderr_text,
+                    "ACP {} failed with process error",
+                    operation
+                );
+                let combined = if safe_message.is_empty() {
+                    stderr_text.to_string()
+                } else if safe_message.contains(stderr_text) {
+                    safe_message
+                } else {
+                    format!("{safe_message}: {stderr_text}")
+                };
+                Err(AcpError::Process(combined))
+            } else {
+                tracing::warn!(
+                    operation,
+                    error = %safe_message,
+                    "ACP {} failed with process error",
+                    operation
+                );
+                Err(AcpError::Process(safe_message))
+            }
+        }
+        Err(other) => Err(other),
+    }
+}
+
 pub(crate) async fn probe(config: AcpConfig) -> Result<AcpProbeResult, AcpError> {
+    let deadline = tokio::time::Instant::now() + config.timeout;
     let mut transport = AcpTransport::start(&config).await?;
+    let outcome = run_probe(&mut transport, &config, deadline).await;
+    transport.shutdown().await;
+    let stderr = transport.stderr_summary().await;
+    finalize_outcome(outcome, "probe", stderr.as_deref())
+}
+
+async fn run_probe(
+    transport: &mut AcpTransport,
+    config: &AcpConfig,
+    deadline: tokio::time::Instant,
+) -> Result<AcpProbeResult, AcpError> {
+    let init_timeout = remaining_timeout(deadline)?;
     let initialize = transport
         .request(
             "initialize",
             json!({"protocolVersion": 1, "clientCapabilities": {}}),
-            config.timeout,
+            init_timeout,
         )
         .await?;
     let account_label = extract_account_label(&initialize);
     let models = extract_models(&initialize);
 
+    let session_timeout = remaining_timeout(deadline)?;
     let session = transport
         .request(
             "session/new",
             json!({"cwd": config.cwd.to_string_lossy(), "mcpServers": []}),
-            config.timeout,
+            session_timeout,
         )
         .await;
 
-    let result = match session {
+    match session {
         Ok(value) => {
             transport.session_id = value
                 .get("sessionId")
                 .and_then(Value::as_str)
                 .map(str::to_string);
-            AcpProbeResult {
+            Ok(AcpProbeResult {
                 auth_status: AcpAuthStatus::Authenticated,
                 account_label: extract_account_label(&value).or(account_label),
                 models: merge_models(extract_models(&value), models),
-            }
+            })
         }
-        Err(AcpError::AuthRequired) => AcpProbeResult {
+        Err(AcpError::AuthRequired) => Ok(AcpProbeResult {
             auth_status: AcpAuthStatus::NeedsAuth,
             account_label: None,
             models: Vec::new(),
-        },
-        Err(error) => return Err(error),
-    };
-    transport.shutdown().await;
-    Ok(result)
+        }),
+        Err(error) => Err(error),
+    }
 }
 
 pub(crate) async fn prompt(
     config: AcpConfig,
     system_prompt: &str,
     user_prompt: &str,
-    mut cancel: Option<watch::Receiver<bool>>,
+    cancel: Option<watch::Receiver<bool>>,
 ) -> Result<AcpPromptResult, AcpError> {
+    let deadline = tokio::time::Instant::now() + config.timeout;
     let mut transport = AcpTransport::start(&config).await?;
+    let outcome = run_prompt(
+        &mut transport,
+        &config,
+        system_prompt,
+        user_prompt,
+        cancel,
+        deadline,
+    )
+    .await;
+    transport.shutdown().await;
+    let stderr = transport.stderr_summary().await;
+    finalize_outcome(outcome, "prompt", stderr.as_deref())
+}
+
+async fn run_prompt(
+    transport: &mut AcpTransport,
+    config: &AcpConfig,
+    system_prompt: &str,
+    user_prompt: &str,
+    mut cancel: Option<watch::Receiver<bool>>,
+    deadline: tokio::time::Instant,
+) -> Result<AcpPromptResult, AcpError> {
+    let init_timeout = remaining_timeout(deadline)?;
     transport
         .request(
             "initialize",
             json!({"protocolVersion": 1, "clientCapabilities": {}}),
-            config.timeout,
+            init_timeout,
         )
         .await?;
 
+    let session_timeout = remaining_timeout(deadline)?;
     let session = transport
         .request(
             "session/new",
             json!({"cwd": config.cwd.to_string_lossy(), "mcpServers": []}),
-            config.timeout,
+            session_timeout,
         )
         .await?;
     let session_id = session
@@ -427,13 +574,12 @@ pub(crate) async fn prompt(
     transport.stdin.flush().await.ok();
 
     let mut chunks = Vec::new();
-    let deadline = tokio::time::sleep(config.timeout);
-    tokio::pin!(deadline);
+    let prompt_timeout = remaining_timeout(deadline)?;
+    let sleep = tokio::time::sleep(prompt_timeout);
+    tokio::pin!(sleep);
     loop {
         tokio::select! {
-            _ = &mut deadline => {
-                transport.notify("session/cancel", json!({"sessionId": transport.session_id.clone()})).await.ok();
-                transport.shutdown().await;
+            _ = &mut sleep => {
                 return Err(AcpError::Timeout);
             }
             cancelled = async {
@@ -445,18 +591,14 @@ pub(crate) async fn prompt(
                 }
             } => {
                 if cancelled {
-                    transport.notify("session/cancel", json!({"sessionId": transport.session_id.clone()})).await.ok();
-                    transport.shutdown().await;
                     return Err(AcpError::Cancelled);
                 }
             }
             message = transport.receiver.recv() => {
                 let Some(message) = message else {
-                    transport.shutdown().await;
                     return Err(AcpError::Process("ACP process exited unexpectedly".to_string()));
                 };
                 if message.get("__gitduda_malformed").and_then(Value::as_bool) == Some(true) {
-                    transport.shutdown().await;
                     return Err(AcpError::Malformed("Malformed JSON received from Copilot CLI".to_string()));
                 }
                 if let Some(method) = message.get("method").and_then(Value::as_str) {
@@ -480,7 +622,6 @@ pub(crate) async fn prompt(
                 }
                 if message.get("id").and_then(Value::as_u64) == Some(id) {
                     if let Some(error) = message.get("error") {
-                        transport.shutdown().await;
                         let code = error.get("code").and_then(Value::as_i64).unwrap_or(0);
                         let text = error.get("message").and_then(Value::as_str).unwrap_or("");
                         if code == -32000 || text.to_lowercase().contains("auth") || text.to_lowercase().contains("login") {
@@ -492,7 +633,6 @@ pub(crate) async fn prompt(
                     if !result_text.is_empty() && chunks.is_empty() {
                         chunks.push(result_text.clone());
                     }
-                    transport.shutdown().await;
                     return Ok(AcpPromptResult {
                         text: chunks.join(""),
                     });
@@ -588,9 +728,22 @@ rl.on('line', (line) => {
  try { message = JSON.parse(line); } catch (_) { return; }
  if (!message.method) return;
  if (message.method === 'initialize') {
-   process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{protocolVersion:1, models:['gpt-4o'], account:{login:'octocat'}}}) + '\n');
+   if (mode === 'slow_handshake') {
+     setTimeout(() => {
+       process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{protocolVersion:1, models:['gpt-4o'], account:{login:'octocat'}}}) + '\n');
+     }, 600);
+   } else if (mode === 'stderr_crash') {
+     process.stderr.write('fatal auth failure with gho_supersecret123 and Bearer secret_bearer_456 and github_pat_789\n');
+     process.exit(2);
+   } else {
+     process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{protocolVersion:1, models:['gpt-4o'], account:{login:'octocat'}}}) + '\n');
+   }
  } else if (message.method === 'session/new') {
-   if (mode === 'auth') {
+   if (mode === 'slow_handshake') {
+     setTimeout(() => {
+       process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{sessionId:'session-1', models:['gpt-4o'], accountLabel:'octocat'}}) + '\n');
+     }, 600);
+   } else if (mode === 'auth') {
      process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, error:{code:-32000, message:'Authentication required. Run copilot login.'}}) + '\n');
    } else if (mode === 'malformed') {
      process.stdout.write('not-json\n');
@@ -676,7 +829,7 @@ rl.on('line', (line) => {
     async fn probe_and_prompt_stream_successfully() {
         let temp = TempDir::new().unwrap();
         let executable = mock_executable(&temp, "success");
-        let config = config(executable, temp.path().to_path_buf(), 2000);
+        let config = config(executable, temp.path().to_path_buf(), 5000);
 
         let probe = probe(config.clone()).await.unwrap();
         assert_eq!(probe.auth_status, AcpAuthStatus::Authenticated);
@@ -692,7 +845,7 @@ rl.on('line', (line) => {
     async fn probe_maps_auth_error_without_exposing_tokens() {
         let temp = TempDir::new().unwrap();
         let executable = mock_executable(&temp, "auth");
-        let result = probe(config(executable, temp.path().to_path_buf(), 2000))
+        let result = probe(config(executable, temp.path().to_path_buf(), 5000))
             .await
             .unwrap();
         assert_eq!(result.auth_status, AcpAuthStatus::NeedsAuth);
@@ -705,7 +858,7 @@ rl.on('line', (line) => {
         let temp = TempDir::new().unwrap();
         let executable = mock_executable(&temp, "permission");
         let result = prompt(
-            config(executable, temp.path().to_path_buf(), 2000),
+            config(executable, temp.path().to_path_buf(), 5000),
             "",
             "Review",
             None,
@@ -737,7 +890,7 @@ rl.on('line', (line) => {
         let (sender, receiver) = watch::channel(false);
         sender.send(true).unwrap();
         let error = prompt(
-            config(executable, temp.path().to_path_buf(), 2000),
+            config(executable, temp.path().to_path_buf(), 5000),
             "",
             "Cancel",
             Some(receiver),
@@ -752,7 +905,7 @@ rl.on('line', (line) => {
         let temp = TempDir::new().unwrap();
         let executable = mock_executable(&temp, "crash");
         let error = prompt(
-            config(executable, temp.path().to_path_buf(), 2000),
+            config(executable, temp.path().to_path_buf(), 5000),
             "",
             "Crash",
             None,
@@ -765,6 +918,38 @@ rl.on('line', (line) => {
         ));
     }
 
+    #[tokio::test]
+    async fn probe_shares_total_timeout_across_initialize_and_session() {
+        let temp = TempDir::new().unwrap();
+        let executable = mock_executable(&temp, "slow_handshake");
+        let started = tokio::time::Instant::now();
+        let error = probe(config(executable, temp.path().to_path_buf(), 900))
+            .await
+            .unwrap_err();
+        let elapsed = started.elapsed();
+        assert_eq!(error, AcpError::Timeout);
+        assert!(
+            elapsed < Duration::from_millis(4000),
+            "probe exceeded shared timeout budget plus shutdown: {elapsed:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn probe_captures_and_sanitizes_stderr_on_crash() {
+        let temp = TempDir::new().unwrap();
+        let executable = mock_executable(&temp, "stderr_crash");
+        let error = probe(config(executable, temp.path().to_path_buf(), 5000))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, AcpError::Process(_)));
+        let message = error.to_string();
+        assert!(message.contains("fatal auth failure"));
+        assert!(!message.contains("gho_supersecret123"));
+        assert!(!message.contains("secret_bearer_456"));
+        assert!(!message.contains("github_pat_789"));
+        assert!(message.contains("[REDACTED]"));
+    }
+
     #[test]
     fn error_sanitization_removes_tokens() {
         let safe = sanitize_error("Bearer gho_123 and github_pat_456 and ghp_789");
@@ -772,5 +957,8 @@ rl.on('line', (line) => {
         assert!(!safe.contains("github_pat_"));
         assert!(!safe.contains("ghp_"));
         assert!(safe.contains("[REDACTED]"));
+
+        let bearer = sanitize_error("Authorization: Bearer secret_token_xyz");
+        assert_eq!(bearer, "Authorization: Bearer [REDACTED]");
     }
 }

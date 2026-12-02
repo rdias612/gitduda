@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
 const COPILOT_MODELS: &[&str] = &["gpt-4o", "gpt-4o-mini", "o1-mini", "o1-preview"];
-const PROBE_TTL: Duration = Duration::from_secs(15);
+const PROBE_TTL: Duration = Duration::from_secs(60);
 
 pub(crate) fn resolve_copilot_executable(custom_path: Option<&str>) -> Option<PathBuf> {
     if let Some(custom) = custom_path.map(str::trim).filter(|path| !path.is_empty()) {
@@ -80,9 +80,33 @@ struct CopilotProbeSnapshot {
     status: CliProviderStatus,
 }
 
+fn not_installed_status() -> CliProviderStatus {
+    CliProviderStatus {
+        state: CliAvailabilityState::NotInstalled,
+        resolved_path: None,
+        account_label: None,
+        message: Some(
+            "Install GitHub Copilot CLI with `winget install GitHub.Copilot` or `npm install -g @github/copilot`."
+                .to_string(),
+        ),
+    }
+}
+
+fn needs_auth_status(executable: &Path) -> CliProviderStatus {
+    CliProviderStatus {
+        state: CliAvailabilityState::NeedsAuth,
+        resolved_path: Some(executable.to_string_lossy().to_string()),
+        account_label: None,
+        message: Some("Run `copilot login` in a terminal to authenticate.".to_string()),
+    }
+}
+
 pub struct GithubCopilotProvider {
     custom_executable_path: Option<String>,
     probe_cache: Mutex<Option<(Instant, CopilotProbeSnapshot)>>,
+    probe_in_flight: Mutex<()>,
+    #[cfg(test)]
+    disable_system_lookup: bool,
 }
 
 impl GithubCopilotProvider {
@@ -90,6 +114,9 @@ impl GithubCopilotProvider {
         Self {
             custom_executable_path: None,
             probe_cache: Mutex::new(None),
+            probe_in_flight: Mutex::new(()),
+            #[cfg(test)]
+            disable_system_lookup: false,
         }
     }
 
@@ -99,6 +126,16 @@ impl GithubCopilotProvider {
     }
 
     fn resolved_executable(&self) -> Option<PathBuf> {
+        #[cfg(test)]
+        if self.disable_system_lookup {
+            return self
+                .custom_executable_path
+                .as_deref()
+                .map(str::trim)
+                .filter(|path| !path.is_empty())
+                .map(PathBuf::from)
+                .filter(|path| path.is_file());
+        }
         resolve_copilot_executable(self.custom_executable_path.as_deref())
     }
 
@@ -108,96 +145,81 @@ impl GithubCopilotProvider {
             .unwrap_or_else(std::env::temp_dir)
     }
 
-    async fn probe(&self) -> CopilotProbeSnapshot {
-        {
-            let cache = self.probe_cache.lock().await;
-            if let Some((cached_at, snapshot)) = cache.as_ref() {
-                if cached_at.elapsed() < PROBE_TTL {
-                    return snapshot.clone();
-                }
+    async fn cached_snapshot(&self) -> Option<CopilotProbeSnapshot> {
+        let cache = self.probe_cache.lock().await;
+        cache.as_ref().and_then(|(cached_at, snapshot)| {
+            if cached_at.elapsed() < PROBE_TTL {
+                Some(snapshot.clone())
+            } else {
+                None
             }
+        })
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) async fn cached_probe_snapshot(&self) -> Option<(bool, Vec<String>)> {
+        self.cached_snapshot()
+            .await
+            .map(|snapshot| (snapshot.available, snapshot.models))
+    }
+
+    async fn probe(&self) -> CopilotProbeSnapshot {
+        if let Some(snapshot) = self.cached_snapshot().await {
+            return snapshot;
+        }
+
+        let _in_flight = self.probe_in_flight.lock().await;
+        if let Some(snapshot) = self.cached_snapshot().await {
+            return snapshot;
         }
 
         let snapshot = match self.resolved_executable() {
             None => CopilotProbeSnapshot {
                 available: false,
                 models: Vec::new(),
-                status: CliProviderStatus {
-                    state: CliAvailabilityState::NotInstalled,
-                    resolved_path: None,
-                    account_label: None,
-                    message: Some(
-                        "Install GitHub Copilot CLI with `winget install GitHub.Copilot` or `npm install -g @github/copilot`."
-                            .to_string(),
-                    ),
-                },
+                status: not_installed_status(),
             },
             Some(executable) => {
                 let config = AcpConfig {
                     executable_path: executable.clone(),
-                    cwd: std::env::current_dir()
-                        .unwrap_or_else(|_| std::env::temp_dir()),
+                    cwd: Self::cwd(None),
                     model: None,
-                    timeout: Duration::from_secs(20),
+                    timeout: Duration::from_secs(10),
                 };
                 match acp_client::probe(config).await {
                     Ok(result) => {
-                        let (available, state, message) = match result.auth_status {
-                            AcpAuthStatus::Authenticated => (
-                                true,
-                                CliAvailabilityState::Authenticated,
-                                Some("GitHub Copilot CLI authenticated".to_string()),
-                            ),
-                            AcpAuthStatus::NeedsAuth => (
-                                false,
-                                CliAvailabilityState::NeedsAuth,
-                                Some(
-                                    "Run `copilot login` in a terminal to authenticate."
-                                        .to_string(),
-                                ),
-                            ),
-                        };
                         let models = if result.models.is_empty() {
                             COPILOT_MODELS.iter().map(|model| model.to_string()).collect()
                         } else {
                             result.models
                         };
+                        let (available, status) = match result.auth_status {
+                            AcpAuthStatus::Authenticated => (
+                                true,
+                                CliProviderStatus {
+                                    state: CliAvailabilityState::Authenticated,
+                                    resolved_path: Some(executable.to_string_lossy().to_string()),
+                                    account_label: result.account_label,
+                                    message: Some("GitHub Copilot CLI authenticated".to_string()),
+                                },
+                            ),
+                            AcpAuthStatus::NeedsAuth => (false, needs_auth_status(&executable)),
+                        };
                         CopilotProbeSnapshot {
                             available,
                             models,
-                            status: CliProviderStatus {
-                                state,
-                                resolved_path: Some(executable.to_string_lossy().to_string()),
-                                account_label: result.account_label,
-                                message,
-                            },
+                            status,
                         }
                     }
                     Err(AcpError::NotInstalled) => CopilotProbeSnapshot {
                         available: false,
                         models: Vec::new(),
-                        status: CliProviderStatus {
-                            state: CliAvailabilityState::NotInstalled,
-                            resolved_path: None,
-                            account_label: None,
-                            message: Some(
-                                "Install GitHub Copilot CLI with `winget install GitHub.Copilot` or `npm install -g @github/copilot`."
-                                    .to_string(),
-                            ),
-                        },
+                        status: not_installed_status(),
                     },
                     Err(AcpError::AuthRequired) => CopilotProbeSnapshot {
                         available: false,
                         models: Vec::new(),
-                        status: CliProviderStatus {
-                            state: CliAvailabilityState::NeedsAuth,
-                            resolved_path: Some(executable.to_string_lossy().to_string()),
-                            account_label: None,
-                            message: Some(
-                                "Run `copilot login` in a terminal to authenticate."
-                                    .to_string(),
-                            ),
-                        },
+                        status: needs_auth_status(&executable),
                     },
                     Err(error) => CopilotProbeSnapshot {
                         available: false,
@@ -246,33 +268,18 @@ impl AiProvider for GithubCopilotProvider {
     }
 
     async fn cli_status(&self) -> Option<CliProviderStatus> {
-        {
-            let cache = self.probe_cache.lock().await;
-            if let Some((cached_at, snapshot)) = cache.as_ref() {
-                if cached_at.elapsed() < PROBE_TTL {
-                    return Some(snapshot.status.clone());
-                }
-            }
+        if let Some(snapshot) = self.cached_snapshot().await {
+            return Some(snapshot.status);
         }
 
         match self.resolved_executable() {
             Some(executable) => Some(CliProviderStatus {
-                state: CliAvailabilityState::NeedsAuth,
+                state: CliAvailabilityState::Unchecked,
                 resolved_path: Some(executable.to_string_lossy().to_string()),
                 account_label: None,
-                message: Some(
-                    "Run `copilot login` in a terminal to authenticate.".to_string(),
-                ),
+                message: None,
             }),
-            None => Some(CliProviderStatus {
-                state: CliAvailabilityState::NotInstalled,
-                resolved_path: None,
-                account_label: None,
-                message: Some(
-                    "Install GitHub Copilot CLI with `winget install GitHub.Copilot` or `npm install -g @github/copilot`."
-                        .to_string(),
-                ),
-            }),
+            None => Some(not_installed_status()),
         }
     }
 
@@ -398,6 +405,71 @@ fn parse_commit_message(text: &str) -> Result<GeneratedCommitMessage, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+    use std::io::Write;
+    use tempfile::TempDir;
+
+    fn mock_probe_executable(temp: &TempDir, invocations_log: &Path) -> PathBuf {
+        let script = temp.path().join("mock_copilot_provider.js");
+        let log_json = serde_json::to_string(&invocations_log.to_string_lossy().as_ref()).unwrap();
+        let script_source = r#"
+const fs = require('fs');
+const readline = require('readline');
+const logPath = __LOG_PATH__;
+fs.appendFileSync(logPath, '1\n');
+const rl = readline.createInterface({ input: process.stdin });
+rl.on('line', (line) => {
+  let message;
+  try { message = JSON.parse(line); } catch (_) { return; }
+  if (!message.method) return;
+  if (message.method === 'initialize') {
+    setTimeout(() => {
+      process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{protocolVersion:1, models:['gpt-4o'], account:{login:'octocat'}}}) + '\n');
+    }, 100);
+  } else if (message.method === 'session/new') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{sessionId:'session-1', models:['gpt-4o'], accountLabel:'octocat'}}) + '\n');
+  } else if (message.method === 'session/cancel') {
+    process.exit(0);
+  }
+});
+"#;
+        fs::write(&script, script_source.replace("__LOG_PATH__", &log_json)).unwrap();
+
+        #[cfg(windows)]
+        {
+            let executable = temp.path().join("mock-copilot.cmd");
+            let mut file = fs::File::create(&executable).unwrap();
+            writeln!(file, "@echo off").unwrap();
+            writeln!(
+                file,
+                "\"{}\" \"{}\" %*",
+                std::env::var("NODE_EXE").unwrap_or_else(|_| "node.exe".to_string()),
+                script.to_string_lossy()
+            )
+            .unwrap();
+            executable
+        }
+
+        #[cfg(not(windows))]
+        {
+            let executable = temp.path().join("mock-copilot");
+            let mut file = fs::File::create(&executable).unwrap();
+            writeln!(file, "#!/bin/sh").unwrap();
+            writeln!(
+                file,
+                "exec node '{}' \"$@\"",
+                script.to_string_lossy().replace('\'', "'\\''")
+            )
+            .unwrap();
+            drop(file);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            executable
+        }
+    }
 
     #[test]
     fn test_copilot_models() {
@@ -410,5 +482,59 @@ mod tests {
         let result = parse_commit_message("fix: correct typo").unwrap();
         assert_eq!(result.summary, "fix: correct typo");
         assert!(result.body.is_none());
+    }
+
+    #[tokio::test]
+    async fn concurrent_probes_deduplicate_via_single_flight() {
+        let temp = TempDir::new().unwrap();
+        let invocations_log = temp.path().join("invocations.log");
+        let executable = mock_probe_executable(&temp, &invocations_log);
+        let provider = GithubCopilotProvider::new(String::new(), None)
+            .with_executable_path(Some(executable.to_string_lossy().to_string()));
+
+        assert!(provider.cached_probe_snapshot().await.is_none());
+
+        let (first, second) = tokio::join!(provider.probe(), provider.probe());
+
+        assert!(first.available);
+        assert!(second.available);
+        assert_eq!(first.status.state, CliAvailabilityState::Authenticated);
+        assert_eq!(second.status.state, CliAvailabilityState::Authenticated);
+
+        let invocations = fs::read_to_string(&invocations_log).unwrap();
+        assert_eq!(invocations.lines().count(), 1);
+        assert_eq!(
+            provider.cached_probe_snapshot().await,
+            Some((true, vec!["gpt-4o".to_string()]))
+        );
+    }
+
+    #[tokio::test]
+    async fn cli_status_returns_unchecked_when_binary_exists_without_cache() {
+        let temp = TempDir::new().unwrap();
+        let executable = temp.path().join("copilot.cmd");
+        fs::write(&executable, "@echo off\r\n").unwrap();
+        let provider = GithubCopilotProvider::new(String::new(), None)
+            .with_executable_path(Some(executable.to_string_lossy().to_string()));
+
+        let status = provider.cli_status().await.unwrap();
+        assert_eq!(status.state, CliAvailabilityState::Unchecked);
+        assert_eq!(
+            status.resolved_path.as_deref(),
+            Some(executable.to_string_lossy().as_ref())
+        );
+        assert!(status.message.is_none());
+        assert!(status.account_label.is_none());
+    }
+
+    #[tokio::test]
+    async fn cli_status_returns_not_installed_when_binary_is_absent() {
+        let mut provider = GithubCopilotProvider::new(String::new(), None);
+        provider.disable_system_lookup = true;
+
+        let status = provider.cli_status().await.unwrap();
+        assert_eq!(status.state, CliAvailabilityState::NotInstalled);
+        assert!(status.resolved_path.is_none());
+        assert!(status.message.is_some());
     }
 }

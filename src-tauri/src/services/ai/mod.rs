@@ -145,6 +145,7 @@ pub struct AiProviderInfo {
 #[serde(rename_all = "snake_case")]
 pub enum CliAvailabilityState {
     NotInstalled,
+    Unchecked,
     NeedsAuth,
     Authenticated,
     OfflineBlocked,
