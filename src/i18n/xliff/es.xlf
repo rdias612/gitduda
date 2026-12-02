@@ -733,10 +733,6 @@
   <source>Update now</source>
   <target>Actualizar ahora</target>
 </trans-unit>
-<trans-unit id="s7bb313059734e4fc">
-  <source>Block every operation that leaves this machine — fetch, pull, push, clone, tag push, remote prune, LFS, submodules, auto-fetch, provider APIs (pull requests, issues, releases, CI), and cloud AI providers (OpenAI, Anthropic, Google Gemini, GitHub Models). Local AI — Ollama and LM Studio — keeps working.</source>
-  <target>Bloquea todas las operaciones que salen de este equipo: fetch, pull, push, clone, envío de etiquetas, poda de remotos, LFS, submódulos, fetch automático, API de proveedores (solicitudes de incorporación, incidencias, versiones, CI) y proveedores de IA en la nube (OpenAI, Anthropic, Google Gemini, GitHub Models). La IA local (Ollama y LM Studio) sigue funcionando.</target>
-</trans-unit>
 <trans-unit id="s8fc087ca0e61c278">
   <source>Commit Subject Length</source>
   <target>Longitud del título del commit</target>
@@ -1538,6 +1534,70 @@
 <trans-unit id="s83128cc6be8ddc59">
   <source>A fully-featured, open-source, cross-platform Git GUI client.</source>
   <target>Un cliente gráfico de Git completo, de código abierto y multiplataforma.</target>
+</trans-unit>
+<trans-unit id="s672ab7dee89e3b69">
+  <source>(Not installed)</source>
+  <target>(No instalado)</target>
+</trans-unit>
+<trans-unit id="s4ea9cda83ae34efc">
+  <source>(Login required)</source>
+  <target>(Inicio de sesión requerido)</target>
+</trans-unit>
+<trans-unit id="sf885a4375ac1f810">
+  <source>(Blocked - offline)</source>
+  <target>(Bloqueado - sin conexión)</target>
+</trans-unit>
+<trans-unit id="s0f9d3b856d4d95b9">
+  <source>Failed to save executable path</source>
+  <target>Error al guardar la ruta del ejecutable</target>
+</trans-unit>
+<trans-unit id="s46ba78c9908e704e">
+  <source><x id="0" equiv-text="${aiService.getProviderDisplayName(providerType)}"/> is not available. Install the CLI or run copilot login.</source>
+  <target><x id="0" equiv-text="${aiService.getProviderDisplayName(providerType)}"/> no está disponible. Instala el CLI o ejecuta copilot login.</target>
+</trans-unit>
+<trans-unit id="s7619b04e549d98fe">
+  <source>Block every operation that leaves this machine — fetch, pull, push, clone, tag push, remote prune, LFS, submodules, auto-fetch, provider APIs (pull requests, issues, releases, CI), and cloud AI providers (OpenAI, Anthropic, Google Gemini, GitHub Copilot CLI). Local AI — Ollama and LM Studio — keeps working.</source>
+  <target>Bloquea todas las operaciones que salen de este equipo: fetch, pull, push, clone, envío de etiquetas, poda de remotos, LFS, submódulos, fetch automático, API de proveedores (solicitudes de incorporación, incidencias, versiones, CI) y proveedores de IA en la nube (OpenAI, Anthropic, Google Gemini, GitHub Copilot CLI). La IA local (Ollama y LM Studio) sigue funcionando.</target>
+</trans-unit>
+<trans-unit id="s1f89a58aa6b81669">
+  <source>Authenticated (<x id="0" equiv-text="${provider.cliStatus.accountLabel}"/>)</source>
+  <target>Autenticado (<x id="0" equiv-text="${provider.cliStatus.accountLabel}"/>)</target>
+</trans-unit>
+<trans-unit id="s169a1a1dce3987b8">
+  <source>Authenticated</source>
+  <target>Autenticado</target>
+</trans-unit>
+<trans-unit id="s0284c648dace623f">
+  <source>Login required</source>
+  <target>Inicio de sesión requerido</target>
+</trans-unit>
+<trans-unit id="se8925c204f5de08c">
+  <source>Not installed</source>
+  <target>No instalado</target>
+</trans-unit>
+<trans-unit id="s95228e59d6c495b9">
+  <source>Blocked (Offline)</source>
+  <target>Bloqueado (sin conexión)</target>
+</trans-unit>
+<trans-unit id="s43e9aef7aa01fca9">
+  <source>Unavailable</source>
+  <target>No disponible</target>
+</trans-unit>
+<trans-unit id="s54b4e10f234a0d04">
+  <source>GitHub Copilot CLI</source>
+  <target>GitHub Copilot CLI</target>
+</trans-unit>
+<trans-unit id="s2f30119782ebc173">
+  <source>Install with winget install GitHub.Copilot or npm install -g @github/copilot</source>
+  <target>Instala con winget install GitHub.Copilot o npm install -g @github/copilot</target>
+</trans-unit>
+<trans-unit id="s627506d303ea7f3f">
+  <source>Run copilot login in a terminal</source>
+  <target>Ejecuta copilot login en una terminal</target>
+</trans-unit>
+<trans-unit id="s0ec6737cb95236b7">
+  <source>copilot (PATH)</source>
+  <target>copilot (RUTA)</target>
 </trans-unit>
 </body>
 </file>

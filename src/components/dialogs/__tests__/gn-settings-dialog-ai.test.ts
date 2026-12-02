@@ -35,6 +35,8 @@ const mockInvoke: MockInvoke = async (command: string) => {
       return null;
     case 'set_ai_api_key':
       return null;
+    case 'set_ai_executable_path':
+      return null;
     case 'get_app_version':
       return '0.1.0';
     case 'get_settings':
@@ -294,6 +296,40 @@ describe('gn-settings-dialog provider status label', () => {
         }),
       ).to.equal('(API key required)');
     }
+  });
+
+  it('reports Copilot CLI installation, login, and offline states', () => {
+    const copilot = provider({
+      providerType: 'github_copilot',
+      name: 'GitHub Copilot CLI',
+      requiresApiKey: false,
+      hasApiKey: false,
+      cliStatus: {
+        state: 'not_installed',
+        resolvedPath: null,
+        accountLabel: null,
+        message: null,
+      },
+    });
+    expect(providerStatusLabel(copilot, nothingBlocking)).to.equal('(Not installed)');
+
+    copilot.cliStatus = {
+      state: 'needs_auth',
+      resolvedPath: '/tmp/copilot',
+      accountLabel: null,
+      message: null,
+    };
+    expect(providerStatusLabel(copilot, nothingBlocking)).to.equal('(Login required)');
+
+    copilot.cliStatus = {
+      state: 'offline_blocked',
+      resolvedPath: '/tmp/copilot',
+      accountLabel: null,
+      message: null,
+    };
+    expect(providerStatusLabel(copilot, { offlineMode: true, remoteAllowlist: [] })).to.equal(
+      '(Blocked - offline)',
+    );
   });
 });
 

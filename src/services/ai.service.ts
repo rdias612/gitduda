@@ -209,7 +209,7 @@ function aiBlockedResult<T>(
  *
  * Offline mode promises to block "every operation that leaves this machine",
  * and the AI providers were the one outbound path it never covered: with
- * OpenAI / Anthropic / Gemini / GitHub Models selected, "Generate commit
+ * OpenAI / Anthropic / Gemini / GitHub Copilot CLI selected, "Generate commit
  * message" posted the staged diff, changelog generation posted the commit
  * history, and conflict help posted both sides of the file — all while the
  * setting said the app was offline.

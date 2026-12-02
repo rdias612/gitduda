@@ -96,7 +96,6 @@ export function providerStatusLabel(
   provider: AiProviderInfo,
   policy: AiNetworkPolicy = settingsStore.getState(),
 ): string {
-  if (provider.available) return msg('(Available)');
   if (provider.requiresApiKey && !provider.hasApiKey) return msg('(API key required)');
   // Compared against `false` rather than truthiness so a payload without the
   // field (an older backend) keeps reading "(Unavailable)" instead of claiming
@@ -111,6 +110,11 @@ export function providerStatusLabel(
         return msg('(Not checked)');
     }
   }
+  if (provider.available) return msg('(Available)');
+  if (provider.requiresApiKey && !provider.hasApiKey) return msg('(API key required)');
+  if (provider.cliStatus?.state === 'not_installed') return msg('(Not installed)');
+  if (provider.cliStatus?.state === 'needs_auth') return msg('(Login required)');
+  if (provider.cliStatus?.state === 'offline_blocked') return msg('(Blocked - offline)');
   return msg('(Unavailable)');
 }
 
@@ -548,6 +552,7 @@ export class GnSettingsDialog extends LitElement {
   @state() private testingProvider: AiProviderType | null = null;
   @state() private providerTestStatus: Record<string, 'untested' | 'success' | 'failed'> = {};
   @state() private apiKeyInputs: Record<string, string> = {};
+  @state() private copilotExecutableInput = '';
 
   // MCP settings
   @state() private mcpStatus: McpStatus = {
@@ -689,6 +694,10 @@ export class GnSettingsDialog extends LitElement {
       this.aiProviders = providersResult.data;
       const keyError = providersResult.data.find(p => p.keyError)?.keyError;
       if (keyError) this.aiError = keyError;
+      const copilot = providersResult.data.find(p => p.providerType === 'github_copilot');
+      if (copilot && this.copilotExecutableInput === '') {
+        this.copilotExecutableInput = copilot.executablePath || '';
+      }
     }
 
     if (activeResult.success && activeResult.data !== undefined) {
@@ -750,6 +759,20 @@ export class GnSettingsDialog extends LitElement {
     }
   }
 
+  private async handleSaveCopilotExecutablePath(): Promise<void> {
+    this.aiError = null;
+    const result = await aiService.setAiExecutablePath(
+      'github_copilot',
+      this.copilotExecutableInput.trim() || null,
+    );
+    if (result.success) {
+      await this.loadAiProviders();
+      window.dispatchEvent(new CustomEvent('ai-settings-changed'));
+    } else {
+      this.aiError = result.error?.message ?? msg('Failed to save executable path');
+    }
+  }
+
   private async handleModelChange(providerType: AiProviderType, model: string): Promise<void> {
     this.aiError = null;
     const result = await aiService.setAiModel(providerType, model || null);
@@ -777,10 +800,15 @@ export class GnSettingsDialog extends LitElement {
       // key that was never the problem.
       this.aiError = gitService.isNetworkGateRefusal(result.error)
         ? (result.error?.message ?? msg('Blocked by security settings'))
-        : msg(
-            str`${aiService.getProviderDisplayName(providerType)} is not available. Check your API key and try again.`,
-          );
+        : providerType === 'github_copilot'
+          ? msg(
+              str`${aiService.getProviderDisplayName(providerType)} is not available. Install the CLI or run copilot login.`,
+            )
+          : msg(
+              str`${aiService.getProviderDisplayName(providerType)} is not available. Check your API key and try again.`,
+            );
     }
+    await this.loadAiProviders();
   }
 
   private loadSettings(): void {
@@ -2267,7 +2295,7 @@ export class GnSettingsDialog extends LitElement {
           ${this.renderToggleRow(
             msg('Offline Mode'),
             msg(
-              'Block every operation that leaves this machine — fetch, pull, push, clone, tag push, remote prune, LFS, submodules, auto-fetch, provider APIs (pull requests, issues, releases, CI), and cloud AI providers (OpenAI, Anthropic, Google Gemini, GitHub Models). Local AI — Ollama and LM Studio — keeps working.'
+              'Block every operation that leaves this machine — fetch, pull, push, clone, tag push, remote prune, LFS, submodules, auto-fetch, provider APIs (pull requests, issues, releases, CI), and cloud AI providers (OpenAI, Anthropic, Google Gemini, GitHub Copilot CLI). Local AI — Ollama and LM Studio — keeps working.'
             ),
             this.offlineMode,
             'offlineMode'
@@ -2430,6 +2458,85 @@ export class GnSettingsDialog extends LitElement {
               <span class="error-text">${this.aiError}</span>
             </div>
           ` : nothing}
+
+          ${this.aiProviders.filter(p => p.providerType === 'github_copilot').map(provider => {
+            const state = provider.cliStatus?.state;
+            const testStatus = this.providerTestStatus[provider.providerType];
+            const isTesting = this.testingProvider === provider.providerType;
+            const statusLabel =
+              state === 'authenticated'
+                ? provider.cliStatus?.accountLabel
+                  ? msg(str`Authenticated (${provider.cliStatus.accountLabel})`)
+                  : msg('Authenticated')
+                : state === 'needs_auth'
+                  ? msg('Login required')
+                  : state === 'not_installed'
+                    ? msg('Not installed')
+                    : state === 'offline_blocked'
+                      ? msg('Blocked (Offline)')
+                      : provider.available
+                        ? msg('Authenticated')
+                        : msg('Unavailable');
+            const statusClass =
+              state === 'authenticated' || provider.available
+                ? 'configured'
+                : state === 'offline_blocked'
+                  ? 'not-configured'
+                  : 'not-configured';
+
+            return html`
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('GitHub Copilot CLI')}</span>
+                  <div class="provider-status-row">
+                    <span class="status-indicator ${statusClass}">
+                      <span class="status-dot"></span>
+                      ${statusLabel}
+                    </span>
+                    ${testStatus === 'success'
+                      ? html`<span class="status-indicator configured">${msg('✓ Working')}</span>`
+                      : testStatus === 'failed'
+                        ? html`<span class="status-indicator" style="color: var(--error-color); background: rgba(239, 68, 68, 0.1);">${msg('✗ Failed')}</span>`
+                        : nothing}
+                  </div>
+                  ${provider.cliStatus?.message
+                    ? html`<span class="setting-description">${provider.cliStatus.message}</span>`
+                    : state === 'not_installed'
+                      ? html`
+                          <span class="setting-description">
+                            ${msg('Install with winget install GitHub.Copilot or npm install -g @github/copilot')}
+                          </span>
+                        `
+                      : state === 'needs_auth'
+                        ? html`
+                            <span class="setting-description">
+                              ${msg('Run copilot login in a terminal')}
+                            </span>
+                          `
+                        : nothing}
+                </div>
+                <div class="setting-controls">
+                  <input
+                    type="text"
+                    placeholder=${msg('copilot (PATH)')}
+                    .value=${this.copilotExecutableInput}
+                    @input=${(e: Event) =>
+                      (this.copilotExecutableInput = (e.target as HTMLInputElement).value)}
+                    style="width: 180px;"
+                  />
+                  <button @click=${this.handleSaveCopilotExecutablePath}>
+                    ${msg('Save')}
+                  </button>
+                  <button
+                    @click=${() => this.handleTestProvider(provider.providerType)}
+                    ?disabled=${isTesting || provider.probed === false}
+                  >
+                    ${isTesting ? msg('Testing...') : msg('Test')}
+                  </button>
+                </div>
+              </div>
+            `;
+          })}
 
           ${this.aiProviders.filter(p => p.requiresApiKey).map(provider => {
             const testStatus = this.providerTestStatus[provider.providerType];
