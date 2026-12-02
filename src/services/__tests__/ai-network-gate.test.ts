@@ -4,7 +4,7 @@
  * Offline mode says it blocks "every operation that leaves this machine", and
  * every git and hosting-provider call honours that (see
  * network-gate-coverage.test.ts). The AI service did not: with OpenAI,
- * Anthropic, Gemini or GitHub Models selected, generating a commit message
+ * Anthropic, Gemini or GitHub Copilot CLI selected, generating a commit message
  * posted the staged diff, the changelog posted the commit history and conflict
  * help posted both sides of the file — while the toggle said the app was
  * offline.
@@ -76,6 +76,7 @@ const LOCAL_COMMANDS = new Set([
   'set_ai_provider',
   'set_ai_api_key',
   'set_ai_model',
+  'set_ai_executable_path',
   'auto_detect_ai_providers',
 ]);
 

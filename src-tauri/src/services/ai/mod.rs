@@ -20,6 +20,7 @@ use tokio::sync::RwLock;
 use config::{api_key_account, ConfigLoadError, KeyringSecretStore, SecretStore};
 pub use config::{AiConfig, AiTaskRoute, AiTaskTier, ProviderSettings};
 pub use ledger::{AiLedger, AiLedgerEntry, AiPrivacySummary, NewAiLedgerEntry};
+use providers::resolve_copilot_executable;
 pub use providers::{
     AnthropicProvider, GeminiProvider, GithubCopilotProvider, OllamaProvider,
     OpenAiCompatibleProvider,
@@ -44,7 +45,7 @@ impl AiProviderType {
             AiProviderType::LmStudio => "LM Studio",
             AiProviderType::OpenAi => "OpenAI",
             AiProviderType::Anthropic => "Anthropic Claude",
-            AiProviderType::GithubCopilot => "GitHub Models",
+            AiProviderType::GithubCopilot => "GitHub Copilot CLI",
             AiProviderType::GoogleGemini => "Google Gemini",
         }
     }
@@ -55,18 +56,19 @@ impl AiProviderType {
             AiProviderType::LmStudio => "http://localhost:1234/v1",
             AiProviderType::OpenAi => "https://api.openai.com/v1",
             AiProviderType::Anthropic => "https://api.anthropic.com",
-            AiProviderType::GithubCopilot => "https://models.inference.ai.azure.com",
+            AiProviderType::GithubCopilot => "https://api.githubcopilot.com",
             AiProviderType::GoogleGemini => "https://generativelanguage.googleapis.com",
         }
     }
 
     pub fn requires_api_key(&self) -> bool {
         match self {
-            AiProviderType::Ollama | AiProviderType::LmStudio => false,
-            AiProviderType::OpenAi
-            | AiProviderType::Anthropic
-            | AiProviderType::GithubCopilot
-            | AiProviderType::GoogleGemini => true,
+            AiProviderType::Ollama | AiProviderType::LmStudio | AiProviderType::GithubCopilot => {
+                false
+            }
+            AiProviderType::OpenAi | AiProviderType::Anthropic | AiProviderType::GoogleGemini => {
+                true
+            }
         }
     }
 
@@ -134,6 +136,29 @@ pub struct AiProviderInfo {
     pub endpoint: String,
     pub models: Vec<String>,
     pub selected_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub executable_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cli_status: Option<CliProviderStatus>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CliAvailabilityState {
+    NotInstalled,
+    NeedsAuth,
+    Authenticated,
+    OfflineBlocked,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliProviderStatus {
+    pub state: CliAvailabilityState,
+    pub resolved_path: Option<String>,
+    pub account_label: Option<String>,
+    pub message: Option<String>,
 }
 
 /// Why AI is unavailable, for the surfaces that have to explain it.
@@ -620,7 +645,8 @@ impl AiService {
                 .endpoint
                 .unwrap_or_else(|| AiProviderType::GithubCopilot.default_endpoint().to_string()),
             copilot_settings.api_key,
-        );
+        )
+        .with_executable_path(copilot_settings.executable_path.clone());
         self.providers
             .insert(AiProviderType::GithubCopilot, Box::new(copilot));
 
@@ -761,6 +787,45 @@ impl AiService {
                     (false, Vec::new())
                 };
 
+                let executable_path =
+                    settings.and_then(|settings| settings.executable_path.clone());
+                let cli_status = if provider_type == AiProviderType::GithubCopilot {
+                    let resolved = resolve_copilot_executable(executable_path.as_deref());
+                    if let Some(resolved) = resolved {
+                        let state = if probed {
+                            CliAvailabilityState::NeedsAuth
+                        } else {
+                            CliAvailabilityState::OfflineBlocked
+                        };
+                        let message = if probed {
+                            Some("Run `copilot login` in a terminal to authenticate.".to_string())
+                        } else {
+                            Some(
+                                "Copilot CLI is installed, but offline mode or the remote allowlist blocks ACP."
+                                    .to_string(),
+                            )
+                        };
+                        Some(CliProviderStatus {
+                            state,
+                            resolved_path: Some(resolved.to_string_lossy().to_string()),
+                            account_label: None,
+                            message,
+                        })
+                    } else {
+                        Some(CliProviderStatus {
+                            state: CliAvailabilityState::NotInstalled,
+                            resolved_path: None,
+                            account_label: None,
+                            message: Some(
+                                "Install GitHub Copilot CLI with `winget install GitHub.Copilot` or `npm install -g @github/copilot`."
+                                    .to_string(),
+                            ),
+                        })
+                    }
+                } else {
+                    None
+                };
+
                 infos.push(AiProviderInfo {
                     provider_type,
                     name: provider.name().to_string(),
@@ -780,6 +845,8 @@ impl AiService {
                         .unwrap_or_else(|| provider_type.default_endpoint().to_string()),
                     models,
                     selected_model: settings.and_then(|s| s.model.clone()),
+                    executable_path,
+                    cli_status,
                 });
             }
         }
@@ -840,6 +907,22 @@ impl AiService {
         self.save_config()
     }
 
+    /// Set or clear the optional executable path for a provider.
+    pub fn set_executable_path(
+        &mut self,
+        provider_type: AiProviderType,
+        executable_path: Option<String>,
+    ) -> Result<(), String> {
+        self.ensure_config_save_allowed()?;
+        let executable_path = executable_path
+            .map(|path| path.trim().to_string())
+            .filter(|path| !path.is_empty());
+        let settings = self.config.providers.entry(provider_type).or_default();
+        settings.executable_path = executable_path;
+        self.init_providers();
+        self.save_config()
+    }
+
     /// Set custom endpoint for a provider
     pub fn set_endpoint(
         &mut self,
@@ -894,6 +977,8 @@ impl AiService {
 
             let hint = if pt.requires_api_key() {
                 "Please check its API key in Settings, or select a different provider."
+            } else if pt == AiProviderType::GithubCopilot {
+                "Install GitHub Copilot CLI and run `copilot login`, or select a different provider in Settings."
             } else {
                 "Please make sure it is running, or select a different provider in Settings."
             };
@@ -1262,6 +1347,7 @@ mod tests {
     fn test_provider_type_requires_api_key() {
         assert!(!AiProviderType::Ollama.requires_api_key());
         assert!(!AiProviderType::LmStudio.requires_api_key());
+        assert!(!AiProviderType::GithubCopilot.requires_api_key());
         assert!(AiProviderType::OpenAi.requires_api_key());
         assert!(AiProviderType::Anthropic.requires_api_key());
         assert!(AiProviderType::GoogleGemini.requires_api_key());

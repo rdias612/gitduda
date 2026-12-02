@@ -133,7 +133,7 @@ describe('gn-ai-routing-ledger', () => {
       { providerType: 'lm_studio', name: 'LM Studio', available: false, probed: true, requiresApiKey: false, hasApiKey: false, endpoint: 'http://localhost:1234', models: [], selectedModel: null },
       { providerType: 'openai', name: 'OpenAI', available: false, probed: true, requiresApiKey: true, hasApiKey: false, endpoint: 'https://api.openai.com', models: [], selectedModel: null },
       { providerType: 'anthropic', name: 'Anthropic Claude', available: true, probed: true, requiresApiKey: true, hasApiKey: true, endpoint: 'https://api.anthropic.com', models: [], selectedModel: null },
-      { providerType: 'github_models', name: 'GitHub Models', available: false, probed: true, requiresApiKey: true, hasApiKey: false, endpoint: 'https://models.inference.ai.azure.com', models: [], selectedModel: null },
+      { providerType: 'github_copilot', name: 'GitHub Copilot CLI', available: false, probed: true, requiresApiKey: false, hasApiKey: false, endpoint: 'https://api.githubcopilot.com', models: [], selectedModel: null },
       { providerType: 'google', name: 'Google Gemini', available: false, probed: true, requiresApiKey: true, hasApiKey: false, endpoint: 'https://generativelanguage.googleapis.com', models: [], selectedModel: null },
     ];
 

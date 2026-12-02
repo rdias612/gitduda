@@ -44,6 +44,13 @@ export interface AiProviderInfo {
   endpoint: string;
   models: string[];
   selectedModel: string | null;
+  executablePath?: string | null;
+  cliStatus?: {
+    state: 'not_installed' | 'needs_auth' | 'authenticated' | 'offline_blocked' | 'error';
+    resolvedPath?: string | null;
+    accountLabel?: string | null;
+    message?: string | null;
+  } | null;
 }
 
 /**
@@ -132,7 +139,7 @@ const PROVIDER_DEFAULT_ENDPOINTS: Readonly<Record<AiProviderType, string>> = {
   lm_studio: 'http://localhost:1234/v1',
   open_ai: 'https://api.openai.com/v1',
   anthropic: 'https://api.anthropic.com',
-  github_copilot: 'https://models.inference.ai.azure.com',
+  github_copilot: 'https://api.githubcopilot.com',
   google_gemini: 'https://generativelanguage.googleapis.com',
 };
 
@@ -427,6 +434,16 @@ export async function setAiApiKey(
   apiKey: string | null
 ): Promise<CommandResult<void>> {
   return invokeCommand<void>('set_ai_api_key', { providerType, apiKey });
+}
+
+/**
+ * Set or clear the optional Copilot CLI executable path.
+ */
+export async function setAiExecutablePath(
+  providerType: AiProviderType,
+  executablePath: string | null
+): Promise<CommandResult<void>> {
+  return invokeCommand<void>('set_ai_executable_path', { providerType, executablePath });
 }
 
 /**
@@ -735,7 +752,7 @@ export function getProviderDisplayName(providerType: AiProviderType): string {
     case 'anthropic':
       return 'Anthropic Claude';
     case 'github_copilot':
-      return 'GitHub Models';
+      return 'GitHub Copilot CLI';
     case 'google_gemini':
       return 'Google Gemini';
   }
@@ -745,7 +762,7 @@ export function getProviderDisplayName(providerType: AiProviderType): string {
  * Check if a provider requires an API key
  */
 export function providerRequiresApiKey(providerType: AiProviderType): boolean {
-  return providerType === 'open_ai' || providerType === 'anthropic' || providerType === 'github_copilot' || providerType === 'google_gemini';
+  return providerType === 'open_ai' || providerType === 'anthropic' || providerType === 'google_gemini';
 }
 
 // ========================================================================

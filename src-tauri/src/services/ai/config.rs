@@ -84,6 +84,10 @@ pub struct ProviderSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
 
+    /// Optional custom Copilot CLI executable path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub executable_path: Option<String>,
+
     /// API key for this provider. Held in memory only: it is persisted in the
     /// OS keyring, never serialized. It is still deserialized so that keys
     /// written to `ai_config.json` by older versions can be migrated.
@@ -271,6 +275,7 @@ pub(crate) mod tests {
                 endpoint: None,
                 model: Some("llama3.2".to_string()),
                 api_key: None,
+                executable_path: None,
             },
         );
 
@@ -514,6 +519,28 @@ pub(crate) mod tests {
         assert!(config.providers[&AiProviderType::Ollama].api_key.is_none());
         let raw = std::fs::read_to_string(dir.path().join(CONFIG_FILE)).unwrap();
         assert!(!raw.contains("unused"));
+        assert!(!raw.to_lowercase().contains("apikey"));
+    }
+
+    #[test]
+    fn github_copilot_drops_legacy_key_without_using_keyring() {
+        let dir = TempDir::new().unwrap();
+        std::fs::write(
+            dir.path().join(CONFIG_FILE),
+            r#"{"activeProvider":"github_copilot","providers":{"github_copilot":{"enabled":true,"apiKey":"legacy-copilot-token"}}}"#,
+        )
+        .unwrap();
+        let store = MemorySecretStore::default();
+        store.fail.store(true, std::sync::atomic::Ordering::SeqCst);
+
+        let config = AiConfig::load_with(dir.path(), &store).unwrap();
+
+        assert_eq!(config.active_provider, Some(AiProviderType::GithubCopilot));
+        assert!(config.providers[&AiProviderType::GithubCopilot]
+            .api_key
+            .is_none());
+        let raw = std::fs::read_to_string(dir.path().join(CONFIG_FILE)).unwrap();
+        assert!(!raw.contains("legacy-copilot-token"));
         assert!(!raw.to_lowercase().contains("apikey"));
     }
 

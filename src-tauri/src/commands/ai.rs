@@ -82,6 +82,19 @@ pub async fn set_ai_model(
         .map_err(GitdudaError::OperationFailed)
 }
 
+/// Set or clear the optional Copilot CLI executable path.
+#[command]
+pub async fn set_ai_executable_path(
+    state: State<'_, AiState>,
+    provider_type: AiProviderType,
+    executable_path: Option<String>,
+) -> Result<()> {
+    let mut service = state.write().await;
+    service
+        .set_executable_path(provider_type, executable_path)
+        .map_err(GitdudaError::OperationFailed)
+}
+
 /// Test if a provider is available
 #[command]
 pub async fn test_ai_provider(

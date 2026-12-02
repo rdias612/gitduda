@@ -82,7 +82,7 @@ describe('AI Service Types', () => {
       expect(getProviderDisplayName('lm_studio')).to.equal('LM Studio');
       expect(getProviderDisplayName('open_ai')).to.equal('OpenAI');
       expect(getProviderDisplayName('anthropic')).to.equal('Anthropic Claude');
-      expect(getProviderDisplayName('github_copilot')).to.equal('GitHub Models');
+      expect(getProviderDisplayName('github_copilot')).to.equal('GitHub Copilot CLI');
       expect(getProviderDisplayName('google_gemini')).to.equal('Google Gemini');
     });
 
@@ -91,7 +91,7 @@ describe('AI Service Types', () => {
       expect(providerRequiresApiKey('lm_studio')).to.be.false;
       expect(providerRequiresApiKey('open_ai')).to.be.true;
       expect(providerRequiresApiKey('anthropic')).to.be.true;
-      expect(providerRequiresApiKey('github_copilot')).to.be.true;
+      expect(providerRequiresApiKey('github_copilot')).to.be.false;
       expect(providerRequiresApiKey('google_gemini')).to.be.true;
     });
   });
@@ -342,17 +342,20 @@ describe('AI Provider Workflow', () => {
     expect(canGenerate).to.be.true;
   });
 
-  it('should require API key for cloud providers', () => {
+  it('should require API key only for providers that use API keys', () => {
     const cloudProviders: AiProviderType[] = ['open_ai', 'anthropic', 'github_copilot', 'google_gemini'];
     const localProviders: AiProviderType[] = ['ollama', 'lm_studio'];
 
-    cloudProviders.forEach((type) => {
+    cloudProviders
+      .filter((type) => type !== 'github_copilot')
+      .forEach((type) => {
       expect(providerRequiresApiKey(type)).to.be.true;
     });
 
     localProviders.forEach((type) => {
       expect(providerRequiresApiKey(type)).to.be.false;
     });
+    expect(providerRequiresApiKey('github_copilot')).to.be.false;
   });
 });
 
