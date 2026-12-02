@@ -23,7 +23,7 @@
 - [x] Etapa 2: Cliente de Transporte ACP (`stdio`) com Restrição de Ferramentas, Streaming e Cancelamento
 - [x] Etapa 3: Reescrita do `GithubCopilotProvider` via ACP, Contexto de Repositório e Testes de Integração
 - [x] Etapa 4: Interface de Configurações de IA, Remoção Visual do GitHub Models, Traduções (i18n) e Testes Frontend
-- [ ] Etapa 5: Documentação do Usuário e Verificação Final de Contratos
+- [x] Etapa 5: Documentação do Usuário e Verificação Final de Contratos
 
 ---
 

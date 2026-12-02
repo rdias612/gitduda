@@ -28,7 +28,7 @@ Gitduda is a native, cross-platform desktop Git client built with **Tauri 2.0, R
 Gitduda started as an active fork of [Gitnado](https://github.com/hegsie/gitnado) by Ben Hegarty, sharpening the daily developer loop and slimming the runtime while staying fully independent:
 
 - **Full Side-by-Side Isolation** — Uses dedicated config/keyring namespaces, `gitduda://` deep links, and bundle ID `io.github.rdias612.gitduda`, so it runs alongside Gitnado with zero state or credential collisions.
-- **Leaner AI Runtime** — Removed the embedded `llama-cpp-2`/GGUF engine for faster builds and smaller binaries. AI features connect to **6 pluggable providers** (local: **Ollama**, **LM Studio** · cloud: **OpenAI**, **Anthropic**, **GitHub Models**, **Google Gemini**), while semantic commit search stays 100% on-device with pure-Rust **Candle** + `sqlite-vec` (Metal on Apple Silicon, automatic CPU fallback).
+- **Leaner AI Runtime** — Removed the embedded `llama-cpp-2`/GGUF engine for faster builds and smaller binaries. AI features connect to **6 pluggable providers** (local: **Ollama**, **LM Studio** · cloud: **OpenAI**, **Anthropic**, **GitHub Copilot CLI**, **Google Gemini**), while semantic commit search stays 100% on-device with pure-Rust **Candle** + `sqlite-vec` (Metal on Apple Silicon, automatic CPU fallback).
 - **Instant Editor Round-Trips** — Global `Ctrl+Shift+A` (`Cmd+Shift+A` on macOS) shortcut opens the active repository in your configured external editor, with automatic editor detection in Settings (`open-in-editor`).
 - **Sharper Stage-to-Commit Ergonomics** — Explicit **Stage All / Unstage All** buttons, multi-file selection in context menus, and a default commit message pre-filled from staged files.
 - **Workspace & Tag Agility** — Switch workspaces directly from the repository selector, and create branches straight from any tag's context menu.
@@ -58,7 +58,7 @@ Gitduda started as an active fork of [Gitnado](https://github.com/hegsie/gitnado
 | :--- | :--- |
 | **Core Git & History** | Interactive commit graph, branches, tags, remotes, stashes, amend, interactive rebase, cherry-pick, visual reflog undo/redo, worktrees, submodules, and Git LFS |
 | **Diff, Merge & Terminal** | Hunk-level staging/unstaging, Shiki syntax highlighting, 4-mode image diff viewer (*side-by-side*, *onion-skin*, *swipe*, *difference*), 3-way merge conflict editor, and integrated `@xterm/xterm` terminal |
-| **AI & Semantic Search** | 6 configurable providers (**Ollama**, **LM Studio**, **OpenAI**, **Anthropic**, **GitHub Models**, **Google Gemini**) for commit messages, 3-way conflict suggestions, and changelogs; on-device Candle + `sqlite-vec` semantic search |
+| **AI & Semantic Search** | 6 configurable providers (**Ollama**, **LM Studio**, **OpenAI**, **Anthropic**, **GitHub Copilot CLI**, **Google Gemini**) for commit messages, 3-way conflict suggestions, and changelogs; on-device Candle + `sqlite-vec` semantic search |
 | **MCP Server** | Built-in Model Context Protocol server (**Settings → MCP Server**) secured with `Authorization: Bearer <token>`, consent-gated write tools (off by default), and `--mcp-stdio` support — full tool catalog in [docs/mcp-server.md](docs/mcp-server.md) |
 | **Profiles & Forges** | Unified work/personal identities, GPG signing, SSH key management, chunked OS keyring storage, and **GitHub / GitLab / Azure DevOps / Bitbucket** integrations with URL-based profile auto-switching |
 | **Localization** | Runtime language switching via `@lit/localize` (`en` and `fr` today, incremental rollout) |
