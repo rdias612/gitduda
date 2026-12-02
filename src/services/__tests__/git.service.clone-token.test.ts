@@ -332,6 +332,20 @@ describe('git.service - cloneRepository token lookup', () => {
     expect(args.token, 'another account for the host can still work').to.equal('work-tok');
   });
 
+  it('does not fall back to the host default account when strictAccount is true', async () => {
+    const work = account('github', 'gh-work');
+    const personal = account('github', 'gh-personal', undefined, false);
+    unifiedProfileStore.getState().setAccounts([work, personal]);
+    seedAccountToken('github', 'gh-work', 'work-tok');
+
+    const args = await cloneAndReadArgs('https://github.com/me/private.git', {}, {
+      account: personal,
+      strictAccount: true,
+    });
+
+    expect(args.token).to.be.undefined;
+  });
+
   it("refreshes the picked account's expiring OAuth token", async () => {
     const gl = account('gitlab', 'gl-1', 'https://gitlab.com');
     unifiedProfileStore.getState().setAccounts([gl]);

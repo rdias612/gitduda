@@ -833,6 +833,7 @@ async function lookupCloneTokenByHost(url: string, host: string): Promise<string
 export async function getCloneToken(
   url: string,
   account?: IntegrationAccount | null,
+  strictAccount = false,
 ): Promise<string | undefined> {
   const host = cloneUrlHost(url);
   if (!host || !cloneUrlIsCredentialSafe(url)) return undefined;
@@ -842,6 +843,7 @@ export async function getCloneToken(
       const { getFreshTokenForAccount } = await import("../credential.service.ts");
       const token = await getFreshTokenForAccount(account);
       if (token) return token;
+      if (strictAccount) return undefined;
       // The picked account has no stored credential (or was disconnected in
       // the meantime): fall through to the host lookup rather than clone
       // unauthenticated when another account for the host could still work.

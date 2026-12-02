@@ -75,6 +75,12 @@ export interface CloneRepositoryOptions {
    * than as the host's default account. Ignored when `args.token` is set.
    */
   account?: IntegrationAccount | null;
+  /**
+   * When `true` and `account` is provided, requires `account` to supply the
+   * token instead of falling back to the host's default account when `account`
+   * has no stored credential.
+   */
+  strictAccount?: boolean;
 }
 
 /** The result every cancellable operation returns for the user's own Cancel. */
@@ -98,7 +104,7 @@ export async function cloneRepository(
   // No token supplied: use the account the URL was picked from, else fall
   // back to the one stored for the account that owns this URL's host.
   if (args && !args.token) {
-    const token = await getCloneToken(args.url, options?.account);
+    const token = await getCloneToken(args.url, options?.account, options?.strictAccount);
     if (token) {
       args.token = token;
     }
