@@ -1,0 +1,15 @@
+{
+  "plugins": ["@ianvs/prettier-plugin-sort-imports"],
+  "importOrder": ["^\\u0000", "<THIRD_PARTY_MODULES>", "^[./]"],
+  "importOrderParserPlugins": ["typescript", "decorators"],
+  "importOrderTypeScriptVersion": "5.3.0",
+  "singleQuote": true,
+  "printWidth": 250,
+  "semi": false,
+  "arrowParens": "avoid",
+  "tabWidth": 2,
+  "endOfLine": "lf",
+  "trailingComma": "all",
+  "bracketSameLine": false,
+  "htmlWhitespaceSensitivity": "css"
+}
