@@ -2497,4 +2497,51 @@ describe('gn-github-dialog', () => {
       expect(el.shadowRoot!.querySelectorAll('.repo-name').length).to.equal(0);
     });
   });
+
+  describe('AI Generate PR title and description', () => {
+    it('fills both title and description when clicking AI Generate', async () => {
+      unifiedProfileStore.getState().setAccounts([mockAccount]);
+      connectionResponse = mockConnectedStatus;
+      detectedRepoResponse = mockDetectedRepo;
+
+      const previous = mockInvoke;
+      mockInvoke = async (command: string, args?: unknown) => {
+        if (command === 'generate_pr_description') {
+          return {
+            title: 'Add AI PR title generation',
+            body: '## Summary\nGenerates both PR title and description.',
+          };
+        }
+        return previous(command, args);
+      };
+
+      const el = await fixture<GnGitHubDialog>(html`
+        <gn-github-dialog .open=${true} .repositoryPath=${'/mock/repo'}></gn-github-dialog>
+      `);
+      await waitForLoad(el);
+
+      el.startCreatePullRequest('feature/ai-title', 'main');
+      await el.updateComplete;
+
+      const aiBtn = el.shadowRoot!.querySelector(
+        'button[title="Generate title and description using AI"]'
+      ) as HTMLButtonElement;
+      expect(aiBtn).to.not.be.null;
+      expect(aiBtn.disabled).to.be.false;
+
+      aiBtn.click();
+      await waitUntil(
+        () => !(el as unknown as { generatingPrDescription: boolean }).generatingPrDescription
+      );
+      await el.updateComplete;
+
+      const titleInput = el.shadowRoot!.querySelector(
+        'input[placeholder="Pull request title"]'
+      ) as HTMLInputElement;
+      const bodyTextarea = el.shadowRoot!.querySelector('textarea') as HTMLTextAreaElement;
+
+      expect(titleInput.value).to.equal('Add AI PR title generation');
+      expect(bodyTextarea.value).to.equal('## Summary\nGenerates both PR title and description.');
+    });
+  });
 });

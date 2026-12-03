@@ -16,6 +16,9 @@ pub const MAX_LEDGER_ENTRIES: usize = 200;
 /// Maximum character length for a stored prompt preview.
 pub const MAX_PROMPT_PREVIEW_CHARS: usize = 300;
 
+/// Maximum character length for stored full prompt/response payloads.
+pub const MAX_STORED_PAYLOAD_CHARS: usize = 32_000;
+
 /// A single recorded AI invocation in the privacy and activity ledger.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,6 +37,8 @@ pub struct AiLedgerEntry {
     pub success: bool,
     pub error_message: Option<String>,
     pub prompt_preview: String,
+    pub prompt_text: String,
+    pub response_text: Option<String>,
 }
 
 /// Aggregated privacy and activity statistics across the ledger.
@@ -61,6 +66,7 @@ pub struct NewAiLedgerEntry {
     pub success: bool,
     pub error_message: Option<String>,
     pub prompt: String,
+    pub response: Option<String>,
 }
 
 /// Bounded ring buffer tracking AI operations.
@@ -96,6 +102,11 @@ impl AiLedger {
 
         let estimated_tokens = (input.prompt_bytes.saturating_add(input.response_bytes)) / 4;
         let prompt_preview = redact_prompt_preview(&input.prompt);
+        let prompt_text = redact_and_truncate(&input.prompt, MAX_STORED_PAYLOAD_CHARS);
+        let response_text = input
+            .response
+            .as_deref()
+            .map(|r| redact_and_truncate(r, MAX_STORED_PAYLOAD_CHARS));
 
         let entry = AiLedgerEntry {
             id,
@@ -112,6 +123,8 @@ impl AiLedger {
             success: input.success,
             error_message: input.error_message,
             prompt_preview,
+            prompt_text,
+            response_text,
         };
 
         if self.entries.len() >= MAX_LEDGER_ENTRIES {
@@ -154,12 +167,12 @@ impl AiLedger {
     }
 }
 
-/// Truncate a prompt to ~300 characters and redact obvious bearer tokens or API keys.
-pub fn redact_prompt_preview(prompt: &str) -> String {
-    let trimmed = prompt.trim();
-    let mut preview: String = trimmed.chars().take(MAX_PROMPT_PREVIEW_CHARS).collect();
-    if trimmed.chars().count() > MAX_PROMPT_PREVIEW_CHARS {
-        preview.push('…');
+/// Truncate text safely at `max_chars` and redact obvious bearer tokens or API keys.
+pub fn redact_and_truncate(text: &str, max_chars: usize) -> String {
+    let trimmed = text.trim();
+    let mut output: String = trimmed.chars().take(max_chars).collect();
+    if trimmed.chars().count() > max_chars {
+        output.push('…');
     }
 
     let patterns = [
@@ -172,11 +185,16 @@ pub fn redact_prompt_preview(prompt: &str) -> String {
 
     for (pattern, replacement) in patterns {
         if let Ok(re) = regex::Regex::new(pattern) {
-            preview = re.replace_all(&preview, replacement).into_owned();
+            output = re.replace_all(&output, replacement).into_owned();
         }
     }
 
-    preview
+    output
+}
+
+/// Truncate a prompt to ~300 characters and redact obvious bearer tokens or API keys.
+pub fn redact_prompt_preview(prompt: &str) -> String {
+    redact_and_truncate(prompt, MAX_PROMPT_PREVIEW_CHARS)
 }
 
 #[cfg(test)]
@@ -226,6 +244,7 @@ mod tests {
                 success: true,
                 error_message: None,
                 prompt: format!("diff {i}"),
+                response: Some("ok".to_string()),
             });
         }
 
@@ -245,5 +264,33 @@ mod tests {
         ledger.clear();
         assert!(ledger.list().is_empty());
         assert_eq!(ledger.summary().total_calls, 0);
+    }
+
+    #[test]
+    fn test_ledger_stores_full_redacted_prompt_and_response() {
+        let mut ledger = AiLedger::new();
+        let entry = ledger.record(NewAiLedgerEntry {
+            feature: "commit_message".to_string(),
+            task_tier: AiTaskTier::FastText,
+            provider_type: AiProviderType::GithubCopilot,
+            model: "mai-code-2-flash".to_string(),
+            is_local: false,
+            prompt_bytes: 600,
+            response_bytes: 50,
+            duration_ms: 1200,
+            success: true,
+            error_message: None,
+            prompt: format!("{} Bearer secret_abc_12345", "a".repeat(400)),
+            response: Some("feat: add stuff with sk-proj-1234567890abcdef".to_string()),
+        });
+
+        assert!(entry.prompt_preview.ends_with('…'));
+        assert!(entry.prompt_text.len() > entry.prompt_preview.len());
+        assert!(entry.prompt_text.contains("Bearer [REDACTED]"));
+        assert!(!entry.prompt_text.contains("secret_abc_12345"));
+        assert_eq!(
+            entry.response_text.as_deref(),
+            Some("feat: add stuff with [REDACTED_KEY]")
+        );
     }
 }

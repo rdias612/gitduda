@@ -12,6 +12,39 @@ use tokio::sync::Mutex;
 
 const COPILOT_MODELS: &[&str] = &["gpt-4o", "gpt-4o-mini", "o1-mini", "o1-preview"];
 const PROBE_TTL: Duration = Duration::from_secs(60);
+const PROBE_TIMEOUT: Duration = Duration::from_secs(25);
+
+fn resolve_from_path_entries(entries: &[PathBuf]) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        for directory in entries {
+            let candidate = directory.join("copilot.exe");
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        for directory in entries {
+            for name in ["copilot.cmd", "copilot.bat"] {
+                let candidate = directory.join(name);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+        None
+    }
+
+    #[cfg(not(windows))]
+    {
+        for directory in entries {
+            let candidate = directory.join("copilot");
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        None
+    }
+}
 
 pub(crate) fn resolve_copilot_executable(custom_path: Option<&str>) -> Option<PathBuf> {
     if let Some(custom) = custom_path.map(str::trim).filter(|path| !path.is_empty()) {
@@ -26,6 +59,13 @@ pub(crate) fn resolve_copilot_executable(custom_path: Option<&str>) -> Option<Pa
             if candidate.is_file() {
                 return Some(candidate);
             }
+        }
+    }
+
+    if let Some(path_value) = std::env::var_os("PATH") {
+        let entries: Vec<PathBuf> = std::env::split_paths(&path_value).collect();
+        if let Some(found) = resolve_from_path_entries(&entries) {
+            return Some(found);
         }
     }
 
@@ -46,26 +86,6 @@ pub(crate) fn resolve_copilot_executable(custom_path: Option<&str>) -> Option<Pa
             let npm_wrapper = Path::new(&app_data).join("npm").join("copilot.cmd");
             if npm_wrapper.is_file() {
                 return Some(npm_wrapper);
-            }
-        }
-    }
-
-    if let Some(path_value) = std::env::var_os("PATH") {
-        for directory in std::env::split_paths(&path_value) {
-            #[cfg(windows)]
-            for name in ["copilot.exe", "copilot.cmd", "copilot.bat"] {
-                let candidate = directory.join(name);
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
-            }
-
-            #[cfg(not(windows))]
-            {
-                let candidate = directory.join("copilot");
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
             }
         }
     }
@@ -183,12 +203,15 @@ impl GithubCopilotProvider {
                     executable_path: executable.clone(),
                     cwd: Self::cwd(None),
                     model: None,
-                    timeout: Duration::from_secs(10),
+                    timeout: PROBE_TIMEOUT,
                 };
                 match acp_client::probe(config).await {
                     Ok(result) => {
                         let models = if result.models.is_empty() {
-                            COPILOT_MODELS.iter().map(|model| model.to_string()).collect()
+                            COPILOT_MODELS
+                                .iter()
+                                .map(|model| model.to_string())
+                                .collect()
                         } else {
                             result.models
                         };
@@ -322,7 +345,10 @@ impl AiProvider for GithubCopilotProvider {
         let config = AcpConfig {
             executable_path: executable,
             cwd: Self::cwd(cwd),
-            model: model.map(str::to_string),
+            model: model
+                .map(str::trim)
+                .filter(|m| !m.is_empty())
+                .map(str::to_string),
             timeout: Duration::from_secs(60),
         };
         let prompt = acp_client::prompt(
@@ -362,7 +388,10 @@ impl AiProvider for GithubCopilotProvider {
         let config = AcpConfig {
             executable_path: executable,
             cwd: Self::cwd(cwd),
-            model: model.map(str::to_string),
+            model: model
+                .map(str::trim)
+                .filter(|m| !m.is_empty())
+                .map(str::to_string),
             timeout: Duration::from_secs(120),
         };
         acp_client::prompt(config, system_prompt, user_prompt, None)
@@ -539,6 +568,29 @@ rl.on('line', (line) => {
         );
         assert!(status.message.is_none());
         assert!(status.account_label.is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn resolve_from_path_entries_prefers_native_exe_over_cmd_wrapper() {
+        let temp = TempDir::new().unwrap();
+        let npm_dir = temp.path().join("npm");
+        let winget_dir = temp.path().join("winget");
+        fs::create_dir_all(&npm_dir).unwrap();
+        fs::create_dir_all(&winget_dir).unwrap();
+
+        let cmd_path = npm_dir.join("copilot.cmd");
+        let exe_path = winget_dir.join("copilot.exe");
+        fs::write(&cmd_path, "@echo off\r\n").unwrap();
+        fs::write(&exe_path, b"MZ").unwrap();
+
+        let resolved = resolve_from_path_entries(&[npm_dir, winget_dir]);
+        assert_eq!(resolved, Some(exe_path));
+    }
+
+    #[test]
+    fn probe_timeout_allows_copilot_cli_cold_start() {
+        assert!(PROBE_TIMEOUT >= Duration::from_secs(25));
     }
 
     #[tokio::test]

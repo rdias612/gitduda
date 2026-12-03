@@ -1546,6 +1546,9 @@ export class GnBitbucketDialog extends GnProviderDialogBase<
       if (this.repositoryPath !== repoPath || this.repoGeneration !== repoGen) return;
 
       if (result.success && result.data) {
+        if (result.data.title?.trim()) {
+          this.createPrTitle = result.data.title.trim();
+        }
         this.createPrDescription = result.data.body;
       } else {
         showToast(result.error?.message ?? 'Failed to generate description', 'error');
@@ -1961,7 +1964,18 @@ export class GnBitbucketDialog extends GnProviderDialogBase<
     return html`
       <div class="token-form">
         <div class="form-group">
-          <label>Title</label>
+          <div style="display:flex;align-items:center;justify-content:space-between">
+            <label>Title</label>
+            <button
+              class="btn btn-sm"
+              style="font-size:12px;padding:2px 8px;display:flex;align-items:center;gap:4px"
+              @click=${this.handleGeneratePrDescription}
+              ?disabled=${this.generatingPrDescription || !this.createPrSource || !this.createPrDestination}
+              title="Generate title and description using AI"
+            >
+              ${this.generatingPrDescription ? 'Generating...' : html`<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1a3.5 3.5 0 0 0-3.5 3.5c0 1.193.603 2.26 1.5 2.898V9.5a1 1 0 0 0 .293.707l1 1a1 1 0 0 0 1.414 0l1-1A1 1 0 0 0 10 9.5V7.398A3.496 3.496 0 0 0 11.5 4.5 3.5 3.5 0 0 0 8 1z"/></svg> AI Generate`}
+            </button>
+          </div>
           <input
             type="text"
             placeholder="Pull request title"
@@ -1970,18 +1984,7 @@ export class GnBitbucketDialog extends GnProviderDialogBase<
           />
         </div>
         <div class="form-group">
-          <div style="display:flex;align-items:center;justify-content:space-between">
-            <label>Description</label>
-            <button
-              class="btn btn-sm"
-              style="font-size:12px;padding:2px 8px;display:flex;align-items:center;gap:4px"
-              @click=${this.handleGeneratePrDescription}
-              ?disabled=${this.generatingPrDescription || !this.createPrSource || !this.createPrDestination}
-              title="Generate description using AI"
-            >
-              ${this.generatingPrDescription ? 'Generating...' : html`<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1a3.5 3.5 0 0 0-3.5 3.5c0 1.193.603 2.26 1.5 2.898V9.5a1 1 0 0 0 .293.707l1 1a1 1 0 0 0 1.414 0l1-1A1 1 0 0 0 10 9.5V7.398A3.496 3.496 0 0 0 11.5 4.5 3.5 3.5 0 0 0 8 1z"/></svg> AI Generate`}
-            </button>
-          </div>
+          <label>Description</label>
           <textarea
             placeholder="Describe your changes..."
             .value=${this.createPrDescription}

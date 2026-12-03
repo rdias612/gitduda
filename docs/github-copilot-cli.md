@@ -36,6 +36,8 @@ Open **Settings > AI Features** and select **GitHub Copilot CLI**. The executabl
 
 An optional executable path can be set in the provider section. Use `copilot (PATH)` only when the CLI is installed outside the detected locations.
 
+You can also choose which LLM model Copilot CLI uses for AI requests under **Copilot CLI Model** in **Settings > AI Features** (leaving it on **Default (Copilot CLI)** lets Copilot CLI choose automatically).
+
 ## Security and network behavior
 
 Gitduda starts Copilot CLI with:

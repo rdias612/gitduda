@@ -267,7 +267,7 @@ const LOCAL_COMMANDS = new Set([
   // turn a cloud provider off, and `auto_detect_ai_providers` probes only
   // Ollama and LM Studio, both on localhost.
   'get_ai_providers', 'get_active_ai_provider', 'set_ai_provider',
-  'set_ai_api_key', 'set_ai_model', 'set_ai_executable_path', 'auto_detect_ai_providers',
+  'set_ai_api_key', 'set_ai_model', 'get_ai_commit_prompt', 'set_ai_commit_prompt', 'set_ai_executable_path', 'auto_detect_ai_providers',
   'get_ai_task_routes', 'set_ai_task_route', 'get_ai_ledger', 'clear_ai_ledger',
   'get_ai_privacy_summary',
   // `suggest_hunk_splits` and `suggest_fixup_targets` run local deterministic

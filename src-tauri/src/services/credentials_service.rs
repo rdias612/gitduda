@@ -223,6 +223,14 @@ impl CredentialsHelper {
 
     /// Get remote callbacks configured with credential support
     pub fn get_callbacks(&self) -> RemoteCallbacks<'static> {
+        let mut callbacks = RemoteCallbacks::new();
+        callbacks.credentials(self.credentials_callback());
+        callbacks
+    }
+
+    fn credentials_callback(
+        &self,
+    ) -> impl FnMut(&str, Option<&str>, CredentialType) -> Result<Cred, git2::Error> + 'static {
         let try_ssh_agent = self.try_ssh_agent;
         let try_ssh_key = self.try_ssh_key;
         let token = self.token.clone();
@@ -231,9 +239,7 @@ impl CredentialsHelper {
         let mut tried_keyring = false;
         let mut tried_token = false;
 
-        let mut callbacks = RemoteCallbacks::new();
-
-        callbacks.credentials(move |url, username_from_url, allowed_types| {
+        move |url, username_from_url, allowed_types| {
             tracing::debug!(
                 "Credential callback: url={}, username={:?}, allowed={:?}",
                 url,
@@ -286,8 +292,13 @@ impl CredentialsHelper {
                 }
             }
 
-            // Try stored credentials from keyring for HTTPS
-            if allowed_types.contains(CredentialType::USER_PASS_PLAINTEXT) && !tried_keyring {
+            // Try stored credentials from keyring for HTTPS only when no explicit token was supplied.
+            // If an explicit token was rejected by the remote, falling back to keyring would silently
+            // retry with another account's credentials.
+            if token.is_none()
+                && allowed_types.contains(CredentialType::USER_PASS_PLAINTEXT)
+                && !tried_keyring
+            {
                 tried_keyring = true;
 
                 if let Some((username, password)) = get_stored_credentials(url) {
@@ -303,9 +314,7 @@ impl CredentialsHelper {
             Err(git2::Error::from_str(
                 "No valid credentials found. For private repositories, configure SSH keys or store credentials.",
             ))
-        });
-
-        callbacks
+        }
     }
 }
 
@@ -494,6 +503,13 @@ pub fn token_credential_for(
     let host = extract_host(url).unwrap_or_default();
     if host == "bitbucket.org" || host.ends_with(".bitbucket.org") {
         return (BITBUCKET_TOKEN_USERNAME.to_string(), token.to_string());
+    }
+
+    if username_from_url.is_none()
+        && (host == "github.com" || host.ends_with(".github.com"))
+        && (token.starts_with("ghu_") || token.starts_with("ghs_"))
+    {
+        return ("x-access-token".to_string(), token.to_string());
     }
 
     (
@@ -783,6 +799,34 @@ mod tests {
         assert_eq!(
             token_credential_for("https://github.com/o/r.git", None, "ghp_tok"),
             ("git".to_string(), "ghp_tok".to_string())
+        );
+    }
+
+    #[test]
+    fn token_credential_uses_x_access_token_for_github_app_tokens() {
+        assert_eq!(
+            token_credential_for("https://github.com/o/r.git", None, "ghu_tok"),
+            ("x-access-token".to_string(), "ghu_tok".to_string())
+        );
+        assert_eq!(
+            token_credential_for("https://github.com/o/r.git", None, "ghs_tok"),
+            ("x-access-token".to_string(), "ghs_tok".to_string())
+        );
+        assert_eq!(
+            token_credential_for("https://ghe.github.com/o/r.git", None, "ghu_tok"),
+            ("x-access-token".to_string(), "ghu_tok".to_string())
+        );
+        assert_eq!(
+            token_credential_for("https://github.com/o/r.git", None, "gho_tok"),
+            ("git".to_string(), "gho_tok".to_string())
+        );
+        assert_eq!(
+            token_credential_for("https://github.com/o/r.git", Some("custom"), "ghu_tok"),
+            ("custom".to_string(), "ghu_tok".to_string())
+        );
+        assert_eq!(
+            token_credential_for("https://gitlab.com/o/r.git", None, "ghu_tok"),
+            ("git".to_string(), "ghu_tok".to_string())
         );
     }
 
@@ -1247,6 +1291,67 @@ mod tests {
     fn test_credentials_helper_new_with_none_token() {
         let helper = CredentialsHelper::new_with_token(None);
         assert!(helper.token.is_none());
+    }
+
+    #[test]
+    fn test_credentials_helper_with_explicit_token_does_not_fallback_to_stored_credentials() {
+        let _lock = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        clear_cache();
+        cache_credentials("github.com", "cached_user", "cached_pass");
+
+        let helper = CredentialsHelper::new_with_token(Some("ghu_tok".to_string()));
+        let mut cb = helper.credentials_callback();
+
+        let first = cb(
+            "https://github.com/o/r.git",
+            None,
+            CredentialType::USER_PASS_PLAINTEXT,
+        );
+        assert!(first.is_ok(), "first call should use the explicit token");
+
+        let second = cb(
+            "https://github.com/o/r.git",
+            None,
+            CredentialType::USER_PASS_PLAINTEXT,
+        );
+        assert!(
+            second.is_err(),
+            "second call must not fall back to stored/cached credentials when an explicit token is set"
+        );
+
+        clear_cache();
+    }
+
+    #[test]
+    fn test_credentials_helper_without_token_uses_stored_credentials_once() {
+        let _lock = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        clear_cache();
+        cache_credentials("github.com", "cached_user", "cached_pass");
+
+        let helper = CredentialsHelper::new_with_token(None);
+        let mut cb = helper.credentials_callback();
+
+        let first = cb(
+            "https://github.com/o/r.git",
+            None,
+            CredentialType::USER_PASS_PLAINTEXT,
+        );
+        assert!(
+            first.is_ok(),
+            "helper without an explicit token should fall back to stored/cached credentials"
+        );
+
+        let second = cb(
+            "https://github.com/o/r.git",
+            None,
+            CredentialType::USER_PASS_PLAINTEXT,
+        );
+        assert!(
+            second.is_err(),
+            "stored/cached credentials should only be tried once"
+        );
+
+        clear_cache();
     }
 
     #[test]

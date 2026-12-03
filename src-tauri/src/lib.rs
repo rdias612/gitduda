@@ -119,9 +119,9 @@ pub fn run() {
                         let _ = app.emit("deep-link", url);
                     }
                 }
-                // Focus the main window when another instance is opened
+                // Restore and focus the main window when another instance is opened
                 if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.set_focus();
+                    show_main_window(&window);
                 }
             }))
             .plugin(tauri_plugin_deep_link::init())
@@ -310,6 +310,7 @@ pub fn run() {
             }
             let _tray = tray_builder
                 .menu(&menu)
+                .show_menu_on_left_click(false)
                 .tooltip("Gitduda")
                 .on_menu_event(
                     move |app: &tauri::AppHandle, event: tauri::menu::MenuEvent| match event
@@ -318,12 +319,7 @@ pub fn run() {
                     {
                         "show_hide" => {
                             if let Some(window) = app.get_webview_window("main") {
-                                if window.is_visible().unwrap_or(false) {
-                                    let _ = window.hide();
-                                } else {
-                                    let _ = window.show();
-                                    let _ = window.set_focus();
-                                }
+                                toggle_main_window(&window);
                             }
                         }
                         "quit" => {
@@ -334,14 +330,9 @@ pub fn run() {
                 )
                 .on_tray_icon_event(
                     |tray: &tauri::tray::TrayIcon, event: tauri::tray::TrayIconEvent| {
-                        if let tauri::tray::TrayIconEvent::Click { .. } = event {
+                        if should_toggle_on_tray_event(&event) {
                             if let Some(window) = tray.app_handle().get_webview_window("main") {
-                                if window.is_visible().unwrap_or(false) {
-                                    let _ = window.hide();
-                                } else {
-                                    let _ = window.show();
-                                    let _ = window.set_focus();
-                                }
+                                toggle_main_window(&window);
                             }
                         }
                     },
@@ -745,6 +736,8 @@ pub fn run() {
             commands::ai::set_ai_provider,
             commands::ai::set_ai_api_key,
             commands::ai::set_ai_model,
+            commands::ai::get_ai_commit_prompt,
+            commands::ai::set_ai_commit_prompt,
             commands::ai::set_ai_executable_path,
             commands::ai::test_ai_provider,
             commands::ai::auto_detect_ai_providers,
@@ -1000,4 +993,131 @@ pub fn run() {
         .expect("error while building tauri application");
 
     app.run(|_, _| {});
+}
+
+/// Only left-click release toggles the window. Reacting to right clicks or to
+/// both `Down` and `Up` events flashes the window and steals focus from the
+/// native Windows tray context menu (`TrackPopupMenu`), dismissing it before
+/// the user can pick "Show/Hide" or "Quit".
+fn should_toggle_on_tray_event(event: &tauri::tray::TrayIconEvent) -> bool {
+    matches!(
+        event,
+        tauri::tray::TrayIconEvent::Click {
+            button: tauri::tray::MouseButton::Left,
+            button_state: tauri::tray::MouseButtonState::Up,
+            ..
+        }
+    )
+}
+
+fn should_hide_on_toggle(is_visible: bool, is_minimized: bool) -> bool {
+    is_visible && !is_minimized
+}
+
+fn show_main_window(window: &tauri::WebviewWindow) {
+    if window.is_minimized().unwrap_or(false) {
+        let _ = window.unminimize();
+    }
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+fn toggle_main_window(window: &tauri::WebviewWindow) {
+    let is_visible = window.is_visible().unwrap_or(false);
+    let is_minimized = window.is_minimized().unwrap_or(false);
+    if should_hide_on_toggle(is_visible, is_minimized) {
+        let _ = window.hide();
+    } else {
+        show_main_window(window);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent, TrayIconId};
+    use tauri::{PhysicalPosition, PhysicalSize, Position, Rect, Size};
+
+    fn dummy_rect() -> Rect {
+        Rect {
+            position: Position::Physical(PhysicalPosition::new(0, 0)),
+            size: Size::Physical(PhysicalSize::new(16, 16)),
+        }
+    }
+
+    fn click_event(button: MouseButton, button_state: MouseButtonState) -> TrayIconEvent {
+        TrayIconEvent::Click {
+            id: TrayIconId::new("gitduda-tray"),
+            position: PhysicalPosition::new(0.0, 0.0),
+            rect: dummy_rect(),
+            button,
+            button_state,
+        }
+    }
+
+    #[test]
+    fn tray_toggle_triggers_only_on_left_click_release() {
+        assert!(should_toggle_on_tray_event(&click_event(
+            MouseButton::Left,
+            MouseButtonState::Up,
+        )));
+
+        assert!(!should_toggle_on_tray_event(&click_event(
+            MouseButton::Left,
+            MouseButtonState::Down,
+        )));
+        assert!(!should_toggle_on_tray_event(&click_event(
+            MouseButton::Right,
+            MouseButtonState::Down,
+        )));
+        assert!(!should_toggle_on_tray_event(&click_event(
+            MouseButton::Right,
+            MouseButtonState::Up,
+        )));
+        assert!(!should_toggle_on_tray_event(&click_event(
+            MouseButton::Middle,
+            MouseButtonState::Down,
+        )));
+        assert!(!should_toggle_on_tray_event(&click_event(
+            MouseButton::Middle,
+            MouseButtonState::Up,
+        )));
+    }
+
+    #[test]
+    fn tray_toggle_ignores_non_click_events() {
+        let id = TrayIconId::new("gitduda-tray");
+        let position = PhysicalPosition::new(0.0, 0.0);
+        let rect = dummy_rect();
+
+        assert!(!should_toggle_on_tray_event(&TrayIconEvent::DoubleClick {
+            id: id.clone(),
+            position,
+            rect,
+            button: MouseButton::Left,
+        }));
+        assert!(!should_toggle_on_tray_event(&TrayIconEvent::Enter {
+            id: id.clone(),
+            position,
+            rect,
+        }));
+        assert!(!should_toggle_on_tray_event(&TrayIconEvent::Move {
+            id: id.clone(),
+            position,
+            rect,
+        }));
+        assert!(!should_toggle_on_tray_event(&TrayIconEvent::Leave {
+            id,
+            position,
+            rect,
+        }));
+    }
+
+    #[test]
+    fn toggle_hides_only_when_visible_and_not_minimized() {
+        assert!(should_hide_on_toggle(true, false));
+        assert!(!should_hide_on_toggle(true, true));
+        assert!(!should_hide_on_toggle(false, false));
+        assert!(!should_hide_on_toggle(false, true));
+    }
 }

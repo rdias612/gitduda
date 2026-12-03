@@ -21,6 +21,11 @@ let testProviderResult: unknown = null;
  */
 let aiProvidersResult: unknown[] = [];
 let activeAiProviderResult: unknown = null;
+let commitPromptResult: { prompt: string; defaultPrompt: string; isCustom: boolean } = {
+  prompt: 'Default commit prompt',
+  defaultPrompt: 'Default commit prompt',
+  isCustom: false,
+};
 let getAiProvidersHandler: ((args?: { probe?: boolean }) => Promise<unknown> | unknown) | null = null;
 let invokedCalls: Array<{ command: string; args?: unknown }> = [];
 
@@ -44,6 +49,10 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
     case 'set_ai_api_key':
       return null;
     case 'set_ai_executable_path':
+      return null;
+    case 'get_ai_commit_prompt':
+      return commitPromptResult;
+    case 'set_ai_commit_prompt':
       return null;
     case 'get_app_version':
       return '0.1.0';
@@ -153,6 +162,84 @@ describe('gn-settings-dialog provider test feedback', () => {
     expect((el as any).aiError).to.be.null;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect((el as any).providerTestStatus['open_ai']).to.equal('success');
+  });
+
+  it('surfaces backend cliStatus error details when Copilot CLI test fails with an error', async () => {
+    const prevProviders = aiProvidersResult;
+    aiProvidersResult = [
+      {
+        providerType: 'github_copilot',
+        name: 'GitHub Copilot CLI',
+        endpoint: '',
+        requiresApiKey: false,
+        hasApiKey: false,
+        available: false,
+        probed: true,
+        models: [],
+        selectedModel: null,
+        cliStatus: {
+          state: 'error',
+          resolvedPath: 'C:\\WinGet\\copilot.exe',
+          accountLabel: null,
+          message: 'GitHub Copilot CLI timed out',
+        },
+      },
+    ];
+    try {
+      const el = await fixture<GnSettingsDialog>(
+        html`<gn-settings-dialog></gn-settings-dialog>`,
+      );
+
+      testProviderResult = false;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (el as any).handleTestProvider('github_copilot');
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      expect((el as any).aiError).to.equal(
+        'GitHub Copilot CLI failed: GitHub Copilot CLI timed out',
+      );
+    } finally {
+      aiProvidersResult = prevProviders;
+    }
+  });
+
+  it('surfaces needs_auth guidance when Copilot CLI requires login', async () => {
+    const prevProviders = aiProvidersResult;
+    aiProvidersResult = [
+      {
+        providerType: 'github_copilot',
+        name: 'GitHub Copilot CLI',
+        endpoint: '',
+        requiresApiKey: false,
+        hasApiKey: false,
+        available: false,
+        probed: true,
+        models: [],
+        selectedModel: null,
+        cliStatus: {
+          state: 'needs_auth',
+          resolvedPath: 'C:\\WinGet\\copilot.exe',
+          accountLabel: null,
+          message: 'Run `copilot login` in a terminal to authenticate.',
+        },
+      },
+    ];
+    try {
+      const el = await fixture<GnSettingsDialog>(
+        html`<gn-settings-dialog></gn-settings-dialog>`,
+      );
+
+      testProviderResult = false;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (el as any).handleTestProvider('github_copilot');
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      expect((el as any).aiError).to.equal(
+        'GitHub Copilot CLI requires authentication. Run copilot login in a terminal.',
+      );
+    } finally {
+      aiProvidersResult = prevProviders;
+    }
   });
 });
 
@@ -525,6 +612,11 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
     invokedCalls = [];
     aiProvidersResult = [];
     activeAiProviderResult = null;
+    commitPromptResult = {
+      prompt: 'Default commit prompt',
+      defaultPrompt: 'Default commit prompt',
+      isCustom: false,
+    };
     getAiProvidersHandler = null;
     testProviderResult = null;
   });
@@ -532,6 +624,11 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
   afterEach(() => {
     aiProvidersResult = [];
     activeAiProviderResult = null;
+    commitPromptResult = {
+      prompt: 'Default commit prompt',
+      defaultPrompt: 'Default commit prompt',
+      isCustom: false,
+    };
     getAiProvidersHandler = null;
     invokedCalls = [];
     settingsStore.getState().setOfflineMode(originalOffline);
@@ -768,5 +865,161 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
     const select = el.shadowRoot!.querySelector<HTMLSelectElement>('#ai-provider-select');
     expect(select).to.exist;
     expect(select!.value).to.equal('anthropic');
+  });
+
+  it('renders Copilot CLI model selector with probed models and syncs selectedModel', async () => {
+    aiProvidersResult = [
+      makeCopilot({
+        available: true,
+        probed: true,
+        models: ['auto', 'claude-sonnet-5.5', 'claude-haiku-4.5'],
+        selectedModel: 'claude-haiku-4.5',
+      }),
+    ];
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`);
+    await waitUntil(
+      () => el.shadowRoot?.querySelector('#copilot-model-select') !== null,
+      '#copilot-model-select never rendered',
+    );
+    await el.updateComplete;
+
+    const select = el.shadowRoot!.querySelector<HTMLSelectElement>('#copilot-model-select');
+    expect(select).to.exist;
+    expect(Array.from(select!.options).map((o) => o.value)).to.deep.equal([
+      '',
+      'auto',
+      'claude-sonnet-5.5',
+      'claude-haiku-4.5',
+    ]);
+    expect(select!.value).to.equal('claude-haiku-4.5');
+  });
+
+  it('preserves saved Copilot CLI selectedModel in #copilot-model-select before probing', async () => {
+    aiProvidersResult = [
+      makeCopilot({
+        probed: false,
+        models: [],
+        selectedModel: 'gpt-5.3-codex',
+      }),
+    ];
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`);
+    await waitUntil(
+      () => el.shadowRoot?.querySelector('#copilot-model-select') !== null,
+      '#copilot-model-select never rendered',
+    );
+    await el.updateComplete;
+
+    const select = el.shadowRoot!.querySelector<HTMLSelectElement>('#copilot-model-select');
+    expect(select).to.exist;
+    expect(Array.from(select!.options).map((o) => o.value)).to.deep.equal([
+      '',
+      'gpt-5.3-codex',
+    ]);
+    expect(select!.value).to.equal('gpt-5.3-codex');
+  });
+
+  it('persists Copilot CLI model changes and clears to null on default selection', async () => {
+    aiProvidersResult = [
+      makeCopilot({
+        available: true,
+        probed: true,
+        models: ['auto', 'claude-haiku-4.5'],
+        selectedModel: null,
+      }),
+    ];
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`);
+    await waitUntil(
+      () => el.shadowRoot?.querySelector('#copilot-model-select') !== null,
+      '#copilot-model-select never rendered',
+    );
+    await el.updateComplete;
+
+    const select = el.shadowRoot!.querySelector<HTMLSelectElement>('#copilot-model-select')!;
+    let settingsChangedCount = 0;
+    const listener = () => {
+      settingsChangedCount += 1;
+    };
+    window.addEventListener('ai-settings-changed', listener);
+    try {
+      select.value = 'claude-haiku-4.5';
+      select.dispatchEvent(new Event('change'));
+
+      await waitUntil(
+        () => settingsChangedCount === 1,
+        'ai-settings-changed was not dispatched after setting Copilot model',
+      );
+      const setCall = invokedCalls.find((c) => c.command === 'set_ai_model');
+      expect(setCall?.args).to.deep.equal({
+        providerType: 'github_copilot',
+        model: 'claude-haiku-4.5',
+      });
+
+      invokedCalls = [];
+      select.value = '';
+      select.dispatchEvent(new Event('change'));
+      await waitUntil(
+        () => settingsChangedCount === 2,
+        'ai-settings-changed was not dispatched after resetting Copilot model',
+      );
+      const clearCall = invokedCalls.find((c) => c.command === 'set_ai_model');
+      expect(clearCall?.args).to.deep.equal({
+        providerType: 'github_copilot',
+        model: null,
+      });
+    } finally {
+      window.removeEventListener('ai-settings-changed', listener);
+    }
+  });
+
+  it('pre-fills default commit prompt, saves edits, and resets to default in AI Features settings', async () => {
+    commitPromptResult = {
+      prompt: 'Generate a concise git commit message for the following diff.',
+      defaultPrompt: 'Generate a concise git commit message for the following diff.',
+      isCustom: false,
+    };
+    aiProvidersResult = [makeCopilot()];
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`);
+    await waitUntil(
+      () =>
+        (el.shadowRoot?.querySelector<HTMLTextAreaElement>('#ai-commit-prompt-input')?.value ?? '') ===
+        'Generate a concise git commit message for the following diff.',
+      'default commit prompt did not pre-fill #ai-commit-prompt-input',
+    );
+
+    const textarea = el.shadowRoot!.querySelector<HTMLTextAreaElement>('#ai-commit-prompt-input')!;
+    const saveBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-commit-prompt-save')!;
+    const resetBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-commit-prompt-reset')!;
+    expect(resetBtn.disabled).to.be.true;
+    expect(textarea.getAttribute('placeholder')).to.be.null;
+
+    textarea.value = '  Custom prompt with detailed bullet points.  ';
+    textarea.dispatchEvent(new Event('input'));
+    await el.updateComplete;
+    expect(resetBtn.disabled).to.be.false;
+
+    invokedCalls = [];
+    saveBtn.click();
+    await waitUntil(
+      () => invokedCalls.some((c) => c.command === 'set_ai_commit_prompt'),
+      'set_ai_commit_prompt was not invoked on Save',
+    );
+    expect(invokedCalls.find((c) => c.command === 'set_ai_commit_prompt')?.args).to.deep.equal({
+      prompt: 'Custom prompt with detailed bullet points.',
+    });
+
+    invokedCalls = [];
+    resetBtn.click();
+    await waitUntil(
+      () => textarea.value === 'Generate a concise git commit message for the following diff.',
+      'textarea did not restore default prompt after clicking Reset to Default',
+    );
+    expect(invokedCalls.find((c) => c.command === 'set_ai_commit_prompt')?.args).to.deep.equal({
+      prompt: null,
+    });
+    expect(resetBtn.disabled).to.be.true;
   });
 });

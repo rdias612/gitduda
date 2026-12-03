@@ -306,7 +306,7 @@ describe('app-shell render-path memoisation', () => {
   });
 
   describe('panel resize throttling', () => {
-    function startDrag(el: AppShell, type: 'left' | 'right', clientX: number): void {
+    function startDrag(el: AppShell, type: 'left' | 'right' | 'history-details', clientX: number): void {
       (el as any).handleResizeStart(new MouseEvent('mousedown', { clientX }), type);
     }
 
@@ -317,6 +317,7 @@ describe('app-shell render-path memoisation', () => {
     beforeEach(() => {
       localStorage.removeItem('gn-left-panel-width');
       localStorage.removeItem('gn-right-panel-width');
+      localStorage.removeItem('gn-history-details-width');
     });
 
     afterEach(() => {
@@ -324,6 +325,7 @@ describe('app-shell render-path memoisation', () => {
       document.dispatchEvent(new MouseEvent('mouseup'));
       localStorage.removeItem('gn-left-panel-width');
       localStorage.removeItem('gn-right-panel-width');
+      localStorage.removeItem('gn-history-details-width');
     });
 
     it('coalesces a burst of mousemove events into a single width update', async () => {
@@ -384,6 +386,22 @@ describe('app-shell render-path memoisation', () => {
       move(0);
       document.dispatchEvent(new MouseEvent('mouseup'));
       expect((el as any).rightPanelWidth).to.equal(238);
+    });
+
+    it('resizes and persists the history details column', () => {
+      const el = makeShell();
+      startDrag(el, 'history-details', 500);
+
+      move(620);
+      document.dispatchEvent(new MouseEvent('mouseup'));
+      expect((el as any).historyDetailsWidth).to.equal(470);
+      expect(localStorage.getItem('gn-history-details-width')).to.equal('470');
+
+      (el as any).handleHistoryDetailsDividerKeyDown(
+        new KeyboardEvent('keydown', { key: 'ArrowLeft', cancelable: true }),
+      );
+      expect((el as any).historyDetailsWidth).to.equal(454);
+      expect(localStorage.getItem('gn-history-details-width')).to.equal('454');
     });
 
     it('clamps the left panel to its bounds', () => {

@@ -176,6 +176,7 @@ describe('dialog.store', () => {
       const repoIndependent: DialogId[] = [
         'settings',
         'shortcuts',
+        'about',
         'commandPalette',
         'workspaceManager',
         'ssh',

@@ -121,11 +121,31 @@ export class GnAiRoutingLedger extends LitElement {
         color: var(--color-text-primary);
       }
 
+      .card-header-left {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-xs);
+        min-width: 0;
+      }
+
+      .routing-custom-count {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 8px;
+        border-radius: var(--radius-full);
+        font-size: 11px;
+        font-weight: var(--font-weight-medium);
+        background: rgba(59, 130, 246, 0.14);
+        color: var(--color-primary);
+        white-space: nowrap;
+      }
+
       .tier-row {
         display: flex;
-        flex-direction: column;
-        align-items: stretch;
-        gap: var(--spacing-sm);
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: var(--spacing-sm) var(--spacing-md);
         padding: 12px 0;
         border-bottom: 1px solid var(--color-border);
       }
@@ -139,6 +159,7 @@ export class GnAiRoutingLedger extends LitElement {
         display: flex;
         flex-direction: column;
         gap: 2px;
+        flex: 1 1 220px;
         min-width: 0;
       }
 
@@ -157,45 +178,40 @@ export class GnAiRoutingLedger extends LitElement {
 
       .tier-controls {
         display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        gap: var(--spacing-sm);
-        min-width: 0;
-      }
-
-      .tier-provider-pills {
-        display: flex;
         flex-wrap: wrap;
+        align-items: center;
         gap: 6px;
-        width: 100%;
+        min-width: 0;
+        max-width: 100%;
       }
 
-      .tier-provider-btn {
-        padding: 4px 10px;
+      .tier-provider-select,
+      .tier-model-select {
+        padding: 5px 8px;
         background: var(--color-bg-tertiary);
         border: 1px solid var(--color-border);
         border-radius: var(--radius-sm);
-        color: var(--color-text-secondary);
+        color: var(--color-text-primary);
         font-size: var(--font-size-xs);
         line-height: var(--line-height-tight);
-        white-space: nowrap;
+        max-width: 100%;
         cursor: pointer;
-        transition: all var(--transition-fast);
       }
 
-      .tier-provider-btn:hover {
-        background: var(--color-bg-hover);
-        color: var(--color-text-primary);
+      .tier-model-select {
+        min-width: 180px;
+        max-width: 240px;
       }
 
-      .tier-provider-btn.active {
-        background: var(--color-primary);
+      .tier-provider-select:focus,
+      .tier-model-select:focus,
+      input[type='text']:focus {
+        outline: none;
         border-color: var(--color-primary);
-        color: white;
       }
 
       .tier-model-input {
-        width: 240px;
+        width: 180px;
         max-width: 100%;
       }
 
@@ -286,6 +302,70 @@ export class GnAiRoutingLedger extends LitElement {
         font-size: var(--font-size-xs);
         color: var(--color-text-muted);
       }
+
+      .ledger-detail-row td {
+        background: var(--color-bg-tertiary);
+        padding: 10px 12px;
+      }
+
+      .ledger-detail-panel {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .ledger-detail-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--spacing-sm);
+      }
+
+      .ledger-detail-tabs {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .ledger-tab-btn {
+        padding: 4px 10px;
+        background: var(--color-bg-secondary);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+        color: var(--color-text-secondary);
+        font-size: var(--font-size-xs);
+        cursor: pointer;
+      }
+
+      .ledger-tab-btn.active {
+        background: var(--color-primary);
+        border-color: var(--color-primary);
+        color: white;
+      }
+
+      .ledger-error-banner {
+        padding: 6px 8px;
+        border-radius: var(--radius-sm);
+        background: rgba(239, 68, 68, 0.12);
+        color: var(--color-error, #ef4444);
+        font-size: var(--font-size-xs);
+      }
+
+      .ledger-payload {
+        white-space: pre-wrap;
+        word-break: break-word;
+        max-height: 260px;
+        overflow-y: auto;
+        font-family: var(--font-mono, monospace);
+        font-size: 11px;
+        line-height: 1.45;
+        background: var(--color-bg-primary);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+        padding: 8px;
+        margin: 0;
+        color: var(--color-text-primary);
+      }
     `,
   ];
 
@@ -302,6 +382,8 @@ export class GnAiRoutingLedger extends LitElement {
     localPercentage: 100,
   };
   @state() private expandedEntryIds: Set<number> = new Set();
+  @state() private entryTabs: Record<number, 'prompt' | 'response'> = {};
+  @state() private copiedEntryId: number | null = null;
   @state() private routingLoaded = false;
 
   override connectedCallback(): void {
@@ -395,6 +477,16 @@ export class GnAiRoutingLedger extends LitElement {
     }
   }
 
+  public async handleResetAllRoutes(): Promise<void> {
+    const customizedTiers = TASK_TIERS
+      .map((meta) => meta.tier)
+      .filter((tier) => Boolean(this.taskRoutes[tier]?.provider));
+
+    for (const tier of customizedTiers) {
+      await this.handleTierProviderChange(tier, '');
+    }
+  }
+
   public async handleClearLedger(): Promise<void> {
     const res = await aiService.clearAiLedger();
     if (res.success) {
@@ -418,6 +510,38 @@ export class GnAiRoutingLedger extends LitElement {
       next.add(id);
     }
     this.expandedEntryIds = next;
+  }
+
+  private setEntryTab(id: number, tab: 'prompt' | 'response'): void {
+    this.entryTabs = { ...this.entryTabs, [id]: tab };
+  }
+
+  private getEntryTabPayload(entry: AiLedgerEntry, tab: 'prompt' | 'response'): string {
+    if (tab === 'prompt') {
+      return entry.promptText ?? entry.promptPreview;
+    }
+    if (entry.responseText && entry.responseText.length > 0) {
+      return entry.responseText;
+    }
+    if (!entry.success && entry.errorMessage) {
+      return entry.errorMessage;
+    }
+    return 'No response recorded.';
+  }
+
+  private async copyEntryPayload(entry: AiLedgerEntry, tab: 'prompt' | 'response'): Promise<void> {
+    const text = this.getEntryTabPayload(entry, tab);
+    try {
+      await navigator.clipboard?.writeText(text);
+      this.copiedEntryId = entry.id;
+      setTimeout(() => {
+        if (this.copiedEntryId === entry.id) {
+          this.copiedEntryId = null;
+        }
+      }, 1500);
+    } catch {
+      // Clipboard API unavailable in headless or restricted context
+    }
   }
 
   private formatTimestamp(unixSeconds: number): string {
@@ -468,68 +592,153 @@ export class GnAiRoutingLedger extends LitElement {
       </div>
 
       <div class="panel-card" id="per-task-routing-card">
-        <div class="card-header">
-          <span class="card-title">Per-Task Model Routing</span>
-        </div>
-        <div class="card-subtitle">
-          Route specific AI task tiers to local or cloud models, or leave on Default to use the active provider
-        </div>
-        ${TASK_TIERS.map((meta) => {
-          const route = this.taskRoutes[meta.tier];
-          const selectedProvider = route?.provider ?? '';
-          const selectedModel = route?.model ?? '';
+        ${(() => {
+          const customCount = TASK_TIERS.filter((meta) =>
+            Boolean(this.taskRoutes[meta.tier]?.provider),
+          ).length;
+          const activeProviderInfo = this.activeProvider
+            ? this.providers.find((p) => p.providerType === this.activeProvider)
+            : undefined;
+          const defaultOptionLabel = activeProviderInfo
+            ? `Default (${activeProviderInfo.name})`
+            : 'Default';
+
           return html`
-            <div class="tier-row" data-tier=${meta.tier}>
-              <div class="tier-info">
-                <span class="tier-name">${meta.label}</span>
-                <span class="tier-desc">${meta.description}</span>
-              </div>
-              <div class="tier-controls">
-                <div class="tier-provider-pills" role="group" aria-label="${meta.label} provider routing">
-                  <button
-                    type="button"
-                    class="tier-provider-btn ${!selectedProvider ? 'active' : ''}"
-                    data-tier=${meta.tier}
-                    data-provider=""
-                    @click=${() => this.handleTierProviderChange(meta.tier, '')}
-                  >
-                    Default
-                  </button>
-                  ${this.providers.map(
-                    (p) => html`
-                      <button
-                        type="button"
-                        class="tier-provider-btn ${selectedProvider === p.providerType ? 'active' : ''}"
-                        data-tier=${meta.tier}
-                        data-provider=${p.providerType}
-                        @click=${() => this.handleTierProviderChange(meta.tier, p.providerType)}
-                        title="${p.name} (${aiService.isLocalProvider(p.providerType) ? 'Local' : 'Cloud'})"
-                      >
-                        ${p.name}
-                      </button>
-                    `,
-                  )}
-                </div>
-                ${selectedProvider
-                  ? html`
-                      <input
-                        type="text"
-                        class="tier-model-input"
-                        data-tier=${meta.tier}
-                        placeholder="Model override (optional)"
-                        .value=${selectedModel}
-                        @change=${(e: Event) =>
-                          this.handleTierModelChange(
-                            meta.tier,
-                            (e.target as HTMLInputElement).value,
-                          )}
-                      />
-                    `
+            <div class="card-header">
+              <div class="card-header-left">
+                <span class="card-title">Per-Task Model Routing</span>
+                ${customCount > 0
+                  ? html`<span class="routing-custom-count">${customCount} customized</span>`
                   : nothing}
               </div>
+              ${customCount > 0
+                ? html`
+                    <button
+                      type="button"
+                      class="small-btn"
+                      id="reset-all-routes-btn"
+                      @click=${() => this.handleResetAllRoutes()}
+                    >
+                      Reset all
+                    </button>
+                  `
+                : nothing}
             </div>
+            <div class="card-subtitle">
+              Route specific AI task tiers to local or cloud models, or leave on Default to use the active provider
+            </div>
+            ${TASK_TIERS.map((meta) => {
+              const route = this.taskRoutes[meta.tier];
+              const selectedProvider = route?.provider ?? '';
+              const selectedModel = route?.model ?? '';
+              const selectedProviderInfo = selectedProvider
+                ? this.providers.find((p) => p.providerType === selectedProvider)
+                : undefined;
+              const trimmedSelectedModel = selectedModel.trim();
+              const availableModels: string[] = [];
+              for (const model of selectedProviderInfo?.models ?? []) {
+                const trimmed = model.trim();
+                if (trimmed && !availableModels.includes(trimmed)) {
+                  availableModels.push(trimmed);
+                }
+              }
+              if (trimmedSelectedModel && !availableModels.includes(trimmedSelectedModel)) {
+                availableModels.push(trimmedSelectedModel);
+              }
+              return html`
+                <div class="tier-row" data-tier=${meta.tier}>
+                  <div class="tier-info">
+                    <span class="tier-name">${meta.label}</span>
+                    <span class="tier-desc">${meta.description}</span>
+                  </div>
+                  <div class="tier-controls">
+                    <select
+                      class="tier-provider-select"
+                      data-tier=${meta.tier}
+                      aria-label="${meta.label} provider"
+                      .value=${selectedProvider}
+                      @change=${(e: Event) =>
+                        this.handleTierProviderChange(
+                          meta.tier,
+                          (e.target as HTMLSelectElement).value,
+                        )}
+                    >
+                      <option value="" ?selected=${!selectedProvider}>${defaultOptionLabel}</option>
+                      ${this.providers.map(
+                        (p) => html`
+                          <option
+                            value=${p.providerType}
+                            ?selected=${selectedProvider === p.providerType}
+                          >
+                            ${p.name}
+                          </option>
+                        `,
+                      )}
+                    </select>
+                    ${selectedProvider
+                      ? html`
+                          ${availableModels.length > 0
+                            ? html`
+                                <select
+                                  class="tier-model-select"
+                                  data-tier=${meta.tier}
+                                  aria-label="${meta.label} model"
+                                  .value=${selectedModel}
+                                  @change=${(e: Event) =>
+                                    this.handleTierModelChange(
+                                      meta.tier,
+                                      (e.target as HTMLSelectElement).value,
+                                    )}
+                                >
+                                  <option value="" ?selected=${!selectedModel}>
+                                    ${selectedProviderInfo?.selectedModel
+                                      ? `Default (${selectedProviderInfo.selectedModel})`
+                                      : 'Default model'}
+                                  </option>
+                                  ${availableModels.map(
+                                    (model) => html`
+                                      <option
+                                        value=${model}
+                                        ?selected=${selectedModel === model}
+                                      >
+                                        ${model}
+                                      </option>
+                                    `,
+                                  )}
+                                </select>
+                              `
+                            : html`
+                                <input
+                                  type="text"
+                                  class="tier-model-input"
+                                  data-tier=${meta.tier}
+                                  placeholder="Model override (optional)"
+                                  .value=${selectedModel}
+                                  @change=${(e: Event) =>
+                                    this.handleTierModelChange(
+                                      meta.tier,
+                                      (e.target as HTMLInputElement).value,
+                                    )}
+                                />
+                              `}
+                          <button
+                            type="button"
+                            class="small-btn tier-reset-btn"
+                            data-tier=${meta.tier}
+                            title="Reset to Default"
+                            aria-label="Reset ${meta.label} to Default"
+                            @click=${() => this.handleTierProviderChange(meta.tier, '')}
+                          >
+                            Reset
+                          </button>
+                        `
+                      : nothing}
+                  </div>
+                </div>
+              `;
+            })}
           `;
-        })}
+        })()}
       </div>
 
       <div class="panel-card" id="ai-activity-ledger-card">
@@ -569,12 +778,14 @@ export class GnAiRoutingLedger extends LitElement {
                     <th>Locality</th>
                     <th>Tokens</th>
                     <th>Latency</th>
-                    <th>Prompt</th>
+                    <th>Details</th>
                   </tr>
                 </thead>
                 <tbody>
                   ${this.ledgerEntries.map((entry) => {
                     const expanded = this.expandedEntryIds.has(entry.id);
+                    const activeTab = this.entryTabs[entry.id] ?? 'prompt';
+                    const payload = this.getEntryTabPayload(entry, activeTab);
                     return html`
                       <tr class="ledger-row" data-entry-id=${entry.id}>
                         <td>${this.formatTimestamp(entry.timestamp)}</td>
@@ -593,13 +804,55 @@ export class GnAiRoutingLedger extends LitElement {
                             class="small-btn toggle-preview-btn"
                             @click=${() => this.togglePreview(entry.id)}
                           >
-                            ${expanded ? 'Hide' : 'Preview'}
+                            ${expanded ? 'Hide' : 'Inspect'}
                           </button>
-                          ${expanded
-                            ? html`<div class="prompt-preview">${entry.promptPreview}</div>`
-                            : nothing}
                         </td>
                       </tr>
+                      ${expanded
+                        ? html`
+                            <tr class="ledger-detail-row" data-detail-entry-id=${entry.id}>
+                              <td colspan="8">
+                                <div class="ledger-detail-panel">
+                                  <div class="ledger-detail-header">
+                                    <div class="ledger-detail-tabs" role="tablist">
+                                      <button
+                                        type="button"
+                                        role="tab"
+                                        aria-selected=${activeTab === 'prompt' ? 'true' : 'false'}
+                                        class="ledger-tab-btn ${activeTab === 'prompt' ? 'active' : ''}"
+                                        data-tab="prompt"
+                                        @click=${() => this.setEntryTab(entry.id, 'prompt')}
+                                      >
+                                        Prompt
+                                      </button>
+                                      <button
+                                        type="button"
+                                        role="tab"
+                                        aria-selected=${activeTab === 'response' ? 'true' : 'false'}
+                                        class="ledger-tab-btn ${activeTab === 'response' ? 'active' : ''}"
+                                        data-tab="response"
+                                        @click=${() => this.setEntryTab(entry.id, 'response')}
+                                      >
+                                        Response
+                                      </button>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      class="small-btn copy-payload-btn"
+                                      @click=${() => void this.copyEntryPayload(entry, activeTab)}
+                                    >
+                                      ${this.copiedEntryId === entry.id ? 'Copied' : 'Copy'}
+                                    </button>
+                                  </div>
+                                  ${activeTab === 'response' && !entry.success && entry.errorMessage
+                                    ? html`<div class="ledger-error-banner">${entry.errorMessage}</div>`
+                                    : nothing}
+                                  <pre class="ledger-payload">${payload}</pre>
+                                </div>
+                              </td>
+                            </tr>
+                          `
+                        : nothing}
                     `;
                   })}
                 </tbody>

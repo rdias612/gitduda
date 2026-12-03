@@ -16,18 +16,77 @@ import {
   updateSubmodules,
 } from '../../services/git.service.ts';
 import { openCloneDestinationDialog } from '../../services/dialog.service.ts';
+import { getFreshTokenForAccount } from '../../services/credential.service.ts';
 import { showToast } from '../../services/notification.service.ts';
 import { repositoryStore } from '../../stores/index.ts';
 import { settingsStore } from '../../stores/settings.store.ts';
+import { unifiedProfileStore } from '../../stores/unified-profile.store.ts';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import './gn-modal.ts';
 import './gn-account-repo-picker.ts';
 import type { RepositorySelectedDetail } from './gn-account-repo-picker.ts';
 import type { GnModal } from './gn-modal.ts';
-import type { IntegrationAccount } from '../../types/unified-profile.types.ts';
+import {
+  getAccountDisplayLabel,
+  INTEGRATION_TYPE_NAMES,
+  type IntegrationAccount,
+} from '../../types/unified-profile.types.ts';
 
 /** Where the repository to clone comes from. */
 type CloneSource = 'url' | 'account';
+
+/**
+ * Extract the parent directory from a repository path (supporting both POSIX
+ * and Windows paths). Returns an empty string when the path is already a root
+ * or has no valid parent directory.
+ */
+function getParentDirectory(repoPath: string): string {
+  const trimmed = repoPath.trim();
+  if (!trimmed) return '';
+
+  // Strip trailing separators while preserving root ("/" or "C:\").
+  let normalized = trimmed;
+  while (
+    normalized.length > 1 &&
+    (normalized.endsWith('/') || normalized.endsWith('\\')) &&
+    !/^[A-Za-z]:[/\\]$/.test(normalized)
+  ) {
+    normalized = normalized.slice(0, -1);
+  }
+
+  // Already at filesystem root ("/" or "C:\"): no valid parent directory.
+  if (normalized === '/' || normalized === '\\' || /^[A-Za-z]:[/\\]$/.test(normalized)) {
+    return '';
+  }
+
+  const lastSepIndex = Math.max(normalized.lastIndexOf('/'), normalized.lastIndexOf('\\'));
+  if (lastSepIndex < 0) {
+    return '';
+  }
+
+  if (lastSepIndex === 0) {
+    return normalized[0];
+  }
+
+  if (lastSepIndex === 2 && /^[A-Za-z]:$/.test(normalized.slice(0, 2))) {
+    return normalized.slice(0, 3);
+  }
+
+  return normalized.slice(0, lastSepIndex);
+}
+
+/**
+ * Resolve the initial "Clone to" directory from the active repository's parent
+ * directory, falling back to the user's configured default clone path.
+ */
+function resolveDefaultCloneDestination(): string {
+  const activeRepoPath = repositoryStore.getState().getActiveRepository()?.repository.path;
+  if (activeRepoPath) {
+    const parent = getParentDirectory(activeRepoPath);
+    if (parent) return parent;
+  }
+  return settingsStore.getState().defaultClonePath;
+}
 
 interface CloneProgress {
   stage: string;
@@ -64,7 +123,8 @@ export class GnCloneDialog extends LitElement {
         color: var(--color-text-secondary);
       }
 
-      .field input {
+      .field input,
+      .field select {
         padding: var(--spacing-sm) var(--spacing-md);
         border: 1px solid var(--color-border);
         border-radius: var(--radius-md);
@@ -74,7 +134,8 @@ export class GnCloneDialog extends LitElement {
         font-family: inherit;
       }
 
-      .field input:focus {
+      .field input:focus,
+      .field select:focus {
         outline: none;
         border-color: var(--color-primary);
         box-shadow: 0 0 0 2px var(--color-primary-light);
@@ -242,15 +303,19 @@ export class GnCloneDialog extends LitElement {
   @state() private source: CloneSource = 'url';
   /** "owner/name" of the repository picked from an account, for confirmation. */
   @state() private selectedRepoLabel = '';
+  /** Configured Git hosting accounts available for the "From URL" account selector. */
+  @state() private accounts: IntegrationAccount[] = [];
+  /** Account explicitly chosen in the "From URL" tab (empty string = auto-detect). */
+  @state() private urlAccountId = '';
   /**
-   * The account the URL was picked from. The clone authenticates as THIS
-   * account: resolving a token from the URL's host alone picks the host's
-   * default account, which is the wrong identity as soon as a second account
-   * for the same provider is connected, and a private clone under the wrong
-   * identity fails as "not found". Cleared whenever the URL is typed over,
-   * because the typed URL may belong to someone else entirely.
+   * The account the URL was picked from in the "From account" tab. The clone
+   * authenticates as THIS account: resolving a token from the URL's host alone
+   * picks the host's default account, which is the wrong identity as soon as a
+   * second account for the same provider is connected, and a private clone under
+   * the wrong identity fails as "not found". Cleared whenever the URL is typed
+   * over, because the typed URL may belong to someone else entirely.
    */
-  private selectedAccount: IntegrationAccount | null = null;
+  private pickedAccount: IntegrationAccount | null = null;
   @state() private url = '';
   @state() private destination = '';
   @state() private repoName = '';
@@ -290,6 +355,7 @@ export class GnCloneDialog extends LitElement {
   @query('gn-modal') private modal!: GnModal;
 
   private unlistenProgress?: UnlistenFn;
+  private unsubscribeProfileStore?: () => void;
 
   /**
    * Identifies the submodule phase currently owned by this dialog session.
@@ -309,10 +375,34 @@ export class GnCloneDialog extends LitElement {
    */
   private returnAfterAccounts = false;
 
+  connectedCallback(): void {
+    super.connectedCallback();
+    this.unsubscribeProfileStore = unifiedProfileStore.subscribe(() => this.syncAccounts());
+    this.syncAccounts();
+  }
+
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.unsubscribeProfileStore?.();
+    this.unsubscribeProfileStore = undefined;
     // A return trip belongs to a dialog that is still on screen.
     this.stopWaitingForAccountsManager();
+  }
+
+  private syncAccounts(): void {
+    this.accounts = unifiedProfileStore
+      .getState()
+      .accounts.filter((account) => account.integrationType !== 'oidc')
+      .sort((a, b) => {
+        const providerCmp = a.integrationType.localeCompare(b.integrationType);
+        if (providerCmp !== 0) return providerCmp;
+        if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
+        return getAccountDisplayLabel(a).localeCompare(getAccountDisplayLabel(b));
+      });
+
+    if (this.urlAccountId && !this.accounts.some((account) => account.id === this.urlAccountId)) {
+      this.urlAccountId = '';
+    }
   }
 
   public open(): void {
@@ -321,7 +411,7 @@ export class GnCloneDialog extends LitElement {
     // and the first run's close() would then yank shut the reopened session.
     if (this.isCloning) return;
     this.reset();
-    this.destination = settingsStore.getState().defaultClonePath;
+    this.destination = resolveDefaultCloneDestination();
     this.modal.open = true;
   }
 
@@ -349,7 +439,8 @@ export class GnCloneDialog extends LitElement {
   private reset(): void {
     this.source = 'url';
     this.selectedRepoLabel = '';
-    this.selectedAccount = null;
+    this.urlAccountId = '';
+    this.pickedAccount = null;
     this.url = '';
     this.destination = '';
     this.repoName = '';
@@ -380,9 +471,14 @@ export class GnCloneDialog extends LitElement {
     // Typing over the URL means the picked repository is no longer what will
     // be cloned, so its confirmation line must not keep claiming otherwise —
     // and the picked account's token must not be sent to whatever host the
-    // typed URL names.
+    // typed URL names (while preserving any explicit From URL account choice).
     this.selectedRepoLabel = '';
-    this.selectedAccount = null;
+    this.pickedAccount = null;
+  }
+
+  private handleUrlAccountChange(e: Event): void {
+    const select = e.target as HTMLSelectElement;
+    this.urlAccountId = select.value;
   }
 
   /** Switch between pasting a URL and picking from a connected account. */
@@ -405,9 +501,9 @@ export class GnCloneDialog extends LitElement {
     // project's path segment and its display name can differ.
     this.repoName = this.extractRepoName(repo.cloneUrl) || repo.name;
     this.selectedRepoLabel = repo.fullName;
-    this.selectedAccount = e.detail.account ?? null;
+    this.pickedAccount = e.detail.account ?? null;
     if (!this.destination) {
-      this.destination = settingsStore.getState().defaultClonePath;
+      this.destination = resolveDefaultCloneDestination();
     }
     this.error = '';
   }
@@ -456,7 +552,7 @@ export class GnCloneDialog extends LitElement {
     this.source = 'account';
     this.error = '';
     if (!this.destination) {
-      this.destination = settingsStore.getState().defaultClonePath;
+      this.destination = resolveDefaultCloneDestination();
     }
     this.modal.open = true;
   };
@@ -569,26 +665,52 @@ export class GnCloneDialog extends LitElement {
         ? `${this.destination}/${this.repoName}`
         : this.destination;
 
+      const trimmedUrl = this.url.trim();
+      const urlAccount =
+        this.source === 'url' && this.urlAccountId
+          ? (this.accounts.find((account) => account.id === this.urlAccountId) ?? null)
+          : null;
+
+      let explicitAccountToken: string | undefined;
+      if (this.source === 'url' && urlAccount && /^https:\/\//i.test(trimmedUrl)) {
+        const token = await getFreshTokenForAccount(urlAccount);
+        if (!token) {
+          this.error = `Selected account "${getAccountDisplayLabel(urlAccount)}" has no stored access token. Reconnect it or add a Personal Access Token in Profiles & Accounts.`;
+          this.isCloning = false;
+          this.isCancelling = false;
+          this.cleanupListener();
+          return;
+        }
+        explicitAccountToken = token;
+      }
+
       const result = await cloneRepository(
         {
-          url: this.url.trim(),
+          url: trimmedUrl,
           path: fullPath,
           ...(branch ? { branch } : {}),
           ...(this.depth !== null ? { depth: this.depth } : {}),
           ...(this.filter ? { filter: this.filter } : {}),
           ...(this.singleBranch ? { singleBranch: true } : {}),
           ...(this.recurseSubmodules ? { recurseSubmodules: true } : {}),
+          ...(explicitAccountToken ? { token: explicitAccountToken } : {}),
         },
-        {
-          // The footer already offers "Cancel Clone" while the service is
-          // still awaiting the network gate and the token lookup. A cancel
-          // pressed before the command is sent would otherwise be reset by the
-          // backend when the clone starts, and this dialog would wait on
-          // "Cancelling…" for a cancellation that never comes.
-          isCancelled: () => this.isCancelling,
-          // Clone as the account the repository was picked from, when it was.
-          account: this.selectedAccount,
-        },
+        this.source === 'url'
+          ? {
+              // The footer already offers "Cancel Clone" while the service is
+              // still awaiting the network gate and the token lookup. A cancel
+              // pressed before the command is sent would otherwise be reset by the
+              // backend when the clone starts, and this dialog would wait on
+              // "Cancelling…" for a cancellation that never comes.
+              isCancelled: () => this.isCancelling,
+              account: urlAccount,
+              strictAccount: Boolean(urlAccount),
+            }
+          : {
+              isCancelled: () => this.isCancelling,
+              // Clone as the account the repository was picked from, when it was.
+              account: this.pickedAccount,
+            },
       );
 
       if (result.success && result.data) {
@@ -893,7 +1015,39 @@ export class GnCloneDialog extends LitElement {
                     </div>`
                   : nothing}
               `
-            : nothing}
+            : this.accounts.length > 0
+              ? html`
+                  <div class="field">
+                    <label for="clone-account">Account</label>
+                    <select
+                      id="clone-account"
+                      .value=${this.urlAccountId}
+                      @change=${this.handleUrlAccountChange}
+                      ?disabled=${this.isCloning}
+                    >
+                      <option value="" ?selected=${this.urlAccountId === ''}>
+                        Default (auto-detect by host)
+                      </option>
+                      ${this.accounts.map((account) => {
+                        const provider = INTEGRATION_TYPE_NAMES[account.integrationType];
+                        const label = getAccountDisplayLabel(account);
+                        const username = account.cachedUser?.username
+                          ? ` (@${account.cachedUser.username})`
+                          : '';
+                        const defaultSuffix = account.isDefault ? ' (Default)' : '';
+                        return html`
+                          <option
+                            value=${account.id}
+                            ?selected=${account.id === this.urlAccountId}
+                          >
+                            ${provider}: ${label}${username}${defaultSuffix}
+                          </option>
+                        `;
+                      })}
+                    </select>
+                  </div>
+                `
+              : nothing}
 
           <div class="field">
             <label for="url">Repository URL</label>

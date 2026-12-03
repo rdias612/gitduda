@@ -549,7 +549,7 @@
   <source>Could not check for updates. Try again later.</source>
   <target>No se pudieron buscar actualizaciones. Vuelve a intentarlo más tarde.</target></trans-unit>
 <trans-unit id="s8c04b169bee5549b">
-  <source><x id="0" equiv-text="${aiService.getProviderDisplayName(providerType)}"/> is not available. Check your API key and try again.</source>
+  <source><x id="0" equiv-text="${displayName}"/> is not available. Check your API key and try again.</source>
   <target><x id="0" equiv-text="${aiService.getProviderDisplayName(providerType)}"/> no está disponible. Comprueba tu clave de API y vuelve a intentarlo.</target></trans-unit>
 <trans-unit id="s32793431a738a1be">
   <source>Failed to set provider</source>
@@ -1552,7 +1552,7 @@
   <target>Error al guardar la ruta del ejecutable</target>
 </trans-unit>
 <trans-unit id="s46ba78c9908e704e">
-  <source><x id="0" equiv-text="${aiService.getProviderDisplayName(providerType)}"/> is not available. Install the CLI or run copilot login.</source>
+  <source><x id="0" equiv-text="${displayName}"/> is not available. Install the CLI or run copilot login.</source>
   <target><x id="0" equiv-text="${aiService.getProviderDisplayName(providerType)}"/> no está disponible. Instala el CLI o ejecuta copilot login.</target>
 </trans-unit>
 <trans-unit id="s7619b04e549d98fe">
@@ -1606,6 +1606,58 @@
 <trans-unit id="sb125541d4eda42fb">
   <source>Click Test to verify Copilot CLI authentication</source>
   <target>Haz clic en Probar para verificar la autenticación de Copilot CLI</target>
+</trans-unit>
+<trans-unit id="sf49d2e397fe09e46">
+  <source><x id="0" equiv-text="${displayName}"/> is not installed. Install the CLI and try again.</source>
+  <target><x id="0" equiv-text="${displayName}"/> no está instalado. Instala el CLI e inténtalo de nuevo.</target>
+</trans-unit>
+<trans-unit id="s15ebd0f460c745b5">
+  <source><x id="0" equiv-text="${displayName}"/> requires authentication. Run copilot login in a terminal.</source>
+  <target><x id="0" equiv-text="${displayName}"/> requiere autenticación. Ejecuta copilot login en una terminal.</target>
+</trans-unit>
+<trans-unit id="s1c9c735a014f51de">
+  <source><x id="0" equiv-text="${displayName}"/> failed: <x id="1" equiv-text="${cliStatus.message}"/></source>
+  <target><x id="0" equiv-text="${displayName}"/> falló: <x id="1" equiv-text="${cliStatus.message}"/></target>
+</trans-unit>
+<trans-unit id="s4e44c4676e2191e4">
+  <source>Copilot CLI Model</source>
+  <target>Modelo de Copilot CLI</target>
+</trans-unit>
+<trans-unit id="sb92716923ab6bf56">
+  <source>Choose which LLM GitHub Copilot CLI uses for AI requests</source>
+  <target>Elige qué LLM usa GitHub Copilot CLI para las solicitudes de IA</target>
+</trans-unit>
+<trans-unit id="sc3a79773e62f2bd5">
+  <source>Click Test to load available models from Copilot CLI, or leave on default</source>
+  <target>Haz clic en Probar para cargar los modelos disponibles de Copilot CLI o déjalo en el predeterminado</target>
+</trans-unit>
+<trans-unit id="sf985349cc28b0e57">
+  <source>Default (Copilot CLI)</source>
+  <target>Predeterminado (Copilot CLI)</target>
+</trans-unit>
+<trans-unit id="sc0fb83f170efd19e">
+  <source>Failed to save commit message prompt</source>
+  <target>Error al guardar el prompt del mensaje de commit</target>
+</trans-unit>
+<trans-unit id="sbc1134a69fb68e8a">
+  <source>Failed to reset commit message prompt</source>
+  <target>Error al restablecer el prompt del mensaje de commit</target>
+</trans-unit>
+<trans-unit id="s06793113911675d7">
+  <source>Commit Message Prompt</source>
+  <target>Prompt del mensaje de commit</target>
+</trans-unit>
+<trans-unit id="s211c780dbd157945">
+  <source>Instructions sent to the AI when generating commit messages. Edit to customize format, detail level, or style.</source>
+  <target>Instrucciones enviadas a la IA al generar mensajes de commit. Edítalas para personalizar el formato, nivel de detalle o estilo.</target>
+</trans-unit>
+<trans-unit id="sf786171004dde79c">
+  <source>Reset to Default</source>
+  <target>Restablecer predeterminado</target>
+</trans-unit>
+<trans-unit id="s6500c34c13309784">
+  <source>Resize commit details</source>
+  <target>Redimensionar detalles del commit</target>
 </trans-unit>
 </body>
 </file>

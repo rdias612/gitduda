@@ -30,9 +30,10 @@ const log = loggers.app;
 type RepositoryView = 'history' | 'changes';
 type RepositoryTab = RepositoryView | 'analytics';
 type CommitFile = { commitOid: string; filePath: string };
-type ResizePanel = 'left' | 'right' | 'history' | 'intersection';
+type ResizePanel = 'left' | 'right' | 'history' | 'history-details' | 'intersection';
 
 const HISTORY_GRAPH_SIZE_KEY = 'gn-history-graph-percent';
+const HISTORY_DETAILS_WIDTH_KEY = 'gn-history-details-width';
 const HISTORY_GRAPH_DEFAULT = 54;
 const HISTORY_GRAPH_MIN = 12.5;
 const HISTORY_GRAPH_MAX = 80;
@@ -698,7 +699,7 @@ export class AppShell extends LitElement {
       .history-inspector {
         flex: 1;
         display: grid;
-        grid-template-columns: minmax(min(230px, 42%), 38%) minmax(0, 1fr);
+        grid-template-columns: min(var(--history-details-width), 47%) 4px minmax(0, 1fr);
         min-height: 0;
       }
 
@@ -723,6 +724,20 @@ export class AppShell extends LitElement {
       .history-details gn-commit-details {
         flex: 1;
         min-height: 0;
+      }
+
+      .history-details-divider {
+        width: 4px;
+        cursor: col-resize;
+        background: transparent;
+        transition: background-color 0.15s ease;
+        z-index: 10;
+      }
+
+      .history-details-divider:hover,
+      .history-details-divider.dragging,
+      :host(.resizing-history-details) .history-details-divider {
+        background: var(--color-primary);
       }
 
       .history-analytics-panel {
@@ -1346,6 +1361,15 @@ export class AppShell extends LitElement {
   @state() private rightPanelWidth = (() => {
     try {
       const saved = Number(localStorage.getItem('gn-right-panel-width'));
+      if (Number.isFinite(saved) && saved >= 238 && saved <= 600) return saved;
+    } catch {
+      // Ignore storage access errors
+    }
+    return 350;
+  })();
+  @state() private historyDetailsWidth = (() => {
+    try {
+      const saved = Number(localStorage.getItem(HISTORY_DETAILS_WIDTH_KEY));
       if (Number.isFinite(saved) && saved >= 238 && saved <= 600) return saved;
     } catch {
       // Ignore storage access errors
@@ -5196,11 +5220,21 @@ export class AppShell extends LitElement {
     }
     if (type !== 'history') {
       const isRight = type === 'right';
-      const rightColumn = this.isClassicHistoryLayout ? '.history-lower' : '.changes-column';
-      const column = this.renderRoot?.querySelector(isRight ? rightColumn : '.left-panel');
+      const columnSelector = type === 'history-details'
+        ? '.history-details'
+        : isRight
+          ? this.isClassicHistoryLayout ? '.history-lower' : '.changes-column'
+          : '.left-panel';
+      const column = this.renderRoot?.querySelector(columnSelector);
       const renderedWidth = column?.getBoundingClientRect().width;
       this.resizeStartX = e.clientX;
-      this.resizeStartWidth = renderedWidth || (isRight ? this.rightPanelWidth : this.leftPanelWidth);
+      this.resizeStartWidth = renderedWidth || (
+        type === 'history-details'
+          ? this.historyDetailsWidth
+          : isRight
+            ? this.rightPanelWidth
+            : this.leftPanelWidth
+      );
     }
 
     e.preventDefault();
@@ -5239,6 +5273,8 @@ export class AppShell extends LitElement {
     const deltaX = position.x - this.resizeStartX;
     if (this.resizing === 'left' || this.resizing === 'intersection') {
       this.leftPanelWidth = Math.max(200, Math.min(520, this.resizeStartWidth + deltaX));
+    } else if (this.resizing === 'history-details') {
+      this.historyDetailsWidth = Math.max(238, Math.min(600, this.resizeStartWidth + deltaX));
     } else if (this.resizing === 'right') {
       const width = this.resizeStartWidth + (this.isClassicHistoryLayout ? -deltaX : deltaX);
       this.rightPanelWidth = Math.max(238, Math.min(600, width));
@@ -5263,6 +5299,8 @@ export class AppShell extends LitElement {
     try {
       if (finishedSide === 'left' || finishedSide === 'intersection') {
         localStorage.setItem('gn-left-panel-width', String(this.leftPanelWidth));
+      } else if (finishedSide === 'history-details') {
+        localStorage.setItem(HISTORY_DETAILS_WIDTH_KEY, String(this.historyDetailsWidth));
       } else if (finishedSide === 'right') {
         localStorage.setItem('gn-right-panel-width', String(this.rightPanelWidth));
       }
@@ -5294,6 +5332,22 @@ export class AppShell extends LitElement {
     }
     e.preventDefault();
     this.saveHistoryGraphPercent();
+  }
+
+  private handleHistoryDetailsDividerKeyDown(e: KeyboardEvent): void {
+    switch (e.key) {
+      case 'ArrowLeft': this.historyDetailsWidth = Math.max(238, this.historyDetailsWidth - 16); break;
+      case 'ArrowRight': this.historyDetailsWidth = Math.min(600, this.historyDetailsWidth + 16); break;
+      case 'Home': this.historyDetailsWidth = 238; break;
+      case 'End': this.historyDetailsWidth = 600; break;
+      default: return;
+    }
+    e.preventDefault();
+    try {
+      localStorage.setItem(HISTORY_DETAILS_WIDTH_KEY, String(this.historyDetailsWidth));
+    } catch {
+      // Ignore storage access errors
+    }
   }
 
   private cancelPendingResizeFrame(): void {
@@ -7006,6 +7060,7 @@ export class AppShell extends LitElement {
           class="history-split ${classic ? 'classic-layout' : ''} ${showSidebar ? '' : 'sidebar-collapsed'}"
           style="--history-graph-size: ${this.historyGraphPercent}fr;
             --history-inspector-size: ${100 - this.historyGraphPercent}fr;
+            --history-details-width: ${this.historyDetailsWidth}px;
             --right-panel-width: ${this.rightPanelWidth}px"
         >
           <div id="history-graph" class="graph-area" ?inert=${showClassicInspector}>
@@ -7053,13 +7108,28 @@ export class AppShell extends LitElement {
             </header>
             <section id="history-view" class="history-inspector ${this.rightPanelVisible ? '' : 'details-hidden'}"
               role="tabpanel" aria-labelledby="history-tab" ?hidden=${!history}>
-              <div class="history-details" ?hidden=${!this.rightPanelVisible}>
+              <div id="history-details" class="history-details" ?hidden=${!this.rightPanelVisible}>
                 <gn-commit-details
                   .repositoryPath=${path} .commit=${this.selectedCommit} .refs=${this.selectedCommitRefs}
                   .githubOwner=${this.commitDetailsGitHub?.owner ?? ''}
                   .githubRepo=${this.commitDetailsGitHub?.repo ?? ''}
                 ></gn-commit-details>
               </div>
+              <div
+                class="resize-handle-h history-details-divider ${this.resizing === 'history-details' ? 'dragging' : ''}"
+                ?hidden=${classic || !this.rightPanelVisible}
+                role="separator"
+                aria-label=${msg('Resize commit details')}
+                aria-orientation="vertical"
+                aria-controls="history-details"
+                aria-valuemin="238"
+                aria-valuemax="600"
+                aria-valuenow=${this.historyDetailsWidth}
+                tabindex="0"
+                data-keyboard-nav
+                @mousedown=${(e: MouseEvent) => this.handleResizeStart(e, 'history-details')}
+                @keydown=${this.handleHistoryDetailsDividerKeyDown}
+              ></div>
               <div class="diff-pane" ?hidden=${classic && !showClassicInspector}>
                 ${this.renderFileInspector(repo, 'history')}
               </div>

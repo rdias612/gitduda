@@ -29,6 +29,7 @@ import { expect, fixture, html } from '@open-wc/testing';
 import '../gn-clone-dialog.ts';
 import type { GnCloneDialog } from '../gn-clone-dialog.ts';
 import { settingsStore } from '../../../stores/settings.store.ts';
+import { repositoryStore } from '../../../stores/index.ts';
 import { unifiedProfileStore } from '../../../stores/unified-profile.store.ts';
 
 // ── Tests ──────────────────────────────────────────────────────────────────
@@ -38,6 +39,8 @@ describe('gn-clone-dialog', () => {
   beforeEach(async () => {
     mockInvoke = () => Promise.resolve(null);
     settingsStore.getState().setDefaultClonePath('');
+    repositoryStore.getState().reset();
+    unifiedProfileStore.getState().reset();
 
     el = await fixture<GnCloneDialog>(html`
       <gn-clone-dialog></gn-clone-dialog>
@@ -443,8 +446,23 @@ describe('gn-clone-dialog', () => {
     });
   });
 
-  // ── Default clone path from settings ───────────────────────────────────
+  // ── Default clone path from active repo / settings ────────────────────
   describe('default clone path', () => {
+    function makeRepository(path: string, name = 'gitduda') {
+      return {
+        path,
+        name,
+        isValid: true,
+        isBare: false,
+        headRef: 'refs/heads/main',
+        detachedHeadOid: null,
+        state: 'clean' as const,
+        isShallow: false,
+        isPartialClone: false,
+        cloneFilter: null,
+      };
+    }
+
     it('prefills destination from settings on open()', async () => {
       settingsStore.getState().setDefaultClonePath('/home/user/projects');
 
@@ -481,6 +499,70 @@ describe('gn-clone-dialog', () => {
       await el.updateComplete;
 
       expect(internal.destination).to.equal('/home/b');
+    });
+
+    it('prefills destination with parent directory of active Windows repository', async () => {
+      repositoryStore.getState().addRepository(
+        makeRepository('C:\\Users\\Rian\\Documents\\GitHub\\gitduda'),
+      );
+
+      el.open();
+      await el.updateComplete;
+
+      const internal = el as unknown as { destination: string };
+      expect(internal.destination).to.equal('C:\\Users\\Rian\\Documents\\GitHub');
+
+      const destInput = el.shadowRoot!.querySelector('#destination') as HTMLInputElement;
+      expect(destInput.value).to.equal('C:\\Users\\Rian\\Documents\\GitHub');
+    });
+
+    it('prefills destination with parent directory of active POSIX repository', async () => {
+      repositoryStore.getState().addRepository(
+        makeRepository('/home/user/projects/gitduda'),
+      );
+
+      el.open();
+      await el.updateComplete;
+
+      const internal = el as unknown as { destination: string };
+      expect(internal.destination).to.equal('/home/user/projects');
+
+      const destInput = el.shadowRoot!.querySelector('#destination') as HTMLInputElement;
+      expect(destInput.value).to.equal('/home/user/projects');
+    });
+
+    it('prefers active open repository parent over settingsStore.defaultClonePath', async () => {
+      settingsStore.getState().setDefaultClonePath('/configured/default/path');
+      repositoryStore.getState().addRepository(
+        makeRepository('/home/user/projects/gitduda'),
+      );
+
+      el.open();
+      await el.updateComplete;
+
+      const internal = el as unknown as { destination: string };
+      expect(internal.destination).to.equal('/home/user/projects');
+
+      const destInput = el.shadowRoot!.querySelector('#destination') as HTMLInputElement;
+      expect(destInput.value).to.equal('/home/user/projects');
+    });
+
+    it('falls back to defaultClonePath or empty string when openRepositories is empty', async () => {
+      repositoryStore.getState().addRepository(
+        makeRepository('/home/user/projects/gitduda'),
+      );
+      repositoryStore.getState().removeRepository('/home/user/projects/gitduda');
+      expect(repositoryStore.getState().openRepositories).to.have.length(0);
+
+      settingsStore.getState().setDefaultClonePath('/fallback/clones');
+      el.open();
+      await el.updateComplete;
+      expect((el as unknown as { destination: string }).destination).to.equal('/fallback/clones');
+
+      settingsStore.getState().setDefaultClonePath('');
+      el.open();
+      await el.updateComplete;
+      expect((el as unknown as { destination: string }).destination).to.equal('');
     });
   });
 
@@ -1124,6 +1206,206 @@ describe('gn-clone-dialog', () => {
       await el.updateComplete;
 
       expect(internal.error).to.contain('repository not found');
+    });
+  });
+
+  // ── URL source account selector ────────────────────────────────────────
+  describe('URL source account selector', () => {
+    const defaultAccount = {
+      id: 'gh-default',
+      name: 'rdias612',
+      integrationType: 'github' as const,
+      urlPatterns: [],
+      isDefault: true,
+      color: null,
+      config: { type: 'github' as const },
+      cachedUser: {
+        username: 'rdias612',
+        displayName: 'Rian Dias',
+        avatarUrl: null,
+        email: null,
+      },
+    };
+
+    const secondaryAccount = {
+      id: 'gh-secondary',
+      name: 'rian-d-moreira-opl',
+      integrationType: 'github' as const,
+      urlPatterns: [],
+      isDefault: false,
+      color: null,
+      config: { type: 'github' as const },
+      cachedUser: {
+        username: 'rian-d-moreira-opl',
+        displayName: 'Rian Moreira',
+        avatarUrl: null,
+        email: null,
+      },
+    };
+
+    const oidcAccount = {
+      id: 'oidc-1',
+      name: 'Corp SSO',
+      integrationType: 'oidc' as const,
+      urlPatterns: [],
+      isDefault: false,
+      color: null,
+      config: { type: 'oidc' as const, issuerUrl: 'https://sso.example.com', clientId: 'gitduda' },
+      cachedUser: null,
+    };
+
+    function mockAccountKeyring(
+      calls: { command: string; args?: unknown }[],
+      tokens: Record<string, string | null>,
+    ): void {
+      mockInvoke = (command: string, args?: unknown) => {
+        calls.push({ command, args });
+        if (command === 'get_keyring_token') {
+          const key = (args as { key?: string })?.key ?? '';
+          return Promise.resolve(key in tokens ? tokens[key] : null);
+        }
+        if (command === 'clone_repository') {
+          return Promise.resolve({
+            path: '/home/user/projects/fulfillment-diag-fibrasil',
+            name: 'fulfillment-diag-fibrasil',
+          });
+        }
+        return Promise.resolve(null);
+      };
+    }
+
+    it('shows auto-detect option and configured non-OIDC accounts in From URL tab', async () => {
+      unifiedProfileStore.getState().setAccounts([oidcAccount, secondaryAccount, defaultAccount]);
+      await el.updateComplete;
+
+      const select = el.shadowRoot!.querySelector('#clone-account') as HTMLSelectElement | null;
+      expect(select, 'account selector is rendered in From URL tab').to.exist;
+
+      const options = Array.from(select!.querySelectorAll('option'));
+      expect(options.map((opt) => opt.value)).to.deep.equal(['', 'gh-default', 'gh-secondary']);
+      expect(options[0].textContent!.trim()).to.equal('Default (auto-detect by host)');
+      expect(options[1].textContent).to.include('rdias612');
+      expect(options[1].textContent).to.include('(Default)');
+      expect(options[2].textContent).to.include('rian-d-moreira-opl');
+      expect(options.some((opt) => opt.textContent!.includes('Corp SSO'))).to.equal(false);
+    });
+
+    it('preserves the chosen account when typing or changing the URL', async () => {
+      unifiedProfileStore.getState().setAccounts([defaultAccount, secondaryAccount]);
+      await el.updateComplete;
+
+      const select = el.shadowRoot!.querySelector('#clone-account') as HTMLSelectElement;
+      select.value = 'gh-secondary';
+      select.dispatchEvent(new Event('change'));
+      await el.updateComplete;
+
+      const urlInput = el.shadowRoot!.querySelector('#url') as HTMLInputElement;
+      urlInput.value = 'https://github.com/AlticeLabsProjects/fulfillment-diag-fibrasil.git';
+      urlInput.dispatchEvent(new Event('input'));
+      await el.updateComplete;
+
+      const internal = el as unknown as { urlAccountId: string };
+      expect(internal.urlAccountId).to.equal('gh-secondary');
+      expect((el.shadowRoot!.querySelector('#clone-account') as HTMLSelectElement).value).to.equal(
+        'gh-secondary',
+      );
+    });
+
+    it('clones using the selected secondary account token instead of the default account', async () => {
+      unifiedProfileStore.getState().setAccounts([defaultAccount, secondaryAccount]);
+      const calls: { command: string; args?: unknown }[] = [];
+      mockAccountKeyring(calls, {
+        'github_token_gh-default': 'tok-rdias612',
+        'github_token_gh-secondary': 'tok-rian-d-moreira-opl',
+      });
+      await el.updateComplete;
+
+      const select = el.shadowRoot!.querySelector('#clone-account') as HTMLSelectElement;
+      select.value = 'gh-secondary';
+      select.dispatchEvent(new Event('change'));
+
+      const urlInput = el.shadowRoot!.querySelector('#url') as HTMLInputElement;
+      urlInput.value = 'https://github.com/AlticeLabsProjects/fulfillment-diag-fibrasil.git';
+      urlInput.dispatchEvent(new Event('input'));
+
+      const destInput = el.shadowRoot!.querySelector('#destination') as HTMLInputElement;
+      destInput.value = '/home/user/projects';
+      destInput.dispatchEvent(new Event('input'));
+      await el.updateComplete;
+
+      await (el as unknown as { handleClone: () => Promise<void> }).handleClone();
+
+      const clone = calls.find((c) => c.command === 'clone_repository');
+      expect(clone, 'the clone command runs').to.exist;
+      expect((clone!.args as { token?: string }).token).to.equal('tok-rian-d-moreira-opl');
+    });
+
+    it('shows an error and does not invoke clone_repository when selected account has no stored token for HTTPS URL', async () => {
+      unifiedProfileStore.getState().setAccounts([defaultAccount, secondaryAccount]);
+      const calls: { command: string; args?: unknown }[] = [];
+      mockAccountKeyring(calls, {
+        'github_token_gh-default': 'tok-rdias612',
+        'github_token_gh-secondary': null,
+      });
+      await el.updateComplete;
+
+      const select = el.shadowRoot!.querySelector('#clone-account') as HTMLSelectElement;
+      select.value = 'gh-secondary';
+      select.dispatchEvent(new Event('change'));
+
+      const urlInput = el.shadowRoot!.querySelector('#url') as HTMLInputElement;
+      urlInput.value = 'https://github.com/AlticeLabsProjects/fulfillment-diag-fibrasil.git';
+      urlInput.dispatchEvent(new Event('input'));
+
+      const destInput = el.shadowRoot!.querySelector('#destination') as HTMLInputElement;
+      destInput.value = '/home/user/projects';
+      destInput.dispatchEvent(new Event('input'));
+      await el.updateComplete;
+
+      await (el as unknown as { handleClone: () => Promise<void> }).handleClone();
+      await el.updateComplete;
+
+      const clone = calls.find((c) => c.command === 'clone_repository');
+      expect(clone, 'clone_repository must not run without a token for the selected account').to.be.undefined;
+
+      const internal = el as unknown as { error: string; isCloning: boolean };
+      expect(internal.isCloning).to.equal(false);
+      expect(internal.error).to.equal(
+        'Selected account "rian-d-moreira-opl" has no stored access token. Reconnect it or add a Personal Access Token in Profiles & Accounts.',
+      );
+
+      const errorEl = el.shadowRoot!.querySelector('.error-message');
+      expect(errorEl).to.exist;
+      expect(errorEl!.textContent).to.include('has no stored access token');
+    });
+
+    it('disables #clone-account while cloning and clears urlAccountId on reset()', async () => {
+      unifiedProfileStore.getState().setAccounts([defaultAccount, secondaryAccount]);
+      await el.updateComplete;
+
+      const select = el.shadowRoot!.querySelector('#clone-account') as HTMLSelectElement;
+      select.value = 'gh-secondary';
+      select.dispatchEvent(new Event('change'));
+      await el.updateComplete;
+
+      const internal = el as unknown as {
+        isCloning: boolean;
+        urlAccountId: string;
+        reset: () => void;
+      };
+      expect(internal.urlAccountId).to.equal('gh-secondary');
+
+      internal.isCloning = true;
+      await el.updateComplete;
+      expect(select.disabled, '#clone-account is disabled during clone').to.equal(true);
+
+      internal.isCloning = false;
+      internal.reset();
+      await el.updateComplete;
+
+      expect(internal.urlAccountId).to.equal('');
+      expect(select.disabled).to.equal(false);
+      expect(select.value).to.equal('');
     });
   });
 });

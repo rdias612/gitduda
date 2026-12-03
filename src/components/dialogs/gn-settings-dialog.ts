@@ -234,7 +234,7 @@ export class GnSettingsDialog extends LitElement {
         color: var(--color-warning);
       }
 
-      select, input[type="text"], input[type="number"] {
+      select, input[type="text"], input[type="number"], textarea {
         padding: 6px 10px;
         border: 1px solid var(--border-color);
         border-radius: 4px;
@@ -244,9 +244,30 @@ export class GnSettingsDialog extends LitElement {
         min-width: 150px;
       }
 
-      select:focus, input:focus {
+      select:focus, input:focus, textarea:focus {
         outline: none;
         border-color: var(--accent-color);
+      }
+
+      .setting-row-stacked {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+      }
+
+      .setting-row-stacked textarea {
+        width: 100%;
+        box-sizing: border-box;
+        font-family: inherit;
+        resize: vertical;
+        min-height: 64px;
+      }
+
+      .setting-stacked-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
       }
 
       input[type="checkbox"] {
@@ -554,9 +575,13 @@ export class GnSettingsDialog extends LitElement {
   @state() private providerTestStatus: Record<string, 'untested' | 'success' | 'failed'> = {};
   @state() private apiKeyInputs: Record<string, string> = {};
   @state() private copilotExecutableInput = '';
+  @state() private commitPromptInput = '';
+  @state() private defaultCommitPrompt = '';
+  @state() private commitPromptIsCustom = false;
   @state() private probingAiProviders = false;
   private aiProvidersProbedOnce = false;
   private activeProviderLoaded = false;
+  private commitPromptLoaded = false;
 
   // MCP settings
   @state() private mcpStatus: McpStatus = {
@@ -668,6 +693,8 @@ export class GnSettingsDialog extends LitElement {
     this.syncSelectValue('#language-select', this.language);
     this.syncSelectValue('#history-layout-select', this.historyLayout);
     this.syncSelectValue('#ai-provider-select', this.activeProvider);
+    const copilotProvider = this.aiProviders.find((p) => p.providerType === 'github_copilot');
+    this.syncSelectValue('#copilot-model-select', copilotProvider?.selectedModel ?? null);
 
     if (this.pendingEditorFocus && !this.loadingEditor) {
       this.renderRoot.querySelector<HTMLSelectElement>('#external-editor-select:enabled')?.focus();
@@ -689,9 +716,11 @@ export class GnSettingsDialog extends LitElement {
 
     try {
       const shouldFetchActive = !probe || !this.activeProviderLoaded;
-      const [providersResult, activeResult] = await Promise.all([
+      const shouldFetchCommitPrompt = !this.commitPromptLoaded;
+      const [providersResult, activeResult, commitPromptResult] = await Promise.all([
         aiService.getAiProviders({ probe }),
         shouldFetchActive ? aiService.getActiveAiProvider() : Promise.resolve(null),
+        shouldFetchCommitPrompt ? aiService.getAiCommitPrompt() : Promise.resolve(null),
       ]);
 
       // A later load was started while this one was in flight — a second security
@@ -713,6 +742,13 @@ export class GnSettingsDialog extends LitElement {
       if (activeResult?.success && activeResult.data !== undefined) {
         this.activeProvider = activeResult.data;
         this.activeProviderLoaded = true;
+      }
+
+      if (commitPromptResult?.success && commitPromptResult.data) {
+        this.commitPromptInput = commitPromptResult.data.prompt;
+        this.defaultCommitPrompt = commitPromptResult.data.defaultPrompt;
+        this.commitPromptIsCustom = commitPromptResult.data.isCustom;
+        this.commitPromptLoaded = true;
       }
     } finally {
       if (probe && token === this.aiProvidersLoadToken) {
@@ -754,6 +790,18 @@ export class GnSettingsDialog extends LitElement {
     if (result.success) {
       this.activeProvider = providerType;
       window.dispatchEvent(new CustomEvent('ai-settings-changed'));
+      if (providerType === 'github_copilot') {
+        const copilot = this.aiProviders.find((p) => p.providerType === 'github_copilot');
+        const blocked =
+          copilot &&
+          providerNetworkBlockReason(copilot.endpoint, {
+            offlineMode: this.offlineMode,
+            remoteAllowlist: this.remoteAllowlist,
+          }) !== null;
+        if (copilot && !copilot.probed && !blocked) {
+          void this.loadAiProviders({ probe: true });
+        }
+      }
     } else {
       this.aiError = result.error?.message ?? msg('Failed to set provider');
     }
@@ -789,6 +837,37 @@ export class GnSettingsDialog extends LitElement {
     }
   }
 
+  private async handleSaveCommitPrompt(): Promise<void> {
+    this.aiError = null;
+    const trimmed = this.commitPromptInput.trim();
+    const isDefault = !trimmed || trimmed === this.defaultCommitPrompt.trim();
+    const result = await aiService.setAiCommitPrompt(isDefault ? null : trimmed);
+    if (result.success) {
+      if (isDefault) {
+        this.commitPromptInput = this.defaultCommitPrompt;
+        this.commitPromptIsCustom = false;
+      } else {
+        this.commitPromptInput = trimmed;
+        this.commitPromptIsCustom = true;
+      }
+      window.dispatchEvent(new CustomEvent('ai-settings-changed'));
+    } else {
+      this.aiError = result.error?.message ?? msg('Failed to save commit message prompt');
+    }
+  }
+
+  private async handleResetCommitPrompt(): Promise<void> {
+    this.aiError = null;
+    const result = await aiService.setAiCommitPrompt(null);
+    if (result.success) {
+      this.commitPromptInput = this.defaultCommitPrompt;
+      this.commitPromptIsCustom = false;
+      window.dispatchEvent(new CustomEvent('ai-settings-changed'));
+    } else {
+      this.aiError = result.error?.message ?? msg('Failed to reset commit message prompt');
+    }
+  }
+
   private async handleModelChange(providerType: AiProviderType, model: string): Promise<void> {
     this.aiError = null;
     const result = await aiService.setAiModel(providerType, model || null);
@@ -806,25 +885,39 @@ export class GnSettingsDialog extends LitElement {
 
     const result = await aiService.testAiProvider(providerType);
     this.testingProvider = null;
+    await this.loadAiProviders({ probe: false });
 
     if (result.success && result.data) {
       this.providerTestStatus = { ...this.providerTestStatus, [providerType]: 'success' };
     } else {
       this.providerTestStatus = { ...this.providerTestStatus, [providerType]: 'failed' };
+      const displayName = aiService.getProviderDisplayName(providerType);
       // A security-gate refusal names the setting that refused and how to undo
       // it. Overwriting that with "check your API key" sent the user to fix a
       // key that was never the problem.
-      this.aiError = gitService.isNetworkGateRefusal(result.error)
-        ? (result.error?.message ?? msg('Blocked by security settings'))
-        : providerType === 'github_copilot'
-          ? msg(
-              str`${aiService.getProviderDisplayName(providerType)} is not available. Install the CLI or run copilot login.`,
-            )
-          : msg(
-              str`${aiService.getProviderDisplayName(providerType)} is not available. Check your API key and try again.`,
-            );
+      if (gitService.isNetworkGateRefusal(result.error)) {
+        this.aiError = result.error?.message ?? msg('Blocked by security settings');
+      } else if (providerType === 'github_copilot') {
+        const cliStatus = this.aiProviders.find((p) => p.providerType === providerType)?.cliStatus;
+        if (cliStatus?.state === 'not_installed') {
+          this.aiError = msg(str`${displayName} is not installed. Install the CLI and try again.`);
+        } else if (cliStatus?.state === 'needs_auth') {
+          this.aiError = msg(
+            str`${displayName} requires authentication. Run copilot login in a terminal.`,
+          );
+        } else if (cliStatus?.state === 'error' && cliStatus.message) {
+          this.aiError = msg(str`${displayName} failed: ${cliStatus.message}`);
+        } else {
+          this.aiError = msg(
+            str`${displayName} is not available. Install the CLI or run copilot login.`,
+          );
+        }
+      } else {
+        this.aiError = msg(
+          str`${displayName} is not available. Check your API key and try again.`,
+        );
+      }
     }
-    await this.loadAiProviders({ probe: false });
   }
 
   private loadSettings(): void {
@@ -2512,6 +2605,17 @@ export class GnSettingsDialog extends LitElement {
                 offlineMode: this.offlineMode,
                 remoteAllowlist: this.remoteAllowlist,
               }) !== null;
+            const copilotModels: string[] = [];
+            for (const model of provider.models) {
+              const trimmed = model.trim();
+              if (trimmed && !copilotModels.includes(trimmed)) {
+                copilotModels.push(trimmed);
+              }
+            }
+            const selectedModel = provider.selectedModel?.trim() || '';
+            if (selectedModel && !copilotModels.includes(selectedModel)) {
+              copilotModels.push(selectedModel);
+            }
 
             return html`
               <div class="setting-row">
@@ -2569,6 +2673,32 @@ export class GnSettingsDialog extends LitElement {
                     ${isTesting ? msg('Testing...') : msg('Test')}
                   </button>
                 </div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('Copilot CLI Model')}</span>
+                  <span class="setting-description">
+                    ${provider.models.length > 0
+                      ? msg('Choose which LLM GitHub Copilot CLI uses for AI requests')
+                      : msg('Click Test to load available models from Copilot CLI, or leave on default')}
+                  </span>
+                </div>
+                <select
+                  id="copilot-model-select"
+                  aria-label=${msg('Copilot CLI Model')}
+                  .value=${selectedModel}
+                  @change=${(e: Event) =>
+                    this.handleModelChange('github_copilot', (e.target as HTMLSelectElement).value)}
+                >
+                  <option value="">${msg('Default (Copilot CLI)')}</option>
+                  ${copilotModels.map(
+                    (model) => html`
+                      <option value=${model} ?selected=${selectedModel === model}>
+                        ${model}
+                      </option>
+                    `,
+                  )}
+                </select>
               </div>
             `;
           })}
@@ -2645,6 +2775,41 @@ export class GnSettingsDialog extends LitElement {
             >
               ${this.probingAiProviders ? msg('Checking...') : msg('Refresh')}
             </button>
+          </div>
+
+          <div class="setting-row-stacked">
+            <div class="setting-label">
+              <span class="setting-name">${msg('Commit Message Prompt')}</span>
+              <span class="setting-description">
+                ${msg('Instructions sent to the AI when generating commit messages. Edit to customize format, detail level, or style.')}
+              </span>
+            </div>
+            <textarea
+              id="ai-commit-prompt-input"
+              rows="7"
+              aria-label=${msg('Commit Message Prompt')}
+              .value=${this.commitPromptInput}
+              @input=${(e: Event) => {
+                this.commitPromptInput = (e.target as HTMLTextAreaElement).value;
+              }}
+            ></textarea>
+            <div class="setting-stacked-actions">
+              <button
+                id="ai-commit-prompt-reset"
+                type="button"
+                @click=${this.handleResetCommitPrompt}
+                ?disabled=${!this.commitPromptIsCustom && this.commitPromptInput.trim() === this.defaultCommitPrompt.trim()}
+              >
+                ${msg('Reset to Default')}
+              </button>
+              <button
+                id="ai-commit-prompt-save"
+                type="button"
+                @click=${this.handleSaveCommitPrompt}
+              >
+                ${msg('Save')}
+              </button>
+            </div>
           </div>
 
           <gn-ai-routing-ledger

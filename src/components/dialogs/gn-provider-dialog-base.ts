@@ -53,6 +53,7 @@ export const providerDialogBaseStyles = css`
     display: flex;
     flex-direction: column;
     gap: var(--spacing-md);
+    width: min(900px, 85vw);
     min-height: 400px;
     max-height: 70vh;
   }
