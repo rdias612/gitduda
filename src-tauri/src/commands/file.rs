@@ -469,6 +469,11 @@ async fn open_in_configured_editor_with_deps(
         Some(editor_cmd) => {
             // Parse the editor command and add line number support
             let (cmd, args) = parse_editor_command(&editor_cmd, &target_file, line);
+            let args = if target.is_dir() {
+                with_folder_new_window_flag(&cmd, args)
+            } else {
+                args
+            };
             let Some(resolved_cmd) = resolve_executable(&cmd) else {
                 return Err(GitdudaError::OperationFailed(format!(
                     "Configured editor executable '{}' could not be found. Verify it is installed and on your PATH or update Settings → External Tools.",
@@ -597,6 +602,30 @@ fn split_command(input: &str) -> Vec<String> {
         parts.push(current);
     }
     parts
+}
+
+/// VS Code-family CLIs reuse the last active window for a folder opened
+/// without an explicit window flag, replacing that window's workspace.
+/// Force a new window so gitduda never overwrites the user's open workspace.
+fn with_folder_new_window_flag(cmd: &str, mut args: Vec<String>) -> Vec<String> {
+    let name = Path::new(cmd)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(cmd)
+        .to_lowercase();
+    if !matches!(
+        name.as_str(),
+        "code" | "code-insiders" | "codium" | "vscodium" | "cursor"
+    ) {
+        return args;
+    }
+    let has_window_flag = args
+        .iter()
+        .any(|a| matches!(a.as_str(), "-n" | "--new-window" | "-r" | "--reuse-window"));
+    if !has_window_flag {
+        args.push("--new-window".to_string());
+    }
+    args
 }
 
 /// Parse editor command and add line number argument based on editor type
@@ -970,6 +999,50 @@ mod tests {
         assert_eq!(cmd, "code");
         assert!(args.contains(&"/path/to/file.rs".to_string()));
         assert!(!args.contains(&"--goto".to_string()));
+    }
+
+    #[test]
+    fn folder_open_for_vscode_family_forces_new_window() {
+        let args = with_folder_new_window_flag("code", vec!["/repos/my-repo".to_string()]);
+        assert_eq!(args, vec!["/repos/my-repo", "--new-window"]);
+    }
+
+    #[test]
+    fn folder_open_keeps_existing_editor_args_and_adds_new_window() {
+        let args = with_folder_new_window_flag(
+            "code",
+            vec!["--wait".to_string(), "/repos/my-repo".to_string()],
+        );
+        assert!(args.contains(&"--wait".to_string()));
+        assert!(args.contains(&"--new-window".to_string()));
+    }
+
+    #[test]
+    fn folder_open_respects_explicit_window_flags() {
+        for flag in ["-n", "--new-window", "-r", "--reuse-window"] {
+            let args = with_folder_new_window_flag(
+                "code",
+                vec![flag.to_string(), "/repos/my-repo".to_string()],
+            );
+            assert_eq!(
+                args.iter().filter(|a| *a == flag).count(),
+                1,
+                "flag {flag} must not be duplicated"
+            );
+        }
+    }
+
+    #[test]
+    fn folder_open_leaves_non_vscode_editors_untouched() {
+        let args = with_folder_new_window_flag("zed", vec!["/repos/my-repo".to_string()]);
+        assert!(!args.contains(&"--new-window".to_string()));
+
+        // Full executable paths are recognized by file stem.
+        let args = with_folder_new_window_flag(
+            r"C:\Program Files\Microsoft VS Code\Code.exe",
+            vec!["/repos/my-repo".to_string()],
+        );
+        assert!(args.contains(&"--new-window".to_string()));
     }
 
     #[test]
