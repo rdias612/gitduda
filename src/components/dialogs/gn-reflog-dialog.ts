@@ -3,30 +3,25 @@
  * Shows reflog entries and allows undo operations
  */
 
-import { localized } from '@lit/localize';
-import { formatRelativeTime } from '../../utils/format.ts';
-import { getAppLocale } from '../../i18n/index.ts';
-import { LitElement, html, css, nothing } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import * as gitService from '../../services/git.service.ts';
-import { showConfirm } from '../../services/dialog.service.ts';
-import { showToast } from '../../services/notification.service.ts';
-import type { ReflogEntry } from '../../types/git.types.ts';
-import { pushOverlay, removeOverlay, isTopOverlay } from '../../utils/overlay-stack.ts';
-import { containsDeepActiveElement } from '../../utils/focus.ts';
-import {
-  tryAcquireRefOp,
-  releaseRefOp,
-  isRefOpRunning,
-  subscribeRefOps,
-} from '../../utils/ref-lock.ts';
+import { localized } from '@lit/localize'
+import { css, html, LitElement, nothing } from 'lit'
+import { customElement, property, state } from 'lit/decorators.js'
+import { getAppLocale } from '../../i18n/index.ts'
+import { showConfirm } from '../../services/dialog.service.ts'
+import * as gitService from '../../services/git.service.ts'
+import { showToast } from '../../services/notification.service.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import type { ReflogEntry } from '../../types/git.types.ts'
+import { containsDeepActiveElement } from '../../utils/focus.ts'
+import { formatRelativeTime } from '../../utils/format.ts'
+import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
+import { isRefOpRunning, releaseRefOp, subscribeRefOps, tryAcquireRefOp } from '../../utils/ref-lock.ts'
 
 interface ReflogContextMenuState {
-  visible: boolean;
-  x: number;
-  y: number;
-  entry: ReflogEntry | null;
+  visible: boolean
+  x: number
+  y: number
+  entry: ReflogEntry | null
 }
 
 /**
@@ -34,7 +29,7 @@ interface ReflogContextMenuState {
  * hundreds of entries and this dialog is the app's recovery surface, so the
  * first page has to be followed by a way to reach the rest.
  */
-const REFLOG_PAGE_SIZE = 50;
+const REFLOG_PAGE_SIZE = 50
 
 @customElement('gn-reflog-dialog')
 @localized()
@@ -144,7 +139,8 @@ export class GnReflogDialog extends LitElement {
         padding: var(--spacing-sm);
       }
 
-      .loading, .empty {
+      .loading,
+      .empty {
         display: flex;
         align-items: center;
         justify-content: center;
@@ -367,19 +363,19 @@ export class GnReflogDialog extends LitElement {
         margin: var(--spacing-xs) 0;
       }
     `,
-  ];
+  ]
 
-  @property({ type: Boolean, reflect: true }) open = false;
-  @property({ type: String }) repositoryPath = '';
+  @property({ type: Boolean, reflect: true }) open = false
+  @property({ type: String }) repositoryPath = ''
 
-  @state() private entries: ReflogEntry[] = [];
-  @state() private loading = false;
-  @state() private selectedIndex: number | null = null;
-  @state() private resetting = false;
+  @state() private entries: ReflogEntry[] = []
+  @state() private loading = false
+  @state() private selectedIndex: number | null = null
+  @state() private resetting = false
 
   /** Entries the CURRENT listing asked for; grows one page per "Show more". */
-  @state() private entryLimit = REFLOG_PAGE_SIZE;
-  @state() private loadingMore = false;
+  @state() private entryLimit = REFLOG_PAGE_SIZE
+  @state() private loadingMore = false
 
   /**
    * The OBSERVATION half of the shared lock, which this dialog was missing.
@@ -393,20 +389,20 @@ export class GnReflogDialog extends LitElement {
    * plain module state Lit cannot observe, so the subscription is what makes
    * the binding re-render on a transition.
    */
-  @state() private refOpsVersion = 0;
-  private unsubscribeRefOps?: () => void;
+  @state() private refOpsVersion = 0
+  private unsubscribeRefOps?: () => void
 
   private get repositoryBusy(): boolean {
-    void this.refOpsVersion;
-    return isRefOpRunning(this.pinnedRepoPath || this.repositoryPath);
+    void this.refOpsVersion
+    return isRefOpRunning(this.pinnedRepoPath || this.repositoryPath)
   }
-  @state() private contextMenu: ReflogContextMenuState = { visible: false, x: 0, y: 0, entry: null };
+  @state() private contextMenu: ReflogContextMenuState = { visible: false, x: 0, y: 0, entry: null }
 
   private handleDocumentClick = (): void => {
     if (this.contextMenu.visible) {
-      this.contextMenu = { ...this.contextMenu, visible: false };
+      this.contextMenu = { ...this.contextMenu, visible: false }
     }
-  };
+  }
 
   /**
    * Repo captured when the dialog opened. `repositoryPath` is live-bound to
@@ -417,7 +413,7 @@ export class GnReflogDialog extends LitElement {
    * the user had switched to, while the confirm still named the old repo's
    * commit.
    */
-  private pinnedRepoPath = '';
+  private pinnedRepoPath = ''
 
   /**
    * Identifies the listing a reflog read belongs to, so a read that has been
@@ -433,11 +429,11 @@ export class GnReflogDialog extends LitElement {
    * on a reflog that demonstrably holds more. Every fetch takes a generation
    * and discards its result if a newer one has started since.
    */
-  private fetchGeneration = 0;
+  private fetchGeneration = 0
 
   /** The repo this dialog is pinned to while open, or null when closed. */
   public get pinnedRepositoryPathIfOpen(): string | null {
-    return this.open ? this.pinnedRepoPath : null;
+    return this.open ? this.pinnedRepoPath : null
   }
 
   /**
@@ -446,26 +442,30 @@ export class GnReflogDialog extends LitElement {
    * over one that is still in flight.
    */
   public get operationInFlight(): boolean {
-    return this.resetting;
+    return this.resetting
   }
 
   async updated(changedProps: Map<string, unknown>): Promise<void> {
     // Announce/withdraw overlay ownership of Escape.
     if (changedProps.has('open')) {
-      if (this.open) { pushOverlay(this); } else { removeOverlay(this); }
+      if (this.open) {
+        pushOverlay(this)
+      } else {
+        removeOverlay(this)
+      }
     }
     if (changedProps.has('open') && this.open) {
       // A prior operation may still be running against this component; its
       // completion handler will close the dialog, so do not start a fresh
       // session on top of it.
-      if (this.resetting) return;
-      this.pinnedRepoPath = this.repositoryPath;
+      if (this.resetting) return
+      this.pinnedRepoPath = this.repositoryPath
       // A new session starts at the first page. loadReflog deliberately does
       // NOT reset this — it doubles as the post-failed-reset refresh, which
       // must keep whatever the user has expanded to.
-      this.entryLimit = REFLOG_PAGE_SIZE;
-      this.focusInitialControl();
-      await this.loadReflog();
+      this.entryLimit = REFLOG_PAGE_SIZE
+      this.focusInitialControl()
+      await this.loadReflog()
     }
   }
 
@@ -483,11 +483,11 @@ export class GnReflogDialog extends LitElement {
    */
   private focusInitialControl(): void {
     requestAnimationFrame(() => {
-      if (!this.open) return;
-      if (containsDeepActiveElement(this)) return;
-      const closeBtn = this.shadowRoot?.querySelector('.close-btn') as HTMLElement | null;
-      closeBtn?.focus();
-    });
+      if (!this.open) return
+      if (containsDeepActiveElement(this)) return
+      const closeBtn = this.shadowRoot?.querySelector('.close-btn') as HTMLElement | null
+      closeBtn?.focus()
+    })
   }
 
   /**
@@ -499,47 +499,44 @@ export class GnReflogDialog extends LitElement {
    * commit batches.
    */
   private get hasMoreEntries(): boolean {
-    return this.entries.length >= this.entryLimit;
+    return this.entries.length >= this.entryLimit
   }
 
   private async loadReflog(): Promise<void> {
-    if (!this.pinnedRepoPath) return;
+    if (!this.pinnedRepoPath) return
 
-    const gen = ++this.fetchGeneration;
-    const repoPath = this.pinnedRepoPath;
+    const gen = ++this.fetchGeneration
+    const repoPath = this.pinnedRepoPath
     // The limit this read actually asked for. `entryLimit` can move under the
     // await (a concurrent "Show more" advances it on success), and publishing
     // a page under someone else's number is exactly what makes the footer lie.
-    const requestedLimit = this.entryLimit;
+    const requestedLimit = this.entryLimit
 
-    this.loading = true;
-    this.entries = [];
+    this.loading = true
+    this.entries = []
     // This read supersedes any "Show more" still in flight, and that page's
     // own cleanup is generation-scoped so it will not run. Without clearing
     // the flag here a reopened session renders its footer button as a
     // disabled "Loading..." for a request nobody is waiting on any more.
-    this.loadingMore = false;
+    this.loadingMore = false
 
     try {
-      const result = await gitService.getReflog(repoPath, requestedLimit);
-      if (gen !== this.fetchGeneration) return;
+      const result = await gitService.getReflog(repoPath, requestedLimit)
+      if (gen !== this.fetchGeneration) return
       if (result.success && result.data) {
-        this.entries = result.data;
+        this.entries = result.data
         // Keep the two halves of `hasMoreEntries` describing the SAME read.
-        this.entryLimit = requestedLimit;
+        this.entryLimit = requestedLimit
       } else if (!result.success) {
-        showToast(`Failed to load reflog: ${result.error?.message ?? 'Unknown error'}`, 'error');
+        showToast(`Failed to load reflog: ${result.error?.message ?? 'Unknown error'}`, 'error')
       }
     } catch (err) {
-      if (gen !== this.fetchGeneration) return;
-      console.error('Failed to load reflog:', err);
-      showToast(
-        `Failed to load reflog: ${err instanceof Error ? err.message : 'Unknown error'}`,
-        'error',
-      );
+      if (gen !== this.fetchGeneration) return
+      console.error('Failed to load reflog:', err)
+      showToast(`Failed to load reflog: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error')
     } finally {
       // A superseded read must not clear the spinner the live read raised.
-      if (gen === this.fetchGeneration) this.loading = false;
+      if (gen === this.fetchGeneration) this.loading = false
     }
   }
 
@@ -554,39 +551,33 @@ export class GnReflogDialog extends LitElement {
    * as they were so the user can retry.
    */
   private async loadMoreEntries(): Promise<void> {
-    if (this.loading || this.loadingMore || !this.pinnedRepoPath) return;
+    if (this.loading || this.loadingMore || !this.pinnedRepoPath) return
 
     // Pinned like every other fetch here: the dialog may be closed and
     // reopened on another repo while this round trip is in flight, and the
     // stale page must not overwrite the fresh listing.
-    const repoPath = this.pinnedRepoPath;
-    const nextLimit = this.entryLimit + REFLOG_PAGE_SIZE;
-    const gen = ++this.fetchGeneration;
-    this.loadingMore = true;
+    const repoPath = this.pinnedRepoPath
+    const nextLimit = this.entryLimit + REFLOG_PAGE_SIZE
+    const gen = ++this.fetchGeneration
+    this.loadingMore = true
 
     try {
-      const result = await gitService.getReflog(repoPath, nextLimit);
-      if (gen !== this.fetchGeneration) return;
-      if (!this.open || this.pinnedRepoPath !== repoPath) return;
+      const result = await gitService.getReflog(repoPath, nextLimit)
+      if (gen !== this.fetchGeneration) return
+      if (!this.open || this.pinnedRepoPath !== repoPath) return
       if (result.success && result.data) {
-        this.entries = result.data;
-        this.entryLimit = nextLimit;
+        this.entries = result.data
+        this.entryLimit = nextLimit
       } else if (!result.success) {
-        showToast(
-          `Failed to load more reflog entries: ${result.error?.message ?? 'Unknown error'}`,
-          'error',
-        );
+        showToast(`Failed to load more reflog entries: ${result.error?.message ?? 'Unknown error'}`, 'error')
       }
     } catch (err) {
-      if (gen !== this.fetchGeneration) return;
-      console.error('Failed to load more reflog entries:', err);
-      showToast(
-        `Failed to load more reflog entries: ${err instanceof Error ? err.message : 'Unknown error'}`,
-        'error',
-      );
+      if (gen !== this.fetchGeneration) return
+      console.error('Failed to load more reflog entries:', err)
+      showToast(`Failed to load more reflog entries: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error')
     } finally {
       // A superseded page must not clear the flag the live read raised.
-      if (gen === this.fetchGeneration) this.loadingMore = false;
+      if (gen === this.fetchGeneration) this.loadingMore = false
     }
   }
 
@@ -598,56 +589,56 @@ export class GnReflogDialog extends LitElement {
    * close() itself stays unguarded because that success path needs it.
    */
   private dismiss(): void {
-    if (this.resetting) return;
-    this.close();
+    if (this.resetting) return
+    this.close()
   }
 
   private handleOverlayClick(e: MouseEvent): void {
     if (e.target === e.currentTarget) {
-      this.dismiss();
+      this.dismiss()
     }
   }
 
   private handleKeyDown = (e: KeyboardEvent): void => {
     // Only the topmost overlay owns Escape: every dialog listens on
     // `document`, so without this one keypress ran all of them.
-    if (!this.open || !isTopOverlay(this)) return;
+    if (!this.open || !isTopOverlay(this)) return
     if (e.key === 'Escape') {
-      this.dismiss();
+      this.dismiss()
     }
-  };
+  }
 
   connectedCallback(): void {
-    super.connectedCallback();
-    document.addEventListener('keydown', this.handleKeyDown);
-    document.addEventListener('click', this.handleDocumentClick);
+    super.connectedCallback()
+    document.addEventListener('keydown', this.handleKeyDown)
+    document.addEventListener('click', this.handleDocumentClick)
     this.unsubscribeRefOps = subscribeRefOps(() => {
-      this.refOpsVersion++;
-    });
+      this.refOpsVersion++
+    })
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    removeOverlay(this);
-    document.removeEventListener('keydown', this.handleKeyDown);
-    document.removeEventListener('click', this.handleDocumentClick);
-    this.unsubscribeRefOps?.();
-    this.unsubscribeRefOps = undefined;
+    super.disconnectedCallback()
+    removeOverlay(this)
+    document.removeEventListener('keydown', this.handleKeyDown)
+    document.removeEventListener('click', this.handleDocumentClick)
+    this.unsubscribeRefOps?.()
+    this.unsubscribeRefOps = undefined
   }
 
   public close(): void {
-    this.open = false;
+    this.open = false
     // Closing ends the session, so nothing still in flight for it may land:
     // without this a "Show more" left running would be free to publish its
     // page into the next session the moment that session reopens the SAME
     // repo, since `open` and `pinnedRepoPath` both match again by then.
-    this.fetchGeneration++;
+    this.fetchGeneration++
     // Only handleDocumentClick clears this, and Escape is not a click — so a
     // menu left open at dismissal was repainted at its old coordinates over
     // the next session's freshly loaded list, still holding the PREVIOUS
     // entry. Clicking it ran a reset the user never re-selected.
-    this.contextMenu = { visible: false, x: 0, y: 0, entry: null };
-    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
+    this.contextMenu = { visible: false, x: 0, y: 0, entry: null }
+    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }))
   }
 
   /**
@@ -659,9 +650,9 @@ export class GnReflogDialog extends LitElement {
    * there" — it repoints the CURRENT branch at another branch's commit.
    */
   private checkoutTarget(entry: ReflogEntry): string | null {
-    if (entry.action !== 'checkout') return null;
-    const match = /moving from\s+(\S+)\s+to\s+(\S+)/.exec(entry.message);
-    return match ? match[2] : null;
+    if (entry.action !== 'checkout') return null
+    const match = /moving from\s+(\S+)\s+to\s+(\S+)/.exec(entry.message)
+    return match ? match[2] : null
   }
 
   /**
@@ -673,33 +664,33 @@ export class GnReflogDialog extends LitElement {
    * with Hard, overwriting the working tree with the other branch's content).
    */
   private async handleSwitchTo(entry: ReflogEntry): Promise<void> {
-    const target = this.checkoutTarget(entry);
-    if (!target || this.resetting) return;
+    const target = this.checkoutTarget(entry)
+    if (!target || this.resetting) return
 
     // The repo the dialog was OPENED on, like the reset path uses.
     // `repositoryPath` is live-bound to the active tab, so reading it here ran
     // the checkout against whatever repo the user switched to while the dialog
     // was up — a switch to a branch name that means something different there.
-    const repoPath = this.pinnedRepoPath;
-    if (!repoPath) return;
+    const repoPath = this.pinnedRepoPath
+    if (!repoPath) return
 
-    this.resetting = true;
+    this.resetting = true
     if (!tryAcquireRefOp(repoPath)) {
-      this.resetting = false;
-      showToast('Another operation is already running in this repository.', 'warning');
-      return;
+      this.resetting = false
+      showToast('Another operation is already running in this repository.', 'warning')
+      return
     }
 
     try {
-      const result = await gitService.checkoutWithAutoStash(repoPath, target);
+      const result = await gitService.checkoutWithAutoStash(repoPath, target)
       if (result.success && result.data?.success) {
-        const data = result.data;
+        const data = result.data
         // The switch auto-stashes, so it can land with the user's changes still
         // shelved or in conflict. Reporting a bare "Switched to X" hid that:
         // the work looked lost, with the only clue in a stash entry nobody was
         // told about. Same reporting the branch and tag lists give.
         if (data.stashed && data.stashConflict) {
-          showToast(`Switched to ${target} — stash conflicts need resolution`, 'warning');
+          showToast(`Switched to ${target} — stash conflicts need resolution`, 'warning')
           this.dispatchEvent(
             new CustomEvent('open-conflict-dialog', {
               bubbles: true,
@@ -715,16 +706,13 @@ export class GnReflogDialog extends LitElement {
                 repositoryPath: repoPath,
               },
             }),
-          );
+          )
         } else if (data.stashed && !data.stashApplied) {
-          showToast(data.message, 'warning');
+          showToast(data.message, 'warning')
         } else if (data.stashed) {
-          showToast(
-            data.message,
-            data.message.includes('staged status was not preserved') ? 'warning' : 'info',
-          );
+          showToast(data.message, data.message.includes('staged status was not preserved') ? 'warning' : 'info')
         } else {
-          showToast(`Switched to ${target}`, 'success');
+          showToast(`Switched to ${target}`, 'success')
         }
         // Same event the reset path emits, so the host refreshes the repo the
         // switch ran on even if the user changed tabs during the IPC await.
@@ -734,47 +722,41 @@ export class GnReflogDialog extends LitElement {
             bubbles: true,
             composed: true,
           }),
-        );
-        this.close();
+        )
+        this.close()
       } else {
-        showToast(
-          result.error?.message ?? result.data?.message ?? `Failed to switch to ${target}`,
-          'error',
-        );
+        showToast(result.error?.message ?? result.data?.message ?? `Failed to switch to ${target}`, 'error')
       }
     } catch (err) {
-      showToast(
-        `Failed to switch to ${target}: ${err instanceof Error ? err.message : 'Unknown error'}`,
-        'error',
-      );
+      showToast(`Failed to switch to ${target}: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error')
     } finally {
-      this.resetting = false;
-      releaseRefOp(repoPath);
+      this.resetting = false
+      releaseRefOp(repoPath)
     }
   }
 
   private async handleReset(entry: ReflogEntry, mode: 'soft' | 'mixed' | 'hard'): Promise<void> {
-    if (this.resetting) return;
+    if (this.resetting) return
     // Claimed BEFORE the confirm, not after. Unlike the context-menu surfaces —
     // which close their menu synchronously and so cannot be clicked twice — the
     // reflog rows stay on screen through the confirm, and showConfirm is an IPC
     // round trip before the native dialog takes focus. A double-click stacked
     // two reset prompts, and a hard reset run twice discards uncommitted work
     // against a branch that has already moved.
-    this.resetting = true;
+    this.resetting = true
 
     // The repo the listed entries were read from — NOT the live prop. Pinning
     // only at click time still reset the wrong repository whenever the tab
     // switch happened before the click rather than during the confirm.
-    const repoPath = this.pinnedRepoPath;
+    const repoPath = this.pinnedRepoPath
 
     // `resetting` only guards THIS dialog. The sidebar lists and the graph menu
     // gate on the shared working-tree lock, so without claiming it a checkout
     // stayed clickable while this reset was moving the branch.
     if (!tryAcquireRefOp(repoPath)) {
-      this.resetting = false;
-      showToast('Another operation is already running in this repository.', 'warning');
-      return;
+      this.resetting = false
+      showToast('Another operation is already running in this repository.', 'warning')
+      return
     }
 
     // EVERY mode is a reset — the "Undo" button runs a mixed one — so every
@@ -782,142 +764,133 @@ export class GnReflogDialog extends LitElement {
     // `hard` alone meant clicking Undo in a dialog opened just to LOOK at
     // history silently reset the branch. The same operation from the graph
     // context menu confirms for all three modes; this surface must match.
-    const droppedNote =
-      `This branch will point at ${entry.shortId}. Any commit no longer reachable ` +
-      `from it is recoverable only through the reflog.`;
+    const droppedNote = `This branch will point at ${entry.shortId}. Any commit no longer reachable ` + `from it is recoverable only through the reflog.`
 
     // A checkout entry belongs to a DIFFERENT branch, so resetting onto it
     // moves the current branch to that branch's commit. "This branch will
     // point at <oid>" is true but does not say whose commit that is.
-    const checkoutTarget = this.checkoutTarget(entry);
+    const checkoutTarget = this.checkoutTarget(entry)
     const crossBranchNote = checkoutTarget
-      ? `\n\nThis entry is a checkout of "${checkoutTarget}", not a state of the ` +
-        `current branch. Resetting moves the current branch onto that commit. To ` +
-        `go back to "${checkoutTarget}", close this and use Switch instead.`
-      : '';
+      ? `\n\nThis entry is a checkout of "${checkoutTarget}", not a state of the ` + `current branch. Resetting moves the current branch onto that commit. To ` + `go back to "${checkoutTarget}", close this and use Switch instead.`
+      : ''
 
     const modeNote =
-      mode === 'hard'
-        ? 'All uncommitted changes are also discarded permanently — those are not in the reflog and cannot be recovered.'
-        : mode === 'mixed'
-          ? 'Your working-directory changes are kept, but unstaged.'
-          : 'Your changes remain staged.';
+      mode === 'hard' ? 'All uncommitted changes are also discarded permanently — those are not in the reflog and cannot be recovered.' : mode === 'mixed' ? 'Your working-directory changes are kept, but unstaged.' : 'Your changes remain staged.'
 
-    const titles = { hard: 'Hard Reset', mixed: 'Undo to This State', soft: 'Soft Reset' };
+    const titles = { hard: 'Hard Reset', mixed: 'Undo to This State', soft: 'Soft Reset' }
 
-    const confirmed = await showConfirm(
-      titles[mode],
-      `Reset to ${entry.shortId}?\n\n${droppedNote}${crossBranchNote}\n\n${modeNote}`,
-      'warning'
-    );
+    const confirmed = await showConfirm(titles[mode], `Reset to ${entry.shortId}?\n\n${droppedNote}${crossBranchNote}\n\n${modeNote}`, 'warning')
     if (!confirmed) {
-      this.resetting = false;
-      releaseRefOp(repoPath);
-      return;
+      this.resetting = false
+      releaseRefOp(repoPath)
+      return
     }
 
     try {
       // entry.oid pins the reset to the commit the user was actually shown:
       // this dialog loads the reflog once and never reloads, so an external
       // commit or checkout shifts entry.index onto a different commit.
-      const result = await gitService.resetToReflog(repoPath, entry.index, mode, entry.oid);
+      const result = await gitService.resetToReflog(repoPath, entry.index, mode, entry.oid)
 
       if (result.success) {
         // The graph's reset toasts this exact line and Smart Undo toasts too;
         // this surface closed in silence, so the strongest signal after the
         // most destructive action here was nothing — indistinguishable from
         // having pressed Escape.
-        showToast(`Reset to ${entry.shortId} (${mode})`, 'success');
-        this.dispatchEvent(new CustomEvent('undo-complete', {
-          // repositoryPath so the host refreshes the repo the reset ran on —
-          // the user may have switched tabs during the IPC await.
-          detail: { entry: result.data, mode, repositoryPath: repoPath },
-          bubbles: true,
-          composed: true,
-        }));
-        this.close();
+        showToast(`Reset to ${entry.shortId} (${mode})`, 'success')
+        this.dispatchEvent(
+          new CustomEvent('undo-complete', {
+            // repositoryPath so the host refreshes the repo the reset ran on —
+            // the user may have switched tabs during the IPC await.
+            detail: { entry: result.data, mode, repositoryPath: repoPath },
+            bubbles: true,
+            composed: true,
+          }),
+        )
+        this.close()
       } else {
-        showToast(`Reset failed: ${result.error?.message ?? 'Unknown error'}`, 'error');
+        showToast(`Reset failed: ${result.error?.message ?? 'Unknown error'}`, 'error')
         // The backend refuses when the reflog shifted under us and tells the
         // user to "refresh and try again" — but this dialog loads once and has
         // no refresh affordance, so without this the stale indices persist and
         // every retry fails identically. Reload so the advice is actionable.
         // Safe unconditionally now the dialog is pinned: the reload reads the
         // same repo the failed reset targeted, whichever tab is active.
-        await this.loadReflog();
+        await this.loadReflog()
       }
     } catch (err) {
-      console.error('Reset failed:', err);
-      showToast(
-        `Reset failed: ${err instanceof Error ? err.message : 'Unknown error'}`,
-        'error',
-      );
+      console.error('Reset failed:', err)
+      showToast(`Reset failed: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error')
     } finally {
-      this.resetting = false;
-      releaseRefOp(repoPath);
+      this.resetting = false
+      releaseRefOp(repoPath)
     }
   }
 
   private formatDate(timestamp: number): string {
-    const date = new Date(timestamp * 1000);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    if (diffMs < 7 * 86400_000) return formatRelativeTime(timestamp);
-    return date.toLocaleDateString(getAppLocale());
+    const date = new Date(timestamp * 1000)
+    const now = new Date()
+    const diffMs = now.getTime() - date.getTime()
+    if (diffMs < 7 * 86400_000) return formatRelativeTime(timestamp)
+    return date.toLocaleDateString(getAppLocale())
   }
 
   // Context menu handlers
   private handleEntryContextMenu(e: MouseEvent, entry: ReflogEntry): void {
-    e.preventDefault();
-    e.stopPropagation();
-    this.contextMenu = { visible: true, x: e.clientX, y: e.clientY, entry };
+    e.preventDefault()
+    e.stopPropagation()
+    this.contextMenu = { visible: true, x: e.clientX, y: e.clientY, entry }
   }
 
   private handleContextCheckout(): void {
-    const entry = this.contextMenu.entry;
-    if (!entry) return;
-    this.contextMenu = { ...this.contextMenu, visible: false };
+    const entry = this.contextMenu.entry
+    if (!entry) return
+    this.contextMenu = { ...this.contextMenu, visible: false }
 
     // For a checkout entry, "go back there" is a switch — a reset would move
     // the current branch onto another branch's commit.
     if (this.checkoutTarget(entry)) {
-      void this.handleSwitchTo(entry);
-      return;
+      void this.handleSwitchTo(entry)
+      return
     }
 
-    this.handleReset(entry, 'mixed');
+    this.handleReset(entry, 'mixed')
   }
 
   private async handleContextCopyHash(): Promise<void> {
-    const entry = this.contextMenu.entry;
-    if (!entry) return;
-    this.contextMenu = { ...this.contextMenu, visible: false };
+    const entry = this.contextMenu.entry
+    if (!entry) return
+    this.contextMenu = { ...this.contextMenu, visible: false }
     try {
-      await navigator.clipboard.writeText(entry.oid);
+      await navigator.clipboard.writeText(entry.oid)
     } catch (err) {
-      console.error('Failed to copy hash:', err);
-      showToast('Failed to copy hash to clipboard', 'error');
+      console.error('Failed to copy hash:', err)
+      showToast('Failed to copy hash to clipboard', 'error')
     }
   }
 
   private handleContextShowCommit(): void {
-    const entry = this.contextMenu.entry;
-    if (!entry) return;
-    this.contextMenu = { ...this.contextMenu, visible: false };
-    this.dispatchEvent(new CustomEvent('show-commit', {
-      detail: { oid: entry.oid, repositoryPath: this.pinnedRepoPath },
-      bubbles: true,
-      composed: true,
-    }));
+    const entry = this.contextMenu.entry
+    if (!entry) return
+    this.contextMenu = { ...this.contextMenu, visible: false }
+    this.dispatchEvent(
+      new CustomEvent('show-commit', {
+        detail: { oid: entry.oid, repositoryPath: this.pinnedRepoPath },
+        bubbles: true,
+        composed: true,
+      }),
+    )
   }
 
   private renderEntry(entry: ReflogEntry) {
-    const isCurrent = entry.index === 0;
+    const isCurrent = entry.index === 0
 
     return html`
       <div
         class="entry ${this.selectedIndex === entry.index ? 'selected' : ''}"
-        @click=${() => { this.selectedIndex = entry.index; }}
+        @click=${() => {
+          this.selectedIndex = entry.index
+        }}
         @contextmenu=${(e: MouseEvent) => this.handleEntryContextMenu(e, entry)}
       >
         <span class="entry-index">HEAD@{${entry.index}}</span>
@@ -935,41 +908,57 @@ export class GnReflogDialog extends LitElement {
           </div>
         </div>
 
-        ${!isCurrent && this.checkoutTarget(entry) ? html`
-          <div class="entry-actions">
-            <button
-              class="reset-btn"
-              @click=${(e: Event) => { e.stopPropagation(); this.handleSwitchTo(entry); }}
-              ?disabled=${this.resetting || this.repositoryBusy}
-              title="Switch back to ${this.checkoutTarget(entry)}"
-            >
-              Switch to ${this.checkoutTarget(entry)}
-            </button>
-          </div>
-        ` : nothing}
-
-        ${!isCurrent && !this.checkoutTarget(entry) ? html`
-          <div class="entry-actions">
-            <button
-              class="reset-btn"
-              @click=${(e: Event) => { e.stopPropagation(); this.handleReset(entry, 'mixed'); }}
-              ?disabled=${this.resetting || this.repositoryBusy}
-              title="Reset (keep changes unstaged)"
-            >
-              Undo
-            </button>
-            <button
-              class="reset-btn hard"
-              @click=${(e: Event) => { e.stopPropagation(); this.handleReset(entry, 'hard'); }}
-              ?disabled=${this.resetting || this.repositoryBusy}
-              title="Hard reset (discard all changes)"
-            >
-              Hard
-            </button>
-          </div>
-        ` : nothing}
+        ${
+          !isCurrent && this.checkoutTarget(entry)
+            ? html`
+                <div class="entry-actions">
+                  <button
+                    class="reset-btn"
+                    @click=${(e: Event) => {
+                      e.stopPropagation()
+                      this.handleSwitchTo(entry)
+                    }}
+                    ?disabled=${this.resetting || this.repositoryBusy}
+                    title="Switch back to ${this.checkoutTarget(entry)}"
+                  >
+                    Switch to ${this.checkoutTarget(entry)}
+                  </button>
+                </div>
+              `
+            : nothing
+        }
+        ${
+          !isCurrent && !this.checkoutTarget(entry)
+            ? html`
+                <div class="entry-actions">
+                  <button
+                    class="reset-btn"
+                    @click=${(e: Event) => {
+                      e.stopPropagation()
+                      this.handleReset(entry, 'mixed')
+                    }}
+                    ?disabled=${this.resetting || this.repositoryBusy}
+                    title="Reset (keep changes unstaged)"
+                  >
+                    Undo
+                  </button>
+                  <button
+                    class="reset-btn hard"
+                    @click=${(e: Event) => {
+                      e.stopPropagation()
+                      this.handleReset(entry, 'hard')
+                    }}
+                    ?disabled=${this.resetting || this.repositoryBusy}
+                    title="Hard reset (discard all changes)"
+                  >
+                    Hard
+                  </button>
+                </div>
+              `
+            : nothing
+        }
       </div>
-    `;
+    `
   }
 
   render() {
@@ -996,63 +985,55 @@ export class GnReflogDialog extends LitElement {
         </div>
 
         <div class="content">
-          ${this.loading
-            ? html`<div class="loading">Loading reflog...</div>`
-            : this.entries.length === 0
-              ? html`<div class="empty">No reflog entries found</div>`
-              : html`
-                  <div class="entry-list">
-                    ${this.entries.map(entry => this.renderEntry(entry))}
-                  </div>
-                  <div class="list-footer">
-                    ${this.hasMoreEntries
-                      ? html`
-                          <span class="list-note">
-                            Showing the first ${this.entries.length} entries
-                          </span>
-                          <button
-                            class="show-more-btn"
-                            @click=${this.loadMoreEntries}
-                            ?disabled=${this.loadingMore || this.resetting}
-                          >
-                            ${this.loadingMore ? 'Loading...' : 'Show more'}
-                          </button>
-                        `
-                      : html`<span class="list-note">Showing all ${this.entries.length} entries</span>`}
-                  </div>
-                `}
+          ${
+            this.loading
+              ? html`<div class="loading">Loading reflog...</div>`
+              : this.entries.length === 0
+                ? html`<div class="empty">No reflog entries found</div>`
+                : html`
+                    <div class="entry-list">${this.entries.map(entry => this.renderEntry(entry))}</div>
+                    <div class="list-footer">
+                      ${
+                        this.hasMoreEntries
+                          ? html`
+                              <span class="list-note"> Showing the first ${this.entries.length} entries </span>
+                              <button class="show-more-btn" @click=${this.loadMoreEntries} ?disabled=${this.loadingMore || this.resetting}>${this.loadingMore ? 'Loading...' : 'Show more'}</button>
+                            `
+                          : html`<span class="list-note">Showing all ${this.entries.length} entries</span>`
+                      }
+                    </div>
+                  `
+          }
         </div>
 
-        <div class="help-text">
-          <strong>Undo</strong> resets HEAD but keeps your changes. <strong>Hard</strong> discards all changes.
-        </div>
+        <div class="help-text"><strong>Undo</strong> resets HEAD but keeps your changes. <strong>Hard</strong> discards all changes.</div>
       </div>
       ${this.renderContextMenu()}
-    `;
+    `
   }
 
   private renderContextMenu() {
-    if (!this.contextMenu.visible || !this.contextMenu.entry) return nothing;
+    if (!this.contextMenu.visible || !this.contextMenu.entry) return nothing
 
-    const { x, y, entry } = this.contextMenu;
-    const isCurrent = entry.index === 0;
+    const { x, y, entry } = this.contextMenu
+    const isCurrent = entry.index === 0
 
     return html`
       <div class="context-menu" style="left: ${x}px; top: ${y}px">
-        ${!isCurrent ? html`
-          <button
-            class="context-menu-item"
-            ?disabled=${this.resetting || this.repositoryBusy}
-            @click=${this.handleContextCheckout}
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polyline points="1 4 1 10 7 10"></polyline>
-              <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
-            </svg>
-            Undo to this state
-          </button>
-          <div class="context-menu-divider"></div>
-        ` : nothing}
+        ${
+          !isCurrent
+            ? html`
+                <button class="context-menu-item" ?disabled=${this.resetting || this.repositoryBusy} @click=${this.handleContextCheckout}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="1 4 1 10 7 10"></polyline>
+                    <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+                  </svg>
+                  Undo to this state
+                </button>
+                <div class="context-menu-divider"></div>
+              `
+            : nothing
+        }
         <button class="context-menu-item" @click=${this.handleContextShowCommit}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="3"></circle>
@@ -1069,12 +1050,12 @@ export class GnReflogDialog extends LitElement {
           Copy commit hash
         </button>
       </div>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-reflog-dialog': GnReflogDialog;
+    'gn-reflog-dialog': GnReflogDialog
   }
 }

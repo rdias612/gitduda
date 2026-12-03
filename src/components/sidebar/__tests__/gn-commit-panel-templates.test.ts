@@ -1,3 +1,11 @@
+// ── Imports (after Tauri mock) ─────────────────────────────────────────────
+import { expect, fixture, html } from '@open-wc/testing'
+import type { CommitTemplate } from '../../../services/git.service.ts'
+import { repositoryStore } from '../../../stores/repository.store.ts'
+import type { GnCommitPanel } from '../gn-commit-panel.ts'
+// Import the actual component — registers <gn-commit-panel> custom element
+import '../gn-commit-panel.ts'
+
 /**
  * Fixture-based tests for gn-commit-panel template functionality.
  *
@@ -7,29 +15,20 @@
  */
 
 // ── Tauri mock (must be set before any imports) ────────────────────────────
-type MockInvoke = (command: string, args?: unknown) => Promise<unknown>;
+type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 
-let cbId = 0;
-let mockInvoke: MockInvoke = () => Promise.resolve(null);
+let cbId = 0
+let mockInvoke: MockInvoke = () => Promise.resolve(null)
 
-(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
+;(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
   invoke: (command: string, args?: unknown) => {
-    return mockInvoke(command, args);
+    return mockInvoke(command, args)
   },
   transformCallback: () => cbId++,
-};
-
-// ── Imports (after Tauri mock) ─────────────────────────────────────────────
-import { expect, fixture, html } from '@open-wc/testing';
-import { repositoryStore } from '../../../stores/repository.store.ts';
-import type { GnCommitPanel } from '../gn-commit-panel.ts';
-import type { CommitTemplate } from '../../../services/git.service.ts';
-
-// Import the actual component — registers <gn-commit-panel> custom element
-import '../gn-commit-panel.ts';
+}
 
 // ── Test data ──────────────────────────────────────────────────────────────
-const REPO_PATH = '/test/repo';
+const REPO_PATH = '/test/repo'
 
 const TEST_TEMPLATES: CommitTemplate[] = [
   {
@@ -88,29 +87,29 @@ const TEST_TEMPLATES: CommitTemplate[] = [
     isConventional: false,
     createdAt: 8000,
   },
-];
+]
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 function setupDefaultMocks(templates: CommitTemplate[] = TEST_TEMPLATES): void {
   mockInvoke = async (command: string) => {
     switch (command) {
       case 'list_templates':
-        return templates;
+        return templates
       case 'get_conventional_types':
         return [
           { typeName: 'feat', description: 'A new feature', emoji: '' },
           { typeName: 'fix', description: 'A bug fix', emoji: '' },
-        ];
+        ]
       case 'get_commit_template':
-        return null;
+        return null
       case 'get_user_identity':
-        return { name: 'Jane Doe', email: 'jane@example.com' };
+        return { name: 'Jane Doe', email: 'jane@example.com' }
       case 'is_ai_available':
-        return false;
+        return false
       default:
-        return null;
+        return null
     }
-  };
+  }
 }
 
 function setupStoreWithBranch(branchName: string): void {
@@ -125,7 +124,7 @@ function setupStoreWithBranch(branchName: string): void {
     isShallow: false,
     isPartialClone: false,
     cloneFilter: null,
-  });
+  })
   if (branchName) {
     repositoryStore.getState().setCurrentBranch({
       name: branchName,
@@ -135,177 +134,175 @@ function setupStoreWithBranch(branchName: string): void {
       upstream: null,
       targetOid: 'abc123',
       isStale: false,
-    });
+    })
   }
 }
 
 async function renderCommitPanel(): Promise<GnCommitPanel> {
-  const el = await fixture<GnCommitPanel>(
-    html`<gn-commit-panel .repositoryPath=${REPO_PATH} .stagedCount=${1}></gn-commit-panel>`
-  );
+  const el = await fixture<GnCommitPanel>(html`<gn-commit-panel .repositoryPath=${REPO_PATH} .stagedCount=${1}></gn-commit-panel>`)
   // Wait for connectedCallback async operations
-  await new Promise((r) => setTimeout(r, 100));
-  await el.updateComplete;
-  return el;
+  await new Promise(r => setTimeout(r, 100))
+  await el.updateComplete
+  return el
 }
 
 async function selectTemplate(el: GnCommitPanel, templateId: string): Promise<void> {
-  const select = el.shadowRoot!.querySelector('.template-select') as HTMLSelectElement;
-  select.value = templateId;
-  select.dispatchEvent(new Event('change', { bubbles: true }));
-  await el.updateComplete;
+  const select = el.shadowRoot!.querySelector('.template-select') as HTMLSelectElement
+  select.value = templateId
+  select.dispatchEvent(new Event('change', { bubbles: true }))
+  await el.updateComplete
   // Extra tick for any cascaded state updates
-  await new Promise((r) => setTimeout(r, 20));
-  await el.updateComplete;
+  await new Promise(r => setTimeout(r, 20))
+  await el.updateComplete
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-commit-panel templates (fixture-based)', () => {
   beforeEach(() => {
-    setupDefaultMocks();
-    setupStoreWithBranch('feature/test');
-  });
+    setupDefaultMocks()
+    setupStoreWithBranch('feature/test')
+  })
 
   afterEach(() => {
-    repositoryStore.getState().reset();
-  });
+    repositoryStore.getState().reset()
+  })
 
   // ── Rendering tests ────────────────────────────────────────────────────
   describe('rendering', () => {
     it('renders with a .summary-input textarea', async () => {
-      const el = await renderCommitPanel();
-      const summaryInput = el.shadowRoot!.querySelector('.summary-input');
-      expect(summaryInput).to.not.be.null;
-      expect(summaryInput!.tagName.toLowerCase()).to.equal('textarea');
-    });
+      const el = await renderCommitPanel()
+      const summaryInput = el.shadowRoot!.querySelector('.summary-input')
+      expect(summaryInput).to.not.be.null
+      expect(summaryInput!.tagName.toLowerCase()).to.equal('textarea')
+    })
 
     it('renders with a .description-input textarea', async () => {
-      const el = await renderCommitPanel();
-      const descInput = el.shadowRoot!.querySelector('.description-input');
-      expect(descInput).to.not.be.null;
-      expect(descInput!.tagName.toLowerCase()).to.equal('textarea');
-    });
+      const el = await renderCommitPanel()
+      const descInput = el.shadowRoot!.querySelector('.description-input')
+      expect(descInput).to.not.be.null
+      expect(descInput!.tagName.toLowerCase()).to.equal('textarea')
+    })
 
     it('renders a commit button', async () => {
-      const el = await renderCommitPanel();
-      const commitBtn = el.shadowRoot!.querySelector('.commit-btn');
-      expect(commitBtn).to.not.be.null;
-      expect(commitBtn!.textContent).to.include('Commit');
-    });
-  });
+      const el = await renderCommitPanel()
+      const commitBtn = el.shadowRoot!.querySelector('.commit-btn')
+      expect(commitBtn).to.not.be.null
+      expect(commitBtn!.textContent).to.include('Commit')
+    })
+  })
 
   // ── Template selection tests ───────────────────────────────────────────
   describe('template selection', () => {
     it('renders template-select with template options when templates exist', async () => {
-      const el = await renderCommitPanel();
-      const select = el.shadowRoot!.querySelector('.template-select') as HTMLSelectElement;
-      expect(select).to.not.be.null;
+      const el = await renderCommitPanel()
+      const select = el.shadowRoot!.querySelector('.template-select') as HTMLSelectElement
+      expect(select).to.not.be.null
 
-      const options = select.querySelectorAll('option');
+      const options = select.querySelectorAll('option')
       // First option is the "Select template..." placeholder
-      expect(options.length).to.equal(TEST_TEMPLATES.length + 1);
-      expect(options[1].textContent).to.include('Branch Template');
-    });
+      expect(options.length).to.equal(TEST_TEMPLATES.length + 1)
+      expect(options[1].textContent).to.include('Branch Template')
+    })
 
     it('populates .summary-input with first line of expanded template content', async () => {
-      const el = await renderCommitPanel();
-      await selectTemplate(el, 'tmpl-multiline');
+      const el = await renderCommitPanel()
+      await selectTemplate(el, 'tmpl-multiline')
 
-      const summaryInput = el.shadowRoot!.querySelector('.summary-input') as HTMLTextAreaElement;
-      expect(summaryInput.value).to.equal('Summary line here');
-    });
+      const summaryInput = el.shadowRoot!.querySelector('.summary-input') as HTMLTextAreaElement
+      expect(summaryInput.value).to.equal('Summary line here')
+    })
 
     it('populates .description-input with remaining lines of template content', async () => {
-      const el = await renderCommitPanel();
-      await selectTemplate(el, 'tmpl-multiline');
+      const el = await renderCommitPanel()
+      await selectTemplate(el, 'tmpl-multiline')
 
-      const descInput = el.shadowRoot!.querySelector('.description-input') as HTMLTextAreaElement;
-      expect(descInput.value).to.equal('Description body\nMore details');
-    });
+      const descInput = el.shadowRoot!.querySelector('.description-input') as HTMLTextAreaElement
+      expect(descInput.value).to.equal('Description body\nMore details')
+    })
 
     it('expands ${branch} variable in populated summary', async () => {
-      const el = await renderCommitPanel();
-      await selectTemplate(el, 'tmpl-branch');
+      const el = await renderCommitPanel()
+      await selectTemplate(el, 'tmpl-branch')
 
-      const summaryInput = el.shadowRoot!.querySelector('.summary-input') as HTMLTextAreaElement;
-      expect(summaryInput.value).to.equal('[feature/test] Fix something');
-    });
-  });
+      const summaryInput = el.shadowRoot!.querySelector('.summary-input') as HTMLTextAreaElement
+      expect(summaryInput.value).to.equal('[feature/test] Fix something')
+    })
+  })
 
   // ── Template variable expansion tests ──────────────────────────────────
   describe('template variable expansion', () => {
     it('replaces ${branch} with current branch name in summary textarea value', async () => {
-      const el = await renderCommitPanel();
-      await selectTemplate(el, 'tmpl-branch');
+      const el = await renderCommitPanel()
+      await selectTemplate(el, 'tmpl-branch')
 
-      const summaryInput = el.shadowRoot!.querySelector('.summary-input') as HTMLTextAreaElement;
-      expect(summaryInput.value).to.include('feature/test');
-      expect(summaryInput.value).to.not.include('${branch}');
-    });
+      const summaryInput = el.shadowRoot!.querySelector('.summary-input') as HTMLTextAreaElement
+      expect(summaryInput.value).to.include('feature/test')
+      expect(summaryInput.value).to.not.include('${branch}')
+    })
 
     it('replaces ${date} with YYYY-MM-DD format', async () => {
-      const el = await renderCommitPanel();
-      await selectTemplate(el, 'tmpl-date');
+      const el = await renderCommitPanel()
+      await selectTemplate(el, 'tmpl-date')
 
-      const summaryInput = el.shadowRoot!.querySelector('.summary-input') as HTMLTextAreaElement;
-      const today = new Date().toISOString().slice(0, 10);
-      expect(summaryInput.value).to.equal(`Release ${today}`);
-    });
+      const summaryInput = el.shadowRoot!.querySelector('.summary-input') as HTMLTextAreaElement
+      const today = new Date().toISOString().slice(0, 10)
+      expect(summaryInput.value).to.equal(`Release ${today}`)
+    })
 
     it('replaces ${datetime} with YYYY-MM-DD HH:MM format', async () => {
-      const el = await renderCommitPanel();
-      await selectTemplate(el, 'tmpl-datetime');
+      const el = await renderCommitPanel()
+      await selectTemplate(el, 'tmpl-datetime')
 
-      const summaryInput = el.shadowRoot!.querySelector('.summary-input') as HTMLTextAreaElement;
-      expect(summaryInput.value).to.match(/^Snapshot \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
-    });
+      const summaryInput = el.shadowRoot!.querySelector('.summary-input') as HTMLTextAreaElement
+      expect(summaryInput.value).to.match(/^Snapshot \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
+    })
 
     it('replaces ${author} with git user name', async () => {
-      const el = await renderCommitPanel();
-      await selectTemplate(el, 'tmpl-author');
+      const el = await renderCommitPanel()
+      await selectTemplate(el, 'tmpl-author')
 
-      const summaryInput = el.shadowRoot!.querySelector('.summary-input') as HTMLTextAreaElement;
-      expect(summaryInput.value).to.equal('Authored by Jane Doe');
-    });
+      const summaryInput = el.shadowRoot!.querySelector('.summary-input') as HTMLTextAreaElement
+      expect(summaryInput.value).to.equal('Authored by Jane Doe')
+    })
 
     it('leaves unknown ${unknown} variables as-is in the textarea', async () => {
-      const el = await renderCommitPanel();
-      await selectTemplate(el, 'tmpl-unknown');
+      const el = await renderCommitPanel()
+      await selectTemplate(el, 'tmpl-unknown')
 
-      const summaryInput = el.shadowRoot!.querySelector('.summary-input') as HTMLTextAreaElement;
-      expect(summaryInput.value).to.equal('Has ${unknown} variable');
-    });
-  });
+      const summaryInput = el.shadowRoot!.querySelector('.summary-input') as HTMLTextAreaElement
+      expect(summaryInput.value).to.equal('Has ${unknown} variable')
+    })
+  })
 
   // ── Edge cases ─────────────────────────────────────────────────────────
   describe('edge cases', () => {
     it('expands multiple variables in one template correctly', async () => {
-      const el = await renderCommitPanel();
-      await selectTemplate(el, 'tmpl-multi-vars');
+      const el = await renderCommitPanel()
+      await selectTemplate(el, 'tmpl-multi-vars')
 
-      const summaryInput = el.shadowRoot!.querySelector('.summary-input') as HTMLTextAreaElement;
-      const today = new Date().toISOString().slice(0, 10);
-      expect(summaryInput.value).to.equal(`[feature/test] ${today} by Jane Doe`);
-    });
+      const summaryInput = el.shadowRoot!.querySelector('.summary-input') as HTMLTextAreaElement
+      const today = new Date().toISOString().slice(0, 10)
+      expect(summaryInput.value).to.equal(`[feature/test] ${today} by Jane Doe`)
+    })
 
     it('handles empty branch name without crashing', async () => {
       // Reset store and set up with empty branch
-      repositoryStore.getState().reset();
-      setupStoreWithBranch('');
+      repositoryStore.getState().reset()
+      setupStoreWithBranch('')
 
-      const el = await renderCommitPanel();
-      await selectTemplate(el, 'tmpl-branch');
+      const el = await renderCommitPanel()
+      await selectTemplate(el, 'tmpl-branch')
 
-      const summaryInput = el.shadowRoot!.querySelector('.summary-input') as HTMLTextAreaElement;
-      expect(summaryInput.value).to.equal('[] Fix something');
-    });
+      const summaryInput = el.shadowRoot!.querySelector('.summary-input') as HTMLTextAreaElement
+      expect(summaryInput.value).to.equal('[] Fix something')
+    })
 
     it('populates textarea unchanged when template has no variables', async () => {
-      const el = await renderCommitPanel();
-      await selectTemplate(el, 'tmpl-no-vars');
+      const el = await renderCommitPanel()
+      await selectTemplate(el, 'tmpl-no-vars')
 
-      const summaryInput = el.shadowRoot!.querySelector('.summary-input') as HTMLTextAreaElement;
-      expect(summaryInput.value).to.equal('Plain commit message with no variables');
-    });
-  });
-});
+      const summaryInput = el.shadowRoot!.querySelector('.summary-input') as HTMLTextAreaElement
+      expect(summaryInput.value).to.equal('Plain commit message with no variables')
+    })
+  })
+})

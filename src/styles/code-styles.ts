@@ -1,4 +1,4 @@
-import { css } from 'lit';
+import { css } from 'lit'
 
 /**
  * Shared code rendering styles
@@ -140,4 +140,4 @@ export const codeStyles = css`
     height: 1px;
     background: var(--color-border);
   }
-`;
+`

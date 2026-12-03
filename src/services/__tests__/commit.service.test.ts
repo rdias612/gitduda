@@ -1,27 +1,26 @@
-import { expect } from '@open-wc/testing';
+import { expect } from '@open-wc/testing'
+import { createCommit } from '../git.service.ts'
 
 // Mock Tauri API
-type MockInvoke = (command: string, args?: unknown) => Promise<unknown>;
-let mockInvoke: MockInvoke = () => Promise.resolve(null);
-let lastInvokedCommand: string | null = null;
-let lastInvokedArgs: unknown = null;
+type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
+let mockInvoke: MockInvoke = () => Promise.resolve(null)
+let lastInvokedCommand: string | null = null
+let lastInvokedArgs: unknown = null
 
-(globalThis as unknown as { __TAURI_INTERNALS__: { invoke: MockInvoke } }).__TAURI_INTERNALS__ = {
+;(globalThis as unknown as { __TAURI_INTERNALS__: { invoke: MockInvoke } }).__TAURI_INTERNALS__ = {
   invoke: (command: string, args?: unknown) => {
-    lastInvokedCommand = command;
-    lastInvokedArgs = args;
-    return mockInvoke(command, args);
+    lastInvokedCommand = command
+    lastInvokedArgs = args
+    return mockInvoke(command, args)
   },
-};
-
-import { createCommit } from '../git.service.ts';
+}
 
 describe('git.service - Commit operations', () => {
   beforeEach(() => {
-    lastInvokedCommand = null;
-    lastInvokedArgs = null;
-    mockInvoke = () => Promise.resolve(null);
-  });
+    lastInvokedCommand = null
+    lastInvokedArgs = null
+    mockInvoke = () => Promise.resolve(null)
+  })
 
   describe('createCommit', () => {
     it('invokes create_commit with message', async () => {
@@ -35,16 +34,16 @@ describe('git.service - Commit operations', () => {
         committer: { name: 'Test', email: 'test@test.com', timestamp: 1700000000 },
         parentIds: [],
         timestamp: 1700000000,
-      };
-      mockInvoke = () => Promise.resolve(mockCommit);
+      }
+      mockInvoke = () => Promise.resolve(mockCommit)
 
-      const result = await createCommit('/test/repo', { message: 'Test commit' });
-      expect(lastInvokedCommand).to.equal('create_commit');
-      const args = lastInvokedArgs as Record<string, unknown>;
-      expect(args.path).to.equal('/test/repo');
-      expect(args.message).to.equal('Test commit');
-      expect(result.success).to.be.true;
-    });
+      const result = await createCommit('/test/repo', { message: 'Test commit' })
+      expect(lastInvokedCommand).to.equal('create_commit')
+      const args = lastInvokedArgs as Record<string, unknown>
+      expect(args.path).to.equal('/test/repo')
+      expect(args.message).to.equal('Test commit')
+      expect(result.success).to.be.true
+    })
 
     it('passes allowEmpty option', async () => {
       const mockCommit = {
@@ -57,18 +56,18 @@ describe('git.service - Commit operations', () => {
         committer: { name: 'Test', email: 'test@test.com', timestamp: 1700000000 },
         parentIds: ['abc123'],
         timestamp: 1700000000,
-      };
-      mockInvoke = () => Promise.resolve(mockCommit);
+      }
+      mockInvoke = () => Promise.resolve(mockCommit)
 
       const result = await createCommit('/test/repo', {
         message: 'Empty commit',
         allowEmpty: true,
-      });
-      expect(lastInvokedCommand).to.equal('create_commit');
-      const args = lastInvokedArgs as Record<string, unknown>;
-      expect(args.allowEmpty).to.be.true;
-      expect(result.success).to.be.true;
-    });
+      })
+      expect(lastInvokedCommand).to.equal('create_commit')
+      const args = lastInvokedArgs as Record<string, unknown>
+      expect(args.allowEmpty).to.be.true
+      expect(result.success).to.be.true
+    })
 
     it('passes signCommit option', async () => {
       const mockCommit = {
@@ -81,17 +80,17 @@ describe('git.service - Commit operations', () => {
         committer: { name: 'Test', email: 'test@test.com', timestamp: 1700000000 },
         parentIds: ['abc123'],
         timestamp: 1700000000,
-      };
-      mockInvoke = () => Promise.resolve(mockCommit);
+      }
+      mockInvoke = () => Promise.resolve(mockCommit)
 
       const result = await createCommit('/test/repo', {
         message: 'Signed commit',
         signCommit: true,
-      });
-      const args = lastInvokedArgs as Record<string, unknown>;
-      expect(args.signCommit).to.be.true;
-      expect(result.success).to.be.true;
-    });
+      })
+      const args = lastInvokedArgs as Record<string, unknown>
+      expect(args.signCommit).to.be.true
+      expect(result.success).to.be.true
+    })
 
     it('passes amend option', async () => {
       const mockCommit = {
@@ -104,25 +103,24 @@ describe('git.service - Commit operations', () => {
         committer: { name: 'Test', email: 'test@test.com', timestamp: 1700000000 },
         parentIds: [],
         timestamp: 1700000000,
-      };
-      mockInvoke = () => Promise.resolve(mockCommit);
+      }
+      mockInvoke = () => Promise.resolve(mockCommit)
 
       const result = await createCommit('/test/repo', {
         message: 'Amended commit',
         amend: true,
-      });
-      const args = lastInvokedArgs as Record<string, unknown>;
-      expect(args.amend).to.be.true;
-      expect(result.success).to.be.true;
-    });
+      })
+      const args = lastInvokedArgs as Record<string, unknown>
+      expect(args.amend).to.be.true
+      expect(result.success).to.be.true
+    })
 
     it('handles commit error', async () => {
-      mockInvoke = () =>
-        Promise.reject({ code: 'OPERATION_FAILED', message: 'Nothing to commit' });
+      mockInvoke = () => Promise.reject({ code: 'OPERATION_FAILED', message: 'Nothing to commit' })
 
-      const result = await createCommit('/test/repo', { message: 'Will fail' });
-      expect(result.success).to.be.false;
-      expect(result.error?.code).to.equal('OPERATION_FAILED');
-    });
-  });
-});
+      const result = await createCommit('/test/repo', { message: 'Will fail' })
+      expect(result.success).to.be.false
+      expect(result.error?.code).to.equal('OPERATION_FAILED')
+    })
+  })
+})

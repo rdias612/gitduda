@@ -1,3 +1,15 @@
+import {
+  createEmptyAzureDevOpsAccount as _createEmptyAzureDevOpsAccount,
+  createEmptyBitbucketAccount as _createEmptyBitbucketAccount,
+  createEmptyGitHubAccount as _createEmptyGitHubAccount,
+  createEmptyGitLabAccount as _createEmptyGitLabAccount,
+  createEmptyOidcAccount as _createEmptyOidcAccount,
+  type CachedUser,
+  type IntegrationAccount,
+  type IntegrationConfig,
+  type IntegrationType,
+} from './integration-accounts.types'
+
 /**
  * Unified profile types - combines git identity with global integration accounts
  *
@@ -9,34 +21,18 @@
  */
 
 // Re-export common types and constants from integration accounts
-export type { IntegrationType, IntegrationConfig, CachedUser, IntegrationOpenContext } from './integration-accounts.types';
-export { ACCOUNT_COLORS, INTEGRATION_TYPE_NAMES } from './integration-accounts.types';
+export type { IntegrationType, IntegrationConfig, CachedUser, IntegrationOpenContext } from './integration-accounts.types'
+export { ACCOUNT_COLORS, INTEGRATION_TYPE_NAMES } from './integration-accounts.types'
 // Re-export IntegrationAccount from the canonical source (Task 4C)
-export type { IntegrationAccount } from './integration-accounts.types';
+export type { IntegrationAccount } from './integration-accounts.types'
 // Re-export factory functions from canonical source (Task 4E)
-export {
-  createEmptyGitHubAccount,
-  createEmptyGitLabAccount,
-  createEmptyAzureDevOpsAccount,
-  createEmptyBitbucketAccount,
-  createEmptyOidcAccount,
-  getAccountDisplayLabel,
-  generateAccountId,
-} from './integration-accounts.types';
-import type { IntegrationType, IntegrationConfig, CachedUser, IntegrationAccount } from './integration-accounts.types';
-import {
-  createEmptyGitHubAccount as _createEmptyGitHubAccount,
-  createEmptyGitLabAccount as _createEmptyGitLabAccount,
-  createEmptyAzureDevOpsAccount as _createEmptyAzureDevOpsAccount,
-  createEmptyBitbucketAccount as _createEmptyBitbucketAccount,
-  createEmptyOidcAccount as _createEmptyOidcAccount,
-} from './integration-accounts.types';
+export { createEmptyGitHubAccount, createEmptyGitLabAccount, createEmptyAzureDevOpsAccount, createEmptyBitbucketAccount, createEmptyOidcAccount, getAccountDisplayLabel, generateAccountId } from './integration-accounts.types'
 
 /**
  * Current version of the unified profiles config format
  * v3: Global accounts (accounts no longer nested in profiles)
  */
-export const UNIFIED_PROFILES_CONFIG_VERSION = 3;
+export const UNIFIED_PROFILES_CONFIG_VERSION = 3
 
 /**
  * Profile colors for UI display
@@ -50,7 +46,7 @@ export const PROFILE_COLORS = [
   '#ec4899', // pink
   '#06b6d4', // cyan
   '#f97316', // orange
-] as const;
+] as const
 
 /**
  * @deprecated Use IntegrationAccount from integration-accounts.types.ts instead.
@@ -65,19 +61,19 @@ export const PROFILE_COLORS = [
  */
 export interface ProfileIntegrationAccount {
   /** Unique identifier (UUID) */
-  id: string;
+  id: string
   /** Display name (e.g., "Work GitHub", "GitHub Enterprise SSO") */
-  name: string;
+  name: string
   /** Integration type */
-  integrationType: IntegrationType;
+  integrationType: IntegrationType
   /** Integration-specific configuration */
-  config: IntegrationConfig;
+  config: IntegrationConfig
   /** Optional color for UI display (inherits from profile if null) */
-  color: string | null;
+  color: string | null
   /** Cached user info (updated on connection check) */
-  cachedUser: CachedUser | null;
+  cachedUser: CachedUser | null
   /** Whether this is the default account for this integration type within the profile */
-  isDefaultForType: boolean;
+  isDefaultForType: boolean
 }
 
 /**
@@ -89,29 +85,29 @@ export interface ProfileIntegrationAccount {
  */
 export interface UnifiedProfile {
   /** Unique identifier */
-  id: string;
+  id: string
   /** Display name (e.g., "Work", "Personal", "Open Source") */
-  name: string;
+  name: string
 
   // Git Identity
   /** Git user.name value */
-  gitName: string;
+  gitName: string
   /** Git user.email value */
-  gitEmail: string;
+  gitEmail: string
   /** Optional GPG signing key ID */
-  signingKey: string | null;
+  signingKey: string | null
 
   // Profile Settings
   /** URL patterns for auto-detection (e.g., "github.com/mycompany/*") */
-  urlPatterns: string[];
+  urlPatterns: string[]
   /** Whether this is the default profile */
-  isDefault: boolean;
+  isDefault: boolean
   /** Color for UI display */
-  color: string;
+  color: string
 
   // Default Account Preferences (v3)
   /** Default account ID for each integration type (optional per type) */
-  defaultAccounts: Partial<Record<IntegrationType, string>>;
+  defaultAccounts: Partial<Record<IntegrationType, string>>
 }
 
 /**
@@ -119,15 +115,15 @@ export interface UnifiedProfile {
  * Unified profile with embedded accounts (v2 format)
  */
 export interface UnifiedProfileV2 {
-  id: string;
-  name: string;
-  gitName: string;
-  gitEmail: string;
-  signingKey: string | null;
-  urlPatterns: string[];
-  isDefault: boolean;
-  color: string;
-  integrationAccounts: ProfileIntegrationAccount[];
+  id: string
+  name: string
+  gitName: string
+  gitEmail: string
+  signingKey: string | null
+  urlPatterns: string[]
+  isDefault: boolean
+  color: string
+  integrationAccounts: ProfileIntegrationAccount[]
 }
 
 /**
@@ -135,27 +131,27 @@ export interface UnifiedProfileV2 {
  */
 export interface UnifiedProfilesConfig {
   /** Version number for migration support (currently 3) */
-  version: number;
+  version: number
   /** All saved profiles */
-  profiles: UnifiedProfile[];
+  profiles: UnifiedProfile[]
   /** Global integration accounts (available to all profiles) */
-  accounts: IntegrationAccount[];
+  accounts: IntegrationAccount[]
   /** Repository to profile assignments (repo path -> profile id) */
-  repositoryAssignments: Record<string, string>;
+  repositoryAssignments: Record<string, string>
 }
 
 /**
  * How a profile was assigned to a repository
  */
-export type ProfileAssignmentSource = 'manual' | 'url-pattern' | 'default' | 'none';
+export type ProfileAssignmentSource = 'manual' | 'url-pattern' | 'default' | 'none'
 
 /**
  * @deprecated Use UnifiedProfilesConfig instead. This type is kept for migration from v2.
  */
 export interface UnifiedProfilesConfigV2 {
-  version: number;
-  profiles: UnifiedProfileV2[];
-  repositoryAssignments: Record<string, string>;
+  version: number
+  profiles: UnifiedProfileV2[]
+  repositoryAssignments: Record<string, string>
 }
 
 /**
@@ -163,17 +159,17 @@ export interface UnifiedProfilesConfigV2 {
  * to it whose local git config could not be rewritten with the edited identity.
  */
 export interface SaveProfileResult {
-  profile: UnifiedProfile;
-  failedRepositories: string[];
+  profile: UnifiedProfile
+  failedRepositories: string[]
 }
 
 /**
  * Current git identity for a repository
  */
 export interface CurrentGitIdentity {
-  name: string | null;
-  email: string | null;
-  signingKey: string | null;
+  name: string | null
+  email: string | null
+  signingKey: string | null
 }
 
 // =============================================================================
@@ -184,58 +180,58 @@ export interface CurrentGitIdentity {
  * An account that couldn't be automatically matched to a profile during migration
  */
 export interface UnmatchedAccount {
-  accountId: string;
-  accountName: string;
-  integrationType: IntegrationType;
-  suggestedProfileId: string | null;
+  accountId: string
+  accountName: string
+  integrationType: IntegrationType
+  suggestedProfileId: string | null
 }
 
 /**
  * Result of migrating to unified profiles
  */
 export interface UnifiedMigrationResult {
-  success: boolean;
-  profilesMigrated: number;
-  accountsMigrated: number;
-  unmatchedAccounts: UnmatchedAccount[];
-  errors: string[];
+  success: boolean
+  profilesMigrated: number
+  accountsMigrated: number
+  unmatchedAccounts: UnmatchedAccount[]
+  errors: string[]
 }
 
 /**
  * Preview of how an account will be matched during migration
  */
 export interface MigrationPreviewAccount {
-  accountId: string;
-  accountName: string;
-  integrationType: IntegrationType;
+  accountId: string
+  accountName: string
+  integrationType: IntegrationType
 }
 
 /**
  * Preview of a profile with its matched accounts during migration
  */
 export interface MigrationPreviewProfile {
-  profileId: string;
-  profileName: string;
-  gitEmail: string;
-  matchedAccounts: MigrationPreviewAccount[];
+  profileId: string
+  profileName: string
+  gitEmail: string
+  matchedAccounts: MigrationPreviewAccount[]
 }
 
 /**
  * Complete migration preview
  */
 export interface MigrationPreview {
-  profiles: MigrationPreviewProfile[];
-  unmatchedAccounts: UnmatchedAccount[];
+  profiles: MigrationPreviewProfile[]
+  unmatchedAccounts: UnmatchedAccount[]
 }
 
 /**
  * Information about a migration backup (for rollback)
  */
 export interface MigrationBackupInfo {
-  hasBackup: boolean;
-  backupDate: string | null;
-  profilesCount: number | null;
-  accountsCount: number | null;
+  hasBackup: boolean
+  backupDate: string | null
+  profilesCount: number | null
+  accountsCount: number | null
 }
 
 // =============================================================================
@@ -255,7 +251,7 @@ export function createEmptyUnifiedProfile(): Omit<UnifiedProfile, 'id'> {
     isDefault: false,
     color: PROFILE_COLORS[0],
     defaultAccounts: {},
-  };
+  }
 }
 
 // createEmptyGitHubAccount, createEmptyGitLabAccount, createEmptyAzureDevOpsAccount,
@@ -266,43 +262,40 @@ export function createEmptyUnifiedProfile(): Omit<UnifiedProfile, 'id'> {
  * Create an empty integration account of any type (global)
  * This is a generic factory that calls the type-specific factory functions
  */
-export function createEmptyIntegrationAccount(
-  integrationType: IntegrationType,
-  instanceOrOrg?: string
-): Omit<IntegrationAccount, 'id'> {
+export function createEmptyIntegrationAccount(integrationType: IntegrationType, instanceOrOrg?: string): Omit<IntegrationAccount, 'id'> {
   switch (integrationType) {
     case 'github':
-      return _createEmptyGitHubAccount();
+      return _createEmptyGitHubAccount()
     case 'gitlab':
-      return _createEmptyGitLabAccount(instanceOrOrg ?? 'https://gitlab.com');
+      return _createEmptyGitLabAccount(instanceOrOrg ?? 'https://gitlab.com')
     case 'azure-devops':
-      return _createEmptyAzureDevOpsAccount(instanceOrOrg ?? '');
+      return _createEmptyAzureDevOpsAccount(instanceOrOrg ?? '')
     case 'bitbucket':
-      return _createEmptyBitbucketAccount(instanceOrOrg ?? '');
+      return _createEmptyBitbucketAccount(instanceOrOrg ?? '')
     case 'oidc':
       // For OIDC, `instanceOrOrg` carries the issuer URL. The client ID is set
       // by the dialog after the user enters it (or via createOidcAccount).
-      return _createEmptyOidcAccount(instanceOrOrg ?? '');
+      return _createEmptyOidcAccount(instanceOrOrg ?? '')
     default:
-      throw new Error(`Unknown integration type: ${integrationType}`);
+      throw new Error(`Unknown integration type: ${integrationType}`)
   }
 }
 
 // Deprecated aliases for backward compatibility during migration
 /** @deprecated Use createEmptyGitHubAccount instead */
-export const createEmptyGitHubProfileAccount = _createEmptyGitHubAccount;
+export const createEmptyGitHubProfileAccount = _createEmptyGitHubAccount
 /** @deprecated Use createEmptyGitLabAccount instead */
-export const createEmptyGitLabProfileAccount = _createEmptyGitLabAccount;
+export const createEmptyGitLabProfileAccount = _createEmptyGitLabAccount
 /** @deprecated Use createEmptyAzureDevOpsAccount instead */
-export const createEmptyAzureDevOpsProfileAccount = _createEmptyAzureDevOpsAccount;
+export const createEmptyAzureDevOpsProfileAccount = _createEmptyAzureDevOpsAccount
 /** @deprecated Use createEmptyBitbucketAccount instead */
-export const createEmptyBitbucketProfileAccount = _createEmptyBitbucketAccount;
+export const createEmptyBitbucketProfileAccount = _createEmptyBitbucketAccount
 
 /**
  * Generate a UUID for profile/account IDs
  * @deprecated Use generateAccountId from integration-accounts.types.ts for accounts
  */
-export { generateAccountId as generateId } from './integration-accounts.types';
+export { generateAccountId as generateId } from './integration-accounts.types'
 
 // =============================================================================
 // Global Account Helper Functions (v3)
@@ -311,11 +304,8 @@ export { generateAccountId as generateId } from './integration-accounts.types';
 /**
  * Filter global accounts by integration type
  */
-export function filterAccountsByType(
-  accounts: IntegrationAccount[],
-  integrationType: IntegrationType
-): IntegrationAccount[] {
-  return accounts.filter((a) => a.integrationType === integrationType);
+export function filterAccountsByType(accounts: IntegrationAccount[], integrationType: IntegrationType): IntegrationAccount[] {
+  return accounts.filter(a => a.integrationType === integrationType)
 }
 
 /**
@@ -323,12 +313,9 @@ export function filterAccountsByType(
  * Get the default global account for a specific type.
  * Renamed from getDefaultGlobalAccount to disambiguate from the store selector.
  */
-export function resolveDefaultGlobalAccount(
-  accounts: IntegrationAccount[],
-  integrationType: IntegrationType
-): IntegrationAccount | undefined {
-  const typeAccounts = filterAccountsByType(accounts, integrationType);
-  return typeAccounts.find((a) => a.isDefault) || typeAccounts[0];
+export function resolveDefaultGlobalAccount(accounts: IntegrationAccount[], integrationType: IntegrationType): IntegrationAccount | undefined {
+  const typeAccounts = filterAccountsByType(accounts, integrationType)
+  return typeAccounts.find(a => a.isDefault) || typeAccounts[0]
 }
 
 /**
@@ -338,18 +325,14 @@ export function resolveDefaultGlobalAccount(
  * profile defaultAccounts map first, then global default.
  * Renamed from getProfilePreferredAccount to disambiguate from the store selector.
  */
-export function resolveProfilePreferredAccount(
-  profile: UnifiedProfile,
-  accounts: IntegrationAccount[],
-  integrationType: IntegrationType
-): IntegrationAccount | undefined {
-  const preferredId = profile.defaultAccounts[integrationType];
+export function resolveProfilePreferredAccount(profile: UnifiedProfile, accounts: IntegrationAccount[], integrationType: IntegrationType): IntegrationAccount | undefined {
+  const preferredId = profile.defaultAccounts[integrationType]
   if (preferredId) {
-    const preferred = accounts.find((a) => a.id === preferredId);
-    if (preferred) return preferred;
+    const preferred = accounts.find(a => a.id === preferredId)
+    if (preferred) return preferred
   }
   // Fall back to global default
-  return resolveDefaultGlobalAccount(accounts, integrationType);
+  return resolveDefaultGlobalAccount(accounts, integrationType)
 }
 
 /**
@@ -373,50 +356,48 @@ export function matchesUrlPattern(url: string, pattern: string): boolean {
     .replace(/:/g, '/')
     .replace(/\/+$/, '')
     .replace(/(?:\.git)+$/, '')
-    .toLowerCase();
+    .toLowerCase()
 
   const normalizedPattern = pattern
     .replace(/^(?:https:\/\/)+/, '')
     .replace(/^(?:http:\/\/)+/, '')
     .replace(/\/+$/, '')
-    .toLowerCase();
+    .toLowerCase()
 
   // Trailing "/*" — prefix match (spans nested path segments).
   if (normalizedPattern.endsWith('/*')) {
-    return normalizedUrl.startsWith(normalizedPattern.replace(/(?:\/\*)+$/, ''));
+    return normalizedUrl.startsWith(normalizedPattern.replace(/(?:\/\*)+$/, ''))
   }
 
   // Single embedded wildcard, e.g. "github.com/*/repo".
   if (normalizedPattern.includes('*')) {
-    const parts = normalizedPattern.split('*');
+    const parts = normalizedPattern.split('*')
     if (parts.length === 2) {
-      return normalizedUrl.startsWith(parts[0]) && normalizedUrl.endsWith(parts[1]);
+      return normalizedUrl.startsWith(parts[0]) && normalizedUrl.endsWith(parts[1])
     }
-    return normalizedUrl === normalizedPattern;
+    return normalizedUrl === normalizedPattern
   }
 
-  return normalizedUrl === normalizedPattern || normalizedUrl.startsWith(`${normalizedPattern}/`);
+  return normalizedUrl === normalizedPattern || normalizedUrl.startsWith(`${normalizedPattern}/`)
 }
 
 /**
  * Get account count by type from global accounts
  */
-export function getGlobalAccountCountByType(
-  accounts: IntegrationAccount[]
-): Record<IntegrationType, number> {
+export function getGlobalAccountCountByType(accounts: IntegrationAccount[]): Record<IntegrationType, number> {
   const counts: Record<IntegrationType, number> = {
     github: 0,
     gitlab: 0,
     'azure-devops': 0,
     bitbucket: 0,
     oidc: 0,
-  };
-
-  for (const account of accounts) {
-    counts[account.integrationType]++;
   }
 
-  return counts;
+  for (const account of accounts) {
+    counts[account.integrationType]++
+  }
+
+  return counts
 }
 
 // getAccountDisplayLabel is re-exported from integration-accounts.types.ts at the top of this file.
@@ -428,50 +409,42 @@ export function getGlobalAccountCountByType(
 /**
  * @deprecated Use filterAccountsByType with global accounts instead
  */
-export function getAccountsByType(
-  profile: UnifiedProfileV2,
-  integrationType: IntegrationType
-): ProfileIntegrationAccount[] {
-  return profile.integrationAccounts.filter((a) => a.integrationType === integrationType);
+export function getAccountsByType(profile: UnifiedProfileV2, integrationType: IntegrationType): ProfileIntegrationAccount[] {
+  return profile.integrationAccounts.filter(a => a.integrationType === integrationType)
 }
 
 /**
  * @deprecated Use resolveProfilePreferredAccount instead
  */
-export function getDefaultAccountForType(
-  profile: UnifiedProfileV2,
-  integrationType: IntegrationType
-): ProfileIntegrationAccount | undefined {
-  const accounts = getAccountsByType(profile, integrationType);
-  return accounts.find((a) => a.isDefaultForType) || accounts[0];
+export function getDefaultAccountForType(profile: UnifiedProfileV2, integrationType: IntegrationType): ProfileIntegrationAccount | undefined {
+  const accounts = getAccountsByType(profile, integrationType)
+  return accounts.find(a => a.isDefaultForType) || accounts[0]
 }
 
 /**
  * @deprecated Use getGlobalAccountCountByType instead
  */
-export function getAccountCountByType(
-  profile: UnifiedProfileV2
-): Record<IntegrationType, number> {
+export function getAccountCountByType(profile: UnifiedProfileV2): Record<IntegrationType, number> {
   const counts: Record<IntegrationType, number> = {
     github: 0,
     gitlab: 0,
     'azure-devops': 0,
     bitbucket: 0,
     oidc: 0,
-  };
-
-  for (const account of profile.integrationAccounts) {
-    counts[account.integrationType]++;
   }
 
-  return counts;
+  for (const account of profile.integrationAccounts) {
+    counts[account.integrationType]++
+  }
+
+  return counts
 }
 
 /**
  * @deprecated Accounts are now global, use accounts.length instead
  */
 export function getAccountCount(profile: UnifiedProfileV2): number {
-  return profile.integrationAccounts.length;
+  return profile.integrationAccounts.length
 }
 
 // INTEGRATION_TYPE_NAMES is re-exported from integration-accounts.types.ts at the top of this file.

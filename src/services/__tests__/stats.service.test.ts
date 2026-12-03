@@ -1,33 +1,25 @@
-import { expect } from '@open-wc/testing';
+import { expect } from '@open-wc/testing'
+import { getContributorStats, getRepoStatistics, getRepoStats, type ContributorStats, type RepoStatistics, type RepoStats } from '../git.service.ts'
 
 // Mock Tauri API
-type MockInvoke = (command: string, args?: unknown) => Promise<unknown>;
-let mockInvoke: MockInvoke = () => Promise.resolve(null);
-let lastInvokedCommand: string | null = null;
-let lastInvokedArgs: unknown = null;
+type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
+let mockInvoke: MockInvoke = () => Promise.resolve(null)
+let lastInvokedCommand: string | null = null
+let lastInvokedArgs: unknown = null
 
-(globalThis as unknown as { __TAURI_INTERNALS__: { invoke: MockInvoke } }).__TAURI_INTERNALS__ = {
+;(globalThis as unknown as { __TAURI_INTERNALS__: { invoke: MockInvoke } }).__TAURI_INTERNALS__ = {
   invoke: (command: string, args?: unknown) => {
-    lastInvokedCommand = command;
-    lastInvokedArgs = args;
-    return mockInvoke(command, args);
+    lastInvokedCommand = command
+    lastInvokedArgs = args
+    return mockInvoke(command, args)
   },
-};
-
-import {
-  getRepoStats,
-  getContributorStats,
-  getRepoStatistics,
-  type RepoStats,
-  type ContributorStats,
-  type RepoStatistics,
-} from '../git.service.ts';
+}
 
 describe('git.service - Repository statistics', () => {
   beforeEach(() => {
-    lastInvokedCommand = null;
-    lastInvokedArgs = null;
-  });
+    lastInvokedCommand = null
+    lastInvokedArgs = null
+  })
 
   describe('getRepoStats', () => {
     it('invokes get_repo_stats command', async () => {
@@ -73,15 +65,15 @@ describe('git.service - Repository statistics', () => {
         filesCount: 50,
         totalLinesAdded: 8000,
         totalLinesDeleted: 3500,
-      };
-      mockInvoke = () => Promise.resolve(mockStats);
+      }
+      mockInvoke = () => Promise.resolve(mockStats)
 
-      const result = await getRepoStats('/test/repo');
-      expect(lastInvokedCommand).to.equal('get_repo_stats');
-      expect(result.success).to.be.true;
-      expect(result.data?.totalCommits).to.equal(150);
-      expect(result.data?.totalContributors).to.equal(4);
-    });
+      const result = await getRepoStats('/test/repo')
+      expect(lastInvokedCommand).to.equal('get_repo_stats')
+      expect(result.success).to.be.true
+      expect(result.data?.totalCommits).to.equal(150)
+      expect(result.data?.totalContributors).to.equal(4)
+    })
 
     it('supports max commits parameter', async () => {
       mockInvoke = () =>
@@ -99,12 +91,12 @@ describe('git.service - Repository statistics', () => {
           filesCount: 0,
           totalLinesAdded: 0,
           totalLinesDeleted: 0,
-        });
+        })
 
-      await getRepoStats('/test/repo', 100);
-      const args = lastInvokedArgs as Record<string, unknown>;
-      expect(args.maxCommits).to.equal(100);
-    });
+      await getRepoStats('/test/repo', 100)
+      const args = lastInvokedArgs as Record<string, unknown>
+      expect(args.maxCommits).to.equal(100)
+    })
 
     it('handles empty repository', async () => {
       mockInvoke = () =>
@@ -122,12 +114,12 @@ describe('git.service - Repository statistics', () => {
           filesCount: 0,
           totalLinesAdded: 0,
           totalLinesDeleted: 0,
-        });
+        })
 
-      const result = await getRepoStats('/test/repo');
-      expect(result.data?.totalCommits).to.equal(0);
-      expect(result.data?.contributors).to.deep.equal([]);
-    });
+      const result = await getRepoStats('/test/repo')
+      expect(result.data?.totalCommits).to.equal(0)
+      expect(result.data?.contributors).to.deep.equal([])
+    })
 
     it('returns sorted contributors by commit count', async () => {
       mockInvoke = () =>
@@ -148,19 +140,19 @@ describe('git.service - Repository statistics', () => {
           filesCount: 0,
           totalLinesAdded: 0,
           totalLinesDeleted: 0,
-        });
+        })
 
-      const result = await getRepoStats('/test/repo');
-      const contributors = result.data?.contributors ?? [];
-      expect(contributors[0].commitCount).to.be.greaterThanOrEqual(contributors[1].commitCount);
-    });
+      const result = await getRepoStats('/test/repo')
+      const contributors = result.data?.contributors ?? []
+      expect(contributors[0].commitCount).to.be.greaterThanOrEqual(contributors[1].commitCount)
+    })
 
     it('has 7 day-of-week entries', async () => {
       const dowEntries = Array.from({ length: 7 }, (_, i) => ({
         day: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][i],
         dayIndex: i,
         commitCount: Math.floor(Math.random() * 20),
-      }));
+      }))
       mockInvoke = () =>
         Promise.resolve({
           totalCommits: 50,
@@ -176,17 +168,17 @@ describe('git.service - Repository statistics', () => {
           filesCount: 0,
           totalLinesAdded: 0,
           totalLinesDeleted: 0,
-        });
+        })
 
-      const result = await getRepoStats('/test/repo');
-      expect(result.data?.activityByDayOfWeek.length).to.equal(7);
-    });
+      const result = await getRepoStats('/test/repo')
+      expect(result.data?.activityByDayOfWeek.length).to.equal(7)
+    })
 
     it('has 24 hour entries', async () => {
       const hourEntries = Array.from({ length: 24 }, (_, i) => ({
         hour: i,
         commitCount: Math.floor(Math.random() * 10),
-      }));
+      }))
       mockInvoke = () =>
         Promise.resolve({
           totalCommits: 50,
@@ -202,12 +194,12 @@ describe('git.service - Repository statistics', () => {
           filesCount: 0,
           totalLinesAdded: 0,
           totalLinesDeleted: 0,
-        });
+        })
 
-      const result = await getRepoStats('/test/repo');
-      expect(result.data?.activityByHour.length).to.equal(24);
-    });
-  });
+      const result = await getRepoStats('/test/repo')
+      expect(result.data?.activityByHour.length).to.equal(24)
+    })
+  })
 
   describe('getContributorStats', () => {
     it('invokes get_contributor_stats command', async () => {
@@ -221,24 +213,24 @@ describe('git.service - Repository statistics', () => {
           linesAdded: 3000,
           linesDeleted: 1000,
         },
-      ];
-      mockInvoke = () => Promise.resolve(mockContributors);
+      ]
+      mockInvoke = () => Promise.resolve(mockContributors)
 
-      const result = await getContributorStats('/test/repo');
-      expect(lastInvokedCommand).to.equal('get_contributor_stats');
-      expect(result.success).to.be.true;
-      expect(result.data?.length).to.equal(1);
-      expect(result.data?.[0].linesAdded).to.equal(3000);
-    });
+      const result = await getContributorStats('/test/repo')
+      expect(lastInvokedCommand).to.equal('get_contributor_stats')
+      expect(result.success).to.be.true
+      expect(result.data?.length).to.equal(1)
+      expect(result.data?.[0].linesAdded).to.equal(3000)
+    })
 
     it('supports max commits parameter', async () => {
-      mockInvoke = () => Promise.resolve([]);
+      mockInvoke = () => Promise.resolve([])
 
-      await getContributorStats('/test/repo', 500);
-      const args = lastInvokedArgs as Record<string, unknown>;
-      expect(args.maxCommits).to.equal(500);
-    });
-  });
+      await getContributorStats('/test/repo', 500)
+      const args = lastInvokedArgs as Record<string, unknown>
+      expect(args.maxCommits).to.equal(500)
+    })
+  })
 
   describe('getRepoStatistics', () => {
     it('invokes get_repo_statistics command with default options', async () => {
@@ -259,16 +251,16 @@ describe('git.service - Repository statistics', () => {
         fileTypes: null,
         totalLinesAdded: 50000,
         totalLinesDeleted: 15000,
-      };
-      mockInvoke = () => Promise.resolve(mockStats);
+      }
+      mockInvoke = () => Promise.resolve(mockStats)
 
-      const result = await getRepoStatistics('/test/repo');
-      expect(lastInvokedCommand).to.equal('get_repo_statistics');
-      expect(result.success).to.be.true;
-      expect(result.data?.totalCommits).to.equal(200);
-      expect(result.data?.repoSizeBytes).to.equal(2500000);
-      expect(result.data?.repoAgeDays).to.equal(1461);
-    });
+      const result = await getRepoStatistics('/test/repo')
+      expect(lastInvokedCommand).to.equal('get_repo_statistics')
+      expect(result.success).to.be.true
+      expect(result.data?.totalCommits).to.equal(200)
+      expect(result.data?.repoSizeBytes).to.equal(2500000)
+      expect(result.data?.repoAgeDays).to.equal(1461)
+    })
 
     it('passes include flags correctly', async () => {
       mockInvoke = () =>
@@ -285,25 +277,23 @@ describe('git.service - Repository statistics', () => {
           activityByMonth: [{ year: 2024, month: 1, commits: 10, authors: 2 }],
           activityByWeekday: [{ day: 'Monday', commits: 5 }],
           activityByHour: [{ hour: 10, commits: 3 }],
-          topContributors: [
-            { name: 'Alice', email: 'alice@example.com', commits: 50, linesAdded: 2000, linesDeleted: 500, firstCommit: 1577836800, lastCommit: 1704067200 },
-          ],
+          topContributors: [{ name: 'Alice', email: 'alice@example.com', commits: 50, linesAdded: 2000, linesDeleted: 500, firstCommit: 1577836800, lastCommit: 1704067200 }],
           fileTypes: [{ extension: '.ts', fileCount: 30, totalLines: 5000 }],
           totalLinesAdded: 10000,
           totalLinesDeleted: 3000,
-        });
+        })
 
       await getRepoStatistics('/test/repo', {
         includeActivity: true,
         includeContributors: true,
         includeFileTypes: true,
-      });
+      })
 
-      const args = lastInvokedArgs as Record<string, unknown>;
-      expect(args.includeActivity).to.be.true;
-      expect(args.includeContributors).to.be.true;
-      expect(args.includeFileTypes).to.be.true;
-    });
+      const args = lastInvokedArgs as Record<string, unknown>
+      expect(args.includeActivity).to.be.true
+      expect(args.includeContributors).to.be.true
+      expect(args.includeFileTypes).to.be.true
+    })
 
     it('passes date filters correctly', async () => {
       mockInvoke = () =>
@@ -324,17 +314,17 @@ describe('git.service - Repository statistics', () => {
           fileTypes: null,
           totalLinesAdded: 5000,
           totalLinesDeleted: 1000,
-        });
+        })
 
       await getRepoStatistics('/test/repo', {
         since: '2021-01-01',
         until: '2021-12-31',
-      });
+      })
 
-      const args = lastInvokedArgs as Record<string, unknown>;
-      expect(args.since).to.equal('2021-01-01');
-      expect(args.until).to.equal('2021-12-31');
-    });
+      const args = lastInvokedArgs as Record<string, unknown>
+      expect(args.since).to.equal('2021-01-01')
+      expect(args.until).to.equal('2021-12-31')
+    })
 
     it('returns activity breakdown when included', async () => {
       mockInvoke = () =>
@@ -366,15 +356,15 @@ describe('git.service - Repository statistics', () => {
           fileTypes: null,
           totalLinesAdded: 8000,
           totalLinesDeleted: 2000,
-        });
+        })
 
-      const result = await getRepoStatistics('/test/repo', { includeActivity: true });
-      expect(result.data?.activityByMonth).to.not.be.null;
-      expect(result.data?.activityByMonth?.length).to.equal(2);
-      expect(result.data?.activityByMonth?.[0].authors).to.equal(2);
-      expect(result.data?.activityByWeekday?.length).to.equal(7);
-      expect(result.data?.activityByHour?.length).to.equal(24);
-    });
+      const result = await getRepoStatistics('/test/repo', { includeActivity: true })
+      expect(result.data?.activityByMonth).to.not.be.null
+      expect(result.data?.activityByMonth?.length).to.equal(2)
+      expect(result.data?.activityByMonth?.[0].authors).to.equal(2)
+      expect(result.data?.activityByWeekday?.length).to.equal(7)
+      expect(result.data?.activityByHour?.length).to.equal(24)
+    })
 
     it('returns file type breakdown when included', async () => {
       mockInvoke = () =>
@@ -399,14 +389,14 @@ describe('git.service - Repository statistics', () => {
           ],
           totalLinesAdded: 15000,
           totalLinesDeleted: 4000,
-        });
+        })
 
-      const result = await getRepoStatistics('/test/repo', { includeFileTypes: true });
-      expect(result.data?.fileTypes).to.not.be.null;
-      expect(result.data?.fileTypes?.length).to.equal(3);
-      expect(result.data?.fileTypes?.[0].extension).to.equal('.ts');
-      expect(result.data?.fileTypes?.[0].fileCount).to.equal(50);
-    });
+      const result = await getRepoStatistics('/test/repo', { includeFileTypes: true })
+      expect(result.data?.fileTypes).to.not.be.null
+      expect(result.data?.fileTypes?.length).to.equal(3)
+      expect(result.data?.fileTypes?.[0].extension).to.equal('.ts')
+      expect(result.data?.fileTypes?.[0].fileCount).to.equal(50)
+    })
 
     it('returns contributor stats when included', async () => {
       mockInvoke = () =>
@@ -431,14 +421,14 @@ describe('git.service - Repository statistics', () => {
           fileTypes: null,
           totalLinesAdded: 9000,
           totalLinesDeleted: 2700,
-        });
+        })
 
-      const result = await getRepoStatistics('/test/repo', { includeContributors: true });
-      expect(result.data?.topContributors).to.not.be.null;
-      expect(result.data?.topContributors?.length).to.equal(3);
-      expect(result.data?.topContributors?.[0].commits).to.equal(80);
-      expect(result.data?.topContributors?.[0].name).to.equal('Alice');
-    });
+      const result = await getRepoStatistics('/test/repo', { includeContributors: true })
+      expect(result.data?.topContributors).to.not.be.null
+      expect(result.data?.topContributors?.length).to.equal(3)
+      expect(result.data?.topContributors?.[0].commits).to.equal(80)
+      expect(result.data?.topContributors?.[0].name).to.equal('Alice')
+    })
 
     it('defaults include options to false', async () => {
       mockInvoke = () =>
@@ -459,13 +449,13 @@ describe('git.service - Repository statistics', () => {
           fileTypes: null,
           totalLinesAdded: 0,
           totalLinesDeleted: 0,
-        });
+        })
 
-      await getRepoStatistics('/test/repo');
-      const args = lastInvokedArgs as Record<string, unknown>;
-      expect(args.includeActivity).to.be.false;
-      expect(args.includeContributors).to.be.false;
-      expect(args.includeFileTypes).to.be.false;
-    });
-  });
-});
+      await getRepoStatistics('/test/repo')
+      const args = lastInvokedArgs as Record<string, unknown>
+      expect(args.includeActivity).to.be.false
+      expect(args.includeContributors).to.be.false
+      expect(args.includeFileTypes).to.be.false
+    })
+  })
+})

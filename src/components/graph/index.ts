@@ -1,4 +1,4 @@
 /**
  * Graph component exports
  */
-export { GnGraphCanvas } from './gn-graph-canvas.ts';
+export { GnGraphCanvas } from './gn-graph-canvas.ts'

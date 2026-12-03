@@ -1,3 +1,10 @@
+// ── Imports (after Tauri mock) ─────────────────────────────────────────────
+import { expect, fixture, html } from '@open-wc/testing'
+import '../gn-file-status.ts'
+import { uiStore } from '../../../stores/ui.store.ts'
+import type { StatusEntry } from '../../../types/git.types.ts'
+import type { GnFileStatus } from '../gn-file-status.ts'
+
 /**
  * Tests that gn-file-status never stages conflicted files raw.
  *
@@ -7,29 +14,22 @@
  */
 
 // ── Tauri mock (must be set before any imports) ────────────────────────────
-type MockInvoke = (command: string, args?: unknown) => Promise<unknown>;
+type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 
-let cbId = 0;
-let mockInvoke: MockInvoke = () => Promise.resolve(null);
-const invokeHistory: Array<{ command: string; args?: unknown }> = [];
+let cbId = 0
+let mockInvoke: MockInvoke = () => Promise.resolve(null)
+const invokeHistory: Array<{ command: string; args?: unknown }> = []
 
-(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
+;(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
   invoke: (command: string, args?: unknown) => {
-    invokeHistory.push({ command, args });
-    return mockInvoke(command, args);
+    invokeHistory.push({ command, args })
+    return mockInvoke(command, args)
   },
   transformCallback: () => cbId++,
-};
-
-// ── Imports (after Tauri mock) ─────────────────────────────────────────────
-import { expect, fixture, html } from '@open-wc/testing';
-import '../gn-file-status.ts';
-import type { GnFileStatus } from '../gn-file-status.ts';
-import { uiStore } from '../../../stores/ui.store.ts';
-import type { StatusEntry } from '../../../types/git.types.ts';
+}
 
 // ── Test data ──────────────────────────────────────────────────────────────
-const REPO_PATH = '/test/repo';
+const REPO_PATH = '/test/repo'
 
 function makeEntry(overrides: Partial<StatusEntry> = {}): StatusEntry {
   return {
@@ -38,138 +38,136 @@ function makeEntry(overrides: Partial<StatusEntry> = {}): StatusEntry {
     isStaged: false,
     isConflicted: false,
     ...overrides,
-  };
+  }
 }
 
 interface FileStatusInternal {
-  stagedFiles: StatusEntry[];
-  unstagedFiles: StatusEntry[];
-  selectedFiles: Set<string>;
-  handleStageFile: (file: StatusEntry, e: Event) => Promise<void>;
+  stagedFiles: StatusEntry[]
+  unstagedFiles: StatusEntry[]
+  selectedFiles: Set<string>
+  handleStageFile: (file: StatusEntry, e: Event) => Promise<void>
   /**
    * "Stage everything the list shows" — what the section button, the s
    * shortcut and the palette's "Stage all changes" all reach. With no path
    * filter typed (as here) the shown set is the whole unstaged list.
    */
-  handleStageAllShown: () => Promise<void>;
-  handleUnstageAllShown: () => Promise<void>;
-  handleStageSelected: () => Promise<void>;
-  filterQuery: string;
+  handleStageAllShown: () => Promise<void>
+  handleUnstageAllShown: () => Promise<void>
+  handleStageSelected: () => Promise<void>
+  filterQuery: string
 }
 
 function internalOf(el: GnFileStatus): FileStatusInternal {
-  return el as unknown as FileStatusInternal;
+  return el as unknown as FileStatusInternal
 }
 
 function stageCalls(): Array<{ command: string; args?: unknown }> {
-  return invokeHistory.filter((h) => h.command === 'stage_files');
+  return invokeHistory.filter(h => h.command === 'stage_files')
 }
 
 async function renderFileStatus(entries: StatusEntry[]): Promise<GnFileStatus> {
   mockInvoke = async (command: string) => {
     switch (command) {
       case 'get_status':
-        return entries;
+        return entries
       case 'stage_files':
       case 'unstage_files':
-        return null;
+        return null
       default:
-        return null;
+        return null
     }
-  };
+  }
 
-  const el = await fixture<GnFileStatus>(html`
-    <gn-file-status .repositoryPath=${REPO_PATH}></gn-file-status>
-  `);
-  await new Promise((r) => setTimeout(r, 50));
-  await el.updateComplete;
-  const internal = internalOf(el);
-  internal.unstagedFiles = entries.filter((f) => !f.isStaged);
-  internal.stagedFiles = entries.filter((f) => f.isStaged);
-  await el.updateComplete;
-  return el;
+  const el = await fixture<GnFileStatus>(html` <gn-file-status .repositoryPath=${REPO_PATH}></gn-file-status> `)
+  await new Promise(r => setTimeout(r, 50))
+  await el.updateComplete
+  const internal = internalOf(el)
+  internal.unstagedFiles = entries.filter(f => !f.isStaged)
+  internal.stagedFiles = entries.filter(f => f.isStaged)
+  await el.updateComplete
+  return el
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-file-status conflicted staging guards', () => {
   beforeEach(() => {
-    invokeHistory.length = 0;
-    const state = uiStore.getState();
-    state.toasts.forEach((t) => state.removeToast(t.id));
-  });
+    invokeHistory.length = 0
+    const state = uiStore.getState()
+    state.toasts.forEach(t => state.removeToast(t.id))
+  })
 
   it('staging a conflicted file opens the conflict flow instead of staging markers', async () => {
-    const conflicted = makeEntry({ path: 'src/conflict.ts', status: 'conflicted', isConflicted: true });
-    const el = await renderFileStatus([conflicted]);
+    const conflicted = makeEntry({ path: 'src/conflict.ts', status: 'conflicted', isConflicted: true })
+    const el = await renderFileStatus([conflicted])
 
-    let dialogRequestedFor: string | null = null;
+    let dialogRequestedFor: string | null = null
     el.addEventListener('open-conflict-dialog', ((e: CustomEvent) => {
-      dialogRequestedFor = e.detail?.filePath ?? null;
-    }) as EventListener);
+      dialogRequestedFor = e.detail?.filePath ?? null
+    }) as EventListener)
 
-    invokeHistory.length = 0;
-    await internalOf(el).handleStageFile(conflicted, new Event('click'));
+    invokeHistory.length = 0
+    await internalOf(el).handleStageFile(conflicted, new Event('click'))
 
-    expect(stageCalls().length, 'stage_files must not be called').to.equal(0);
-    expect(dialogRequestedFor).to.equal('src/conflict.ts');
-  });
+    expect(stageCalls().length, 'stage_files must not be called').to.equal(0)
+    expect(dialogRequestedFor).to.equal('src/conflict.ts')
+  })
 
   it('stage-all skips conflicted files and stages the rest', async () => {
-    const clean = makeEntry({ path: 'src/ok.ts' });
-    const conflicted = makeEntry({ path: 'src/conflict.ts', status: 'conflicted', isConflicted: true });
-    const el = await renderFileStatus([clean, conflicted]);
+    const clean = makeEntry({ path: 'src/ok.ts' })
+    const conflicted = makeEntry({ path: 'src/conflict.ts', status: 'conflicted', isConflicted: true })
+    const el = await renderFileStatus([clean, conflicted])
 
-    invokeHistory.length = 0;
-    await internalOf(el).handleStageAllShown();
+    invokeHistory.length = 0
+    await internalOf(el).handleStageAllShown()
 
-    const calls = stageCalls();
-    expect(calls.length).to.equal(1);
-    expect((calls[0].args as { paths: string[] }).paths).to.deep.equal(['src/ok.ts']);
-  });
+    const calls = stageCalls()
+    expect(calls.length).to.equal(1)
+    expect((calls[0].args as { paths: string[] }).paths).to.deep.equal(['src/ok.ts'])
+  })
 
   it('stage-all with only conflicted files stages nothing', async () => {
-    const conflicted = makeEntry({ path: 'src/conflict.ts', status: 'conflicted', isConflicted: true });
-    const el = await renderFileStatus([conflicted]);
+    const conflicted = makeEntry({ path: 'src/conflict.ts', status: 'conflicted', isConflicted: true })
+    const el = await renderFileStatus([conflicted])
 
-    invokeHistory.length = 0;
-    await internalOf(el).handleStageAllShown();
+    invokeHistory.length = 0
+    await internalOf(el).handleStageAllShown()
 
-    expect(stageCalls().length).to.equal(0);
-  });
+    expect(stageCalls().length).to.equal(0)
+  })
 
   it('stage-click on a conflicted file in a multi-selection stages the clean subset', async () => {
-    const clean = makeEntry({ path: 'src/ok.ts' });
-    const conflicted = makeEntry({ path: 'src/conflict.ts', status: 'conflicted', isConflicted: true });
-    const el = await renderFileStatus([clean, conflicted]);
+    const clean = makeEntry({ path: 'src/ok.ts' })
+    const conflicted = makeEntry({ path: 'src/conflict.ts', status: 'conflicted', isConflicted: true })
+    const el = await renderFileStatus([clean, conflicted])
 
-    const internal = internalOf(el);
-    internal.selectedFiles = new Set(['src/ok.ts', 'src/conflict.ts']);
+    const internal = internalOf(el)
+    internal.selectedFiles = new Set(['src/ok.ts', 'src/conflict.ts'])
 
     // Clicking the stage button on the CONFLICTED row of a multi-selection
     // must still stage the other selected files (skipping the conflicted
     // one), not silently drop them.
-    invokeHistory.length = 0;
-    await internal.handleStageFile(conflicted, new Event('click'));
+    invokeHistory.length = 0
+    await internal.handleStageFile(conflicted, new Event('click'))
 
-    const calls = stageCalls();
-    expect(calls.length).to.equal(1);
-    expect((calls[0].args as { paths: string[] }).paths).to.deep.equal(['src/ok.ts']);
-  });
+    const calls = stageCalls()
+    expect(calls.length).to.equal(1)
+    expect((calls[0].args as { paths: string[] }).paths).to.deep.equal(['src/ok.ts'])
+  })
 
   it('stage-selected skips conflicted files', async () => {
-    const clean = makeEntry({ path: 'src/ok.ts' });
-    const conflicted = makeEntry({ path: 'src/conflict.ts', status: 'conflicted', isConflicted: true });
-    const el = await renderFileStatus([clean, conflicted]);
+    const clean = makeEntry({ path: 'src/ok.ts' })
+    const conflicted = makeEntry({ path: 'src/conflict.ts', status: 'conflicted', isConflicted: true })
+    const el = await renderFileStatus([clean, conflicted])
 
-    const internal = internalOf(el);
-    internal.selectedFiles = new Set(['src/ok.ts', 'src/conflict.ts']);
-    invokeHistory.length = 0;
-    await internal.handleStageSelected();
+    const internal = internalOf(el)
+    internal.selectedFiles = new Set(['src/ok.ts', 'src/conflict.ts'])
+    invokeHistory.length = 0
+    await internal.handleStageSelected()
 
-    const calls = stageCalls();
-    expect(calls.length).to.equal(1);
-    expect((calls[0].args as { paths: string[] }).paths).to.deep.equal(['src/ok.ts']);
-  });
+    const calls = stageCalls()
+    expect(calls.length).to.equal(1)
+    expect((calls[0].args as { paths: string[] }).paths).to.deep.equal(['src/ok.ts'])
+  })
 
   // ── Discard guards (siblings of the stage guards above) ────────────────
   // Discarding a conflicted path either silently no-ops or DELETES the
@@ -177,7 +175,7 @@ describe('gn-file-status conflicted staging guards', () => {
   // conflicted — it must be routed to the merge editor / skipped instead.
 
   function discardCalls(): Array<{ command: string; args?: unknown }> {
-    return invokeHistory.filter((h) => h.command === 'discard_changes');
+    return invokeHistory.filter(h => h.command === 'discard_changes')
   }
 
   it('discarding a conflicted file opens the conflict flow instead', async () => {
@@ -185,50 +183,48 @@ describe('gn-file-status conflicted staging guards', () => {
       path: 'src/conflict.ts',
       status: 'conflicted',
       isConflicted: true,
-    });
-    const el = await renderFileStatus([conflicted]);
+    })
+    const el = await renderFileStatus([conflicted])
 
-    let dialogRequestedFor: string | null = null;
+    let dialogRequestedFor: string | null = null
     el.addEventListener('open-conflict-dialog', ((e: CustomEvent) => {
-      dialogRequestedFor = e.detail?.filePath ?? null;
-    }) as EventListener);
+      dialogRequestedFor = e.detail?.filePath ?? null
+    }) as EventListener)
 
-    invokeHistory.length = 0;
-    await (
-      el as unknown as { handleDiscardFile: (f: StatusEntry, e: Event) => Promise<void> }
-    ).handleDiscardFile(conflicted, new Event('click'));
+    invokeHistory.length = 0
+    await (el as unknown as { handleDiscardFile: (f: StatusEntry, e: Event) => Promise<void> }).handleDiscardFile(conflicted, new Event('click'))
 
-    expect(discardCalls().length, 'discard_changes must not be called').to.equal(0);
-    expect(dialogRequestedFor).to.equal('src/conflict.ts');
-  });
+    expect(discardCalls().length, 'discard_changes must not be called').to.equal(0)
+    expect(dialogRequestedFor).to.equal('src/conflict.ts')
+  })
 
   it('discard-selected skips conflicted files and discards the rest', async () => {
-    const clean = makeEntry({ path: 'src/ok.ts' });
+    const clean = makeEntry({ path: 'src/ok.ts' })
     const conflicted = makeEntry({
       path: 'src/conflict.ts',
       status: 'conflicted',
       isConflicted: true,
-    });
-    const el = await renderFileStatus([clean, conflicted]);
+    })
+    const el = await renderFileStatus([clean, conflicted])
     const internal = el as unknown as FileStatusInternal & {
-      handleDiscardSelected: () => Promise<void>;
-    };
-    internal.selectedFiles = new Set(['src/ok.ts', 'src/conflict.ts']);
+      handleDiscardSelected: () => Promise<void>
+    }
+    internal.selectedFiles = new Set(['src/ok.ts', 'src/conflict.ts'])
 
     // The destructive confirm must be accepted for the clean file's discard.
-    const baseMock = mockInvoke;
+    const baseMock = mockInvoke
     mockInvoke = async (command: string, args?: unknown) => {
-      if (command === 'plugin:dialog|message') return 'Ok';
-      return baseMock(command, args);
-    };
+      if (command === 'plugin:dialog|message') return 'Ok'
+      return baseMock(command, args)
+    }
 
-    invokeHistory.length = 0;
-    await internal.handleDiscardSelected();
+    invokeHistory.length = 0
+    await internal.handleDiscardSelected()
 
-    const calls = discardCalls();
-    expect(calls.length).to.equal(1);
-    expect((calls[0].args as { paths: string[] }).paths).to.deep.equal(['src/ok.ts']);
-  });
+    const calls = discardCalls()
+    expect(calls.length).to.equal(1)
+    expect((calls[0].args as { paths: string[] }).paths).to.deep.equal(['src/ok.ts'])
+  })
 
   // ── The filtered-scope toast must count what was really staged ─────────
   // A conflicted file inside the filtered set is dropped before the backend
@@ -237,106 +233,94 @@ describe('gn-file-status conflicted staging guards', () => {
   // goes out alongside it.
 
   function toastMessages(): string[] {
-    return uiStore.getState().toasts.map((t) => t.message);
+    return uiStore.getState().toasts.map(t => t.message)
   }
 
   it('reports the staged count, not the shown count, when the filter hides a conflict', async () => {
-    const entries = [
-      makeEntry({ path: 'src/feat-a.ts' }),
-      makeEntry({ path: 'src/feat-b.ts', status: 'conflicted', isConflicted: true }),
-      makeEntry({ path: 'src/other-c.ts' }),
-      makeEntry({ path: 'src/other-d.ts' }),
-    ];
-    const el = await renderFileStatus(entries);
-    const internal = internalOf(el);
-    internal.filterQuery = 'feat';
-    await el.updateComplete;
+    const entries = [makeEntry({ path: 'src/feat-a.ts' }), makeEntry({ path: 'src/feat-b.ts', status: 'conflicted', isConflicted: true }), makeEntry({ path: 'src/other-c.ts' }), makeEntry({ path: 'src/other-d.ts' })]
+    const el = await renderFileStatus(entries)
+    const internal = internalOf(el)
+    internal.filterQuery = 'feat'
+    await el.updateComplete
 
-    invokeHistory.length = 0;
-    const state = uiStore.getState();
-    state.toasts.forEach((t) => state.removeToast(t.id));
-    await internal.handleStageAllShown();
+    invokeHistory.length = 0
+    const state = uiStore.getState()
+    state.toasts.forEach(t => state.removeToast(t.id))
+    await internal.handleStageAllShown()
 
-    const calls = stageCalls();
-    expect(calls.length).to.equal(1);
-    expect((calls[0].args as { paths: string[] }).paths).to.deep.equal(['src/feat-a.ts']);
+    const calls = stageCalls()
+    expect(calls.length).to.equal(1)
+    expect((calls[0].args as { paths: string[] }).paths).to.deep.equal(['src/feat-a.ts'])
 
-    const messages = toastMessages();
+    const messages = toastMessages()
     expect(
-      messages.some((m) => m.includes('Staged 1 of 4 files')),
+      messages.some(m => m.includes('Staged 1 of 4 files')),
       `expected a "Staged 1 of 4 files" toast, got: ${JSON.stringify(messages)}`,
-    ).to.be.true;
-    expect(messages.some((m) => m.includes('Staged 2 of 4 files'))).to.be.false;
+    ).to.be.true
+    expect(messages.some(m => m.includes('Staged 2 of 4 files'))).to.be.false
     // The skipped-conflict warning still goes out and no longer contradicts it.
-    expect(messages.some((m) => m.includes('1 conflicted file skipped'))).to.be.true;
-  });
+    expect(messages.some(m => m.includes('1 conflicted file skipped'))).to.be.true
+  })
 
   it('does not blame the filter for a file only the conflict guard skipped', async () => {
     // The filter shows BOTH unstaged files, so it is hiding nothing: the one
     // file left unstaged was skipped by the conflict guard, which said so in
     // its own warning. A "the filter is hiding the rest" toast here would
     // contradict that warning and name a filter that withheld nothing.
-    const entries = [
-      makeEntry({ path: 'src/feat-a.ts' }),
-      makeEntry({ path: 'src/feat-b.ts', status: 'conflicted', isConflicted: true }),
-    ];
-    const el = await renderFileStatus(entries);
-    const internal = internalOf(el);
-    internal.filterQuery = 'feat';
-    await el.updateComplete;
+    const entries = [makeEntry({ path: 'src/feat-a.ts' }), makeEntry({ path: 'src/feat-b.ts', status: 'conflicted', isConflicted: true })]
+    const el = await renderFileStatus(entries)
+    const internal = internalOf(el)
+    internal.filterQuery = 'feat'
+    await el.updateComplete
 
-    invokeHistory.length = 0;
-    const state = uiStore.getState();
-    state.toasts.forEach((t) => state.removeToast(t.id));
-    await internal.handleStageAllShown();
+    invokeHistory.length = 0
+    const state = uiStore.getState()
+    state.toasts.forEach(t => state.removeToast(t.id))
+    await internal.handleStageAllShown()
 
-    const calls = stageCalls();
-    expect(calls.length).to.equal(1);
-    expect((calls[0].args as { paths: string[] }).paths).to.deep.equal(['src/feat-a.ts']);
+    const calls = stageCalls()
+    expect(calls.length).to.equal(1)
+    expect((calls[0].args as { paths: string[] }).paths).to.deep.equal(['src/feat-a.ts'])
 
-    const messages = toastMessages();
+    const messages = toastMessages()
     expect(
-      messages.some((m) => m.includes('is hiding the rest')),
+      messages.some(m => m.includes('is hiding the rest')),
       `the filter hid nothing, so no filtered-scope toast is due; got: ${JSON.stringify(messages)}`,
-    ).to.be.false;
+    ).to.be.false
     // The conflict warning is still the one and only explanation.
-    expect(messages.some((m) => m.includes('1 conflicted file skipped'))).to.be.true;
-  });
+    expect(messages.some(m => m.includes('1 conflicted file skipped'))).to.be.true
+  })
 
   it('reports the unstaged count for a filtered unstage', async () => {
-    const entries = [
-      makeEntry({ path: 'src/feat-a.ts', isStaged: true }),
-      makeEntry({ path: 'src/other-c.ts', isStaged: true }),
-      makeEntry({ path: 'src/other-d.ts', isStaged: true }),
-    ];
-    const el = await renderFileStatus(entries);
-    const internal = internalOf(el);
-    internal.filterQuery = 'feat';
-    await el.updateComplete;
+    const entries = [makeEntry({ path: 'src/feat-a.ts', isStaged: true }), makeEntry({ path: 'src/other-c.ts', isStaged: true }), makeEntry({ path: 'src/other-d.ts', isStaged: true })]
+    const el = await renderFileStatus(entries)
+    const internal = internalOf(el)
+    internal.filterQuery = 'feat'
+    await el.updateComplete
 
-    const state = uiStore.getState();
-    state.toasts.forEach((t) => state.removeToast(t.id));
-    await internal.handleUnstageAllShown();
+    const state = uiStore.getState()
+    state.toasts.forEach(t => state.removeToast(t.id))
+    await internal.handleUnstageAllShown()
 
     expect(
-      toastMessages().some((m) => m.includes('Unstaged 1 of 3 files')),
+      toastMessages().some(m => m.includes('Unstaged 1 of 3 files')),
       `expected an "Unstaged 1 of 3 files" toast, got: ${JSON.stringify(toastMessages())}`,
-    ).to.be.true;
-  });
+    ).to.be.true
+  })
 
   it('discard-selected with only conflicted files discards nothing', async () => {
     const conflicted = makeEntry({
       path: 'src/conflict.ts',
       status: 'conflicted',
       isConflicted: true,
-    });
-    const el = await renderFileStatus([conflicted]);
+    })
+    const el = await renderFileStatus([conflicted])
     const internal = el as unknown as FileStatusInternal & {
-      handleDiscardSelected: () => Promise<void>;
-    };
-    internal.selectedFiles = new Set(['src/conflict.ts']);
-    invokeHistory.length = 0;
-    await internal.handleDiscardSelected();
-    expect(discardCalls().length).to.equal(0);
-  });
-});
+      handleDiscardSelected: () => Promise<void>
+    }
+    internal.selectedFiles = new Set(['src/conflict.ts'])
+    invokeHistory.length = 0
+    await internal.handleDiscardSelected()
+    expect(discardCalls().length).to.equal(0)
+  })
+})

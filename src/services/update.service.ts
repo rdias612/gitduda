@@ -17,36 +17,36 @@
  * arrives here as the same `BLOCKED` code these guards return.
  */
 
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { invokeCommand } from './tauri-api.ts';
-import { checkOutboundHostAllowed } from './git.service.ts';
-import type { CommandResult } from '../types/api.types.ts';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import type { CommandResult } from '../types/api.types.ts'
+import { checkOutboundHostAllowed } from './git.service.ts'
+import { invokeCommand } from './tauri-api.ts'
 
 /**
  * Update check result from backend
  */
 export interface UpdateCheckEvent {
-  updateAvailable: boolean;
-  currentVersion: string;
-  latestVersion?: string;
-  releaseNotes?: string;
-  changes: string[];
+  updateAvailable: boolean
+  currentVersion: string
+  latestVersion?: string
+  releaseNotes?: string
+  changes: string[]
 }
 
 /**
  * Update download progress event
  */
 export interface UpdateProgressEvent {
-  downloaded: number;
-  total?: number;
-  progressPercent: number;
+  downloaded: number
+  total?: number
+  progressPercent: number
 }
 
 /**
  * Update error event
  */
 export interface UpdateErrorEvent {
-  message: string;
+  message: string
 }
 
 /**
@@ -55,7 +55,7 @@ export interface UpdateErrorEvent {
  * frontend cannot, so this is the one place the host is restated — and the
  * only thing it is used for is naming the host in the refusal.
  */
-const UPDATE_HOST = 'https://github.com';
+const UPDATE_HOST = 'https://github.com'
 
 /**
  * Refuse an update operation that offline mode or the allowlist forbids.
@@ -67,20 +67,17 @@ const UPDATE_HOST = 'https://github.com';
  * Returns the refusal to hand back, or null when the operation may proceed.
  */
 async function guardUpdateNetwork(operation: string): Promise<CommandResult<never> | null> {
-  const reason = await checkOutboundHostAllowed(UPDATE_HOST);
-  if (!reason) return null;
+  const reason = await checkOutboundHostAllowed(UPDATE_HOST)
+  if (!reason) return null
   return {
     success: false,
     error: {
       // The code every other refusal uses, so `isNetworkGateRefusal`
       // recognises it and no caller reports it as a red failure twice.
       code: 'BLOCKED',
-      message:
-        reason === 'allowlist'
-          ? `${operation} needs github.com, which is not in your remote allowlist. Add it in Settings > Security.`
-          : `${operation} needs github.com, and offline mode is enabled. Turn it off in Settings > Security.`,
+      message: reason === 'allowlist' ? `${operation} needs github.com, which is not in your remote allowlist. Add it in Settings > Security.` : `${operation} needs github.com, and offline mode is enabled. Turn it off in Settings > Security.`,
     },
-  };
+  }
 }
 
 /**
@@ -91,98 +88,88 @@ async function guardUpdateNetwork(operation: string): Promise<CommandResult<neve
  * Settings dialog rendered as nothing at all.
  */
 export async function checkForUpdate(): Promise<CommandResult<UpdateCheckEvent>> {
-  const blocked = await guardUpdateNetwork('Checking for updates');
-  if (blocked) return blocked;
-  return invokeCommand<UpdateCheckEvent>('check_for_update');
+  const blocked = await guardUpdateNetwork('Checking for updates')
+  if (blocked) return blocked
+  return invokeCommand<UpdateCheckEvent>('check_for_update')
 }
 
 /**
  * Download and install the version the user confirmed.
  */
 export async function downloadAndInstallUpdate(expectedVersion: string): Promise<CommandResult<void>> {
-  const blocked = await guardUpdateNetwork('Downloading an update');
-  if (blocked) return blocked;
-  return invokeCommand<void>('download_and_install_update', { expectedVersion });
+  const blocked = await guardUpdateNetwork('Downloading an update')
+  if (blocked) return blocked
+  return invokeCommand<void>('download_and_install_update', { expectedVersion })
 }
 
 /**
  * Start automatic update checking
  */
-export async function startAutoUpdateCheck(
-  intervalHours: number = 24
-): Promise<boolean> {
+export async function startAutoUpdateCheck(intervalHours: number = 24): Promise<boolean> {
   const result = await invokeCommand<void>('start_auto_update_check', {
     intervalHours,
-  });
-  return result.success;
+  })
+  return result.success
 }
 
 /**
  * Stop automatic update checking
  */
 export async function stopAutoUpdateCheck(): Promise<boolean> {
-  const result = await invokeCommand<void>('stop_auto_update_check');
-  return result.success;
+  const result = await invokeCommand<void>('stop_auto_update_check')
+  return result.success
 }
 
 /**
  * Check if auto-update is running
  */
 export async function isAutoUpdateRunning(): Promise<boolean> {
-  const result = await invokeCommand<boolean>('is_auto_update_running');
-  return result.success && result.data === true;
+  const result = await invokeCommand<boolean>('is_auto_update_running')
+  return result.success && result.data === true
 }
 
 /**
  * Get current application version
  */
 export async function getAppVersion(): Promise<string> {
-  const result = await invokeCommand<string>('get_app_version');
-  return result.data ?? '0.0.0';
+  const result = await invokeCommand<string>('get_app_version')
+  return result.data ?? '0.0.0'
 }
 
 /**
  * Subscribe to update available events
  */
-export async function onUpdateAvailable(
-  handler: (event: UpdateCheckEvent) => void
-): Promise<UnlistenFn> {
-  return listen<UpdateCheckEvent>('update-available', (event) => {
-    handler(event.payload);
-  });
+export async function onUpdateAvailable(handler: (event: UpdateCheckEvent) => void): Promise<UnlistenFn> {
+  return listen<UpdateCheckEvent>('update-available', event => {
+    handler(event.payload)
+  })
 }
 
 /**
  * Subscribe to update checked events (when no update available)
  */
-export async function onUpdateChecked(
-  handler: (event: UpdateCheckEvent) => void
-): Promise<UnlistenFn> {
-  return listen<UpdateCheckEvent>('update-checked', (event) => {
-    handler(event.payload);
-  });
+export async function onUpdateChecked(handler: (event: UpdateCheckEvent) => void): Promise<UnlistenFn> {
+  return listen<UpdateCheckEvent>('update-checked', event => {
+    handler(event.payload)
+  })
 }
 
 /**
  * Subscribe to update downloading events
  */
-export async function onUpdateDownloading(
-  handler: () => void
-): Promise<UnlistenFn> {
+export async function onUpdateDownloading(handler: () => void): Promise<UnlistenFn> {
   return listen<void>('update-downloading', () => {
-    handler();
-  });
+    handler()
+  })
 }
 
 /**
  * Subscribe to download progress events
  */
-export async function onDownloadProgress(
-  handler: (progress: UpdateProgressEvent) => void
-): Promise<UnlistenFn> {
-  return listen<UpdateProgressEvent>('update-download-progress', (event) => {
-    handler(event.payload);
-  });
+export async function onDownloadProgress(handler: (progress: UpdateProgressEvent) => void): Promise<UnlistenFn> {
+  return listen<UpdateProgressEvent>('update-download-progress', event => {
+    handler(event.payload)
+  })
 }
 
 /**
@@ -190,17 +177,15 @@ export async function onDownloadProgress(
  */
 export async function onUpdateReady(handler: () => void): Promise<UnlistenFn> {
   return listen<void>('update-ready', () => {
-    handler();
-  });
+    handler()
+  })
 }
 
 /**
  * Subscribe to update error events
  */
-export async function onUpdateError(
-  handler: (error: UpdateErrorEvent) => void
-): Promise<UnlistenFn> {
-  return listen<UpdateErrorEvent>('update-error', (event) => {
-    handler(event.payload);
-  });
+export async function onUpdateError(handler: (error: UpdateErrorEvent) => void): Promise<UnlistenFn> {
+  return listen<UpdateErrorEvent>('update-error', event => {
+    handler(event.payload)
+  })
 }

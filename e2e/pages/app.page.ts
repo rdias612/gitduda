@@ -1,72 +1,72 @@
-import type { Page, Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test'
 
 /**
  * Main App Page Object
  * Provides access to the main application elements and common operations
  */
 export class AppPage {
-  readonly page: Page;
+  readonly page: Page
 
   // Main layout containers
-  readonly appShell: Locator;
-  readonly toolbar: Locator;
-  readonly leftPanel: Locator;
-  readonly centerPanel: Locator;
-  readonly statusBar: Locator;
+  readonly appShell: Locator
+  readonly toolbar: Locator
+  readonly leftPanel: Locator
+  readonly centerPanel: Locator
+  readonly statusBar: Locator
 
   // Welcome screen
-  readonly welcomeScreen: Locator;
-  readonly welcomeLogo: Locator;
-  readonly welcomeTagline: Locator;
+  readonly welcomeScreen: Locator
+  readonly welcomeLogo: Locator
+  readonly welcomeTagline: Locator
 
   // Welcome action buttons
-  readonly openButton: Locator;
-  readonly cloneButton: Locator;
-  readonly initButton: Locator;
-  readonly scanButton: Locator;
+  readonly openButton: Locator
+  readonly cloneButton: Locator
+  readonly initButton: Locator
+  readonly scanButton: Locator
 
   // Recent repositories
-  readonly recentSection: Locator;
-  readonly recentItems: Locator;
-  readonly clearRecentButton: Locator;
+  readonly recentSection: Locator
+  readonly recentItems: Locator
+  readonly clearRecentButton: Locator
 
   // Dialogs
-  readonly cloneDialog: Locator;
-  readonly initDialog: Locator;
-  readonly settingsDialog: Locator;
+  readonly cloneDialog: Locator
+  readonly initDialog: Locator
+  readonly settingsDialog: Locator
 
   // Command palette
-  readonly commandPalette: Locator;
-  readonly commandInput: Locator;
+  readonly commandPalette: Locator
+  readonly commandInput: Locator
 
   constructor(page: Page) {
-    this.page = page;
+    this.page = page
 
     // Main layout - pierce shadow DOM with locator chaining
-    this.appShell = page.locator('app-shell');
-    this.toolbar = page.locator('gn-toolbar');
-    this.leftPanel = page.locator('gn-left-panel');
-    this.centerPanel = page.locator('#main-content');
-    this.statusBar = page.locator('gn-status-bar');
+    this.appShell = page.locator('app-shell')
+    this.toolbar = page.locator('gn-toolbar')
+    this.leftPanel = page.locator('gn-left-panel')
+    this.centerPanel = page.locator('#main-content')
+    this.statusBar = page.locator('gn-status-bar')
 
     // Welcome screen elements
-    this.welcomeScreen = page.locator('gn-welcome');
-    this.welcomeLogo = this.welcomeScreen.locator('.logo');
-    this.welcomeTagline = this.welcomeScreen.locator('.tagline');
+    this.welcomeScreen = page.locator('gn-welcome')
+    this.welcomeLogo = this.welcomeScreen.locator('.logo')
+    this.welcomeTagline = this.welcomeScreen.locator('.tagline')
 
     // Welcome action buttons - use text content to identify
-    this.openButton = this.welcomeScreen.locator('.action-btn', { hasText: 'Open' });
-    this.cloneButton = this.welcomeScreen.locator('.action-btn', { hasText: 'Clone' });
-    this.initButton = this.welcomeScreen.locator('.action-btn', { hasText: 'Init' });
-    this.scanButton = this.welcomeScreen.locator('.action-btn', { hasText: 'Scan' });
+    this.openButton = this.welcomeScreen.locator('.action-btn', { hasText: 'Open' })
+    this.cloneButton = this.welcomeScreen.locator('.action-btn', { hasText: 'Clone' })
+    this.initButton = this.welcomeScreen.locator('.action-btn', { hasText: 'Init' })
+    this.scanButton = this.welcomeScreen.locator('.action-btn', { hasText: 'Scan' })
 
     // Recent repos
-    this.recentSection = this.welcomeScreen.locator('.recent-section');
-    this.recentItems = this.welcomeScreen.locator('.recent-item');
-    this.clearRecentButton = this.welcomeScreen.locator('.clear-btn');
+    this.recentSection = this.welcomeScreen.locator('.recent-section')
+    this.recentItems = this.welcomeScreen.locator('.recent-item')
+    this.clearRecentButton = this.welcomeScreen.locator('.clear-btn')
 
     // Dialogs
-    this.cloneDialog = page.locator('gn-clone-dialog');
+    this.cloneDialog = page.locator('gn-clone-dialog')
     // More than one <gn-init-dialog> is mounted at a time: the toolbar keeps
     // its own for the Init button, and the welcome screen (no repository) or
     // app-shell (a repository open) mounts the one the scan/drop flows use. A
@@ -76,19 +76,19 @@ export class AppPage {
     // no box of its own to be "visible". Its fields are slotted, so they are
     // NOT descendants of this locator: reach them through
     // `DialogsPage.init`'s role-based locators.
-    this.initDialog = page.locator('gn-init-dialog gn-modal[open]');
-    this.settingsDialog = page.locator('gn-settings-dialog');
+    this.initDialog = page.locator('gn-init-dialog gn-modal[open]')
+    this.settingsDialog = page.locator('gn-settings-dialog')
 
     // Command palette
-    this.commandPalette = page.locator('gn-command-palette');
-    this.commandInput = this.commandPalette.locator('input');
+    this.commandPalette = page.locator('gn-command-palette')
+    this.commandInput = this.commandPalette.locator('input')
   }
 
   /**
    * Navigate to the app
    */
   async goto(): Promise<void> {
-    await this.page.goto('/');
+    await this.page.goto('/')
   }
 
   /**
@@ -96,72 +96,72 @@ export class AppPage {
    */
   async waitForReady(): Promise<void> {
     // Wait for either welcome screen or main view to be visible
-    await this.page.waitForSelector('gn-welcome, #main-content', { timeout: 10000 });
+    await this.page.waitForSelector('gn-welcome, #main-content', { timeout: 10000 })
   }
 
   /**
    * Check if the welcome screen is visible
    */
   async isWelcomeScreenVisible(): Promise<boolean> {
-    return this.welcomeScreen.isVisible();
+    return this.welcomeScreen.isVisible()
   }
 
   /**
    * Check if the main view (with repo open) is visible
    */
   async isMainViewVisible(): Promise<boolean> {
-    return this.centerPanel.isVisible();
+    return this.centerPanel.isVisible()
   }
 
   /**
    * Open the command palette with keyboard shortcut
    */
   async openCommandPalette(): Promise<void> {
-    await this.page.keyboard.press('Meta+p');
-    await this.commandPalette.waitFor({ state: 'visible' });
+    await this.page.keyboard.press('Meta+p')
+    await this.commandPalette.waitFor({ state: 'visible' })
   }
 
   /**
    * Close the command palette
    */
   async closeCommandPalette(): Promise<void> {
-    await this.page.keyboard.press('Escape');
-    await this.commandPalette.waitFor({ state: 'hidden' });
+    await this.page.keyboard.press('Escape')
+    await this.commandPalette.waitFor({ state: 'hidden' })
   }
 
   /**
    * Execute a command from the command palette
    */
   async executeCommand(command: string): Promise<void> {
-    await this.openCommandPalette();
-    await this.commandInput.fill(command);
-    await this.page.keyboard.press('Enter');
+    await this.openCommandPalette()
+    await this.commandInput.fill(command)
+    await this.page.keyboard.press('Enter')
   }
 
   /**
    * Wait for a toast/notification to appear
    */
   async waitForToast(message?: string): Promise<Locator> {
-    const toast = this.page.locator('.toast');
-    await toast.waitFor({ state: 'visible' });
+    const toast = this.page.locator('.toast')
+    await toast.waitFor({ state: 'visible' })
     if (message) {
-      await this.page.locator('.toast', { hasText: message }).waitFor({ state: 'visible' });
+      await this.page.locator('.toast', { hasText: message }).waitFor({ state: 'visible' })
     }
-    return toast;
+    return toast
   }
 
   /**
    * Open settings dialog
    */
   async openSettings(): Promise<void> {
-    await this.page.keyboard.press('Meta+,');
-    await this.settingsDialog.waitFor({ state: 'visible' });
+    await this.page.keyboard.press('Meta+,')
+    await this.settingsDialog.waitFor({ state: 'visible' })
   }
 
   /**
    * Get the page title
    */
   async getTitle(): Promise<string> {
-    return this.page.title();
+    return this.page.title()
   }
 }

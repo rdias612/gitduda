@@ -3,30 +3,30 @@
  * Wrapper around Tauri dialog plugin for file/folder selection
  */
 
-import { open, save, message, ask, confirm } from '@tauri-apps/plugin-dialog';
-import { loggers } from '../utils/logger.ts';
+import { ask, confirm, message, open, save } from '@tauri-apps/plugin-dialog'
+import { loggers } from '../utils/logger.ts'
 
-const log = loggers.dialog;
+const log = loggers.dialog
 
 /**
  * Check if running inside Tauri
  */
 function isTauri(): boolean {
-  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 }
 
 export interface OpenDialogOptions {
-  title?: string;
-  defaultPath?: string;
-  directory?: boolean;
-  multiple?: boolean;
-  filters?: { name: string; extensions: string[] }[];
+  title?: string
+  defaultPath?: string
+  directory?: boolean
+  multiple?: boolean
+  filters?: { name: string; extensions: string[] }[]
 }
 
 export interface SaveDialogOptions {
-  title?: string;
-  defaultPath?: string;
-  filters?: { name: string; extensions: string[] }[];
+  title?: string
+  defaultPath?: string
+  filters?: { name: string; extensions: string[] }[]
 }
 
 /**
@@ -34,12 +34,12 @@ export interface SaveDialogOptions {
  */
 export async function openDialog(options: OpenDialogOptions = {}): Promise<string | string[] | null> {
   if (!isTauri()) {
-    console.warn('Dialog API is only available in Tauri. Run with: npm run tauri dev');
-    alert('Dialog API is only available when running in Tauri.\n\nRun with: npm run tauri dev');
-    return null;
+    console.warn('Dialog API is only available in Tauri. Run with: npm run tauri dev')
+    alert('Dialog API is only available when running in Tauri.\n\nRun with: npm run tauri dev')
+    return null
   }
 
-  log.debug('Opening dialog with options:', options);
+  log.debug('Opening dialog with options:', options)
   try {
     const result = await open({
       title: options.title,
@@ -47,12 +47,12 @@ export async function openDialog(options: OpenDialogOptions = {}): Promise<strin
       directory: options.directory ?? false,
       multiple: options.multiple ?? false,
       filters: options.filters,
-    });
-    log.debug('Dialog result:', result);
-    return result;
+    })
+    log.debug('Dialog result:', result)
+    return result
   } catch (error) {
-    log.error('Dialog error:', error);
-    throw error;
+    log.error('Dialog error:', error)
+    throw error
   }
 }
 
@@ -60,7 +60,7 @@ export async function openDialog(options: OpenDialogOptions = {}): Promise<strin
  * Open a folder picker dialog specifically for repositories
  */
 export async function openRepositoryDialog(): Promise<string[]> {
-  return openRepositoriesDialog('Open Repository');
+  return openRepositoriesDialog('Open Repository')
 }
 
 /**
@@ -71,10 +71,10 @@ export async function openRepositoriesDialog(title = 'Select Repositories'): Pro
     title,
     directory: true,
     multiple: true,
-  });
+  })
 
-  if (Array.isArray(result)) return result;
-  return result ? [result] : [];
+  if (Array.isArray(result)) return result
+  return result ? [result] : []
 }
 
 /**
@@ -86,12 +86,12 @@ export async function openCloneDestinationDialog(defaultPath?: string): Promise<
     directory: true,
     multiple: false,
     defaultPath,
-  });
+  })
 
   if (Array.isArray(result)) {
-    return result[0] ?? null;
+    return result[0] ?? null
   }
-  return result;
+  return result
 }
 
 /**
@@ -103,33 +103,25 @@ export async function saveDialog(options: SaveDialogOptions = {}): Promise<strin
       title: options.title,
       defaultPath: options.defaultPath,
       filters: options.filters,
-    });
-    return result;
+    })
+    return result
   } catch (error) {
-    log.error('Save dialog error:', error);
-    return null;
+    log.error('Save dialog error:', error)
+    return null
   }
 }
 
 /**
  * Show a message dialog
  */
-export async function showMessage(
-  title: string,
-  messageText: string,
-  kind: 'info' | 'warning' | 'error' = 'info'
-): Promise<void> {
-  await message(messageText, { title, kind });
+export async function showMessage(title: string, messageText: string, kind: 'info' | 'warning' | 'error' = 'info'): Promise<void> {
+  await message(messageText, { title, kind })
 }
 
 /**
  * Show a confirmation dialog with Yes/No
  */
-export async function showConfirm(
-  title: string,
-  messageText: string,
-  kind: 'info' | 'warning' | 'error' = 'info'
-): Promise<boolean> {
+export async function showConfirm(title: string, messageText: string, kind: 'info' | 'warning' | 'error' = 'info'): Promise<boolean> {
   // A rejection here means we could not ask — an IPC failure or a window
   // tearing down — so the only safe answer is "no". It also matters for the
   // callers: every destructive handler claims the shared working-tree lock
@@ -141,33 +133,24 @@ export async function showConfirm(
   // the one shared place beats wrapping each call site — that is the
   // hand-enumerated list that goes stale.
   try {
-    return await confirm(messageText, { title, kind });
+    return await confirm(messageText, { title, kind })
   } catch {
-    return false;
+    return false
   }
 }
 
 /**
  * Show an ask dialog with OK/Cancel
  */
-export async function showAsk(
-  title: string,
-  messageText: string,
-  kind: 'info' | 'warning' | 'error' = 'info'
-): Promise<boolean> {
-  return await ask(messageText, { title, kind });
+export async function showAsk(title: string, messageText: string, kind: 'info' | 'warning' | 'error' = 'info'): Promise<boolean> {
+  return await ask(messageText, { title, kind })
 }
 
 /**
  * Show a themed prompt dialog using the gn-prompt-dialog singleton.
  * Returns the entered string, or null if cancelled.
  */
-export async function showPrompt(
-  title: string,
-  messageText: string,
-  defaultValue?: string,
-  placeholder?: string
-): Promise<string | null> {
+export async function showPrompt(title: string, messageText: string, defaultValue?: string, placeholder?: string): Promise<string | null> {
   // A rejection here means we could not ask — the lazy chunk failed to load, or
   // the element blew up constructing — so the only safe answer is "no input",
   // the same as a cancel. It also matters for the callers: several claim the
@@ -179,19 +162,19 @@ export async function showPrompt(
   // that is the hand-enumerated list that goes stale. showConfirm does the same.
   try {
     // Lazy-import to avoid circular dependencies; side-effect import registers the element
-    await import('../components/dialogs/gn-prompt-dialog.ts');
+    await import('../components/dialogs/gn-prompt-dialog.ts')
 
-    type PromptDialog = import('../components/dialogs/gn-prompt-dialog.ts').GnPromptDialog;
+    type PromptDialog = import('../components/dialogs/gn-prompt-dialog.ts').GnPromptDialog
 
-    let dialog = document.querySelector<PromptDialog>('gn-prompt-dialog');
+    let dialog = document.querySelector<PromptDialog>('gn-prompt-dialog')
     if (!dialog) {
-      dialog = document.createElement('gn-prompt-dialog') as PromptDialog;
-      document.body.appendChild(dialog);
-      await dialog.updateComplete;
+      dialog = document.createElement('gn-prompt-dialog') as PromptDialog
+      document.body.appendChild(dialog)
+      await dialog.updateComplete
     }
 
-    return await dialog.open({ title, message: messageText, defaultValue, placeholder });
+    return await dialog.open({ title, message: messageText, defaultValue, placeholder })
   } catch {
-    return null;
+    return null
   }
 }

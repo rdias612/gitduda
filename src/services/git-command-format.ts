@@ -46,11 +46,8 @@ const SECRET_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   // the token itself standing.
   [/\bbearer\s+[A-Za-z0-9._\-+/=]{6,}/gi, 'Bearer ***'],
   // Anything explicitly NAMED as a secret, whatever its shape.
-  [
-    /\b(password|passwd|token|access[_-]?token|api[_-]?key|secret|authorization)([=:]\s*|\s+)\S+/gi,
-    '$1=***',
-  ],
-];
+  [/\b(password|passwd|token|access[_-]?token|api[_-]?key|secret|authorization)([=:]\s*|\s+)\S+/gi, '$1=***'],
+]
 
 /**
  * Replace anything that looks like a credential with `***`.
@@ -59,49 +56,47 @@ const SECRET_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
  * it reaches the Output panel.
  */
 export function redactSecrets(text: string): string {
-  let out = text;
+  let out = text
   for (const [pattern, replacement] of SECRET_PATTERNS) {
-    out = out.replace(pattern, replacement);
+    out = out.replace(pattern, replacement)
   }
-  return out;
+  return out
 }
 
 /** Quote an argument so a multi-word value reads as one token. */
 function quoteArg(value: string): string {
-  if (value === '') return '""';
+  if (value === '') return '""'
   if (/[\s"'\\]/.test(value)) {
-    return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+    return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
   }
-  return value;
+  return value
 }
 
 /** A string field, or undefined when absent/blank/of the wrong type. */
 function str(args: Record<string, unknown>, key: string): string | undefined {
-  const value = args[key];
-  return typeof value === 'string' && value.length > 0 ? value : undefined;
+  const value = args[key]
+  return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
 function bool(args: Record<string, unknown>, key: string): boolean {
-  return args[key] === true;
+  return args[key] === true
 }
 
 function num(args: Record<string, unknown>, key: string): number | undefined {
-  const value = args[key];
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  const value = args[key]
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
 
 /** A `paths: string[]` field, keeping only the entries that really are strings. */
 function paths(args: Record<string, unknown>): string[] {
-  const value = args['paths'];
-  return Array.isArray(value)
-    ? value.filter((p): p is string => typeof p === 'string')
-    : [];
+  const value = args['paths']
+  return Array.isArray(value) ? value.filter((p): p is string => typeof p === 'string') : []
 }
 
 /** `stash@{n}` for an index, falling back to the plain form when absent. */
 function stashRef(args: Record<string, unknown>): string {
-  const index = num(args, 'index');
-  return index === undefined ? 'stash@{0}' : `stash@{${index}}`;
+  const index = num(args, 'index')
+  return index === undefined ? 'stash@{0}' : `stash@{${index}}`
 }
 
 /**
@@ -114,219 +109,208 @@ function stashRef(args: Record<string, unknown>): string {
  * Each builder returns the argv AFTER `git`, or `undefined` when the arguments
  * it needs are missing (a line built from absent values would be a lie).
  */
-const BUILDERS: Record<
-  string,
-  (args: Record<string, unknown>) => string[] | undefined
-> = {
+const BUILDERS: Record<string, (args: Record<string, unknown>) => string[] | undefined> = {
   // --- commit ---
-  create_commit: (a) => {
-    const argv = ['commit'];
-    if (bool(a, 'amend')) argv.push('--amend');
-    if (bool(a, 'signCommit')) argv.push('-S');
-    if (bool(a, 'allowEmpty')) argv.push('--allow-empty');
-    const message = str(a, 'message');
-    if (message) argv.push('-m', message);
-    return argv;
+  create_commit: a => {
+    const argv = ['commit']
+    if (bool(a, 'amend')) argv.push('--amend')
+    if (bool(a, 'signCommit')) argv.push('-S')
+    if (bool(a, 'allowEmpty')) argv.push('--allow-empty')
+    const message = str(a, 'message')
+    if (message) argv.push('-m', message)
+    return argv
   },
-  amend_commit: (a) => {
-    const argv = ['commit', '--amend'];
-    if (bool(a, 'resetAuthor')) argv.push('--reset-author');
-    if (bool(a, 'signAmend')) argv.push('-S');
-    const message = str(a, 'message');
-    if (message) argv.push('-m', message);
-    else argv.push('--no-edit');
-    return argv;
+  amend_commit: a => {
+    const argv = ['commit', '--amend']
+    if (bool(a, 'resetAuthor')) argv.push('--reset-author')
+    if (bool(a, 'signAmend')) argv.push('-S')
+    const message = str(a, 'message')
+    if (message) argv.push('-m', message)
+    else argv.push('--no-edit')
+    return argv
   },
-  commit_merge: (a) => {
-    const argv = ['commit'];
-    const message = str(a, 'message');
-    if (message) argv.push('-m', message);
-    else argv.push('--no-edit');
-    return argv;
+  commit_merge: a => {
+    const argv = ['commit']
+    const message = str(a, 'message')
+    if (message) argv.push('-m', message)
+    else argv.push('--no-edit')
+    return argv
   },
 
   // --- staging ---
-  stage_files: (a) => {
-    const files = paths(a);
-    return files.length > 0 ? ['add', '--', ...files] : ['add', '-A'];
+  stage_files: a => {
+    const files = paths(a)
+    return files.length > 0 ? ['add', '--', ...files] : ['add', '-A']
   },
-  unstage_files: (a) => {
-    const files = paths(a);
-    return files.length > 0
-      ? ['restore', '--staged', '--', ...files]
-      : ['restore', '--staged', '.'];
+  unstage_files: a => {
+    const files = paths(a)
+    return files.length > 0 ? ['restore', '--staged', '--', ...files] : ['restore', '--staged', '.']
   },
-  discard_changes: (a) => {
-    const files = paths(a);
-    return files.length > 0 ? ['restore', '--', ...files] : undefined;
+  discard_changes: a => {
+    const files = paths(a)
+    return files.length > 0 ? ['restore', '--', ...files] : undefined
   },
 
   // --- branches / checkout ---
-  checkout: (a) => {
-    const ref = str(a, 'refName');
-    if (!ref) return undefined;
-    return bool(a, 'force') ? ['checkout', '--force', ref] : ['checkout', ref];
+  checkout: a => {
+    const ref = str(a, 'refName')
+    if (!ref) return undefined
+    return bool(a, 'force') ? ['checkout', '--force', ref] : ['checkout', ref]
   },
-  checkout_with_autostash: (a) => {
-    const ref = str(a, 'refName');
-    if (!ref) return undefined;
+  checkout_with_autostash: a => {
+    const ref = str(a, 'refName')
+    if (!ref) return undefined
     // The autostash variant is a checkout wrapped in a stash push/pop; showing
     // the checkout alone would misrepresent what the operation does to the
     // working tree, so spell out all three steps. (`&&` has nothing that needs
     // quoting, so it survives `quoteArg` as the operator it is.)
-    return bool(a, 'autoStash')
-      ? ['stash', 'push', '&&', 'git', 'checkout', ref, '&&', 'git', 'stash', 'pop']
-      : ['checkout', ref];
+    return bool(a, 'autoStash') ? ['stash', 'push', '&&', 'git', 'checkout', ref, '&&', 'git', 'stash', 'pop'] : ['checkout', ref]
   },
-  create_branch: (a) => {
-    const name = str(a, 'name');
-    if (!name) return undefined;
-    const startPoint = str(a, 'startPoint');
-    const argv = bool(a, 'checkout') ? ['checkout', '-b', name] : ['branch', name];
-    if (startPoint) argv.push(startPoint);
-    return argv;
+  create_branch: a => {
+    const name = str(a, 'name')
+    if (!name) return undefined
+    const startPoint = str(a, 'startPoint')
+    const argv = bool(a, 'checkout') ? ['checkout', '-b', name] : ['branch', name]
+    if (startPoint) argv.push(startPoint)
+    return argv
   },
-  delete_branch: (a) => {
-    const name = str(a, 'name');
-    if (!name) return undefined;
-    return ['branch', bool(a, 'force') ? '-D' : '-d', name];
+  delete_branch: a => {
+    const name = str(a, 'name')
+    if (!name) return undefined
+    return ['branch', bool(a, 'force') ? '-D' : '-d', name]
   },
-  delete_remote_branch: (a) => {
-    const name = str(a, 'name');
-    if (!name) return undefined;
-    const argv = ['push'];
-    const remote = str(a, 'remote');
-    if (remote) argv.push(remote);
-    argv.push('--delete', name);
-    return argv;
+  delete_remote_branch: a => {
+    const name = str(a, 'name')
+    if (!name) return undefined
+    const argv = ['push']
+    const remote = str(a, 'remote')
+    if (remote) argv.push(remote)
+    argv.push('--delete', name)
+    return argv
   },
-  rename_branch: (a) => {
-    const oldName = str(a, 'oldName');
-    const newName = str(a, 'newName');
-    if (!oldName || !newName) return undefined;
-    return ['branch', '-m', oldName, newName];
+  rename_branch: a => {
+    const oldName = str(a, 'oldName')
+    const newName = str(a, 'newName')
+    if (!oldName || !newName) return undefined
+    return ['branch', '-m', oldName, newName]
   },
 
   // --- merge ---
-  merge: (a) => {
-    const source = str(a, 'sourceRef');
-    if (!source) return undefined;
-    const argv = ['merge'];
-    if (bool(a, 'noFf')) argv.push('--no-ff');
-    if (bool(a, 'squash')) argv.push('--squash');
-    const message = str(a, 'message');
-    if (message) argv.push('-m', message);
-    argv.push(source);
-    return argv;
+  merge: a => {
+    const source = str(a, 'sourceRef')
+    if (!source) return undefined
+    const argv = ['merge']
+    if (bool(a, 'noFf')) argv.push('--no-ff')
+    if (bool(a, 'squash')) argv.push('--squash')
+    const message = str(a, 'message')
+    if (message) argv.push('-m', message)
+    argv.push(source)
+    return argv
   },
   abort_merge: () => ['merge', '--abort'],
 
   // --- rebase ---
-  rebase: (a) => {
-    const onto = str(a, 'onto');
-    return onto ? ['rebase', onto] : undefined;
+  rebase: a => {
+    const onto = str(a, 'onto')
+    return onto ? ['rebase', onto] : undefined
   },
   continue_rebase: () => ['rebase', '--continue'],
   abort_rebase: () => ['rebase', '--abort'],
   skip_rebase_commit: () => ['rebase', '--skip'],
 
   // --- remote transfer ---
-  fetch: (a) => {
-    const argv = ['fetch'];
-    if (bool(a, 'prune')) argv.push('--prune');
-    const remote = str(a, 'remote');
-    if (remote) argv.push(remote);
-    return argv;
+  fetch: a => {
+    const argv = ['fetch']
+    if (bool(a, 'prune')) argv.push('--prune')
+    const remote = str(a, 'remote')
+    if (remote) argv.push(remote)
+    return argv
   },
-  fetch_all_remotes: (a) => (bool(a, 'prune') ? ['fetch', '--all', '--prune'] : ['fetch', '--all']),
-  pull: (a) => {
-    const argv = ['pull'];
-    if (bool(a, 'rebase')) argv.push('--rebase');
-    const remote = str(a, 'remote');
-    const branch = str(a, 'branch');
-    if (remote) argv.push(remote);
-    if (remote && branch) argv.push(branch);
-    return argv;
+  fetch_all_remotes: a => (bool(a, 'prune') ? ['fetch', '--all', '--prune'] : ['fetch', '--all']),
+  pull: a => {
+    const argv = ['pull']
+    if (bool(a, 'rebase')) argv.push('--rebase')
+    const remote = str(a, 'remote')
+    const branch = str(a, 'branch')
+    if (remote) argv.push(remote)
+    if (remote && branch) argv.push(branch)
+    return argv
   },
-  push: (a) => {
-    const argv = ['push'];
-    if (bool(a, 'forceWithLease')) argv.push('--force-with-lease');
-    else if (bool(a, 'force')) argv.push('--force');
-    if (bool(a, 'pushTags')) argv.push('--tags');
-    if (bool(a, 'setUpstream')) argv.push('--set-upstream');
-    const remote = str(a, 'remote');
-    const branch = str(a, 'branch');
-    if (remote) argv.push(remote);
-    if (remote && branch) argv.push(branch);
-    return argv;
+  push: a => {
+    const argv = ['push']
+    if (bool(a, 'forceWithLease')) argv.push('--force-with-lease')
+    else if (bool(a, 'force')) argv.push('--force')
+    if (bool(a, 'pushTags')) argv.push('--tags')
+    if (bool(a, 'setUpstream')) argv.push('--set-upstream')
+    const remote = str(a, 'remote')
+    const branch = str(a, 'branch')
+    if (remote) argv.push(remote)
+    if (remote && branch) argv.push(branch)
+    return argv
   },
 
   // --- stash ---
-  create_stash: (a) => {
-    const argv = ['stash', 'push'];
-    if (bool(a, 'includeUntracked')) argv.push('--include-untracked');
-    const message = str(a, 'message');
-    if (message) argv.push('-m', message);
-    return argv;
+  create_stash: a => {
+    const argv = ['stash', 'push']
+    if (bool(a, 'includeUntracked')) argv.push('--include-untracked')
+    const message = str(a, 'message')
+    if (message) argv.push('-m', message)
+    return argv
   },
-  apply_stash: (a) => [
-    'stash',
-    bool(a, 'dropAfter') ? 'pop' : 'apply',
-    stashRef(a),
-  ],
-  pop_stash: (a) => ['stash', 'pop', stashRef(a)],
-  drop_stash: (a) => ['stash', 'drop', stashRef(a)],
+  apply_stash: a => ['stash', bool(a, 'dropAfter') ? 'pop' : 'apply', stashRef(a)],
+  pop_stash: a => ['stash', 'pop', stashRef(a)],
+  drop_stash: a => ['stash', 'drop', stashRef(a)],
 
   // --- reset ---
-  reset: (a) => {
-    const target = str(a, 'targetRef');
-    const mode = str(a, 'mode');
-    if (!target || !mode) return undefined;
-    return ['reset', `--${mode}`, target];
+  reset: a => {
+    const target = str(a, 'targetRef')
+    const mode = str(a, 'mode')
+    if (!target || !mode) return undefined
+    return ['reset', `--${mode}`, target]
   },
 
   // --- cherry-pick / revert ---
-  cherry_pick: (a) => {
-    const oid = str(a, 'commitOid');
-    if (!oid) return undefined;
-    const argv = ['cherry-pick'];
-    if (bool(a, 'noCommit')) argv.push('--no-commit');
-    const mainline = num(a, 'mainline');
-    if (mainline !== undefined) argv.push('-m', String(mainline));
-    argv.push(oid);
-    return argv;
+  cherry_pick: a => {
+    const oid = str(a, 'commitOid')
+    if (!oid) return undefined
+    const argv = ['cherry-pick']
+    if (bool(a, 'noCommit')) argv.push('--no-commit')
+    const mainline = num(a, 'mainline')
+    if (mainline !== undefined) argv.push('-m', String(mainline))
+    argv.push(oid)
+    return argv
   },
   continue_cherry_pick: () => ['cherry-pick', '--continue'],
   abort_cherry_pick: () => ['cherry-pick', '--abort'],
   skip_cherry_pick: () => ['cherry-pick', '--skip'],
-  revert: (a) => {
-    const oid = str(a, 'commitOid');
-    if (!oid) return undefined;
-    const argv = ['revert'];
-    const mainline = num(a, 'mainline');
-    if (mainline !== undefined) argv.push('-m', String(mainline));
-    argv.push(oid);
-    return argv;
+  revert: a => {
+    const oid = str(a, 'commitOid')
+    if (!oid) return undefined
+    const argv = ['revert']
+    const mainline = num(a, 'mainline')
+    if (mainline !== undefined) argv.push('-m', String(mainline))
+    argv.push(oid)
+    return argv
   },
   continue_revert: () => ['revert', '--continue'],
   abort_revert: () => ['revert', '--abort'],
   skip_revert: () => ['revert', '--skip'],
 
   // --- tags ---
-  create_tag: (a) => {
-    const name = str(a, 'name');
-    if (!name) return undefined;
-    const argv = ['tag'];
-    const message = str(a, 'message');
-    if (message) argv.push('-a', '-m', message);
-    argv.push(name);
-    const target = str(a, 'target');
-    if (target) argv.push(target);
-    return argv;
+  create_tag: a => {
+    const name = str(a, 'name')
+    if (!name) return undefined
+    const argv = ['tag']
+    const message = str(a, 'message')
+    if (message) argv.push('-a', '-m', message)
+    argv.push(name)
+    const target = str(a, 'target')
+    if (target) argv.push(target)
+    return argv
   },
-  delete_tag: (a) => {
-    const name = str(a, 'name');
-    return name ? ['tag', '-d', name] : undefined;
+  delete_tag: a => {
+    const name = str(a, 'name')
+    return name ? ['tag', '-d', name] : undefined
   },
   // With no explicit remote the BACKEND resolves one (the branch's push
   // config, then its upstream, then the sole remote, and only then `origin` —
@@ -335,26 +319,26 @@ const BUILDERS: Record<
   // where that matters (`git clone -o upstream`, a renamed remote). Omitting it
   // is both honest and valid git: `git push refs/tags/v1` pushes to the
   // default remote, which is what the backend resolves.
-  push_tag: (a) => {
-    const name = str(a, 'name');
-    if (!name) return undefined;
-    const argv = ['push'];
-    if (bool(a, 'force')) argv.push('--force');
-    const remote = str(a, 'remote');
-    if (remote) argv.push(remote);
-    argv.push(`refs/tags/${name}`);
-    return argv;
+  push_tag: a => {
+    const name = str(a, 'name')
+    if (!name) return undefined
+    const argv = ['push']
+    if (bool(a, 'force')) argv.push('--force')
+    const remote = str(a, 'remote')
+    if (remote) argv.push(remote)
+    argv.push(`refs/tags/${name}`)
+    return argv
   },
-  delete_remote_tag: (a) => {
-    const name = str(a, 'name');
-    if (!name) return undefined;
-    const argv = ['push'];
-    const remote = str(a, 'remote');
-    if (remote) argv.push(remote);
-    argv.push('--delete', `refs/tags/${name}`);
-    return argv;
+  delete_remote_tag: a => {
+    const name = str(a, 'name')
+    if (!name) return undefined
+    const argv = ['push']
+    const remote = str(a, 'remote')
+    if (remote) argv.push(remote)
+    argv.push('--delete', `refs/tags/${name}`)
+    return argv
   },
-};
+}
 
 /**
  * The `git` command line equivalent to an IPC command, or `undefined` when the
@@ -363,26 +347,20 @@ const BUILDERS: Record<
  * The returned line describes what git2 was asked to do — it is NOT a command
  * that ran. Callers must mark it as synthesised.
  */
-export function synthesizeGitCommand(
-  command: string,
-  args?: unknown,
-): string | undefined {
-  const build = BUILDERS[command];
-  if (!build) return undefined;
+export function synthesizeGitCommand(command: string, args?: unknown): string | undefined {
+  const build = BUILDERS[command]
+  if (!build) return undefined
 
-  const record =
-    typeof args === 'object' && args !== null
-      ? (args as Record<string, unknown>)
-      : {};
+  const record = typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}
 
-  const argv = build(record);
-  if (!argv) return undefined;
+  const argv = build(record)
+  if (!argv) return undefined
 
-  return redactSecrets(['git', ...argv.map(quoteArg)].join(' '));
+  return redactSecrets(['git', ...argv.map(quoteArg)].join(' '))
 }
 
 /** The operations `synthesizeGitCommand` covers — exported for tests. */
-export const SYNTHESIZED_COMMANDS: ReadonlyArray<string> = Object.keys(BUILDERS);
+export const SYNTHESIZED_COMMANDS: ReadonlyArray<string> = Object.keys(BUILDERS)
 
 /**
  * The git subcommands the BACKEND may really run for an operation whose
@@ -410,7 +388,7 @@ export const SYNTHESIZED_COMMANDS: ReadonlyArray<string> = Object.keys(BUILDERS)
  */
 const BACKEND_SUBCOMMANDS: Readonly<Record<string, ReadonlyArray<string>>> = {
   merge: ['commit'],
-};
+}
 
 /**
  * The git subcommand each SHELL-OUT operation runs that has no builder above.
@@ -518,7 +496,7 @@ const SHELL_OUT_SUBCOMMANDS: Readonly<Record<string, ReadonlyArray<string>>> = {
   disable_sparse_checkout: ['sparse-checkout'],
   set_sparse_checkout_patterns: ['sparse-checkout'],
   add_sparse_checkout_patterns: ['sparse-checkout'],
-};
+}
 
 /**
  * Every git subcommand a real run of `command` may carry: the one its
@@ -527,18 +505,14 @@ const SHELL_OUT_SUBCOMMANDS: Readonly<Record<string, ReadonlyArray<string>>> = {
  * `undefined` when neither is known (`set_upstream_branch` and the rest of the
  * pure-libgit2 operations), and the caller stays permissive exactly as before.
  */
-export function claimableSubcommands(
-  command: string,
-  line: string | undefined,
-): readonly string[] | undefined {
-  const own = gitSubcommand(line);
-  if (own === undefined) return SHELL_OUT_SUBCOMMANDS[command];
-  return [own, ...(BACKEND_SUBCOMMANDS[command] ?? [])];
+export function claimableSubcommands(command: string, line: string | undefined): readonly string[] | undefined {
+  const own = gitSubcommand(line)
+  if (own === undefined) return SHELL_OUT_SUBCOMMANDS[command]
+  return [own, ...(BACKEND_SUBCOMMANDS[command] ?? [])]
 }
 
 /** The shell-out operations with a declared subcommand — exported for tests. */
-export const SHELL_OUT_COMMANDS: ReadonlyArray<string> =
-  Object.keys(SHELL_OUT_SUBCOMMANDS);
+export const SHELL_OUT_COMMANDS: ReadonlyArray<string> = Object.keys(SHELL_OUT_SUBCOMMANDS)
 
 /**
  * git's own options that take a SEPARATE value argument, so the subcommand
@@ -549,15 +523,7 @@ export const SHELL_OUT_COMMANDS: ReadonlyArray<string> =
  * (push shells out with `-C` rather than a working directory), so a naive
  * "first token after git" would read `-C` as the subcommand.
  */
-const GLOBAL_OPTS_WITH_VALUE = new Set([
-  '-C',
-  '-c',
-  '--git-dir',
-  '--work-tree',
-  '--namespace',
-  '--exec-path',
-  '--config-env',
-]);
+const GLOBAL_OPTS_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--config-env'])
 
 /**
  * Split a rendered command line back into the arguments it was rendered from.
@@ -577,38 +543,38 @@ const GLOBAL_OPTS_WITH_VALUE = new Set([
  * taken literally.
  */
 function tokenizeCommandLine(line: string): string[] {
-  const tokens: string[] = [];
-  let current = '';
-  let started = false;
-  let quoted = false;
+  const tokens: string[] = []
+  let current = ''
+  let started = false
+  let quoted = false
 
   for (let i = 0; i < line.length; i++) {
-    const char = line[i];
+    const char = line[i]
     if (quoted) {
       if (char === '\\' && i + 1 < line.length) {
-        current += line[++i];
+        current += line[++i]
       } else if (char === '"') {
-        quoted = false;
+        quoted = false
       } else {
-        current += char;
+        current += char
       }
-      continue;
+      continue
     }
     if (char === '"') {
-      quoted = true;
-      started = true;
+      quoted = true
+      started = true
     } else if (/\s/.test(char)) {
-      if (started) tokens.push(current);
-      current = '';
-      started = false;
+      if (started) tokens.push(current)
+      current = ''
+      started = false
     } else {
-      current += char;
-      started = true;
+      current += char
+      started = true
     }
   }
-  if (started) tokens.push(current);
+  if (started) tokens.push(current)
 
-  return tokens;
+  return tokens
 }
 
 /**
@@ -622,22 +588,22 @@ function tokenizeCommandLine(line: string): string[] {
  * only ever makes the caller MORE conservative.
  */
 export function gitSubcommand(line: string | undefined): string | undefined {
-  if (!line) return undefined;
+  if (!line) return undefined
   // Quote-aware: a repository path with a space is ONE argument, so `-C` skips
   // the whole path rather than the first whitespace-separated piece of it.
-  const tokens = tokenizeCommandLine(line).filter((t) => t.length > 0);
-  let i = 0;
+  const tokens = tokenizeCommandLine(line).filter(t => t.length > 0)
+  let i = 0
   // Drop the program itself (`git`, or a fully qualified path to it).
-  if (i < tokens.length && /(^|[/\\])git(\.exe)?$/i.test(tokens[i])) i++;
+  if (i < tokens.length && /(^|[/\\])git(\.exe)?$/i.test(tokens[i])) i++
   while (i < tokens.length) {
-    const token = tokens[i];
+    const token = tokens[i]
     if (GLOBAL_OPTS_WITH_VALUE.has(token)) {
-      i += 2;
+      i += 2
     } else if (token.startsWith('-')) {
-      i += 1;
+      i += 1
     } else {
-      return token;
+      return token
     }
   }
-  return undefined;
+  return undefined
 }

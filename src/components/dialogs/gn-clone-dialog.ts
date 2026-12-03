@@ -3,37 +3,26 @@
  * Allows users to clone a remote repository
  */
 
-import { LitElement, html, css, nothing } from 'lit';
-import { customElement, state, query } from 'lit/decorators.js';
-import { msg } from '@lit/localize';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import {
-  isNetworkGateRefusal,
-  isOperationCancelled,
-  cloneRepository,
-  cancelClone,
-  getSubmodules,
-  updateSubmodules,
-} from '../../services/git.service.ts';
-import { openCloneDestinationDialog } from '../../services/dialog.service.ts';
-import { getFreshTokenForAccount } from '../../services/credential.service.ts';
-import { showToast } from '../../services/notification.service.ts';
-import { repositoryStore } from '../../stores/index.ts';
-import { settingsStore } from '../../stores/settings.store.ts';
-import { unifiedProfileStore } from '../../stores/unified-profile.store.ts';
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import './gn-modal.ts';
-import './gn-account-repo-picker.ts';
-import type { RepositorySelectedDetail } from './gn-account-repo-picker.ts';
-import type { GnModal } from './gn-modal.ts';
-import {
-  getAccountDisplayLabel,
-  INTEGRATION_TYPE_NAMES,
-  type IntegrationAccount,
-} from '../../types/unified-profile.types.ts';
+import { msg } from '@lit/localize'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { css, html, LitElement, nothing } from 'lit'
+import { customElement, query, state } from 'lit/decorators.js'
+import { getFreshTokenForAccount } from '../../services/credential.service.ts'
+import { openCloneDestinationDialog } from '../../services/dialog.service.ts'
+import { cancelClone, cloneRepository, getSubmodules, isNetworkGateRefusal, isOperationCancelled, updateSubmodules } from '../../services/git.service.ts'
+import { showToast } from '../../services/notification.service.ts'
+import { repositoryStore } from '../../stores/index.ts'
+import { settingsStore } from '../../stores/settings.store.ts'
+import { unifiedProfileStore } from '../../stores/unified-profile.store.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import './gn-modal.ts'
+import './gn-account-repo-picker.ts'
+import { getAccountDisplayLabel, INTEGRATION_TYPE_NAMES, type IntegrationAccount } from '../../types/unified-profile.types.ts'
+import type { RepositorySelectedDetail } from './gn-account-repo-picker.ts'
+import type { GnModal } from './gn-modal.ts'
 
 /** Where the repository to clone comes from. */
-type CloneSource = 'url' | 'account';
+type CloneSource = 'url' | 'account'
 
 /**
  * Extract the parent directory from a repository path (supporting both POSIX
@@ -41,38 +30,34 @@ type CloneSource = 'url' | 'account';
  * or has no valid parent directory.
  */
 function getParentDirectory(repoPath: string): string {
-  const trimmed = repoPath.trim();
-  if (!trimmed) return '';
+  const trimmed = repoPath.trim()
+  if (!trimmed) return ''
 
   // Strip trailing separators while preserving root ("/" or "C:\").
-  let normalized = trimmed;
-  while (
-    normalized.length > 1 &&
-    (normalized.endsWith('/') || normalized.endsWith('\\')) &&
-    !/^[A-Za-z]:[/\\]$/.test(normalized)
-  ) {
-    normalized = normalized.slice(0, -1);
+  let normalized = trimmed
+  while (normalized.length > 1 && (normalized.endsWith('/') || normalized.endsWith('\\')) && !/^[A-Za-z]:[/\\]$/.test(normalized)) {
+    normalized = normalized.slice(0, -1)
   }
 
   // Already at filesystem root ("/" or "C:\"): no valid parent directory.
   if (normalized === '/' || normalized === '\\' || /^[A-Za-z]:[/\\]$/.test(normalized)) {
-    return '';
+    return ''
   }
 
-  const lastSepIndex = Math.max(normalized.lastIndexOf('/'), normalized.lastIndexOf('\\'));
+  const lastSepIndex = Math.max(normalized.lastIndexOf('/'), normalized.lastIndexOf('\\'))
   if (lastSepIndex < 0) {
-    return '';
+    return ''
   }
 
   if (lastSepIndex === 0) {
-    return normalized[0];
+    return normalized[0]
   }
 
   if (lastSepIndex === 2 && /^[A-Za-z]:$/.test(normalized.slice(0, 2))) {
-    return normalized.slice(0, 3);
+    return normalized.slice(0, 3)
   }
 
-  return normalized.slice(0, lastSepIndex);
+  return normalized.slice(0, lastSepIndex)
 }
 
 /**
@@ -80,21 +65,21 @@ function getParentDirectory(repoPath: string): string {
  * directory, falling back to the user's configured default clone path.
  */
 function resolveDefaultCloneDestination(): string {
-  const activeRepoPath = repositoryStore.getState().getActiveRepository()?.repository.path;
+  const activeRepoPath = repositoryStore.getState().getActiveRepository()?.repository.path
   if (activeRepoPath) {
-    const parent = getParentDirectory(activeRepoPath);
-    if (parent) return parent;
+    const parent = getParentDirectory(activeRepoPath)
+    if (parent) return parent
   }
-  return settingsStore.getState().defaultClonePath;
+  return settingsStore.getState().defaultClonePath
 }
 
 interface CloneProgress {
-  stage: string;
-  receivedObjects: number;
-  totalObjects: number;
-  indexedObjects: number;
-  receivedBytes: number;
-  percent: number;
+  stage: string
+  receivedObjects: number
+  totalObjects: number
+  indexedObjects: number
+  receivedBytes: number
+  percent: number
 }
 
 @customElement('gn-clone-dialog')
@@ -293,20 +278,20 @@ export class GnCloneDialog extends LitElement {
         cursor: not-allowed;
       }
     `,
-  ];
+  ]
 
   /**
    * Which source block is showing. The account picker is only rendered — and
    * therefore only fetches — while it is selected, so opening the dialog never
    * calls a provider API on its own.
    */
-  @state() private source: CloneSource = 'url';
+  @state() private source: CloneSource = 'url'
   /** "owner/name" of the repository picked from an account, for confirmation. */
-  @state() private selectedRepoLabel = '';
+  @state() private selectedRepoLabel = ''
   /** Configured Git hosting accounts available for the "From URL" account selector. */
-  @state() private accounts: IntegrationAccount[] = [];
+  @state() private accounts: IntegrationAccount[] = []
   /** Account explicitly chosen in the "From URL" tab (empty string = auto-detect). */
-  @state() private urlAccountId = '';
+  @state() private urlAccountId = ''
   /**
    * The account the URL was picked from in the "From account" tab. The clone
    * authenticates as THIS account: resolving a token from the URL's host alone
@@ -315,18 +300,18 @@ export class GnCloneDialog extends LitElement {
    * the wrong identity fails as "not found". Cleared whenever the URL is typed
    * over, because the typed URL may belong to someone else entirely.
    */
-  private pickedAccount: IntegrationAccount | null = null;
-  @state() private url = '';
-  @state() private destination = '';
-  @state() private repoName = '';
-  @state() private depth: number | null = null;
-  @state() private filter: string | null = null;
-  @state() private singleBranch = false;
+  private pickedAccount: IntegrationAccount | null = null
+  @state() private url = ''
+  @state() private destination = ''
+  @state() private repoName = ''
+  @state() private depth: number | null = null
+  @state() private filter: string | null = null
+  @state() private singleBranch = false
   /** Empty means "whatever the remote's HEAD points at" -- the default branch. */
-  @state() private branch = '';
-  @state() private cloneSubmodules = false;
-  @state() private recurseSubmodules = false;
-  @state() private isCloning = false;
+  @state() private branch = ''
+  @state() private cloneSubmodules = false
+  @state() private recurseSubmodules = false
+  @state() private isCloning = false
   /**
    * The clone SUCCEEDED and the dialog is in its brief close delay.
    *
@@ -337,9 +322,9 @@ export class GnCloneDialog extends LitElement {
    * "Cancel Clone", and Escape or the × fired a cancel request for an
    * operation that had already succeeded and been added to the store.
    */
-  @state() private isComplete = false;
+  @state() private isComplete = false
   /** Set while a cancellation request is in flight, so Cancel cannot be spammed. */
-  @state() private isCancelling = false;
+  @state() private isCancelling = false
   /**
    * The clone itself is done and the submodules are being fetched.
    *
@@ -347,15 +332,15 @@ export class GnCloneDialog extends LitElement {
    * open, so nothing here may report a failure as a failed clone, and
    * dismissing the dialog must leave that repository alone.
    */
-  @state() private submodulePhase = false;
-  @state() private progress = 0;
-  @state() private progressText = '';
-  @state() private error = '';
+  @state() private submodulePhase = false
+  @state() private progress = 0
+  @state() private progressText = ''
+  @state() private error = ''
 
-  @query('gn-modal') private modal!: GnModal;
+  @query('gn-modal') private modal!: GnModal
 
-  private unlistenProgress?: UnlistenFn;
-  private unsubscribeProfileStore?: () => void;
+  private unlistenProgress?: UnlistenFn
+  private unsubscribeProfileStore?: () => void
 
   /**
    * Identifies the submodule phase currently owned by this dialog session.
@@ -365,43 +350,43 @@ export class GnCloneDialog extends LitElement {
    * run report through a toast instead of writing progress into -- or closing
    * -- the session that replaced it.
    */
-  private submoduleRunId = 0;
+  private submoduleRunId = 0
   /** The dialog was dismissed while the submodule phase was still running. */
-  private submoduleDetached = false;
+  private submoduleDetached = false
 
   /**
    * The user was sent to the accounts manager from the picker and is owed a
    * return trip to this dialog when that manager closes.
    */
-  private returnAfterAccounts = false;
+  private returnAfterAccounts = false
 
   connectedCallback(): void {
-    super.connectedCallback();
-    this.unsubscribeProfileStore = unifiedProfileStore.subscribe(() => this.syncAccounts());
-    this.syncAccounts();
+    super.connectedCallback()
+    this.unsubscribeProfileStore = unifiedProfileStore.subscribe(() => this.syncAccounts())
+    this.syncAccounts()
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    this.unsubscribeProfileStore?.();
-    this.unsubscribeProfileStore = undefined;
+    super.disconnectedCallback()
+    this.unsubscribeProfileStore?.()
+    this.unsubscribeProfileStore = undefined
     // A return trip belongs to a dialog that is still on screen.
-    this.stopWaitingForAccountsManager();
+    this.stopWaitingForAccountsManager()
   }
 
   private syncAccounts(): void {
     this.accounts = unifiedProfileStore
       .getState()
-      .accounts.filter((account) => account.integrationType !== 'oidc')
+      .accounts.filter(account => account.integrationType !== 'oidc')
       .sort((a, b) => {
-        const providerCmp = a.integrationType.localeCompare(b.integrationType);
-        if (providerCmp !== 0) return providerCmp;
-        if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
-        return getAccountDisplayLabel(a).localeCompare(getAccountDisplayLabel(b));
-      });
+        const providerCmp = a.integrationType.localeCompare(b.integrationType)
+        if (providerCmp !== 0) return providerCmp
+        if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1
+        return getAccountDisplayLabel(a).localeCompare(getAccountDisplayLabel(b))
+      })
 
-    if (this.urlAccountId && !this.accounts.some((account) => account.id === this.urlAccountId)) {
-      this.urlAccountId = '';
+    if (this.urlAccountId && !this.accounts.some(account => account.id === this.urlAccountId)) {
+      this.urlAccountId = ''
     }
   }
 
@@ -409,83 +394,83 @@ export class GnCloneDialog extends LitElement {
     // A clone already in flight owns this component; reset() would
     // clear `isCloning` and re-enable the button for a second concurrent run,
     // and the first run's close() would then yank shut the reopened session.
-    if (this.isCloning) return;
-    this.reset();
-    this.destination = resolveDefaultCloneDestination();
-    this.modal.open = true;
+    if (this.isCloning) return
+    this.reset()
+    this.destination = resolveDefaultCloneDestination()
+    this.modal.open = true
   }
 
   public close(): void {
-    this.modal.open = false;
+    this.modal.open = false
     // Cleared HERE, not just on the failure paths. The success branch closes
     // via setTimeout without clearing it, so `isCloning` stayed true for the
     // life of the component — and open()'s re-entrancy guard returns before
     // reset() can clear it, which made "Clone Repository" silently dead for
     // the rest of the session after the first successful clone.
-    this.isCloning = false;
-    this.isCancelling = false;
-    this.isComplete = false;
-    this.submodulePhase = false;
-    this.cleanupListener();
+    this.isCloning = false
+    this.isCancelling = false
+    this.isComplete = false
+    this.submodulePhase = false
+    this.cleanupListener()
   }
 
   private cleanupListener(): void {
     if (this.unlistenProgress) {
-      this.unlistenProgress();
-      this.unlistenProgress = undefined;
+      this.unlistenProgress()
+      this.unlistenProgress = undefined
     }
   }
 
   private reset(): void {
-    this.source = 'url';
-    this.selectedRepoLabel = '';
-    this.urlAccountId = '';
-    this.pickedAccount = null;
-    this.url = '';
-    this.destination = '';
-    this.repoName = '';
-    this.depth = null;
-    this.branch = '';
-    this.cloneSubmodules = false;
-    this.recurseSubmodules = false;
-    this.isCloning = false;
-    this.isCancelling = false;
-    this.isComplete = false;
-    this.submodulePhase = false;
-    this.progress = 0;
-    this.progressText = '';
-    this.error = '';
+    this.source = 'url'
+    this.selectedRepoLabel = ''
+    this.urlAccountId = ''
+    this.pickedAccount = null
+    this.url = ''
+    this.destination = ''
+    this.repoName = ''
+    this.depth = null
+    this.branch = ''
+    this.cloneSubmodules = false
+    this.recurseSubmodules = false
+    this.isCloning = false
+    this.isCancelling = false
+    this.isComplete = false
+    this.submodulePhase = false
+    this.progress = 0
+    this.progressText = ''
+    this.error = ''
     // Any submodule phase still running belongs to the session being thrown
     // away: it must report through a toast rather than into this one.
-    this.submoduleRunId += 1;
+    this.submoduleRunId += 1
     // A reset throws away the session the return trip was for.
-    this.stopWaitingForAccountsManager();
-    this.cleanupListener();
+    this.stopWaitingForAccountsManager()
+    this.cleanupListener()
   }
 
   private handleUrlChange(e: Event): void {
-    const input = e.target as HTMLInputElement;
-    this.url = input.value;
-    this.repoName = this.extractRepoName(this.url);
-    this.error = '';
+    const input = e.target as HTMLInputElement
+    this.url = input.value
+    this.repoName = this.extractRepoName(this.url)
+    this.error = ''
     // Typing over the URL means the picked repository is no longer what will
     // be cloned, so its confirmation line must not keep claiming otherwise —
     // and the picked account's token must not be sent to whatever host the
     // typed URL names (while preserving any explicit From URL account choice).
-    this.selectedRepoLabel = '';
-    this.pickedAccount = null;
+    this.selectedRepoLabel = ''
+    this.pickedAccount = null
   }
 
   private handleUrlAccountChange(e: Event): void {
-    const select = e.target as HTMLSelectElement;
-    this.urlAccountId = select.value;
+    const select = e.target as HTMLSelectElement
+    this.urlAccountId = select.value
   }
 
   /** Switch between pasting a URL and picking from a connected account. */
   private handleSourceChange(source: CloneSource): void {
-    if (this.isCloning || this.source === source) return;
-    this.source = source;
-    this.error = '';
+    if (this.isCloning || this.source === source) return
+    this.source = source
+    this.error = ''
   }
 
   /**
@@ -494,18 +479,18 @@ export class GnCloneDialog extends LitElement {
    * cancellation, token resolution) runs completely unchanged.
    */
   private handleRepositorySelected(e: CustomEvent<RepositorySelectedDetail>): void {
-    const repo = e.detail?.repository;
-    if (!repo) return;
-    this.url = repo.cloneUrl;
+    const repo = e.detail?.repository
+    if (!repo) return
+    this.url = repo.cloneUrl
     // The provider's own name, not one parsed back out of the URL: a GitLab
     // project's path segment and its display name can differ.
-    this.repoName = this.extractRepoName(repo.cloneUrl) || repo.name;
-    this.selectedRepoLabel = repo.fullName;
-    this.pickedAccount = e.detail.account ?? null;
+    this.repoName = this.extractRepoName(repo.cloneUrl) || repo.name
+    this.selectedRepoLabel = repo.fullName
+    this.pickedAccount = e.detail.account ?? null
     if (!this.destination) {
-      this.destination = resolveDefaultCloneDestination();
+      this.destination = resolveDefaultCloneDestination()
     }
-    this.error = '';
+    this.error = ''
   }
 
   /**
@@ -528,16 +513,14 @@ export class GnCloneDialog extends LitElement {
    * cloning dialog — the exact trap this handler exists to avoid.
    */
   private handleManageAccounts(e: Event): void {
-    e.stopPropagation();
-    if (this.isCloning) return;
-    this.returnAfterAccounts = true;
-    window.addEventListener('profile-manager-closed', this.handleAccountsManagerClosed);
+    e.stopPropagation()
+    if (this.isCloning) return
+    this.returnAfterAccounts = true
+    window.addEventListener('profile-manager-closed', this.handleAccountsManagerClosed)
     // close(), NOT reset(): the URL, destination and options the user has
     // already filled in are the clone they were in the middle of.
-    this.close();
-    this.dispatchEvent(
-      new CustomEvent('manage-accounts', { bubbles: true, composed: true }),
-    );
+    this.close()
+    this.dispatchEvent(new CustomEvent('manage-accounts', { bubbles: true, composed: true }))
   }
 
   /**
@@ -547,141 +530,136 @@ export class GnCloneDialog extends LitElement {
    * account's repositories without another round trip.
    */
   private readonly handleAccountsManagerClosed = (): void => {
-    this.stopWaitingForAccountsManager();
-    if (this.isCloning) return;
-    this.source = 'account';
-    this.error = '';
+    this.stopWaitingForAccountsManager()
+    if (this.isCloning) return
+    this.source = 'account'
+    this.error = ''
     if (!this.destination) {
-      this.destination = resolveDefaultCloneDestination();
+      this.destination = resolveDefaultCloneDestination()
     }
-    this.modal.open = true;
-  };
+    this.modal.open = true
+  }
 
   private stopWaitingForAccountsManager(): void {
-    if (!this.returnAfterAccounts) return;
-    this.returnAfterAccounts = false;
-    window.removeEventListener('profile-manager-closed', this.handleAccountsManagerClosed);
+    if (!this.returnAfterAccounts) return
+    this.returnAfterAccounts = false
+    window.removeEventListener('profile-manager-closed', this.handleAccountsManagerClosed)
   }
 
   private handleDestinationChange(e: Event): void {
-    const input = e.target as HTMLInputElement;
-    this.destination = input.value;
-    this.error = '';
+    const input = e.target as HTMLInputElement
+    this.destination = input.value
+    this.error = ''
   }
 
   private handleDepthChange(e: Event): void {
-    const input = e.target as HTMLInputElement;
-    const value = input.value.trim();
-    this.depth = value ? parseInt(value, 10) || null : null;
-    this.error = '';
+    const input = e.target as HTMLInputElement
+    const value = input.value.trim()
+    this.depth = value ? parseInt(value, 10) || null : null
+    this.error = ''
   }
 
   private handleBranchChange(e: Event): void {
-    const input = e.target as HTMLInputElement;
-    this.branch = input.value;
-    this.error = '';
+    const input = e.target as HTMLInputElement
+    this.branch = input.value
+    this.error = ''
   }
 
   private extractRepoName(url: string): string {
-    if (!url) return '';
+    if (!url) return ''
 
     // Handle various URL formats
     // https://github.com/user/repo.git
     // git@github.com:user/repo.git
     // https://github.com/user/repo
 
-    let name = url.trim();
+    let name = url.trim()
 
     // Remove trailing .git
     if (name.endsWith('.git')) {
-      name = name.slice(0, -4);
+      name = name.slice(0, -4)
     }
 
     // Remove trailing slash
     if (name.endsWith('/')) {
-      name = name.slice(0, -1);
+      name = name.slice(0, -1)
     }
 
     // Get last segment
-    const segments = name.split(/[/:]/).filter(Boolean);
-    return segments[segments.length - 1] || '';
+    const segments = name.split(/[/:]/).filter(Boolean)
+    return segments[segments.length - 1] || ''
   }
 
   private async handleBrowse(): Promise<void> {
-    const path = await openCloneDestinationDialog(this.destination || undefined);
+    const path = await openCloneDestinationDialog(this.destination || undefined)
     if (path) {
-      this.destination = path;
+      this.destination = path
     }
   }
 
   private formatBytes(bytes: number): string {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    if (bytes < 1024) return `${bytes} B`
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
   }
 
   private async handleClone(): Promise<void> {
     if (!this.url.trim()) {
-      this.error = 'Please enter a repository URL';
-      return;
+      this.error = 'Please enter a repository URL'
+      return
     }
 
     if (!this.destination.trim()) {
-      this.error = 'Please select a destination folder';
-      return;
+      this.error = 'Please select a destination folder'
+      return
     }
 
     // Mirrors the backend's own check (commands/repository.rs clone_repository)
     // so the user is told before a round trip; the backend keeps rejecting
     // these regardless of what the dialog sends.
-    const branch = this.branch.trim();
+    const branch = this.branch.trim()
     if (branch && (branch.startsWith('-') || /[\r\n]/.test(branch))) {
-      this.error = "Branch name must not start with '-' or contain line breaks";
-      return;
+      this.error = "Branch name must not start with '-' or contain line breaks"
+      return
     }
 
-    this.isCloning = true;
-    this.progress = 0;
-    this.progressText = 'Starting clone...';
-    this.error = '';
+    this.isCloning = true
+    this.progress = 0
+    this.progressText = 'Starting clone...'
+    this.error = ''
 
     try {
       // Set up progress listener before starting clone
-      this.unlistenProgress = await listen<CloneProgress>('clone-progress', (event) => {
-        const { stage, receivedObjects, totalObjects, receivedBytes, percent } = event.payload;
-        this.progress = percent;
+      this.unlistenProgress = await listen<CloneProgress>('clone-progress', event => {
+        const { stage, receivedObjects, totalObjects, receivedBytes, percent } = event.payload
+        this.progress = percent
 
         if (stage === 'Complete') {
-          this.progressText = 'Clone complete!';
+          this.progressText = 'Clone complete!'
         } else if (totalObjects > 0) {
-          this.progressText = `${stage}: ${receivedObjects}/${totalObjects} (${this.formatBytes(receivedBytes)})`;
+          this.progressText = `${stage}: ${receivedObjects}/${totalObjects} (${this.formatBytes(receivedBytes)})`
         } else {
-          this.progressText = stage;
+          this.progressText = stage
         }
-      });
+      })
 
       // Construct full path with repo name
-      const fullPath = this.repoName
-        ? `${this.destination}/${this.repoName}`
-        : this.destination;
+      const fullPath = this.repoName ? `${this.destination}/${this.repoName}` : this.destination
 
-      const trimmedUrl = this.url.trim();
-      const urlAccount =
-        this.source === 'url' && this.urlAccountId
-          ? (this.accounts.find((account) => account.id === this.urlAccountId) ?? null)
-          : null;
+      const trimmedUrl = this.url.trim()
+      const urlAccount = this.source === 'url' && this.urlAccountId ? (this.accounts.find(account => account.id === this.urlAccountId) ?? null) : null
 
-      let explicitAccountToken: string | undefined;
+      let explicitAccountToken: string | undefined
       if (this.source === 'url' && urlAccount && /^https:\/\//i.test(trimmedUrl)) {
-        const token = await getFreshTokenForAccount(urlAccount);
+        const token = await getFreshTokenForAccount(urlAccount)
         if (!token) {
-          this.error = `Selected account "${getAccountDisplayLabel(urlAccount)}" has no stored access token. Reconnect it or add a Personal Access Token in Profiles & Accounts.`;
-          this.isCloning = false;
-          this.isCancelling = false;
-          this.cleanupListener();
-          return;
+          this.error = `Selected account "${getAccountDisplayLabel(urlAccount)}" has no stored access token. Reconnect it or add a Personal Access Token in Profiles & Accounts.`
+          this.isCloning = false
+          this.isCancelling = false
+          this.cleanupListener()
+          return
         }
-        explicitAccountToken = token;
+        explicitAccountToken = token
       }
 
       const result = await cloneRepository(
@@ -711,34 +689,34 @@ export class GnCloneDialog extends LitElement {
               // Clone as the account the repository was picked from, when it was.
               account: this.pickedAccount,
             },
-      );
+      )
 
       if (result.success && result.data) {
-        this.progress = 100;
-        this.progressText = 'Clone complete!';
-        this.isComplete = true;
+        this.progress = 100
+        this.progressText = 'Clone complete!'
+        this.isComplete = true
         // A cancel that reached the backend after the clone had already
         // finished (it reaps a child that has succeeded) still returns success
         // here. Left set, `isCancelling` keeps the footer button disabled for
         // the whole submodule phase, so the dialog cannot be closed.
-        this.isCancelling = false;
+        this.isCancelling = false
 
         // Add the repository to the store FIRST: the submodule phase below runs
         // against a repository that is already open, so however that phase
         // ends the user keeps the clone they asked for.
-        const store = repositoryStore.getState();
-        store.addRepository(result.data);
+        const store = repositoryStore.getState()
+        store.addRepository(result.data)
 
         if (this.cloneSubmodules) {
           // 'detached' means the dialog was dismissed during the phase, or
           // reset into a new session: closing it here would yank that one shut.
-          if ((await this.runSubmodulePhase(result.data.path)) !== 'close') return;
+          if ((await this.runSubmodulePhase(result.data.path)) !== 'close') return
         }
 
         // Close dialog after a brief delay
         setTimeout(() => {
-          this.close();
-        }, 500);
+          this.close()
+        }, 500)
       } else {
         // The gate already explained a block, a declined confirm is the
         // user's own decision, and a cancelled clone is the user's own Cancel
@@ -746,28 +724,28 @@ export class GnCloneDialog extends LitElement {
         // click back to them as a failure. `isOperationCancelled` is the code
         // fetch, pull and push already return for the same click.
         if (!isNetworkGateRefusal(result.error) && !isOperationCancelled(result.error)) {
-          this.error = result.error?.message ?? 'Failed to clone repository';
+          this.error = result.error?.message ?? 'Failed to clone repository'
         } else {
-          this.progressText = '';
+          this.progressText = ''
           // The progress section vanishes when `isCloning` clears below, so
           // the cancel has to be acknowledged somewhere or the user's click
           // leaves no trace — the same toast fetch, pull and push show for
           // theirs. A gate refusal is not toasted: it announced itself already.
           if (isOperationCancelled(result.error)) {
-            showToast('Clone cancelled', 'info');
+            showToast('Clone cancelled', 'info')
           }
         }
-        this.isCloning = false;
+        this.isCloning = false
         // Cleared alongside isCloning: leaving it set keeps Cancel disabled, so
         // the dialog the cancellation was meant to release stays stuck.
-        this.isCancelling = false;
-        this.cleanupListener();
+        this.isCancelling = false
+        this.cleanupListener()
       }
     } catch (err) {
-      this.error = err instanceof Error ? err.message : 'Unknown error occurred';
-      this.isCloning = false;
-      this.isCancelling = false;
-      this.cleanupListener();
+      this.error = err instanceof Error ? err.message : 'Unknown error occurred'
+      this.isCloning = false
+      this.isCancelling = false
+      this.cleanupListener()
     }
   }
 
@@ -783,67 +761,61 @@ export class GnCloneDialog extends LitElement {
    * leave it alone because it is no longer this run's to close.
    */
   private async runSubmodulePhase(repoPath: string): Promise<'close' | 'detached'> {
-    const runId = ++this.submoduleRunId;
-    this.submoduleDetached = false;
-    this.submodulePhase = true;
-    this.progress = 100;
-    this.progressText = 'Checking for submodules...';
+    const runId = ++this.submoduleRunId
+    this.submoduleDetached = false
+    this.submodulePhase = true
+    this.progress = 100
+    this.progressText = 'Checking for submodules...'
 
-    const name = this.repoName || repoPath;
+    const name = this.repoName || repoPath
 
     // Listed first so a repository without submodules never reaches the
     // network gate: prompting to confirm a network operation that has nothing
     // to fetch would be a confirm for no reason.
-    const listed = await getSubmodules(repoPath);
+    const listed = await getSubmodules(repoPath)
     if (!listed.success) {
-      return this.reportSubmoduleFailure(
-        runId,
-        listed.error?.message ?? 'the submodule list could not be read',
-      );
+      return this.reportSubmoduleFailure(runId, listed.error?.message ?? 'the submodule list could not be read')
     }
 
-    const count = listed.data?.length ?? 0;
+    const count = listed.data?.length ?? 0
     if (count === 0) {
       if (!this.isDetached(runId)) {
-        this.progressText = 'No submodules to clone.';
-        this.submodulePhase = false;
-        return 'close';
+        this.progressText = 'No submodules to clone.'
+        this.submodulePhase = false
+        return 'close'
       }
-      return 'detached';
+      return 'detached'
     }
 
-    const label = count === 1 ? '1 submodule' : `${count} submodules`;
+    const label = count === 1 ? '1 submodule' : `${count} submodules`
     if (!this.isDetached(runId)) {
-      this.progressText = `Cloning ${label}...`;
+      this.progressText = `Cloning ${label}...`
     }
 
-    const updated = await updateSubmodules(repoPath, { init: true, recursive: true });
+    const updated = await updateSubmodules(repoPath, { init: true, recursive: true })
 
     if (updated.success) {
       if (this.isDetached(runId)) {
         // The dialog is gone, so the only place left to say this is a toast.
-        showToast(`Cloned ${label} into ${name}.`, 'success');
-        return 'detached';
+        showToast(`Cloned ${label} into ${name}.`, 'success')
+        return 'detached'
       }
-      this.progressText = `Cloned ${label}.`;
-      this.submodulePhase = false;
-      return 'close';
+      this.progressText = `Cloned ${label}.`
+      this.submodulePhase = false
+      return 'close'
     }
 
     if (isNetworkGateRefusal(updated.error)) {
       // The gate already explained a block, and a declined confirm is the
       // user's own decision, so neither is reported again. The clone itself
       // stands either way.
-      if (this.isDetached(runId)) return 'detached';
-      this.progressText = 'Submodules were not cloned.';
-      this.submodulePhase = false;
-      return 'close';
+      if (this.isDetached(runId)) return 'detached'
+      this.progressText = 'Submodules were not cloned.'
+      this.submodulePhase = false
+      return 'close'
     }
 
-    return this.reportSubmoduleFailure(
-      runId,
-      updated.error?.message ?? 'the submodules could not be cloned',
-    );
+    return this.reportSubmoduleFailure(runId, updated.error?.message ?? 'the submodules could not be cloned')
   }
 
   /**
@@ -853,7 +825,7 @@ export class GnCloneDialog extends LitElement {
    * owns; it reports through a toast instead.
    */
   private isDetached(runId: number): boolean {
-    return this.submoduleDetached || runId !== this.submoduleRunId;
+    return this.submoduleDetached || runId !== this.submoduleRunId
   }
 
   /**
@@ -866,17 +838,13 @@ export class GnCloneDialog extends LitElement {
    * silent error path this must not become.
    */
   private reportSubmoduleFailure(runId: number, message: string): 'close' | 'detached' {
-    showToast(
-      `The repository was cloned, but its submodules were not: ${message}. Use Submodules to retry.`,
-      'warning',
-      10000,
-    );
+    showToast(`The repository was cloned, but its submodules were not: ${message}. Use Submodules to retry.`, 'warning', 10000)
 
-    if (this.isDetached(runId)) return 'detached';
+    if (this.isDetached(runId)) return 'detached'
 
-    this.submodulePhase = false;
-    this.progressText = '';
-    return 'close';
+    this.submodulePhase = false
+    this.progressText = ''
+    return 'close'
   }
 
   /**
@@ -888,12 +856,9 @@ export class GnCloneDialog extends LitElement {
    * toast once it lands.
    */
   private handleDetachSubmodules(): void {
-    this.submoduleDetached = true;
-    showToast(
-      'Repository opened. Its submodules are still being cloned in the background.',
-      'info',
-    );
-    this.close();
+    this.submoduleDetached = true
+    showToast('Repository opened. Its submodules are still being cloned in the background.', 'info')
+    this.close()
   }
 
   private handleModalClose(): void {
@@ -904,20 +869,20 @@ export class GnCloneDialog extends LitElement {
     // cancellation and no timeout, a hung clone locked the modal for the life of
     // the app.
     if (this.isCloning && !this.isComplete) {
-      this.modal.open = true;
-      void this.handleCancelClone();
-      return;
+      this.modal.open = true
+      void this.handleCancelClone()
+      return
     }
 
     // The clone is done and only submodules are outstanding. Cancelling the
     // clone here would be wrong (there is nothing left to cancel) and reset()
     // alone would leave the phase writing into a discarded session.
     if (this.submodulePhase) {
-      this.handleDetachSubmodules();
-      return;
+      this.handleDetachSubmodules()
+      return
     }
 
-    this.reset();
+    this.reset()
   }
 
   /**
@@ -929,25 +894,25 @@ export class GnCloneDialog extends LitElement {
    * dialog.
    */
   private async handleCancelClone(): Promise<void> {
-    if (this.isCancelling) return;
+    if (this.isCancelling) return
 
-    this.isCancelling = true;
-    this.progressText = 'Cancelling…';
+    this.isCancelling = true
+    this.progressText = 'Cancelling…'
 
-    const result = await cancelClone();
+    const result = await cancelClone()
     if (!result.success) {
       // The dialog stays open, so the failure belongs inline rather than in a
       // toast — and Cancel must become pressable again.
-      this.isCancelling = false;
-      this.progressText = '';
-      this.error = result.error?.message ?? 'Failed to cancel the clone';
+      this.isCancelling = false
+      this.progressText = ''
+      this.error = result.error?.message ?? 'Failed to cancel the clone'
     }
   }
 
   private get fullPath(): string {
-    if (!this.destination) return '';
-    if (!this.repoName) return this.destination;
-    return `${this.destination}/${this.repoName}`;
+    if (!this.destination) return ''
+    if (!this.repoName) return this.destination
+    return `${this.destination}/${this.repoName}`
   }
 
   private get canClone(): boolean {
@@ -955,17 +920,12 @@ export class GnCloneDialog extends LitElement {
     // the partial-success warning both release `isCloning` while the clone
     // that already landed in this destination is finished, and a second clone
     // into the same path could only fail.
-    return Boolean(
-      this.url.trim() && this.destination.trim() && !this.isCloning && !this.isComplete,
-    );
+    return Boolean(this.url.trim() && this.destination.trim() && !this.isCloning && !this.isComplete)
   }
 
   render() {
     return html`
-      <gn-modal
-        modalTitle="Clone Repository"
-        @close=${this.handleModalClose}
-      >
+      <gn-modal modalTitle="Clone Repository" @close=${this.handleModalClose}>
         <div class="form">
           <!-- Source selection. Deliberately a self-contained block above the
                URL/options rows rather than edits woven through them.
@@ -980,138 +940,58 @@ export class GnCloneDialog extends LitElement {
                Enter/Space by the browser itself, and match the pattern the
                account picker's own repository rows already use. -->
           <div class="source-tabs" role="group" aria-label="Repository source">
-            <button
-              class="source-tab"
-              type="button"
-              id="source-url"
-              aria-pressed=${this.source === 'url'}
-              @click=${() => this.handleSourceChange('url')}
-              ?disabled=${this.isCloning}
-            >
-              From URL
-            </button>
-            <button
-              class="source-tab"
-              type="button"
-              id="source-account"
-              aria-pressed=${this.source === 'account'}
-              @click=${() => this.handleSourceChange('account')}
-              ?disabled=${this.isCloning}
-            >
-              From account
-            </button>
+            <button class="source-tab" type="button" id="source-url" aria-pressed=${this.source === 'url'} @click=${() => this.handleSourceChange('url')} ?disabled=${this.isCloning}>From URL</button>
+            <button class="source-tab" type="button" id="source-account" aria-pressed=${this.source === 'account'} @click=${() => this.handleSourceChange('account')} ?disabled=${this.isCloning}>From account</button>
           </div>
 
-          ${this.source === 'account'
-            ? html`
-                <gn-account-repo-picker
-                  ?disabled=${this.isCloning}
-                  @repository-selected=${this.handleRepositorySelected}
-                  @manage-accounts=${this.handleManageAccounts}
-                ></gn-account-repo-picker>
-                ${this.selectedRepoLabel
-                  ? html`<div class="repo-name-preview">
-                      Selected: ${this.selectedRepoLabel}
-                    </div>`
-                  : nothing}
-              `
-            : this.accounts.length > 0
+          ${
+            this.source === 'account'
               ? html`
-                  <div class="field">
-                    <label for="clone-account">Account</label>
-                    <select
-                      id="clone-account"
-                      .value=${this.urlAccountId}
-                      @change=${this.handleUrlAccountChange}
-                      ?disabled=${this.isCloning}
-                    >
-                      <option value="" ?selected=${this.urlAccountId === ''}>
-                        Default (auto-detect by host)
-                      </option>
-                      ${this.accounts.map((account) => {
-                        const provider = INTEGRATION_TYPE_NAMES[account.integrationType];
-                        const label = getAccountDisplayLabel(account);
-                        const username = account.cachedUser?.username
-                          ? ` (@${account.cachedUser.username})`
-                          : '';
-                        const defaultSuffix = account.isDefault ? ' (Default)' : '';
-                        return html`
-                          <option
-                            value=${account.id}
-                            ?selected=${account.id === this.urlAccountId}
-                          >
-                            ${provider}: ${label}${username}${defaultSuffix}
-                          </option>
-                        `;
-                      })}
-                    </select>
-                  </div>
+                  <gn-account-repo-picker ?disabled=${this.isCloning} @repository-selected=${this.handleRepositorySelected} @manage-accounts=${this.handleManageAccounts}></gn-account-repo-picker>
+                  ${this.selectedRepoLabel ? html`<div class="repo-name-preview">Selected: ${this.selectedRepoLabel}</div>` : nothing}
                 `
-              : nothing}
+              : this.accounts.length > 0
+                ? html`
+                    <div class="field">
+                      <label for="clone-account">Account</label>
+                      <select id="clone-account" .value=${this.urlAccountId} @change=${this.handleUrlAccountChange} ?disabled=${this.isCloning}>
+                        <option value="" ?selected=${this.urlAccountId === ''}>Default (auto-detect by host)</option>
+                        ${this.accounts.map(account => {
+                          const provider = INTEGRATION_TYPE_NAMES[account.integrationType]
+                          const label = getAccountDisplayLabel(account)
+                          const username = account.cachedUser?.username ? ` (@${account.cachedUser.username})` : ''
+                          const defaultSuffix = account.isDefault ? ' (Default)' : ''
+                          return html` <option value=${account.id} ?selected=${account.id === this.urlAccountId}>${provider}: ${label}${username}${defaultSuffix}</option> `
+                        })}
+                      </select>
+                    </div>
+                  `
+                : nothing
+          }
 
           <div class="field">
             <label for="url">Repository URL</label>
-            <input
-              id="url"
-              type="text"
-              placeholder="https://github.com/user/repo.git"
-              .value=${this.url}
-              @input=${this.handleUrlChange}
-              ?disabled=${this.isCloning}
-              autofocus
-            />
-            ${this.repoName
-              ? html`<div class="repo-name-preview">Repository name: ${this.repoName}</div>`
-              : ''}
+            <input id="url" type="text" placeholder="https://github.com/user/repo.git" .value=${this.url} @input=${this.handleUrlChange} ?disabled=${this.isCloning} autofocus />
+            ${this.repoName ? html`<div class="repo-name-preview">Repository name: ${this.repoName}</div>` : ''}
           </div>
 
           <div class="field-row">
             <div class="field">
               <label for="destination">Clone to</label>
-              <input
-                id="destination"
-                type="text"
-                placeholder="/path/to/folder"
-                .value=${this.destination}
-                @input=${this.handleDestinationChange}
-                ?disabled=${this.isCloning}
-              />
+              <input id="destination" type="text" placeholder="/path/to/folder" .value=${this.destination} @input=${this.handleDestinationChange} ?disabled=${this.isCloning} />
             </div>
-            <button
-              class="browse-btn"
-              @click=${this.handleBrowse}
-              ?disabled=${this.isCloning}
-            >
-              Browse...
-            </button>
+            <button class="browse-btn" @click=${this.handleBrowse} ?disabled=${this.isCloning}>Browse...</button>
           </div>
 
           <div class="field">
             <label for="branch">Branch (optional)</label>
-            <input
-              id="branch"
-              type="text"
-              placeholder="Leave empty for the default branch"
-              .value=${this.branch}
-              @input=${this.handleBranchChange}
-              ?disabled=${this.isCloning}
-            />
-            <div class="field-hint">
-              Clones and checks out this branch instead of the one the remote points at.
-            </div>
+            <input id="branch" type="text" placeholder="Leave empty for the default branch" .value=${this.branch} @input=${this.handleBranchChange} ?disabled=${this.isCloning} />
+            <div class="field-hint">Clones and checks out this branch instead of the one the remote points at.</div>
           </div>
 
           <div class="field">
             <label for="depth">Shallow clone depth (optional)</label>
-            <input
-              id="depth"
-              type="number"
-              min="1"
-              placeholder="Leave empty for full clone"
-              .value=${this.depth !== null ? String(this.depth) : ''}
-              @input=${this.handleDepthChange}
-              ?disabled=${this.isCloning}
-            />
+            <input id="depth" type="number" min="1" placeholder="Leave empty for full clone" .value=${this.depth !== null ? String(this.depth) : ''} @input=${this.handleDepthChange} ?disabled=${this.isCloning} />
           </div>
 
           <div class="field">
@@ -1119,7 +999,9 @@ export class GnCloneDialog extends LitElement {
             <select
               id="filter"
               .value=${this.filter ?? ''}
-              @change=${(e: Event) => { this.filter = (e.target as HTMLSelectElement).value || null; }}
+              @change=${(e: Event) => {
+                this.filter = (e.target as HTMLSelectElement).value || null
+              }}
               ?disabled=${this.isCloning}
             >
               <option value="">None (full clone)</option>
@@ -1133,7 +1015,9 @@ export class GnCloneDialog extends LitElement {
               type="checkbox"
               id="single-branch"
               .checked=${this.singleBranch}
-              @change=${(e: Event) => { this.singleBranch = (e.target as HTMLInputElement).checked; }}
+              @change=${(e: Event) => {
+                this.singleBranch = (e.target as HTMLInputElement).checked
+              }}
               ?disabled=${this.isCloning}
             />
             <label for="single-branch" style="margin:0">Single branch only</label>
@@ -1145,13 +1029,11 @@ export class GnCloneDialog extends LitElement {
               id="clone-submodules"
               .checked=${this.cloneSubmodules}
               @change=${(e: Event) => {
-                this.cloneSubmodules = (e.target as HTMLInputElement).checked;
+                this.cloneSubmodules = (e.target as HTMLInputElement).checked
               }}
               ?disabled=${this.isCloning}
             />
-            <label for="clone-submodules" style="margin:0">
-              Clone submodules (fetched after the clone finishes)
-            </label>
+            <label for="clone-submodules" style="margin:0"> Clone submodules (fetched after the clone finishes) </label>
           </div>
 
           <div class="field" style="flex-direction:row;align-items:center;gap:8px">
@@ -1160,72 +1042,42 @@ export class GnCloneDialog extends LitElement {
               id="recurse-submodules"
               .checked=${this.recurseSubmodules}
               @change=${(e: Event) => {
-                this.recurseSubmodules = (e.target as HTMLInputElement).checked;
+                this.recurseSubmodules = (e.target as HTMLInputElement).checked
               }}
               ?disabled=${this.isCloning}
             />
-            <label for="recurse-submodules" style="margin:0">
-              ${msg('Clone submodules recursively (--recurse-submodules)')}
-            </label>
+            <label for="recurse-submodules" style="margin:0"> ${msg('Clone submodules recursively (--recurse-submodules)')} </label>
           </div>
 
-          ${this.fullPath
-            ? html`<div class="repo-name-preview">Full path: ${this.fullPath}</div>`
-            : ''}
-
-          ${this.isCloning || this.submodulePhase
-            ? html`
-                <div class="progress-section">
-                  <div class="progress-text">${this.progressText}</div>
-                  <div class="progress-bar">
-                    <div class="progress-bar-fill" style="width: ${this.progress}%"></div>
+          ${this.fullPath ? html`<div class="repo-name-preview">Full path: ${this.fullPath}</div>` : ''}
+          ${
+            this.isCloning || this.submodulePhase
+              ? html`
+                  <div class="progress-section">
+                    <div class="progress-text">${this.progressText}</div>
+                    <div class="progress-bar">
+                      <div class="progress-bar-fill" style="width: ${this.progress}%"></div>
+                    </div>
                   </div>
-                </div>
-              `
-            : ''}
-
-          ${this.error
-            ? html`<div class="error-message">${this.error}</div>`
-            : ''}
+                `
+              : ''
+          }
+          ${this.error ? html`<div class="error-message">${this.error}</div>` : ''}
         </div>
 
         <div slot="footer">
-          <button
-            class="btn btn-secondary"
-            @click=${this.submodulePhase
-              ? this.handleDetachSubmodules
-              : this.isCloning && !this.isComplete
-                ? this.handleCancelClone
-                : this.close}
-            ?disabled=${this.isCancelling}
-          >
-            ${this.submodulePhase
-              ? 'Close'
-              : this.isCloning && !this.isComplete
-                ? (this.isCancelling ? 'Cancelling…' : 'Cancel Clone')
-                : 'Cancel'}
+          <button class="btn btn-secondary" @click=${this.submodulePhase ? this.handleDetachSubmodules : this.isCloning && !this.isComplete ? this.handleCancelClone : this.close} ?disabled=${this.isCancelling}>
+            ${this.submodulePhase ? 'Close' : this.isCloning && !this.isComplete ? (this.isCancelling ? 'Cancelling…' : 'Cancel Clone') : 'Cancel'}
           </button>
-          <button
-            class="btn btn-primary"
-            @click=${this.handleClone}
-            ?disabled=${!this.canClone}
-          >
-            ${this.submodulePhase
-              ? 'Cloning submodules...'
-              : this.isComplete
-                ? 'Done'
-                : this.isCloning
-                  ? 'Cloning...'
-                  : 'Clone'}
-          </button>
+          <button class="btn btn-primary" @click=${this.handleClone} ?disabled=${!this.canClone}>${this.submodulePhase ? 'Cloning submodules...' : this.isComplete ? 'Done' : this.isCloning ? 'Cloning...' : 'Clone'}</button>
         </div>
       </gn-modal>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-clone-dialog': GnCloneDialog;
+    'gn-clone-dialog': GnCloneDialog
   }
 }

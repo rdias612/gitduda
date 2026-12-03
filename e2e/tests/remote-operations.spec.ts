@@ -8,9 +8,9 @@
  * - Badge updates after operations
  */
 
-import { test, expect, type Page } from '@playwright/test';
-import { setupChangesRepository, setupOpenRepository, defaultMockData, withConflicts } from '../fixtures/tauri-mock';
-import { startCommandCapture, startCommandCaptureWithMocks, findCommand, injectCommandError, injectCommandHang, injectCommandMock, emitBackendEvent, waitForCommand, openViaCommandPalette } from '../fixtures/test-helpers';
+import { expect, test, type Page } from '@playwright/test'
+import { defaultMockData, setupChangesRepository, setupOpenRepository, withConflicts } from '../fixtures/tauri-mock'
+import { emitBackendEvent, findCommand, injectCommandError, injectCommandHang, injectCommandMock, openViaCommandPalette, startCommandCapture, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
 
 // ============================================================================
 // Helpers
@@ -23,7 +23,7 @@ import { startCommandCapture, startCommandCaptureWithMocks, findCommand, injectC
  * toolbar.spec.ts.
  */
 function dashboardButton(page: import('@playwright/test').Page, name: RegExp) {
-  return page.locator('gn-context-dashboard').getByRole('button', { name });
+  return page.locator('gn-context-dashboard').getByRole('button', { name })
 }
 
 /**
@@ -34,8 +34,8 @@ async function addRepo(page: Page, path: string, name: string): Promise<void> {
   await page.evaluate(
     ({ path, name }) => {
       const stores = (window as unknown as Record<string, unknown>).__GITDUDA_STORES__ as {
-        repositoryStore: { getState: () => { addRepository: (repo: unknown) => void } };
-      };
+        repositoryStore: { getState: () => { addRepository: (repo: unknown) => void } }
+      }
       stores.repositoryStore.getState().addRepository({
         path,
         name,
@@ -46,10 +46,10 @@ async function addRepo(page: Page, path: string, name: string): Promise<void> {
         isShallow: false,
         isPartialClone: false,
         cloneFilter: null,
-      });
+      })
     },
-    { path, name }
-  );
+    { path, name },
+  )
 }
 
 // ============================================================================
@@ -80,7 +80,7 @@ function withAheadBehind(ahead: number, behind: number) {
         isStale: false,
       },
     ],
-  };
+  }
 }
 
 // ============================================================================
@@ -89,39 +89,39 @@ function withAheadBehind(ahead: number, behind: number) {
 
 test.describe('Remote Operation Buttons', () => {
   test.beforeEach(async ({ page }) => {
-    await setupOpenRepository(page);
-  });
+    await setupOpenRepository(page)
+  })
 
   test('should display Fetch button in context dashboard', async ({ page }) => {
-    const fetchButton = dashboardButton(page, /Fetch/i);
-    await expect(fetchButton).toBeVisible();
-  });
+    const fetchButton = dashboardButton(page, /Fetch/i)
+    await expect(fetchButton).toBeVisible()
+  })
 
   test('should display Pull button in context dashboard', async ({ page }) => {
-    const pullButton = dashboardButton(page, /Pull/i);
-    await expect(pullButton).toBeVisible();
-  });
+    const pullButton = dashboardButton(page, /Pull/i)
+    await expect(pullButton).toBeVisible()
+  })
 
   test('should display Push button in context dashboard', async ({ page }) => {
-    const pushButton = dashboardButton(page, /Push/i);
-    await expect(pushButton).toBeVisible();
-  });
+    const pushButton = dashboardButton(page, /Push/i)
+    await expect(pushButton).toBeVisible()
+  })
 
   test('Fetch button should be clickable', async ({ page }) => {
-    const fetchButton = dashboardButton(page, /Fetch/i);
-    await expect(fetchButton).toBeEnabled();
-  });
+    const fetchButton = dashboardButton(page, /Fetch/i)
+    await expect(fetchButton).toBeEnabled()
+  })
 
   test('Pull button should be clickable', async ({ page }) => {
-    const pullButton = dashboardButton(page, /Pull/i);
-    await expect(pullButton).toBeEnabled();
-  });
+    const pullButton = dashboardButton(page, /Pull/i)
+    await expect(pullButton).toBeEnabled()
+  })
 
   test('Push button should be clickable', async ({ page }) => {
-    const pushButton = dashboardButton(page, /Push/i);
-    await expect(pushButton).toBeEnabled();
-  });
-});
+    const pushButton = dashboardButton(page, /Push/i)
+    await expect(pushButton).toBeEnabled()
+  })
+})
 
 // ============================================================================
 // A repository with no remote at all
@@ -141,37 +141,37 @@ test.describe('Remote Operation Buttons', () => {
 
 test.describe('Fetch, Pull and Push with no remote configured', () => {
   test.beforeEach(async ({ page }) => {
-    await setupOpenRepository(page, { remotes: [] });
+    await setupOpenRepository(page, { remotes: [] })
     await startCommandCaptureWithMocks(page, {
       get_remotes: [],
       fetch: null,
       pull: null,
       push: null,
-    });
+    })
     // An empty list is only an ANSWER once `get_remotes` has come back: the
     // store seeds every tab with one before anything asks, and "not read yet"
     // must not be read as "no remote". The button going grey is that answer
     // landing, so settling on it here is what stops the presses below from
     // racing the round trip.
-    await expect(page.locator('gn-toolbar').getByRole('button', { name: /Fetch/i })).toBeDisabled();
-  });
+    await expect(page.locator('gn-toolbar').getByRole('button', { name: /Fetch/i })).toBeDisabled()
+  })
 
   test('all three are disabled and say why', async ({ page }) => {
     for (const name of [/Fetch/i, /Pull/i, /Push/i]) {
-      const btn = dashboardButton(page, name);
-      await expect(btn).toBeDisabled();
-      await expect(btn).toHaveAttribute('title', /no remote configured/);
+      const btn = dashboardButton(page, name)
+      await expect(btn).toBeDisabled()
+      await expect(btn).toHaveAttribute('title', /no remote configured/)
     }
-  });
+  })
 
   test('agrees with the toolbar copy of the same button', async ({ page }) => {
     // The one place these tests reach across to the toolbar: the finding was
     // precisely that the two surfaces disagreed about the same repository.
     for (const name of [/Fetch/i, /Pull/i, /Push/i]) {
-      await expect(page.locator('gn-toolbar').getByRole('button', { name })).toBeDisabled();
-      await expect(dashboardButton(page, name)).toBeDisabled();
+      await expect(page.locator('gn-toolbar').getByRole('button', { name })).toBeDisabled()
+      await expect(dashboardButton(page, name)).toBeDisabled()
     }
-  });
+  })
 
   /**
    * A click that lands anyway.
@@ -183,13 +183,13 @@ test.describe('Fetch, Pull and Push with no remote configured', () => {
    * removed from another surface a moment before the mouse came down.
    */
   test('a click that lands anyway starts nothing and says why', async ({ page }) => {
-    await dashboardButton(page, /Fetch/i).dispatchEvent('click');
+    await dashboardButton(page, /Fetch/i).dispatchEvent('click')
 
-    await expect(page.locator('.toast.warning')).toContainText('No remote configured');
-    expect(await findCommand(page, 'fetch')).toHaveLength(0);
-    await expect(page.locator('.progress-message')).toHaveCount(0);
-    await expect(page.locator('.toast.error')).toHaveCount(0);
-  });
+    await expect(page.locator('.toast.warning')).toContainText('No remote configured')
+    expect(await findCommand(page, 'fetch')).toHaveLength(0)
+    await expect(page.locator('.progress-message')).toHaveCount(0)
+    await expect(page.locator('.toast.error')).toHaveCount(0)
+  })
 
   /**
    * The keyboard, which has no button to grey out.
@@ -199,51 +199,51 @@ test.describe('Fetch, Pull and Push with no remote configured', () => {
    * used to reach git.
    */
   test('the Ctrl+Shift+F / P / U shortcuts refuse instead of running', async ({ page }) => {
-    await page.keyboard.press('Control+Shift+F');
+    await page.keyboard.press('Control+Shift+F')
     // The toast is the settle point: once it is on screen the press has been
     // processed end to end, so "no command was sent" is a real absence.
-    await expect(page.locator('.toast.warning')).toContainText('No remote configured');
-    expect(await findCommand(page, 'fetch'), 'no fetch reached git').toHaveLength(0);
+    await expect(page.locator('.toast.warning')).toContainText('No remote configured')
+    expect(await findCommand(page, 'fetch'), 'no fetch reached git').toHaveLength(0)
 
-    await page.keyboard.press('Control+Shift+P');
-    await page.keyboard.press('Control+Shift+U');
-    await expect(page.locator('.toast.warning')).toContainText('No remote configured');
-    expect(await findCommand(page, 'pull'), 'no pull reached git').toHaveLength(0);
-    expect(await findCommand(page, 'push'), 'no push reached git').toHaveLength(0);
+    await page.keyboard.press('Control+Shift+P')
+    await page.keyboard.press('Control+Shift+U')
+    await expect(page.locator('.toast.warning')).toContainText('No remote configured')
+    expect(await findCommand(page, 'pull'), 'no pull reached git').toHaveLength(0)
+    expect(await findCommand(page, 'push'), 'no push reached git').toHaveLength(0)
 
-    await expect(page.locator('.progress-message'), 'and no row was opened').toHaveCount(0);
-    await expect(page.locator('.toast.error')).toHaveCount(0);
-  });
+    await expect(page.locator('.progress-message'), 'and no row was opened').toHaveCount(0)
+    await expect(page.locator('.toast.error')).toHaveCount(0)
+  })
 
   test('a held-down shortcut is answered once, not once per repeat', async ({ page }) => {
     // keyboardService has no `e.repeat` guard, so holding Ctrl+Shift+F asks
     // many times a second — and every ask is refused, so one toast per ask
     // would bury the screen in identical warnings.
-    for (let i = 0; i < 4; i++) await page.keyboard.press('Control+Shift+F');
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Control+Shift+F')
 
-    await expect(page.locator('.toast.warning')).toHaveCount(1);
-    expect(await findCommand(page, 'fetch')).toHaveLength(0);
-  });
+    await expect(page.locator('.toast.warning')).toHaveCount(1)
+    expect(await findCommand(page, 'fetch')).toHaveLength(0)
+  })
 
   test('the command palette entries refuse instead of running', async ({ page }) => {
-    await openViaCommandPalette(page, 'Fetch from remote');
+    await openViaCommandPalette(page, 'Fetch from remote')
 
-    await expect(page.locator('.toast.warning')).toContainText('No remote configured');
-    expect(await findCommand(page, 'fetch')).toHaveLength(0);
-    await expect(page.locator('.progress-message')).toHaveCount(0);
-  });
+    await expect(page.locator('.toast.warning')).toContainText('No remote configured')
+    expect(await findCommand(page, 'fetch')).toHaveLength(0)
+    await expect(page.locator('.progress-message')).toHaveCount(0)
+  })
 
   test('the refusal carries the way to do what it asks', async ({ page }) => {
     // "add one first" named a remedy whose only route was knowing that the
     // command palette carries "Manage remotes".
-    await page.keyboard.press('Control+Shift+F');
+    await page.keyboard.press('Control+Shift+F')
 
-    const toast = page.locator('.toast.warning');
-    await expect(toast).toContainText('No remote configured');
-    await toast.locator('.toast-action-btn').click();
+    const toast = page.locator('.toast.warning')
+    await expect(toast).toContainText('No remote configured')
+    await toast.locator('.toast-action-btn').click()
 
-    await expect(page.locator('gn-remote-dialog')).toBeVisible();
-  });
+    await expect(page.locator('gn-remote-dialog')).toBeVisible()
+  })
 
   /**
    * The remedy applied from OUTSIDE the app.
@@ -256,36 +256,34 @@ test.describe('Fetch, Pull and Push with no remote configured', () => {
    * So the refusal outlived its own remedy: every surface went on saying there
    * was no remote while the dialog its toast offers listed one.
    */
-  test('a remote added outside the app lifts the refusal, on the repo being looked at', async ({
-    page,
-  }) => {
+  test('a remote added outside the app lifts the refusal, on the repo being looked at', async ({ page }) => {
     await injectCommandMock(page, {
       get_remotes: [{ name: 'origin', url: 'https://example.test/o/r.git', pushUrl: null }],
-    });
+    })
 
     await emitBackendEvent(page, 'file-change', {
       repoPath: '/tmp/test-repo',
       eventType: 'config-changed',
       paths: [],
-    });
+    })
 
-    await expect(page.locator('gn-toolbar').getByRole('button', { name: /Fetch/i })).toBeEnabled();
-    await expect(dashboardButton(page, /Fetch/i)).toBeEnabled();
+    await expect(page.locator('gn-toolbar').getByRole('button', { name: /Fetch/i })).toBeEnabled()
+    await expect(dashboardButton(page, /Fetch/i)).toBeEnabled()
     // And the three surfaces that have no button to grey out let it through.
-    await page.keyboard.press('Control+Shift+F');
-    await waitForCommand(page, 'fetch');
-    await expect(page.locator('.toast.warning')).toHaveCount(0);
-  });
+    await page.keyboard.press('Control+Shift+F')
+    await waitForCommand(page, 'fetch')
+    await expect(page.locator('.toast.warning')).toHaveCount(0)
+  })
 
   test('the native Repository menu items refuse instead of running', async ({ page }) => {
     // Playwright cannot click a native menu; choosing an item is exactly this
     // event, carrying the item id (see app-menu.spec.ts).
-    await emitBackendEvent(page, 'app-menu-action', 'push');
+    await emitBackendEvent(page, 'app-menu-action', 'push')
 
-    await expect(page.locator('.toast.warning')).toContainText('No remote configured');
-    expect(await findCommand(page, 'push')).toHaveLength(0);
-    await expect(page.locator('.progress-message')).toHaveCount(0);
-  });
+    await expect(page.locator('.toast.warning')).toContainText('No remote configured')
+    expect(await findCommand(page, 'push')).toHaveLength(0)
+    await expect(page.locator('.progress-message')).toHaveCount(0)
+  })
 
   /**
    * TWO repositories with no remote, refused one after the other.
@@ -297,37 +295,32 @@ test.describe('Fetch, Pull and Push with no remote configured', () => {
    * belonged to the repository the user had switched away from: pressing it
    * offered to add a remote to the wrong one.
    */
-  test('a refusal on a second repository is not answered with the first one’s remedy', async ({
-    page,
-  }) => {
-    const warnings = page.locator('.toast.warning');
+  test('a refusal on a second repository is not answered with the first one’s remedy', async ({ page }) => {
+    const warnings = page.locator('.toast.warning')
 
     // The race window between a render and the click — the click the disabled
     // button never dispatches, which is why this is `dispatchEvent`.
-    await dashboardButton(page, /Fetch/i).dispatchEvent('click');
-    await expect(warnings).toHaveCount(1);
-    await expect(warnings.first(), 'the refusal names its repository').toContainText('test-repo');
+    await dashboardButton(page, /Fetch/i).dispatchEvent('click')
+    await expect(warnings).toHaveCount(1)
+    await expect(warnings.first(), 'the refusal names its repository').toContainText('test-repo')
 
     // A second repository, with no remote either, becomes the active tab
     // while the first refusal is still on screen.
-    await addRepo(page, '/tmp/other-repo', 'other-repo');
-    await expect(page.locator('gn-toolbar .tab.active')).toHaveAttribute(
-      'title',
-      '/tmp/other-repo'
-    );
-    await expect(dashboardButton(page, /Fetch/i)).toBeDisabled();
+    await addRepo(page, '/tmp/other-repo', 'other-repo')
+    await expect(page.locator('gn-toolbar .tab.active')).toHaveAttribute('title', '/tmp/other-repo')
+    await expect(dashboardButton(page, /Fetch/i)).toBeDisabled()
 
-    await dashboardButton(page, /Fetch/i).dispatchEvent('click');
+    await dashboardButton(page, /Fetch/i).dispatchEvent('click')
 
-    await expect(warnings, 'the second repository is answered too').toHaveCount(2);
-    await expect(warnings.nth(1)).toContainText('other-repo');
-    expect(await findCommand(page, 'fetch'), 'and neither reached git').toHaveLength(0);
+    await expect(warnings, 'the second repository is answered too').toHaveCount(2)
+    await expect(warnings.nth(1)).toContainText('other-repo')
+    expect(await findCommand(page, 'fetch'), 'and neither reached git').toHaveLength(0)
 
     // The remedy beside it belongs to the repository it names.
-    await warnings.nth(1).locator('.toast-action-btn').click();
-    await expect(page.locator('gn-remote-dialog')).toBeVisible();
-  });
-});
+    await warnings.nth(1).locator('.toast-action-btn').click()
+    await expect(page.locator('gn-remote-dialog')).toBeVisible()
+  })
+})
 
 /**
  * Guards the block above: a rule that refused always would pass every one of
@@ -335,31 +328,31 @@ test.describe('Fetch, Pull and Push with no remote configured', () => {
  */
 test.describe('the same surfaces still work once a remote exists', () => {
   test.beforeEach(async ({ page }) => {
-    await setupOpenRepository(page);
-    await startCommandCaptureWithMocks(page, { fetch: null, push: null });
-  });
+    await setupOpenRepository(page)
+    await startCommandCaptureWithMocks(page, { fetch: null, push: null })
+  })
 
   test('Ctrl+Shift+F fetches', async ({ page }) => {
-    await page.keyboard.press('Control+Shift+F');
+    await page.keyboard.press('Control+Shift+F')
 
-    await waitForCommand(page, 'fetch');
-    await expect(page.locator('.toast.warning')).toHaveCount(0);
-  });
+    await waitForCommand(page, 'fetch')
+    await expect(page.locator('.toast.warning')).toHaveCount(0)
+  })
 
   test('the palette entry fetches', async ({ page }) => {
-    await openViaCommandPalette(page, 'Fetch from remote');
+    await openViaCommandPalette(page, 'Fetch from remote')
 
-    await waitForCommand(page, 'fetch');
-    await expect(page.locator('.toast.warning')).toHaveCount(0);
-  });
+    await waitForCommand(page, 'fetch')
+    await expect(page.locator('.toast.warning')).toHaveCount(0)
+  })
 
   test('the native menu item pushes', async ({ page }) => {
-    await emitBackendEvent(page, 'app-menu-action', 'push');
+    await emitBackendEvent(page, 'app-menu-action', 'push')
 
-    await waitForCommand(page, 'push');
-    await expect(page.locator('.toast.warning')).toHaveCount(0);
-  });
-});
+    await waitForCommand(page, 'push')
+    await expect(page.locator('.toast.warning')).toHaveCount(0)
+  })
+})
 
 // ============================================================================
 // Ahead/Behind Badge Tests
@@ -367,66 +360,66 @@ test.describe('the same surfaces still work once a remote exists', () => {
 
 test.describe('Ahead/Behind Badges', () => {
   test('should show Push badge when commits are ahead', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(5, 0));
+    await setupOpenRepository(page, withAheadBehind(5, 0))
 
     // Push badge should show ahead count
-    const pushBadge = page.locator('.badge.push');
-    await expect(pushBadge).toBeVisible();
-    await expect(pushBadge).toHaveText('5');
-  });
+    const pushBadge = page.locator('.badge.push')
+    await expect(pushBadge).toBeVisible()
+    await expect(pushBadge).toHaveText('5')
+  })
 
   test('should show Pull badge when commits are behind', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(0, 3));
+    await setupOpenRepository(page, withAheadBehind(0, 3))
 
     // Pull badge should show behind count
-    const pullBadge = page.locator('.badge.pull');
-    await expect(pullBadge).toBeVisible();
-    await expect(pullBadge).toHaveText('3');
-  });
+    const pullBadge = page.locator('.badge.pull')
+    await expect(pullBadge).toBeVisible()
+    await expect(pullBadge).toHaveText('3')
+  })
 
   test('should show both badges when ahead and behind', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(2, 4));
+    await setupOpenRepository(page, withAheadBehind(2, 4))
 
     // Both badges should be visible
-    const pushBadge = page.locator('.badge.push');
-    const pullBadge = page.locator('.badge.pull');
+    const pushBadge = page.locator('.badge.push')
+    const pullBadge = page.locator('.badge.pull')
 
-    await expect(pushBadge).toBeVisible();
-    await expect(pushBadge).toHaveText('2');
+    await expect(pushBadge).toBeVisible()
+    await expect(pushBadge).toHaveText('2')
 
-    await expect(pullBadge).toBeVisible();
-    await expect(pullBadge).toHaveText('4');
-  });
+    await expect(pullBadge).toBeVisible()
+    await expect(pullBadge).toHaveText('4')
+  })
 
   test('should not show badges when up to date (0/0)', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(0, 0));
+    await setupOpenRepository(page, withAheadBehind(0, 0))
 
     // Neither badge should be visible
-    const pushBadge = page.locator('.badge.push');
-    const pullBadge = page.locator('.badge.pull');
+    const pushBadge = page.locator('.badge.push')
+    const pullBadge = page.locator('.badge.pull')
 
-    await expect(pushBadge).not.toBeVisible();
-    await expect(pullBadge).not.toBeVisible();
-  });
+    await expect(pushBadge).not.toBeVisible()
+    await expect(pullBadge).not.toBeVisible()
+  })
 
   test('Push badge should have success color styling', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(3, 0));
+    await setupOpenRepository(page, withAheadBehind(3, 0))
 
-    const pushBadge = page.locator('.badge.push');
-    await expect(pushBadge).toBeVisible();
+    const pushBadge = page.locator('.badge.push')
+    await expect(pushBadge).toBeVisible()
     // Check badge exists and has the push class (styling is applied via CSS)
-    await expect(pushBadge).toHaveClass(/push/);
-  });
+    await expect(pushBadge).toHaveClass(/push/)
+  })
 
   test('Pull badge should have primary color styling', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(0, 2));
+    await setupOpenRepository(page, withAheadBehind(0, 2))
 
-    const pullBadge = page.locator('.badge.pull');
-    await expect(pullBadge).toBeVisible();
+    const pullBadge = page.locator('.badge.pull')
+    await expect(pullBadge).toBeVisible()
     // Check badge exists and has the pull class (styling is applied via CSS)
-    await expect(pullBadge).toHaveClass(/pull/);
-  });
-});
+    await expect(pullBadge).toHaveClass(/pull/)
+  })
+})
 
 // ============================================================================
 // Status-bar ahead/behind badge
@@ -439,62 +432,60 @@ test.describe('Ahead/Behind Badges', () => {
 // ============================================================================
 
 test.describe('Status-bar ahead/behind badge', () => {
-  const aheadBadge = (page: import('@playwright/test').Page) =>
-    page.locator('footer.status-bar .status-ahead');
-  const behindBadge = (page: import('@playwright/test').Page) =>
-    page.locator('footer.status-bar .status-behind');
+  const aheadBadge = (page: import('@playwright/test').Page) => page.locator('footer.status-bar .status-ahead')
+  const behindBadge = (page: import('@playwright/test').Page) => page.locator('footer.status-bar .status-behind')
 
   test('shows the unpushed count for the open repository', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(3, 0));
+    await setupOpenRepository(page, withAheadBehind(3, 0))
 
-    await expect(aheadBadge(page)).toHaveText('↑3');
-    await expect(behindBadge(page)).toHaveCount(0);
-  });
+    await expect(aheadBadge(page)).toHaveText('↑3')
+    await expect(behindBadge(page)).toHaveCount(0)
+  })
 
   test('clears after a successful push, agreeing with the dashboard badge', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(3, 0));
-    await expect(aheadBadge(page)).toHaveText('↑3');
+    await setupOpenRepository(page, withAheadBehind(3, 0))
+    await expect(aheadBadge(page)).toHaveText('↑3')
 
-    await startCommandCapture(page);
-    await dashboardButton(page, /Push/i).click();
-    await waitForCommand(page, 'push');
+    await startCommandCapture(page)
+    await dashboardButton(page, /Push/i).click()
+    await waitForCommand(page, 'push')
 
-    await expect(aheadBadge(page)).toHaveCount(0);
-    await expect(page.locator('.badge.push')).toHaveCount(0);
+    await expect(aheadBadge(page)).toHaveCount(0)
+    await expect(page.locator('.badge.push')).toHaveCount(0)
     // The status bar is still there — only the badge went away
-    await expect(page.locator('footer.status-bar')).toContainText('/tmp/test-repo');
-  });
+    await expect(page.locator('footer.status-bar')).toContainText('/tmp/test-repo')
+  })
 
   test('clears after a successful pull', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(0, 2));
-    await expect(behindBadge(page)).toHaveText('↓2');
+    await setupOpenRepository(page, withAheadBehind(0, 2))
+    await expect(behindBadge(page)).toHaveText('↓2')
 
-    await startCommandCapture(page);
-    await dashboardButton(page, /Pull/i).click();
-    await waitForCommand(page, 'pull');
+    await startCommandCapture(page)
+    await dashboardButton(page, /Pull/i).click()
+    await waitForCommand(page, 'pull')
 
-    await expect(behindBadge(page)).toHaveCount(0);
-  });
+    await expect(behindBadge(page)).toHaveCount(0)
+  })
 
   test('survives a rejected push, so the commits stay visible', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(3, 0));
-    await expect(aheadBadge(page)).toHaveText('↑3');
+    await setupOpenRepository(page, withAheadBehind(3, 0))
+    await expect(aheadBadge(page)).toHaveText('↑3')
 
-    await injectCommandError(page, 'push', 'Push rejected: non-fast-forward');
-    await dashboardButton(page, /Push/i).click();
+    await injectCommandError(page, 'push', 'Push rejected: non-fast-forward')
+    await dashboardButton(page, /Push/i).click()
 
-    await expect(page.locator('.toast')).toBeVisible({ timeout: 5000 });
-    await expect(aheadBadge(page)).toHaveText('↑3');
-  });
+    await expect(page.locator('.toast')).toBeVisible({ timeout: 5000 })
+    await expect(aheadBadge(page)).toHaveText('↑3')
+  })
 
   test('shows no badge when up to date', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(0, 0));
+    await setupOpenRepository(page, withAheadBehind(0, 0))
 
-    await expect(page.locator('footer.status-bar')).toContainText('/tmp/test-repo');
-    await expect(aheadBadge(page)).toHaveCount(0);
-    await expect(behindBadge(page)).toHaveCount(0);
-  });
-});
+    await expect(page.locator('footer.status-bar')).toContainText('/tmp/test-repo')
+    await expect(aheadBadge(page)).toHaveCount(0)
+    await expect(behindBadge(page)).toHaveCount(0)
+  })
+})
 
 // ============================================================================
 // Branch List Ahead/Behind Indicator Tests
@@ -502,41 +493,41 @@ test.describe('Status-bar ahead/behind badge', () => {
 
 test.describe('Branch List Ahead/Behind Indicators', () => {
   test('should show ahead indicator on branch with upstream', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(3, 0));
+    await setupOpenRepository(page, withAheadBehind(3, 0))
 
     // The branch list should show ahead indicator
-    const aheadIndicator = page.locator('.ahead-behind .ahead');
-    await expect(aheadIndicator.first()).toBeVisible();
-    await expect(aheadIndicator.first()).toContainText('3');
-  });
+    const aheadIndicator = page.locator('.ahead-behind .ahead')
+    await expect(aheadIndicator.first()).toBeVisible()
+    await expect(aheadIndicator.first()).toContainText('3')
+  })
 
   test('should show behind indicator on branch with upstream', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(0, 2));
+    await setupOpenRepository(page, withAheadBehind(0, 2))
 
     // The branch list should show behind indicator
-    const behindIndicator = page.locator('.ahead-behind .behind');
-    await expect(behindIndicator.first()).toBeVisible();
-    await expect(behindIndicator.first()).toContainText('2');
-  });
+    const behindIndicator = page.locator('.ahead-behind .behind')
+    await expect(behindIndicator.first()).toBeVisible()
+    await expect(behindIndicator.first()).toContainText('2')
+  })
 
   test('should show both ahead and behind indicators', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(5, 3));
+    await setupOpenRepository(page, withAheadBehind(5, 3))
 
-    const aheadIndicator = page.locator('.ahead-behind .ahead');
-    const behindIndicator = page.locator('.ahead-behind .behind');
+    const aheadIndicator = page.locator('.ahead-behind .ahead')
+    const behindIndicator = page.locator('.ahead-behind .behind')
 
-    await expect(aheadIndicator.first()).toBeVisible();
-    await expect(behindIndicator.first()).toBeVisible();
-  });
+    await expect(aheadIndicator.first()).toBeVisible()
+    await expect(behindIndicator.first()).toBeVisible()
+  })
 
   test('should not show indicators when synced', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(0, 0));
+    await setupOpenRepository(page, withAheadBehind(0, 0))
 
     // No ahead/behind indicators should be visible
-    const aheadBehind = page.locator('.ahead-behind');
-    await expect(aheadBehind).not.toBeVisible();
-  });
-});
+    const aheadBehind = page.locator('.ahead-behind')
+    await expect(aheadBehind).not.toBeVisible()
+  })
+})
 
 // ============================================================================
 // Button Tooltip Tests
@@ -544,29 +535,29 @@ test.describe('Branch List Ahead/Behind Indicators', () => {
 
 test.describe('Remote Button Tooltips', () => {
   test('Push button should have push tooltip', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(5, 0));
+    await setupOpenRepository(page, withAheadBehind(5, 0))
 
-    const pushButton = dashboardButton(page, /Push/i);
-    const title = await pushButton.getAttribute('title');
-    expect(title).toContain('Push');
-  });
+    const pushButton = dashboardButton(page, /Push/i)
+    const title = await pushButton.getAttribute('title')
+    expect(title).toContain('Push')
+  })
 
   test('Pull button should have pull tooltip', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(0, 3));
+    await setupOpenRepository(page, withAheadBehind(0, 3))
 
-    const pullButton = dashboardButton(page, /Pull/i);
-    const title = await pullButton.getAttribute('title');
-    expect(title).toContain('Pull');
-  });
+    const pullButton = dashboardButton(page, /Pull/i)
+    const title = await pullButton.getAttribute('title')
+    expect(title).toContain('Pull')
+  })
 
   test('Fetch button should have fetch tooltip', async ({ page }) => {
-    await setupOpenRepository(page);
+    await setupOpenRepository(page)
 
-    const fetchButton = dashboardButton(page, /Fetch/i);
-    const title = await fetchButton.getAttribute('title');
-    expect(title).toContain('Fetch');
-  });
-});
+    const fetchButton = dashboardButton(page, /Fetch/i)
+    const title = await fetchButton.getAttribute('title')
+    expect(title).toContain('Fetch')
+  })
+})
 
 // ============================================================================
 // Large Badge Values Tests
@@ -574,21 +565,21 @@ test.describe('Remote Button Tooltips', () => {
 
 test.describe('Large Badge Values', () => {
   test('should display large ahead count correctly', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(42, 0));
+    await setupOpenRepository(page, withAheadBehind(42, 0))
 
-    const pushBadge = page.locator('.badge.push');
-    await expect(pushBadge).toBeVisible();
-    await expect(pushBadge).toHaveText('42');
-  });
+    const pushBadge = page.locator('.badge.push')
+    await expect(pushBadge).toBeVisible()
+    await expect(pushBadge).toHaveText('42')
+  })
 
   test('should display large behind count correctly', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(0, 100));
+    await setupOpenRepository(page, withAheadBehind(0, 100))
 
-    const pullBadge = page.locator('.badge.pull');
-    await expect(pullBadge).toBeVisible();
-    await expect(pullBadge).toHaveText('100');
-  });
-});
+    const pullBadge = page.locator('.badge.pull')
+    await expect(pullBadge).toBeVisible()
+    await expect(pullBadge).toHaveText('100')
+  })
+})
 
 // ============================================================================
 // Context Dashboard Visibility Tests
@@ -596,25 +587,25 @@ test.describe('Large Badge Values', () => {
 
 test.describe('Context Dashboard', () => {
   test('should show context dashboard when repository is open', async ({ page }) => {
-    await setupOpenRepository(page);
+    await setupOpenRepository(page)
 
-    const contextDashboard = page.locator('gn-context-dashboard');
-    await expect(contextDashboard).toBeVisible();
-  });
+    const contextDashboard = page.locator('gn-context-dashboard')
+    await expect(contextDashboard).toBeVisible()
+  })
 
   test('should show remote buttons section', async ({ page }) => {
-    await setupOpenRepository(page);
+    await setupOpenRepository(page)
 
     // Remote buttons should be in a group
-    const fetchBtn = dashboardButton(page, /Fetch/i);
-    const pullBtn = dashboardButton(page, /Pull/i);
-    const pushBtn = dashboardButton(page, /Push/i);
+    const fetchBtn = dashboardButton(page, /Fetch/i)
+    const pullBtn = dashboardButton(page, /Pull/i)
+    const pushBtn = dashboardButton(page, /Push/i)
 
-    await expect(fetchBtn).toBeVisible();
-    await expect(pullBtn).toBeVisible();
-    await expect(pushBtn).toBeVisible();
-  });
-});
+    await expect(fetchBtn).toBeVisible()
+    await expect(pullBtn).toBeVisible()
+    await expect(pushBtn).toBeVisible()
+  })
+})
 
 // ============================================================================
 // Fetch Operation Tests
@@ -622,46 +613,46 @@ test.describe('Context Dashboard', () => {
 
 test.describe('Fetch Operation', () => {
   test.beforeEach(async ({ page }) => {
-    await setupOpenRepository(page);
-  });
+    await setupOpenRepository(page)
+  })
 
   test('clicking Fetch button should invoke fetch and re-check remote status', async ({ page }) => {
-    await startCommandCapture(page);
+    await startCommandCapture(page)
 
-    const fetchButton = dashboardButton(page, /Fetch/i);
-    await fetchButton.click();
+    const fetchButton = dashboardButton(page, /Fetch/i)
+    await fetchButton.click()
 
-    await waitForCommand(page, 'fetch');
+    await waitForCommand(page, 'fetch')
 
-    const fetchCommands = await findCommand(page, 'fetch');
-    expect(fetchCommands.length).toBeGreaterThan(0);
+    const fetchCommands = await findCommand(page, 'fetch')
+    expect(fetchCommands.length).toBeGreaterThan(0)
     // Whatever the repo resolved is what the backend must be told to fetch —
     // an unresolved remote leaves the backend to guess a second time, against
     // config the network gate never saw.
-    expect((fetchCommands[0].args as { remote?: string }).remote).toBe('origin');
+    expect((fetchCommands[0].args as { remote?: string }).remote).toBe('origin')
 
     // After fetch completes, the app should refresh remote status to update badges
-    await waitForCommand(page, 'get_remote_status');
+    await waitForCommand(page, 'get_remote_status')
 
     // Verify the Fetch button is re-enabled (not stuck in loading state)
-    await expect(fetchButton).toBeEnabled();
-  });
+    await expect(fetchButton).toBeEnabled()
+  })
 
   test('fetch failure should show error toast and keep button enabled', async ({ page }) => {
-    await injectCommandError(page, 'fetch', 'Network error: unable to reach remote');
+    await injectCommandError(page, 'fetch', 'Network error: unable to reach remote')
 
-    const fetchButton = dashboardButton(page, /Fetch/i);
-    await fetchButton.click();
+    const fetchButton = dashboardButton(page, /Fetch/i)
+    await fetchButton.click()
 
     // Error toast should appear with the specific error message
-    const toast = page.locator('.toast');
-    await expect(toast).toBeVisible({ timeout: 5000 });
-    await expect(toast).toContainText(/error|fail|unable/i);
+    const toast = page.locator('.toast')
+    await expect(toast).toBeVisible({ timeout: 5000 })
+    await expect(toast).toContainText(/error|fail|unable/i)
 
     // Fetch button should be re-enabled so user can retry
-    await expect(fetchButton).toBeEnabled();
-  });
-});
+    await expect(fetchButton).toBeEnabled()
+  })
+})
 
 // ============================================================================
 // Remote selection — fetch/pull/push must target the remote the repo resolves,
@@ -676,68 +667,68 @@ test.describe('Remote selection for fetch/pull/push', () => {
       { name: 'origin', url: 'https://github.com/me/repo.git', pushUrl: null },
       { name: 'upstream', url: 'https://gitlab.example.test/acme/repo.git', pushUrl: null },
     ],
-  } as Partial<typeof defaultMockData>;
+  } as Partial<typeof defaultMockData>
 
   test('fetch targets the branch upstream, not origin', async ({ page }) => {
-    await setupOpenRepository(page, forkRemotes);
-    await startCommandCaptureWithMocks(page, { get_fetch_remote: 'upstream', fetch: null });
+    await setupOpenRepository(page, forkRemotes)
+    await startCommandCaptureWithMocks(page, { get_fetch_remote: 'upstream', fetch: null })
 
-    const fetchButton = dashboardButton(page, /Fetch/i);
-    await fetchButton.click();
-    await waitForCommand(page, 'fetch');
+    const fetchButton = dashboardButton(page, /Fetch/i)
+    await fetchButton.click()
+    await waitForCommand(page, 'fetch')
 
-    const [call] = await findCommand(page, 'fetch');
-    expect((call.args as { remote?: string }).remote).toBe('upstream');
+    const [call] = await findCommand(page, 'fetch')
+    expect((call.args as { remote?: string }).remote).toBe('upstream')
 
     // And the operation completes visibly: status is re-read and the button
     // comes back, rather than the app hanging on a remote it never resolved.
-    await waitForCommand(page, 'get_remote_status');
-    await expect(fetchButton).toBeEnabled();
-  });
+    await waitForCommand(page, 'get_remote_status')
+    await expect(fetchButton).toBeEnabled()
+  })
 
   test('pull targets the branch upstream, not origin', async ({ page }) => {
-    await setupOpenRepository(page, forkRemotes);
-    await startCommandCaptureWithMocks(page, { get_pull_remote: 'upstream', pull: null });
+    await setupOpenRepository(page, forkRemotes)
+    await startCommandCaptureWithMocks(page, { get_pull_remote: 'upstream', pull: null })
 
-    const pullButton = dashboardButton(page, /Pull/i);
-    await pullButton.click();
-    await waitForCommand(page, 'pull');
+    const pullButton = dashboardButton(page, /Pull/i)
+    await pullButton.click()
+    await waitForCommand(page, 'pull')
 
-    const [call] = await findCommand(page, 'pull');
-    expect((call.args as { remote?: string }).remote).toBe('upstream');
-    await expect(pullButton).toBeEnabled();
-  });
+    const [call] = await findCommand(page, 'pull')
+    expect((call.args as { remote?: string }).remote).toBe('upstream')
+    await expect(pullButton).toBeEnabled()
+  })
 
   test('push targets the resolved push remote, not origin', async ({ page }) => {
-    await setupOpenRepository(page, forkRemotes);
-    await startCommandCaptureWithMocks(page, { get_push_remote: 'upstream', push: null });
+    await setupOpenRepository(page, forkRemotes)
+    await startCommandCaptureWithMocks(page, { get_push_remote: 'upstream', push: null })
 
-    const pushButton = dashboardButton(page, /^Push/i);
-    await pushButton.click();
-    await waitForCommand(page, 'push');
+    const pushButton = dashboardButton(page, /^Push/i)
+    await pushButton.click()
+    await waitForCommand(page, 'push')
 
-    const [call] = await findCommand(page, 'push');
-    expect((call.args as { remote?: string }).remote).toBe('upstream');
-    await expect(pushButton).toBeEnabled();
-  });
+    const [call] = await findCommand(page, 'push')
+    expect((call.args as { remote?: string }).remote).toBe('upstream')
+    await expect(pushButton).toBeEnabled()
+  })
 
   test('a fetch whose remote cannot be resolved still runs and reports', async ({ page }) => {
     // A detached HEAD, or a repo with no remote at all: resolution fails. The
     // fetch must still reach the backend so the REAL error is what the user
     // sees — not a silent no-op here.
-    await setupOpenRepository(page, forkRemotes);
-    await startCommandCapture(page);
-    await injectCommandError(page, 'get_fetch_remote', 'Remote not found: origin');
+    await setupOpenRepository(page, forkRemotes)
+    await startCommandCapture(page)
+    await injectCommandError(page, 'get_fetch_remote', 'Remote not found: origin')
 
-    const fetchButton = dashboardButton(page, /Fetch/i);
-    await fetchButton.click();
-    await waitForCommand(page, 'fetch');
+    const fetchButton = dashboardButton(page, /Fetch/i)
+    await fetchButton.click()
+    await waitForCommand(page, 'fetch')
 
-    const [call] = await findCommand(page, 'fetch');
-    expect((call.args as { remote?: string }).remote).toBeUndefined();
-    await expect(fetchButton).toBeEnabled();
-  });
-});
+    const [call] = await findCommand(page, 'fetch')
+    expect((call.args as { remote?: string }).remote).toBeUndefined()
+    await expect(fetchButton).toBeEnabled()
+  })
+})
 
 // ============================================================================
 // Push Operation Tests
@@ -745,141 +736,149 @@ test.describe('Remote selection for fetch/pull/push', () => {
 
 test.describe('Push Operation', () => {
   test('clicking Push button should push and clear ahead badge', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(3, 0));
+    await setupOpenRepository(page, withAheadBehind(3, 0))
 
     // Verify push badge initially shows 3 ahead
-    const pushBadge = page.locator('.badge.push');
-    await expect(pushBadge).toBeVisible();
-    await expect(pushBadge).toHaveText('3');
+    const pushBadge = page.locator('.badge.push')
+    await expect(pushBadge).toBeVisible()
+    await expect(pushBadge).toHaveText('3')
 
-    await startCommandCapture(page);
+    await startCommandCapture(page)
 
-    const pushButton = dashboardButton(page, /Push/i);
-    await pushButton.click();
+    const pushButton = dashboardButton(page, /Push/i)
+    await pushButton.click()
 
-    await waitForCommand(page, 'push');
+    await waitForCommand(page, 'push')
 
-    const pushCommands = await findCommand(page, 'push');
-    expect(pushCommands.length).toBeGreaterThan(0);
+    const pushCommands = await findCommand(page, 'push')
+    expect(pushCommands.length).toBeGreaterThan(0)
 
     // Verify DOM: push badge should disappear after successful push (ahead = 0)
-    await expect(pushBadge).not.toBeVisible();
+    await expect(pushBadge).not.toBeVisible()
 
     // Verify Push button is re-enabled after operation completes
-    await expect(pushButton).toBeEnabled();
-  });
+    await expect(pushButton).toBeEnabled()
+  })
 
   test('push failure should show error toast with message and preserve badge', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(3, 0));
+    await setupOpenRepository(page, withAheadBehind(3, 0))
 
     // Verify initial badge
-    const pushBadge = page.locator('.badge.push');
-    await expect(pushBadge).toBeVisible();
-    await expect(pushBadge).toHaveText('3');
+    const pushBadge = page.locator('.badge.push')
+    await expect(pushBadge).toBeVisible()
+    await expect(pushBadge).toHaveText('3')
 
-    await injectCommandError(page, 'push', 'Push rejected: non-fast-forward');
+    await injectCommandError(page, 'push', 'Push rejected: non-fast-forward')
 
-    const pushButton = dashboardButton(page, /Push/i);
-    await pushButton.click();
+    const pushButton = dashboardButton(page, /Push/i)
+    await pushButton.click()
 
-    const toast = page.locator('.toast');
-    await expect(toast).toBeVisible({ timeout: 5000 });
+    const toast = page.locator('.toast')
+    await expect(toast).toBeVisible({ timeout: 5000 })
     // A non-fast-forward rejection is routed through the suggestion service,
     // which REPLACES the raw libgit2 string with the recovery the app can
     // actually perform. Assert that contract rather than the server's words.
-    await expect(toast).toHaveClass(/error/);
-    await expect(toast).toContainText(/pull before pushing/i);
-    await expect(toast.getByRole('button', { name: 'Pull Now' })).toBeVisible();
+    await expect(toast).toHaveClass(/error/)
+    await expect(toast).toContainText(/pull before pushing/i)
+    await expect(toast.getByRole('button', { name: 'Pull Now' })).toBeVisible()
 
     // Badge should remain unchanged after failed push
-    await expect(pushBadge).toBeVisible();
-    await expect(pushBadge).toHaveText('3');
-  });
+    await expect(pushBadge).toBeVisible()
+    await expect(pushBadge).toHaveText('3')
+  })
 
   test('workflow access toast starts GitHub reauthorization for the rejected push', async ({ page }) => {
-    const remoteUrl = 'https://github.com/test/work-fork.git';
-    const remotes = [...defaultMockData.remotes, { name: 'fork', url: remoteUrl, pushUrl: null }];
+    const remoteUrl = 'https://github.com/test/work-fork.git'
+    const remotes = [...defaultMockData.remotes, { name: 'fork', url: remoteUrl, pushUrl: null }]
     const personalAccount = {
-      id: 'personal-gh', name: 'Personal GitHub', integrationType: 'github',
-      config: { type: 'github' }, color: '#4f46e5', cachedUser: null, urlPatterns: [], isDefault: true,
-    };
-    const workAccount = { ...personalAccount, id: 'work-gh', name: 'Work GitHub', isDefault: false };
-    await setupOpenRepository(page, { ...withAheadBehind(3, 0), remotes });
+      id: 'personal-gh',
+      name: 'Personal GitHub',
+      integrationType: 'github',
+      config: { type: 'github' },
+      color: '#4f46e5',
+      cachedUser: null,
+      urlPatterns: [],
+      isDefault: true,
+    }
+    const workAccount = { ...personalAccount, id: 'work-gh', name: 'Work GitHub', isDefault: false }
+    await setupOpenRepository(page, { ...withAheadBehind(3, 0), remotes })
     await startCommandCaptureWithMocks(page, {
       get_push_remote: 'fork',
       get_repository_preferred_account: workAccount,
       get_unified_profiles_config: {
-        version: 3, profiles: [], accounts: [personalAccount, workAccount], repositoryAssignments: {},
+        version: 3,
+        profiles: [],
+        accounts: [personalAccount, workAccount],
+        repositoryAssignments: {},
       },
       oauth_start_github_device_flow: {
-        deviceCode: 'workflow-device', userCode: '1234-ABCD', expiresIn: 60, interval: 5,
+        deviceCode: 'workflow-device',
+        userCode: '1234-ABCD',
+        expiresIn: 60,
+        interval: 5,
       },
       'plugin:shell|open': null,
-    });
-    await injectCommandHang(page, 'oauth_poll_github_device_flow');
-    await injectCommandError(
-      page, 'push', "refusing to allow an OAuth App to create or update workflow without `workflow` scope",
-    );
-    await dashboardButton(page, /Push/i).click();
+    })
+    await injectCommandHang(page, 'oauth_poll_github_device_flow')
+    await injectCommandError(page, 'push', 'refusing to allow an OAuth App to create or update workflow without `workflow` scope')
+    await dashboardButton(page, /Push/i).click()
 
-    const signIn = page.locator('.toast.error').getByRole('button', { name: 'Sign in again' });
-    await expect(signIn).toBeVisible();
-    await addRepo(page, '/tmp/other-repo', 'other-repo');
-    const activeTab = page.locator('gn-toolbar .tab.active');
-    await expect(activeTab).toHaveAttribute('title', '/tmp/other-repo');
-    await signIn.click();
+    const signIn = page.locator('.toast.error').getByRole('button', { name: 'Sign in again' })
+    await expect(signIn).toBeVisible()
+    await addRepo(page, '/tmp/other-repo', 'other-repo')
+    const activeTab = page.locator('gn-toolbar .tab.active')
+    await expect(activeTab).toHaveAttribute('title', '/tmp/other-repo')
+    await signIn.click()
 
-    await expect(activeTab).toHaveAttribute('title', defaultMockData.repository.path);
-    const github = page.locator('gn-github-dialog');
-    await expect(github.locator('gn-account-selector')).toContainText('Work GitHub');
-    await expect(github.locator('.oauth-device-code')).toHaveText('1234-ABCD');
-    await waitForCommand(page, 'plugin:shell|open');
+    await expect(activeTab).toHaveAttribute('title', defaultMockData.repository.path)
+    const github = page.locator('gn-github-dialog')
+    await expect(github.locator('gn-account-selector')).toContainText('Work GitHub')
+    await expect(github.locator('.oauth-device-code')).toHaveText('1234-ABCD')
+    await waitForCommand(page, 'plugin:shell|open')
     expect((await findCommand(page, 'oauth_start_github_device_flow')).at(-1)?.args).toMatchObject({
-      clientId: 'Ov23likmCtnoz50Mkq2w', githubWorkflowAccess: true,
-    });
-    expect((await findCommand(page, 'plugin:shell|open')).at(-1)?.args).toMatchObject({ path: 'https://github.com/login/device' });
+      clientId: 'Ov23likmCtnoz50Mkq2w',
+      githubWorkflowAccess: true,
+    })
+    expect((await findCommand(page, 'plugin:shell|open')).at(-1)?.args).toMatchObject({ path: 'https://github.com/login/device' })
     expect((await findCommand(page, 'get_repository_preferred_account')).at(-1)?.args).toMatchObject({
-      integrationType: 'github', repoUrl: remoteUrl,
-    });
-    expect(await findCommand(page, 'push')).toHaveLength(1);
-  });
+      integrationType: 'github',
+      repoUrl: remoteUrl,
+    })
+    expect(await findCommand(page, 'push')).toHaveLength(1)
+  })
 
   test('push refused while the repository is busy says so and keeps the badge', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(3, 0));
+    await setupOpenRepository(page, withAheadBehind(3, 0))
 
-    const pushBadge = page.locator('.badge.push');
-    await expect(pushBadge).toBeVisible();
-    await expect(pushBadge).toHaveText('3');
+    const pushBadge = page.locator('.badge.push')
+    await expect(pushBadge).toBeVisible()
+    await expect(pushBadge).toHaveText('3')
 
     // Exactly what the backend returns when an earlier push TIMED OUT and its
     // blocking task is still running: the frontend's own push lock was
     // released on that early return, so the retry reaches IPC and only the
     // backend registry can refuse it.
-    await injectCommandError(
-      page,
-      'push',
-      'A push is already running for this repository. Wait for it to finish and try again — an operation that timed out can still be finishing in the background.'
-    );
+    await injectCommandError(page, 'push', 'A push is already running for this repository. Wait for it to finish and try again — an operation that timed out can still be finishing in the background.')
 
-    const pushButton = dashboardButton(page, /Push/i);
-    await pushButton.click();
+    const pushButton = dashboardButton(page, /Push/i)
+    await pushButton.click()
 
-    const toast = page.locator('.toast');
-    await expect(toast).toBeVisible({ timeout: 5000 });
-    await expect(toast).toHaveClass(/error/);
-    await expect(toast).toContainText(/already running for this repository/i);
+    const toast = page.locator('.toast')
+    await expect(toast).toBeVisible({ timeout: 5000 })
+    await expect(toast).toHaveClass(/error/)
+    await expect(toast).toContainText(/already running for this repository/i)
     // NOT rewritten by the timeout rule into "increase the timeout in
     // Settings", which sends the user to a setting that cannot help here.
-    await expect(toast).not.toContainText(/increase the timeout/i);
-    await expect(toast.getByRole('button', { name: 'Open Settings' })).toHaveCount(0);
+    await expect(toast).not.toContainText(/increase the timeout/i)
+    await expect(toast.getByRole('button', { name: 'Open Settings' })).toHaveCount(0)
 
     // Nothing was pushed, so the ahead badge must survive, and the button must
     // stay usable for the retry the message asks for.
-    await expect(pushBadge).toBeVisible();
-    await expect(pushBadge).toHaveText('3');
-    await expect(pushButton).toBeEnabled();
-  });
-});
+    await expect(pushBadge).toBeVisible()
+    await expect(pushBadge).toHaveText('3')
+    await expect(pushButton).toBeEnabled()
+  })
+})
 
 // ============================================================================
 // Pull Operation Tests
@@ -892,23 +891,17 @@ test.describe('Push gate follows the push URL', () => {
   type SettingsStoreWindow = {
     __GITDUDA_STORES__?: {
       settingsStore?: {
-        getState: () => { setRemoteAllowlist: (domains: string[]) => void };
-      };
-    };
-  };
+        getState: () => { setRemoteAllowlist: (domains: string[]) => void }
+      }
+    }
+  }
 
   /** Set the allowlist through the store, the way the Settings dialog does. */
   async function setAllowlist(page: Page, domains: string[]): Promise<void> {
-    await page.waitForFunction(
-      () =>
-        typeof (window as unknown as SettingsStoreWindow).__GITDUDA_STORES__?.settingsStore !==
-        'undefined'
-    );
-    await page.evaluate((list) => {
-      (window as unknown as SettingsStoreWindow)
-        .__GITDUDA_STORES__!.settingsStore!.getState()
-        .setRemoteAllowlist(list);
-    }, domains);
+    await page.waitForFunction(() => typeof (window as unknown as SettingsStoreWindow).__GITDUDA_STORES__?.settingsStore !== 'undefined')
+    await page.evaluate(list => {
+      ;(window as unknown as SettingsStoreWindow).__GITDUDA_STORES__!.settingsStore!.getState().setRemoteAllowlist(list)
+    }, domains)
   }
 
   /** origin fetches from github.com and pushes to gitlab.example. */
@@ -918,103 +911,101 @@ test.describe('Push gate follows the push URL', () => {
       url: 'https://github.com/org/x.git',
       pushUrl: 'https://gitlab.example/org/x.git',
     },
-  ];
+  ]
 
-  test('a push whose push URL is off the allowlist is refused, naming that host', async ({
-    page,
-  }) => {
-    await setupOpenRepository(page, withAheadBehind(2, 0));
-    await startCommandCaptureWithMocks(page, { get_remotes: splitRemotes, get_push_remote: 'origin' });
-    await setAllowlist(page, ['github.com']);
+  test('a push whose push URL is off the allowlist is refused, naming that host', async ({ page }) => {
+    await setupOpenRepository(page, withAheadBehind(2, 0))
+    await startCommandCaptureWithMocks(page, { get_remotes: splitRemotes, get_push_remote: 'origin' })
+    await setAllowlist(page, ['github.com'])
 
-    await dashboardButton(page, /Push/i).click();
+    await dashboardButton(page, /Push/i).click()
 
     // The gate refuses before anything reaches the backend, and says why —
     // naming the host the push would really have gone to.
-    const toast = page.locator('.toast');
-    await expect(toast).toBeVisible();
-    await expect(toast).toContainText('not in your allowlist');
-    await expect(toast).toContainText('gitlab.example');
-    expect(await findCommand(page, 'push')).toHaveLength(0);
+    const toast = page.locator('.toast')
+    await expect(toast).toBeVisible()
+    await expect(toast).toContainText('not in your allowlist')
+    await expect(toast).toContainText('gitlab.example')
+    expect(await findCommand(page, 'push')).toHaveLength(0)
     // And the unpushed commits are still there to be pushed elsewhere.
-    await expect(page.locator('.badge.push')).toHaveText('2');
-  });
+    await expect(page.locator('.badge.push')).toHaveText('2')
+  })
 
   test('a push whose push URL is on the allowlist goes through', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(2, 0));
-    await startCommandCaptureWithMocks(page, { get_remotes: splitRemotes, get_push_remote: 'origin' });
-    await setAllowlist(page, ['gitlab.example']);
+    await setupOpenRepository(page, withAheadBehind(2, 0))
+    await startCommandCaptureWithMocks(page, { get_remotes: splitRemotes, get_push_remote: 'origin' })
+    await setAllowlist(page, ['gitlab.example'])
 
-    await dashboardButton(page, /Push/i).click();
+    await dashboardButton(page, /Push/i).click()
 
-    await waitForCommand(page, 'push');
-    expect(await findCommand(page, 'push')).toHaveLength(1);
+    await waitForCommand(page, 'push')
+    expect(await findCommand(page, 'push')).toHaveLength(1)
     // The badge clears: the push really happened, and nothing refused it.
-    await expect(page.locator('.badge.push')).not.toBeVisible();
-    await expect(page.locator('.toast.error')).toHaveCount(0);
-  });
-});
+    await expect(page.locator('.badge.push')).not.toBeVisible()
+    await expect(page.locator('.toast.error')).toHaveCount(0)
+  })
+})
 
 test.describe('Pull Operation', () => {
   test('clicking Pull button should pull and clear behind badge', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(0, 5));
+    await setupOpenRepository(page, withAheadBehind(0, 5))
 
     // Verify pull badge initially shows 5 behind
-    const pullBadge = page.locator('.badge.pull');
-    await expect(pullBadge).toBeVisible();
-    await expect(pullBadge).toHaveText('5');
+    const pullBadge = page.locator('.badge.pull')
+    await expect(pullBadge).toBeVisible()
+    await expect(pullBadge).toHaveText('5')
 
-    await startCommandCapture(page);
+    await startCommandCapture(page)
 
-    const pullButton = dashboardButton(page, /Pull/i);
-    await pullButton.click();
+    const pullButton = dashboardButton(page, /Pull/i)
+    await pullButton.click()
 
-    await waitForCommand(page, 'pull');
+    await waitForCommand(page, 'pull')
 
-    const pullCommands = await findCommand(page, 'pull');
-    expect(pullCommands.length).toBeGreaterThan(0);
+    const pullCommands = await findCommand(page, 'pull')
+    expect(pullCommands.length).toBeGreaterThan(0)
 
     // Verify DOM: pull badge should disappear after successful pull (behind = 0)
-    await expect(pullBadge).not.toBeVisible();
+    await expect(pullBadge).not.toBeVisible()
 
     // Verify Pull button is re-enabled after operation completes
-    await expect(pullButton).toBeEnabled();
-  });
+    await expect(pullButton).toBeEnabled()
+  })
 
   test('pull failure should show error toast with message and preserve badge', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(0, 5));
+    await setupOpenRepository(page, withAheadBehind(0, 5))
 
     // Verify initial badge
-    const pullBadge = page.locator('.badge.pull');
-    await expect(pullBadge).toBeVisible();
-    await expect(pullBadge).toHaveText('5');
+    const pullBadge = page.locator('.badge.pull')
+    await expect(pullBadge).toBeVisible()
+    await expect(pullBadge).toHaveText('5')
 
-    await injectCommandError(page, 'pull', 'Pull failed: merge conflict');
+    await injectCommandError(page, 'pull', 'Pull failed: merge conflict')
 
-    const pullButton = dashboardButton(page, /Pull/i);
-    await pullButton.click();
+    const pullButton = dashboardButton(page, /Pull/i)
+    await pullButton.click()
 
-    const toast = page.locator('.toast');
-    await expect(toast).toBeVisible({ timeout: 5000 });
-    await expect(toast).toContainText(/error|fail|conflict/i);
+    const toast = page.locator('.toast')
+    await expect(toast).toBeVisible({ timeout: 5000 })
+    await expect(toast).toContainText(/error|fail|conflict/i)
 
     // Badge should remain unchanged after failed pull
-    await expect(pullBadge).toBeVisible();
-    await expect(pullBadge).toHaveText('5');
-  });
+    await expect(pullBadge).toBeVisible()
+    await expect(pullBadge).toHaveText('5')
+  })
 
   test('pull with conflicts should show merge state', async ({ page }) => {
     // Start with behind commits
     await setupChangesRepository(page, {
       ...withAheadBehind(0, 3),
       ...withConflicts(),
-    });
+    })
 
     // Repository state should show 'merge' (conflict state)
-    const conflictFile = page.locator('gn-file-status').getByRole('listitem', { name: /CONFLICT/ });
-    await expect(conflictFile).toBeVisible();
-  });
-});
+    const conflictFile = page.locator('gn-file-status').getByRole('listitem', { name: /CONFLICT/ })
+    await expect(conflictFile).toBeVisible()
+  })
+})
 
 // ============================================================================
 // Fetch followed by Badge Update Tests
@@ -1022,54 +1013,54 @@ test.describe('Pull Operation', () => {
 
 test.describe('Remote Operation Sequences', () => {
   test('fetch should preserve existing badges after refresh', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(2, 3));
+    await setupOpenRepository(page, withAheadBehind(2, 3))
 
     // Verify badges are initially visible with correct counts
-    const pushBadge = page.locator('.badge.push');
-    const pullBadge = page.locator('.badge.pull');
-    await expect(pushBadge).toBeVisible();
-    await expect(pushBadge).toHaveText('2');
-    await expect(pullBadge).toBeVisible();
-    await expect(pullBadge).toHaveText('3');
+    const pushBadge = page.locator('.badge.push')
+    const pullBadge = page.locator('.badge.pull')
+    await expect(pushBadge).toBeVisible()
+    await expect(pushBadge).toHaveText('2')
+    await expect(pullBadge).toBeVisible()
+    await expect(pullBadge).toHaveText('3')
 
-    await startCommandCapture(page);
+    await startCommandCapture(page)
 
-    const fetchButton = dashboardButton(page, /Fetch/i);
-    await fetchButton.click();
+    const fetchButton = dashboardButton(page, /Fetch/i)
+    await fetchButton.click()
 
-    await waitForCommand(page, 'get_remote_status');
+    await waitForCommand(page, 'get_remote_status')
 
     // After fetch, badges should still show the same counts (fetch doesn't change ahead/behind in mock)
-    await expect(pushBadge).toBeVisible();
-    await expect(pushBadge).toHaveText('2');
-    await expect(pullBadge).toBeVisible();
-    await expect(pullBadge).toHaveText('3');
-  });
+    await expect(pushBadge).toBeVisible()
+    await expect(pushBadge).toHaveText('2')
+    await expect(pullBadge).toBeVisible()
+    await expect(pullBadge).toHaveText('3')
+  })
 
   test('fetch should update branch list ahead/behind indicators', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(4, 1));
+    await setupOpenRepository(page, withAheadBehind(4, 1))
 
     // Verify branch list shows ahead/behind indicators
-    const aheadIndicator = page.locator('.ahead-behind .ahead');
-    const behindIndicator = page.locator('.ahead-behind .behind');
-    await expect(aheadIndicator.first()).toBeVisible();
-    await expect(aheadIndicator.first()).toContainText('4');
-    await expect(behindIndicator.first()).toBeVisible();
-    await expect(behindIndicator.first()).toContainText('1');
+    const aheadIndicator = page.locator('.ahead-behind .ahead')
+    const behindIndicator = page.locator('.ahead-behind .behind')
+    await expect(aheadIndicator.first()).toBeVisible()
+    await expect(aheadIndicator.first()).toContainText('4')
+    await expect(behindIndicator.first()).toBeVisible()
+    await expect(behindIndicator.first()).toContainText('1')
 
-    await startCommandCapture(page);
+    await startCommandCapture(page)
 
     // Click fetch
-    const fetchButton = dashboardButton(page, /Fetch/i);
-    await fetchButton.click();
+    const fetchButton = dashboardButton(page, /Fetch/i)
+    await fetchButton.click()
 
-    await waitForCommand(page, 'fetch');
+    await waitForCommand(page, 'fetch')
 
     // After fetch, the branch list should still show the indicators (mock data unchanged)
-    await expect(aheadIndicator.first()).toBeVisible();
-    await expect(behindIndicator.first()).toBeVisible();
-  });
-});
+    await expect(aheadIndicator.first()).toBeVisible()
+    await expect(behindIndicator.first()).toBeVisible()
+  })
+})
 
 // ============================================================================
 // UI Outcome Verification Tests
@@ -1077,91 +1068,91 @@ test.describe('Remote Operation Sequences', () => {
 
 test.describe('Remote Operations - UI Outcome Verification', () => {
   test('push success: verify ahead badge disappears after push', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(5, 0));
+    await setupOpenRepository(page, withAheadBehind(5, 0))
 
     // Verify the push badge initially shows 5
-    const pushBadge = page.locator('.badge.push');
-    await expect(pushBadge).toBeVisible();
-    await expect(pushBadge).toHaveText('5');
+    const pushBadge = page.locator('.badge.push')
+    await expect(pushBadge).toBeVisible()
+    await expect(pushBadge).toHaveText('5')
 
-    await startCommandCapture(page);
+    await startCommandCapture(page)
 
     // Click push -- the mock sets ahead to 0 on push
-    const pushButton = dashboardButton(page, /Push/i);
-    await pushButton.click();
+    const pushButton = dashboardButton(page, /Push/i)
+    await pushButton.click()
 
-    await waitForCommand(page, 'push');
+    await waitForCommand(page, 'push')
 
     // After successful push, the ahead badge should disappear (ahead = 0)
-    await expect(pushBadge).not.toBeVisible();
-  });
+    await expect(pushBadge).not.toBeVisible()
+  })
 
   test('pull success: verify behind badge disappears after pull', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(0, 4));
+    await setupOpenRepository(page, withAheadBehind(0, 4))
 
     // Verify the pull badge initially shows 4
-    const pullBadge = page.locator('.badge.pull');
-    await expect(pullBadge).toBeVisible();
-    await expect(pullBadge).toHaveText('4');
+    const pullBadge = page.locator('.badge.pull')
+    await expect(pullBadge).toBeVisible()
+    await expect(pullBadge).toHaveText('4')
 
-    await startCommandCapture(page);
+    await startCommandCapture(page)
 
     // Click pull -- the mock sets behind to 0 on pull
-    const pullButton = dashboardButton(page, /Pull/i);
-    await pullButton.click();
+    const pullButton = dashboardButton(page, /Pull/i)
+    await pullButton.click()
 
-    await waitForCommand(page, 'pull');
+    await waitForCommand(page, 'pull')
 
     // After successful pull, the behind badge should disappear (behind = 0)
-    await expect(pullBadge).not.toBeVisible();
-  });
+    await expect(pullBadge).not.toBeVisible()
+  })
 
   test('push failure: verify ahead badge remains unchanged', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(3, 0));
+    await setupOpenRepository(page, withAheadBehind(3, 0))
 
     // Verify the push badge initially shows 3
-    const pushBadge = page.locator('.badge.push');
-    await expect(pushBadge).toBeVisible();
-    await expect(pushBadge).toHaveText('3');
+    const pushBadge = page.locator('.badge.push')
+    await expect(pushBadge).toBeVisible()
+    await expect(pushBadge).toHaveText('3')
 
     // Inject a push error
-    await injectCommandError(page, 'push', 'Push rejected: non-fast-forward');
+    await injectCommandError(page, 'push', 'Push rejected: non-fast-forward')
 
-    const pushButton = dashboardButton(page, /Push/i);
-    await pushButton.click();
+    const pushButton = dashboardButton(page, /Push/i)
+    await pushButton.click()
 
     // Error toast should appear
-    const toast = page.locator('.toast');
-    await expect(toast).toBeVisible({ timeout: 5000 });
+    const toast = page.locator('.toast')
+    await expect(toast).toBeVisible({ timeout: 5000 })
 
     // The push badge should still show 3 (unchanged because push failed)
-    await expect(pushBadge).toBeVisible();
-    await expect(pushBadge).toHaveText('3');
-  });
+    await expect(pushBadge).toBeVisible()
+    await expect(pushBadge).toHaveText('3')
+  })
 
   test('pull failure: verify behind badge remains unchanged', async ({ page }) => {
-    await setupOpenRepository(page, withAheadBehind(0, 7));
+    await setupOpenRepository(page, withAheadBehind(0, 7))
 
     // Verify the pull badge initially shows 7
-    const pullBadge = page.locator('.badge.pull');
-    await expect(pullBadge).toBeVisible();
-    await expect(pullBadge).toHaveText('7');
+    const pullBadge = page.locator('.badge.pull')
+    await expect(pullBadge).toBeVisible()
+    await expect(pullBadge).toHaveText('7')
 
     // Inject a pull error
-    await injectCommandError(page, 'pull', 'Pull failed: merge conflict');
+    await injectCommandError(page, 'pull', 'Pull failed: merge conflict')
 
-    const pullButton = dashboardButton(page, /Pull/i);
-    await pullButton.click();
+    const pullButton = dashboardButton(page, /Pull/i)
+    await pullButton.click()
 
     // Error toast should appear
-    const toast = page.locator('.toast');
-    await expect(toast).toBeVisible({ timeout: 5000 });
+    const toast = page.locator('.toast')
+    await expect(toast).toBeVisible({ timeout: 5000 })
 
     // The pull badge should still show 7 (unchanged because pull failed)
-    await expect(pullBadge).toBeVisible();
-    await expect(pullBadge).toHaveText('7');
-  });
-});
+    await expect(pullBadge).toBeVisible()
+    await expect(pullBadge).toHaveText('7')
+  })
+})
 
 // ============================================================================
 // One runner behind every surface
@@ -1187,65 +1178,63 @@ test.describe('Remote Operations - UI Outcome Verification', () => {
  * matches two elements. The toolbar copies are covered in toolbar.spec.ts.
  */
 function remoteButton(page: Page, label: 'Fetch' | 'Pull' | 'Push') {
-  return page.locator('gn-context-dashboard').locator(`.remote-btn[title^="${label}"]`);
+  return page.locator('gn-context-dashboard').locator(`.remote-btn[title^="${label}"]`)
 }
 
 test.describe('Shared remote-operation runner', () => {
   test('a dashboard fetch shows a progress row while it runs', async ({ page }) => {
-    await setupOpenRepository(page);
-    await startCommandCapture(page);
-    await injectCommandHang(page, 'fetch');
+    await setupOpenRepository(page)
+    await startCommandCapture(page)
+    await injectCommandHang(page, 'fetch')
 
-    const fetchButton = remoteButton(page, 'Fetch');
-    await fetchButton.click();
-    await waitForCommand(page, 'fetch');
+    const fetchButton = remoteButton(page, 'Fetch')
+    await fetchButton.click()
+    await waitForCommand(page, 'fetch')
 
     // The same labelled row the shortcut has always produced.
-    await expect(page.locator('.progress-message')).toHaveText('Fetching from remote...');
+    await expect(page.locator('.progress-message')).toHaveText('Fetching from remote...')
     // And every remote control is refused for the duration, rather than left
     // lit and doing nothing but raising a refusal toast.
-    await expect(fetchButton).toBeDisabled();
-    await expect(remoteButton(page, 'Pull')).toBeDisabled();
-    await expect(remoteButton(page, 'Push')).toBeDisabled();
-  });
+    await expect(fetchButton).toBeDisabled()
+    await expect(remoteButton(page, 'Pull')).toBeDisabled()
+    await expect(remoteButton(page, 'Push')).toBeDisabled()
+  })
 
   test('the progress row is torn down when the fetch lands', async ({ page }) => {
-    await setupOpenRepository(page);
-    await startCommandCaptureWithMocks(page, { fetch: null });
+    await setupOpenRepository(page)
+    await startCommandCaptureWithMocks(page, { fetch: null })
 
-    const fetchButton = remoteButton(page, 'Fetch');
-    await fetchButton.click();
-    await waitForCommand(page, 'fetch');
+    const fetchButton = remoteButton(page, 'Fetch')
+    await fetchButton.click()
+    await waitForCommand(page, 'fetch')
 
-    await expect(page.locator('.progress-message')).toHaveCount(0);
-    await expect(fetchButton).toBeEnabled();
-  });
+    await expect(page.locator('.progress-message')).toHaveCount(0)
+    await expect(fetchButton).toBeEnabled()
+  })
 
   test('a second attempt from another surface is not a duplicate command', async ({ page }) => {
-    await setupOpenRepository(page);
-    await startCommandCapture(page);
-    await injectCommandHang(page, 'fetch');
+    await setupOpenRepository(page)
+    await startCommandCapture(page)
+    await injectCommandHang(page, 'fetch')
 
-    const fetchButton = remoteButton(page, 'Fetch');
-    await fetchButton.click();
-    await waitForCommand(page, 'fetch');
-    await expect(fetchButton).toBeDisabled();
+    const fetchButton = remoteButton(page, 'Fetch')
+    await fetchButton.click()
+    await waitForCommand(page, 'fetch')
+    await expect(fetchButton).toBeDisabled()
 
     // Ctrl+Shift+F is the OTHER surface for the very same operation — the one
     // the dashboard's component-local flag could not see.
-    await page.keyboard.press('Control+Shift+F');
+    await page.keyboard.press('Control+Shift+F')
     // Ctrl+Shift+P is pull, which shares the one per-repository slot the
     // backend also keys on. Its refusal toast is the settle point: once it is
     // on screen, both keypresses have been fully processed.
-    await page.keyboard.press('Control+Shift+P');
-    await expect(page.locator('.toast')).toContainText(
-      /Another operation is already running/i
-    );
+    await page.keyboard.press('Control+Shift+P')
+    await expect(page.locator('.toast')).toContainText(/Another operation is already running/i)
 
-    expect((await findCommand(page, 'fetch')).length, 'one fetch, not two').toBe(1);
-    expect((await findCommand(page, 'pull')).length, 'and no pull behind it').toBe(0);
-  });
-});
+    expect((await findCommand(page, 'fetch')).length, 'one fetch, not two').toBe(1)
+    expect((await findCommand(page, 'pull')).length, 'and no pull behind it').toBe(0)
+  })
+})
 
 // ============================================================================
 // Cancelling a remote operation
@@ -1260,76 +1249,74 @@ test.describe('Shared remote-operation runner', () => {
 
 test.describe('Cancelling a remote operation', () => {
   test.beforeEach(async ({ page }) => {
-    await setupOpenRepository(page);
-  });
+    await setupOpenRepository(page)
+  })
 
   /** The operation id the app handed the given command. */
   async function operationIdOf(page: Page, command: string): Promise<string | undefined> {
-    const [call] = await findCommand(page, command);
-    return (call.args as { operationId?: string }).operationId;
+    const [call] = await findCommand(page, command)
+    return (call.args as { operationId?: string }).operationId
   }
 
   test('a running fetch shows a cancellable progress row', async ({ page }) => {
-    await startCommandCapture(page);
-    await injectCommandHang(page, 'fetch');
+    await startCommandCapture(page)
+    await injectCommandHang(page, 'fetch')
 
-    await dashboardButton(page, /Fetch/i).click();
-    await waitForCommand(page, 'fetch');
+    await dashboardButton(page, /Fetch/i).click()
+    await waitForCommand(page, 'fetch')
 
-    const row = page.locator('gn-progress-indicator .progress-item');
-    await expect(row).toBeVisible();
-    await expect(row).toContainText(/fetch/i);
-    await expect(page.locator('gn-progress-indicator .cancel-btn')).toBeVisible();
+    const row = page.locator('gn-progress-indicator .progress-item')
+    await expect(row).toBeVisible()
+    await expect(row).toContainText(/fetch/i)
+    await expect(page.locator('gn-progress-indicator .cancel-btn')).toBeVisible()
 
     // And the backend was told which row it belongs to, so a cancel can find it.
-    expect(await operationIdOf(page, 'fetch')).toBeTruthy();
-  });
+    expect(await operationIdOf(page, 'fetch')).toBeTruthy()
+  })
 
-  test('clicking Cancel invokes cancel_operation for that row and dismisses it', async ({
-    page,
-  }) => {
-    await startCommandCapture(page);
-    await injectCommandHang(page, 'fetch');
+  test('clicking Cancel invokes cancel_operation for that row and dismisses it', async ({ page }) => {
+    await startCommandCapture(page)
+    await injectCommandHang(page, 'fetch')
 
-    await dashboardButton(page, /Fetch/i).click();
-    await waitForCommand(page, 'fetch');
+    await dashboardButton(page, /Fetch/i).click()
+    await waitForCommand(page, 'fetch')
 
-    const operationId = await operationIdOf(page, 'fetch');
-    await page.locator('gn-progress-indicator .cancel-btn').click();
+    const operationId = await operationIdOf(page, 'fetch')
+    await page.locator('gn-progress-indicator .cancel-btn').click()
 
-    await waitForCommand(page, 'cancel_operation');
-    const [cancel] = await findCommand(page, 'cancel_operation');
-    expect((cancel.args as { operationId?: string }).operationId).toBe(operationId);
+    await waitForCommand(page, 'cancel_operation')
+    const [cancel] = await findCommand(page, 'cancel_operation')
+    expect((cancel.args as { operationId?: string }).operationId).toBe(operationId)
 
     // The row goes away immediately — the user's click has visibly taken effect.
-    await expect(page.locator('gn-progress-indicator .progress-item')).toHaveCount(0);
-  });
+    await expect(page.locator('gn-progress-indicator .progress-item')).toHaveCount(0)
+  })
 
   test('a running push is cancellable too', async ({ page }) => {
-    await startCommandCapture(page);
-    await injectCommandHang(page, 'push');
+    await startCommandCapture(page)
+    await injectCommandHang(page, 'push')
 
-    await dashboardButton(page, /Push/i).click();
-    await waitForCommand(page, 'push');
+    await dashboardButton(page, /Push/i).click()
+    await waitForCommand(page, 'push')
 
-    await expect(page.locator('gn-progress-indicator .cancel-btn')).toBeVisible();
+    await expect(page.locator('gn-progress-indicator .cancel-btn')).toBeVisible()
 
-    const operationId = await operationIdOf(page, 'push');
-    await page.locator('gn-progress-indicator .cancel-btn').click();
-    await waitForCommand(page, 'cancel_operation');
+    const operationId = await operationIdOf(page, 'push')
+    await page.locator('gn-progress-indicator .cancel-btn').click()
+    await waitForCommand(page, 'cancel_operation')
 
-    const [cancel] = await findCommand(page, 'cancel_operation');
-    expect((cancel.args as { operationId?: string }).operationId).toBe(operationId);
-  });
+    const [cancel] = await findCommand(page, 'cancel_operation')
+    expect((cancel.args as { operationId?: string }).operationId).toBe(operationId)
+  })
 
   test('the progress row shows the transfer counts the backend reports', async ({ page }) => {
-    await startCommandCapture(page);
-    await injectCommandHang(page, 'fetch');
+    await startCommandCapture(page)
+    await injectCommandHang(page, 'fetch')
 
-    await dashboardButton(page, /Fetch/i).click();
-    await waitForCommand(page, 'fetch');
+    await dashboardButton(page, /Fetch/i).click()
+    await waitForCommand(page, 'fetch')
 
-    const operationId = await operationIdOf(page, 'fetch');
+    const operationId = await operationIdOf(page, 'fetch')
     await emitBackendEvent(page, 'operation-progress', {
       operationId,
       message: 'Fetching from origin',
@@ -1337,16 +1324,15 @@ test.describe('Cancelling a remote operation', () => {
       receivedObjects: 400,
       totalObjects: 1000,
       receivedBytes: 1024 * 1024,
-    });
+    })
 
-    const row = page.locator('gn-progress-indicator .progress-item');
-    await expect(row).toContainText('Fetching from origin');
-    await expect(row).toContainText('40%');
-    await expect(row).toContainText('400 / 1,000 objects');
-    await expect(row).toContainText('1.00 MiB');
-  });
-});
-
+    const row = page.locator('gn-progress-indicator .progress-item')
+    await expect(row).toContainText('Fetching from origin')
+    await expect(row).toContainText('40%')
+    await expect(row).toContainText('400 / 1,000 objects')
+    await expect(row).toContainText('1.00 MiB')
+  })
+})
 
 /**
  * The remote the refusal asks for, actually added.
@@ -1361,114 +1347,110 @@ test.describe('Cancelling a remote operation', () => {
  * exist", the dead end the refusal exists to remove.
  */
 test.describe('remotes added and removed through the Remotes dialog', () => {
-  const ORIGIN = { name: 'origin', url: 'https://example.test/o/r.git', pushUrl: null };
+  const ORIGIN = { name: 'origin', url: 'https://example.test/o/r.git', pushUrl: null }
 
   /**
    * A `get_remotes` that answers with what has actually been added or removed,
    * so the dialog's own add/remove is what gives this repository a remote —
    * seeding the store field directly is exactly what hid this bug.
    */
-  async function statefulRemotes(
-    page: Page,
-    initial: Array<Record<string, unknown>>,
-  ): Promise<void> {
-    await page.evaluate((seed) => {
-      const internals = (window as unknown as {
-        __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> };
-      }).__TAURI_INTERNALS__;
-      const inner = internals.invoke;
-      let remotes = [...seed];
+  async function statefulRemotes(page: Page, initial: Array<Record<string, unknown>>): Promise<void> {
+    await page.evaluate(seed => {
+      const internals = (
+        window as unknown as {
+          __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> }
+        }
+      ).__TAURI_INTERNALS__
+      const inner = internals.invoke
+      let remotes = [...seed]
       internals.invoke = async (command: string, args?: unknown) => {
         if (command === 'get_remotes' || command === 'add_remote' || command === 'remove_remote') {
-          const captured = (window as unknown as {
-            __INVOKED_COMMANDS__?: { command: string; args: unknown }[];
-          }).__INVOKED_COMMANDS__;
-          if (captured) captured.push({ command, args });
-          const a = (args ?? {}) as { name?: string; url?: string };
+          const captured = (
+            window as unknown as {
+              __INVOKED_COMMANDS__?: { command: string; args: unknown }[]
+            }
+          ).__INVOKED_COMMANDS__
+          if (captured) captured.push({ command, args })
+          const a = (args ?? {}) as { name?: string; url?: string }
           if (command === 'add_remote') {
-            remotes = [...remotes, { name: a.name, url: a.url, pushUrl: null }];
-            return null;
+            remotes = [...remotes, { name: a.name, url: a.url, pushUrl: null }]
+            return null
           }
           if (command === 'remove_remote') {
-            remotes = remotes.filter((r) => (r as { name?: string }).name !== a.name);
-            return null;
+            remotes = remotes.filter(r => (r as { name?: string }).name !== a.name)
+            return null
           }
-          return remotes;
+          return remotes
         }
-        return inner(command, args);
-      };
-    }, initial);
+        return inner(command, args)
+      }
+    }, initial)
   }
 
   function toolbarFetch(page: Page) {
-    return page.locator('gn-toolbar').getByRole('button', { name: /Fetch/i });
+    return page.locator('gn-toolbar').getByRole('button', { name: /Fetch/i })
   }
 
   async function openRemotesDialog(page: Page): Promise<void> {
-    await openViaCommandPalette(page, 'Manage remotes');
-    await page.locator('gn-remote-dialog').waitFor({ state: 'visible' });
+    await openViaCommandPalette(page, 'Manage remotes')
+    await page.locator('gn-remote-dialog').waitFor({ state: 'visible' })
   }
 
   async function closeRemotesDialog(page: Page): Promise<void> {
-    await page.locator('gn-remote-dialog .close-btn').click();
-    await expect(page.locator('gn-remote-dialog')).toBeHidden();
+    await page.locator('gn-remote-dialog .close-btn').click()
+    await expect(page.locator('gn-remote-dialog')).toBeHidden()
   }
 
   test('adding the first remote makes Fetch work, with no reopening', async ({ page }) => {
-    await setupOpenRepository(page, { remotes: [] });
-    await startCommandCaptureWithMocks(page, { fetch: null, pull: null, push: null });
-    await statefulRemotes(page, []);
+    await setupOpenRepository(page, { remotes: [] })
+    await startCommandCaptureWithMocks(page, { fetch: null, pull: null, push: null })
+    await statefulRemotes(page, [])
 
-    await expect(toolbarFetch(page), 'nowhere to fetch from, to begin with').toBeDisabled();
+    await expect(toolbarFetch(page), 'nowhere to fetch from, to begin with').toBeDisabled()
 
-    await openRemotesDialog(page);
-    const dialog = page.locator('gn-remote-dialog');
-    await dialog.getByRole('button', { name: /add remote/i }).click();
-    await dialog.locator('input').first().fill('origin');
-    await dialog.locator('input').nth(1).fill('https://example.test/o/r.git');
-    await dialog.getByRole('button', { name: /^save$/i }).click();
-    await waitForCommand(page, 'add_remote');
-    await closeRemotesDialog(page);
+    await openRemotesDialog(page)
+    const dialog = page.locator('gn-remote-dialog')
+    await dialog.getByRole('button', { name: /add remote/i }).click()
+    await dialog.locator('input').first().fill('origin')
+    await dialog.locator('input').nth(1).fill('https://example.test/o/r.git')
+    await dialog.getByRole('button', { name: /^save$/i }).click()
+    await waitForCommand(page, 'add_remote')
+    await closeRemotesDialog(page)
 
-    await expect(toolbarFetch(page), 'the surfaces agree the remote exists').toBeEnabled();
-    await expect(toolbarFetch(page)).toHaveAttribute('title', /Fetch from remote/);
-    await expect(
-      page.locator('gn-context-dashboard').getByRole('button', { name: /Fetch/i }),
-    ).toBeEnabled();
+    await expect(toolbarFetch(page), 'the surfaces agree the remote exists').toBeEnabled()
+    await expect(toolbarFetch(page)).toHaveAttribute('title', /Fetch from remote/)
+    await expect(page.locator('gn-context-dashboard').getByRole('button', { name: /Fetch/i })).toBeEnabled()
 
     // And the shortcut, which has no button to grey out, really fetches now.
-    await page.keyboard.press('Control+Shift+F');
-    await waitForCommand(page, 'fetch');
-    await expect(page.locator('.toast.warning')).toHaveCount(0);
-  });
+    await page.keyboard.press('Control+Shift+F')
+    await waitForCommand(page, 'fetch')
+    await expect(page.locator('.toast.warning')).toHaveCount(0)
+  })
 
   test('removing the last remote puts the refusal back', async ({ page }) => {
-    await setupOpenRepository(page);
+    await setupOpenRepository(page)
     await startCommandCaptureWithMocks(page, {
       fetch: null,
       'plugin:dialog|confirm': true,
       'plugin:dialog|ask': true,
-    });
-    await statefulRemotes(page, [ORIGIN]);
+    })
+    await statefulRemotes(page, [ORIGIN])
 
-    await expect(toolbarFetch(page)).toBeEnabled();
+    await expect(toolbarFetch(page)).toBeEnabled()
 
-    await openRemotesDialog(page);
-    const dialog = page.locator('gn-remote-dialog');
-    await dialog
-      .locator('button[title*="Delete"], button[title*="Remove"], button[aria-label*="delete"]')
-      .first()
-      .click();
-    await waitForCommand(page, 'remove_remote');
-    await closeRemotesDialog(page);
+    await openRemotesDialog(page)
+    const dialog = page.locator('gn-remote-dialog')
+    await dialog.locator('button[title*="Delete"], button[title*="Remove"], button[aria-label*="delete"]').first().click()
+    await waitForCommand(page, 'remove_remote')
+    await closeRemotesDialog(page)
 
-    await expect(toolbarFetch(page), 'and the buttons stop offering it').toBeDisabled();
-    await expect(toolbarFetch(page)).toHaveAttribute('title', /no remote configured/);
+    await expect(toolbarFetch(page), 'and the buttons stop offering it').toBeDisabled()
+    await expect(toolbarFetch(page)).toHaveAttribute('title', /no remote configured/)
 
     // The shortcut is refused in the app's own words rather than by git.
-    await page.keyboard.press('Control+Shift+F');
-    await expect(page.locator('.toast.warning')).toContainText('No remote configured');
-    expect(await findCommand(page, 'fetch'), 'nothing reached git').toHaveLength(0);
-    await expect(page.locator('.toast.error')).toHaveCount(0);
-  });
-});
+    await page.keyboard.press('Control+Shift+F')
+    await expect(page.locator('.toast.warning')).toContainText('No remote configured')
+    expect(await findCommand(page, 'fetch'), 'nothing reached git').toHaveLength(0)
+    await expect(page.locator('.toast.error')).toHaveCount(0)
+  })
+})

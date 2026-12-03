@@ -1,6 +1,6 @@
-import { LitElement, html, css, nothing } from 'lit';
-import { customElement, property, query } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
+import { css, html, LitElement, nothing } from 'lit'
+import { customElement, property, query } from 'lit/decorators.js'
+import { sharedStyles } from '../../styles/shared-styles.ts'
 
 /**
  * Accessible on/off switch.
@@ -84,25 +84,20 @@ export class GnToggle extends LitElement {
       }
 
       .toggle-switch[aria-checked='true'] .toggle-slider::before {
-        transform: translateX(
-          calc(var(--gn-toggle-width, 40px) - var(--gn-toggle-height, 22px))
-        );
-        background: var(
-          --gn-toggle-knob-bg-checked,
-          var(--gn-toggle-knob-bg, var(--toggle-knob-color, #ffffff))
-        );
+        transform: translateX(calc(var(--gn-toggle-width, 40px) - var(--gn-toggle-height, 22px)));
+        background: var(--gn-toggle-knob-bg-checked, var(--gn-toggle-knob-bg, var(--toggle-knob-color, #ffffff)));
       }
     `,
-  ];
+  ]
 
   /** Accessible name for the switch. Required — pass the visible label's text. */
-  @property({ type: String }) label = '';
-  @property({ type: Boolean, reflect: true }) checked = false;
-  @property({ type: Boolean, reflect: true }) disabled = false;
+  @property({ type: String }) label = ''
+  @property({ type: Boolean, reflect: true }) checked = false
+  @property({ type: Boolean, reflect: true }) disabled = false
   /** Optional longer explanation, exposed as the switch's description. */
-  @property({ type: String }) description = '';
+  @property({ type: String }) description = ''
 
-  @query('button') private button!: HTMLButtonElement;
+  @query('button') private button!: HTMLButtonElement
 
   render() {
     return html`
@@ -119,47 +114,40 @@ export class GnToggle extends LitElement {
       >
         <span class="toggle-slider"></span>
       </button>
-      ${this.label
-        ? html`<span id="gn-toggle-label" class="visually-hidden">${this.label}</span>`
-        : nothing}
-      ${this.description
-        ? html`<span id="gn-toggle-description" class="visually-hidden"
-            >${this.description}</span
-          >`
-        : nothing}
-    `;
+      ${this.label ? html`<span id="gn-toggle-label" class="visually-hidden">${this.label}</span>` : nothing} ${this.description ? html`<span id="gn-toggle-description" class="visually-hidden">${this.description}</span>` : nothing}
+    `
   }
 
   private handleClick(): void {
-    this.toggle();
+    this.toggle()
   }
 
   private handleKeydown(e: KeyboardEvent): void {
-    if (e.key !== ' ' && e.key !== 'Spacebar' && e.key !== 'Enter') return;
+    if (e.key !== ' ' && e.key !== 'Spacebar' && e.key !== 'Enter') return
     // Own the activation: preventDefault stops the browser synthesising the
     // click a <button> fires for Space/Enter, so one key press is one change.
-    e.preventDefault();
-    this.toggle();
+    e.preventDefault()
+    this.toggle()
   }
 
   private toggle(): void {
-    if (this.disabled) return;
+    if (this.disabled) return
     this.dispatchEvent(
       new CustomEvent('change', {
         detail: { checked: !this.checked },
         bubbles: true,
         composed: true,
-      })
-    );
+      }),
+    )
   }
 
   focus(options?: FocusOptions): void {
-    this.button?.focus(options);
+    this.button?.focus(options)
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-toggle': GnToggle;
+    'gn-toggle': GnToggle
   }
 }

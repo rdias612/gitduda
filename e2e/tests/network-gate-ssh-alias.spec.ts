@@ -1,11 +1,6 @@
-import { test, expect, type Page } from '@playwright/test';
-import { setupOpenRepository } from '../fixtures/tauri-mock';
-import {
-  findCommand,
-  openViaCommandPalette,
-  startCommandCaptureWithMocks,
-  waitForCommand,
-} from '../fixtures/test-helpers';
+import { expect, test, type Page } from '@playwright/test'
+import { setupOpenRepository } from '../fixtures/tauri-mock'
+import { findCommand, openViaCommandPalette, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
 
 /**
  * The remote allowlist, and the credentials dialog, applied to git's scp-like
@@ -25,35 +20,29 @@ import {
  *   "Protocol: https" for a remote that works.
  */
 
-const ALIAS_REMOTE = 'gitserver:team/app.git';
+const ALIAS_REMOTE = 'gitserver:team/app.git'
 
 interface SettingsStoreWindow {
   __GITDUDA_STORES__?: {
     settingsStore?: {
       getState: () => {
-        setOfflineMode: (on: boolean) => void;
-        setRemoteAllowlist: (list: string[]) => void;
-      };
-    };
-  };
+        setOfflineMode: (on: boolean) => void
+        setRemoteAllowlist: (list: string[]) => void
+      }
+    }
+  }
 }
 
 /** Set the security settings through the store, the way the app itself does. */
 async function setAllowlist(page: Page, allowlist: string[]): Promise<void> {
-  await page.waitForFunction(
-    () =>
-      typeof (window as unknown as SettingsStoreWindow).__GITDUDA_STORES__?.settingsStore !==
-      'undefined',
-  );
-  await page.evaluate((list) => {
-    (window as unknown as SettingsStoreWindow)
-      .__GITDUDA_STORES__!.settingsStore!.getState()
-      .setRemoteAllowlist(list);
-  }, allowlist);
+  await page.waitForFunction(() => typeof (window as unknown as SettingsStoreWindow).__GITDUDA_STORES__?.settingsStore !== 'undefined')
+  await page.evaluate(list => {
+    ;(window as unknown as SettingsStoreWindow).__GITDUDA_STORES__!.settingsStore!.getState().setRemoteAllowlist(list)
+  }, allowlist)
 }
 
 function fetchButton(page: Page) {
-  return page.locator('gn-context-dashboard').getByRole('button', { name: /Fetch/i });
+  return page.locator('gn-context-dashboard').getByRole('button', { name: /Fetch/i })
 }
 
 async function mockAliasOrigin(page: Page): Promise<void> {
@@ -61,43 +50,41 @@ async function mockAliasOrigin(page: Page): Promise<void> {
     get_remotes: [{ name: 'origin', url: ALIAS_REMOTE, pushUrl: ALIAS_REMOTE }],
     get_fetch_remote: 'origin',
     fetch: null,
-  });
+  })
 }
 
 test.describe('the allowlist covers an scp remote that names no login', () => {
   test.beforeEach(async ({ page }) => {
-    await setupOpenRepository(page);
-  });
+    await setupOpenRepository(page)
+  })
 
   test('a fetch to an allowlisted alias remote goes through', async ({ page }) => {
-    await mockAliasOrigin(page);
-    await setAllowlist(page, ['gitserver']);
+    await mockAliasOrigin(page)
+    await setAllowlist(page, ['gitserver'])
 
-    await fetchButton(page).click();
+    await fetchButton(page).click()
 
-    await waitForCommand(page, 'fetch');
-    expect((await findCommand(page, 'fetch')).length).toBeGreaterThan(0);
-    await expect(page.locator('.toast.error')).toHaveCount(0);
-  });
+    await waitForCommand(page, 'fetch')
+    expect((await findCommand(page, 'fetch')).length).toBeGreaterThan(0)
+    await expect(page.locator('.toast.error')).toHaveCount(0)
+  })
 
-  test('a fetch to an alias remote off the allowlist is still refused, and says so', async ({
-    page,
-  }) => {
-    await mockAliasOrigin(page);
-    await setAllowlist(page, ['elsewhere.test']);
+  test('a fetch to an alias remote off the allowlist is still refused, and says so', async ({ page }) => {
+    await mockAliasOrigin(page)
+    await setAllowlist(page, ['elsewhere.test'])
 
-    await fetchButton(page).click();
+    await fetchButton(page).click()
 
     // The refusal names the remote it refused, and the request is never made.
-    await expect(page.locator('.toast.error').first()).toContainText('allowlist');
-    expect(await findCommand(page, 'fetch')).toHaveLength(0);
-  });
-});
+    await expect(page.locator('.toast.error').first()).toContainText('allowlist')
+    expect(await findCommand(page, 'fetch')).toHaveLength(0)
+  })
+})
 
 test.describe('the credentials dialog tests an scp remote that names no login', () => {
   test.beforeEach(async ({ page }) => {
-    await setupOpenRepository(page);
-  });
+    await setupOpenRepository(page)
+  })
 
   test('testing an allowlisted alias remote reports it over ssh', async ({ page }) => {
     await startCommandCaptureWithMocks(page, {
@@ -116,31 +103,29 @@ test.describe('the credentials dialog tests an scp remote that names no login', 
         username: 'deploy',
         message: "Hi deploy! You've successfully authenticated",
       },
-    });
-    await setAllowlist(page, ['gitserver']);
+    })
+    await setAllowlist(page, ['gitserver'])
 
-    await openViaCommandPalette(page, 'Credential Management');
-    await page
-      .locator('gn-credentials-dialog gn-modal[open]')
-      .waitFor({ state: 'visible', timeout: 5000 });
-    await page.locator('gn-credentials-dialog .tab', { hasText: 'Test Credentials' }).click();
-    await expect(page.locator('gn-credentials-dialog .remote-item')).toHaveCount(1);
-    await page.locator('gn-credentials-dialog .form-actions .btn-primary').click();
+    await openViaCommandPalette(page, 'Credential Management')
+    await page.locator('gn-credentials-dialog gn-modal[open]').waitFor({ state: 'visible', timeout: 5000 })
+    await page.locator('gn-credentials-dialog .tab', { hasText: 'Test Credentials' }).click()
+    await expect(page.locator('gn-credentials-dialog .remote-item')).toHaveCount(1)
+    await page.locator('gn-credentials-dialog .form-actions .btn-primary').click()
 
     // The gate used to refuse the test outright — the button flipped back and
     // a toast named a remote the allowlist did name — so the panel below never
     // appeared at all.
-    const result = page.locator('gn-credentials-dialog .test-result');
-    await expect(result).toBeVisible();
-    await expect(result).toContainText('Credentials Working');
-    await expect(result).toContainText('Protocol: ssh');
-    await expect(result).toContainText('Host: gitserver');
+    const result = page.locator('gn-credentials-dialog .test-result')
+    await expect(result).toBeVisible()
+    await expect(result).toContainText('Credentials Working')
+    await expect(result).toContainText('Protocol: ssh')
+    await expect(result).toContainText('Host: gitserver')
     // SSH authenticates with a key: there is no credential entry to reject.
-    await expect(result.locator('button', { hasText: 'Erase Credentials' })).toHaveCount(0);
-    await expect(page.locator('.toast.error')).toHaveCount(0);
+    await expect(result.locator('button', { hasText: 'Erase Credentials' })).toHaveCount(0)
+    await expect(page.locator('.toast.error')).toHaveCount(0)
     expect((await findCommand(page, 'test_credentials'))[0]?.args).toEqual({
       path: '/tmp/test-repo',
       remoteUrl: ALIAS_REMOTE,
-    });
-  });
-});
+    })
+  })
+})

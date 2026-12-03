@@ -4,12 +4,11 @@
  * Uses global accounts from the unified profile store (v3)
  */
 
-import { LitElement, html, css, nothing } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import { unifiedProfileStore, getAccountsByType } from '../../stores/unified-profile.store.ts';
-import type { IntegrationAccount, IntegrationType } from '../../types/unified-profile.types.ts';
-import { ACCOUNT_COLORS, INTEGRATION_TYPE_NAMES } from '../../types/unified-profile.types.ts';
+import { css, html, LitElement, nothing } from 'lit'
+import { customElement, property, state } from 'lit/decorators.js'
+import { getAccountsByType, unifiedProfileStore } from '../../stores/unified-profile.store.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import { ACCOUNT_COLORS, INTEGRATION_TYPE_NAMES, type IntegrationAccount, type IntegrationType } from '../../types/unified-profile.types.ts'
 
 @customElement('gn-account-selector')
 export class GnAccountSelector extends LitElement {
@@ -252,11 +251,11 @@ export class GnAccountSelector extends LitElement {
         font-size: var(--font-size-sm);
       }
     `,
-  ];
+  ]
 
-  @property({ type: String }) integrationType: IntegrationType = 'github';
-  @property({ type: String }) selectedAccountId: string | null = null;
-  @property({ type: Boolean }) compact = false;
+  @property({ type: String }) integrationType: IntegrationType = 'github'
+  @property({ type: String }) selectedAccountId: string | null = null
+  @property({ type: Boolean }) compact = false
   /**
    * Makes the whole selector inert: the dropdown cannot be opened and its
    * "Add Account" / "Manage Accounts…" actions neither fire nor dispatch.
@@ -265,47 +264,47 @@ export class GnAccountSelector extends LitElement {
    * it, must too, or its account actions stay live while everything around
    * them is locked and can walk the user out of the operation in flight.
    */
-  @property({ type: Boolean }) disabled = false;
+  @property({ type: Boolean }) disabled = false
 
-  @state() private accounts: IntegrationAccount[] = [];
-  @state() private isOpen = false;
+  @state() private accounts: IntegrationAccount[] = []
+  @state() private isOpen = false
   // D7: lightweight inline busy state so add/manage clicks aren't silent. We keep
   // this on the sub-dialog itself (a brief "Opening..." label) rather than
   // stacking a toast, since a parent dialog handles the actual navigation.
-  @state() private pendingAction: 'add' | 'manage' | null = null;
-  private pendingActionResetTimer: number | null = null;
+  @state() private pendingAction: 'add' | 'manage' | null = null
+  private pendingActionResetTimer: number | null = null
 
-  private unsubscribe?: () => void;
+  private unsubscribe?: () => void
 
   connectedCallback(): void {
-    super.connectedCallback();
+    super.connectedCallback()
     // Subscribe to unified profile store - get global accounts
     this.unsubscribe = unifiedProfileStore.subscribe(() => {
-      this.accounts = getAccountsByType(this.integrationType);
-    });
+      this.accounts = getAccountsByType(this.integrationType)
+    })
 
     // Initialize from current state
-    this.accounts = getAccountsByType(this.integrationType);
+    this.accounts = getAccountsByType(this.integrationType)
 
     // Close dropdown when clicking outside
-    document.addEventListener('click', this.handleDocumentClick);
+    document.addEventListener('click', this.handleDocumentClick)
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    this.unsubscribe?.();
-    document.removeEventListener('click', this.handleDocumentClick);
+    super.disconnectedCallback()
+    this.unsubscribe?.()
+    document.removeEventListener('click', this.handleDocumentClick)
     if (this.pendingActionResetTimer !== null) {
-      clearTimeout(this.pendingActionResetTimer);
-      this.pendingActionResetTimer = null;
+      clearTimeout(this.pendingActionResetTimer)
+      this.pendingActionResetTimer = null
     }
   }
 
   private handleDocumentClick = (e: MouseEvent): void => {
     if (!this.contains(e.target as Node)) {
-      this.isOpen = false;
+      this.isOpen = false
     }
-  };
+  }
 
   willUpdate(changed: Map<PropertyKey, unknown>): void {
     // The accounts are read for the integration type the selector was
@@ -316,25 +315,25 @@ export class GnAccountSelector extends LitElement {
     // listing the GitHub accounts, showed the GitLab account as "No account
     // selected", and handed back a GitHub account when one was picked.
     if (changed.has('integrationType')) {
-      this.accounts = getAccountsByType(this.integrationType);
+      this.accounts = getAccountsByType(this.integrationType)
       // The dropdown that is open belongs to the previous provider.
-      this.isOpen = false;
-      this.clearPendingAction();
+      this.isOpen = false
+      this.clearPendingAction()
     }
     // Disabled while the dropdown is up: fold it away, so the actions inside
     // it are not left on screen for a host that has locked everything else.
     if (changed.has('disabled') && this.disabled && this.isOpen) {
-      this.isOpen = false;
-      this.clearPendingAction();
+      this.isOpen = false
+      this.clearPendingAction()
     }
   }
 
   private toggleDropdown(e: Event): void {
-    e.stopPropagation();
-    if (this.disabled) return;
-    this.isOpen = !this.isOpen;
+    e.stopPropagation()
+    if (this.disabled) return
+    this.isOpen = !this.isOpen
     // Reopening the selector clears any stale "Opening…" busy state.
-    if (this.isOpen) this.clearPendingAction();
+    if (this.isOpen) this.clearPendingAction()
   }
 
   /**
@@ -344,242 +343,170 @@ export class GnAccountSelector extends LitElement {
    * actions don't stay permanently disabled.
    */
   private flagPendingAction(action: 'add' | 'manage'): void {
-    this.pendingAction = action;
+    this.pendingAction = action
     if (this.pendingActionResetTimer !== null) {
-      clearTimeout(this.pendingActionResetTimer);
+      clearTimeout(this.pendingActionResetTimer)
     }
     this.pendingActionResetTimer = window.setTimeout(() => {
-      this.pendingAction = null;
-      this.pendingActionResetTimer = null;
-    }, 4000);
+      this.pendingAction = null
+      this.pendingActionResetTimer = null
+    }, 4000)
   }
 
   private clearPendingAction(): void {
-    this.pendingAction = null;
+    this.pendingAction = null
     if (this.pendingActionResetTimer !== null) {
-      clearTimeout(this.pendingActionResetTimer);
-      this.pendingActionResetTimer = null;
+      clearTimeout(this.pendingActionResetTimer)
+      this.pendingActionResetTimer = null
     }
   }
 
   private handleSelectAccount(account: IntegrationAccount): void {
-    this.isOpen = false;
-    if (account.id === this.selectedAccountId) return;
+    this.isOpen = false
+    if (account.id === this.selectedAccountId) return
     this.dispatchEvent(
       new CustomEvent('account-change', {
         detail: { account },
         bubbles: true,
         composed: true,
-      })
-    );
+      }),
+    )
   }
 
   private handleAddAccount(): void {
-    if (this.disabled) return;
+    if (this.disabled) return
     // D7: show a brief inline busy state before the parent opens the add flow.
     // Keep the dropdown open so the "Opening…" label is actually visible; the
     // parent dialog's navigation supersedes this selector shortly after.
-    this.flagPendingAction('add');
+    this.flagPendingAction('add')
     this.dispatchEvent(
       new CustomEvent('add-account', {
         detail: { integrationType: this.integrationType },
         bubbles: true,
         composed: true,
-      })
-    );
+      }),
+    )
   }
 
   private handleManageAccounts(): void {
-    if (this.disabled) return;
+    if (this.disabled) return
     // D7: show a brief inline busy state before the parent opens the manage flow.
     // Keep the dropdown open so the "Opening…" label is visible; the parent
     // dialog's navigation supersedes this selector shortly after.
-    this.flagPendingAction('manage');
+    this.flagPendingAction('manage')
     this.dispatchEvent(
       new CustomEvent('manage-accounts', {
         detail: { integrationType: this.integrationType },
         bubbles: true,
         composed: true,
-      })
-    );
+      }),
+    )
   }
 
   private get selectedAccount(): IntegrationAccount | null {
-    if (!this.selectedAccountId) return null;
-    return this.accounts.find((a) => a.id === this.selectedAccountId) ?? null;
+    if (!this.selectedAccountId) return null
+    return this.accounts.find(a => a.id === this.selectedAccountId) ?? null
   }
 
   render() {
-    const integrationName = INTEGRATION_TYPE_NAMES[this.integrationType];
+    const integrationName = INTEGRATION_TYPE_NAMES[this.integrationType]
 
     return html`
       <div class="selector-container">
         <span class="selector-label">${integrationName} Account</span>
-        <button
-          class="selector-btn"
-          @click=${this.toggleDropdown}
-          ?disabled=${this.disabled}
-          title="Select ${integrationName} Account"
-        >
+        <button class="selector-btn" @click=${this.toggleDropdown} ?disabled=${this.disabled} title="Select ${integrationName} Account">
           ${this.renderSelectedAccount()}
-          <svg
-            class="chevron"
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-          >
+          <svg class="chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="6 9 12 15 18 9"></polyline>
           </svg>
         </button>
       </div>
 
       ${this.isOpen ? this.renderDropdown() : nothing}
-    `;
+    `
   }
 
   private renderSelectedAccount() {
-    const account = this.selectedAccount;
+    const account = this.selectedAccount
 
     if (!account) {
-      return html`
-        <span class="no-account">No account selected</span>
-      `;
+      return html` <span class="no-account">No account selected</span> `
     }
 
-    const color = account.color ?? ACCOUNT_COLORS[0];
+    const color = account.color ?? ACCOUNT_COLORS[0]
 
     return html`
-      ${account.cachedUser?.avatarUrl
-        ? html`<img
-            class="account-avatar"
-            src="${account.cachedUser.avatarUrl}"
-            alt=""
-          />`
-        : html`<span
-            class="account-indicator"
-            style="background: ${color}"
-          ></span>`}
+      ${account.cachedUser?.avatarUrl ? html`<img class="account-avatar" src="${account.cachedUser.avatarUrl}" alt="" />` : html`<span class="account-indicator" style="background: ${color}"></span>`}
       <span class="account-info">
         <span class="account-name">${account.name}</span>
-        ${account.cachedUser?.username
-          ? html`<span class="account-username"
-              >@${account.cachedUser.username}</span
-            >`
-          : nothing}
+        ${account.cachedUser?.username ? html`<span class="account-username">@${account.cachedUser.username}</span>` : nothing}
       </span>
-    `;
+    `
   }
 
   private renderDropdown() {
-    const integrationName = INTEGRATION_TYPE_NAMES[this.integrationType];
+    const integrationName = INTEGRATION_TYPE_NAMES[this.integrationType]
 
     return html`
       <div class="dropdown">
         <div class="dropdown-header">${integrationName} Accounts</div>
-        ${this.accounts.length === 0
-          ? html`<div class="empty-state">No accounts configured</div>`
-          : this.accounts.map((account) => this.renderAccountItem(account))}
+        ${this.accounts.length === 0 ? html`<div class="empty-state">No accounts configured</div>` : this.accounts.map(account => this.renderAccountItem(account))}
         <div class="dropdown-divider"></div>
-        <button
-          class="dropdown-action primary"
-          @click=${this.handleAddAccount}
-          ?disabled=${this.disabled || this.pendingAction !== null}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-          >
+        <button class="dropdown-action primary" @click=${this.handleAddAccount} ?disabled=${this.disabled || this.pendingAction !== null}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="12" y1="5" x2="12" y2="19"></line>
             <line x1="5" y1="12" x2="19" y2="12"></line>
           </svg>
           ${this.pendingAction === 'add' ? 'Opening…' : 'Add Account'}
         </button>
-        ${this.accounts.length > 0
-          ? html`
-              <button
-                class="dropdown-action"
-                @click=${this.handleManageAccounts}
-                ?disabled=${this.disabled || this.pendingAction !== null}
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <circle cx="12" cy="12" r="3"></circle>
-                  <path
-                    d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"
-                  ></path>
-                </svg>
-                ${this.pendingAction === 'manage' ? 'Opening…' : 'Manage Accounts...'}
-              </button>
-            `
-          : nothing}
+        ${
+          this.accounts.length > 0
+            ? html`
+                <button class="dropdown-action" @click=${this.handleManageAccounts} ?disabled=${this.disabled || this.pendingAction !== null}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path
+                      d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"
+                    ></path>
+                  </svg>
+                  ${this.pendingAction === 'manage' ? 'Opening…' : 'Manage Accounts...'}
+                </button>
+              `
+            : nothing
+        }
       </div>
-    `;
+    `
   }
 
   private renderAccountItem(account: IntegrationAccount) {
-    const isSelected = this.selectedAccountId === account.id;
-    const color = account.color ?? ACCOUNT_COLORS[0];
-    const displayLabel = account.name;
-    const detail =
-      account.cachedUser?.username ?? account.cachedUser?.email ?? '';
+    const isSelected = this.selectedAccountId === account.id
+    const color = account.color ?? ACCOUNT_COLORS[0]
+    const displayLabel = account.name
+    const detail = account.cachedUser?.username ?? account.cachedUser?.email ?? ''
 
     return html`
-      <button
-        class="dropdown-item ${isSelected ? 'active' : ''}"
-        @click=${() => this.handleSelectAccount(account)}
-      >
-        ${account.cachedUser?.avatarUrl
-          ? html`<img
-              class="account-avatar-sm"
-              src="${account.cachedUser.avatarUrl}"
-              alt=""
-            />`
-          : html`<span
-              class="account-color"
-              style="background: ${color}"
-            ></span>`}
+      <button class="dropdown-item ${isSelected ? 'active' : ''}" @click=${() => this.handleSelectAccount(account)}>
+        ${account.cachedUser?.avatarUrl ? html`<img class="account-avatar-sm" src="${account.cachedUser.avatarUrl}" alt="" />` : html`<span class="account-color" style="background: ${color}"></span>`}
         <span class="item-info">
-          <span class="item-name">
-            ${displayLabel}
-            ${account.isDefault
-              ? html`<span class="default-badge">Default</span>`
-              : nothing}
-          </span>
-          ${detail
-            ? html`<span class="item-detail">@${detail}</span>`
-            : nothing}
+          <span class="item-name"> ${displayLabel} ${account.isDefault ? html`<span class="default-badge">Default</span>` : nothing} </span>
+          ${detail ? html`<span class="item-detail">@${detail}</span>` : nothing}
         </span>
-        ${isSelected
-          ? html`
-              <svg
-                class="check-icon"
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-              >
-                <polyline points="20 6 9 17 4 12"></polyline>
-              </svg>
-            `
-          : nothing}
+        ${
+          isSelected
+            ? html`
+                <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
+              `
+            : nothing
+        }
       </button>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-account-selector': GnAccountSelector;
+    'gn-account-selector': GnAccountSelector
   }
 }

@@ -3,23 +3,18 @@
  * Manage git submodules - list, add, update, remove
  */
 
-import { html, css } from 'lit';
-import { customElement, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import * as gitService from '../../services/git.service.ts';
-import { showConfirm } from '../../services/dialog.service.ts';
-import type { Submodule } from '../../services/git.service.ts';
-import { showToast } from '../../services/notification.service.ts';
-import { pushOverlay, removeOverlay, isTopOverlay } from '../../utils/overlay-stack.ts';
-import {
-  tryAcquireRefOpOrWarn,
-  releaseRefOp,
-  isRefOpRunning,
-  subscribeRefOps,
-} from '../../utils/ref-lock.ts';
-import { GnRepoScopedDialogBase } from './gn-repo-scoped-dialog-base.ts';
+import { css, html } from 'lit'
+import { customElement, state } from 'lit/decorators.js'
+import { showConfirm } from '../../services/dialog.service.ts'
+import * as gitService from '../../services/git.service.ts'
+import type { Submodule } from '../../services/git.service.ts'
+import { showToast } from '../../services/notification.service.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
+import { isRefOpRunning, releaseRefOp, subscribeRefOps, tryAcquireRefOpOrWarn } from '../../utils/ref-lock.ts'
+import { GnRepoScopedDialogBase } from './gn-repo-scoped-dialog-base.ts'
 
-type DialogMode = 'list' | 'add';
+type DialogMode = 'list' | 'add'
 
 @customElement('gn-submodule-dialog')
 export class GnSubmoduleDialog extends GnRepoScopedDialogBase {
@@ -349,13 +344,13 @@ export class GnSubmoduleDialog extends GnRepoScopedDialogBase {
         border-radius: var(--radius-md);
       }
     `,
-  ];
+  ]
 
-  @state() private mode: DialogMode = 'list';
-  @state() private submodules: Submodule[] = [];
-  @state() private loading = false;
+  @state() private mode: DialogMode = 'list'
+  @state() private submodules: Submodule[] = []
+  @state() private loading = false
   /** Re-entrancy guard for Remove, kept separate from the load spinner. */
-  @state() private removingPath: string | null = null;
+  @state() private removingPath: string | null = null
 
   /**
    * The shared working-tree lock, which this dialog was missing entirely.
@@ -367,20 +362,20 @@ export class GnSubmoduleDialog extends GnRepoScopedDialogBase {
    * stayed live, and a checkout's auto-stash could capture a half-removed tree
    * or die on `index.lock`. `git submodule add`/`update` write the same index.
    */
-  @state() private refOpsVersion = 0;
-  private unsubscribeRefOps?: () => void;
+  @state() private refOpsVersion = 0
+  private unsubscribeRefOps?: () => void
 
   private get repositoryBusy(): boolean {
-    void this.refOpsVersion;
-    return isRefOpRunning(this.pinnedRepoPath || this.repositoryPath);
+    void this.refOpsVersion
+    return isRefOpRunning(this.pinnedRepoPath || this.repositoryPath)
   }
-  @state() private error = '';
-  @state() private success = '';
+  @state() private error = ''
+  @state() private success = ''
 
   // Add form
-  @state() private addUrl = '';
-  @state() private addPath = '';
-  @state() private addBranch = '';
+  @state() private addUrl = ''
+  @state() private addPath = ''
+  @state() private addBranch = ''
 
   /**
    * This dialog paints its own overlay instead of using gn-modal, so it had no
@@ -391,29 +386,29 @@ export class GnSubmoduleDialog extends GnRepoScopedDialogBase {
   private handleKeyDown = (e: KeyboardEvent): void => {
     // Only the topmost overlay owns Escape: every dialog listens on
     // `document`, so without this one keypress ran all of them.
-    if (!this.open || !isTopOverlay(this)) return;
+    if (!this.open || !isTopOverlay(this)) return
     if (e.key === 'Escape') {
-      this.handleClose();
+      this.handleClose()
     }
-  };
+  }
 
   async connectedCallback(): Promise<void> {
-    super.connectedCallback();
-    document.addEventListener('keydown', this.handleKeyDown);
+    super.connectedCallback()
+    document.addEventListener('keydown', this.handleKeyDown)
     this.unsubscribeRefOps = subscribeRefOps(() => {
-      this.refOpsVersion++;
-    });
+      this.refOpsVersion++
+    })
     if (this.open) {
-      await this.loadSubmodules();
+      await this.loadSubmodules()
     }
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    removeOverlay(this);
-    document.removeEventListener('keydown', this.handleKeyDown);
-    this.unsubscribeRefOps?.();
-    this.unsubscribeRefOps = undefined;
+    super.disconnectedCallback()
+    removeOverlay(this)
+    document.removeEventListener('keydown', this.handleKeyDown)
+    this.unsubscribeRefOps?.()
+    this.unsubscribeRefOps = undefined
   }
 
   /**
@@ -424,11 +419,11 @@ export class GnSubmoduleDialog extends GnRepoScopedDialogBase {
    * read and every mutation must use THIS value, or the dialog acts on a
    * repository the user is not looking at.
    */
-  private pinnedRepoPath = '';
+  private pinnedRepoPath = ''
 
   /** The repo this dialog is pinned to while open, or null when closed. */
   public get pinnedRepositoryPathIfOpen(): string | null {
-    return this.open ? this.pinnedRepoPath : null;
+    return this.open ? this.pinnedRepoPath : null
   }
 
   /**
@@ -437,14 +432,18 @@ export class GnSubmoduleDialog extends GnRepoScopedDialogBase {
    * deletes the submodule's working tree and goes right on doing it.
    */
   public get operationInFlight(): boolean {
-    return this.removingPath !== null;
+    return this.removingPath !== null
   }
 
   override async updated(changedProperties: Map<string, unknown>): Promise<void> {
-    super.updated(changedProperties);
+    super.updated(changedProperties)
     // Announce/withdraw overlay ownership of Escape.
     if (changedProperties.has('open')) {
-      if (this.open) { pushOverlay(this); } else { removeOverlay(this); }
+      if (this.open) {
+        pushOverlay(this)
+      } else {
+        removeOverlay(this)
+      }
     }
     if (changedProperties.has('open') && this.open) {
       // A removal started against the previous pin may still be running (the
@@ -452,21 +451,21 @@ export class GnSubmoduleDialog extends GnRepoScopedDialogBase {
       // under it would point every post-await read and the `-changed` event at
       // a repository the removal never touched, while the one whose index and
       // working tree were just rewritten went unrefreshed.
-      if (this.operationInFlight) return;
-      this.pinnedRepoPath = this.repositoryPath;
+      if (this.operationInFlight) return
+      this.pinnedRepoPath = this.repositoryPath
       // Cleared on the OPEN transition, not just per handler. These dialogs
       // stay mounted (app-shell only toggles ?open), so `success` survived
       // close/reopen — and a Ctrl+Tab in between meant "Worktree removed" was
       // replayed above a DIFFERENT repository's untouched list. `error` never
       // leaked because every loader resets it; this is the third entry point
       // in the same sweep, after the handlers and the mode-switch buttons.
-      this.success = '';
-      this.error = '';
-      this.mode = 'list';
-      this.addUrl = '';
-      this.addPath = '';
-      this.addBranch = '';
-      await this.loadSubmodules();
+      this.success = ''
+      this.error = ''
+      this.mode = 'list'
+      this.addUrl = ''
+      this.addPath = ''
+      this.addBranch = ''
+      await this.loadSubmodules()
     }
   }
 
@@ -479,147 +478,141 @@ export class GnSubmoduleDialog extends GnRepoScopedDialogBase {
    * the refresh to the repo that actually changed.
    */
   private async loadSubmodules(repoPath: string = this.pinnedRepoPath): Promise<void> {
-    if (repoPath !== this.pinnedRepoPath) return;
+    if (repoPath !== this.pinnedRepoPath) return
 
-    this.loading = true;
-    this.error = '';
+    this.loading = true
+    this.error = ''
 
     try {
-      const result = await gitService.getSubmodules(repoPath);
+      const result = await gitService.getSubmodules(repoPath)
 
-      if (repoPath !== this.pinnedRepoPath) return;
+      if (repoPath !== this.pinnedRepoPath) return
 
       if (result.success && result.data) {
-        this.submodules = result.data;
+        this.submodules = result.data
       } else {
-        this.submodules = [];
-        this.error = result.error?.message || 'Failed to load submodules';
+        this.submodules = []
+        this.error = result.error?.message || 'Failed to load submodules'
       }
     } catch (err) {
-      if (repoPath !== this.pinnedRepoPath) return;
-      this.submodules = [];
-      this.error = err instanceof Error ? err.message : 'Failed to load submodules';
+      if (repoPath !== this.pinnedRepoPath) return
+      this.submodules = []
+      this.error = err instanceof Error ? err.message : 'Failed to load submodules'
     } finally {
       if (repoPath === this.pinnedRepoPath) {
-        this.loading = false;
+        this.loading = false
       }
     }
   }
 
   private async handleAdd(): Promise<void> {
     if (!this.addUrl || !this.addPath) {
-      this.error = 'URL and path are required';
-      return;
+      this.error = 'URL and path are required'
+      return
     }
 
-    const repoPath = this.pinnedRepoPath;
-    if (!tryAcquireRefOpOrWarn(repoPath)) return;
+    const repoPath = this.pinnedRepoPath
+    if (!tryAcquireRefOpOrWarn(repoPath)) return
 
-    this.loading = true;
-    this.error = '';
-    this.success = '';
+    this.loading = true
+    this.error = ''
+    this.success = ''
 
     try {
-    const result = await gitService.addSubmodule(
-      repoPath,
-      this.addUrl,
-      this.addPath,
-      this.addBranch || undefined
-    );
+      const result = await gitService.addSubmodule(repoPath, this.addUrl, this.addPath, this.addBranch || undefined)
 
-    if (result.success) {
-      this.success = 'Submodule added successfully';
-      showToast('Submodule added successfully', 'success');
-      this.addUrl = '';
-      this.addPath = '';
-      this.addBranch = '';
-      this.mode = 'list';
-      await this.loadSubmodules(repoPath);
-      this.dispatchRepoEvent('submodules-changed', repoPath || this.repositoryPath);
-    } else if (!gitService.isNetworkGateRefusal(result.error)) {
-      // The gate already announced a block, and a declined confirm is the
-      // user's own decision — neither is a failure to report.
-      this.error = result.error?.message || 'Failed to add submodule';
-      showToast(result.error?.message || 'Failed to add submodule', 'error');
-    }
+      if (result.success) {
+        this.success = 'Submodule added successfully'
+        showToast('Submodule added successfully', 'success')
+        this.addUrl = ''
+        this.addPath = ''
+        this.addBranch = ''
+        this.mode = 'list'
+        await this.loadSubmodules(repoPath)
+        this.dispatchRepoEvent('submodules-changed', repoPath || this.repositoryPath)
+      } else if (!gitService.isNetworkGateRefusal(result.error)) {
+        // The gate already announced a block, and a declined confirm is the
+        // user's own decision — neither is a failure to report.
+        this.error = result.error?.message || 'Failed to add submodule'
+        showToast(result.error?.message || 'Failed to add submodule', 'error')
+      }
     } finally {
-      this.loading = false;
-      releaseRefOp(repoPath);
+      this.loading = false
+      releaseRefOp(repoPath)
     }
   }
 
   private async handleInit(submodule: Submodule): Promise<void> {
-    const repoPath = this.pinnedRepoPath;
-    if (!tryAcquireRefOpOrWarn(repoPath)) return;
+    const repoPath = this.pinnedRepoPath
+    if (!tryAcquireRefOpOrWarn(repoPath)) return
 
-    this.loading = true;
-    this.error = '';
-    this.success = '';
+    this.loading = true
+    this.error = ''
+    this.success = ''
 
     try {
-    const result = await gitService.initSubmodules(repoPath, [submodule.path]);
+      const result = await gitService.initSubmodules(repoPath, [submodule.path])
 
-    if (result.success) {
-      // Also update after init
-      const updateResult = await gitService.updateSubmodules(repoPath, {
-        submodulePaths: [submodule.path],
-      });
-      // Same gate contract every other handler in this file honours: BLOCKED
-      // means a setting refused it and checkNetworkAllowed already toasted, so
-      // reporting again stacked two contradictory messages on one click;
-      // CANCELLED means the user declined the confirm, and calling their own
-      // decision a failed update is worse still.
-      if (!updateResult.success && !gitService.isNetworkGateRefusal(updateResult.error)) {
-        showToast('Initialized but update failed: ' + (updateResult.error?.message || 'Unknown error'), 'warning');
-      } else {
-        // Add, Remove and Update All in this same dialog all report success;
-        // Init and Update did not, leaving the user to infer it from a status
-        // badge in a row they may not be looking at. The dialog stays open, so
-        // it gets the inline message its siblings use.
-        this.success = `Initialized ${submodule.path}`;
+      if (result.success) {
+        // Also update after init
+        const updateResult = await gitService.updateSubmodules(repoPath, {
+          submodulePaths: [submodule.path],
+        })
+        // Same gate contract every other handler in this file honours: BLOCKED
+        // means a setting refused it and checkNetworkAllowed already toasted, so
+        // reporting again stacked two contradictory messages on one click;
+        // CANCELLED means the user declined the confirm, and calling their own
+        // decision a failed update is worse still.
+        if (!updateResult.success && !gitService.isNetworkGateRefusal(updateResult.error)) {
+          showToast('Initialized but update failed: ' + (updateResult.error?.message || 'Unknown error'), 'warning')
+        } else {
+          // Add, Remove and Update All in this same dialog all report success;
+          // Init and Update did not, leaving the user to infer it from a status
+          // badge in a row they may not be looking at. The dialog stays open, so
+          // it gets the inline message its siblings use.
+          this.success = `Initialized ${submodule.path}`
+        }
+        await this.loadSubmodules(repoPath)
+        this.dispatchRepoEvent('submodules-changed', repoPath || this.repositoryPath)
+      } else if (!gitService.isNetworkGateRefusal(result.error)) {
+        this.error = result.error?.message || 'Failed to initialize submodule'
+        showToast(result.error?.message || 'Failed to initialize submodule', 'error')
       }
-      await this.loadSubmodules(repoPath);
-      this.dispatchRepoEvent('submodules-changed', repoPath || this.repositoryPath);
-    } else if (!gitService.isNetworkGateRefusal(result.error)) {
-      this.error = result.error?.message || 'Failed to initialize submodule';
-      showToast(result.error?.message || 'Failed to initialize submodule', 'error');
-    }
     } finally {
-      this.loading = false;
-      releaseRefOp(repoPath);
+      this.loading = false
+      releaseRefOp(repoPath)
     }
   }
 
   private async handleUpdate(submodule: Submodule): Promise<void> {
-    const repoPath = this.pinnedRepoPath;
-    if (!tryAcquireRefOpOrWarn(repoPath)) return;
+    const repoPath = this.pinnedRepoPath
+    if (!tryAcquireRefOpOrWarn(repoPath)) return
 
-    this.loading = true;
-    this.error = '';
-    this.success = '';
+    this.loading = true
+    this.error = ''
+    this.success = ''
 
     try {
+      // Canonical `git submodule update <path>`: check out the commit the
+      // superproject has recorded for this submodule, leaving the superproject
+      // clean. (Passing remote:true would run `--remote`, checking out the
+      // upstream branch tip instead and dirtying the working tree.)
+      const result = await gitService.updateSubmodules(repoPath, {
+        submodulePaths: [submodule.path],
+      })
 
-    // Canonical `git submodule update <path>`: check out the commit the
-    // superproject has recorded for this submodule, leaving the superproject
-    // clean. (Passing remote:true would run `--remote`, checking out the
-    // upstream branch tip instead and dirtying the working tree.)
-    const result = await gitService.updateSubmodules(repoPath, {
-      submodulePaths: [submodule.path],
-    });
-
-    if (result.success) {
-      // Same asymmetry as handleInit — see the note there.
-      this.success = `Updated ${submodule.path}`;
-      await this.loadSubmodules(repoPath);
-      this.dispatchRepoEvent('submodules-changed', repoPath || this.repositoryPath);
-    } else if (!gitService.isNetworkGateRefusal(result.error)) {
-      this.error = result.error?.message || 'Failed to update submodule';
-      showToast(result.error?.message || 'Failed to update submodule', 'error');
-    }
+      if (result.success) {
+        // Same asymmetry as handleInit — see the note there.
+        this.success = `Updated ${submodule.path}`
+        await this.loadSubmodules(repoPath)
+        this.dispatchRepoEvent('submodules-changed', repoPath || this.repositoryPath)
+      } else if (!gitService.isNetworkGateRefusal(result.error)) {
+        this.error = result.error?.message || 'Failed to update submodule'
+        showToast(result.error?.message || 'Failed to update submodule', 'error')
+      }
     } finally {
-      this.loading = false;
-      releaseRefOp(repoPath);
+      this.loading = false
+      releaseRefOp(repoPath)
     }
   }
 
@@ -632,21 +625,21 @@ export class GnSubmoduleDialog extends GnRepoScopedDialogBase {
     // enabled through that window — so a double-click stacked two prompts for
     // the same submodule, and the second removal then failed against a working
     // tree that was already gone, contradicting the success the user just read.
-    if (this.removingPath === submodule.path) return;
+    if (this.removingPath === submodule.path) return
 
     // Captured BEFORE the confirm await: removal runs `git submodule deinit -f`
     // + `git rm -f`, deleting the submodule's working tree (including any
     // uncommitted work inside it). This dialog is bound to the active
     // repository and rebinds live, so a mid-confirm tab switch would otherwise
     // aim that at the repo the user switched TO.
-    const repoPath = this.pinnedRepoPath;
+    const repoPath = this.pinnedRepoPath
 
     // The SHARED lock, not just this dialog's flag: `git rm -f` rewrites the
     // superproject's index and working tree, so it has to serialize against
     // checkout, discard, reset and rebase the same way they serialize against
     // each other.
-    if (!tryAcquireRefOpOrWarn(repoPath)) return;
-    this.removingPath = submodule.path;
+    if (!tryAcquireRefOpOrWarn(repoPath)) return
+    this.removingPath = submodule.path
 
     const confirmed = await showConfirm(
       'Remove Submodule',
@@ -655,64 +648,64 @@ export class GnSubmoduleDialog extends GnRepoScopedDialogBase {
       // move — so a confirm saying only "libfoo" never named vendor/foo, the
       // directory about to be deleted with its uncommitted contents.
       `Are you sure you want to remove the submodule "${submodule.name}" at "${submodule.path}"?\n\nThis deletes that directory, including any uncommitted changes inside it. This cannot be undone.`,
-      'warning'
-    );
+      'warning',
+    )
 
     if (!confirmed) {
-      this.removingPath = null;
-      releaseRefOp(repoPath);
-      return;
+      this.removingPath = null
+      releaseRefOp(repoPath)
+      return
     }
 
-    this.loading = true;
-    this.error = '';
-    this.success = '';
+    this.loading = true
+    this.error = ''
+    this.success = ''
 
     try {
-      const result = await gitService.removeSubmodule(repoPath, submodule.path);
+      const result = await gitService.removeSubmodule(repoPath, submodule.path)
 
       if (result.success) {
-        this.success = 'Submodule removed successfully';
-        showToast('Submodule removed successfully', 'success');
-        await this.loadSubmodules(repoPath);
-        this.dispatchRepoEvent('submodules-changed', repoPath || this.repositoryPath);
+        this.success = 'Submodule removed successfully'
+        showToast('Submodule removed successfully', 'success')
+        await this.loadSubmodules(repoPath)
+        this.dispatchRepoEvent('submodules-changed', repoPath || this.repositoryPath)
       } else {
-        this.error = result.error?.message || 'Failed to remove submodule';
-        showToast(result.error?.message || 'Failed to remove submodule', 'error');
+        this.error = result.error?.message || 'Failed to remove submodule'
+        showToast(result.error?.message || 'Failed to remove submodule', 'error')
       }
     } finally {
-      this.loading = false;
-      this.removingPath = null;
-      releaseRefOp(repoPath);
+      this.loading = false
+      this.removingPath = null
+      releaseRefOp(repoPath)
     }
   }
 
   private async handleUpdateAll(): Promise<void> {
-    const repoPath = this.pinnedRepoPath;
-    if (!tryAcquireRefOpOrWarn(repoPath)) return;
+    const repoPath = this.pinnedRepoPath
+    if (!tryAcquireRefOpOrWarn(repoPath)) return
 
-    this.loading = true;
-    this.error = '';
-    this.success = '';
+    this.loading = true
+    this.error = ''
+    this.success = ''
 
     try {
-    const result = await gitService.updateSubmodules(repoPath, {
-      init: true,
-      recursive: true,
-    });
+      const result = await gitService.updateSubmodules(repoPath, {
+        init: true,
+        recursive: true,
+      })
 
-    if (result.success) {
-      this.success = 'All submodules updated';
-      showToast('All submodules updated', 'success');
-      await this.loadSubmodules(repoPath);
-      this.dispatchRepoEvent('submodules-changed', repoPath || this.repositoryPath);
-    } else if (!gitService.isNetworkGateRefusal(result.error)) {
-      this.error = result.error?.message || 'Failed to update submodules';
-      showToast(result.error?.message || 'Failed to update submodules', 'error');
-    }
+      if (result.success) {
+        this.success = 'All submodules updated'
+        showToast('All submodules updated', 'success')
+        await this.loadSubmodules(repoPath)
+        this.dispatchRepoEvent('submodules-changed', repoPath || this.repositoryPath)
+      } else if (!gitService.isNetworkGateRefusal(result.error)) {
+        this.error = result.error?.message || 'Failed to update submodules'
+        showToast(result.error?.message || 'Failed to update submodules', 'error')
+      }
     } finally {
-      this.loading = false;
-      releaseRefOp(repoPath);
+      this.loading = false
+      releaseRefOp(repoPath)
     }
   }
 
@@ -722,24 +715,24 @@ export class GnSubmoduleDialog extends GnRepoScopedDialogBase {
     // rm -f` deleting a working tree with no visible surface, and a Ctrl+Tab
     // plus reopen then re-pinned the dialog at another repository which the
     // removal's own completion proceeded to report against.
-    if (this.operationInFlight) return;
-    this.dispatchEvent(new CustomEvent('close'));
+    if (this.operationInFlight) return
+    this.dispatchEvent(new CustomEvent('close'))
   }
 
   private getStatusLabel(status: string): string {
     switch (status) {
       case 'current':
-        return 'Up to date';
+        return 'Up to date'
       case 'modified':
-        return 'Modified';
+        return 'Modified'
       case 'uninitialized':
-        return 'Not initialized';
+        return 'Not initialized'
       case 'missing':
-        return 'Missing';
+        return 'Missing'
       case 'dirty':
-        return 'Has changes';
+        return 'Has changes'
       default:
-        return status;
+        return status
     }
   }
 
@@ -749,89 +742,76 @@ export class GnSubmoduleDialog extends GnRepoScopedDialogBase {
         <div class="empty-state">
           <div class="empty-icon">&#128230;</div>
           <div>No submodules</div>
-          <div style="font-size: var(--font-size-xs); margin-top: var(--spacing-xs);">
-            Add a submodule to include another repository
-          </div>
+          <div style="font-size: var(--font-size-xs); margin-top: var(--spacing-xs);">Add a submodule to include another repository</div>
         </div>
-      `;
+      `
     }
 
     return html`
-      ${this.submodules.length > 1 ? html`
-        <div class="bulk-actions">
-          <button class="btn btn-secondary" @click=${this.handleUpdateAll} ?disabled=${this.loading || this.repositoryBusy}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M23 4v6h-6M1 20v-6h6"/>
-              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
-            </svg>
-            Update All
-          </button>
-        </div>
-      ` : ''}
+      ${
+        this.submodules.length > 1
+          ? html`
+              <div class="bulk-actions">
+                <button class="btn btn-secondary" @click=${this.handleUpdateAll} ?disabled=${this.loading || this.repositoryBusy}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M23 4v6h-6M1 20v-6h6" />
+                    <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                  </svg>
+                  Update All
+                </button>
+              </div>
+            `
+          : ''
+      }
 
       <div class="submodule-list">
         ${this.submodules.map(
-          (sub) => html`
+          sub => html`
             <div class="submodule-item">
               <div class="submodule-icon">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M3 3h18v18H3z"/>
-                  <path d="M9 3v18M15 3v18M3 9h18M3 15h18"/>
+                  <path d="M3 3h18v18H3z" />
+                  <path d="M9 3v18M15 3v18M3 9h18M3 15h18" />
                 </svg>
               </div>
               <div class="submodule-info">
                 <div class="submodule-name">${sub.name}</div>
                 <div class="submodule-path">${sub.path}</div>
               </div>
-              <span class="submodule-status status-${sub.status}">
-                ${this.getStatusLabel(sub.status)}
-              </span>
+              <span class="submodule-status status-${sub.status}"> ${this.getStatusLabel(sub.status)} </span>
               <div class="submodule-actions">
-                ${!sub.initialized
-                  ? html`
-                      <button
-                        class="action-btn"
-                        title="Initialize"
-                        @click=${() => this.handleInit(sub)}
-                        ?disabled=${this.loading || this.repositoryBusy}
-                      >
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                          <polyline points="7 10 12 15 17 10"/>
-                          <line x1="12" y1="15" x2="12" y2="3"/>
-                        </svg>
-                      </button>
-                    `
-                  : html`
-                      <button
-                        class="action-btn"
-                        title="Update"
-                        @click=${() => this.handleUpdate(sub)}
-                        ?disabled=${this.loading || this.repositoryBusy}
-                      >
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                          <path d="M23 4v6h-6M1 20v-6h6"/>
-                          <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
-                        </svg>
-                      </button>
-                    `}
-                <button
-                  class="action-btn danger"
-                  title="Remove"
-                  @click=${() => this.handleRemove(sub)}
-                  ?disabled=${this.loading || this.repositoryBusy || this.removingPath === sub.path}
-                >
+                ${
+                  !sub.initialized
+                    ? html`
+                        <button class="action-btn" title="Initialize" @click=${() => this.handleInit(sub)} ?disabled=${this.loading || this.repositoryBusy}>
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                            <polyline points="7 10 12 15 17 10" />
+                            <line x1="12" y1="15" x2="12" y2="3" />
+                          </svg>
+                        </button>
+                      `
+                    : html`
+                        <button class="action-btn" title="Update" @click=${() => this.handleUpdate(sub)} ?disabled=${this.loading || this.repositoryBusy}>
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M23 4v6h-6M1 20v-6h6" />
+                            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                          </svg>
+                        </button>
+                      `
+                }
+                <button class="action-btn danger" title="Remove" @click=${() => this.handleRemove(sub)} ?disabled=${this.loading || this.repositoryBusy || this.removingPath === sub.path}>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <polyline points="3 6 5 6 21 6"/>
-                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                    <polyline points="3 6 5 6 21 6" />
+                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
                   </svg>
                 </button>
               </div>
             </div>
-          `
+          `,
         )}
       </div>
-    `;
+    `
   }
 
   private renderAddForm() {
@@ -844,7 +824,7 @@ export class GnSubmoduleDialog extends GnRepoScopedDialogBase {
           placeholder="https://github.com/user/repo.git"
           .value=${this.addUrl}
           @input=${(e: Event) => {
-            this.addUrl = (e.target as HTMLInputElement).value;
+            this.addUrl = (e.target as HTMLInputElement).value
           }}
         />
         <div class="form-hint">The URL of the repository to add as a submodule</div>
@@ -858,7 +838,7 @@ export class GnSubmoduleDialog extends GnRepoScopedDialogBase {
           placeholder="lib/my-submodule"
           .value=${this.addPath}
           @input=${(e: Event) => {
-            this.addPath = (e.target as HTMLInputElement).value;
+            this.addPath = (e.target as HTMLInputElement).value
           }}
         />
         <div class="form-hint">Where to place the submodule in your repository</div>
@@ -872,16 +852,16 @@ export class GnSubmoduleDialog extends GnRepoScopedDialogBase {
           placeholder="main"
           .value=${this.addBranch}
           @input=${(e: Event) => {
-            this.addBranch = (e.target as HTMLInputElement).value;
+            this.addBranch = (e.target as HTMLInputElement).value
           }}
         />
         <div class="form-hint">Track a specific branch instead of the default</div>
       </div>
-    `;
+    `
   }
 
   render() {
-    if (!this.open) return null;
+    if (!this.open) return null
 
     return html`
       <div class="dialog-overlay" @click=${this.handleClose}>
@@ -889,16 +869,12 @@ export class GnSubmoduleDialog extends GnRepoScopedDialogBase {
           <div class="dialog-header">
             <span class="dialog-title">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M3 3h18v18H3z"/>
-                <path d="M9 3v18M15 3v18M3 9h18M3 15h18"/>
+                <path d="M3 3h18v18H3z" />
+                <path d="M9 3v18M15 3v18M3 9h18M3 15h18" />
               </svg>
               ${this.mode === 'list' ? 'Submodules' : 'Add Submodule'}
             </span>
-            <button
-              class="close-btn"
-              @click=${this.handleClose}
-              ?disabled=${this.operationInFlight}
-            >
+            <button class="close-btn" @click=${this.handleClose} ?disabled=${this.operationInFlight}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <line x1="18" y1="6" x2="6" y2="18"></line>
                 <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -907,62 +883,57 @@ export class GnSubmoduleDialog extends GnRepoScopedDialogBase {
           </div>
 
           <div class="dialog-content">
-            ${this.loading ? html`<div class="loading">Loading...</div>` : ''}
-
-            ${this.error ? html`<div class="message error">${this.error}</div>` : ''}
-
-            ${this.success ? html`<div class="message success">${this.success}</div>` : ''}
-
-            ${!this.loading
-              ? this.mode === 'list'
-                ? this.renderList()
-                : this.renderAddForm()
-              : ''}
+            ${this.loading ? html`<div class="loading">Loading...</div>` : ''} ${this.error ? html`<div class="message error">${this.error}</div>` : ''} ${this.success ? html`<div class="message success">${this.success}</div>` : ''}
+            ${!this.loading ? (this.mode === 'list' ? this.renderList() : this.renderAddForm()) : ''}
           </div>
 
           <div class="dialog-footer">
-            ${this.mode === 'list'
-              ? html`
-                  <button class="btn btn-primary" @click=${() => { this.mode = 'add'; this.error = ''; this.success = ''; }}>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <line x1="12" y1="5" x2="12" y2="19"/>
-                      <line x1="5" y1="12" x2="19" y2="12"/>
-                    </svg>
-                    Add Submodule
-                  </button>
-                  <div class="dialog-footer-right">
-                    <button
-                      class="btn btn-secondary"
-                      @click=${this.handleClose}
-                      ?disabled=${this.operationInFlight}
-                    >
-                      Close
-                    </button>
-                  </div>
-                `
-              : html`
-                  <button class="btn btn-secondary" @click=${() => { this.mode = 'list'; this.error = ''; this.success = ''; }}>
-                    Cancel
-                  </button>
-                  <div class="dialog-footer-right">
+            ${
+              this.mode === 'list'
+                ? html`
                     <button
                       class="btn btn-primary"
-                      @click=${this.handleAdd}
-                      ?disabled=${this.loading || this.repositoryBusy || !this.addUrl || !this.addPath}
+                      @click=${() => {
+                        this.mode = 'add'
+                        this.error = ''
+                        this.success = ''
+                      }}
                     >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="12" y1="5" x2="12" y2="19" />
+                        <line x1="5" y1="12" x2="19" y2="12" />
+                      </svg>
                       Add Submodule
                     </button>
-                  </div>
-                `}
+                    <div class="dialog-footer-right">
+                      <button class="btn btn-secondary" @click=${this.handleClose} ?disabled=${this.operationInFlight}>Close</button>
+                    </div>
+                  `
+                : html`
+                    <button
+                      class="btn btn-secondary"
+                      @click=${() => {
+                        this.mode = 'list'
+                        this.error = ''
+                        this.success = ''
+                      }}
+                    >
+                      Cancel
+                    </button>
+                    <div class="dialog-footer-right">
+                      <button class="btn btn-primary" @click=${this.handleAdd} ?disabled=${this.loading || this.repositoryBusy || !this.addUrl || !this.addPath}>Add Submodule</button>
+                    </div>
+                  `
+            }
           </div>
         </div>
       </div>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-submodule-dialog': GnSubmoduleDialog;
+    'gn-submodule-dialog': GnSubmoduleDialog
   }
 }

@@ -14,16 +14,12 @@
  * with no translation AND a translation with no source string both fail.
  */
 
-import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { test } from 'node:test';
-
-import { generateMsgId } from '@lit/localize/internal/id-generation.js';
-
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { generateMsgId } from '@lit/localize/internal/id-generation.js'
 import {
-  REPO_ROOT,
-  EXPECTED_INPUT_FILES,
   collectLocalisedFiles,
   collectSourceMessages,
   collectTemplateIds,
@@ -32,9 +28,11 @@ import {
   configuredInputFiles,
   difference,
   documentedLocalisedFiles,
+  EXPECTED_INPUT_FILES,
   extractMessages,
   listSourceFiles,
-} from './i18n-coverage.mjs';
+  REPO_ROOT,
+} from './i18n-coverage.mjs'
 
 // ---------------------------------------------------------------------------
 // The extractor itself
@@ -48,96 +46,87 @@ test('extracts every msg() shape and skips everything else', () => {
     const c = msg(str\`\${label} copied to clipboard\`);
     const d = notMsg('Not a message');
     const e = other.msg('Also not a message');
-  `;
-  const { messages, unanalysable } = extractMessages(source, 'src/x.ts');
+  `
+  const { messages, unanalysable } = extractMessages(source, 'src/x.ts')
 
   assert.deepEqual(
-    messages.map((m) => m.source),
-    ['Open', 'Clone', '${…} copied to clipboard']
-  );
-  assert.deepEqual(unanalysable, []);
+    messages.map(m => m.source),
+    ['Open', 'Clone', '${…} copied to clipboard'],
+  )
+  assert.deepEqual(unanalysable, [])
   // Line numbers land on the call site, so a failure points somewhere.
   assert.deepEqual(
-    messages.map((m) => m.line),
-    [3, 4, 5]
-  );
-});
+    messages.map(m => m.line),
+    [3, 4, 5],
+  )
+})
 
 test('reports a msg() argument that cannot be extracted', () => {
-  const { messages, unanalysable } = extractMessages(
-    `const label = 'x'; const a = msg(label);`,
-    'src/x.ts'
-  );
-  assert.deepEqual(messages, []);
-  assert.equal(unanalysable.length, 1);
-  assert.equal(unanalysable[0].text, 'label');
-});
+  const { messages, unanalysable } = extractMessages(`const label = 'x'; const a = msg(label);`, 'src/x.ts')
+  assert.deepEqual(messages, [])
+  assert.equal(unanalysable.length, 1)
+  assert.equal(unanalysable[0].text, 'label')
+})
 
 test('computes the same ids lit-localize does', () => {
   // Golden pairs taken from the checked-in bundle: if these stop matching, the
   // id derivation below has drifted from the one the runtime uses and every
   // other assertion in this file is meaningless.
-  assert.equal(generateMsgId('Open', false), 's1f7698c061c208c9');
-  assert.equal(generateMsgId('Clone', false), 's5e2654fb8587f442');
-  assert.equal(generateMsgId(['', ' copied to clipboard'], false), 's0c4a4d4b0cf3c4de');
+  assert.equal(generateMsgId('Open', false), 's1f7698c061c208c9')
+  assert.equal(generateMsgId('Clone', false), 's5e2654fb8587f442')
+  assert.equal(generateMsgId(['', ' copied to clipboard'], false), 's0c4a4d4b0cf3c4de')
   // The html/string prefix and the record separator both matter.
-  assert.notEqual(generateMsgId('Open', true), generateMsgId('Open', false));
-  assert.notEqual(generateMsgId(['a', 'b'], false), generateMsgId('ab', false));
-});
+  assert.notEqual(generateMsgId('Open', true), generateMsgId('Open', false))
+  assert.notEqual(generateMsgId(['a', 'b'], false), generateMsgId('ab', false))
+})
 
 test('scans exactly the files lit-localize is configured to extract from', () => {
-  assert.deepEqual(
-    configuredInputFiles(),
-    EXPECTED_INPUT_FILES,
-    'lit-localize.json changed which files it extracts from — teach listSourceFiles() the new rule'
-  );
+  assert.deepEqual(configuredInputFiles(), EXPECTED_INPUT_FILES, 'lit-localize.json changed which files it extracts from — teach listSourceFiles() the new rule')
 
-  const files = listSourceFiles();
-  assert.ok(files.length > 0, 'found source files');
+  const files = listSourceFiles()
+  assert.ok(files.length > 0, 'found source files')
   assert.ok(
-    files.some((f) => f.replaceAll('\\', '/').endsWith('components/dialogs/gn-settings-dialog.ts')),
-    'includes the settings dialog'
-  );
+    files.some(f => f.replaceAll('\\', '/').endsWith('components/dialogs/gn-settings-dialog.ts')),
+    'includes the settings dialog',
+  )
   for (const file of files) {
-    assert.ok(!file.endsWith('.test.ts'), `${file} is a test`);
-    assert.ok(!file.replaceAll('\\', '/').includes('/i18n/generated/'), `${file} is generated`);
+    assert.ok(!file.endsWith('.test.ts'), `${file} is a test`)
+    assert.ok(!file.replaceAll('\\', '/').includes('/i18n/generated/'), `${file} is generated`)
   }
-});
+})
 
 // ---------------------------------------------------------------------------
 // The contract
 // ---------------------------------------------------------------------------
 
-const { byId: sourceMessages, unanalysable } = collectSourceMessages();
-const sourceIds = new Set(sourceMessages.keys());
-const xliffSources = collectXliffSources();
-const describe = (id) => {
-  const message = sourceMessages.get(id);
-  if (message) return `  ${id}  ${JSON.stringify(message.source)}\n    ${message.file}:${message.line}`;
-  const stale = xliffSources.get(id);
-  return stale === undefined
-    ? `  ${id}  (no msg() call site, and no source recorded in the XLIFF)`
-    : `  ${id}  translated against ${JSON.stringify(stale)}\n    no msg() call site produces that text any more`;
-};
+const { byId: sourceMessages, unanalysable } = collectSourceMessages()
+const sourceIds = new Set(sourceMessages.keys())
+const xliffSources = collectXliffSources()
+const describe = id => {
+  const message = sourceMessages.get(id)
+  if (message) return `  ${id}  ${JSON.stringify(message.source)}\n    ${message.file}:${message.line}`
+  const stale = xliffSources.get(id)
+  return stale === undefined ? `  ${id}  (no msg() call site, and no source recorded in the XLIFF)` : `  ${id}  translated against ${JSON.stringify(stale)}\n    no msg() call site produces that text any more`
+}
 
 test('every msg() call site is statically extractable', () => {
   assert.deepEqual(
-    unanalysable.map((u) => `${u.file}:${u.line} msg(${u.text})`),
+    unanalysable.map(u => `${u.file}:${u.line} msg(${u.text})`),
     [],
-    'msg() must be called with a literal, or lit-localize cannot extract it and it can never be translated'
-  );
-});
+    'msg() must be called with a literal, or lit-localize cannot extract it and it can never be translated',
+  )
+})
 
-const { targetLocales } = JSON.parse(readFileSync(join(REPO_ROOT, 'lit-localize.json'), 'utf8'));
+const { targetLocales } = JSON.parse(readFileSync(join(REPO_ROOT, 'lit-localize.json'), 'utf8'))
 for (const locale of targetLocales) {
   test(`the ${locale} bundle and XLIFF cover exactly the extracted messages`, () => {
-    const bundle = collectTemplateIds(join(REPO_ROOT, 'src/i18n/generated/locales', locale + '.ts'));
-    const xliff = collectXliffIds(join(REPO_ROOT, 'src/i18n/xliff', locale + '.xlf'));
+    const bundle = collectTemplateIds(join(REPO_ROOT, 'src/i18n/generated/locales', locale + '.ts'))
+    const xliff = collectXliffIds(join(REPO_ROOT, 'src/i18n/xliff', locale + '.xlf'))
     for (const ids of [bundle, xliff]) {
-      assert.deepEqual(difference(sourceIds, ids).map(describe), [], 'missing messages');
-      assert.deepEqual(difference(ids, sourceIds).map(describe), [], 'obsolete messages');
+      assert.deepEqual(difference(sourceIds, ids).map(describe), [], 'missing messages')
+      assert.deepEqual(difference(ids, sourceIds).map(describe), [], 'obsolete messages')
     }
-  });
+  })
 }
 
 test('docs/localisation.md names exactly the files that are localised', () => {
@@ -148,8 +137,6 @@ test('docs/localisation.md names exactly the files that are localised', () => {
   assert.deepEqual(
     documentedLocalisedFiles(),
     collectLocalisedFiles(),
-    'the "What is localised today" list in docs/localisation.md no longer matches the ' +
-      'files that contain msg() calls — add (or remove) a bullet whose first backticked ' +
-      'value is the repo-relative path'
-  );
-});
+    'the "What is localised today" list in docs/localisation.md no longer matches the ' + 'files that contain msg() calls — add (or remove) a bullet whose first backticked ' + 'value is the repo-relative path',
+  )
+})

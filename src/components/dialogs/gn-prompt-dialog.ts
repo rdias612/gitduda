@@ -3,19 +3,19 @@
  * Themed replacement for native prompt() — managed as a singleton by dialog.service.ts
  */
 
-import { LitElement, html, css } from 'lit';
-import { customElement, state } from 'lit/decorators.js';
-import { sharedStyles, buttonStyles, inputStyles } from '../../styles/shared-styles.ts';
-import './gn-modal.ts';
-import type { GnModal } from './gn-modal.ts';
+import { css, html, LitElement } from 'lit'
+import { customElement, state } from 'lit/decorators.js'
+import { buttonStyles, inputStyles, sharedStyles } from '../../styles/shared-styles.ts'
+import './gn-modal.ts'
+import type { GnModal } from './gn-modal.ts'
 
 export interface PromptDialogOptions {
-  title: string;
-  message: string;
-  defaultValue?: string;
-  placeholder?: string;
-  confirmLabel?: string;
-  cancelLabel?: string;
+  title: string
+  message: string
+  defaultValue?: string
+  placeholder?: string
+  confirmLabel?: string
+  cancelLabel?: string
 }
 
 @customElement('gn-prompt-dialog')
@@ -52,16 +52,16 @@ export class GnPromptDialog extends LitElement {
         color: var(--color-text-muted);
       }
     `,
-  ];
+  ]
 
-  @state() private promptTitle = '';
-  @state() private message = '';
-  @state() private value = '';
-  @state() private placeholder = '';
-  @state() private confirmLabel = 'OK';
-  @state() private cancelLabel = 'Cancel';
+  @state() private promptTitle = ''
+  @state() private message = ''
+  @state() private value = ''
+  @state() private placeholder = ''
+  @state() private confirmLabel = 'OK'
+  @state() private cancelLabel = 'Cancel'
 
-  private resolve: ((value: string | null) => void) | null = null;
+  private resolve: ((value: string | null) => void) | null = null
 
   open(options: PromptDialogOptions): Promise<string | null> {
     // This element is a singleton reused by every showPrompt() call, and open()
@@ -77,107 +77,93 @@ export class GnPromptDialog extends LitElement {
     // Settle the superseded prompt as cancelled: its caller unblocks, releases
     // whatever it holds, and the newer request takes the dialog.
     if (this.resolve) {
-      const superseded = this.resolve;
-      this.resolve = null;
-      superseded(null);
+      const superseded = this.resolve
+      this.resolve = null
+      superseded(null)
     }
 
-    this.promptTitle = options.title;
-    this.message = options.message;
-    this.value = options.defaultValue ?? '';
-    this.placeholder = options.placeholder ?? '';
-    this.confirmLabel = options.confirmLabel ?? 'OK';
-    this.cancelLabel = options.cancelLabel ?? 'Cancel';
+    this.promptTitle = options.title
+    this.message = options.message
+    this.value = options.defaultValue ?? ''
+    this.placeholder = options.placeholder ?? ''
+    this.confirmLabel = options.confirmLabel ?? 'OK'
+    this.cancelLabel = options.cancelLabel ?? 'Cancel'
 
-    const modal = this.shadowRoot?.querySelector<GnModal>('gn-modal');
+    const modal = this.shadowRoot?.querySelector<GnModal>('gn-modal')
     if (modal) {
-      modal.open = true;
+      modal.open = true
     }
 
-    return new Promise<string | null>((resolve) => {
-      this.resolve = resolve;
+    return new Promise<string | null>(resolve => {
+      this.resolve = resolve
       // Auto-focus and select input after render
       this.updateComplete.then(() => {
-        const input = this.shadowRoot?.querySelector<HTMLInputElement>('.prompt-input');
+        const input = this.shadowRoot?.querySelector<HTMLInputElement>('.prompt-input')
         if (input) {
-          input.focus();
-          input.select();
+          input.focus()
+          input.select()
         }
-      });
-    });
+      })
+    })
   }
 
   private handleConfirm(): void {
-    if (!this.resolve) return;
-    const resolve = this.resolve;
-    this.resolve = null;
-    const modal = this.shadowRoot?.querySelector<GnModal>('gn-modal');
+    if (!this.resolve) return
+    const resolve = this.resolve
+    this.resolve = null
+    const modal = this.shadowRoot?.querySelector<GnModal>('gn-modal')
     if (modal) {
-      modal.open = false;
+      modal.open = false
     }
-    resolve(this.value);
+    resolve(this.value)
   }
 
   private handleCancel(): void {
-    if (!this.resolve) return;
-    const resolve = this.resolve;
-    this.resolve = null;
-    const modal = this.shadowRoot?.querySelector<GnModal>('gn-modal');
+    if (!this.resolve) return
+    const resolve = this.resolve
+    this.resolve = null
+    const modal = this.shadowRoot?.querySelector<GnModal>('gn-modal')
     if (modal) {
-      modal.open = false;
+      modal.open = false
     }
-    resolve(null);
+    resolve(null)
   }
 
   private handleModalClose(): void {
     // Idempotent — no-op if resolve is already null (e.g., Cancel click already resolved)
-    if (!this.resolve) return;
-    const resolve = this.resolve;
-    this.resolve = null;
-    resolve(null);
+    if (!this.resolve) return
+    const resolve = this.resolve
+    this.resolve = null
+    resolve(null)
   }
 
   private handleInput(e: Event): void {
-    this.value = (e.target as HTMLInputElement).value;
+    this.value = (e.target as HTMLInputElement).value
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
     if (e.key === 'Enter') {
-      e.preventDefault();
-      this.handleConfirm();
+      e.preventDefault()
+      this.handleConfirm()
     }
   }
 
   render() {
     return html`
-      <gn-modal
-        .modalTitle=${this.promptTitle}
-        @close=${this.handleModalClose}
-      >
+      <gn-modal .modalTitle=${this.promptTitle} @close=${this.handleModalClose}>
         <div class="prompt-message">${this.message}</div>
-        <input
-          class="prompt-input"
-          type="text"
-          .value=${this.value}
-          placeholder=${this.placeholder}
-          @input=${this.handleInput}
-          @keydown=${this.handleKeyDown}
-        />
+        <input class="prompt-input" type="text" .value=${this.value} placeholder=${this.placeholder} @input=${this.handleInput} @keydown=${this.handleKeyDown} />
         <div slot="footer">
-          <button class="btn btn-secondary" @click=${this.handleCancel}>
-            ${this.cancelLabel}
-          </button>
-          <button class="btn btn-primary" @click=${this.handleConfirm}>
-            ${this.confirmLabel}
-          </button>
+          <button class="btn btn-secondary" @click=${this.handleCancel}>${this.cancelLabel}</button>
+          <button class="btn btn-primary" @click=${this.handleConfirm}>${this.confirmLabel}</button>
         </div>
       </gn-modal>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-prompt-dialog': GnPromptDialog;
+    'gn-prompt-dialog': GnPromptDialog
   }
 }

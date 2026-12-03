@@ -26,13 +26,13 @@
  * provider with the contract still green.
  */
 
-import { readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const FRONTEND_FILE = join(REPO_ROOT, 'src', 'services', 'ai.service.ts');
-export const BACKEND_FILE = join(REPO_ROOT, 'src-tauri', 'src', 'services', 'ai', 'mod.rs');
+export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+export const FRONTEND_FILE = join(REPO_ROOT, 'src', 'services', 'ai.service.ts')
+export const BACKEND_FILE = join(REPO_ROOT, 'src-tauri', 'src', 'services', 'ai', 'mod.rs')
 
 /**
  * `AiProviderType` is `#[serde(rename_all = "snake_case")]`, so `OpenAi`
@@ -40,9 +40,7 @@ export const BACKEND_FILE = join(REPO_ROOT, 'src-tauri', 'src', 'services', 'ai'
  * case converter: serde lowercases each word and joins with `_`.
  */
 export function serdeSnakeCase(variant) {
-  return variant
-    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
-    .toLowerCase();
+  return variant.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
 }
 
 /**
@@ -53,9 +51,9 @@ export function serdeSnakeCase(variant) {
  * demonstrably nothing in it.
  */
 function isIgnorableLine(trimmed) {
-  if (!trimmed) return true;
-  if (trimmed.startsWith('//') || trimmed.startsWith('/*') || trimmed.startsWith('*')) return true;
-  return /^[{}(),;]+$/.test(trimmed);
+  if (!trimmed) return true
+  if (trimmed.startsWith('//') || trimmed.startsWith('/*') || trimmed.startsWith('*')) return true
+  return /^[{}(),;]+$/.test(trimmed)
 }
 
 /**
@@ -65,13 +63,13 @@ function isIgnorableLine(trimmed) {
  * and reading `A | B => "x"` as both variants mapping to `"x"` is Rust's own
  * meaning rather than a guess.
  */
-const ARM_PATTERN = '((?:AiProviderType::\\w+\\s*\\|\\s*)*AiProviderType::\\w+)';
-const BACKEND_LITERAL_ARM = new RegExp(`^${ARM_PATTERN}\\s*=>\\s*"((?:[^"\\\\]|\\\\.)*)"\\s*,?$`);
-const BACKEND_ANY_ARM = new RegExp(`^${ARM_PATTERN}\\s*=>`);
+const ARM_PATTERN = '((?:AiProviderType::\\w+\\s*\\|\\s*)*AiProviderType::\\w+)'
+const BACKEND_LITERAL_ARM = new RegExp(`^${ARM_PATTERN}\\s*=>\\s*"((?:[^"\\\\]|\\\\.)*)"\\s*,?$`)
+const BACKEND_ANY_ARM = new RegExp(`^${ARM_PATTERN}\\s*=>`)
 
 /** The variant names in a matched arm pattern, in source order. */
 function armVariants(pattern) {
-  return pattern.split('|').map((part) => /AiProviderType::(\w+)/.exec(part.trim())[1]);
+  return pattern.split('|').map(part => /AiProviderType::(\w+)/.exec(part.trim())[1])
 }
 
 /**
@@ -84,48 +82,48 @@ function armVariants(pattern) {
  * body of a block arm).
  */
 export function extractBackendDefaults(source) {
-  const start = source.indexOf('fn default_endpoint');
+  const start = source.indexOf('fn default_endpoint')
   if (start === -1) {
-    throw new Error('default_endpoint not found in the backend source');
+    throw new Error('default_endpoint not found in the backend source')
   }
-  const open = source.indexOf('{', source.indexOf('match self', start));
+  const open = source.indexOf('{', source.indexOf('match self', start))
   if (open === -1) {
-    throw new Error('default_endpoint has no match body');
+    throw new Error('default_endpoint has no match body')
   }
-  let depth = 0;
-  let end = open;
+  let depth = 0
+  let end = open
   for (; end < source.length; end += 1) {
-    if (source[end] === '{') depth += 1;
+    if (source[end] === '{') depth += 1
     else if (source[end] === '}') {
-      depth -= 1;
-      if (depth === 0) break;
+      depth -= 1
+      if (depth === 0) break
     }
   }
-  const body = source.slice(open + 1, end);
+  const body = source.slice(open + 1, end)
 
-  const endpoints = {};
-  const unparsed = [];
+  const endpoints = {}
+  const unparsed = []
   for (const line of body.split('\n')) {
-    const trimmed = line.trim();
-    if (isIgnorableLine(trimmed)) continue;
-    const literal = BACKEND_LITERAL_ARM.exec(trimmed);
+    const trimmed = line.trim()
+    if (isIgnorableLine(trimmed)) continue
+    const literal = BACKEND_LITERAL_ARM.exec(trimmed)
     if (literal) {
       for (const variant of armVariants(literal[1])) {
-        endpoints[serdeSnakeCase(variant)] = literal[2];
+        endpoints[serdeSnakeCase(variant)] = literal[2]
       }
-      continue;
+      continue
     }
-    const arm = BACKEND_ANY_ARM.exec(trimmed);
+    const arm = BACKEND_ANY_ARM.exec(trimmed)
     if (arm) {
-      unparsed.push(...armVariants(arm[1]));
-      continue;
+      unparsed.push(...armVariants(arm[1]))
+      continue
     }
     // Neither shape. Reported verbatim rather than skipped: a `_ =>` arm gives
     // every remaining variant an endpoint this module would otherwise never
     // see, and the whole point of the check is that it says what it cannot read.
-    unparsed.push(trimmed);
+    unparsed.push(trimmed)
   }
-  return { endpoints, unparsed };
+  return { endpoints, unparsed }
 }
 
 /**
@@ -137,37 +135,37 @@ export function extractBackendDefaults(source) {
  * verbatim rather than dropped.
  */
 export function extractFrontendDefaults(source) {
-  const start = source.indexOf('PROVIDER_DEFAULT_ENDPOINTS');
+  const start = source.indexOf('PROVIDER_DEFAULT_ENDPOINTS')
   if (start === -1) {
-    throw new Error('PROVIDER_DEFAULT_ENDPOINTS not found in the frontend source');
+    throw new Error('PROVIDER_DEFAULT_ENDPOINTS not found in the frontend source')
   }
-  const open = source.indexOf('{', start);
+  const open = source.indexOf('{', start)
   if (open === -1) {
-    throw new Error('PROVIDER_DEFAULT_ENDPOINTS has no object literal');
+    throw new Error('PROVIDER_DEFAULT_ENDPOINTS has no object literal')
   }
-  const close = source.indexOf('};', open);
-  const body = source.slice(open + 1, close);
+  const close = source.indexOf('}', open)
+  const body = source.slice(open + 1, close)
 
-  const endpoints = {};
-  const unparsed = [];
+  const endpoints = {}
+  const unparsed = []
   for (const line of body.split('\n')) {
-    const trimmed = line.trim();
-    if (isIgnorableLine(trimmed)) continue;
-    const literal = /^(\w+)\s*:\s*'((?:[^'\\]|\\.)*)'\s*,?$/.exec(trimmed);
+    const trimmed = line.trim()
+    if (isIgnorableLine(trimmed)) continue
+    const literal = /^(\w+)\s*:\s*'((?:[^'\\]|\\.)*)'\s*,?$/.exec(trimmed)
     if (literal) {
-      endpoints[literal[1]] = literal[2];
-      continue;
+      endpoints[literal[1]] = literal[2]
+      continue
     }
-    const entry = /^(\w+)\s*:/.exec(trimmed);
+    const entry = /^(\w+)\s*:/.exec(trimmed)
     if (entry) {
-      unparsed.push(entry[1]);
-      continue;
+      unparsed.push(entry[1])
+      continue
     }
     // Neither shape — see the backend extractor. A spread would fill this table
     // from somewhere this module never reads.
-    unparsed.push(trimmed);
+    unparsed.push(trimmed)
   }
-  return { endpoints, unparsed };
+  return { endpoints, unparsed }
 }
 
 /** Read both halves from the real source files. */
@@ -175,7 +173,7 @@ export function readContract() {
   return {
     backend: extractBackendDefaults(readFileSync(BACKEND_FILE, 'utf8')),
     frontend: extractFrontendDefaults(readFileSync(FRONTEND_FILE, 'utf8')),
-  };
+  }
 }
 
 /**
@@ -183,10 +181,10 @@ export function readContract() {
  * know, one it invents, and one whose endpoint differs.
  */
 export function compareDefaults(backend, frontend) {
-  const missing = Object.keys(backend).filter((name) => !(name in frontend));
-  const extra = Object.keys(frontend).filter((name) => !(name in backend));
+  const missing = Object.keys(backend).filter(name => !(name in frontend))
+  const extra = Object.keys(frontend).filter(name => !(name in backend))
   const different = Object.keys(backend)
-    .filter((name) => name in frontend && backend[name] !== frontend[name])
-    .map((name) => ({ provider: name, backend: backend[name], frontend: frontend[name] }));
-  return { missing, extra, different };
+    .filter(name => name in frontend && backend[name] !== frontend[name])
+    .map(name => ({ provider: name, backend: backend[name], frontend: frontend[name] }))
+  return { missing, extra, different }
 }

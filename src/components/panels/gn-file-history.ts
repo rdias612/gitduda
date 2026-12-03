@@ -3,21 +3,21 @@
  * Shows all commits that modified a specific file
  */
 
-import { localized } from '@lit/localize';
-import { getAppLocale } from '../../i18n/index.ts';
-import { LitElement, html, css, nothing } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import * as gitService from '../../services/git.service.ts';
-import { showToast } from '../../services/notification.service.ts';
-import type { FileHistoryEntry } from '../../types/git.types.ts';
-import { restoreFileFromCommit } from '../../utils/restore-file.ts';
+import { localized } from '@lit/localize'
+import { css, html, LitElement, nothing } from 'lit'
+import { customElement, property, state } from 'lit/decorators.js'
+import { getAppLocale } from '../../i18n/index.ts'
+import * as gitService from '../../services/git.service.ts'
+import { showToast } from '../../services/notification.service.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import type { FileHistoryEntry } from '../../types/git.types.ts'
+import { restoreFileFromCommit } from '../../utils/restore-file.ts'
 
 interface HistoryContextMenuState {
-  visible: boolean;
-  x: number;
-  y: number;
-  entry: FileHistoryEntry | null;
+  visible: boolean
+  x: number
+  y: number
+  entry: FileHistoryEntry | null
 }
 
 @customElement('gn-file-history')
@@ -103,7 +103,8 @@ export class GnFileHistory extends LitElement {
         overflow-y: auto;
       }
 
-      .loading, .empty {
+      .loading,
+      .empty {
         display: flex;
         align-items: center;
         justify-content: center;
@@ -269,156 +270,157 @@ export class GnFileHistory extends LitElement {
         margin: var(--spacing-xs) 0;
       }
     `,
-  ];
+  ]
 
-  @property({ type: String }) repositoryPath = '';
-  @property({ type: String }) filePath = '';
+  @property({ type: String }) repositoryPath = ''
+  @property({ type: String }) filePath = ''
 
-  @state() private entries: FileHistoryEntry[] = [];
-  @state() private loading = false;
-  @state() private error: string | null = null;
-  @state() private selectedCommit: string | null = null;
-  @state() private contextMenu: HistoryContextMenuState = { visible: false, x: 0, y: 0, entry: null };
+  @state() private entries: FileHistoryEntry[] = []
+  @state() private loading = false
+  @state() private error: string | null = null
+  @state() private selectedCommit: string | null = null
+  @state() private contextMenu: HistoryContextMenuState = { visible: false, x: 0, y: 0, entry: null }
 
-  private loadSeq = 0;
+  private loadSeq = 0
 
   private handleDocumentClick = (): void => {
     if (this.contextMenu.visible) {
-      this.contextMenu = { ...this.contextMenu, visible: false };
+      this.contextMenu = { ...this.contextMenu, visible: false }
     }
-  };
+  }
 
   connectedCallback(): void {
-    super.connectedCallback();
-    document.addEventListener('click', this.handleDocumentClick);
+    super.connectedCallback()
+    document.addEventListener('click', this.handleDocumentClick)
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    document.removeEventListener('click', this.handleDocumentClick);
+    super.disconnectedCallback()
+    document.removeEventListener('click', this.handleDocumentClick)
   }
 
   async updated(changedProps: Map<string, unknown>): Promise<void> {
     if (changedProps.has('filePath') || changedProps.has('repositoryPath')) {
       if (this.filePath && this.repositoryPath) {
-        await this.loadHistory();
+        await this.loadHistory()
       } else {
-        this.loadSeq++;
-        this.entries = [];
-        this.selectedCommit = null;
-        this.contextMenu = { ...this.contextMenu, visible: false };
-        this.error = null;
-        this.loading = false;
+        this.loadSeq++
+        this.entries = []
+        this.selectedCommit = null
+        this.contextMenu = { ...this.contextMenu, visible: false }
+        this.error = null
+        this.loading = false
       }
     }
   }
 
   private async loadHistory(): Promise<void> {
-    const seq = ++this.loadSeq;
-    const repoPath = this.repositoryPath;
-    const filePath = this.filePath;
-    this.loading = true;
-    this.error = null;
-    this.entries = [];
-    this.selectedCommit = null;
-    this.contextMenu = { ...this.contextMenu, visible: false };
+    const seq = ++this.loadSeq
+    const repoPath = this.repositoryPath
+    const filePath = this.filePath
+    this.loading = true
+    this.error = null
+    this.entries = []
+    this.selectedCommit = null
+    this.contextMenu = { ...this.contextMenu, visible: false }
 
     try {
-      const result = await gitService.getFileHistory(
-        repoPath,
-        filePath,
-        100,
-        true
-      );
-      if (seq !== this.loadSeq) return;
+      const result = await gitService.getFileHistory(repoPath, filePath, 100, true)
+      if (seq !== this.loadSeq) return
 
       if (result.success && result.data) {
-        this.entries = result.data;
+        this.entries = result.data
       } else if (!result.success) {
-        this.error = result.error?.message ?? 'Failed to load file history';
+        this.error = result.error?.message ?? 'Failed to load file history'
       }
     } catch (err) {
-      if (seq !== this.loadSeq) return;
-      this.error = err instanceof Error ? err.message : 'Failed to load file history';
-      console.error('Failed to load file history:', err);
+      if (seq !== this.loadSeq) return
+      this.error = err instanceof Error ? err.message : 'Failed to load file history'
+      console.error('Failed to load file history:', err)
     } finally {
       if (seq === this.loadSeq) {
-        this.loading = false;
+        this.loading = false
       }
     }
   }
 
   private handleClose(): void {
-    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
+    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }))
   }
 
   private handleCommitClick(entry: FileHistoryEntry): void {
-    this.selectedCommit = entry.commit.oid;
-    this.dispatchEvent(new CustomEvent('commit-selected', {
-      detail: { commit: entry.commit },
-      bubbles: true,
-      composed: true,
-    }));
+    this.selectedCommit = entry.commit.oid
+    this.dispatchEvent(
+      new CustomEvent('commit-selected', {
+        detail: { commit: entry.commit },
+        bubbles: true,
+        composed: true,
+      }),
+    )
   }
 
   private handleViewDiff(e: Event, entry: FileHistoryEntry): void {
-    e.stopPropagation();
-    this.dispatchEvent(new CustomEvent('view-diff', {
-      // The path the file had AT THAT COMMIT, not this.filePath: before a
-      // rename the current name does not exist in that commit's tree and the
-      // diff would fail with "File not found in commit".
-      detail: { commitOid: entry.commit.oid, filePath: entry.pathAtCommit },
-      bubbles: true,
-      composed: true,
-    }));
+    e.stopPropagation()
+    this.dispatchEvent(
+      new CustomEvent('view-diff', {
+        // The path the file had AT THAT COMMIT, not this.filePath: before a
+        // rename the current name does not exist in that commit's tree and the
+        // diff would fail with "File not found in commit".
+        detail: { commitOid: entry.commit.oid, filePath: entry.pathAtCommit },
+        bubbles: true,
+        composed: true,
+      }),
+    )
   }
 
   private formatDate(timestamp: number): string {
-    const date = new Date(timestamp * 1000);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+    const date = new Date(timestamp * 1000)
+    const now = new Date()
+    const diffMs = now.getTime() - date.getTime()
+    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))
 
-    const locale = getAppLocale();
-    const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
-    if (diffDays < 7) return relative.format(-diffDays, 'day');
-    if (diffDays < 30) return relative.format(-Math.floor(diffDays / 7), 'week');
-    if (diffDays < 365) return relative.format(-Math.floor(diffDays / 30), 'month');
-    return date.toLocaleDateString(locale);
+    const locale = getAppLocale()
+    const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+    if (diffDays < 7) return relative.format(-diffDays, 'day')
+    if (diffDays < 30) return relative.format(-Math.floor(diffDays / 7), 'week')
+    if (diffDays < 365) return relative.format(-Math.floor(diffDays / 30), 'month')
+    return date.toLocaleDateString(locale)
   }
 
   // Context menu handlers
   private handleContextMenuOpen(e: MouseEvent, entry: FileHistoryEntry): void {
-    e.preventDefault();
-    e.stopPropagation();
-    this.contextMenu = { visible: true, x: e.clientX, y: e.clientY, entry };
+    e.preventDefault()
+    e.stopPropagation()
+    this.contextMenu = { visible: true, x: e.clientX, y: e.clientY, entry }
   }
 
   private handleContextViewDiff(): void {
-    const entry = this.contextMenu.entry;
-    if (!entry) return;
-    this.contextMenu = { ...this.contextMenu, visible: false };
-    this.handleViewDiff(new Event('click'), entry);
+    const entry = this.contextMenu.entry
+    if (!entry) return
+    this.contextMenu = { ...this.contextMenu, visible: false }
+    this.handleViewDiff(new Event('click'), entry)
   }
 
   private handleContextShowCommit(): void {
-    const entry = this.contextMenu.entry;
-    if (!entry) return;
-    this.contextMenu = { ...this.contextMenu, visible: false };
-    this.handleCommitClick(entry);
+    const entry = this.contextMenu.entry
+    if (!entry) return
+    this.contextMenu = { ...this.contextMenu, visible: false }
+    this.handleCommitClick(entry)
   }
 
   private handleContextViewBlame(): void {
-    const entry = this.contextMenu.entry;
-    if (!entry) return;
-    this.contextMenu = { ...this.contextMenu, visible: false };
-    this.dispatchEvent(new CustomEvent('show-blame', {
-      // Same reason as view-diff: blaming a pre-rename commit under the file's
-      // current name fails, the file did not exist under it yet.
-      detail: { filePath: entry.pathAtCommit, commitOid: entry.commit.oid },
-      bubbles: true,
-      composed: true,
-    }));
+    const entry = this.contextMenu.entry
+    if (!entry) return
+    this.contextMenu = { ...this.contextMenu, visible: false }
+    this.dispatchEvent(
+      new CustomEvent('show-blame', {
+        // Same reason as view-diff: blaming a pre-rename commit under the file's
+        // current name fails, the file did not exist under it yet.
+        detail: { filePath: entry.pathAtCommit, commitOid: entry.commit.oid },
+        bubbles: true,
+        composed: true,
+      }),
+    )
   }
 
   /**
@@ -436,30 +438,22 @@ export class GnFileHistory extends LitElement {
    * Falls back to this.filePath for a backend that did not report a path.
    */
   private async handleContextRestoreFile(): Promise<void> {
-    const entry = this.contextMenu.entry;
-    if (!entry || !this.repositoryPath || !this.filePath) return;
-    this.contextMenu = { ...this.contextMenu, visible: false };
-    await restoreFileFromCommit(
-      this.repositoryPath,
-      entry.pathAtCommit ?? this.filePath,
-      entry.commit.oid,
-      entry.commit.shortId
-    );
+    const entry = this.contextMenu.entry
+    if (!entry || !this.repositoryPath || !this.filePath) return
+    this.contextMenu = { ...this.contextMenu, visible: false }
+    await restoreFileFromCommit(this.repositoryPath, entry.pathAtCommit ?? this.filePath, entry.commit.oid, entry.commit.shortId)
   }
 
   private async handleContextCopyHash(): Promise<void> {
-    const entry = this.contextMenu.entry;
-    if (!entry) return;
-    this.contextMenu = { ...this.contextMenu, visible: false };
+    const entry = this.contextMenu.entry
+    if (!entry) return
+    this.contextMenu = { ...this.contextMenu, visible: false }
     try {
-      await navigator.clipboard.writeText(entry.commit.oid);
-      showToast(
-        `Copied SHA ${entry.commit.shortId || entry.commit.oid.substring(0, 7)} to clipboard`,
-        'success'
-      );
+      await navigator.clipboard.writeText(entry.commit.oid)
+      showToast(`Copied SHA ${entry.commit.shortId || entry.commit.oid.substring(0, 7)} to clipboard`, 'success')
     } catch (err) {
-      console.error('Failed to copy hash:', err);
-      showToast('Failed to copy hash to clipboard', 'error');
+      console.error('Failed to copy hash:', err)
+      showToast('Failed to copy hash to clipboard', 'error')
     }
   }
 
@@ -477,9 +471,7 @@ export class GnFileHistory extends LitElement {
             <div class="file-path" title="${this.filePath}">${this.filePath}</div>
           </div>
         </div>
-        ${!this.loading ? html`
-          <span class="commit-count">${this.entries.length} commits</span>
-        ` : nothing}
+        ${!this.loading ? html` <span class="commit-count">${this.entries.length} commits</span> ` : nothing}
         <button class="close-btn" @click=${this.handleClose} title="Close">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -489,63 +481,55 @@ export class GnFileHistory extends LitElement {
       </div>
 
       <div class="content">
-        ${this.loading
-          ? html`<div class="loading">Loading history...</div>`
-          : this.error
-            ? html`<div class="error">${this.error}</div>`
-          : this.entries.length === 0
-            ? html`<div class="empty">No history found for this file</div>`
-            : html`
-                <div class="commit-list">
-                  ${this.entries.map(entry => html`
-                    <div
-                      class="commit-item ${this.selectedCommit === entry.commit.oid ? 'selected' : ''}"
-                      @click=${() => this.handleCommitClick(entry)}
-                      @contextmenu=${(e: MouseEvent) => this.handleContextMenuOpen(e, entry)}
-                    >
-                      <div class="commit-row">
-                        <span class="commit-oid">${entry.commit.shortId}</span>
-                        <span class="commit-summary">${entry.commit.summary}</span>
-                        <button
-                          class="view-diff-btn"
-                          @click=${(e: Event) => this.handleViewDiff(e, entry)}
-                          title="View diff of ${entry.pathAtCommit} at this commit"
-                        >
-                          View
-                        </button>
-                      </div>
-                      <div class="commit-meta">
-                        <span class="commit-author">
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-                            <circle cx="12" cy="7" r="4"></circle>
-                          </svg>
-                          ${entry.commit.author.name}
-                        </span>
-                        <span class="commit-date">
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <circle cx="12" cy="12" r="10"></circle>
-                            <polyline points="12 6 12 12 16 14"></polyline>
-                          </svg>
-                          ${this.formatDate(entry.commit.timestamp)}
-                        </span>
-                        ${entry.pathAtCommit !== this.filePath
-                          ? html`<span class="commit-path" title="${entry.pathAtCommit}">${entry.pathAtCommit}</span>`
-                          : nothing}
-                      </div>
+        ${
+          this.loading
+            ? html`<div class="loading">Loading history...</div>`
+            : this.error
+              ? html`<div class="error">${this.error}</div>`
+              : this.entries.length === 0
+                ? html`<div class="empty">No history found for this file</div>`
+                : html`
+                    <div class="commit-list">
+                      ${this.entries.map(
+                        entry => html`
+                          <div class="commit-item ${this.selectedCommit === entry.commit.oid ? 'selected' : ''}" @click=${() => this.handleCommitClick(entry)} @contextmenu=${(e: MouseEvent) => this.handleContextMenuOpen(e, entry)}>
+                            <div class="commit-row">
+                              <span class="commit-oid">${entry.commit.shortId}</span>
+                              <span class="commit-summary">${entry.commit.summary}</span>
+                              <button class="view-diff-btn" @click=${(e: Event) => this.handleViewDiff(e, entry)} title="View diff of ${entry.pathAtCommit} at this commit">View</button>
+                            </div>
+                            <div class="commit-meta">
+                              <span class="commit-author">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                                  <circle cx="12" cy="7" r="4"></circle>
+                                </svg>
+                                ${entry.commit.author.name}
+                              </span>
+                              <span class="commit-date">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                  <circle cx="12" cy="12" r="10"></circle>
+                                  <polyline points="12 6 12 12 16 14"></polyline>
+                                </svg>
+                                ${this.formatDate(entry.commit.timestamp)}
+                              </span>
+                              ${entry.pathAtCommit !== this.filePath ? html`<span class="commit-path" title="${entry.pathAtCommit}">${entry.pathAtCommit}</span>` : nothing}
+                            </div>
+                          </div>
+                        `,
+                      )}
                     </div>
-                  `)}
-                </div>
-              `}
+                  `
+        }
       </div>
       ${this.renderContextMenu()}
-    `;
+    `
   }
 
   private renderContextMenu() {
-    if (!this.contextMenu.visible || !this.contextMenu.entry) return nothing;
+    if (!this.contextMenu.visible || !this.contextMenu.entry) return nothing
 
-    const { x, y } = this.contextMenu;
+    const { x, y } = this.contextMenu
 
     return html`
       <div class="context-menu" style="left: ${x}px; top: ${y}px">
@@ -588,12 +572,12 @@ export class GnFileHistory extends LitElement {
           Copy commit hash
         </button>
       </div>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-file-history': GnFileHistory;
+    'gn-file-history': GnFileHistory
   }
 }

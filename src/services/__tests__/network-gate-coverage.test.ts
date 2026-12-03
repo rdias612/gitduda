@@ -1,3 +1,14 @@
+import { expect } from '@open-wc/testing'
+import { settingsStore } from '../../stores/settings.store.ts'
+import * as aiService from '../ai.service.ts'
+import * as credentialService from '../credential.service.ts'
+import { embeddingIndexService } from '../embedding-index.service.ts'
+import * as gitService from '../git.service.ts'
+import * as mcpService from '../mcp.service.ts'
+import * as oauthService from '../oauth.service.ts'
+import * as unifiedProfileService from '../unified-profile.service.ts'
+import * as updateService from '../update.service.ts'
+
 /**
  * Exhaustive guard on the network gate's coverage.
  *
@@ -46,28 +57,28 @@
  * command set now.
  */
 
-type MockInvoke = (command: string, args?: unknown) => Promise<unknown>;
-const invoked: string[] = [];
+type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
+const invoked: string[] = []
 
 /**
  * Per-test replies, cleared in `afterEach`. The sweep needs shapes that are
  * merely permissive; a test about a SPECIFIC remote (a filesystem one, say)
  * needs the command to answer with that remote.
  */
-const responses: Record<string, unknown> = {};
+const responses: Record<string, unknown> = {}
 
-(globalThis as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
+;(globalThis as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
   invoke: ((command: string) => {
-    invoked.push(command);
-    if (command in responses) return Promise.resolve(responses[command]);
+    invoked.push(command)
+    if (command in responses) return Promise.resolve(responses[command])
     // Shapes permissive enough that callers which post-process a result don't
     // throw before reaching their invoke.
-    if (command === 'get_remotes') return Promise.resolve([]);
+    if (command === 'get_remotes') return Promise.resolve([])
     // A stored credential. `refreshAccountCachedUser` returns before any
     // provider check when the account has no token, so with a null keyring the
     // whole of unified-profile.service would be swept without ever reaching an
     // invoke — a sweep that proves nothing is worse than no sweep.
-    if (command === 'get_keyring_token') return Promise.resolve('sweep-token');
+    if (command === 'get_keyring_token') return Promise.resolve('sweep-token')
     // A real authorize response, so the sweep reaches what `startOAuth` does
     // NEXT — hand the URL to the system browser. With a null reply it threw
     // first and the browser handoff was never exercised. No `loopbackPort`, so
@@ -76,10 +87,10 @@ const responses: Record<string, unknown> = {};
       return Promise.resolve({
         authorizeUrl: 'https://github.com/login/oauth/authorize?client_id=sweep',
         state: 'sweep-state',
-      });
+      })
     }
     if (command === 'oauth_start_github_device_flow') {
-      return Promise.resolve({ deviceCode: 'sweep-device', userCode: '1234-ABCD', expiresIn: 60, interval: 5 });
+      return Promise.resolve({ deviceCode: 'sweep-device', userCode: '1234-ABCD', expiresIn: 60, interval: 5 })
     }
     // A cloud AI provider is SELECTED for the sweep. With NOTHING selected the
     // AI gate deliberately permits the call: `resolve_provider` on the Rust
@@ -89,11 +100,11 @@ const responses: Record<string, unknown> = {};
     // `active_provider_endpoint()` — refuses nothing up front either. The state
     // this sweep has to exercise is the one where a cloud provider IS chosen
     // and the staged diff would really be posted to it.
-    if (command === 'get_active_ai_provider') return Promise.resolve('open_ai');
-    return Promise.resolve(null);
+    if (command === 'get_active_ai_provider') return Promise.resolve('open_ai')
+    return Promise.resolve(null)
   }) as MockInvoke,
   transformCallback: () => 0,
-};
+}
 
 /**
  * The sweep calls `copyToClipboard` like every other export. The real async
@@ -111,18 +122,7 @@ Object.defineProperty(navigator, 'clipboard', {
   value: { writeText: () => Promise.resolve(), readText: () => Promise.resolve('') },
   configurable: true,
   writable: true,
-});
-
-import { expect } from '@open-wc/testing';
-import * as gitService from '../git.service.ts';
-import * as credentialService from '../credential.service.ts';
-import * as updateService from '../update.service.ts';
-import * as unifiedProfileService from '../unified-profile.service.ts';
-import * as aiService from '../ai.service.ts';
-import * as oauthService from '../oauth.service.ts';
-import * as mcpService from '../mcp.service.ts';
-import { embeddingIndexService } from '../embedding-index.service.ts';
-import { settingsStore } from '../../stores/settings.store.ts';
+})
 
 /**
  * Tauri commands that make an outbound request.
@@ -133,82 +133,155 @@ import { settingsStore } from '../../stores/settings.store.ts';
  */
 const NETWORK_COMMANDS = new Set([
   // MCP client mode: contacts a user-configured external MCP server.
-  'list_external_mcp_tools', 'preview_external_mcp_context',
+  'list_external_mcp_tools',
+  'preview_external_mcp_context',
   // git operations
-  'clone_repository', 'fetch', 'pull', 'push', 'push_tag', 'delete_remote_tag',
+  'clone_repository',
+  'fetch',
+  'pull',
+  'push',
+  'push_tag',
+  'delete_remote_tag',
   'delete_remote_branch',
-  'push_to_multiple_remotes', 'fetch_all_remotes', 'add_submodule',
-  'update_submodules', 'lfs_pull', 'lfs_fetch',
-  'prune_remote_tracking_branches', 'start_auto_fetch',
-  'preview_sync_refs', 'apply_sync_refs',
+  'push_to_multiple_remotes',
+  'fetch_all_remotes',
+  'add_submodule',
+  'update_submodules',
+  'lfs_pull',
+  'lfs_fetch',
+  'prune_remote_tracking_branches',
+  'start_auto_fetch',
+  'preview_sync_refs',
+  'apply_sync_refs',
   // `deepen_repository` and `unshallow_repository` both shell out to
   // `git fetch` (`--deepen` / `--unshallow`); `test_credentials` opens an
   // `ssh -T` session to the remote's host when the remote is an SSH one. All
   // three were absent from this list, so the sweep called them, they invoked,
   // and it stayed green - this file's own documented failure mode.
-  'deepen_repository', 'unshallow_repository', 'test_credentials',
+  'deepen_repository',
+  'unshallow_repository',
+  'test_credentials',
   // hosting-provider APIs
-  'check_ado_connection', 'check_github_connection', 'check_gitlab_connection',
-  'create_ado_pull_request', 'create_azure_devops_work_item',
-  'create_bitbucket_issue', 'create_bitbucket_pull_request',
-  'create_gitlab_issue', 'create_gitlab_merge_request', 'create_issue',
-  'create_pull_request', 'create_release', 'delete_release',
-  'get_ado_pull_request', 'get_ado_work_items', 'get_bitbucket_pull_request',
-  'get_check_runs', 'get_commit_status',
-  'get_gitlab_labels', 'get_gitlab_merge_request',
-  'get_issue', 'get_issue_comments', 'get_latest_release', 'get_pull_request',
-  'get_pull_request_reviews', 'get_release_by_tag', 'get_workflow_runs',
-  'list_ado_organizations', 'list_ado_pipeline_runs', 'list_ado_pull_requests',
-  'list_bitbucket_issues', 'list_bitbucket_pipelines',
-  'list_bitbucket_pull_requests', 'list_gitlab_issues',
-  'list_gitlab_merge_requests', 'list_gitlab_pipelines', 'list_issues',
-  'list_pull_requests', 'list_releases', 'query_ado_work_items',
-  'test_ssh_connection', 'update_issue_state', 'add_issue_comment',
-  'update_pull_request', 'update_gitlab_merge_request',
-  'update_bitbucket_pull_request', 'update_ado_pull_request',
-  'get_repo_labels', 'check_bitbucket_connection',
+  'check_ado_connection',
+  'check_github_connection',
+  'check_gitlab_connection',
+  'create_ado_pull_request',
+  'create_azure_devops_work_item',
+  'create_bitbucket_issue',
+  'create_bitbucket_pull_request',
+  'create_gitlab_issue',
+  'create_gitlab_merge_request',
+  'create_issue',
+  'create_pull_request',
+  'create_release',
+  'delete_release',
+  'get_ado_pull_request',
+  'get_ado_work_items',
+  'get_bitbucket_pull_request',
+  'get_check_runs',
+  'get_commit_status',
+  'get_gitlab_labels',
+  'get_gitlab_merge_request',
+  'get_issue',
+  'get_issue_comments',
+  'get_latest_release',
+  'get_pull_request',
+  'get_pull_request_reviews',
+  'get_release_by_tag',
+  'get_workflow_runs',
+  'list_ado_organizations',
+  'list_ado_pipeline_runs',
+  'list_ado_pull_requests',
+  'list_bitbucket_issues',
+  'list_bitbucket_pipelines',
+  'list_bitbucket_pull_requests',
+  'list_gitlab_issues',
+  'list_gitlab_merge_requests',
+  'list_gitlab_pipelines',
+  'list_issues',
+  'list_pull_requests',
+  'list_releases',
+  'query_ado_work_items',
+  'test_ssh_connection',
+  'update_issue_state',
+  'add_issue_comment',
+  'update_pull_request',
+  'update_gitlab_merge_request',
+  'update_bitbucket_pull_request',
+  'update_ado_pull_request',
+  'get_repo_labels',
+  'check_bitbucket_connection',
   'check_bitbucket_connection_with_token',
-  'get_github_pr_comments', 'add_github_pr_comment',
-  'get_gitlab_mr_comments', 'add_gitlab_mr_comment',
-  'get_ado_pr_comments', 'add_ado_pr_comment',
-  'get_bitbucket_pr_comments', 'add_bitbucket_pr_comment',
-  'test_jira_connection', 'get_jira_issues', 'get_jira_issue',
-  'get_jira_transitions', 'transition_jira_issue', 'create_branch_from_jira',
+  'get_github_pr_comments',
+  'add_github_pr_comment',
+  'get_gitlab_mr_comments',
+  'add_gitlab_mr_comment',
+  'get_ado_pr_comments',
+  'add_ado_pr_comment',
+  'get_bitbucket_pr_comments',
+  'add_bitbucket_pr_comment',
+  'test_jira_connection',
+  'get_jira_issues',
+  'get_jira_issue',
+  'get_jira_transitions',
+  'transition_jira_issue',
+  'create_branch_from_jira',
   // account repository listings (clone dialog's "From account" picker)
-  'list_github_repositories', 'list_gitlab_projects',
-  'list_bitbucket_repositories', 'list_ado_repositories',
+  'list_github_repositories',
+  'list_gitlab_projects',
+  'list_bitbucket_repositories',
+  'list_ado_repositories',
   // user existence checks (branch cleanup dialog)
-  'check_github_user_exists', 'check_ado_user_exists',
-  'check_gitlab_user_exists', 'check_bitbucket_user_exists',
+  'check_github_user_exists',
+  'check_ado_user_exists',
+  'check_gitlab_user_exists',
+  'check_bitbucket_user_exists',
   // GitHub App auth — `configure_github_app` mints an installation token from
   // api.github.com before it stores anything, and the installation listing is
   // a plain API read.
-  'configure_github_app', 'list_github_app_installations',
+  'configure_github_app',
+  'list_github_app_installations',
   // model weights, fetched from huggingface.co
   'download_embedding_model',
   // the auto-updater: `check_for_update` fetches latest.json from the release
   // host and `download_and_install_update` pulls a binary and runs it.
-  'check_for_update', 'download_and_install_update',
+  'check_for_update',
+  'download_and_install_update',
   // ai.service: every call that reaches the ACTIVE provider, which is a cloud
   // provider (api.openai.com, api.anthropic.com, ...) whenever one is
   // selected. `is_ai_available` and `ai_unavailable_reason` are here too: both
   // ask that provider whether it is reachable, which is itself a request.
-  'test_ai_provider', 'generate_commit_message', 'suggest_conflict_resolution',
-  'generate_changelog', 'analyze_staged_changes', 'generate_pr_description',
-  'suggest_commit_splits', 'suggest_recompose', 'explain_conflict', 'find_reflog_entry',
-  'is_ai_available', 'ai_unavailable_reason',
-  'explain_git_target', 'explain_git_target_stream', 'suggest_branch_name', 'suggest_stash_message',
-  'review_branch_diff', 'suggest_comment_resolution_patch', 'explain_ci_failure',
+  'test_ai_provider',
+  'generate_commit_message',
+  'suggest_conflict_resolution',
+  'generate_changelog',
+  'analyze_staged_changes',
+  'generate_pr_description',
+  'suggest_commit_splits',
+  'suggest_recompose',
+  'explain_conflict',
+  'find_reflog_entry',
+  'is_ai_available',
+  'ai_unavailable_reason',
+  'explain_git_target',
+  'explain_git_target_stream',
+  'suggest_branch_name',
+  'suggest_stash_message',
+  'review_branch_diff',
+  'suggest_comment_resolution_patch',
+  'explain_ci_failure',
   // oauth.service: the token endpoint (github.com, gitlab, Entra, bitbucket)
   // and the OIDC issuer's `.well-known` document.
-  'oauth_exchange_code', 'oauth_refresh_token', 'discover_oidc_provider',
+  'oauth_exchange_code',
+  'oauth_refresh_token',
+  'discover_oidc_provider',
   // Not a Tauri command of ours but the shell plugin's: it hands a URL to the
   // system browser, which then fetches it. It is in this set because that is
   // the step `startOAuth` takes BEFORE any of the gated commands — with
   // offline mode on it opened github.com, the user authorised the app against
   // their real account, and only the code exchange afterwards was refused.
   'plugin:shell|open',
-]);
+])
 
 /**
  * Commands that must NEVER be gated: they read local files only. Routing one
@@ -218,29 +291,52 @@ const NETWORK_COMMANDS = new Set([
  */
 const LOCAL_COMMANDS = new Set([
   // Working-tree checkpoints: snapshots under refs/gitduda/, purely local.
-  'create_checkpoint', 'list_checkpoints', 'get_checkpoint_files',
-  'restore_checkpoint', 'delete_checkpoint',
+  'create_checkpoint',
+  'list_checkpoints',
+  'get_checkpoint_files',
+  'restore_checkpoint',
+  'delete_checkpoint',
   // Agent hooks bridge: writes .claude/settings.local.json and a git-dir script.
-  'get_agent_hooks_status', 'install_agent_hooks', 'uninstall_agent_hooks',
+  'get_agent_hooks_status',
+  'install_agent_hooks',
+  'uninstall_agent_hooks',
   'get_agent_attribution',
   // The MCP server Gitduda hosts on loopback, and the list of external MCP
   // servers (saving one stores a token in the keyring; nothing is contacted).
-  'start_mcp_server', 'stop_mcp_server', 'get_mcp_status', 'get_mcp_config',
-  'set_mcp_config', 'regenerate_mcp_token', 'list_external_mcp_servers',
-  'save_external_mcp_server', 'remove_external_mcp_server',
-  'get_mcp_write_settings', 'set_mcp_write_settings',
-  'get_pending_mcp_consents', 'respond_mcp_consent',
-  'list_mcp_clients', 'create_mcp_client', 'revoke_mcp_client',
+  'start_mcp_server',
+  'stop_mcp_server',
+  'get_mcp_status',
+  'get_mcp_config',
+  'set_mcp_config',
+  'regenerate_mcp_token',
+  'list_external_mcp_servers',
+  'save_external_mcp_server',
+  'remove_external_mcp_server',
+  'get_mcp_write_settings',
+  'set_mcp_write_settings',
+  'get_pending_mcp_consents',
+  'respond_mcp_consent',
+  'list_mcp_clients',
+  'create_mcp_client',
+  'revoke_mcp_client',
   'get_mcp_stdio_command',
   // keyring reads/writes and the embedding operations that only
   // touch this machine. Gating any of these would make offline mode hide the
   // controls that turn offline mode off, or refuse an already-downloaded model.
-  'get_keyring_token', 'store_keyring_token', 'delete_keyring_token',
-  'get_github_app_config', 'remove_github_app_config',
+  'get_keyring_token',
+  'store_keyring_token',
+  'delete_keyring_token',
+  'get_github_app_config',
+  'remove_github_app_config',
   'detect_credential_manager',
-  'get_jira_config', 'save_jira_config', 'delete_jira_config',
-  'build_embedding_index', 'refresh_embedding_index', 'semantic_search',
-  'get_embedding_index_status', 'cancel_embedding_build',
+  'get_jira_config',
+  'save_jira_config',
+  'delete_jira_config',
+  'build_embedding_index',
+  'refresh_embedding_index',
+  'semantic_search',
+  'get_embedding_index_status',
+  'cancel_embedding_build',
   'is_embedding_model_downloaded',
   'get_issue_templates',
   'get_issue_template_content',
@@ -266,21 +362,35 @@ const LOCAL_COMMANDS = new Set([
   // probe. Gating any of these would make offline mode hide the controls that
   // turn a cloud provider off, and `auto_detect_ai_providers` probes only
   // Ollama and LM Studio, both on localhost.
-  'get_ai_providers', 'get_active_ai_provider', 'set_ai_provider',
-  'set_ai_api_key', 'set_ai_model', 'get_ai_commit_prompt', 'set_ai_commit_prompt', 'set_ai_executable_path', 'auto_detect_ai_providers',
-  'get_ai_task_routes', 'set_ai_task_route', 'get_ai_ledger', 'clear_ai_ledger',
+  'get_ai_providers',
+  'get_active_ai_provider',
+  'set_ai_provider',
+  'set_ai_api_key',
+  'set_ai_model',
+  'get_ai_commit_prompt',
+  'set_ai_commit_prompt',
+  'set_ai_executable_path',
+  'auto_detect_ai_providers',
+  'get_ai_task_routes',
+  'set_ai_task_route',
+  'get_ai_ledger',
+  'clear_ai_ledger',
   'get_ai_privacy_summary',
   // `suggest_hunk_splits` and `suggest_fixup_targets` run local deterministic
   // hunk/commit-overlap analysis first and gate optional LLM enrichment inside
   // the backend handler via `guard_ai_request`, falling back to local results
   // when offline.
-  'suggest_hunk_splits', 'suggest_fixup_targets',
-  'stage_hunk_group', 'apply_comment_resolution_patch',
+  'suggest_hunk_splits',
+  'suggest_fixup_targets',
+  'stage_hunk_group',
+  'apply_comment_resolution_patch',
 
   // oauth.service: building the authorize URL (it mints PKCE values and binds
   // a LOOPBACK socket — nothing outbound), waiting on that loopback socket,
   // releasing it, and decoding a JWT already in hand.
-  'oauth_get_authorize_url', 'oauth_wait_for_callback', 'oauth_cancel_flow',
+  'oauth_get_authorize_url',
+  'oauth_wait_for_callback',
+  'oauth_cancel_flow',
   'decode_oidc_id_token',
 
   // ---- the rest of the surface the sweep touches ---------------------------
@@ -298,96 +408,346 @@ const LOCAL_COMMANDS = new Set([
   // go out with offline mode on, and stayed green, because nobody had
   // classified it. A new command now has to be put in one set or the other
   // before the suite passes.
-  'abort_cherry_pick', 'abort_merge', 'abort_rebase', 'abort_revert', 'add_bookmark',
-  'add_gitattribute', 'add_key_to_agent', 'add_remote', 'add_sparse_checkout_patterns',
-  'add_to_gitignore', 'add_worktree', 'amend_commit', 'apply_patch', 'apply_patch_to_index',
-  'apply_stash', 'apply_unified_profile',
-  'assign_unified_profile_to_repository', 'auto_detect_merge_tool', 'bisect_bad',
-  'bisect_good', 'bisect_reset', 'bisect_skip', 'bisect_start', 'bundle_create',
-  'bundle_list_heads', 'bundle_unbundle', 'bundle_verify', 'cancel_clone', 'check_ignore',
-  'check_ignore_verbose', 'checkout', 'checkout_file_from_branch', 'checkout_file_from_commit',
-  'checkout_with_autostash', 'cherry_pick', 'cherry_pick_from_branch', 'cherry_pick_range',
-  'clean_all', 'clean_files', 'commit_merge', 'compare_branches', 'continue_cherry_pick',
-  'continue_rebase', 'continue_revert', 'convert_file_encoding', 'create_archive',
-  'create_branch', 'create_commit', 'create_orphan_branch', 'create_patch', 'create_stash',
-  'create_tag', 'deinit_submodule', 'delete_alias', 'delete_branch', 'delete_branch_rule',
-  'delete_custom_action', 'delete_git_credentials', 'delete_global_account', 'delete_hook',
-  'delete_migration_backup', 'delete_ssh_key', 'delete_tag',
-  'delete_template', 'delete_unified_profile', 'describe', 'detect_conflict_markers',
+  'abort_cherry_pick',
+  'abort_merge',
+  'abort_rebase',
+  'abort_revert',
+  'add_bookmark',
+  'add_gitattribute',
+  'add_key_to_agent',
+  'add_remote',
+  'add_sparse_checkout_patterns',
+  'add_to_gitignore',
+  'add_worktree',
+  'amend_commit',
+  'apply_patch',
+  'apply_patch_to_index',
+  'apply_stash',
+  'apply_unified_profile',
+  'assign_unified_profile_to_repository',
+  'auto_detect_merge_tool',
+  'bisect_bad',
+  'bisect_good',
+  'bisect_reset',
+  'bisect_skip',
+  'bisect_start',
+  'bundle_create',
+  'bundle_list_heads',
+  'bundle_unbundle',
+  'bundle_verify',
+  'cancel_clone',
+  'check_ignore',
+  'check_ignore_verbose',
+  'checkout',
+  'checkout_file_from_branch',
+  'checkout_file_from_commit',
+  'checkout_with_autostash',
+  'cherry_pick',
+  'cherry_pick_from_branch',
+  'cherry_pick_range',
+  'clean_all',
+  'clean_files',
+  'commit_merge',
+  'compare_branches',
+  'continue_cherry_pick',
+  'continue_rebase',
+  'continue_revert',
+  'convert_file_encoding',
+  'create_archive',
+  'create_branch',
+  'create_commit',
+  'create_orphan_branch',
+  'create_patch',
+  'create_stash',
+  'create_tag',
+  'deinit_submodule',
+  'delete_alias',
+  'delete_branch',
+  'delete_branch_rule',
+  'delete_custom_action',
+  'delete_git_credentials',
+  'delete_global_account',
+  'delete_hook',
+  'delete_migration_backup',
+  'delete_ssh_key',
+  'delete_tag',
+  'delete_template',
+  'delete_unified_profile',
+  'describe',
+  'detect_conflict_markers',
   'detect_file_encoding',
-  'detect_unified_profile_for_repository', 'disable_sparse_checkout', 'discard_changes',
-  'drop_commit', 'drop_stash', 'edit_commit_date', 'edit_tag_message',
-  'enable_sparse_checkout', 'erase_credentials', 'execute_interactive_rebase',
-  'execute_unified_profiles_migration', 'filter_commits', 'fixup_commit', 'generate_ssh_key',
-  'get_aliases', 'get_all_git_config', 'get_archive_files',
-  'get_assigned_unified_profile', 'get_available_editors', 'get_available_helpers', 'get_available_merge_tools',
-  'get_avatar_url', 'get_avatar_urls', 'get_bisect_status', 'get_blob_content',
-  'get_bookmarks', 'get_branch_diff_commits', 'get_branch_history', 'get_branch_rules', 'get_branch_tracking_info',
-  'clear_branch_parent', 'get_branches', 'get_cleanable_files', 'get_cleanup_candidates', 'scan_outgoing_changes', 'get_stacks', 'preview_restack', 'restack', 'set_branch_parent', 'get_recompose_source', 'apply_recompose', 'get_last_recompose', 'undo_recompose', 'get_clone_filter_info',
-  'get_commit', 'get_commit_file_diff', 'get_commit_files', 'get_commit_history',
-  'get_commit_info_for_copy', 'get_commit_message', 'get_commit_message_rules',
-  'get_commit_template', 'get_commit_total', 'get_commits_signature_info',
-  'get_common_attributes', 'get_common_settings', 'get_config_list', 'get_config_value',
-  'get_conflict_details', 'get_conflicts', 'get_contributor_stats', 'get_conventional_types',
-  'get_credential_helpers', 'get_current_git_identity',
-  'get_custom_actions', 'get_diff', 'get_diff_tool', 'get_diff_with_options',
-  'get_editor_config', 'get_fetch_remote', 'get_fetch_status', 'get_file_at_commit',
-  'get_file_blame', 'get_file_diff', 'get_file_history', 'get_file_hunks', 'get_file_log',
-  'get_file_path_for_copy', 'get_git_config', 'get_gitattributes', 'get_gitflow_config',
-  'get_gitignore', 'get_gitignore_templates', 'get_global_account', 'get_global_accounts',
-  'get_global_accounts_by_type', 'get_gpg_config', 'get_gpg_keys', 'get_hook', 'get_hooks',
+  'detect_unified_profile_for_repository',
+  'disable_sparse_checkout',
+  'discard_changes',
+  'drop_commit',
+  'drop_stash',
+  'edit_commit_date',
+  'edit_tag_message',
+  'enable_sparse_checkout',
+  'erase_credentials',
+  'execute_interactive_rebase',
+  'execute_unified_profiles_migration',
+  'filter_commits',
+  'fixup_commit',
+  'generate_ssh_key',
+  'get_aliases',
+  'get_all_git_config',
+  'get_archive_files',
+  'get_assigned_unified_profile',
+  'get_available_editors',
+  'get_available_helpers',
+  'get_available_merge_tools',
+  'get_avatar_url',
+  'get_avatar_urls',
+  'get_bisect_status',
+  'get_blob_content',
+  'get_bookmarks',
+  'get_branch_diff_commits',
+  'get_branch_history',
+  'get_branch_rules',
+  'get_branch_tracking_info',
+  'clear_branch_parent',
+  'get_branches',
+  'get_cleanable_files',
+  'get_cleanup_candidates',
+  'scan_outgoing_changes',
+  'get_stacks',
+  'preview_restack',
+  'restack',
+  'set_branch_parent',
+  'get_recompose_source',
+  'apply_recompose',
+  'get_last_recompose',
+  'undo_recompose',
+  'get_clone_filter_info',
+  'get_commit',
+  'get_commit_file_diff',
+  'get_commit_files',
+  'get_commit_history',
+  'get_commit_info_for_copy',
+  'get_commit_message',
+  'get_commit_message_rules',
+  'get_commit_template',
+  'get_commit_total',
+  'get_commits_signature_info',
+  'get_common_attributes',
+  'get_common_settings',
+  'get_config_list',
+  'get_config_value',
+  'get_conflict_details',
+  'get_conflicts',
+  'get_contributor_stats',
+  'get_conventional_types',
+  'get_credential_helpers',
+  'get_current_git_identity',
+  'get_custom_actions',
+  'get_diff',
+  'get_diff_tool',
+  'get_diff_with_options',
+  'get_editor_config',
+  'get_fetch_remote',
+  'get_fetch_status',
+  'get_file_at_commit',
+  'get_file_blame',
+  'get_file_diff',
+  'get_file_history',
+  'get_file_hunks',
+  'get_file_log',
+  'get_file_path_for_copy',
+  'get_git_config',
+  'get_gitattributes',
+  'get_gitflow_config',
+  'get_gitignore',
+  'get_gitignore_templates',
+  'get_global_account',
+  'get_global_accounts',
+  'get_global_accounts_by_type',
+  'get_gpg_config',
+  'get_gpg_keys',
+  'get_hook',
+  'get_hooks',
   // `get_lfs_endpoint` reads `lfs.url` / `.lfsconfig` / the remote out of the
   // local git config so the gate can judge the URL a transfer will really
   // contact. It is a config read, and the gate makes it BEFORE deciding — so
   // gating it would deadlock the decision on itself.
-  'get_image_versions', 'get_lfs_endpoint', 'get_lfs_files', 'get_lfs_status',
+  'get_image_versions',
+  'get_lfs_endpoint',
+  'get_lfs_files',
+  'get_lfs_status',
   'get_line_ending_config',
-  'get_merge_tool_config', 'get_migration_backup_info', 'get_note', 'get_notes',
-  'get_notes_refs', 'get_pack_info', 'get_pr_template_content', 'get_pr_templates',
+  'get_merge_tool_config',
+  'get_migration_backup_info',
+  'get_note',
+  'get_notes',
+  'get_notes_refs',
+  'get_pack_info',
+  'get_pr_template_content',
+  'get_pr_templates',
   'get_profile_preferred_account',
-  'get_public_key_content', 'get_pull_remote', 'get_push_remote', 'get_rebase_commits',
-  'get_rebase_state', 'get_rebase_todo', 'get_recent_repos', 'get_reflog',
-  'get_refs_by_commit', 'get_remotes', 'get_repo_statistics', 'get_repo_stats', 'get_repository_activity',
-  'get_repository_account', 'get_repository_preferred_account', 'get_repository_stats',
-  'get_signing_config', 'get_signing_status', 'get_sorted_file_status',
-  'get_sparse_checkout_config', 'get_ssh_config', 'get_ssh_keys', 'get_stashes', 'get_status',
-  'get_submodules', 'get_tag_details', 'get_tags', 'get_undo_history', 'get_unified_profile',
-  'get_unified_profiles', 'get_unified_profiles_config', 'get_user_identity', 'get_worktrees',
-  'gitflow_finish_feature', 'gitflow_finish_hotfix', 'gitflow_finish_release',
-  'gitflow_record_squash_finish', 'gitflow_start_feature', 'gitflow_start_hotfix',
-  'gitflow_start_release', 'init_gitflow', 'init_lfs', 'init_repository',
-  'is_ancestor_of_head', 'is_auto_fetch_running', 'is_ignored', 'launch_diff_tool',
-  'launch_merge_tool', 'lfs_track', 'lfs_untrack', 'list_agent_keys', 'list_diff_tools',
-  'list_templates', 'list_tracked_files', 'lock_worktree', 'merge',
-  'needs_unified_profiles_migration', 'open_file_manager', 'open_in_configured_editor',
-  'open_in_default_app', 'open_in_editor', 'open_repository', 'open_terminal', 'pop_stash',
-  'preview_merge', 'preview_rebase', 'preview_unified_profiles_migration', 'prune_worktrees',
-  'read_file_content', 'rebase', 'record_action', 'record_repo_opened', 'redo_last_action',
-  'remove_bookmark', 'remove_from_gitignore', 'remove_gitattribute', 'remove_note',
-  'remove_profile_default_account', 'remove_remote', 'remove_submodule', 'remove_worktree',
-  'rename_branch', 'rename_remote', 'reorder_commits', 'reset', 'reset_to_reflog',
-  'resolve_conflict', 'resolve_conflict_take_side', 'restore_migration_backup',
-  'reveal_in_file_manager', 'revert', 'reword_commit', 'run_custom_action', 'run_fsck',
-  'run_gc', 'run_prune', 'save_custom_action', 'save_global_account', 'save_hook',
-  'save_template', 'save_unified_profile', 'search_commits',
-  'search_commits_by_content', 'search_commits_by_file', 'search_in_commit_messages',
-  'search_in_commits', 'search_in_diff', 'search_in_files', 'set_alias', 'set_branch_rule',
-  'set_commit_message_rules', 'set_commit_signing', 'set_config_value',
-  'set_credential_helper', 'set_default_global_account', 'set_default_unified_profile',
-  'set_diff_tool', 'set_editor_config', 'set_git_config', 'set_line_ending_config',
-  'set_merge_tool_config', 'set_note', 'set_profile_default_account', 'set_remote_url',
-  'set_signing_key', 'set_sparse_checkout_patterns', 'set_tag_signing', 'set_upstream_branch',
-  'set_user_identity', 'shortlog', 'skip_cherry_pick', 'skip_rebase_commit', 'skip_revert',
-  'squash_commits', 'stage_files', 'stage_hunk', 'stage_hunk_by_index', 'discard_hunk_by_index', 'stage_lines',
-  'stash_show', 'stop_auto_fetch', 'store_git_credentials', 'toggle_hook',
-  'get_hook_execution_logs', 'clear_hook_execution_logs',
+  'get_public_key_content',
+  'get_pull_remote',
+  'get_push_remote',
+  'get_rebase_commits',
+  'get_rebase_state',
+  'get_rebase_todo',
+  'get_recent_repos',
+  'get_reflog',
+  'get_refs_by_commit',
+  'get_remotes',
+  'get_repo_statistics',
+  'get_repo_stats',
+  'get_repository_activity',
+  'get_repository_account',
+  'get_repository_preferred_account',
+  'get_repository_stats',
+  'get_signing_config',
+  'get_signing_status',
+  'get_sorted_file_status',
+  'get_sparse_checkout_config',
+  'get_ssh_config',
+  'get_ssh_keys',
+  'get_stashes',
+  'get_status',
+  'get_submodules',
+  'get_tag_details',
+  'get_tags',
+  'get_undo_history',
+  'get_unified_profile',
+  'get_unified_profiles',
+  'get_unified_profiles_config',
+  'get_user_identity',
+  'get_worktrees',
+  'gitflow_finish_feature',
+  'gitflow_finish_hotfix',
+  'gitflow_finish_release',
+  'gitflow_record_squash_finish',
+  'gitflow_start_feature',
+  'gitflow_start_hotfix',
+  'gitflow_start_release',
+  'init_gitflow',
+  'init_lfs',
+  'init_repository',
+  'is_ancestor_of_head',
+  'is_auto_fetch_running',
+  'is_ignored',
+  'launch_diff_tool',
+  'launch_merge_tool',
+  'lfs_track',
+  'lfs_untrack',
+  'list_agent_keys',
+  'list_diff_tools',
+  'list_templates',
+  'list_tracked_files',
+  'lock_worktree',
+  'merge',
+  'needs_unified_profiles_migration',
+  'open_file_manager',
+  'open_in_configured_editor',
+  'open_in_default_app',
+  'open_in_editor',
+  'open_repository',
+  'open_terminal',
+  'pop_stash',
+  'preview_merge',
+  'preview_rebase',
+  'preview_unified_profiles_migration',
+  'prune_worktrees',
+  'read_file_content',
+  'rebase',
+  'record_action',
+  'record_repo_opened',
+  'redo_last_action',
+  'remove_bookmark',
+  'remove_from_gitignore',
+  'remove_gitattribute',
+  'remove_note',
+  'remove_profile_default_account',
+  'remove_remote',
+  'remove_submodule',
+  'remove_worktree',
+  'rename_branch',
+  'rename_remote',
+  'reorder_commits',
+  'reset',
+  'reset_to_reflog',
+  'resolve_conflict',
+  'resolve_conflict_take_side',
+  'restore_migration_backup',
+  'reveal_in_file_manager',
+  'revert',
+  'reword_commit',
+  'run_custom_action',
+  'run_fsck',
+  'run_gc',
+  'run_prune',
+  'save_custom_action',
+  'save_global_account',
+  'save_hook',
+  'save_template',
+  'save_unified_profile',
+  'search_commits',
+  'search_commits_by_content',
+  'search_commits_by_file',
+  'search_in_commit_messages',
+  'search_in_commits',
+  'search_in_diff',
+  'search_in_files',
+  'set_alias',
+  'set_branch_rule',
+  'set_commit_message_rules',
+  'set_commit_signing',
+  'set_config_value',
+  'set_credential_helper',
+  'set_default_global_account',
+  'set_default_unified_profile',
+  'set_diff_tool',
+  'set_editor_config',
+  'set_git_config',
+  'set_line_ending_config',
+  'set_merge_tool_config',
+  'set_note',
+  'set_profile_default_account',
+  'set_remote_url',
+  'set_signing_key',
+  'set_sparse_checkout_patterns',
+  'set_tag_signing',
+  'set_upstream_branch',
+  'set_user_identity',
+  'shortlog',
+  'skip_cherry_pick',
+  'skip_rebase_commit',
+  'skip_revert',
+  'squash_commits',
+  'stage_files',
+  'stage_hunk',
+  'stage_hunk_by_index',
+  'discard_hunk_by_index',
+  'stage_lines',
+  'stash_show',
+  'stop_auto_fetch',
+  'store_git_credentials',
+  'toggle_hook',
+  'get_hook_execution_logs',
+  'clear_hook_execution_logs',
   'trigger_auto_fetch',
-  'unassign_unified_profile_from_repository', 'undo_last_action', 'unlock_worktree',
-  'unset_config_value', 'unset_credential_helper', 'unset_git_config', 'unset_upstream_branch',
-  'unstage_files', 'unstage_hunk', 'unstage_hunk_by_index', 'update_bookmark',
-  'update_gitattribute', 'update_global_account_cached_user', 'update_rebase_todo',
-  'validate_commit_message', 'verify_commit_signature', 'write_file_content'
-]);
+  'unassign_unified_profile_from_repository',
+  'undo_last_action',
+  'unlock_worktree',
+  'unset_config_value',
+  'unset_credential_helper',
+  'unset_git_config',
+  'unset_upstream_branch',
+  'unstage_files',
+  'unstage_hunk',
+  'unstage_hunk_by_index',
+  'update_bookmark',
+  'update_gitattribute',
+  'update_global_account_cached_user',
+  'update_rebase_todo',
+  'validate_commit_message',
+  'verify_commit_signature',
+  'write_file_content',
+])
 
 /**
  * Exports that register long-lived listeners or intentionally never invoke.
@@ -424,7 +784,7 @@ const SKIP = new Set([
   // `notifyStateChange` would then try to call.
   'initOAuthListener',
   'onOAuthStateChange',
-]);
+])
 
 /**
  * Every service whose exports can reach a Tauri command that leaves the
@@ -467,16 +827,11 @@ const SWEPT_MODULES: Array<{ label: string; entries: Array<[string, unknown]> }>
     label: 'embedding-index.service',
     // A class instance: its methods live on the prototype, so Object.entries
     // would return nothing and the sweep would pass vacuously.
-    entries: Object.getOwnPropertyNames(
-      Object.getPrototypeOf(embeddingIndexService) as object,
-    )
-      .filter((name) => name !== 'constructor')
-      .map((name) => [
-        name,
-        (embeddingIndexService as unknown as Record<string, unknown>)[name],
-      ]) as Array<[string, unknown]>,
+    entries: Object.getOwnPropertyNames(Object.getPrototypeOf(embeddingIndexService) as object)
+      .filter(name => name !== 'constructor')
+      .map(name => [name, (embeddingIndexService as unknown as Record<string, unknown>)[name]]) as Array<[string, unknown]>,
   },
-];
+]
 
 /**
  * Every callable the sweep will exercise: each module's exported functions,
@@ -484,13 +839,13 @@ const SWEPT_MODULES: Array<{ label: string; entries: Array<[string, unknown]> }>
  * per-provider credential helpers that way, and a gap could hide in one).
  */
 function sweptCallables(): SweptCall[] {
-  const out: SweptCall[] = [];
+  const out: SweptCall[] = []
   for (const { label, entries } of SWEPT_MODULES) {
     for (const [name, value] of entries) {
-      if (SKIP.has(name)) continue;
+      if (SKIP.has(name)) continue
       if (typeof value === 'function') {
-        out.push({ label, name, fn: value as (...a: unknown[]) => unknown, args: ARGS });
-        continue;
+        out.push({ label, name, fn: value as (...a: unknown[]) => unknown, args: ARGS })
+        continue
       }
       // A plain namespace object of helpers (GitHubCredentials, ...).
       if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
@@ -501,31 +856,25 @@ function sweptCallables(): SweptCall[] {
               name: `${name}.${key}`,
               fn: (member as (...a: unknown[]) => unknown).bind(value),
               args: ARGS,
-            });
+            })
           }
         }
       }
     }
   }
-  return [...out, ...drivenCalls()];
+  return [...out, ...drivenCalls()]
 }
 
 /** A grab-bag of arguments wide enough to get any of these functions to its
  * invoke. Extra arguments are ignored by JS; missing ones arrive undefined. */
-const ARGS: unknown[] = [
-  { path: '/repo', name: 'v1', url: 'https://example.test/x.git', title: 't', head: 'h', base: 'b' },
-  'https://example.test/x.git',
-  'main',
-  'feature',
-  1,
-];
+const ARGS: unknown[] = [{ path: '/repo', name: 'v1', url: 'https://example.test/x.git', title: 't', head: 'h', base: 'b' }, 'https://example.test/x.git', 'main', 'feature', 1]
 
 type SweptCall = {
-  label: string;
-  name: string;
-  fn: (...a: unknown[]) => unknown;
-  args: unknown[];
-};
+  label: string
+  name: string
+  fn: (...a: unknown[]) => unknown
+  args: unknown[]
+}
 
 /**
  * Calls the grab-bag above cannot drive to their invoke, given real arguments
@@ -537,10 +886,7 @@ type SweptCall = {
  * these would look like coverage and prove nothing.
  */
 function drivenCalls(): SweptCall[] {
-  const account = (
-    integrationType: string,
-    config: Record<string, unknown>,
-  ): Record<string, unknown> => ({
+  const account = (integrationType: string, config: Record<string, unknown>): Record<string, unknown> => ({
     id: `${integrationType}-sweep`,
     name: `${integrationType} sweep account`,
     integrationType,
@@ -549,7 +895,7 @@ function drivenCalls(): SweptCall[] {
     color: null,
     config,
     cachedUser: null,
-  });
+  })
 
   const extra: SweptCall[] = [
     {
@@ -570,52 +916,50 @@ function drivenCalls(): SweptCall[] {
       fn: aiService.testAiProvider as unknown as (...a: unknown[]) => unknown,
       args: ['open_ai'],
     },
-  ];
+  ]
 
   return [
     ...extra,
     ...[
-    ['github', { type: 'github' }],
-    ['gitlab', { type: 'gitlab', instanceUrl: 'https://gitlab.example.test' }],
-    ['azure-devops', { type: 'azure-devops', organization: 'contoso' }],
-    ['bitbucket', { type: 'bitbucket', workspace: 'team' }],
+      ['github', { type: 'github' }],
+      ['gitlab', { type: 'gitlab', instanceUrl: 'https://gitlab.example.test' }],
+      ['azure-devops', { type: 'azure-devops', organization: 'contoso' }],
+      ['bitbucket', { type: 'bitbucket', workspace: 'team' }],
     ].map(([integrationType, config]) => ({
       label: 'unified-profile.service',
       name: `refreshAccountCachedUser(${integrationType as string})`,
-      fn: unifiedProfileService.refreshAccountCachedUser as unknown as (
-        ...a: unknown[]
-      ) => unknown,
+      fn: unifiedProfileService.refreshAccountCachedUser as unknown as (...a: unknown[]) => unknown,
       args: [account(integrationType as string, config as Record<string, unknown>)],
     })),
-  ];
+  ]
 }
 
 describe('network gate coverage', () => {
   afterEach(() => {
-    settingsStore.setState({ offlineMode: false, confirmNetworkOps: false, remoteAllowlist: [] });
-    for (const key of Object.keys(responses)) delete responses[key];
-  });
+    settingsStore.setState({ offlineMode: false, confirmNetworkOps: false, remoteAllowlist: [] })
+    for (const key of Object.keys(responses)) delete responses[key]
+  })
 
   it('offline mode stops every exported function from reaching a network command', async () => {
-    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] });
+    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] })
 
-    const leaked = new Map<string, string>();
+    const leaked = new Map<string, string>()
     for (const { label, name, fn, args } of sweptCallables()) {
-      invoked.length = 0;
+      invoked.length = 0
       try {
-        await fn(...args);
+        await fn(...args)
       } catch {
         // A rejected call is fine — it certainly didn't reach the network.
       }
-      const hit = invoked.find((c) => NETWORK_COMMANDS.has(c));
-      if (hit) leaked.set(`${label}: ${name}`, hit);
+      const hit = invoked.find(c => NETWORK_COMMANDS.has(c))
+      if (hit) leaked.set(`${label}: ${name}`, hit)
     }
 
     expect(
       Array.from(leaked, ([fn, cmd]) => `${fn} -> ${cmd}`),
       'these reached the network with offline mode on',
-    ).to.deep.equal([]);
-  });
+    ).to.deep.equal([])
+  })
 
   it('the two sets classify every command the sweep reaches', async () => {
     // The offline assertion above can only judge a command it recognises, so a
@@ -638,21 +982,21 @@ describe('network gate coverage', () => {
     const policies = [
       { label: 'offline mode on', state: { offlineMode: true, remoteAllowlist: [] } },
       { label: 'no policy in force', state: { offlineMode: false, remoteAllowlist: [] } },
-    ];
+    ]
 
-    const unclassified = new Map<string, string>();
+    const unclassified = new Map<string, string>()
     for (const policy of policies) {
-      settingsStore.setState({ confirmNetworkOps: false, ...policy.state });
+      settingsStore.setState({ confirmNetworkOps: false, ...policy.state })
       for (const { fn, args } of sweptCallables()) {
-        invoked.length = 0;
+        invoked.length = 0
         try {
-          await fn(...args);
+          await fn(...args)
         } catch {
           /* a rejected call still reveals what it invoked */
         }
         for (const command of invoked) {
           if (!NETWORK_COMMANDS.has(command) && !LOCAL_COMMANDS.has(command)) {
-            if (!unclassified.has(command)) unclassified.set(command, policy.label);
+            if (!unclassified.has(command)) unclassified.set(command, policy.label)
           }
         }
       }
@@ -661,14 +1005,14 @@ describe('network gate coverage', () => {
     expect(
       [...unclassified].sort().map(([command, policy]) => `${command} (reached with ${policy})`),
       'classify these as network or local — an unclassified command is one the offline sweep ignores',
-    ).to.deep.equal([]);
-  });
+    ).to.deep.equal([])
+  })
 
   it('offline mode does not block commands that never leave the machine', async () => {
     // Routing a local read through the provider wrapper makes offline mode
     // refuse something that never left the machine. The issue-template readers
     // only `fs::read` well-known paths under the repo directory.
-    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] });
+    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] })
 
     const localCalls: Array<{ name: string; command: string; run: () => Promise<unknown> }> = [
       {
@@ -697,21 +1041,21 @@ describe('network gate coverage', () => {
         command: 'get_remote_status',
         run: () => gitService.getRemoteStatus('/repo'),
       },
-    ];
+    ]
 
-    const blocked: string[] = [];
+    const blocked: string[] = []
     for (const local of localCalls) {
-      invoked.length = 0;
+      invoked.length = 0
       try {
-        await local.run();
+        await local.run()
       } catch {
         /* ignore */
       }
-      if (!invoked.includes(local.command)) blocked.push(`${local.name} -> ${local.command}`);
+      if (!invoked.includes(local.command)) blocked.push(`${local.name} -> ${local.command}`)
     }
 
-    expect(blocked, 'these are local reads and must not be gated').to.deep.equal([]);
-  });
+    expect(blocked, 'these are local reads and must not be gated').to.deep.equal([])
+  })
 
   /**
    * A remote that is a place on this machine — a USB disk, a `file://` path —
@@ -726,40 +1070,33 @@ describe('network gate coverage', () => {
    * this machine".
    */
   it('offline mode permits a push and a fetch to a remote on this machine', async () => {
-    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] });
+    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] })
     responses.get_remotes = [
       { name: 'backup', url: '/mnt/usb/repo.git', pushUrl: null },
       { name: 'archive', url: 'file:///srv/git/app.git', pushUrl: null },
-    ];
+    ]
 
-    invoked.length = 0;
-    await gitService.push({ path: '/repo', remote: 'backup' });
-    expect(invoked.includes('push'), 'a push to a USB disk never leaves the machine').to.equal(
-      true,
-    );
+    invoked.length = 0
+    await gitService.push({ path: '/repo', remote: 'backup' })
+    expect(invoked.includes('push'), 'a push to a USB disk never leaves the machine').to.equal(true)
 
-    invoked.length = 0;
-    await gitService.fetch({ path: '/repo', remote: 'archive' });
-    expect(invoked.includes('fetch'), 'a fetch from a file:// path opens no socket').to.equal(
-      true,
-    );
-  });
+    invoked.length = 0
+    await gitService.fetch({ path: '/repo', remote: 'archive' })
+    expect(invoked.includes('fetch'), 'a fetch from a file:// path opens no socket').to.equal(true)
+  })
 
   it('an allowlist permits a remote on this machine', async () => {
     settingsStore.setState({
       offlineMode: false,
       confirmNetworkOps: false,
       remoteAllowlist: ['github.com'],
-    });
-    responses.get_remotes = [{ name: 'backup', url: '/mnt/usb/repo.git', pushUrl: null }];
+    })
+    responses.get_remotes = [{ name: 'backup', url: '/mnt/usb/repo.git', pushUrl: null }]
 
-    invoked.length = 0;
-    await gitService.push({ path: '/repo', remote: 'backup' });
-    expect(
-      invoked.includes('push'),
-      'an allowlist of hosts cannot be asked about a path, and must not refuse one',
-    ).to.equal(true);
-  });
+    invoked.length = 0
+    await gitService.push({ path: '/repo', remote: 'backup' })
+    expect(invoked.includes('push'), 'an allowlist of hosts cannot be asked about a path, and must not refuse one').to.equal(true)
+  })
 
   /**
    * The `file://` half of the carve-out, in the spellings the backend gate
@@ -771,42 +1108,34 @@ describe('network gate coverage', () => {
    * offline mode no allowlist entry can work around that.
    */
   it('offline mode permits a file:// remote on loopback', async () => {
-    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] });
+    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] })
 
-    for (const url of [
-      'file://127.0.0.1/srv/git/app.git',
-      'file://[::1]/srv/git/app.git',
-      'file://build.localhost/srv/git/app.git',
-    ]) {
-      responses.get_remotes = [{ name: 'loop', url, pushUrl: null }];
-      invoked.length = 0;
-      await gitService.push({ path: '/repo', remote: 'loop' });
-      expect(invoked.includes('push'), `${url} is this machine`).to.equal(true);
+    for (const url of ['file://127.0.0.1/srv/git/app.git', 'file://[::1]/srv/git/app.git', 'file://build.localhost/srv/git/app.git']) {
+      responses.get_remotes = [{ name: 'loop', url, pushUrl: null }]
+      invoked.length = 0
+      await gitService.push({ path: '/repo', remote: 'loop' })
+      expect(invoked.includes('push'), `${url} is this machine`).to.equal(true)
 
-      invoked.length = 0;
-      await gitService.fetch({ path: '/repo', remote: 'loop' });
-      expect(invoked.includes('fetch'), `${url} opens no socket off this box`).to.equal(true);
+      invoked.length = 0
+      await gitService.fetch({ path: '/repo', remote: 'loop' })
+      expect(invoked.includes('fetch'), `${url} opens no socket off this box`).to.equal(true)
     }
-  });
+  })
 
   it('a remote that only looks local is still refused', async () => {
     // The exclusions: a UNC path is SMB, and a `file://` URL whose host is
     // another machine is handed to the transport with that host. `.localhost`
     // has to be a real suffix, so `localhost.evil.test` is another machine.
-    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] });
+    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] })
 
-    for (const url of [
-      '//server/share/repo.git',
-      'file://server/share/repo.git',
-      'file://localhost.evil.test/share/repo.git',
-    ]) {
-      responses.get_remotes = [{ name: 'smb', url, pushUrl: null }];
-      invoked.length = 0;
-      const result = await gitService.push({ path: '/repo', remote: 'smb' });
-      expect(invoked.includes('push'), `${url} leaves this machine`).to.equal(false);
-      expect(result.success).to.equal(false);
+    for (const url of ['//server/share/repo.git', 'file://server/share/repo.git', 'file://localhost.evil.test/share/repo.git']) {
+      responses.get_remotes = [{ name: 'smb', url, pushUrl: null }]
+      invoked.length = 0
+      const result = await gitService.push({ path: '/repo', remote: 'smb' })
+      expect(invoked.includes('push'), `${url} leaves this machine`).to.equal(false)
+      expect(result.success).to.equal(false)
     }
-  });
+  })
 
   /**
    * The fetch url says nothing about where a push goes. Resolving the PUSH url
@@ -816,21 +1145,19 @@ describe('network gate coverage', () => {
    * which is the two gates disagreeing.
    */
   it('a local fetch url does not excuse a push url that leaves the machine', async () => {
-    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] });
-    responses.get_remotes = [
-      { name: 'origin', url: '/mnt/usb/repo.git', pushUrl: 'https://github.com/o/r.git' },
-    ];
+    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] })
+    responses.get_remotes = [{ name: 'origin', url: '/mnt/usb/repo.git', pushUrl: 'https://github.com/o/r.git' }]
 
-    invoked.length = 0;
-    const result = await gitService.push({ path: '/repo', remote: 'origin' });
-    expect(invoked.includes('push'), 'the push goes to github.com').to.equal(false);
-    expect(result.success).to.equal(false);
+    invoked.length = 0
+    const result = await gitService.push({ path: '/repo', remote: 'origin' })
+    expect(invoked.includes('push'), 'the push goes to github.com').to.equal(false)
+    expect(result.success).to.equal(false)
 
     // The same remote's FETCH url is local, and a fetch really does stay here.
-    invoked.length = 0;
-    await gitService.fetch({ path: '/repo', remote: 'origin' });
-    expect(invoked.includes('fetch')).to.equal(true);
-  });
+    invoked.length = 0
+    await gitService.fetch({ path: '/repo', remote: 'origin' })
+    expect(invoked.includes('fetch')).to.equal(true)
+  })
 
   /**
    * The local-target carve-out landed on the paths the review happened to look
@@ -843,37 +1170,31 @@ describe('network gate coverage', () => {
     // remote list, so this refused; and because `checkNetworkAllowed` returns
     // null for a local target, no toast fired and the dialogs suppress
     // `BLOCKED` — the button did nothing at all, in silence.
-    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] });
+    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] })
     responses.get_remotes = [
       { name: 'backup', url: '/mnt/usb/repo.git', pushUrl: null },
       { name: 'archive', url: 'file:///srv/git/app.git', pushUrl: null },
-    ];
+    ]
 
-    invoked.length = 0;
-    const result = await gitService.pruneRemoteTrackingBranches('/repo');
-    expect(
-      invoked.includes('prune_remote_tracking_branches'),
-      'pruning a USB disk contacts nothing',
-    ).to.equal(true);
-    expect(result.success).to.equal(true);
-  });
+    invoked.length = 0
+    const result = await gitService.pruneRemoteTrackingBranches('/repo')
+    expect(invoked.includes('prune_remote_tracking_branches'), 'pruning a USB disk contacts nothing').to.equal(true)
+    expect(result.success).to.equal(true)
+  })
 
   it('offline mode still refuses a prune that reaches a remote host', async () => {
-    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] });
+    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] })
     responses.get_remotes = [
       { name: 'backup', url: '/mnt/usb/repo.git', pushUrl: null },
       { name: 'origin', url: 'https://github.com/o/r.git', pushUrl: null },
-    ];
+    ]
 
-    invoked.length = 0;
-    const result = await gitService.pruneRemoteTrackingBranches('/repo');
-    expect(
-      invoked.includes('prune_remote_tracking_branches'),
-      'one remote in the gesture leaves the machine, so the whole gesture is refused',
-    ).to.equal(false);
-    expect(result.success).to.equal(false);
-    expect(result.error?.code).to.equal('BLOCKED');
-  });
+    invoked.length = 0
+    const result = await gitService.pruneRemoteTrackingBranches('/repo')
+    expect(invoked.includes('prune_remote_tracking_branches'), 'one remote in the gesture leaves the machine, so the whole gesture is refused').to.equal(false)
+    expect(result.success).to.equal(false)
+    expect(result.error?.code).to.equal('BLOCKED')
+  })
 
   /**
    * Push-to-multiple resolved its real destinations only under an ALLOWLIST,
@@ -882,36 +1203,30 @@ describe('network gate coverage', () => {
    * disagreed in both directions.
    */
   it('a multi-push is judged on each PUSH url under offline mode too', async () => {
-    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] });
+    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] })
     responses.get_remotes = [
       { name: 'mirror', url: '/mnt/usb/repo.git', pushUrl: 'https://github.com/o/r.git' },
       { name: 'backup', url: 'https://github.com/o/r.git', pushUrl: '/mnt/usb/repo.git' },
-    ];
+    ]
 
-    invoked.length = 0;
-    const leaves = await gitService.pushToMultipleRemotes({ path: '/repo', remotes: ['mirror'], force: false, forceWithLease: false, pushTags: false });
-    expect(
-      invoked.includes('push_to_multiple_remotes'),
-      'a local fetch url does not excuse a pushurl that reaches github.com',
-    ).to.equal(false);
-    expect(leaves.success).to.equal(false);
+    invoked.length = 0
+    const leaves = await gitService.pushToMultipleRemotes({ path: '/repo', remotes: ['mirror'], force: false, forceWithLease: false, pushTags: false })
+    expect(invoked.includes('push_to_multiple_remotes'), 'a local fetch url does not excuse a pushurl that reaches github.com').to.equal(false)
+    expect(leaves.success).to.equal(false)
 
-    invoked.length = 0;
-    const stays = await gitService.pushToMultipleRemotes({ path: '/repo', remotes: ['backup'], force: false, forceWithLease: false, pushTags: false });
-    expect(
-      invoked.includes('push_to_multiple_remotes'),
-      'a pushurl on this machine is permitted, exactly as single push permits it',
-    ).to.equal(true);
-    expect(stays.success).to.equal(true);
+    invoked.length = 0
+    const stays = await gitService.pushToMultipleRemotes({ path: '/repo', remotes: ['backup'], force: false, forceWithLease: false, pushTags: false })
+    expect(invoked.includes('push_to_multiple_remotes'), 'a pushurl on this machine is permitted, exactly as single push permits it').to.equal(true)
+    expect(stays.success).to.equal(true)
 
     // The single-push button on the same two remotes, which must agree.
-    invoked.length = 0;
-    await gitService.push({ path: '/repo', remote: 'mirror' });
-    expect(invoked.includes('push')).to.equal(false);
-    invoked.length = 0;
-    await gitService.push({ path: '/repo', remote: 'backup' });
-    expect(invoked.includes('push')).to.equal(true);
-  });
+    invoked.length = 0
+    await gitService.push({ path: '/repo', remote: 'mirror' })
+    expect(invoked.includes('push')).to.equal(false)
+    invoked.length = 0
+    await gitService.push({ path: '/repo', remote: 'backup' })
+    expect(invoked.includes('push')).to.equal(true)
+  })
 
   /**
    * The LFS endpoint was resolved only under an allowlist, so offline mode
@@ -919,26 +1234,24 @@ describe('network gate coverage', () => {
    * really contacts — again in both directions.
    */
   it('an LFS transfer is judged on its own endpoint under offline mode too', async () => {
-    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] });
+    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] })
 
     // A remote git remote, an LFS endpoint on this machine.
-    responses.get_remotes = [
-      { name: 'origin', url: 'https://github.com/o/r.git', pushUrl: null },
-    ];
-    responses.get_lfs_endpoint = { url: '/mnt/usb/lfs', kind: 'config' };
-    invoked.length = 0;
-    const local = await gitService.lfsPull('/repo');
-    expect(invoked.includes('lfs_pull'), 'the transfer never leaves the machine').to.equal(true);
-    expect(local.success).to.equal(true);
+    responses.get_remotes = [{ name: 'origin', url: 'https://github.com/o/r.git', pushUrl: null }]
+    responses.get_lfs_endpoint = { url: '/mnt/usb/lfs', kind: 'config' }
+    invoked.length = 0
+    const local = await gitService.lfsPull('/repo')
+    expect(invoked.includes('lfs_pull'), 'the transfer never leaves the machine').to.equal(true)
+    expect(local.success).to.equal(true)
 
     // The mirror image: a local git remote, an LFS endpoint that leaves.
-    responses.get_remotes = [{ name: 'origin', url: '/mnt/usb/repo.git', pushUrl: null }];
-    responses.get_lfs_endpoint = { url: 'https://lfs.example.com/o/r', kind: 'config' };
-    invoked.length = 0;
-    const remote = await gitService.lfsFetch('/repo');
-    expect(invoked.includes('lfs_fetch'), 'the transfer reaches lfs.example.com').to.equal(false);
-    expect(remote.success).to.equal(false);
-  });
+    responses.get_remotes = [{ name: 'origin', url: '/mnt/usb/repo.git', pushUrl: null }]
+    responses.get_lfs_endpoint = { url: 'https://lfs.example.com/o/r', kind: 'config' }
+    invoked.length = 0
+    const remote = await gitService.lfsFetch('/repo')
+    expect(invoked.includes('lfs_fetch'), 'the transfer reaches lfs.example.com').to.equal(false)
+    expect(remote.success).to.equal(false)
+  })
 
   /**
    * Fetch-all gated ONE remote — the default fetch remote — while the backend
@@ -948,52 +1261,46 @@ describe('network gate coverage', () => {
    * user a red backend error in the case it should have explained itself.
    */
   it('fetch-all is gated on every remote, not just the default one', async () => {
-    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] });
-    responses.get_fetch_remote = 'backup';
+    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] })
+    responses.get_fetch_remote = 'backup'
     responses.get_remotes = [
       { name: 'backup', url: '/mnt/usb/repo.git', pushUrl: null },
       { name: 'origin', url: 'https://github.com/o/r.git', pushUrl: null },
-    ];
+    ]
 
-    invoked.length = 0;
-    const mixed = await gitService.fetchAllRemotes({ path: '/repo', prune: false, tags: false });
-    expect(
-      invoked.includes('fetch_all_remotes'),
-      'the gesture fetches github.com too, whatever the default remote is',
-    ).to.equal(false);
-    expect(mixed.success).to.equal(false);
+    invoked.length = 0
+    const mixed = await gitService.fetchAllRemotes({ path: '/repo', prune: false, tags: false })
+    expect(invoked.includes('fetch_all_remotes'), 'the gesture fetches github.com too, whatever the default remote is').to.equal(false)
+    expect(mixed.success).to.equal(false)
 
     // Every remote on this machine: nothing to refuse.
     responses.get_remotes = [
       { name: 'backup', url: '/mnt/usb/repo.git', pushUrl: null },
       { name: 'archive', url: 'file:///srv/git/app.git', pushUrl: null },
-    ];
-    invoked.length = 0;
-    const allLocal = await gitService.fetchAllRemotes({ path: '/repo', prune: false, tags: false });
-    expect(invoked.includes('fetch_all_remotes'), 'none of these opens a socket').to.equal(true);
-    expect(allLocal.success).to.equal(true);
-  });
+    ]
+    invoked.length = 0
+    const allLocal = await gitService.fetchAllRemotes({ path: '/repo', prune: false, tags: false })
+    expect(invoked.includes('fetch_all_remotes'), 'none of these opens a socket').to.equal(true)
+    expect(allLocal.success).to.equal(true)
+  })
 
   it('an allowlist refuses fetch-all before the backend has to', async () => {
     settingsStore.setState({
       offlineMode: false,
       confirmNetworkOps: false,
       remoteAllowlist: ['github.com'],
-    });
-    responses.get_fetch_remote = 'origin';
+    })
+    responses.get_fetch_remote = 'origin'
     responses.get_remotes = [
       { name: 'origin', url: 'https://github.com/o/r.git', pushUrl: null },
       { name: 'upstream', url: 'https://gitlab.example/o/r.git', pushUrl: null },
-    ];
+    ]
 
-    invoked.length = 0;
-    const result = await gitService.fetchAllRemotes({ path: '/repo', prune: false, tags: false });
-    expect(
-      invoked.includes('fetch_all_remotes'),
-      'the backend refuses the whole gesture, so the frontend must explain it first',
-    ).to.equal(false);
-    expect(result.error?.code).to.equal('BLOCKED');
-  });
+    invoked.length = 0
+    const result = await gitService.fetchAllRemotes({ path: '/repo', prune: false, tags: false })
+    expect(invoked.includes('fetch_all_remotes'), 'the backend refuses the whole gesture, so the frontend must explain it first').to.equal(false)
+    expect(result.error?.code).to.equal('BLOCKED')
+  })
 
   /**
    * The dead end this sweep existed to catch and could not see, because
@@ -1003,25 +1310,24 @@ describe('network gate coverage', () => {
    * and refuse. The refusal has to come before the browser is opened.
    */
   it('offline mode refuses a sign-in before the browser is ever opened', async () => {
-    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] });
+    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] })
 
-    const states: string[] = [];
-    const unsubscribe = oauthService.onOAuthStateChange((state) => {
+    const states: string[] = []
+    const unsubscribe = oauthService.onOAuthStateChange(state => {
       if (state.provider === 'github' && state.status === 'error') {
-        states.push(state.error ?? '');
+        states.push(state.error ?? '')
       }
-    });
-    invoked.length = 0;
-    await oauthService.startOAuth('github', 'client-id');
-    unsubscribe();
+    })
+    invoked.length = 0
+    await oauthService.startOAuth('github', 'client-id')
+    unsubscribe()
 
-    expect(invoked.includes('oauth_start_github_device_flow'), 'no flow is started').to.equal(false);
-    expect(invoked.includes('plugin:shell|open'), 'the browser is never opened').to.equal(false);
-    expect(states, 'the dialog is told, the way it is told about every other failure')
-      .to.have.lengthOf(1);
-    expect(states[0]).to.contain('offline mode');
-    expect(states[0]).to.contain('Settings > Security');
-  });
+    expect(invoked.includes('oauth_start_github_device_flow'), 'no flow is started').to.equal(false)
+    expect(invoked.includes('plugin:shell|open'), 'the browser is never opened').to.equal(false)
+    expect(states, 'the dialog is told, the way it is told about every other failure').to.have.lengthOf(1)
+    expect(states[0]).to.contain('offline mode')
+    expect(states[0]).to.contain('Settings > Security')
+  })
 
   it('an allowlist naming the provider still permits a sign-in', async () => {
     // A gate that refused either way would just be offline mode by another name.
@@ -1029,58 +1335,58 @@ describe('network gate coverage', () => {
       offlineMode: false,
       confirmNetworkOps: false,
       remoteAllowlist: ['github.com'],
-    });
+    })
 
-    invoked.length = 0;
-    await oauthService.startOAuth('github', 'client-id');
+    invoked.length = 0
+    await oauthService.startOAuth('github', 'client-id')
 
-    expect(invoked.includes('oauth_start_github_device_flow')).to.equal(true);
-    expect(invoked.includes('plugin:shell|open')).to.equal(true);
-    oauthService.cancelOAuth('github');
+    expect(invoked.includes('oauth_start_github_device_flow')).to.equal(true)
+    expect(invoked.includes('plugin:shell|open')).to.equal(true)
+    oauthService.cancelOAuth('github')
 
     // A list that does not name it refuses, and says which host is missing.
-    settingsStore.setState({ offlineMode: false, remoteAllowlist: ['gitlab.com'] });
-    const errors: string[] = [];
-    const unsubscribe = oauthService.onOAuthStateChange((state) => {
-      if (state.status === 'error') errors.push(state.error ?? '');
-    });
-    invoked.length = 0;
-    await oauthService.startOAuth('github', 'client-id');
-    unsubscribe();
+    settingsStore.setState({ offlineMode: false, remoteAllowlist: ['gitlab.com'] })
+    const errors: string[] = []
+    const unsubscribe = oauthService.onOAuthStateChange(state => {
+      if (state.status === 'error') errors.push(state.error ?? '')
+    })
+    invoked.length = 0
+    await oauthService.startOAuth('github', 'client-id')
+    unsubscribe()
 
-    expect(invoked.includes('plugin:shell|open')).to.equal(false);
-    expect(errors[0]).to.contain('github.com');
-    expect(errors[0]).to.contain('allowlist');
-  });
+    expect(invoked.includes('plugin:shell|open')).to.equal(false)
+    expect(errors[0]).to.contain('github.com')
+    expect(errors[0]).to.contain('allowlist')
+  })
 
   it('the token exchange and the OIDC discovery refuse with the same reason', async () => {
-    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] });
+    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] })
 
-    let exchangeError: string | null = null;
+    let exchangeError: string | null = null
     try {
-      await oauthService.exchangeCode('github', 'state', 'code');
+      await oauthService.exchangeCode('github', 'state', 'code')
     } catch (err) {
-      exchangeError = (err as Error).message;
+      exchangeError = (err as Error).message
     }
-    expect(exchangeError).to.contain('offline mode');
+    expect(exchangeError).to.contain('offline mode')
 
-    let discoveryError: string | null = null;
+    let discoveryError: string | null = null
     try {
-      await oauthService.discoverOidcProvider('https://auth.example.test');
+      await oauthService.discoverOidcProvider('https://auth.example.test')
     } catch (err) {
-      discoveryError = (err as Error).message;
+      discoveryError = (err as Error).message
     }
-    expect(discoveryError).to.contain('auth.example.test');
-    expect(discoveryError).to.contain('offline mode');
+    expect(discoveryError).to.contain('auth.example.test')
+    expect(discoveryError).to.contain('offline mode')
 
-    let refreshError: string | null = null;
+    let refreshError: string | null = null
     try {
-      await oauthService.refreshToken('gitlab', 'refresh-token', 'https://gitlab.example.test');
+      await oauthService.refreshToken('gitlab', 'refresh-token', 'https://gitlab.example.test')
     } catch (err) {
-      refreshError = (err as Error).message;
+      refreshError = (err as Error).message
     }
-    expect(refreshError).to.contain('gitlab.example.test');
-  });
+    expect(refreshError).to.contain('gitlab.example.test')
+  })
 
   /**
    * `test_ai_provider` is in NETWORK_COMMANDS because it CAN leave the machine
@@ -1089,56 +1395,50 @@ describe('network gate coverage', () => {
    * sweep above never drives it with a local provider.
    */
   it('a local AI provider is still reachable with offline mode on', async () => {
-    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] });
+    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] })
 
     for (const provider of ['ollama', 'lm_studio'] as const) {
-      invoked.length = 0;
-      const result = await aiService.testAiProvider(provider);
-      expect(invoked.includes('test_ai_provider'), `${provider} runs on this machine`).to.equal(
-        true,
-      );
-      expect(result.error?.code).to.not.equal('BLOCKED');
+      invoked.length = 0
+      const result = await aiService.testAiProvider(provider)
+      expect(invoked.includes('test_ai_provider'), `${provider} runs on this machine`).to.equal(true)
+      expect(result.error?.code).to.not.equal('BLOCKED')
     }
 
     // A provider this build does not recognise is not known to be local, and
     // reading "local" as "not in the cloud list" made it fail OPEN.
-    invoked.length = 0;
-    const unknown = await aiService.testAiProvider(
-      'brand_new_cloud_provider' as unknown as Parameters<typeof aiService.testAiProvider>[0],
-    );
-    expect(invoked.includes('test_ai_provider'), 'an unknown destination fails closed').to.equal(
-      false,
-    );
-    expect(unknown.error?.code).to.equal('BLOCKED');
-  });
+    invoked.length = 0
+    const unknown = await aiService.testAiProvider('brand_new_cloud_provider' as unknown as Parameters<typeof aiService.testAiProvider>[0])
+    expect(invoked.includes('test_ai_provider'), 'an unknown destination fails closed').to.equal(false)
+    expect(unknown.error?.code).to.equal('BLOCKED')
+  })
 
   it('every command in LOCAL_COMMANDS is absent from NETWORK_COMMANDS', () => {
-    const both = [...LOCAL_COMMANDS].filter((c) => NETWORK_COMMANDS.has(c));
-    expect(both, 'a command cannot be both local and network').to.deep.equal([]);
-  });
+    const both = [...LOCAL_COMMANDS].filter(c => NETWORK_COMMANDS.has(c))
+    expect(both, 'a command cannot be both local and network').to.deep.equal([])
+  })
 
   it('a configured allowlist does not refuse provider APIs on the allowed host', async () => {
     // Failing closed is right for a git remote and wrong for a provider call,
     // which has no repo-relative remote to resolve. Passing repoPath: null with
     // no host made EVERY provider API refuse the moment any allowlist existed.
-    settingsStore.setState({ offlineMode: false, remoteAllowlist: ['github.com'] });
+    settingsStore.setState({ offlineMode: false, remoteAllowlist: ['github.com'] })
 
-    invoked.length = 0;
-    const result = await gitService.listPullRequests('owner', 'repo');
+    invoked.length = 0
+    const result = await gitService.listPullRequests('owner', 'repo')
 
-    expect(result.success, 'a github.com allowlist permits GitHub APIs').to.not.equal(false);
-    expect(invoked.includes('list_pull_requests')).to.equal(true);
-  });
+    expect(result.success, 'a github.com allowlist permits GitHub APIs').to.not.equal(false)
+    expect(invoked.includes('list_pull_requests')).to.equal(true)
+  })
 
   it('a configured allowlist still refuses a provider on a host not on the list', async () => {
-    settingsStore.setState({ offlineMode: false, remoteAllowlist: ['github.com'] });
+    settingsStore.setState({ offlineMode: false, remoteAllowlist: ['github.com'] })
 
-    invoked.length = 0;
-    const result = await gitService.listGitLabIssues('https://gitlab.com', 'g/p');
+    invoked.length = 0
+    const result = await gitService.listGitLabIssues('https://gitlab.com', 'g/p')
 
-    expect(result.success, 'gitlab.com is not on the list').to.equal(false);
-    expect(invoked.includes('list_gitlab_issues')).to.equal(false);
-  });
+    expect(result.success, 'gitlab.com is not on the list').to.equal(false)
+    expect(invoked.includes('list_gitlab_issues')).to.equal(false)
+  })
 
   /**
    * A refusal the user cannot read is barely better than a silent one: each of
@@ -1147,98 +1447,96 @@ describe('network gate coverage', () => {
    * where to change it.
    */
   it('a refused download or GitHub App call explains itself', async () => {
-    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] });
+    settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] })
 
-    let embeddingError: string | null = null;
+    let embeddingError: string | null = null
     try {
-      await embeddingIndexService.downloadModel();
+      await embeddingIndexService.downloadModel()
     } catch (err) {
-      embeddingError = (err as Error).message;
+      embeddingError = (err as Error).message
     }
-    expect(embeddingError, 'the embedding model download must refuse too').to.contain(
-      'Offline mode',
-    );
+    expect(embeddingError, 'the embedding model download must refuse too').to.contain('Offline mode')
 
-    let appError: string | null = null;
+    let appError: string | null = null
     try {
-      await credentialService.configureGitHubApp(1, 'pem', 2);
+      await credentialService.configureGitHubApp(1, 'pem', 2)
     } catch (err) {
-      appError = (err as Error).message;
+      appError = (err as Error).message
     }
-    expect(appError).to.contain('api.github.com');
-    expect(appError).to.contain('offline mode');
+    expect(appError).to.contain('api.github.com')
+    expect(appError).to.contain('offline mode')
 
-    let listError: string | null = null;
+    let listError: string | null = null
     try {
-      await credentialService.listGitHubAppInstallations(1, 'pem');
+      await credentialService.listGitHubAppInstallations(1, 'pem')
     } catch (err) {
-      listError = (err as Error).message;
+      listError = (err as Error).message
     }
-    expect(listError).to.contain('api.github.com');
+    expect(listError).to.contain('api.github.com')
 
     // The Settings "Check for Updates" button renders this message inline, so
     // pressing it offline says why instead of silently doing nothing — which
     // is what it did while the updater had no gate at all.
-    const update = await updateService.checkForUpdate();
-    expect(update.success).to.equal(false);
-    expect(update.error?.code, 'the code every other refusal uses').to.equal('BLOCKED');
-    expect(update.error?.message).to.contain('offline mode');
-    expect(update.error?.message).to.contain('Settings > Security');
+    const update = await updateService.checkForUpdate()
+    expect(update.success).to.equal(false)
+    expect(update.error?.code, 'the code every other refusal uses').to.equal('BLOCKED')
+    expect(update.error?.message).to.contain('offline mode')
+    expect(update.error?.message).to.contain('Settings > Security')
 
-    const install = await updateService.downloadAndInstallUpdate('1.1.0');
-    expect(install.success, 'installing a binary is the same request').to.equal(false);
-    expect(install.error?.code).to.equal('BLOCKED');
-  });
+    const install = await updateService.downloadAndInstallUpdate('1.1.0')
+    expect(install.success, 'installing a binary is the same request').to.equal(false)
+    expect(install.error?.code).to.equal('BLOCKED')
+  })
 
   it('an allowlist refusal names the host that is missing from it', async () => {
-    settingsStore.setState({ offlineMode: false, confirmNetworkOps: false, remoteAllowlist: ['github.com'] });
+    settingsStore.setState({ offlineMode: false, confirmNetworkOps: false, remoteAllowlist: ['github.com'] })
 
     // The same allowlist names api.github.com's domain, so the GitHub App
     // calls are permitted — an allowlist that refused everything would just be
     // offline mode with extra steps.
-    invoked.length = 0;
+    invoked.length = 0
     try {
-      await credentialService.listGitHubAppInstallations(1, 'pem');
+      await credentialService.listGitHubAppInstallations(1, 'pem')
     } catch {
       /* the mocked command returns null, which the caller rejects — fine */
     }
-    expect(invoked.includes('list_github_app_installations')).to.equal(true);
+    expect(invoked.includes('list_github_app_installations')).to.equal(true)
 
     // github.com IS on this list, so the updater is allowed through — an
     // allowlist that refused either way would just be offline mode by another
     // name.
-    invoked.length = 0;
-    const allowedUpdate = await updateService.checkForUpdate();
-    expect(allowedUpdate.success, 'a github.com allowlist permits the updater').to.not.equal(false);
-    expect(invoked.includes('check_for_update')).to.equal(true);
+    invoked.length = 0
+    const allowedUpdate = await updateService.checkForUpdate()
+    expect(allowedUpdate.success, 'a github.com allowlist permits the updater').to.not.equal(false)
+    expect(invoked.includes('check_for_update')).to.equal(true)
 
     // A list that does not name it refuses, and says which host is missing.
-    settingsStore.setState({ offlineMode: false, confirmNetworkOps: false, remoteAllowlist: ['gitlab.com'] });
-    invoked.length = 0;
-    const refusedUpdate = await updateService.checkForUpdate();
-    expect(refusedUpdate.success).to.equal(false);
-    expect(refusedUpdate.error?.message).to.contain('github.com');
-    expect(refusedUpdate.error?.message).to.contain('allowlist');
-    expect(invoked.includes('check_for_update')).to.equal(false);
-  });
+    settingsStore.setState({ offlineMode: false, confirmNetworkOps: false, remoteAllowlist: ['gitlab.com'] })
+    invoked.length = 0
+    const refusedUpdate = await updateService.checkForUpdate()
+    expect(refusedUpdate.success).to.equal(false)
+    expect(refusedUpdate.error?.message).to.contain('github.com')
+    expect(refusedUpdate.error?.message).to.contain('allowlist')
+    expect(invoked.includes('check_for_update')).to.equal(false)
+  })
 
   it('the same sweep does reach those commands when offline mode is off', async () => {
     // Guards the test itself: if the sweep stopped exercising anything (an
     // argument shape drifting, say), the assertion above would pass vacuously.
-    settingsStore.setState({ offlineMode: false, confirmNetworkOps: false, remoteAllowlist: [] });
+    settingsStore.setState({ offlineMode: false, confirmNetworkOps: false, remoteAllowlist: [] })
 
-    const reached = new Set<string>();
+    const reached = new Set<string>()
     for (const { fn, args } of sweptCallables()) {
-      invoked.length = 0;
+      invoked.length = 0
       try {
-        await fn(...args);
+        await fn(...args)
       } catch {
         /* ignore */
       }
-      for (const c of invoked) if (NETWORK_COMMANDS.has(c)) reached.add(c);
+      for (const c of invoked) if (NETWORK_COMMANDS.has(c)) reached.add(c)
     }
 
-    expect(reached.size, 'the sweep actually exercises network commands').to.be.greaterThan(10);
+    expect(reached.size, 'the sweep actually exercises network commands').to.be.greaterThan(10)
     // The four that shipped ungated. Without these the sweep could stop
     // exercising them (an argument shape drifting, an export renamed) and the
     // offline assertion above would pass without proving anything.
@@ -1274,9 +1572,7 @@ describe('network gate coverage', () => {
       'discover_oidc_provider',
       'plugin:shell|open',
     ]) {
-      expect(reached.has(command), `the sweep reaches ${command} when nothing blocks it`).to.equal(
-        true,
-      );
+      expect(reached.has(command), `the sweep reaches ${command} when nothing blocks it`).to.equal(true)
     }
-  });
-});
+  })
+})

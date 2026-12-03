@@ -4,13 +4,13 @@
  */
 
 /** A drive-letter path (C:\… / C:/…) or a UNC share (\\server\share). */
-const WINDOWS_STYLE = /^(?:[a-zA-Z]:[\\/]|[\\/]{2}[^\\/])/;
+const WINDOWS_STYLE = /^(?:[a-zA-Z]:[\\/]|[\\/]{2}[^\\/])/
 
 /** Unify separators and drop trailing ones, keeping the root as "/". */
 function normalize(path: string): string {
-  const unified = path.replace(/\\/g, '/');
-  const trimmed = unified.replace(/\/+$/, '');
-  return trimmed || (unified ? '/' : '');
+  const unified = path.replace(/\\/g, '/')
+  const trimmed = unified.replace(/\/+$/, '')
+  return trimmed || (unified ? '/' : '')
 }
 
 /**
@@ -30,9 +30,9 @@ function normalize(path: string): string {
  * backend-resolved answer where one exists.
  */
 export function samePath(a: string, b: string): boolean {
-  const left = normalize(a);
-  const right = normalize(b);
-  if (!left || !right) return false;
-  const caseInsensitive = WINDOWS_STYLE.test(a) && WINDOWS_STYLE.test(b);
-  return caseInsensitive ? left.toLowerCase() === right.toLowerCase() : left === right;
+  const left = normalize(a)
+  const right = normalize(b)
+  if (!left || !right) return false
+  const caseInsensitive = WINDOWS_STYLE.test(a) && WINDOWS_STYLE.test(b)
+  return caseInsensitive ? left.toLowerCase() === right.toLowerCase() : left === right
 }

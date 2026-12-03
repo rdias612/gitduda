@@ -15,39 +15,31 @@
  *   included.
  */
 
-import type { PaletteCommand } from '../components/dialogs/gn-command-palette.ts';
-import { keyboardService, type ShortcutBinding } from './keyboard.service.ts';
-import { invokeCommand } from './tauri-api.ts';
-import type { CommandResult } from '../types/api.types.ts';
+import type { PaletteCommand } from '../components/dialogs/gn-command-palette.ts'
+import type { CommandResult } from '../types/api.types.ts'
+import { keyboardService, type ShortcutBinding } from './keyboard.service.ts'
+import { invokeCommand } from './tauri-api.ts'
 
 /** Tauri event carrying the id of the chosen menu item. */
-export const MENU_ACTION_EVENT = 'app-menu-action';
+export const MENU_ACTION_EVENT = 'app-menu-action'
 
 /**
  * Actions with no command-palette twin. Each one is implemented once, in
  * app-shell, and handed to `resolveMenuAction`.
  */
-export type MenuShellActionId =
-  | 'openRepository'
-  | 'cloneRepository'
-  | 'initRepository'
-  | 'closeRepositoryTab'
-  | 'switchBranch'
-  | 'commandPalette'
-  | 'keyboardShortcuts'
-  | 'about';
+export type MenuShellActionId = 'openRepository' | 'cloneRepository' | 'initRepository' | 'closeRepositoryTab' | 'switchBranch' | 'commandPalette' | 'keyboardShortcuts' | 'about'
 
 export interface AppMenuAction {
   /** Menu item id, identical to the one in `src-tauri/src/menu.rs`. */
-  id: string;
+  id: string
   /** Id of the command-palette entry whose action this item runs. */
-  paletteId?: string;
+  paletteId?: string
   /** Shell action, for the few items the palette has no entry for. */
-  shell?: MenuShellActionId;
+  shell?: MenuShellActionId
   /** keyboard.service shortcut id whose current binding is shown on the item. */
-  shortcutId?: string;
+  shortcutId?: string
   /** Must be greyed out while no repository is open. */
-  repositoryScoped: boolean;
+  repositoryScoped: boolean
 }
 
 /**
@@ -118,16 +110,16 @@ export const APP_MENU_ACTIONS: readonly AppMenuAction[] = [
     repositoryScoped: false,
   },
   { id: 'about', shell: 'about', repositoryScoped: false },
-];
+]
 
 /** One item's state, as the `sync_app_menu` command expects it. */
 export interface MenuItemUpdate {
-  id: string;
-  enabled: boolean;
-  accelerator: string | null;
+  id: string
+  enabled: boolean
+  accelerator: string | null
 }
 
-export type MenuShellHandlers = Record<MenuShellActionId, () => void>;
+export type MenuShellHandlers = Record<MenuShellActionId, () => void>
 
 /**
  * Key names muda (Tauri's menu layer) understands, keyed by the lowercase
@@ -164,13 +156,13 @@ const ACCELERATOR_KEYS: Readonly<Record<string, string>> = {
   arrowleft: 'ArrowLeft',
   arrowright: 'ArrowRight',
   arrowup: 'ArrowUp',
-};
+}
 
 function acceleratorKey(key: string): string | null {
-  const lower = key.toLowerCase();
-  if (/^[a-z]$/.test(lower)) return lower.toUpperCase();
-  if (/^[0-9]$/.test(lower)) return lower;
-  return ACCELERATOR_KEYS[lower] ?? null;
+  const lower = key.toLowerCase()
+  if (/^[a-z]$/.test(lower)) return lower.toUpperCase()
+  if (/^[0-9]$/.test(lower)) return lower
+  return ACCELERATOR_KEYS[lower] ?? null
 }
 
 /**
@@ -181,19 +173,19 @@ function acceleratorKey(key: string): string | null {
  * swallows the letter S everywhere in the app, including inside text fields.
  */
 export function toAccelerator(binding: ShortcutBinding | undefined): string | null {
-  if (!binding) return null;
-  const key = acceleratorKey(binding.key);
-  if (!key) return null;
+  if (!binding) return null
+  const key = acceleratorKey(binding.key)
+  if (!key) return null
 
-  const modifier = binding.ctrl || binding.meta;
-  if (!modifier && !binding.alt) return null;
+  const modifier = binding.ctrl || binding.meta
+  if (!modifier && !binding.alt) return null
 
-  const parts: string[] = [];
-  if (modifier) parts.push('CmdOrCtrl');
-  if (binding.alt) parts.push('Alt');
-  if (binding.shift) parts.push('Shift');
-  parts.push(key);
-  return parts.join('+');
+  const parts: string[] = []
+  if (modifier) parts.push('CmdOrCtrl')
+  if (binding.alt) parts.push('Alt')
+  if (binding.shift) parts.push('Shift')
+  parts.push(key)
+  return parts.join('+')
 }
 
 /** The accelerator a key press corresponds to, in the same notation. */
@@ -204,23 +196,23 @@ export function acceleratorFromEvent(e: KeyboardEvent): string | null {
     shift: e.shiftKey,
     alt: e.altKey,
     meta: e.metaKey,
-  });
+  })
 }
 
 /** The accelerator currently bound to a menu item, custom rebinds included. */
 export function acceleratorForMenuItem(id: string): string | null {
-  const action = APP_MENU_ACTIONS.find((a) => a.id === id);
-  if (!action?.shortcutId) return null;
-  return toAccelerator(keyboardService.getBinding(action.shortcutId));
+  const action = APP_MENU_ACTIONS.find(a => a.id === id)
+  if (!action?.shortcutId) return null
+  return toAccelerator(keyboardService.getBinding(action.shortcutId))
 }
 
 /** The payload `sync_app_menu` expects for the current repository state. */
 export function buildMenuUpdates(hasRepository: boolean): MenuItemUpdate[] {
-  return APP_MENU_ACTIONS.map((action) => ({
+  return APP_MENU_ACTIONS.map(action => ({
     id: action.id,
     enabled: action.repositoryScoped ? hasRepository : true,
     accelerator: acceleratorForMenuItem(action.id),
-  }));
+  }))
 }
 
 /**
@@ -229,7 +221,7 @@ export function buildMenuUpdates(hasRepository: boolean): MenuItemUpdate[] {
  * not worth a toast, but it must not vanish silently either.
  */
 export async function syncAppMenu(hasRepository: boolean): Promise<CommandResult<void>> {
-  return invokeCommand<void>('sync_app_menu', { items: buildMenuUpdates(hasRepository) });
+  return invokeCommand<void>('sync_app_menu', { items: buildMenuUpdates(hasRepository) })
 }
 
 /**
@@ -239,18 +231,14 @@ export async function syncAppMenu(hasRepository: boolean): Promise<CommandResult
  * — so the menu and the palette can never diverge in behaviour, including the
  * "Please open a repository first" guard the palette entries already carry.
  */
-export function resolveMenuAction(
-  id: string,
-  paletteCommands: readonly PaletteCommand[],
-  shell: MenuShellHandlers
-): (() => void) | null {
-  const action = APP_MENU_ACTIONS.find((a) => a.id === id);
-  if (!action) return null;
-  if (action.shell) return shell[action.shell];
+export function resolveMenuAction(id: string, paletteCommands: readonly PaletteCommand[], shell: MenuShellHandlers): (() => void) | null {
+  const action = APP_MENU_ACTIONS.find(a => a.id === id)
+  if (!action) return null
+  if (action.shell) return shell[action.shell]
   if (action.paletteId) {
-    return paletteCommands.find((c) => c.id === action.paletteId)?.action ?? null;
+    return paletteCommands.find(c => c.id === action.paletteId)?.action ?? null
   }
-  return null;
+  return null
 }
 
 /**
@@ -262,32 +250,30 @@ export function resolveMenuAction(
  * "Push" twice from one Ctrl+Shift+U is not acceptable, so a menu action is
  * dropped when its own accelerator was pressed a moment earlier.
  */
-const DUPLICATE_WINDOW_MS = 500;
-let lastAcceleratorPress: { accelerator: string; at: number } | null = null;
+const DUPLICATE_WINDOW_MS = 500
+let lastAcceleratorPress: { accelerator: string; at: number } | null = null
 
 /** Record a key press for the duplicate guard. Exported for the watcher below. */
 export function noteAcceleratorKeydown(e: KeyboardEvent, now: number = Date.now()): void {
-  const accelerator = acceleratorFromEvent(e);
-  if (!accelerator) return;
-  lastAcceleratorPress = { accelerator, at: now };
+  const accelerator = acceleratorFromEvent(e)
+  if (!accelerator) return
+  lastAcceleratorPress = { accelerator, at: now }
 }
 
 /** Whether this menu action has just been run by its own keyboard shortcut. */
 export function shouldSuppressMenuAction(id: string, now: number = Date.now()): boolean {
-  const accelerator = acceleratorForMenuItem(id);
-  if (!accelerator || !lastAcceleratorPress) return false;
-  const isDuplicate =
-    lastAcceleratorPress.accelerator === accelerator &&
-    now - lastAcceleratorPress.at < DUPLICATE_WINDOW_MS;
+  const accelerator = acceleratorForMenuItem(id)
+  if (!accelerator || !lastAcceleratorPress) return false
+  const isDuplicate = lastAcceleratorPress.accelerator === accelerator && now - lastAcceleratorPress.at < DUPLICATE_WINDOW_MS
   // Consume it either way: one key press may only ever suppress one menu event,
   // otherwise a deliberate second visit to the menu inside the window is eaten.
-  if (isDuplicate) lastAcceleratorPress = null;
-  return isDuplicate;
+  if (isDuplicate) lastAcceleratorPress = null
+  return isDuplicate
 }
 
 /** Reset the duplicate guard. Used by tests and on teardown. */
 export function resetAcceleratorGuard(): void {
-  lastAcceleratorPress = null;
+  lastAcceleratorPress = null
 }
 
 /**
@@ -295,10 +281,10 @@ export function resetAcceleratorGuard(): void {
  * recorded even when a dialog stops the event on its way down.
  */
 export function startAcceleratorWatch(target: Document = document): () => void {
-  const listener = (e: Event) => noteAcceleratorKeydown(e as KeyboardEvent);
-  target.addEventListener('keydown', listener, { capture: true });
+  const listener = (e: Event) => noteAcceleratorKeydown(e as KeyboardEvent)
+  target.addEventListener('keydown', listener, { capture: true })
   return () => {
-    target.removeEventListener('keydown', listener, { capture: true });
-    resetAcceleratorGuard();
-  };
+    target.removeEventListener('keydown', listener, { capture: true })
+    resetAcceleratorGuard()
+  }
 }

@@ -38,31 +38,18 @@
  * called, so every caller gets them whether or not it remembers to.
  */
 
-import { checkPushGuardrail } from './push-guardrail.service.ts';
-import {
-  fetch as gitFetch,
-  pull as gitPull,
-  push as gitPush,
-  isNetworkGateRefusal,
-  isOperationCancelled,
-} from './git.service.ts';
-import { progressService } from './progress.service.ts';
-import { showErrorWithSuggestion } from './error-suggestion.service.ts';
-import { showToast } from './notification.service.ts';
-import { repositoryStore } from '../stores/repository.store.ts';
-import { knownToHaveNoRemote, showNoRemoteToast } from '../utils/remote-availability.ts';
-import {
-  tryAcquirePush,
-  releasePush,
-  isPushRunning,
-  tryAcquireRefOp,
-  releaseRefOp,
-  warnRepositoryBusy,
-} from '../utils/ref-lock.ts';
-import type { CommandResult, PushCommand } from '../types/api.types.ts';
+import { repositoryStore } from '../stores/repository.store.ts'
+import type { CommandResult, PushCommand } from '../types/api.types.ts'
+import { isPushRunning, releasePush, releaseRefOp, tryAcquirePush, tryAcquireRefOp, warnRepositoryBusy } from '../utils/ref-lock.ts'
+import { knownToHaveNoRemote, showNoRemoteToast } from '../utils/remote-availability.ts'
+import { showErrorWithSuggestion } from './error-suggestion.service.ts'
+import { fetch as gitFetch, pull as gitPull, push as gitPush, isNetworkGateRefusal, isOperationCancelled } from './git.service.ts'
+import { showToast } from './notification.service.ts'
+import { progressService } from './progress.service.ts'
+import { checkPushGuardrail } from './push-guardrail.service.ts'
 
 /** The three operations that share one per-repository slot. */
-export type RemoteOperationKind = 'fetch' | 'pull' | 'push';
+export type RemoteOperationKind = 'fetch' | 'pull' | 'push'
 
 export interface RemoteOperationOptions {
   /**
@@ -74,20 +61,20 @@ export interface RemoteOperationOptions {
    * has no `e.repeat` guard, so HOLDING Ctrl+Shift+F fires many times a
    * second and one toast per repeat is the noise this lock exists to remove.
    */
-  warnWhenBusy?: boolean;
+  warnWhenBusy?: boolean
 }
 
 const PROGRESS_MESSAGE: Record<RemoteOperationKind, string> = {
   fetch: 'Fetching from remote...',
   pull: 'Pulling from remote...',
   push: 'Pushing to remote...',
-};
+}
 
 const FAILURE_FALLBACK: Record<RemoteOperationKind, string> = {
   fetch: 'Fetch failed',
   pull: 'Pull failed',
   push: 'Push failed',
-};
+}
 
 /**
  * What a cancel that really took effect says, per operation.
@@ -101,7 +88,7 @@ const CANCELLED_MESSAGE: Record<RemoteOperationKind, string> = {
   fetch: 'Fetch cancelled',
   pull: 'Pull cancelled',
   push: 'Push cancelled',
-};
+}
 
 /**
  * The slot fetch, pull and push share, per repository.
@@ -119,11 +106,11 @@ const CANCELLED_MESSAGE: Record<RemoteOperationKind, string> = {
  * everything a test claimed.
  */
 export function remoteSlotKey(repoPath: string): string {
-  return `remote:${repoPath}`;
+  return `remote:${repoPath}`
 }
 
 /** Which operation holds `repoPath`'s remote slot, if any. */
-const runningByRepo = new Map<string, RemoteOperationKind>();
+const runningByRepo = new Map<string, RemoteOperationKind>()
 
 /**
  * The fetch/pull/push running against `repoPath`, from ANY surface.
@@ -133,24 +120,22 @@ const runningByRepo = new Map<string, RemoteOperationKind>();
  * the operation a keyboard shortcut started, or the two surfaces disagree
  * about what the app is doing.
  */
-export function runningRemoteOperation(
-  repoPath: string | undefined,
-): RemoteOperationKind | undefined {
+export function runningRemoteOperation(repoPath: string | undefined): RemoteOperationKind | undefined {
   // Gated on the lock rather than read from the map alone: `resetRefOpLocks()`
   // is the test seam that drops every claim, and a kind left behind here would
   // outlive it and disable buttons in the next test.
-  if (repoPath === undefined || !isPushRunning(remoteSlotKey(repoPath))) return undefined;
-  return runningByRepo.get(repoPath);
+  if (repoPath === undefined || !isPushRunning(remoteSlotKey(repoPath))) return undefined
+  return runningByRepo.get(repoPath)
 }
 
 /** True while a fetch, pull or push is running against `repoPath`. */
 export function isRemoteOperationRunning(repoPath: string | undefined): boolean {
-  return runningRemoteOperation(repoPath) !== undefined;
+  return runningRemoteOperation(repoPath) !== undefined
 }
 
 /** A claim on every lock an operation needs, released in one call. */
 interface RemoteClaim {
-  release(): void;
+  release(): void
 }
 
 /**
@@ -170,42 +155,38 @@ interface RemoteClaim {
  * - fetch takes NEITHER: it touches no working tree, so it must not block a
  *   checkout.
  */
-function claimLocks(
-  kind: RemoteOperationKind,
-  repoPath: string,
-  warnWhenBusy: boolean,
-): RemoteClaim | null {
-  const released: Array<() => void> = [];
+function claimLocks(kind: RemoteOperationKind, repoPath: string, warnWhenBusy: boolean): RemoteClaim | null {
+  const released: Array<() => void> = []
   const releaseAll = (): void => {
     // Reverse acquisition order, and used by BOTH the refusal path and the
     // finally: a claim that got the shared slot but not the push slot must not
     // walk away holding the shared one, which would wedge the repository for
     // the rest of the session.
-    for (const release of [...released].reverse()) release();
-  };
+    for (const release of [...released].reverse()) release()
+  }
   const refuse = (): null => {
-    releaseAll();
-    if (warnWhenBusy) warnRepositoryBusy();
-    return null;
-  };
+    releaseAll()
+    if (warnWhenBusy) warnRepositoryBusy()
+    return null
+  }
 
-  const slot = remoteSlotKey(repoPath);
-  if (!tryAcquirePush(slot)) return refuse();
-  released.push(() => releasePush(slot));
+  const slot = remoteSlotKey(repoPath)
+  if (!tryAcquirePush(slot)) return refuse()
+  released.push(() => releasePush(slot))
 
-  if (kind === 'pull' && !tryAcquireRefOp(repoPath)) return refuse();
-  if (kind === 'pull') released.push(() => releaseRefOp(repoPath));
+  if (kind === 'pull' && !tryAcquireRefOp(repoPath)) return refuse()
+  if (kind === 'pull') released.push(() => releaseRefOp(repoPath))
 
-  if (kind === 'push' && !tryAcquirePush(repoPath)) return refuse();
-  if (kind === 'push') released.push(() => releasePush(repoPath));
+  if (kind === 'push' && !tryAcquirePush(repoPath)) return refuse()
+  if (kind === 'push') released.push(() => releasePush(repoPath))
 
-  runningByRepo.set(repoPath, kind);
+  runningByRepo.set(repoPath, kind)
   return {
     release: () => {
-      runningByRepo.delete(repoPath);
-      releaseAll();
+      runningByRepo.delete(repoPath)
+      releaseAll()
     },
-  };
+  }
 }
 
 /**
@@ -239,12 +220,10 @@ function claimLocks(
  * told why.
  */
 function refuseWithoutRemote(repoPath: string): boolean {
-  const repo = repositoryStore
-    .getState()
-    .openRepositories.find((r) => r.repository.path === repoPath);
-  if (!knownToHaveNoRemote(repo)) return false;
-  showNoRemoteToast(repoPath);
-  return true;
+  const repo = repositoryStore.getState().openRepositories.find(r => r.repository.path === repoPath)
+  if (!knownToHaveNoRemote(repo)) return false
+  showNoRemoteToast(repoPath)
+  return true
 }
 
 /**
@@ -269,7 +248,7 @@ function refuseWithoutRemote(repoPath: string): boolean {
  * success message.
  */
 function notifyRepositoryRefreshed(repoPath: string): void {
-  window.dispatchEvent(new CustomEvent('remote-operation-refresh', { detail: { repoPath } }));
+  window.dispatchEvent(new CustomEvent('remote-operation-refresh', { detail: { repoPath } }))
 }
 
 /**
@@ -286,23 +265,20 @@ function notifyRepositoryRefreshed(repoPath: string): void {
  * `repositoryPath` and refreshes that repo, so no extra refresh here.
  */
 function openConflictResolution(repoPath: string, operationType: 'merge' | 'rebase'): void {
-  showToast(
-    `Pull produced conflicts — resolve them to finish the ${operationType}`,
-    'warning',
-  );
-  const shell = document.querySelector('gn-app-shell');
+  showToast(`Pull produced conflicts — resolve them to finish the ${operationType}`, 'warning')
+  const shell = document.querySelector('gn-app-shell')
   if (shell) {
     shell.dispatchEvent(
       new CustomEvent('merge-conflict', {
         detail: { repositoryPath: repoPath, operationType },
       }),
-    );
-    return;
+    )
+    return
   }
   // No shell to open the dialog (a component test, a surface mounted on its
   // own). Refresh at least, so the conflicted state is visible rather than
   // invisible.
-  notifyRepositoryRefreshed(repoPath);
+  notifyRepositoryRefreshed(repoPath)
 }
 
 /**
@@ -320,13 +296,10 @@ function openConflictResolution(repoPath: string, operationType: 'merge' | 'reba
  * setupRemoteOperationListeners toasts, naming the remote. Without it every
  * click stacked two toasts, and every failure two errors.
  */
-function invokeOperation(
-  kind: RemoteOperationKind,
-  args: PushCommand & { silent: true },
-): Promise<CommandResult<void>> {
-  if (kind === 'fetch') return gitFetch(args);
-  if (kind === 'pull') return gitPull(args);
-  return gitPush(args);
+function invokeOperation(kind: RemoteOperationKind, args: PushCommand & { silent: true }): Promise<CommandResult<void>> {
+  if (kind === 'fetch') return gitFetch(args)
+  if (kind === 'pull') return gitPull(args)
+  return gitPush(args)
 }
 
 /**
@@ -338,33 +311,29 @@ function invokeOperation(
  * catch-only versions of these handlers used to report every failure as a
  * success.
  */
-async function runRemoteOperation(
-  kind: RemoteOperationKind,
-  repoPath: string,
-  options?: RemoteOperationOptions,
-): Promise<void> {
+async function runRemoteOperation(kind: RemoteOperationKind, repoPath: string, options?: RemoteOperationOptions): Promise<void> {
   // Before the locks and before the progress row: a repository with no remote
   // must not get a cancellable "Fetching from remote..." row that can only end
   // in git's own error.
-  if (refuseWithoutRemote(repoPath)) return;
+  if (refuseWithoutRemote(repoPath)) return
 
-  const claim = claimLocks(kind, repoPath, options?.warnWhenBusy ?? kind !== 'fetch');
+  const claim = claimLocks(kind, repoPath, options?.warnWhenBusy ?? kind !== 'fetch')
   // Coalesced, not queued: the second gesture is a user action that already
   // has a spinner on screen for the first one, and silently waiting behind a
   // push to an unreachable remote is indistinguishable from a hang. This is
   // the same choice the backend registry documents.
-  if (!claim) return;
+  if (!claim) return
 
   // Agent guardrails: scan what the push would publish first. Under the push
   // claim, so a double-click cannot run two scans and two prompts.
   if (kind === 'push') {
-    let proceed = false;
+    let proceed = false
     try {
-      proceed = await checkPushGuardrail(repoPath);
+      proceed = await checkPushGuardrail(repoPath)
     } finally {
-      if (!proceed) claim.release();
+      if (!proceed) claim.release()
     }
-    if (!proceed) return;
+    if (!proceed) return
   }
 
   // `cancellable: true` is what puts the Cancel button on the row; without it
@@ -373,22 +342,22 @@ async function runRemoteOperation(
   // cancellable as one a dashboard button started.
   const opId = progressService.startOperation(kind, PROGRESS_MESSAGE[kind], {
     cancellable: true,
-  });
+  })
   try {
-    const args: PushCommand & { silent: true } = { path: repoPath, operationId: opId, silent: true };
-    const result = await invokeOperation(kind, args);
+    const args: PushCommand & { silent: true } = { path: repoPath, operationId: opId, silent: true }
+    const result = await invokeOperation(kind, args)
     if (result.success) {
-      progressService.completeOperation(opId);
-      notifyRepositoryRefreshed(repoPath);
-      return;
+      progressService.completeOperation(opId)
+      notifyRepositoryRefreshed(repoPath)
+      return
     }
 
-    progressService.failOperation(opId);
+    progressService.failOperation(opId)
 
-    const code = result.error?.code;
+    const code = result.error?.code
     if (kind === 'pull' && (code === 'MERGE_CONFLICT' || code === 'REBASE_CONFLICT')) {
-      openConflictResolution(repoPath, code === 'REBASE_CONFLICT' ? 'rebase' : 'merge');
-      return;
+      openConflictResolution(repoPath, code === 'REBASE_CONFLICT' ? 'rebase' : 'merge')
+      return
     }
 
     // A cancel the user asked for is not a failure — say it took effect rather
@@ -397,14 +366,14 @@ async function runRemoteOperation(
     // already announced itself: this one has to be acknowledged, or the row
     // simply vanishes with no explanation.
     if (isOperationCancelled(result.error)) {
-      showToast(CANCELLED_MESSAGE[kind], 'info');
-      return;
+      showToast(CANCELLED_MESSAGE[kind], 'info')
+      return
     }
 
     // A security-gate refusal already announced itself, and a declined confirm
     // is the user's own decision — reporting either as a red error tells them
     // their own click failed.
-    if (isNetworkGateRefusal(result.error)) return;
+    if (isNetworkGateRefusal(result.error)) return
 
     // Through the suggestion service so a non-fast-forward rejection offers the
     // Pull Now action the app already implements and an auth failure offers
@@ -414,28 +383,28 @@ async function runRemoteOperation(
       operation: kind,
       repoPath,
       remote: args.remote,
-    });
+    })
   } finally {
     // Belt and braces, and idempotent (both complete and fail just remove the
     // row): a throw between startOperation and the branches above would
     // otherwise leave the row spinning forever with a Cancel button attached to
     // an operation that is no longer running.
-    progressService.completeOperation(opId);
-    claim.release();
+    progressService.completeOperation(opId)
+    claim.release()
   }
 }
 
 /** Fetch `repoPath` from its resolved remote. */
 export function runFetch(repoPath: string, options?: RemoteOperationOptions): Promise<void> {
-  return runRemoteOperation('fetch', repoPath, options);
+  return runRemoteOperation('fetch', repoPath, options)
 }
 
 /** Pull `repoPath` from its upstream. */
 export function runPull(repoPath: string, options?: RemoteOperationOptions): Promise<void> {
-  return runRemoteOperation('pull', repoPath, options);
+  return runRemoteOperation('pull', repoPath, options)
 }
 
 /** Push `repoPath` to its resolved push remote. */
 export function runPush(repoPath: string, options?: RemoteOperationOptions): Promise<void> {
-  return runRemoteOperation('push', repoPath, options);
+  return runRemoteOperation('push', repoPath, options)
 }

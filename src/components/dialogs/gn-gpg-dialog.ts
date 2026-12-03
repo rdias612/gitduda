@@ -3,18 +3,18 @@
  * Manage GPG signing configuration
  */
 
-import { html, css, nothing } from 'lit';
-import { customElement, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import * as gitService from '../../services/git.service.ts';
-import type { GpgConfig, GpgKey, SshKey } from '../../services/git.service.ts';
-import { getPlatform, type Platform } from '../../utils/platform.ts';
-import { openExternalUrl } from '../../utils/external-link.ts';
-import { pushOverlay, removeOverlay, isTopOverlay } from '../../utils/overlay-stack.ts';
-import '../common/gn-toggle.ts';
-import { GnRepoScopedDialogBase } from './gn-repo-scoped-dialog-base.ts';
+import { css, html, nothing } from 'lit'
+import { customElement, state } from 'lit/decorators.js'
+import * as gitService from '../../services/git.service.ts'
+import type { GpgConfig, GpgKey, SshKey } from '../../services/git.service.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import { openExternalUrl } from '../../utils/external-link.ts'
+import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
+import { getPlatform, type Platform } from '../../utils/platform.ts'
+import '../common/gn-toggle.ts'
+import { GnRepoScopedDialogBase } from './gn-repo-scoped-dialog-base.ts'
 
-type SetupStep = 'install-guide' | 'generate-guide' | 'configure' | 'complete';
+type SetupStep = 'install-guide' | 'generate-guide' | 'configure' | 'complete'
 
 @customElement('gn-gpg-dialog')
 export class GnGpgDialog extends GnRepoScopedDialogBase {
@@ -220,7 +220,7 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
       }
 
       .key-item.selected .key-radio::after {
-        content: "";
+        content: '';
         width: 8px;
         height: 8px;
         border-radius: 50%;
@@ -600,20 +600,20 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
         color: var(--color-text-primary);
       }
     `,
-  ];
+  ]
 
-  @state() private config: GpgConfig | null = null;
-  @state() private keys: GpgKey[] = [];
-  @state() private sshKeys: SshKey[] = [];
-  @state() private selectedKey: string | null = null;
-  @state() private loading = false;
-  @state() private error = '';
-  @state() private success = '';
-  @state() private globalScope = false;
-  @state() private setupMode = false;
-  @state() private setupStep: SetupStep = 'install-guide';
-  @state() private platform: Platform = 'unknown';
-  @state() private copyFeedback: string | null = null;
+  @state() private config: GpgConfig | null = null
+  @state() private keys: GpgKey[] = []
+  @state() private sshKeys: SshKey[] = []
+  @state() private selectedKey: string | null = null
+  @state() private loading = false
+  @state() private error = ''
+  @state() private success = ''
+  @state() private globalScope = false
+  @state() private setupMode = false
+  @state() private setupStep: SetupStep = 'install-guide'
+  @state() private platform: Platform = 'unknown'
+  @state() private copyFeedback: string | null = null
 
   /**
    * This dialog paints its own overlay instead of using gn-modal, so it had no
@@ -624,24 +624,24 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
   private handleKeyDown = (e: KeyboardEvent): void => {
     // Only the topmost overlay owns Escape: every dialog listens on
     // `document`, so without this one keypress ran all of them.
-    if (!this.open || !isTopOverlay(this)) return;
+    if (!this.open || !isTopOverlay(this)) return
     if (e.key === 'Escape') {
-      this.handleClose();
+      this.handleClose()
     }
-  };
+  }
 
   async connectedCallback(): Promise<void> {
-    super.connectedCallback();
-    document.addEventListener('keydown', this.handleKeyDown);
+    super.connectedCallback()
+    document.addEventListener('keydown', this.handleKeyDown)
     if (this.open) {
-      await this.loadData();
+      await this.loadData()
     }
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    removeOverlay(this);
-    document.removeEventListener('keydown', this.handleKeyDown);
+    super.disconnectedCallback()
+    removeOverlay(this)
+    document.removeEventListener('keydown', this.handleKeyDown)
   }
 
   /**
@@ -652,21 +652,25 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
    * read and every mutation must use THIS value, or the dialog acts on a
    * repository the user is not looking at.
    */
-  private pinnedRepoPath = '';
+  private pinnedRepoPath = ''
 
   /** The repo this dialog is pinned to while open, or null when closed. */
   public get pinnedRepositoryPathIfOpen(): string | null {
-    return this.open ? this.pinnedRepoPath : null;
+    return this.open ? this.pinnedRepoPath : null
   }
 
   override async updated(changedProperties: Map<string, unknown>): Promise<void> {
-    super.updated(changedProperties);
+    super.updated(changedProperties)
     // Announce/withdraw overlay ownership of Escape.
     if (changedProperties.has('open')) {
-      if (this.open) { pushOverlay(this); } else { removeOverlay(this); }
+      if (this.open) {
+        pushOverlay(this)
+      } else {
+        removeOverlay(this)
+      }
     }
     if (changedProperties.has('open') && this.open) {
-      this.pinnedRepoPath = this.repositoryPath;
+      this.pinnedRepoPath = this.repositoryPath
       // Cleared on the OPEN transition, not in loadData(): the loaders run
       // AFTER a handler has set its message (handleRefreshAndCheck calls one
       // directly), so clearing there would blank the result the user just
@@ -674,60 +678,57 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
       // so without this `success` survived close/reopen — and a Ctrl+Tab in
       // between replayed "Commit signing enabled" over a DIFFERENT
       // repository's settings.
-      this.success = '';
-      this.error = '';
-      await this.loadData();
+      this.success = ''
+      this.error = ''
+      await this.loadData()
     }
   }
 
   private async loadData(): Promise<void> {
-    this.loading = true;
-    this.error = '';
-    this.platform = getPlatform();
+    this.loading = true
+    this.error = ''
+    this.platform = getPlatform()
 
-    const [configResult, keysResult] = await Promise.all([
-      gitService.getGpgConfig(this.pinnedRepoPath),
-      gitService.getGpgKeys(this.pinnedRepoPath),
-    ]);
+    const [configResult, keysResult] = await Promise.all([gitService.getGpgConfig(this.pinnedRepoPath), gitService.getGpgKeys(this.pinnedRepoPath)])
 
     if (configResult.success && configResult.data) {
-      this.config = configResult.data;
-      this.selectedKey = configResult.data.signingKey;
+      this.config = configResult.data
+      this.selectedKey = configResult.data.signingKey
     } else {
-      this.error = configResult.error?.message || 'Failed to load GPG config';
+      this.error = configResult.error?.message || 'Failed to load GPG config'
     }
 
     if (keysResult.success && keysResult.data) {
-      this.keys = keysResult.data;
+      this.keys = keysResult.data
     }
 
     // gpg.format=ssh means git signs with an SSH key and never consults the
     // GPG keyring, so the list of keys to choose from has to come from ~/.ssh.
     if (this.config?.gpgFormat === 'ssh') {
-      const sshResult = await gitService.getSshKeys();
+      const sshResult = await gitService.getSshKeys()
       if (sshResult.success && sshResult.data) {
-        this.sshKeys = sshResult.data;
+        this.sshKeys = sshResult.data
       } else {
-        this.sshKeys = [];
+        this.sshKeys = []
         // Never silent: without a key list this step has nothing to offer.
         // Keeps an earlier config-load error rather than overwriting it.
         if (!this.error) {
-          this.error = sshResult.error?.message || 'Failed to load SSH keys';
+          this.error = sshResult.error?.message || 'Failed to load SSH keys'
         }
       }
     } else {
-      this.sshKeys = [];
+      this.sshKeys = []
     }
 
     // Auto-detect setup state
-    this.detectSetupState();
+    this.detectSetupState()
 
-    this.loading = false;
+    this.loading = false
   }
 
   /** True when this repository signs with SSH (gpg.format=ssh) rather than GPG. */
   private get isSshFormat(): boolean {
-    return this.config?.gpgFormat === 'ssh';
+    return this.config?.gpgFormat === 'ssh'
   }
 
   /**
@@ -736,20 +737,20 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
    * be the unexpanded "~/" form that the backend expands at sign time.
    */
   private isSshKeySelected(key: SshKey): boolean {
-    const configured = (this.selectedKey ?? '').trim();
-    if (!configured) return false;
-    if (configured === key.publicPath || configured === key.path) return true;
+    const configured = (this.selectedKey ?? '').trim()
+    if (!configured) return false
+    if (configured === key.publicPath || configured === key.path) return true
     if (configured.startsWith('~/')) {
-      const tail = configured.slice(1); // "/.ssh/id_ed25519.pub"
-      return key.publicPath.endsWith(tail) || key.path.endsWith(tail);
+      const tail = configured.slice(1) // "/.ssh/id_ed25519.pub"
+      return key.publicPath.endsWith(tail) || key.path.endsWith(tail)
     }
-    return false;
+    return false
   }
 
   private detectSetupState(): void {
     if (!this.config) {
-      this.setupMode = false;
-      return;
+      this.setupMode = false
+      return
     }
 
     // SSH signing (gpg.format=ssh) does not use GPG or a GPG keyring at all — git
@@ -757,114 +758,102 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
     // never push a working SSH signer into the "generate a GPG key" flow.
     if (this.config.gpgFormat === 'ssh') {
       if (this.config.signingKey) {
-        this.setupMode = false;
+        this.setupMode = false
       } else {
-        this.setupMode = true;
-        this.setupStep = 'configure';
+        this.setupMode = true
+        this.setupStep = 'configure'
       }
-      return;
+      return
     }
 
     // Check if GPG is truly available (must have both available flag AND version)
-    const gpgTrulyAvailable = this.config.gpgAvailable && !!this.config.gpgVersion;
+    const gpgTrulyAvailable = this.config.gpgAvailable && !!this.config.gpgVersion
 
     if (!gpgTrulyAvailable) {
       // GPG not installed or not properly detected
-      this.setupMode = true;
-      this.setupStep = 'install-guide';
+      this.setupMode = true
+      this.setupStep = 'install-guide'
     } else if (this.keys.length === 0) {
       // GPG installed but no keys
-      this.setupMode = true;
-      this.setupStep = 'generate-guide';
+      this.setupMode = true
+      this.setupStep = 'generate-guide'
     } else if (!this.config.signingKey) {
       // Keys exist but not configured
-      this.setupMode = true;
-      this.setupStep = 'configure';
+      this.setupMode = true
+      this.setupStep = 'configure'
     } else {
       // Everything is configured
-      this.setupMode = false;
+      this.setupMode = false
     }
   }
 
   private async handleToggleCommitSigning(): Promise<void> {
-    if (!this.config) return;
+    if (!this.config) return
 
-    this.loading = true;
-    this.error = '';
+    this.loading = true
+    this.error = ''
     // Cleared with `error`, not left behind: without this a failing tag-signing
     // toggle rendered its red banner directly under the stale green
     // "Commit signing enabled" from the previous click.
-    this.success = '';
+    this.success = ''
 
-    const result = await gitService.setCommitSigning(
-      this.pinnedRepoPath,
-      !this.config.signCommits,
-      this.globalScope
-    );
+    const result = await gitService.setCommitSigning(this.pinnedRepoPath, !this.config.signCommits, this.globalScope)
 
     if (result.success) {
-      this.config = { ...this.config, signCommits: !this.config.signCommits };
-      this.success = `Commit signing ${this.config.signCommits ? 'enabled' : 'disabled'}`;
-      this.dispatchRepoEvent('gpg-changed', this.pinnedRepoPath || this.repositoryPath);
+      this.config = { ...this.config, signCommits: !this.config.signCommits }
+      this.success = `Commit signing ${this.config.signCommits ? 'enabled' : 'disabled'}`
+      this.dispatchRepoEvent('gpg-changed', this.pinnedRepoPath || this.repositoryPath)
     } else {
-      this.error = result.error?.message || 'Failed to update setting';
+      this.error = result.error?.message || 'Failed to update setting'
     }
 
-    this.loading = false;
+    this.loading = false
   }
 
   private async handleToggleTagSigning(): Promise<void> {
-    if (!this.config) return;
+    if (!this.config) return
 
-    this.loading = true;
-    this.error = '';
-    this.success = '';
+    this.loading = true
+    this.error = ''
+    this.success = ''
 
-    const result = await gitService.setTagSigning(
-      this.pinnedRepoPath,
-      !this.config.signTags,
-      this.globalScope
-    );
+    const result = await gitService.setTagSigning(this.pinnedRepoPath, !this.config.signTags, this.globalScope)
 
     if (result.success) {
-      this.config = { ...this.config, signTags: !this.config.signTags };
-      this.success = `Tag signing ${this.config.signTags ? 'enabled' : 'disabled'}`;
-      this.dispatchRepoEvent('gpg-changed', this.pinnedRepoPath || this.repositoryPath);
+      this.config = { ...this.config, signTags: !this.config.signTags }
+      this.success = `Tag signing ${this.config.signTags ? 'enabled' : 'disabled'}`
+      this.dispatchRepoEvent('gpg-changed', this.pinnedRepoPath || this.repositoryPath)
     } else {
-      this.error = result.error?.message || 'Failed to update setting';
+      this.error = result.error?.message || 'Failed to update setting'
     }
 
-    this.loading = false;
+    this.loading = false
   }
 
   private async handleSelectKey(keyId: string): Promise<void> {
-    this.loading = true;
-    this.error = '';
-    this.success = '';
+    this.loading = true
+    this.error = ''
+    this.success = ''
 
-    const result = await gitService.setSigningKey(
-      this.pinnedRepoPath,
-      keyId,
-      this.globalScope
-    );
+    const result = await gitService.setSigningKey(this.pinnedRepoPath, keyId, this.globalScope)
 
     if (result.success) {
-      this.selectedKey = keyId;
-      this.success = 'Signing key updated';
-      this.dispatchRepoEvent('gpg-changed', this.pinnedRepoPath || this.repositoryPath);
+      this.selectedKey = keyId
+      this.success = 'Signing key updated'
+      this.dispatchRepoEvent('gpg-changed', this.pinnedRepoPath || this.repositoryPath)
     } else {
-      this.error = result.error?.message || 'Failed to set signing key';
+      this.error = result.error?.message || 'Failed to set signing key'
     }
 
-    this.loading = false;
+    this.loading = false
   }
 
   private handleClose(): void {
-    this.dispatchEvent(new CustomEvent('close'));
+    this.dispatchEvent(new CustomEvent('close'))
   }
 
   render() {
-    if (!this.open) return nothing;
+    if (!this.open) return nothing
 
     return html`
       <div class="dialog-overlay" @click=${this.handleClose}>
@@ -872,8 +861,8 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
           <div class="dialog-header">
             <span class="dialog-title">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
-                <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
               </svg>
               ${this.getDialogTitle()}
             </span>
@@ -886,62 +875,55 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
           </div>
 
           <div class="dialog-content">
-            ${this.loading ? html`<div class="loading">Loading...</div>` : ''}
-
-            ${this.error ? html`<div class="message error">${this.error}</div>` : ''}
-
-            ${this.success ? html`<div class="message success">${this.success}</div>` : ''}
-
+            ${this.loading ? html`<div class="loading">Loading...</div>` : ''} ${this.error ? html`<div class="message error">${this.error}</div>` : ''} ${this.success ? html`<div class="message success">${this.success}</div>` : ''}
             ${!this.loading && this.config ? this.renderContent() : ''}
           </div>
 
           ${this.renderFooter()}
         </div>
       </div>
-    `;
+    `
   }
 
   private getDialogTitle(): string {
     if (!this.setupMode) {
-      return 'GPG Signing';
+      return 'GPG Signing'
     }
 
     switch (this.setupStep) {
       case 'install-guide':
-        return 'GPG Setup - Install GPG';
+        return 'GPG Setup - Install GPG'
       case 'generate-guide':
-        return 'GPG Setup - Generate Key';
+        return 'GPG Setup - Generate Key'
       case 'configure':
-        return this.isSshFormat
-          ? 'SSH Signing Setup - Select Key'
-          : 'GPG Setup - Select Key';
+        return this.isSshFormat ? 'SSH Signing Setup - Select Key' : 'GPG Setup - Select Key'
       case 'complete':
-        return 'GPG Setup - Complete';
+        return 'GPG Setup - Complete'
     }
   }
 
   private renderContent() {
-    if (!this.config) return '';
+    if (!this.config) return ''
 
     // Show setup wizard if in setup mode
     if (this.setupMode) {
-      return this.renderSetupWizard();
+      return this.renderSetupWizard()
     }
 
     // Show normal config view
-    return this.renderNormalConfig();
+    return this.renderNormalConfig()
   }
 
   private renderSetupWizard() {
     switch (this.setupStep) {
       case 'install-guide':
-        return this.renderInstallGuide();
+        return this.renderInstallGuide()
       case 'generate-guide':
-        return this.renderKeyGenerationGuide();
+        return this.renderKeyGenerationGuide()
       case 'configure':
-        return this.renderConfigureStep();
+        return this.renderConfigureStep()
       case 'complete':
-        return this.renderSetupComplete();
+        return this.renderSetupComplete()
     }
   }
 
@@ -954,26 +936,23 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
           <line x1="12" y1="22.08" x2="12" y2="12"></line>
         </svg>
         <div class="setup-title">Install GPG</div>
-        <div class="setup-description">
-          GPG (GNU Privacy Guard) is required for signing commits and tags.
-          Choose an installation method for your platform.
-        </div>
+        <div class="setup-description">GPG (GNU Privacy Guard) is required for signing commits and tags. Choose an installation method for your platform.</div>
       </div>
 
       ${this.renderPlatformInstallMethods()}
-    `;
+    `
   }
 
   private renderPlatformInstallMethods() {
     switch (this.platform) {
       case 'macos':
-        return this.renderMacOSInstallMethods();
+        return this.renderMacOSInstallMethods()
       case 'windows':
-        return this.renderWindowsInstallMethods();
+        return this.renderWindowsInstallMethods()
       case 'linux':
-        return this.renderLinuxInstallMethods();
+        return this.renderLinuxInstallMethods()
       default:
-        return this.renderGenericInstallMethods();
+        return this.renderGenericInstallMethods()
     }
   }
 
@@ -985,9 +964,7 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
             <div class="method-name">Homebrew</div>
             <div class="method-desc">Recommended for developers</div>
           </div>
-          <div class="method-action">
-            ${this.renderCommandBlock('brew install gnupg')}
-          </div>
+          <div class="method-action">${this.renderCommandBlock('brew install gnupg')}</div>
         </div>
         <div class="install-method">
           <div class="method-info">
@@ -1006,7 +983,7 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
           </div>
         </div>
       </div>
-    `;
+    `
   }
 
   private renderWindowsInstallMethods() {
@@ -1033,21 +1010,17 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
             <div class="method-name">Chocolatey</div>
             <div class="method-desc">Via package manager</div>
           </div>
-          <div class="method-action">
-            ${this.renderCommandBlock('choco install gpg4win')}
-          </div>
+          <div class="method-action">${this.renderCommandBlock('choco install gpg4win')}</div>
         </div>
         <div class="install-method">
           <div class="method-info">
             <div class="method-name">winget</div>
             <div class="method-desc">Via Windows Package Manager</div>
           </div>
-          <div class="method-action">
-            ${this.renderCommandBlock('winget install GnuPG.Gpg4win')}
-          </div>
+          <div class="method-action">${this.renderCommandBlock('winget install GnuPG.Gpg4win')}</div>
         </div>
       </div>
-    `;
+    `
   }
 
   private renderLinuxInstallMethods() {
@@ -1058,30 +1031,24 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
             <div class="method-name">Debian / Ubuntu</div>
             <div class="method-desc">apt package manager</div>
           </div>
-          <div class="method-action">
-            ${this.renderCommandBlock('sudo apt install gnupg')}
-          </div>
+          <div class="method-action">${this.renderCommandBlock('sudo apt install gnupg')}</div>
         </div>
         <div class="install-method">
           <div class="method-info">
             <div class="method-name">Fedora / RHEL</div>
             <div class="method-desc">dnf package manager</div>
           </div>
-          <div class="method-action">
-            ${this.renderCommandBlock('sudo dnf install gnupg2')}
-          </div>
+          <div class="method-action">${this.renderCommandBlock('sudo dnf install gnupg2')}</div>
         </div>
         <div class="install-method">
           <div class="method-info">
             <div class="method-name">Arch Linux</div>
             <div class="method-desc">pacman package manager</div>
           </div>
-          <div class="method-action">
-            ${this.renderCommandBlock('sudo pacman -S gnupg')}
-          </div>
+          <div class="method-action">${this.renderCommandBlock('sudo pacman -S gnupg')}</div>
         </div>
       </div>
-    `;
+    `
   }
 
   private renderGenericInstallMethods() {
@@ -1104,7 +1071,7 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
           </div>
         </div>
       </div>
-    `;
+    `
   }
 
   private renderKeyGenerationGuide() {
@@ -1114,10 +1081,7 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
           <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
         </svg>
         <div class="setup-title">Generate a GPG Key</div>
-        <div class="setup-description">
-          Create a new GPG key pair for signing your Git commits and tags.
-          Run this command in your terminal.
-        </div>
+        <div class="setup-description">Create a new GPG key pair for signing your Git commits and tags. Run this command in your terminal.</div>
       </div>
 
       ${this.renderCommandBlock('gpg --full-generate-key')}
@@ -1134,81 +1098,76 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
 
       <div class="guide-section">
         <div class="guide-section-title">After Generation</div>
-        <div class="guide-text">
-          List your keys to verify they were created:
-        </div>
+        <div class="guide-text">List your keys to verify they were created:</div>
         ${this.renderCommandBlock('gpg --list-secret-keys --keyid-format=long')}
       </div>
 
       <div class="guide-section">
         <div class="guide-section-title">Platform Documentation</div>
-        <div class="guide-text">
-          For detailed instructions on adding your key to your platform:
-        </div>
+        <div class="guide-text">For detailed instructions on adding your key to your platform:</div>
         <div class="external-links">
           <a class="external-link" @click=${() => openExternalUrl('https://docs.github.com/en/authentication/managing-commit-signature-verification')}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/>
+              <path
+                d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"
+              />
             </svg>
             GitHub Docs
           </a>
           <a class="external-link" @click=${() => openExternalUrl('https://docs.gitlab.com/ee/user/project/repository/signed_commits/gpg.html')}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M22.65 14.39L12 22.13 1.35 14.39a.84.84 0 0 1-.3-.94l1.22-3.78 2.44-7.51A.42.42 0 0 1 4.82 2a.43.43 0 0 1 .58 0 .42.42 0 0 1 .11.18l2.44 7.49h8.1l2.44-7.51A.42.42 0 0 1 18.6 2a.43.43 0 0 1 .58 0 .42.42 0 0 1 .11.18l2.44 7.51L23 13.45a.84.84 0 0 1-.35.94z"/>
+              <path
+                d="M22.65 14.39L12 22.13 1.35 14.39a.84.84 0 0 1-.3-.94l1.22-3.78 2.44-7.51A.42.42 0 0 1 4.82 2a.43.43 0 0 1 .58 0 .42.42 0 0 1 .11.18l2.44 7.49h8.1l2.44-7.51A.42.42 0 0 1 18.6 2a.43.43 0 0 1 .58 0 .42.42 0 0 1 .11.18l2.44 7.51L23 13.45a.84.84 0 0 1-.35.94z"
+              />
             </svg>
             GitLab Docs
           </a>
         </div>
       </div>
-    `;
+    `
   }
 
   private renderConfigureStep() {
     // An SSH signer must pick an SSH key: writing a GPG key id into
     // user.signingkey while gpg.format=ssh makes every signed commit fail.
-    if (this.isSshFormat) return this.renderSshConfigureStep();
+    if (this.isSshFormat) return this.renderSshConfigureStep()
 
     return html`
       <div class="setup-header">
         <svg class="setup-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
           <circle cx="12" cy="12" r="3"></circle>
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          <path
+            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"
+          ></path>
         </svg>
         <div class="setup-title">Select Your Signing Key</div>
-        <div class="setup-description">
-          Choose which GPG key to use for signing commits and tags.
-        </div>
+        <div class="setup-description">Choose which GPG key to use for signing commits and tags.</div>
       </div>
 
       <div class="section">
         <div class="section-title">Available Keys</div>
-        ${this.keys.length === 0
-          ? html`
-              <div class="empty-text">
-                No GPG keys found. Please generate a key first.
-              </div>
-            `
-          : html`
-              <div class="key-list">
-                ${this.keys.map(
-                  (key) => html`
-                    <div
-                      class="key-item ${this.selectedKey === key.keyId || this.selectedKey === key.keyIdLong ? 'selected' : ''}"
-                      @click=${() => this.handleSelectKey(key.keyIdLong)}
-                    >
-                      <div class="key-radio"></div>
-                      <div class="key-info">
-                        <div class="key-user">${key.userId || key.email}</div>
-                        <div class="key-details">${key.keyType} ${key.keySize} / ${key.keyId}</div>
+        ${
+          this.keys.length === 0
+            ? html` <div class="empty-text">No GPG keys found. Please generate a key first.</div> `
+            : html`
+                <div class="key-list">
+                  ${this.keys.map(
+                    key => html`
+                      <div class="key-item ${this.selectedKey === key.keyId || this.selectedKey === key.keyIdLong ? 'selected' : ''}" @click=${() => this.handleSelectKey(key.keyIdLong)}>
+                        <div class="key-radio"></div>
+                        <div class="key-info">
+                          <div class="key-user">${key.userId || key.email}</div>
+                          <div class="key-details">${key.keyType} ${key.keySize} / ${key.keyId}</div>
+                        </div>
+                        <span class="key-badge">${key.trust}</span>
                       </div>
-                      <span class="key-badge">${key.trust}</span>
-                    </div>
-                  `
-                )}
-              </div>
-            `}
+                    `,
+                  )}
+                </div>
+              `
+        }
       </div>
-    `;
+    `
   }
 
   private renderSshConfigureStep() {
@@ -1216,20 +1175,19 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
       <div class="setup-header">
         <svg class="setup-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
           <circle cx="12" cy="12" r="3"></circle>
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          <path
+            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"
+          ></path>
         </svg>
         <div class="setup-title">Select Your SSH Signing Key</div>
-        <div class="setup-description">
-          This repository signs with SSH (gpg.format=ssh), so Git needs an SSH
-          key &mdash; not a GPG key. Choose one of your ~/.ssh keys.
-        </div>
+        <div class="setup-description">This repository signs with SSH (gpg.format=ssh), so Git needs an SSH key &mdash; not a GPG key. Choose one of your ~/.ssh keys.</div>
       </div>
 
       <div class="section">
         <div class="section-title">Available SSH Keys</div>
         ${this.renderSshKeyList()}
       </div>
-    `;
+    `
   }
 
   /**
@@ -1245,48 +1203,41 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
    * with readable public-key data are selectable.
    */
   private renderSshKeyList() {
-    const usable = this.sshKeys.filter((key) => key.publicKey);
-    const unusable = this.sshKeys.filter((key) => !key.publicKey);
+    const usable = this.sshKeys.filter(key => key.publicKey)
+    const unusable = this.sshKeys.filter(key => !key.publicKey)
     return html`
-      ${usable.length === 0
-        ? html`
-            <div class="empty-text">
-              No usable SSH keys found in ~/.ssh. Generate one, then refresh:
-            </div>
-            ${this.renderCommandBlock('ssh-keygen -t ed25519 -C "your@email.com"')}
-          `
-        : html`
-            <div class="key-list">
-              ${usable.map(
-                (key) => html`
-                  <div
-                    class="key-item ${this.isSshKeySelected(key) ? 'selected' : ''}"
-                    @click=${() => this.handleSelectKey(key.publicPath)}
-                  >
-                    <div class="key-radio"></div>
-                    <div class="key-info">
-                      <div class="key-user">${key.comment || key.name}</div>
-                      <div class="key-details">${key.keyType} / ${key.fingerprint || key.publicPath}</div>
+      ${
+        usable.length === 0
+          ? html`
+              <div class="empty-text">No usable SSH keys found in ~/.ssh. Generate one, then refresh:</div>
+              ${this.renderCommandBlock('ssh-keygen -t ed25519 -C "your@email.com"')}
+            `
+          : html`
+              <div class="key-list">
+                ${usable.map(
+                  key => html`
+                    <div class="key-item ${this.isSshKeySelected(key) ? 'selected' : ''}" @click=${() => this.handleSelectKey(key.publicPath)}>
+                      <div class="key-radio"></div>
+                      <div class="key-info">
+                        <div class="key-user">${key.comment || key.name}</div>
+                        <div class="key-details">${key.keyType} / ${key.fingerprint || key.publicPath}</div>
+                      </div>
+                      <span class="key-badge">${key.name}</span>
                     </div>
-                    <span class="key-badge">${key.name}</span>
-                  </div>
-                `
-              )}
-            </div>
-          `}
-      ${unusable.length === 0
-        ? nothing
-        : html`
-            <div class="empty-text unusable-keys">
-              ${unusable.map((key) => key.name).join(', ')} cannot sign: no
-              public key file in ~/.ssh. Recreate it from the private key, then
-              refresh:
-            </div>
-            ${this.renderCommandBlock(
-              `ssh-keygen -y -f ${unusable[0].path} > ${unusable[0].publicPath}`
-            )}
-          `}
-    `;
+                  `,
+                )}
+              </div>
+            `
+      }
+      ${
+        unusable.length === 0
+          ? nothing
+          : html`
+              <div class="empty-text unusable-keys">${unusable.map(key => key.name).join(', ')} cannot sign: no public key file in ~/.ssh. Recreate it from the private key, then refresh:</div>
+              ${this.renderCommandBlock(`ssh-keygen -y -f ${unusable[0].path} > ${unusable[0].publicPath}`)}
+            `
+      }
+    `
   }
 
   private renderSetupComplete() {
@@ -1296,51 +1247,52 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
           <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
           <polyline points="22 4 12 14.01 9 11.01"></polyline>
         </svg>
-        <div class="complete-title">
-          ${this.isSshFormat ? 'SSH Signing is Ready!' : 'GPG is Ready!'}
-        </div>
-        <div class="complete-description">
-          Your ${this.isSshFormat ? 'SSH' : 'GPG'} signing is now configured. You
-          can enable automatic commit signing in the settings below.
-        </div>
+        <div class="complete-title">${this.isSshFormat ? 'SSH Signing is Ready!' : 'GPG is Ready!'}</div>
+        <div class="complete-description">Your ${this.isSshFormat ? 'SSH' : 'GPG'} signing is now configured. You can enable automatic commit signing in the settings below.</div>
       </div>
-    `;
+    `
   }
 
   private renderNormalConfig() {
-    if (!this.config) return '';
+    if (!this.config) return ''
 
     return html`
       <div class="status-section">
-        ${this.isSshFormat
-          ? html`
-              <div class="status-row">
-                <span class="status-label">Signature Format</span>
-                <span class="status-value">SSH</span>
-              </div>
-            `
-          : html`
-              <div class="status-row">
-                <span class="status-label">GPG Status</span>
-                <span class="status-badge available">Available</span>
-              </div>
-              <div class="status-row" style="margin-top: var(--spacing-xs);">
-                <span class="status-label">Version</span>
-                <span class="status-value">${this.config.gpgVersion || 'Unknown'}</span>
-              </div>
-            `}
+        ${
+          this.isSshFormat
+            ? html`
+                <div class="status-row">
+                  <span class="status-label">Signature Format</span>
+                  <span class="status-value">SSH</span>
+                </div>
+              `
+            : html`
+                <div class="status-row">
+                  <span class="status-label">GPG Status</span>
+                  <span class="status-badge available">Available</span>
+                </div>
+                <div class="status-row" style="margin-top: var(--spacing-xs);">
+                  <span class="status-label">Version</span>
+                  <span class="status-value">${this.config.gpgVersion || 'Unknown'}</span>
+                </div>
+              `
+        }
       </div>
 
       <div class="scope-toggle">
         <button
           class="scope-btn ${!this.globalScope ? 'active' : ''}"
-          @click=${() => { this.globalScope = false; }}
+          @click=${() => {
+            this.globalScope = false
+          }}
         >
           This Repository
         </button>
         <button
           class="scope-btn ${this.globalScope ? 'active' : ''}"
-          @click=${() => { this.globalScope = true; }}
+          @click=${() => {
+            this.globalScope = true
+          }}
         >
           Global
         </button>
@@ -1351,10 +1303,7 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
         <div class="toggle-row">
           <div>
             <div class="toggle-label">Sign commits</div>
-            <div class="toggle-desc">
-              Automatically sign all commits with
-              ${this.isSshFormat ? 'your SSH key' : 'GPG'}
-            </div>
+            <div class="toggle-desc">Automatically sign all commits with ${this.isSshFormat ? 'your SSH key' : 'GPG'}</div>
           </div>
           <gn-toggle
             label="Sign commits"
@@ -1367,84 +1316,65 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
         <div class="toggle-row">
           <div>
             <div class="toggle-label">Sign tags</div>
-            <div class="toggle-desc">
-              Automatically sign all tags with
-              ${this.isSshFormat ? 'your SSH key' : 'GPG'}
-            </div>
+            <div class="toggle-desc">Automatically sign all tags with ${this.isSshFormat ? 'your SSH key' : 'GPG'}</div>
           </div>
-          <gn-toggle
-            label="Sign tags"
-            description=${`Automatically sign all tags with ${this.isSshFormat ? 'your SSH key' : 'GPG'}`}
-            .checked=${this.config.signTags}
-            ?disabled=${this.loading}
-            @change=${this.handleToggleTagSigning}
-          ></gn-toggle>
+          <gn-toggle label="Sign tags" description=${`Automatically sign all tags with ${this.isSshFormat ? 'your SSH key' : 'GPG'}`} .checked=${this.config.signTags} ?disabled=${this.loading} @change=${this.handleToggleTagSigning}></gn-toggle>
         </div>
       </div>
 
       <div class="section">
-        <div class="section-title">
-          ${this.isSshFormat ? 'Signing Key (SSH)' : 'Signing Key'}
-        </div>
-        ${this.isSshFormat
-          ? this.renderSshKeyList()
-          : this.keys.length === 0
-          ? html`
-              <div class="empty-text">
-                No GPG keys found. Generate a key with:<br>
-                <code style="font-size: var(--font-size-xs);">gpg --full-generate-key</code>
-              </div>
-            `
-          : html`
-              <div class="key-list">
-                ${this.keys.map(
-                  (key) => html`
-                    <div
-                      class="key-item ${this.selectedKey === key.keyId || this.selectedKey === key.keyIdLong ? 'selected' : ''}"
-                      @click=${() => this.handleSelectKey(key.keyIdLong)}
-                    >
-                      <div class="key-radio"></div>
-                      <div class="key-info">
-                        <div class="key-user">${key.userId || key.email}</div>
-                        <div class="key-details">${key.keyType} ${key.keySize} / ${key.keyId}</div>
-                      </div>
-                      <span class="key-badge">${key.trust}</span>
-                    </div>
-                  `
-                )}
-              </div>
-            `}
+        <div class="section-title">${this.isSshFormat ? 'Signing Key (SSH)' : 'Signing Key'}</div>
+        ${
+          this.isSshFormat
+            ? this.renderSshKeyList()
+            : this.keys.length === 0
+              ? html`
+                  <div class="empty-text">
+                    No GPG keys found. Generate a key with:<br />
+                    <code style="font-size: var(--font-size-xs);">gpg --full-generate-key</code>
+                  </div>
+                `
+              : html`
+                  <div class="key-list">
+                    ${this.keys.map(
+                      key => html`
+                        <div class="key-item ${this.selectedKey === key.keyId || this.selectedKey === key.keyIdLong ? 'selected' : ''}" @click=${() => this.handleSelectKey(key.keyIdLong)}>
+                          <div class="key-radio"></div>
+                          <div class="key-info">
+                            <div class="key-user">${key.userId || key.email}</div>
+                            <div class="key-details">${key.keyType} ${key.keySize} / ${key.keyId}</div>
+                          </div>
+                          <span class="key-badge">${key.trust}</span>
+                        </div>
+                      `,
+                    )}
+                  </div>
+                `
+        }
       </div>
-    `;
+    `
   }
 
   private renderCommandBlock(command: string) {
-    const isCopied = this.copyFeedback === command;
+    const isCopied = this.copyFeedback === command
     return html`
       <div class="command-block">
         <code>${command}</code>
-        <button
-          class="copy-btn ${isCopied ? 'copied' : ''}"
-          @click=${() => this.copyToClipboard(command)}
-        >
-          ${isCopied ? 'Copied!' : 'Copy'}
-        </button>
+        <button class="copy-btn ${isCopied ? 'copied' : ''}" @click=${() => this.copyToClipboard(command)}>${isCopied ? 'Copied!' : 'Copy'}</button>
       </div>
-    `;
+    `
   }
 
   private renderFooter() {
     if (this.setupMode) {
-      return this.renderSetupFooter();
+      return this.renderSetupFooter()
     }
 
     return html`
       <div class="dialog-footer">
-        <button class="btn btn-secondary" @click=${this.handleClose}>
-          Close
-        </button>
+        <button class="btn btn-secondary" @click=${this.handleClose}>Close</button>
       </div>
-    `;
+    `
   }
 
   private renderSetupFooter() {
@@ -1453,32 +1383,24 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
         return html`
           <div class="dialog-footer wizard">
             <div class="footer-left">
-              <button class="btn-text" @click=${this.handleSkipSetup}>
-                Skip Setup
-              </button>
+              <button class="btn-text" @click=${this.handleSkipSetup}>Skip Setup</button>
             </div>
             <div class="footer-right">
-              <button class="btn btn-primary" @click=${this.handleRefreshAndCheck}>
-                I've Installed GPG
-              </button>
+              <button class="btn btn-primary" @click=${this.handleRefreshAndCheck}>I've Installed GPG</button>
             </div>
           </div>
-        `;
+        `
       case 'generate-guide':
         return html`
           <div class="dialog-footer wizard">
             <div class="footer-left">
-              <button class="btn btn-secondary" @click=${this.handleSetupBack}>
-                Back
-              </button>
+              <button class="btn btn-secondary" @click=${this.handleSetupBack}>Back</button>
             </div>
             <div class="footer-right">
-              <button class="btn btn-primary" @click=${this.handleRefreshAndCheck}>
-                I've Generated a Key
-              </button>
+              <button class="btn btn-primary" @click=${this.handleRefreshAndCheck}>I've Generated a Key</button>
             </div>
           </div>
-        `;
+        `
       case 'configure':
         return html`
           <div class="dialog-footer wizard">
@@ -1488,94 +1410,79 @@ export class GnGpgDialog extends GnRepoScopedDialogBase {
                 // signer must never be sent to. Refresh is what turns the
                 // zero-key case into a real flow: run ssh-keygen in a terminal,
                 // refresh, pick a key, complete.
-                this.isSshFormat
-                ? html`
-                    <button class="btn btn-secondary" @click=${this.handleRefreshAndCheck}>
-                      Refresh
-                    </button>
-                  `
-                : html`
-                    <button class="btn btn-secondary" @click=${this.handleSetupBack}>
-                      Back
-                    </button>
-                  `}
+                this.isSshFormat ? html` <button class="btn btn-secondary" @click=${this.handleRefreshAndCheck}>Refresh</button> ` : html` <button class="btn btn-secondary" @click=${this.handleSetupBack}>Back</button> `
+              }
             </div>
             <div class="footer-right">
-              <button
-                class="btn btn-primary"
-                @click=${this.handleCompleteSetup}
-                ?disabled=${!this.selectedKey}
-              >
-                Complete Setup
-              </button>
+              <button class="btn btn-primary" @click=${this.handleCompleteSetup} ?disabled=${!this.selectedKey}>Complete Setup</button>
             </div>
           </div>
-        `;
+        `
       case 'complete':
         return html`
           <div class="dialog-footer wizard">
             <div class="footer-left"></div>
             <div class="footer-right">
-              <button class="btn btn-primary" @click=${this.handleFinishSetup}>
-                Done
-              </button>
+              <button class="btn btn-primary" @click=${this.handleFinishSetup}>Done</button>
             </div>
           </div>
-        `;
+        `
     }
   }
 
   private async copyToClipboard(text: string): Promise<void> {
     try {
-      await navigator.clipboard.writeText(text);
-      this.copyFeedback = text;
+      await navigator.clipboard.writeText(text)
+      this.copyFeedback = text
       setTimeout(() => {
-        this.copyFeedback = null;
-      }, 2000);
+        this.copyFeedback = null
+      }, 2000)
     } catch {
-      console.error('Failed to copy to clipboard');
-      this.error = 'Failed to copy to clipboard';
+      console.error('Failed to copy to clipboard')
+      this.error = 'Failed to copy to clipboard'
     }
   }
 
   private handleSkipSetup(): void {
-    this.setupMode = false;
+    this.setupMode = false
   }
 
   private handleSetupBack(): void {
     // No Back for an SSH signer: every earlier step is GPG installation and
     // GPG key generation, neither of which applies when gpg.format=ssh.
-    if (this.isSshFormat) return;
+    if (this.isSshFormat) return
     switch (this.setupStep) {
       case 'generate-guide':
-        this.setupStep = 'install-guide';
-        break;
+        this.setupStep = 'install-guide'
+        break
       case 'configure':
-        this.setupStep = 'generate-guide';
-        break;
+        this.setupStep = 'generate-guide'
+        break
     }
   }
 
   private async handleRefreshAndCheck(): Promise<void> {
-    await this.loadData();
+    await this.loadData()
   }
 
   private handleCompleteSetup(): void {
     if (this.selectedKey) {
-      this.setupStep = 'complete';
+      this.setupStep = 'complete'
     }
   }
 
   private handleFinishSetup(): void {
-    this.setupMode = false;
-    this.dispatchEvent(new CustomEvent('gpg-changed', {
+    this.setupMode = false
+    this.dispatchEvent(
+      new CustomEvent('gpg-changed', {
         detail: { repositoryPath: this.pinnedRepoPath || this.repositoryPath },
-      }));
+      }),
+    )
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-gpg-dialog': GnGpgDialog;
+    'gn-gpg-dialog': GnGpgDialog
   }
 }

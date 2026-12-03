@@ -5,42 +5,42 @@
  * same time, and searching one repo never returns another repo's commits.
  */
 
-import { invokeCommand } from './tauri-api.ts';
-import { searchResultCache, createCacheKey } from './cache.service.ts';
+import { createCacheKey, searchResultCache } from './cache.service.ts'
+import { invokeCommand } from './tauri-api.ts'
 
 export interface IndexedCommit {
-  oid: string;
-  shortOid: string;
-  summary: string;
-  messageLower: string;
-  authorName: string;
-  authorEmail: string;
-  authorDate: number;
-  parentCount: number;
+  oid: string
+  shortOid: string
+  summary: string
+  messageLower: string
+  authorName: string
+  authorEmail: string
+  authorDate: number
+  parentCount: number
 }
 
 export interface SearchOptions {
-  query?: string;
-  author?: string;
-  dateFrom?: number;
-  dateTo?: number;
-  limit?: number;
+  query?: string
+  author?: string
+  dateFrom?: number
+  dateTo?: number
+  limit?: number
 }
 
 class SearchIndexService {
-  private readyRepos = new Set<string>();
+  private readyRepos = new Set<string>()
   // In-flight builds, keyed by path, storing the drop epoch each build
   // started under. Deduplication is epoch-aware: a build started BEFORE the
   // repo was dropped must not block a rebuild after the repo is reopened.
-  private buildingRepos = new Map<string, number>();
+  private buildingRepos = new Map<string, number>()
   // Bumped by drop(); a build/refresh that finishes after its repo was
   // dropped must not resurrect readiness (or leak the backend index) for a
   // closed tab
-  private dropEpochs = new Map<string, number>();
+  private dropEpochs = new Map<string, number>()
   // Paths with an in-flight refresh, to dedupe overlapping refreshes (the
   // backend takes the index out first, so a concurrent refresh would trigger
   // a redundant full rebuild)
-  private refreshingRepos = new Set<string>();
+  private refreshingRepos = new Set<string>()
 
   /**
    * Build the search index for a repository.
@@ -49,34 +49,34 @@ class SearchIndexService {
    * the SAME repository is deduplicated.
    */
   async buildIndex(repoPath: string): Promise<void> {
-    const epoch = this.dropEpochs.get(repoPath) ?? 0;
+    const epoch = this.dropEpochs.get(repoPath) ?? 0
     // Dedupe only builds from the SAME epoch: a pre-drop build still in
     // flight must not block the rebuild for a reopened tab (it will discard
     // itself on completion via the epoch check below).
-    if (this.buildingRepos.get(repoPath) === epoch) return;
-    this.buildingRepos.set(repoPath, epoch);
+    if (this.buildingRepos.get(repoPath) === epoch) return
+    this.buildingRepos.set(repoPath, epoch)
 
     try {
-      const result = await invokeCommand<number>('build_search_index', { path: repoPath });
+      const result = await invokeCommand<number>('build_search_index', { path: repoPath })
       if ((this.dropEpochs.get(repoPath) ?? 0) !== epoch) {
         // The repo was closed while this build ran. The BACKEND guards its
         // own insert by generation, so it already discarded this stale
         // build (and a reopen build's fresh index is untouched) — nothing to
         // clean up here; just don't mark this closed epoch as ready.
-        return;
+        return
       }
       if (result.success) {
-        this.readyRepos.add(repoPath);
-        console.log(`[SearchIndex] Built index for ${repoPath} with ${result.data} commits`);
+        this.readyRepos.add(repoPath)
+        console.log(`[SearchIndex] Built index for ${repoPath} with ${result.data} commits`)
       } else {
-        this.readyRepos.delete(repoPath);
-        console.warn('[SearchIndex] Failed to build index:', result.error?.message);
+        this.readyRepos.delete(repoPath)
+        console.warn('[SearchIndex] Failed to build index:', result.error?.message)
       }
     } finally {
       // Only remove the marker if it still belongs to THIS build — a newer
       // (post-drop) build may have replaced it
       if (this.buildingRepos.get(repoPath) === epoch) {
-        this.buildingRepos.delete(repoPath);
+        this.buildingRepos.delete(repoPath)
       }
     }
   }
@@ -87,11 +87,11 @@ class SearchIndexService {
    */
   async search(repoPath: string, options: SearchOptions): Promise<IndexedCommit[] | null> {
     // Check cache first
-    const cacheKey = createCacheKey(repoPath, `search:${JSON.stringify(options)}`);
-    const cached = searchResultCache.get(cacheKey) as IndexedCommit[] | undefined;
-    if (cached) return cached;
+    const cacheKey = createCacheKey(repoPath, `search:${JSON.stringify(options)}`)
+    const cached = searchResultCache.get(cacheKey) as IndexedCommit[] | undefined
+    if (cached) return cached
 
-    if (!this.readyRepos.has(repoPath)) return null;
+    if (!this.readyRepos.has(repoPath)) return null
 
     const result = await invokeCommand<IndexedCommit[]>('search_index', {
       path: repoPath,
@@ -100,49 +100,49 @@ class SearchIndexService {
       dateFrom: options.dateFrom || null,
       dateTo: options.dateTo || null,
       limit: options.limit || null,
-    });
+    })
 
     if (result.success && result.data) {
-      searchResultCache.set(cacheKey, result.data);
-      return result.data;
+      searchResultCache.set(cacheKey, result.data)
+      return result.data
     }
-    return null;
+    return null
   }
 
   /**
    * Refresh a repo's index incrementally after repo-mutating operations
    */
   async refresh(repoPath: string): Promise<void> {
-    if (!this.readyRepos.has(repoPath)) return;
+    if (!this.readyRepos.has(repoPath)) return
     // Dedupe overlapping refreshes for the same repo: the backend's refresh
     // takes the index out before its incremental walk, so a second
     // concurrent refresh would find nothing and fall through to a full
     // (up to 100k-commit) rebuild running alongside the first.
-    if (this.refreshingRepos.has(repoPath)) return;
-    this.refreshingRepos.add(repoPath);
-    const epoch = this.dropEpochs.get(repoPath) ?? 0;
+    if (this.refreshingRepos.has(repoPath)) return
+    this.refreshingRepos.add(repoPath)
+    const epoch = this.dropEpochs.get(repoPath) ?? 0
 
     try {
-      const result = await invokeCommand<number>('refresh_search_index', { path: repoPath });
+      const result = await invokeCommand<number>('refresh_search_index', { path: repoPath })
       if ((this.dropEpochs.get(repoPath) ?? 0) !== epoch) {
         // The repo was closed while the refresh ran. The backend guards its
         // reinsert by generation (and discards the stale result), so there is
         // nothing to clean up here.
-        return;
+        return
       }
       if (result.success) {
         // Invalidate search cache since results may have changed
-        searchResultCache.clear();
+        searchResultCache.clear()
       } else {
         // A genuine refresh failure (e.g. corrupt/locked repo) means the
         // backend took the index out and never reinserted it — the path is no
         // longer searchable. Clear readiness so the next activation rebuilds
         // from scratch instead of leaving the repo "ready" with no index.
-        this.readyRepos.delete(repoPath);
-        console.warn('[SearchIndex] Failed to refresh index:', result.error?.message);
+        this.readyRepos.delete(repoPath)
+        console.warn('[SearchIndex] Failed to refresh index:', result.error?.message)
       }
     } finally {
-      this.refreshingRepos.delete(repoPath);
+      this.refreshingRepos.delete(repoPath)
     }
   }
 
@@ -151,12 +151,12 @@ class SearchIndexService {
    * backend releases the memory.
    */
   async drop(repoPath: string): Promise<void> {
-    this.dropEpochs.set(repoPath, (this.dropEpochs.get(repoPath) ?? 0) + 1);
-    this.readyRepos.delete(repoPath);
-    searchResultCache.clear();
-    const result = await invokeCommand<void>('drop_search_index', { path: repoPath });
+    this.dropEpochs.set(repoPath, (this.dropEpochs.get(repoPath) ?? 0) + 1)
+    this.readyRepos.delete(repoPath)
+    searchResultCache.clear()
+    const result = await invokeCommand<void>('drop_search_index', { path: repoPath })
     if (!result.success) {
-      console.warn('[SearchIndex] Failed to drop index:', result.error?.message);
+      console.warn('[SearchIndex] Failed to drop index:', result.error?.message)
     }
   }
 
@@ -167,11 +167,11 @@ class SearchIndexService {
    */
   invalidate(repoPath?: string): void {
     if (repoPath) {
-      this.readyRepos.delete(repoPath);
+      this.readyRepos.delete(repoPath)
     } else {
-      this.readyRepos.clear();
+      this.readyRepos.clear()
     }
-    searchResultCache.clear();
+    searchResultCache.clear()
   }
 
   /**
@@ -179,9 +179,9 @@ class SearchIndexService {
    * for any repo otherwise.
    */
   isReady(repoPath?: string): boolean {
-    if (repoPath) return this.readyRepos.has(repoPath);
-    return this.readyRepos.size > 0;
+    if (repoPath) return this.readyRepos.has(repoPath)
+    return this.readyRepos.size > 0
   }
 }
 
-export const searchIndexService = new SearchIndexService();
+export const searchIndexService = new SearchIndexService()

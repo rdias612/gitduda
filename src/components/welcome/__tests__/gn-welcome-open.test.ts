@@ -1,3 +1,8 @@
+// ── Imports (after Tauri mock) ─────────────────────────────────────────────
+import { expect, fixture, html } from '@open-wc/testing'
+import '../gn-welcome.ts'
+import { repositoryStore, uiStore } from '../../../stores/index.ts'
+
 /**
  * Tests for the welcome screen's single-repository open flow: a repository
  * that can no longer be opened (moved, deleted) must tell the user, since
@@ -5,27 +10,22 @@
  */
 
 // ── Tauri mock (must be set before any imports) ────────────────────────────
-const invokeCallArgs: Array<{ command: string; args: Record<string, unknown> }> = [];
-const mockResponses: Record<string, (args: Record<string, unknown>) => unknown> = {};
+const invokeCallArgs: Array<{ command: string; args: Record<string, unknown> }> = []
+const mockResponses: Record<string, (args: Record<string, unknown>) => unknown> = {}
 
-let cbId = 0;
-(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
+let cbId = 0
+;(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
   invoke: (command: string, args?: Record<string, unknown>) => {
-    invokeCallArgs.push({ command, args: args || {} });
-    const handler = mockResponses[command];
+    invokeCallArgs.push({ command, args: args || {} })
+    const handler = mockResponses[command]
     try {
-      return Promise.resolve(handler ? handler(args || {}) : null);
+      return Promise.resolve(handler ? handler(args || {}) : null)
     } catch (err) {
-      return Promise.reject(err);
+      return Promise.reject(err)
     }
   },
   transformCallback: () => cbId++,
-};
-
-// ── Imports (after Tauri mock) ─────────────────────────────────────────────
-import { expect, fixture, html } from '@open-wc/testing';
-import '../gn-welcome.ts';
-import { repositoryStore, uiStore } from '../../../stores/index.ts';
+}
 
 function mockRepoPayload(path: string) {
   return {
@@ -38,148 +38,145 @@ function mockRepoPayload(path: string) {
     isShallow: false,
     isPartialClone: false,
     cloneFilter: null,
-  };
+  }
 }
 
 /** Polls until `predicate` holds, so async work started by Lit can settle. */
 async function waitUntil(predicate: () => boolean, what: string): Promise<void> {
   for (let i = 0; i < 200; i++) {
-    if (predicate()) return;
-    await new Promise((r) => setTimeout(r, 0));
+    if (predicate()) return
+    await new Promise(r => setTimeout(r, 0))
   }
-  throw new Error(`timed out waiting for ${what}`);
+  throw new Error(`timed out waiting for ${what}`)
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 describe('gn-welcome repository open', () => {
   beforeEach(() => {
-    invokeCallArgs.length = 0;
+    invokeCallArgs.length = 0
     for (const key of Object.keys(mockResponses)) {
-      delete mockResponses[key];
+      delete mockResponses[key]
     }
-    uiStore.setState({ toasts: [] });
-    repositoryStore.getState().reset();
-  });
+    uiStore.setState({ toasts: [] })
+    repositoryStore.getState().reset()
+  })
 
   it('toasts when the repository cannot be opened', async () => {
     mockResponses['open_repository'] = () => {
-      throw new Error('failed to open repository: /gone');
-    };
-    const el = document.createElement('gn-welcome') as HTMLElement;
+      throw new Error('failed to open repository: /gone')
+    }
+    const el = document.createElement('gn-welcome') as HTMLElement
 
-    await (el as any).openRepoByPath('/gone');
+    await (el as any).openRepoByPath('/gone')
 
-    const toasts = uiStore.getState().toasts;
-    expect(toasts.length).to.equal(1);
-    expect(toasts[0].type).to.equal('error');
-    expect(toasts[0].message).to.contain('failed to open repository');
+    const toasts = uiStore.getState().toasts
+    expect(toasts.length).to.equal(1)
+    expect(toasts[0].type).to.equal('error')
+    expect(toasts[0].message).to.contain('failed to open repository')
 
     // The store write is retained alongside the toast
-    expect(repositoryStore.getState().error).to.not.equal(null);
-    expect(repositoryStore.getState().openRepositories.length).to.equal(0);
-  });
+    expect(repositoryStore.getState().error).to.not.equal(null)
+    expect(repositoryStore.getState().openRepositories.length).to.equal(0)
+  })
 
   it('toasts when the open throws after the command succeeds', async () => {
-    mockResponses['open_repository'] = (args) => mockRepoPayload(args.path as string);
-    const el = document.createElement('gn-welcome') as HTMLElement;
+    mockResponses['open_repository'] = args => mockRepoPayload(args.path as string)
+    const el = document.createElement('gn-welcome') as HTMLElement
 
     // reset() restores data fields only, so this stub would leak into later
     // tests — restore it explicitly.
-    const originalAdd = repositoryStore.getState().addRepository;
+    const originalAdd = repositoryStore.getState().addRepository
     repositoryStore.setState({
       addRepository: () => {
-        throw new Error('store rejected the repository');
+        throw new Error('store rejected the repository')
       },
-    } as any);
+    } as any)
     try {
-      await (el as any).openRepoByPath('/ws/one');
+      await (el as any).openRepoByPath('/ws/one')
     } finally {
-      repositoryStore.setState({ addRepository: originalAdd } as any);
+      repositoryStore.setState({ addRepository: originalAdd } as any)
     }
 
-    const toasts = uiStore.getState().toasts;
-    expect(toasts.length).to.equal(1);
-    expect(toasts[0].type).to.equal('error');
-    expect(toasts[0].message).to.equal('store rejected the repository');
-    expect(repositoryStore.getState().isLoading).to.equal(false);
-  });
+    const toasts = uiStore.getState().toasts
+    expect(toasts.length).to.equal(1)
+    expect(toasts[0].type).to.equal('error')
+    expect(toasts[0].message).to.equal('store rejected the repository')
+    expect(repositoryStore.getState().isLoading).to.equal(false)
+  })
 
   it('opens the repository without an error toast on success', async () => {
-    mockResponses['open_repository'] = (args) => mockRepoPayload(args.path as string);
-    const el = document.createElement('gn-welcome') as HTMLElement;
+    mockResponses['open_repository'] = args => mockRepoPayload(args.path as string)
+    const el = document.createElement('gn-welcome') as HTMLElement
 
-    await (el as any).openRepoByPath('/ws/one');
+    await (el as any).openRepoByPath('/ws/one')
 
-    const state = repositoryStore.getState();
-    expect(state.openRepositories.length).to.equal(1);
-    expect(state.openRepositories[0].repository.path).to.equal('/ws/one');
-    expect(uiStore.getState().toasts.filter((t) => t.type === 'error').length).to.equal(0);
-  });
+    const state = repositoryStore.getState()
+    expect(state.openRepositories.length).to.equal(1)
+    expect(state.openRepositories[0].repository.path).to.equal('/ws/one')
+    expect(uiStore.getState().toasts.filter(t => t.type === 'error').length).to.equal(0)
+  })
 
   it('surfaces the failure when a recent repository is clicked', async () => {
     repositoryStore.setState({
       recentRepositories: [{ path: '/gone', name: 'gone', lastOpened: Date.now() }],
-    } as any);
+    } as any)
     mockResponses['open_repository'] = () => {
-      throw new Error('failed to open repository: /gone');
-    };
+      throw new Error('failed to open repository: /gone')
+    }
 
-    const el = await fixture<any>(html`<gn-welcome></gn-welcome>`);
-    await el.updateComplete;
+    const el = await fixture<any>(html`<gn-welcome></gn-welcome>`)
+    await el.updateComplete
 
-    const item = el.shadowRoot!.querySelector('.recent-item') as HTMLButtonElement;
-    item.click();
+    const item = el.shadowRoot!.querySelector('.recent-item') as HTMLButtonElement
+    item.click()
 
-    await waitUntil(() => uiStore.getState().toasts.length > 0, 'the failed recent-open toast');
+    await waitUntil(() => uiStore.getState().toasts.length > 0, 'the failed recent-open toast')
 
-    const toasts = uiStore.getState().toasts;
-    expect(toasts[0].type).to.equal('error');
-    expect(toasts[0].message).to.contain('/gone');
-    expect(repositoryStore.getState().isLoading).to.equal(false);
-  });
+    const toasts = uiStore.getState().toasts
+    expect(toasts[0].type).to.equal('error')
+    expect(toasts[0].message).to.contain('/gone')
+    expect(repositoryStore.getState().isLoading).to.equal(false)
+  })
 
   it('opens all selected repositories from handleOpen and emits a success toast', async () => {
-    mockResponses['plugin:dialog|open'] = () => ['/ws/alpha', '/ws/beta'];
-    mockResponses['open_repository'] = (args) => mockRepoPayload(args.path as string);
-    const el = document.createElement('gn-welcome') as HTMLElement;
+    mockResponses['plugin:dialog|open'] = () => ['/ws/alpha', '/ws/beta']
+    mockResponses['open_repository'] = args => mockRepoPayload(args.path as string)
+    const el = document.createElement('gn-welcome') as HTMLElement
 
-    await (el as any).handleOpen();
+    await (el as any).handleOpen()
 
-    const state = repositoryStore.getState();
-    expect(state.openRepositories.map((r) => r.repository.path)).to.deep.equal([
-      '/ws/alpha',
-      '/ws/beta',
-    ]);
-    expect(state.activeIndex).to.equal(1);
+    const state = repositoryStore.getState()
+    expect(state.openRepositories.map(r => r.repository.path)).to.deep.equal(['/ws/alpha', '/ws/beta'])
+    expect(state.activeIndex).to.equal(1)
 
-    const toasts = uiStore.getState().toasts;
-    const successToast = toasts.find((t) => t.type === 'success');
-    expect(successToast).to.exist;
-    expect(successToast!.message).to.equal('Opened 2 repositories');
-  });
+    const toasts = uiStore.getState().toasts
+    const successToast = toasts.find(t => t.type === 'success')
+    expect(successToast).to.exist
+    expect(successToast!.message).to.equal('Opened 2 repositories')
+  })
 
   it('opens valid repositories and reports warning and error toasts on partial failure in handleOpen', async () => {
-    mockResponses['plugin:dialog|open'] = () => ['/ws/alpha', '/ws/gone'];
-    mockResponses['open_repository'] = (args) => {
+    mockResponses['plugin:dialog|open'] = () => ['/ws/alpha', '/ws/gone']
+    mockResponses['open_repository'] = args => {
       if (args.path === '/ws/gone') {
-        throw new Error('failed to open repository: /ws/gone');
+        throw new Error('failed to open repository: /ws/gone')
       }
-      return mockRepoPayload(args.path as string);
-    };
-    const el = document.createElement('gn-welcome') as HTMLElement;
+      return mockRepoPayload(args.path as string)
+    }
+    const el = document.createElement('gn-welcome') as HTMLElement
 
-    await (el as any).handleOpen();
+    await (el as any).handleOpen()
 
-    const state = repositoryStore.getState();
-    expect(state.openRepositories.map((r) => r.repository.path)).to.deep.equal(['/ws/alpha']);
+    const state = repositoryStore.getState()
+    expect(state.openRepositories.map(r => r.repository.path)).to.deep.equal(['/ws/alpha'])
 
-    const toasts = uiStore.getState().toasts;
-    const warningToast = toasts.find((t) => t.type === 'warning');
-    const errorToast = toasts.find((t) => t.type === 'error');
-    expect(warningToast).to.exist;
-    expect(warningToast!.message).to.equal('Opened 1 of 2 repositories');
-    expect(errorToast).to.exist;
-    expect(errorToast!.message).to.contain('failed to open repository: /ws/gone');
-  });
-});
+    const toasts = uiStore.getState().toasts
+    const warningToast = toasts.find(t => t.type === 'warning')
+    const errorToast = toasts.find(t => t.type === 'error')
+    expect(warningToast).to.exist
+    expect(warningToast!.message).to.equal('Opened 1 of 2 repositories')
+    expect(errorToast).to.exist
+    expect(errorToast!.message).to.contain('failed to open repository: /ws/gone')
+  })
+})

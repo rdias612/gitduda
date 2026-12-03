@@ -1,5 +1,5 @@
-import { LitElement } from 'lit';
-import { property } from 'lit/decorators.js';
+import { LitElement } from 'lit'
+import { property } from 'lit/decorators.js'
 
 /**
  * Shared base class for repository-scoped dialogs.
@@ -9,31 +9,27 @@ import { property } from 'lit/decorators.js';
  * `*-changed` CustomEvent dispatch.
  */
 export abstract class GnRepoScopedDialogBase extends LitElement {
-  @property({ type: Boolean, reflect: true }) open = false;
-  @property({ type: String }) repositoryPath = '';
+  @property({ type: Boolean, reflect: true }) open = false
+  @property({ type: String }) repositoryPath = ''
 
-  protected loadGeneration = 0;
+  protected loadGeneration = 0
 
   protected nextLoadGeneration(): number {
-    return ++this.loadGeneration;
+    return ++this.loadGeneration
   }
 
   protected isCurrentRepoLoad(generation: number, targetRepoPath: string): boolean {
-    return generation === this.loadGeneration && this.repositoryPath === targetRepoPath;
+    return generation === this.loadGeneration && this.repositoryPath === targetRepoPath
   }
 
-  protected dispatchRepoEvent<T extends Record<string, unknown> = Record<string, never>>(
-    eventName: string,
-    targetRepoPath: string,
-    extraDetail?: T,
-  ): void {
+  protected dispatchRepoEvent<T extends Record<string, unknown> = Record<string, never>>(eventName: string, targetRepoPath: string, extraDetail?: T): void {
     this.dispatchEvent(
       new CustomEvent(eventName, {
         detail: { ...extraDetail, repositoryPath: targetRepoPath },
         bubbles: true,
         composed: true,
       }),
-    );
+    )
   }
 
   protected onRepositoryPathChanged(_prevPath: string | undefined): void {
@@ -41,12 +37,10 @@ export abstract class GnRepoScopedDialogBase extends LitElement {
   }
 
   override updated(changedProperties: Map<string, unknown>): void {
-    super.updated(changedProperties);
+    super.updated(changedProperties)
     if (changedProperties.has('repositoryPath')) {
-      this.loadGeneration++;
-      this.onRepositoryPathChanged(
-        changedProperties.get('repositoryPath') as string | undefined,
-      );
+      this.loadGeneration++
+      this.onRepositoryPathChanged(changedProperties.get('repositoryPath') as string | undefined)
     }
   }
 }

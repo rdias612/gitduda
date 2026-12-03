@@ -1,10 +1,6 @@
-import { test, expect, type Page } from '@playwright/test';
-import { setupOpenRepository } from '../fixtures/tauri-mock';
-import {
-  startCommandCaptureWithMocks,
-  findCommand,
-  waitForCommand,
-} from '../fixtures/test-helpers';
+import { expect, test, type Page } from '@playwright/test'
+import { setupOpenRepository } from '../fixtures/tauri-mock'
+import { findCommand, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
 
 /**
  * The remote allowlist, applied to a remote reached by IPv6 literal.
@@ -18,35 +14,29 @@ import {
  * allowlist did name, and no entry could ever make it pass.
  */
 
-const IPV6_REMOTE = 'git@[2001:db8::1]:team/app.git';
+const IPV6_REMOTE = 'git@[2001:db8::1]:team/app.git'
 
 interface SettingsStoreWindow {
   __GITDUDA_STORES__?: {
     settingsStore?: {
       getState: () => {
-        setOfflineMode: (on: boolean) => void;
-        setRemoteAllowlist: (list: string[]) => void;
-      };
-    };
-  };
+        setOfflineMode: (on: boolean) => void
+        setRemoteAllowlist: (list: string[]) => void
+      }
+    }
+  }
 }
 
 /** Set the security settings through the store, the way the app itself does. */
 async function setAllowlist(page: Page, allowlist: string[]): Promise<void> {
-  await page.waitForFunction(
-    () =>
-      typeof (window as unknown as SettingsStoreWindow).__GITDUDA_STORES__?.settingsStore !==
-      'undefined',
-  );
-  await page.evaluate((list) => {
-    (window as unknown as SettingsStoreWindow)
-      .__GITDUDA_STORES__!.settingsStore!.getState()
-      .setRemoteAllowlist(list);
-  }, allowlist);
+  await page.waitForFunction(() => typeof (window as unknown as SettingsStoreWindow).__GITDUDA_STORES__?.settingsStore !== 'undefined')
+  await page.evaluate(list => {
+    ;(window as unknown as SettingsStoreWindow).__GITDUDA_STORES__!.settingsStore!.getState().setRemoteAllowlist(list)
+  }, allowlist)
 }
 
 function fetchButton(page: Page) {
-  return page.locator('gn-context-dashboard').getByRole('button', { name: /Fetch/i });
+  return page.locator('gn-context-dashboard').getByRole('button', { name: /Fetch/i })
 }
 
 async function mockIpv6Origin(page: Page): Promise<void> {
@@ -54,35 +44,33 @@ async function mockIpv6Origin(page: Page): Promise<void> {
     get_remotes: [{ name: 'origin', url: IPV6_REMOTE, pushUrl: IPV6_REMOTE }],
     get_fetch_remote: 'origin',
     fetch: null,
-  });
+  })
 }
 
 test.describe('the allowlist covers a remote reached by IPv6 literal', () => {
   test.beforeEach(async ({ page }) => {
-    await setupOpenRepository(page);
-  });
+    await setupOpenRepository(page)
+  })
 
   test('a fetch to an allowlisted IPv6 remote goes through', async ({ page }) => {
-    await mockIpv6Origin(page);
-    await setAllowlist(page, ['[2001:db8::1]']);
+    await mockIpv6Origin(page)
+    await setAllowlist(page, ['[2001:db8::1]'])
 
-    await fetchButton(page).click();
+    await fetchButton(page).click()
 
-    await waitForCommand(page, 'fetch');
-    expect((await findCommand(page, 'fetch')).length).toBeGreaterThan(0);
-    await expect(page.locator('.toast.error')).toHaveCount(0);
-  });
+    await waitForCommand(page, 'fetch')
+    expect((await findCommand(page, 'fetch')).length).toBeGreaterThan(0)
+    await expect(page.locator('.toast.error')).toHaveCount(0)
+  })
 
-  test('a fetch to an IPv6 remote off the allowlist is still refused, and says so', async ({
-    page,
-  }) => {
-    await mockIpv6Origin(page);
-    await setAllowlist(page, ['[2001:db8::2]']);
+  test('a fetch to an IPv6 remote off the allowlist is still refused, and says so', async ({ page }) => {
+    await mockIpv6Origin(page)
+    await setAllowlist(page, ['[2001:db8::2]'])
 
-    await fetchButton(page).click();
+    await fetchButton(page).click()
 
     // The refusal names the remote it refused, and the request is never made.
-    await expect(page.locator('.toast.error').first()).toContainText('allowlist');
-    expect(await findCommand(page, 'fetch')).toHaveLength(0);
-  });
-});
+    await expect(page.locator('.toast.error').first()).toContainText('allowlist')
+    expect(await findCommand(page, 'fetch')).toHaveLength(0)
+  })
+})

@@ -3,31 +3,27 @@
  * Shown when no repository is open
  */
 
-import { LitElement, html, css } from 'lit';
-import { customElement, property, state, query } from 'lit/decorators.js';
-import { localized, msg, str } from '@lit/localize';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import { repositoryStore, type RecentRepository } from '../../stores/index.ts';
-import { workspaceStore } from '../../stores/workspace.store.ts';
-import { openRepositoryDialog, openDialog } from '../../services/dialog.service.ts';
-import {
-  openRepositoryPath,
-  openRepositoryPaths,
-  reportOpenRepositoriesOutcome,
-} from '../../services/repository-open.service.ts';
-import { showToast } from '../../services/notification.service.ts';
-import { MCP_DOCS_URL, MCP_NPX_COMMAND } from '../../services/mcp-snippets.ts';
-import { openExternalUrl } from '../../utils/external-link.ts';
-import { openWorkspace } from '../../services/workspace.service.ts';
-import type { Workspace } from '../../types/git.types.ts';
-import { loggers } from '../../utils/logger.ts';
+import { localized, msg, str } from '@lit/localize'
+import { css, html, LitElement } from 'lit'
+import { customElement, property, query, state } from 'lit/decorators.js'
+import { openDialog, openRepositoryDialog } from '../../services/dialog.service.ts'
+import { MCP_DOCS_URL, MCP_NPX_COMMAND } from '../../services/mcp-snippets.ts'
+import { showToast } from '../../services/notification.service.ts'
+import { openRepositoryPath, openRepositoryPaths, reportOpenRepositoriesOutcome } from '../../services/repository-open.service.ts'
+import { openWorkspace } from '../../services/workspace.service.ts'
+import { repositoryStore, type RecentRepository } from '../../stores/index.ts'
+import { workspaceStore } from '../../stores/workspace.store.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import type { Workspace } from '../../types/git.types.ts'
+import { openExternalUrl } from '../../utils/external-link.ts'
+import { loggers } from '../../utils/logger.ts'
+import '../dialogs/gn-clone-dialog.ts'
+import '../dialogs/gn-init-dialog.ts'
+import mascotImage from '../../assets/mascot/gitduda-400.png'
+import type { GnCloneDialog } from '../dialogs/gn-clone-dialog.ts'
+import type { GnInitDialog } from '../dialogs/gn-init-dialog.ts'
 
-const log = loggers.ui;
-import '../dialogs/gn-clone-dialog.ts';
-import '../dialogs/gn-init-dialog.ts';
-import type { GnCloneDialog } from '../dialogs/gn-clone-dialog.ts';
-import type { GnInitDialog } from '../dialogs/gn-init-dialog.ts';
-import mascotImage from '../../assets/mascot/gitduda-400.png';
+const log = loggers.ui
 
 @customElement('gn-welcome')
 @localized()
@@ -62,7 +58,9 @@ export class GnWelcome extends LitElement {
         margin-bottom: var(--spacing-lg);
         border-radius: var(--radius-lg);
         opacity: 0.9;
-        transition: opacity var(--transition-fast), transform var(--transition-fast);
+        transition:
+          opacity var(--transition-fast),
+          transform var(--transition-fast);
       }
 
       .mascot:hover {
@@ -125,7 +123,8 @@ export class GnWelcome extends LitElement {
         font-weight: var(--font-weight-medium);
       }
 
-      .recent-section, .mcp-card {
+      .recent-section,
+      .mcp-card {
         width: 100%;
         max-width: 400px;
       }
@@ -379,67 +378,64 @@ export class GnWelcome extends LitElement {
         text-align: center;
       }
     `,
-  ];
+  ]
 
   /**
    * True while an OS drag is over the window. Owned by the shell, which is the
    * one place listening for the webview's drag events.
    */
-  @property({ type: Boolean }) dragActive = false;
+  @property({ type: Boolean }) dragActive = false
 
-  @state() private recentRepositories: RecentRepository[] = [];
-  @state() private workspaces: Workspace[] = [];
-  @state() private isLoading = false;
+  @state() private recentRepositories: RecentRepository[] = []
+  @state() private workspaces: Workspace[] = []
+  @state() private isLoading = false
 
-  @query('gn-clone-dialog') private cloneDialog!: GnCloneDialog;
-  @query('gn-init-dialog') private initDialog!: GnInitDialog;
+  @query('gn-clone-dialog') private cloneDialog!: GnCloneDialog
+  @query('gn-init-dialog') private initDialog!: GnInitDialog
 
-  private unsubscribeRepo?: () => void;
-  private unsubscribeWorkspace?: () => void;
+  private unsubscribeRepo?: () => void
+  private unsubscribeWorkspace?: () => void
 
   connectedCallback(): void {
-    super.connectedCallback();
-    this.unsubscribeRepo = repositoryStore.subscribe((state) => {
-      this.recentRepositories = state.recentRepositories;
-      this.isLoading = state.isLoading;
-    });
-    this.unsubscribeWorkspace = workspaceStore.subscribe((state) => {
-      this.workspaces = this.sortWorkspaces(state.workspaces);
-    });
+    super.connectedCallback()
+    this.unsubscribeRepo = repositoryStore.subscribe(state => {
+      this.recentRepositories = state.recentRepositories
+      this.isLoading = state.isLoading
+    })
+    this.unsubscribeWorkspace = workspaceStore.subscribe(state => {
+      this.workspaces = this.sortWorkspaces(state.workspaces)
+    })
     // Initialize from current state
-    const state = repositoryStore.getState();
-    this.recentRepositories = state.recentRepositories;
-    this.workspaces = this.sortWorkspaces(workspaceStore.getState().workspaces);
+    const state = repositoryStore.getState()
+    this.recentRepositories = state.recentRepositories
+    this.workspaces = this.sortWorkspaces(workspaceStore.getState().workspaces)
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    this.unsubscribeRepo?.();
-    this.unsubscribeWorkspace?.();
+    super.disconnectedCallback()
+    this.unsubscribeRepo?.()
+    this.unsubscribeWorkspace?.()
   }
 
   private sortWorkspaces(workspaces: Workspace[]): Workspace[] {
     return [...workspaces].sort((a, b) => {
-      const aTime = a.lastOpened ?? a.createdAt;
-      const bTime = b.lastOpened ?? b.createdAt;
-      return bTime.localeCompare(aTime);
-    });
+      const aTime = a.lastOpened ?? a.createdAt
+      const bTime = b.lastOpened ?? b.createdAt
+      return bTime.localeCompare(aTime)
+    })
   }
 
   private async handleOpen(): Promise<void> {
-    log.debug('handleOpen called');
+    log.debug('handleOpen called')
     try {
-      const paths = await openRepositoryDialog();
-      log.debug('Got paths:', paths);
-      if (paths.length === 0) return;
-      const outcome = await openRepositoryPaths(paths);
-      reportOpenRepositoriesOutcome(outcome, msg('Failed to open repository'));
+      const paths = await openRepositoryDialog()
+      log.debug('Got paths:', paths)
+      if (paths.length === 0) return
+      const outcome = await openRepositoryPaths(paths)
+      reportOpenRepositoriesOutcome(outcome, msg('Failed to open repository'))
     } catch (error) {
-      log.error('Error in handleOpen:', error);
-      showToast(
-        error instanceof Error ? error.message : msg('Failed to open repository'),
-        'error',
-      );
+      log.error('Error in handleOpen:', error)
+      showToast(error instanceof Error ? error.message : msg('Failed to open repository'), 'error')
     }
   }
 
@@ -447,10 +443,10 @@ export class GnWelcome extends LitElement {
     // Shared with the window drop handler and the scan results, so tabs, the
     // recent list and persistence behave identically however the repository
     // arrived — and an already-open repository focuses its tab.
-    const outcome = await openRepositoryPath(path);
+    const outcome = await openRepositoryPath(path)
     if (outcome.status === 'error') {
       // repositoryStore.error has no render sink, so surface it directly.
-      showToast(outcome.message ?? msg('Failed to open repository'), 'error');
+      showToast(outcome.message ?? msg('Failed to open repository'), 'error')
     }
   }
 
@@ -464,23 +460,20 @@ export class GnWelcome extends LitElement {
         title: msg('Scan Folder for Repositories'),
         directory: true,
         multiple: false,
-      });
-      const path = Array.isArray(result) ? result[0] : result;
+      })
+      const path = Array.isArray(result) ? result[0] : result
       // A cancelled picker is not a failure and needs no feedback.
-      if (!path) return;
+      if (!path) return
       this.dispatchEvent(
         new CustomEvent<{ path: string; mode: 'scan' }>('open-repository-scan', {
           detail: { path, mode: 'scan' },
           bubbles: true,
           composed: true,
         }),
-      );
+      )
     } catch (error) {
-      log.error('Error choosing a folder to scan:', error);
-      showToast(
-        error instanceof Error ? error.message : msg('Failed to choose a folder to scan'),
-        'error',
-      );
+      log.error('Error choosing a folder to scan:', error)
+      showToast(error instanceof Error ? error.message : msg('Failed to choose a folder to scan'), 'error')
     }
   }
 
@@ -490,76 +483,80 @@ export class GnWelcome extends LitElement {
    * while no repository is open this component owns the only init dialog.
    */
   public openInitDialog(path?: string): void {
-    this.initDialog.open(path);
+    this.initDialog.open(path)
   }
 
   private handleClone(): void {
-    this.cloneDialog.open();
+    this.cloneDialog.open()
   }
 
   private handleInit(): void {
-    this.initDialog.open();
+    this.initDialog.open()
   }
 
   private handleRecentClick(path: string): void {
-    this.openRepoByPath(path);
+    this.openRepoByPath(path)
   }
 
   private handleRecentKeydown(e: KeyboardEvent, path: string): void {
     // The nested remove button's keydown bubbles up to the row, so activating
     // on it unconditionally would open the repository the user just removed.
     // Only the row itself activates.
-    if (e.target !== e.currentTarget) return;
-    if (e.key !== 'Enter' && e.key !== ' ') return;
-    e.preventDefault();
-    e.stopPropagation();
-    this.handleRecentClick(path);
+    if (e.target !== e.currentTarget) return
+    if (e.key !== 'Enter' && e.key !== ' ') return
+    e.preventDefault()
+    e.stopPropagation()
+    this.handleRecentClick(path)
   }
 
   private handleRecentRemove(e: Event, path: string): void {
-    e.stopPropagation();
-    repositoryStore.getState().removeRecentRepository(path);
+    e.stopPropagation()
+    repositoryStore.getState().removeRecentRepository(path)
   }
 
   private handleRecentRemoveKeydown(e: KeyboardEvent, path: string): void {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (e.key !== 'Enter' && e.key !== ' ') return
     // The global keyboard service claims Enter/Space and cancels them before
     // the browser turns them into a click, so the button needs to activate
     // itself. preventDefault also suppresses any native activation, keeping
     // the removal to exactly one call.
-    e.preventDefault();
-    e.stopPropagation();
-    repositoryStore.getState().removeRecentRepository(path);
+    e.preventDefault()
+    e.stopPropagation()
+    repositoryStore.getState().removeRecentRepository(path)
   }
 
   private handleClearRecent(): void {
-    repositoryStore.getState().clearRecentRepositories();
+    repositoryStore.getState().clearRecentRepositories()
   }
 
   private handleWorkspaceClick(workspace: Workspace): Promise<void> {
-    return openWorkspace(workspace);
+    return openWorkspace(workspace)
   }
 
   private handleManageWorkspaces(): void {
-    this.dispatchEvent(new CustomEvent('open-workspace-manager', {
-      bubbles: true,
-      composed: true,
-    }));
+    this.dispatchEvent(
+      new CustomEvent('open-workspace-manager', {
+        bubbles: true,
+        composed: true,
+      }),
+    )
   }
 
   private handleOpenProfileManager(): void {
-    this.dispatchEvent(new CustomEvent('open-profile-manager', {
-      bubbles: true,
-      composed: true,
-    }));
+    this.dispatchEvent(
+      new CustomEvent('open-profile-manager', {
+        bubbles: true,
+        composed: true,
+      }),
+    )
   }
 
   private async handleCopyMcpCommand(): Promise<void> {
     try {
-      await navigator.clipboard.writeText(MCP_NPX_COMMAND);
-      showToast(msg('Command copied to clipboard'), 'success');
+      await navigator.clipboard.writeText(MCP_NPX_COMMAND)
+      showToast(msg('Command copied to clipboard'), 'success')
     } catch {
-      showToast(msg('Failed to copy command'), 'error');
+      showToast(msg('Failed to copy command'), 'error')
     }
   }
 
@@ -568,21 +565,19 @@ export class GnWelcome extends LitElement {
       <gn-clone-dialog></gn-clone-dialog>
       <gn-init-dialog></gn-init-dialog>
 
-      ${this.dragActive
-        ? html`
-            <div class="drop-overlay" role="status">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-              </svg>
-              <div class="drop-overlay-title">${msg('Drop a folder to open it')}</div>
-              <div class="drop-overlay-hint">
-                ${msg(
-                  'Git repositories open straight away; any other folder can be scanned or initialized.'
-                )}
+      ${
+        this.dragActive
+          ? html`
+              <div class="drop-overlay" role="status">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                </svg>
+                <div class="drop-overlay-title">${msg('Drop a folder to open it')}</div>
+                <div class="drop-overlay-hint">${msg('Git repositories open straight away; any other folder can be scanned or initialized.')}</div>
               </div>
-            </div>
-          `
-        : ''}
+            `
+          : ''
+      }
 
       <div class="welcome-content">
         <img class="mascot" src="${mascotImage}" alt=${msg('Gitduda - a tornado of git branches')} />
@@ -590,22 +585,14 @@ export class GnWelcome extends LitElement {
         <p class="tagline">${msg('A powerful, open-source Git client')}</p>
 
         <div class="actions">
-          <button
-            class="action-btn"
-            @click=${this.handleOpen}
-            ?disabled=${this.isLoading}
-          >
+          <button class="action-btn" @click=${this.handleOpen} ?disabled=${this.isLoading}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
             </svg>
             <span>${msg('Open')}</span>
           </button>
 
-          <button
-            class="action-btn"
-            @click=${this.handleClone}
-            ?disabled=${this.isLoading}
-          >
+          <button class="action-btn" @click=${this.handleClone} ?disabled=${this.isLoading}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
               <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
@@ -614,11 +601,7 @@ export class GnWelcome extends LitElement {
             <span>${msg('Clone')}</span>
           </button>
 
-          <button
-            class="action-btn"
-            @click=${this.handleInit}
-            ?disabled=${this.isLoading}
-          >
+          <button class="action-btn" @click=${this.handleInit} ?disabled=${this.isLoading}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="12" y1="5" x2="12" y2="19"></line>
               <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -626,11 +609,7 @@ export class GnWelcome extends LitElement {
             <span>${msg('Init')}</span>
           </button>
 
-          <button
-            class="action-btn"
-            @click=${this.handleScan}
-            ?disabled=${this.isLoading}
-          >
+          <button class="action-btn" @click=${this.handleScan} ?disabled=${this.isLoading}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="11" cy="11" r="7"></circle>
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
@@ -638,11 +617,7 @@ export class GnWelcome extends LitElement {
             <span>${msg('Scan')}</span>
           </button>
 
-          <button
-            class="action-btn"
-            @click=${this.handleOpenProfileManager}
-            ?disabled=${this.isLoading}
-          >
+          <button class="action-btn" @click=${this.handleOpenProfileManager} ?disabled=${this.isLoading}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
               <circle cx="12" cy="7" r="4"></circle>
@@ -651,96 +626,77 @@ export class GnWelcome extends LitElement {
           </button>
         </div>
 
-        ${this.workspaces.length > 0
-          ? html`
-              <div class="workspace-section">
-                <div class="workspace-header">
-                  <span class="workspace-title">${msg('Workspaces')}</span>
-                  <button class="manage-btn" @click=${this.handleManageWorkspaces}>
-                    ${msg('Manage')}
-                  </button>
-                </div>
-                <div class="workspace-list">
-                  ${this.workspaces.map(
-                    (ws) => html`
-                      <button
-                        class="workspace-item"
-                        @click=${() => this.handleWorkspaceClick(ws)}
-                        ?disabled=${this.isLoading || ws.repositories.length === 0}
-                      >
-                        <span
-                          class="workspace-color-dot"
-                          style="background: ${ws.color || '#4fc3f7'}"
-                        ></span>
-                        <div class="workspace-info">
-                          <div class="workspace-name">${ws.name}</div>
-                          <div class="workspace-repo-count">${ws.repositories.length === 1
-                            ? msg('1 repository')
-                            : msg(str`${ws.repositories.length} repositories`)}</div>
-                        </div>
-                      </button>
-                    `,
-                  )}
-                </div>
-              </div>
-            `
-          : ''}
-
-        ${this.recentRepositories.length > 0
-          ? html`
-              <div class="recent-section">
-                <div class="recent-header">
-                  <span class="recent-title">${msg('Recent Repositories')}</span>
-                  <button class="clear-btn" @click=${this.handleClearRecent}>
-                    ${msg('Clear')}
-                  </button>
-                </div>
-                <div class="recent-list">
-                  ${this.recentRepositories.map(
-                    (repo) => html`
-                      <div
-                        class="recent-item"
-                        role="button"
-                        tabindex="0"
-                        aria-label=${msg(str`Open ${repo.name}`)}
-                        @click=${() => this.handleRecentClick(repo.path)}
-                        @keydown=${(e: KeyboardEvent) => this.handleRecentKeydown(e, repo.path)}
-                      >
-                        <svg class="recent-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-                        </svg>
-                        <div class="recent-info">
-                          <div class="recent-name">${repo.name}</div>
-                          <div class="recent-path">${repo.path}</div>
-                        </div>
-                        <button
-                          class="recent-remove"
-                          title=${msg('Remove from recent repositories')}
-                          aria-label=${msg(str`Remove ${repo.name} from recent repositories`)}
-                          @click=${(e: Event) => this.handleRecentRemove(e, repo.path)}
-                          @keydown=${(e: KeyboardEvent) => this.handleRecentRemoveKeydown(e, repo.path)}
-                        >
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <line x1="18" y1="6" x2="6" y2="18"></line>
-                            <line x1="6" y1="6" x2="18" y2="18"></line>
-                          </svg>
+        ${
+          this.workspaces.length > 0
+            ? html`
+                <div class="workspace-section">
+                  <div class="workspace-header">
+                    <span class="workspace-title">${msg('Workspaces')}</span>
+                    <button class="manage-btn" @click=${this.handleManageWorkspaces}>${msg('Manage')}</button>
+                  </div>
+                  <div class="workspace-list">
+                    ${this.workspaces.map(
+                      ws => html`
+                        <button class="workspace-item" @click=${() => this.handleWorkspaceClick(ws)} ?disabled=${this.isLoading || ws.repositories.length === 0}>
+                          <span class="workspace-color-dot" style="background: ${ws.color || '#4fc3f7'}"></span>
+                          <div class="workspace-info">
+                            <div class="workspace-name">${ws.name}</div>
+                            <div class="workspace-repo-count">${ws.repositories.length === 1 ? msg('1 repository') : msg(str`${ws.repositories.length} repositories`)}</div>
+                          </div>
                         </button>
-                      </div>
-                    `
-                  )}
+                      `,
+                    )}
+                  </div>
                 </div>
-              </div>
-            `
-          : html`
-              <div class="recent-section">
-                <div class="recent-header">
-                  <span class="recent-title">${msg('Recent Repositories')}</span>
+              `
+            : ''
+        }
+        ${
+          this.recentRepositories.length > 0
+            ? html`
+                <div class="recent-section">
+                  <div class="recent-header">
+                    <span class="recent-title">${msg('Recent Repositories')}</span>
+                    <button class="clear-btn" @click=${this.handleClearRecent}>${msg('Clear')}</button>
+                  </div>
+                  <div class="recent-list">
+                    ${this.recentRepositories.map(
+                      repo => html`
+                        <div class="recent-item" role="button" tabindex="0" aria-label=${msg(str`Open ${repo.name}`)} @click=${() => this.handleRecentClick(repo.path)} @keydown=${(e: KeyboardEvent) => this.handleRecentKeydown(e, repo.path)}>
+                          <svg class="recent-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                          </svg>
+                          <div class="recent-info">
+                            <div class="recent-name">${repo.name}</div>
+                            <div class="recent-path">${repo.path}</div>
+                          </div>
+                          <button
+                            class="recent-remove"
+                            title=${msg('Remove from recent repositories')}
+                            aria-label=${msg(str`Remove ${repo.name} from recent repositories`)}
+                            @click=${(e: Event) => this.handleRecentRemove(e, repo.path)}
+                            @keydown=${(e: KeyboardEvent) => this.handleRecentRemoveKeydown(e, repo.path)}
+                          >
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                              <line x1="18" y1="6" x2="6" y2="18"></line>
+                              <line x1="6" y1="6" x2="18" y2="18"></line>
+                            </svg>
+                          </button>
+                        </div>
+                      `,
+                    )}
+                  </div>
                 </div>
-                <div class="empty-recent">
-                  ${msg('No recent repositories')}
+              `
+            : html`
+                <div class="recent-section">
+                  <div class="recent-header">
+                    <span class="recent-title">${msg('Recent Repositories')}</span>
+                  </div>
+                  <div class="empty-recent">${msg('No recent repositories')}</div>
                 </div>
-              </div>
-            `}
+              `
+        }
         <section class="mcp-card">
           <div class="recent-header">
             <span class="recent-title">${msg('Connect AI Agents (MCP)')}</span>
@@ -752,12 +708,12 @@ export class GnWelcome extends LitElement {
           </div>
         </section>
       </div>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-welcome': GnWelcome;
+    'gn-welcome': GnWelcome
   }
 }

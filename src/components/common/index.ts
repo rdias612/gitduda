@@ -1,4 +1,4 @@
 /**
  * Common component exports
  */
-export { GnToggle } from './gn-toggle.ts';
+export { GnToggle } from './gn-toggle.ts'

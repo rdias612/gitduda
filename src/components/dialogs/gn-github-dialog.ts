@@ -3,60 +3,46 @@
  * Manage GitHub connection, view PRs, and check Actions status
  */
 
-import { html, css, nothing } from 'lit';
-import { customElement, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import * as gitService from '../../services/git.service.ts';
-import { resolveRepoAccount } from '../../services/git/shared.ts';
-import { invokeCommand } from '../../services/tauri-api.ts';
-import { loggers, handleExternalLink } from '../../utils/index.ts';
-import { GnProviderDialogBase, providerDialogBaseStyles, type PrReviewComment } from './gn-provider-dialog-base.ts';
-export type { PrReviewComment };
-import type {
-  GitHubConnectionStatus,
-  DetectedGitHubRepo,
-  PullRequestSummary,
-  WorkflowRun,
-  CreatePullRequestInput,
-  IssueSummary,
-  CreateIssueInput,
-  Label,
-  ReleaseSummary,
-  CreateReleaseInput,
-} from '../../services/git.service.ts';
-import { unifiedProfileStore, getAccountsByType, selectDefaultGlobalAccount, getActiveProfilePreferredAccount } from '../../stores/unified-profile.store.ts';
-import * as unifiedProfileService from '../../services/unified-profile.service.ts';
-import type { IntegrationAccount } from '../../types/unified-profile.types.ts';
-import * as credentialService from '../../services/credential.service.ts';
-import * as oauthService from '../../services/oauth.service.ts';
-import { getClientId, GITHUB_DEVICE_VERIFICATION_URL, isOAuthConfigured } from '../../services/oauth.service.ts';
-import type { OAuthFlowState, OAuthTokenResponse } from '../../types/oauth.types.ts';
-import * as aiService from '../../services/ai.service.ts';
-import { showToast } from '../../services/notification.service.ts';
-import './gn-modal.ts';
-import './gn-account-selector.ts';
+import { css, html, nothing } from 'lit'
+import { customElement, state } from 'lit/decorators.js'
+import * as aiService from '../../services/ai.service.ts'
+import * as credentialService from '../../services/credential.service.ts'
+import * as gitService from '../../services/git.service.ts'
+import type { CreateIssueInput, CreatePullRequestInput, CreateReleaseInput, DetectedGitHubRepo, GitHubConnectionStatus, IssueSummary, Label, PullRequestSummary, ReleaseSummary, WorkflowRun } from '../../services/git.service.ts'
+import { resolveRepoAccount } from '../../services/git/shared.ts'
+import { showToast } from '../../services/notification.service.ts'
+import * as oauthService from '../../services/oauth.service.ts'
+import { getClientId, GITHUB_DEVICE_VERIFICATION_URL, isOAuthConfigured } from '../../services/oauth.service.ts'
+import { invokeCommand } from '../../services/tauri-api.ts'
+import * as unifiedProfileService from '../../services/unified-profile.service.ts'
+import { getAccountsByType, getActiveProfilePreferredAccount, selectDefaultGlobalAccount, unifiedProfileStore } from '../../stores/unified-profile.store.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import type { OAuthFlowState, OAuthTokenResponse } from '../../types/oauth.types.ts'
+import type { IntegrationAccount } from '../../types/unified-profile.types.ts'
+import { handleExternalLink, loggers } from '../../utils/index.ts'
+import { GnProviderDialogBase, providerDialogBaseStyles, type PrReviewComment } from './gn-provider-dialog-base.ts'
+import './gn-modal.ts'
+import './gn-account-selector.ts'
 
-const log = loggers.github;
+export type { PrReviewComment }
+
+const log = loggers.github
 
 /**
  * How many entries each list tab asks GitHub for per page. A full page back
  * means there may be more, which is what puts the "Load more" button on screen.
  */
-const PR_PAGE_SIZE = 30;
-const ISSUE_PAGE_SIZE = 30;
-const RELEASE_PAGE_SIZE = 20;
-const WORKFLOW_PAGE_SIZE = 20;
+const PR_PAGE_SIZE = 30
+const ISSUE_PAGE_SIZE = 30
+const RELEASE_PAGE_SIZE = 20
+const WORKFLOW_PAGE_SIZE = 20
 
-type TabType = 'connection' | 'pull-requests' | 'issues' | 'releases' | 'actions' | 'create-pr' | 'create-issue' | 'create-release';
+type TabType = 'connection' | 'pull-requests' | 'issues' | 'releases' | 'actions' | 'create-pr' | 'create-issue' | 'create-release'
 
 @customElement('gn-github-dialog')
-export class GnGitHubDialog extends GnProviderDialogBase<
-  DetectedGitHubRepo,
-  GitHubConnectionStatus,
-  TabType
-> {
-  protected readonly providerDisplayName = 'GitHub';
-  protected readonly integrationType = 'github' as const;
+export class GnGitHubDialog extends GnProviderDialogBase<DetectedGitHubRepo, GitHubConnectionStatus, TabType> {
+  protected readonly providerDisplayName = 'GitHub'
+  protected readonly integrationType = 'github' as const
   static styles = [
     sharedStyles,
     providerDialogBaseStyles,
@@ -199,7 +185,9 @@ export class GnGitHubDialog extends GnProviderDialogBase<
       }
 
       @keyframes spin {
-        to { transform: rotate(360deg); }
+        to {
+          transform: rotate(360deg);
+        }
       }
 
       /* PR List */
@@ -490,8 +478,13 @@ export class GnGitHubDialog extends GnProviderDialogBase<
       }
 
       @keyframes pulse {
-        0%, 100% { opacity: 1; }
-        50% { opacity: 0.5; }
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.5;
+        }
       }
 
       .workflow-info {
@@ -637,250 +630,250 @@ export class GnGitHubDialog extends GnProviderDialogBase<
         color: var(--color-text-muted);
       }
     `,
-  ];
+  ]
 
-  @state() private pullRequests: PullRequestSummary[] = [];
-  @state() private workflowRuns: WorkflowRun[] = [];
-  @state() private issues: IssueSummary[] = [];
-  @state() private repoLabels: Label[] = [];
+  @state() private pullRequests: PullRequestSummary[] = []
+  @state() private workflowRuns: WorkflowRun[] = []
+  @state() private issues: IssueSummary[] = []
+  @state() private repoLabels: Label[] = []
   // Pagination cursors for the four list tabs. `hasMore*` is set when the last
   // page came back full; issues carry an explicit cursor from the backend
   // because a filtered page's length cannot signal whether more exist.
-  @state() private prPage = 1;
-  @state() private hasMorePrs = false;
-  @state() private issuesNextPage: number | null = null;
-  @state() private releasesPage = 1;
-  @state() private hasMoreReleases = false;
-  @state() private runsPage = 1;
-  @state() private hasMoreRuns = false;
-  @state() private isLoadingMorePrs = false;
-  @state() private isLoadingMoreRuns = false;
-  @state() private isLoadingMoreIssues = false;
-  @state() private isLoadingMoreReleases = false;
+  @state() private prPage = 1
+  @state() private hasMorePrs = false
+  @state() private issuesNextPage: number | null = null
+  @state() private releasesPage = 1
+  @state() private hasMoreReleases = false
+  @state() private runsPage = 1
+  @state() private hasMoreRuns = false
+  @state() private isLoadingMorePrs = false
+  @state() private isLoadingMoreRuns = false
+  @state() private isLoadingMoreIssues = false
+  @state() private isLoadingMoreReleases = false
   // Request generations, one per paged list. A restart (a filter change, a
   // reload after a create) supersedes an in-flight page load: the superseded
   // result must neither append to the list that replaced it nor overwrite its
   // cursor. Plain fields — they drive no rendering.
-  private prRequestId = 0;
-  private runsRequestId = 0;
-  private issuesRequestId = 0;
-  private releasesRequestId = 0;
-  @state() private tokenInput = '';
-  @state() private prFilter: 'open' | 'closed' | 'all' = 'open';
-  @state() private issueFilter: 'open' | 'closed' | 'all' = 'open';
+  private prRequestId = 0
+  private runsRequestId = 0
+  private issuesRequestId = 0
+  private releasesRequestId = 0
+  @state() private tokenInput = ''
+  @state() private prFilter: 'open' | 'closed' | 'all' = 'open'
+  @state() private issueFilter: 'open' | 'closed' | 'all' = 'open'
 
   // OAuth state
-  @state() private authMethod: 'oauth' | 'pat' | 'app' = 'oauth';
-  @state() private appId = '';
-  @state() private appPrivateKey = '';
-  @state() private appInstallationId = '';
-  @state() private appInstallations: import('../../services/credential.service.ts').AppInstallation[] = [];
-  @state() private loadingInstallations = false;
-  @state() private oauthState: OAuthFlowState = { status: 'idle' };
-  @state() private showOAuthPermissions = false;
-  @state() private includeWorkflowAccess = false;
-  private oauthUnsubscribe?: () => void;
-  private oauthTargetAccountId: string | null | undefined;
-  private oauthTargetWasAddingAccount: boolean | undefined;
-  private oauthPermissionRequest?: { workflowAccess: boolean; userId?: number };
-  private boundOAuthComplete = this.handleOAuthComplete.bind(this);
+  @state() private authMethod: 'oauth' | 'pat' | 'app' = 'oauth'
+  @state() private appId = ''
+  @state() private appPrivateKey = ''
+  @state() private appInstallationId = ''
+  @state() private appInstallations: import('../../services/credential.service.ts').AppInstallation[] = []
+  @state() private loadingInstallations = false
+  @state() private oauthState: OAuthFlowState = { status: 'idle' }
+  @state() private showOAuthPermissions = false
+  @state() private includeWorkflowAccess = false
+  private oauthUnsubscribe?: () => void
+  private oauthTargetAccountId: string | null | undefined
+  private oauthTargetWasAddingAccount: boolean | undefined
+  private oauthPermissionRequest?: { workflowAccess: boolean; userId?: number }
+  private boundOAuthComplete = this.handleOAuthComplete.bind(this)
 
   // Create PR form
-  @state() private createPrTitle = '';
-  @state() private createPrBody = '';
-  @state() private createPrHead = '';
-  @state() private createPrBase = '';
-  @state() private createPrDraft = false;
-  @state() private generatingPrDescription = false;
+  @state() private createPrTitle = ''
+  @state() private createPrBody = ''
+  @state() private createPrHead = ''
+  @state() private createPrBase = ''
+  @state() private createPrDraft = false
+  @state() private generatingPrDescription = false
 
   // Create Issue form
-  @state() private createIssueTitle = '';
-  @state() private createIssueBody = '';
-  @state() private createIssueLabels: string[] = [];
+  @state() private createIssueTitle = ''
+  @state() private createIssueBody = ''
+  @state() private createIssueLabels: string[] = []
 
   // Releases
-  @state() private releases: ReleaseSummary[] = [];
+  @state() private releases: ReleaseSummary[] = []
 
   // Create Release form
-  @state() private createReleaseTag = '';
-  @state() private createReleaseName = '';
-  @state() private createReleaseBody = '';
-  @state() private createReleasePrerelease = false;
-  @state() private createReleaseDraft = false;
-  @state() private createReleaseGenerateNotes = true;
+  @state() private createReleaseTag = ''
+  @state() private createReleaseName = ''
+  @state() private createReleaseBody = ''
+  @state() private createReleasePrerelease = false
+  @state() private createReleaseDraft = false
+  @state() private createReleaseGenerateNotes = true
 
   async connectedCallback(): Promise<void> {
-    super.connectedCallback();
+    super.connectedCallback()
 
     // Subscribe to OAuth state changes
-    this.oauthUnsubscribe = oauthService.onOAuthStateChange((state) => {
+    this.oauthUnsubscribe = oauthService.onOAuthStateChange(state => {
       if (state.provider === 'github') {
-        this.oauthState = state;
+        this.oauthState = state
         // A failed/denied sign-in clears the pending spinner — surface the error
         // so the user isn't left staring at a silently reset form (dead-end).
         if (state.status === 'error') {
-          this.error = state.error ?? 'GitHub sign-in failed';
-          showToast(this.error, 'error');
+          this.error = state.error ?? 'GitHub sign-in failed'
+          showToast(this.error, 'error')
           // The flow is over and can no longer emit `oauth-complete`, so release
           // the pinned target — otherwise a later completion would be attributed
           // to whichever account was selected when this failed flow started.
-          this.clearOAuthTarget();
+          this.clearOAuthTarget()
         }
       }
-    });
+    })
 
     // Listen for OAuth complete events
-    window.addEventListener('oauth-complete', this.boundOAuthComplete as unknown as EventListener);
+    window.addEventListener('oauth-complete', this.boundOAuthComplete as unknown as EventListener)
 
-    this.setupUnifiedProfileSubscription();
+    this.setupUnifiedProfileSubscription()
 
     if (this.open) {
-      await this.loadInitialData();
+      await this.loadInitialData()
     }
   }
 
   override disconnectedCallback(): void {
-    super.disconnectedCallback();
-    this.oauthUnsubscribe?.();
-    window.removeEventListener('oauth-complete', this.boundOAuthComplete as unknown as EventListener);
+    super.disconnectedCallback()
+    this.oauthUnsubscribe?.()
+    window.removeEventListener('oauth-complete', this.boundOAuthComplete as unknown as EventListener)
   }
 
   protected override onBeforeOpen(): void {
-    this.resetOAuthPermissions();
+    this.resetOAuthPermissions()
   }
 
   private resetOAuthPermissions(): void {
-    this.showOAuthPermissions = false;
-    this.includeWorkflowAccess = false;
+    this.showOAuthPermissions = false
+    this.includeWorkflowAccess = false
   }
 
   private toggleOAuthPermissions(): void {
-    this.showOAuthPermissions = !this.showOAuthPermissions;
-    this.includeWorkflowAccess = this.connectionStatus?.scopes.includes('workflow') ?? false;
-    this.error = null;
+    this.showOAuthPermissions = !this.showOAuthPermissions
+    this.includeWorkflowAccess = this.connectionStatus?.scopes.includes('workflow') ?? false
+    this.error = null
   }
 
   protected resetProviderRepoScopedState(): void {
-    this.createPrTitle = '';
-    this.createPrBody = '';
-    this.createPrHead = '';
-    this.createPrBase = '';
-    this.createPrDraft = false;
-    this.generatingPrDescription = false;
-    this.createIssueTitle = '';
-    this.createIssueBody = '';
-    this.createIssueLabels = [];
-    this.createReleaseTag = '';
-    this.createReleaseName = '';
-    this.createReleaseBody = '';
-    this.createReleasePrerelease = false;
-    this.createReleaseDraft = false;
-    this.createReleaseGenerateNotes = true;
-    this.pullRequests = [];
-    this.workflowRuns = [];
-    this.issues = [];
-    this.repoLabels = [];
-    this.releases = [];
-    this.prPage = 1;
-    this.hasMorePrs = false;
-    this.isLoadingMorePrs = false;
-    this.prRequestId++;
-    this.issuesNextPage = null;
-    this.isLoadingMoreIssues = false;
-    this.issuesRequestId++;
-    this.releasesPage = 1;
-    this.hasMoreReleases = false;
-    this.isLoadingMoreReleases = false;
-    this.releasesRequestId++;
-    this.runsPage = 1;
-    this.hasMoreRuns = false;
-    this.isLoadingMoreRuns = false;
-    this.runsRequestId++;
+    this.createPrTitle = ''
+    this.createPrBody = ''
+    this.createPrHead = ''
+    this.createPrBase = ''
+    this.createPrDraft = false
+    this.generatingPrDescription = false
+    this.createIssueTitle = ''
+    this.createIssueBody = ''
+    this.createIssueLabels = []
+    this.createReleaseTag = ''
+    this.createReleaseName = ''
+    this.createReleaseBody = ''
+    this.createReleasePrerelease = false
+    this.createReleaseDraft = false
+    this.createReleaseGenerateNotes = true
+    this.pullRequests = []
+    this.workflowRuns = []
+    this.issues = []
+    this.repoLabels = []
+    this.releases = []
+    this.prPage = 1
+    this.hasMorePrs = false
+    this.isLoadingMorePrs = false
+    this.prRequestId++
+    this.issuesNextPage = null
+    this.isLoadingMoreIssues = false
+    this.issuesRequestId++
+    this.releasesPage = 1
+    this.hasMoreReleases = false
+    this.isLoadingMoreReleases = false
+    this.releasesRequestId++
+    this.runsPage = 1
+    this.hasMoreRuns = false
+    this.isLoadingMoreRuns = false
+    this.runsRequestId++
   }
 
   protected async loadInitialData(workflowReauthorization?: { remote?: string }): Promise<void> {
-    const generation = ++this.loadGeneration;
-    this.initInFlight = true;
-    this.isLoading = true;
-    this.error = null;
+    const generation = ++this.loadGeneration
+    this.initInFlight = true
+    this.isLoading = true
+    this.error = null
 
     try {
-      log.debug('loadInitialData starting');
+      log.debug('loadInitialData starting')
 
       // Ensure unified profiles are loaded
-      await unifiedProfileService.loadUnifiedProfiles();
-      if (generation !== this.loadGeneration) return;
+      await unifiedProfileService.loadUnifiedProfiles()
+      if (generation !== this.loadGeneration) return
 
       // Load the profile for this repository to set activeProfile
       if (this.repositoryPath) {
-        await unifiedProfileService.loadUnifiedProfileForRepository(this.repositoryPath);
-        if (generation !== this.loadGeneration) return;
+        await unifiedProfileService.loadUnifiedProfileForRepository(this.repositoryPath)
+        if (generation !== this.loadGeneration) return
       }
 
       // Re-sync local state with store after loading
-      const state = unifiedProfileStore.getState();
+      const state = unifiedProfileStore.getState()
       log.debug('Store state', {
         hasActiveProfile: !!state.activeProfile,
         activeProfileId: state.activeProfile?.id,
         globalAccountsCount: state.accounts?.length ?? 0,
-        githubAccounts: state.accounts?.filter((a) => a.integrationType === 'github').length ?? 0,
-      });
+        githubAccounts: state.accounts?.filter(a => a.integrationType === 'github').length ?? 0,
+      })
 
-      this.accounts = getAccountsByType('github');
-      log.debug('Loaded accounts', this.accounts.map(a => ({ id: a.id, name: a.name })));
+      this.accounts = getAccountsByType('github')
+      log.debug(
+        'Loaded accounts',
+        this.accounts.map(a => ({ id: a.id, name: a.name })),
+      )
       if (workflowReauthorization && this.repositoryPath) {
-        const repoPath = this.repositoryPath;
-        const remote = workflowReauthorization.remote ?? (await gitService.getPushRemote(repoPath)).data;
-        const { account } = await resolveRepoAccount(repoPath, 'github', remote);
-        if (generation !== this.loadGeneration || repoPath !== this.repositoryPath) return;
+        const repoPath = this.repositoryPath
+        const remote = workflowReauthorization.remote ?? (await gitService.getPushRemote(repoPath)).data
+        const { account } = await resolveRepoAccount(repoPath, 'github', remote)
+        if (generation !== this.loadGeneration || repoPath !== this.repositoryPath) return
         if (account && this.accounts.some(candidate => candidate.id === account.id)) {
-          this.selectedAccountId = account.id;
+          this.selectedAccountId = account.id
         }
       }
       // Only auto-derive if nothing is selected (fresh open clears it in
       // `updated()`). Manual switches set selectedAccountId before calling
       // loadInitialData(), and must not be overwritten.
       if (this.accounts.length > 0 && !this.selectedAccountId && !this.isAddingAccount) {
-        const preferred = getActiveProfilePreferredAccount('github')
-          ?? selectDefaultGlobalAccount('github');
-        this.selectedAccountId = preferred?.id ?? this.accounts[0]?.id ?? null;
-        log.debug('Selected account', { accountId: this.selectedAccountId });
+        const preferred = getActiveProfilePreferredAccount('github') ?? selectDefaultGlobalAccount('github')
+        this.selectedAccountId = preferred?.id ?? this.accounts[0]?.id ?? null
+        log.debug('Selected account', { accountId: this.selectedAccountId })
       }
 
       if (!this.isAddingAccount) {
-        await this.checkConnection();
-        if (generation !== this.loadGeneration) return;
+        await this.checkConnection()
+        if (generation !== this.loadGeneration) return
       }
       if (this.repositoryPath) {
-        await this.detectRepo(!workflowReauthorization);
+        await this.detectRepo(!workflowReauthorization)
       }
     } catch (err) {
-      if (generation !== this.loadGeneration) return;
-      this.error = err instanceof Error ? err.message : 'Failed to load data';
+      if (generation !== this.loadGeneration) return
+      this.error = err instanceof Error ? err.message : 'Failed to load data'
     } finally {
       if (generation === this.loadGeneration) {
-        this.initInFlight = false;
-        this.isLoading = false;
-        this.isDetectingRepo = false;
+        this.initInFlight = false
+        this.isLoading = false
+        this.isDetectingRepo = false
       }
     }
   }
 
   private async checkConnection(): Promise<void> {
-    const generation = this.loadGeneration;
-    const accountId = this.selectedAccountId;
-    const isCurrent = () =>
-      generation === this.loadGeneration &&
-      this.selectedAccountId === accountId;
+    const generation = this.loadGeneration
+    const accountId = this.selectedAccountId
+    const isCurrent = () => generation === this.loadGeneration && this.selectedAccountId === accountId
     try {
       // Get token for selected account (or legacy token if no account)
-      const token = await this.getSelectedAccountToken();
-      if (!isCurrent()) return;
-      const result = await gitService.checkGitHubConnectionWithToken(token);
-      if (!isCurrent()) return;
+      const token = await this.getSelectedAccountToken()
+      if (!isCurrent()) return
+      const result = await gitService.checkGitHubConnectionWithToken(token)
+      if (!isCurrent()) return
       if (result.success && result.data) {
-        this.connectionStatus = result.data;
-        this.syncSharedConnectionStatus(result.data.connected);
+        this.connectionStatus = result.data
+        this.syncSharedConnectionStatus(result.data.connected)
         // Update cached user in global account if connected
         if (this.selectedAccountId && result.data.connected && result.data.user) {
           await unifiedProfileService.updateGlobalAccountCachedUser(this.selectedAccountId, {
@@ -888,62 +881,56 @@ export class GnGitHubDialog extends GnProviderDialogBase<
             displayName: result.data.user.name ?? null,
             email: result.data.user.email ?? null,
             avatarUrl: result.data.user.avatarUrl ?? null,
-          });
+          })
         }
       } else if (!result.success) {
-        this.error = result.error?.message ?? 'Failed to check connection';
-        this.connectionStatus = { connected: false, user: null, scopes: [] };
-        this.syncSharedConnectionStatus(false);
+        this.error = result.error?.message ?? 'Failed to check connection'
+        this.connectionStatus = { connected: false, user: null, scopes: [] }
+        this.syncSharedConnectionStatus(false)
       } else {
-        this.error = 'Failed to verify connection';
-        this.connectionStatus = { connected: false, user: null, scopes: [] };
-        this.syncSharedConnectionStatus(false);
+        this.error = 'Failed to verify connection'
+        this.connectionStatus = { connected: false, user: null, scopes: [] }
+        this.syncSharedConnectionStatus(false)
       }
     } catch (err) {
-      if (!isCurrent()) return;
-      this.error = err instanceof Error ? err.message : 'Failed to check connection';
-      this.connectionStatus = { connected: false, user: null, scopes: [] };
-      this.syncSharedConnectionStatus(false);
+      if (!isCurrent()) return
+      this.error = err instanceof Error ? err.message : 'Failed to check connection'
+      this.connectionStatus = { connected: false, user: null, scopes: [] }
+      this.syncSharedConnectionStatus(false)
     }
   }
 
   /**
    * Get the token for the currently selected account
    */
-  private async getSelectedAccountToken(
-    targetAccountId: string | null = this.selectedAccountId,
-  ): Promise<string | null> {
+  private async getSelectedAccountToken(targetAccountId: string | null = this.selectedAccountId): Promise<string | null> {
     if (targetAccountId) {
-      return credentialService.getFreshAccountToken(
-        'github',
-        targetAccountId,
-        'github'
-      );
+      return credentialService.getFreshAccountToken('github', targetAccountId, 'github')
     }
-    return null;
+    return null
   }
 
   /**
    * Handle account selection change
    */
   private async handleAccountChange(e: CustomEvent<{ account: IntegrationAccount }>): Promise<void> {
-    const { account } = e.detail;
+    const { account } = e.detail
     // The user explicitly selected an existing account, so we're no longer
     // adding a new one — re-enable the subscription's auto-apply branch.
-    this.beginAccountSwitch(account.id);
-    this.resetOAuthPermissions();
-    this.tokenInput = '';
-    this.prRequestId++;
-    this.runsRequestId++;
-    this.issuesRequestId++;
-    this.releasesRequestId++;
-    this.isLoadingMorePrs = false;
-    this.isLoadingMoreRuns = false;
-    this.isLoadingMoreIssues = false;
-    this.isLoadingMoreReleases = false;
+    this.beginAccountSwitch(account.id)
+    this.resetOAuthPermissions()
+    this.tokenInput = ''
+    this.prRequestId++
+    this.runsRequestId++
+    this.issuesRequestId++
+    this.releasesRequestId++
+    this.isLoadingMorePrs = false
+    this.isLoadingMoreRuns = false
+    this.isLoadingMoreIssues = false
+    this.isLoadingMoreReleases = false
 
     // Re-check connection with new account
-    await this.loadInitialData();
+    await this.loadInitialData()
   }
 
   /**
@@ -954,24 +941,24 @@ export class GnGitHubDialog extends GnProviderDialogBase<
     // selectedAccountId is essential — without it handleSaveToken would write
     // the new token onto the previously-selected account instead of creating
     // a new one, leaving the user with no way to add additional accounts.
-    this.beginAddAccount();
-    this.resetOAuthPermissions();
-    this.prRequestId++;
-    this.runsRequestId++;
-    this.issuesRequestId++;
-    this.releasesRequestId++;
-    this.isLoadingMorePrs = false;
-    this.isLoadingMoreRuns = false;
-    this.isLoadingMoreIssues = false;
-    this.isLoadingMoreReleases = false;
-    this.tokenInput = '';
+    this.beginAddAccount()
+    this.resetOAuthPermissions()
+    this.prRequestId++
+    this.runsRequestId++
+    this.issuesRequestId++
+    this.releasesRequestId++
+    this.isLoadingMorePrs = false
+    this.isLoadingMoreRuns = false
+    this.isLoadingMoreIssues = false
+    this.isLoadingMoreReleases = false
+    this.tokenInput = ''
   }
 
   protected async detectRepo(loadData = true): Promise<void> {
     if (!this.repositoryPath) {
-      this.detectGeneration++;
-      this.isDetectingRepo = false;
-      return;
+      this.detectGeneration++
+      this.isDetectingRepo = false
+      return
     }
 
     // The dialog outlives the repository -- it stays open when the last tab
@@ -979,44 +966,34 @@ export class GnGitHubDialog extends GnProviderDialogBase<
     // changed. Dropping the stale result stops the closed (or previously
     // selected) repository from being re-detected and re-loaded over the
     // current one.
-    const requestedPath = this.repositoryPath;
-    const repoGen = this.repoGeneration;
-    const detectGen = ++this.detectGeneration;
-    this.detectedRepo = null;
-    this.isDetectingRepo = true;
+    const requestedPath = this.repositoryPath
+    const repoGen = this.repoGeneration
+    const detectGen = ++this.detectGeneration
+    this.detectedRepo = null
+    this.isDetectingRepo = true
     try {
-      const result = await gitService.detectGitHubRepo(requestedPath);
-      if (
-        this.repositoryPath !== requestedPath ||
-        this.repoGeneration !== repoGen ||
-        this.detectGeneration !== detectGen
-      ) {
-        return;
+      const result = await gitService.detectGitHubRepo(requestedPath)
+      if (this.repositoryPath !== requestedPath || this.repoGeneration !== repoGen || this.detectGeneration !== detectGen) {
+        return
       }
-      this.isDetectingRepo = false;
+      this.isDetectingRepo = false
       if (result.success && result.data) {
-        this.detectedRepo = result.data;
+        this.detectedRepo = result.data
         // SAFETY: IPC calls are batched with Promise.all to avoid N+1 sequential calls.
         if (loadData && !this.isAddingAccount && this.connectionStatus?.connected) {
-          await Promise.all([
-            this.loadPullRequests(),
-            this.loadWorkflowRuns(),
-            this.loadIssues(),
-            this.loadLabels(),
-            this.loadReleases(),
-          ]);
+          await Promise.all([this.loadPullRequests(), this.loadWorkflowRuns(), this.loadIssues(), this.loadLabels(), this.loadReleases()])
         }
       } else {
-        this.detectedRepo = null;
+        this.detectedRepo = null
         if (!result.success) {
           // A genuine backend failure (not merely "this isn't a GitHub repo", which
           // surfaces as success with null data) must not fail silently.
-          this.error = result.error?.message ?? 'Failed to detect GitHub repository';
+          this.error = result.error?.message ?? 'Failed to detect GitHub repository'
         }
       }
     } finally {
       if (this.detectGeneration === detectGen) {
-        this.isDetectingRepo = false;
+        this.isDetectingRepo = false
       }
     }
   }
@@ -1027,104 +1004,73 @@ export class GnGitHubDialog extends GnProviderDialogBase<
    * change, or the initial load).
    */
   private async loadPullRequests(providedToken?: string, append = false): Promise<void> {
-    if (!this.detectedRepo || !this.connectionStatus?.connected) return;
+    if (!this.detectedRepo || !this.connectionStatus?.connected) return
 
-    const targetRepoPath = this.repositoryPath;
-    const targetDetectedRepo = this.detectedRepo;
-    const targetAccountId = this.selectedAccountId;
-    const requestedPage = append ? this.prPage + 1 : 1;
-    const requestId = ++this.prRequestId;
+    const targetRepoPath = this.repositoryPath
+    const targetDetectedRepo = this.detectedRepo
+    const targetAccountId = this.selectedAccountId
+    const requestedPage = append ? this.prPage + 1 : 1
+    const requestId = ++this.prRequestId
     // Appending must not swap the rendered list for the "Loading…" placeholder,
     // so it uses its own flag.
     if (append) {
-      this.isLoadingMorePrs = true;
+      this.isLoadingMorePrs = true
     } else {
-      this.isLoadingMorePrs = false;
-      this.isLoading = true;
+      this.isLoadingMorePrs = false
+      this.isLoading = true
     }
-    this.error = null;
+    this.error = null
 
     try {
-      const token = providedToken ?? await this.getSelectedAccountToken();
-      const result = await gitService.listPullRequests(
-        targetDetectedRepo.owner,
-        targetDetectedRepo.repo,
-        this.prFilter,
-        PR_PAGE_SIZE,
-        requestedPage,
-        token
-      );
+      const token = providedToken ?? (await this.getSelectedAccountToken())
+      const result = await gitService.listPullRequests(targetDetectedRepo.owner, targetDetectedRepo.repo, this.prFilter, PR_PAGE_SIZE, requestedPage, token)
 
-      if (
-        requestId !== this.prRequestId ||
-        this.repositoryPath !== targetRepoPath ||
-        this.detectedRepo !== targetDetectedRepo ||
-        this.selectedAccountId !== targetAccountId
-      ) {
-        return;
+      if (requestId !== this.prRequestId || this.repositoryPath !== targetRepoPath || this.detectedRepo !== targetDetectedRepo || this.selectedAccountId !== targetAccountId) {
+        return
       }
       if (result.success && result.data) {
-        this.pullRequests = append ? [...this.pullRequests, ...result.data] : result.data;
-        this.prPage = requestedPage;
-        this.hasMorePrs = result.data.length === PR_PAGE_SIZE;
+        this.pullRequests = append ? [...this.pullRequests, ...result.data] : result.data
+        this.prPage = requestedPage
+        this.hasMorePrs = result.data.length === PR_PAGE_SIZE
       } else {
         // Leave the loaded pages, page cursor and hasMore flag alone so the
         // button stays put for a retry.
-        this.error = result.error?.message ?? 'Failed to load pull requests';
+        this.error = result.error?.message ?? 'Failed to load pull requests'
       }
     } catch (err) {
-      if (
-        requestId !== this.prRequestId ||
-        this.repositoryPath !== targetRepoPath ||
-        this.detectedRepo !== targetDetectedRepo ||
-        this.selectedAccountId !== targetAccountId
-      ) {
-        return;
+      if (requestId !== this.prRequestId || this.repositoryPath !== targetRepoPath || this.detectedRepo !== targetDetectedRepo || this.selectedAccountId !== targetAccountId) {
+        return
       }
-      this.error = err instanceof Error ? err.message : 'Failed to load pull requests';
+      this.error = err instanceof Error ? err.message : 'Failed to load pull requests'
     } finally {
       if (requestId === this.prRequestId && this.selectedAccountId === targetAccountId) {
         if (append) {
-          this.isLoadingMorePrs = false;
+          this.isLoadingMorePrs = false
         } else {
-          this.isLoading = false;
+          this.isLoading = false
         }
       }
     }
   }
 
   protected getCommentsOutboundHost(): string {
-    return 'api.github.com';
+    return 'api.github.com'
   }
 
-  protected async getTokenForComments(
-    targetAccountId: string | null,
-  ): Promise<string | null | undefined> {
-    return this.getSelectedAccountToken(targetAccountId);
+  protected async getTokenForComments(targetAccountId: string | null): Promise<string | null | undefined> {
+    return this.getSelectedAccountToken(targetAccountId)
   }
 
-  protected fetchPrComments(
-    repo: DetectedGitHubRepo,
-    prNumber: number,
-    token: string | null | undefined,
-  ) {
+  protected fetchPrComments(repo: DetectedGitHubRepo, prNumber: number, token: string | null | undefined) {
     return invokeCommand<PrReviewComment[]>('get_github_pr_comments', {
       owner: repo.owner,
       repo: repo.repo,
       pullNumber: prNumber,
       token,
-    });
+    })
   }
 
-  protected postPrComment(
-    repo: DetectedGitHubRepo,
-    prNumber: number,
-    body: string,
-    path: string | undefined,
-    line: number | undefined,
-    commitId: string | undefined,
-    token: string | null | undefined,
-  ) {
+  protected postPrComment(repo: DetectedGitHubRepo, prNumber: number, body: string, path: string | undefined, line: number | undefined, commitId: string | undefined, token: string | null | undefined) {
     return invokeCommand<PrReviewComment>('add_github_pr_comment', {
       owner: repo.owner,
       repo: repo.repo,
@@ -1134,65 +1080,48 @@ export class GnGitHubDialog extends GnProviderDialogBase<
       line,
       commitId,
       token,
-    });
+    })
   }
 
   /** Load workflow runs; see `loadPullRequests` for what `append` means. */
   private async loadWorkflowRuns(providedToken?: string, append = false): Promise<void> {
-    if (!this.detectedRepo || !this.connectionStatus?.connected) return;
+    if (!this.detectedRepo || !this.connectionStatus?.connected) return
 
-    const targetRepoPath = this.repositoryPath;
-    const targetDetectedRepo = this.detectedRepo;
-    const targetAccountId = this.selectedAccountId;
-    const requestedPage = append ? this.runsPage + 1 : 1;
-    const requestId = ++this.runsRequestId;
-    this.isLoadingMoreRuns = append;
+    const targetRepoPath = this.repositoryPath
+    const targetDetectedRepo = this.detectedRepo
+    const targetAccountId = this.selectedAccountId
+    const requestedPage = append ? this.runsPage + 1 : 1
+    const requestId = ++this.runsRequestId
+    this.isLoadingMoreRuns = append
     // Same as loadPullRequests: a load that succeeds must not leave the
     // previous attempt's banner standing.
-    this.error = null;
+    this.error = null
 
     try {
-      const token = providedToken ?? await this.getSelectedAccountToken();
-      const result = await gitService.getWorkflowRuns(
-        targetDetectedRepo.owner,
-        targetDetectedRepo.repo,
-        undefined,
-        WORKFLOW_PAGE_SIZE,
-        requestedPage,
-        token
-      );
+      const token = providedToken ?? (await this.getSelectedAccountToken())
+      const result = await gitService.getWorkflowRuns(targetDetectedRepo.owner, targetDetectedRepo.repo, undefined, WORKFLOW_PAGE_SIZE, requestedPage, token)
 
-      if (
-        requestId !== this.runsRequestId ||
-        this.repositoryPath !== targetRepoPath ||
-        this.detectedRepo !== targetDetectedRepo ||
-        this.selectedAccountId !== targetAccountId
-      ) {
-        return;
+      if (requestId !== this.runsRequestId || this.repositoryPath !== targetRepoPath || this.detectedRepo !== targetDetectedRepo || this.selectedAccountId !== targetAccountId) {
+        return
       }
       if (result.success && result.data) {
-        this.workflowRuns = append ? [...this.workflowRuns, ...result.data] : result.data;
-        this.runsPage = requestedPage;
-        this.hasMoreRuns = result.data.length === WORKFLOW_PAGE_SIZE;
+        this.workflowRuns = append ? [...this.workflowRuns, ...result.data] : result.data
+        this.runsPage = requestedPage
+        this.hasMoreRuns = result.data.length === WORKFLOW_PAGE_SIZE
       } else if (!result.success) {
         // Use the shared error banner (like loadPullRequests) rather than a
         // toast, so a shared failure across the batched loads doesn't stack
         // four near-identical toasts on open.
-        this.error = result.error?.message ?? 'Failed to load workflow runs';
+        this.error = result.error?.message ?? 'Failed to load workflow runs'
       }
     } catch (err) {
-      if (
-        requestId !== this.runsRequestId ||
-        this.repositoryPath !== targetRepoPath ||
-        this.detectedRepo !== targetDetectedRepo ||
-        this.selectedAccountId !== targetAccountId
-      ) {
-        return;
+      if (requestId !== this.runsRequestId || this.repositoryPath !== targetRepoPath || this.detectedRepo !== targetDetectedRepo || this.selectedAccountId !== targetAccountId) {
+        return
       }
-      this.error = err instanceof Error ? err.message : 'Failed to load workflow runs';
+      this.error = err instanceof Error ? err.message : 'Failed to load workflow runs'
     } finally {
       if (append && requestId === this.runsRequestId && this.selectedAccountId === targetAccountId) {
-        this.isLoadingMoreRuns = false;
+        this.isLoadingMoreRuns = false
       }
     }
   }
@@ -1203,196 +1132,149 @@ export class GnGitHubDialog extends GnProviderDialogBase<
    * mixes in pull requests and a page of them yields no issues at all.
    */
   private async loadIssues(providedToken?: string, append = false): Promise<void> {
-    if (!this.detectedRepo || !this.connectionStatus?.connected) return;
+    if (!this.detectedRepo || !this.connectionStatus?.connected) return
 
-    const targetRepoPath = this.repositoryPath;
-    const targetDetectedRepo = this.detectedRepo;
-    const targetAccountId = this.selectedAccountId;
-    const requestedPage = append ? (this.issuesNextPage ?? 1) : 1;
-    const requestId = ++this.issuesRequestId;
-    this.isLoadingMoreIssues = append;
-    this.error = null;
+    const targetRepoPath = this.repositoryPath
+    const targetDetectedRepo = this.detectedRepo
+    const targetAccountId = this.selectedAccountId
+    const requestedPage = append ? (this.issuesNextPage ?? 1) : 1
+    const requestId = ++this.issuesRequestId
+    this.isLoadingMoreIssues = append
+    this.error = null
 
     try {
-      const token = providedToken ?? await this.getSelectedAccountToken();
-      const result = await gitService.listIssues(
-        targetDetectedRepo.owner,
-        targetDetectedRepo.repo,
-        this.issueFilter,
-        undefined,
-        ISSUE_PAGE_SIZE,
-        requestedPage,
-        token
-      );
+      const token = providedToken ?? (await this.getSelectedAccountToken())
+      const result = await gitService.listIssues(targetDetectedRepo.owner, targetDetectedRepo.repo, this.issueFilter, undefined, ISSUE_PAGE_SIZE, requestedPage, token)
 
-      if (
-        requestId !== this.issuesRequestId ||
-        this.repositoryPath !== targetRepoPath ||
-        this.detectedRepo !== targetDetectedRepo ||
-        this.selectedAccountId !== targetAccountId
-      ) {
-        return;
+      if (requestId !== this.issuesRequestId || this.repositoryPath !== targetRepoPath || this.detectedRepo !== targetDetectedRepo || this.selectedAccountId !== targetAccountId) {
+        return
       }
       if (result.success && result.data) {
-        this.issues = append ? [...this.issues, ...result.data.issues] : result.data.issues;
-        this.issuesNextPage = result.data.nextPage ?? null;
+        this.issues = append ? [...this.issues, ...result.data.issues] : result.data.issues
+        this.issuesNextPage = result.data.nextPage ?? null
       } else if (!result.success) {
-        this.error = result.error?.message ?? 'Failed to load issues';
+        this.error = result.error?.message ?? 'Failed to load issues'
       }
     } catch (err) {
-      if (
-        requestId !== this.issuesRequestId ||
-        this.repositoryPath !== targetRepoPath ||
-        this.detectedRepo !== targetDetectedRepo ||
-        this.selectedAccountId !== targetAccountId
-      ) {
-        return;
+      if (requestId !== this.issuesRequestId || this.repositoryPath !== targetRepoPath || this.detectedRepo !== targetDetectedRepo || this.selectedAccountId !== targetAccountId) {
+        return
       }
-      this.error = err instanceof Error ? err.message : 'Failed to load issues';
+      this.error = err instanceof Error ? err.message : 'Failed to load issues'
     } finally {
       if (append && requestId === this.issuesRequestId && this.selectedAccountId === targetAccountId) {
-        this.isLoadingMoreIssues = false;
+        this.isLoadingMoreIssues = false
       }
     }
   }
 
   private async loadLabels(providedToken?: string): Promise<void> {
-    if (!this.detectedRepo || !this.connectionStatus?.connected) return;
+    if (!this.detectedRepo || !this.connectionStatus?.connected) return
 
-    const targetRepoPath = this.repositoryPath;
-    const targetDetectedRepo = this.detectedRepo;
-    const targetAccountId = this.selectedAccountId;
+    const targetRepoPath = this.repositoryPath
+    const targetDetectedRepo = this.detectedRepo
+    const targetAccountId = this.selectedAccountId
 
     try {
-      const token = providedToken ?? await this.getSelectedAccountToken();
-      const result = await gitService.getRepoLabels(
-        targetDetectedRepo.owner,
-        targetDetectedRepo.repo,
-        undefined,
-        token
-      );
-      if (
-        this.repositoryPath !== targetRepoPath ||
-        this.detectedRepo !== targetDetectedRepo ||
-        this.selectedAccountId !== targetAccountId
-      ) {
-        return;
+      const token = providedToken ?? (await this.getSelectedAccountToken())
+      const result = await gitService.getRepoLabels(targetDetectedRepo.owner, targetDetectedRepo.repo, undefined, token)
+      if (this.repositoryPath !== targetRepoPath || this.detectedRepo !== targetDetectedRepo || this.selectedAccountId !== targetAccountId) {
+        return
       }
 
       if (result.success && result.data) {
-        this.repoLabels = result.data;
+        this.repoLabels = result.data
       } else if (!result.success) {
-        this.error = result.error?.message ?? 'Failed to load labels';
+        this.error = result.error?.message ?? 'Failed to load labels'
       }
     } catch (err) {
-      if (
-        this.repositoryPath !== targetRepoPath ||
-        this.detectedRepo !== targetDetectedRepo ||
-        this.selectedAccountId !== targetAccountId
-      ) {
-        return;
+      if (this.repositoryPath !== targetRepoPath || this.detectedRepo !== targetDetectedRepo || this.selectedAccountId !== targetAccountId) {
+        return
       }
-      this.error = err instanceof Error ? err.message : 'Failed to load labels';
+      this.error = err instanceof Error ? err.message : 'Failed to load labels'
     }
   }
 
   /** Load releases; see `loadPullRequests` for what `append` means. */
   private async loadReleases(providedToken?: string, append = false): Promise<void> {
-    if (!this.detectedRepo || !this.connectionStatus?.connected) return;
+    if (!this.detectedRepo || !this.connectionStatus?.connected) return
 
-    const targetRepoPath = this.repositoryPath;
-    const targetDetectedRepo = this.detectedRepo;
-    const targetAccountId = this.selectedAccountId;
-    const requestedPage = append ? this.releasesPage + 1 : 1;
-    const requestId = ++this.releasesRequestId;
-    this.isLoadingMoreReleases = append;
-    this.error = null;
+    const targetRepoPath = this.repositoryPath
+    const targetDetectedRepo = this.detectedRepo
+    const targetAccountId = this.selectedAccountId
+    const requestedPage = append ? this.releasesPage + 1 : 1
+    const requestId = ++this.releasesRequestId
+    this.isLoadingMoreReleases = append
+    this.error = null
 
     try {
-      const token = providedToken ?? await this.getSelectedAccountToken();
-      const result = await gitService.listReleases(
-        targetDetectedRepo.owner,
-        targetDetectedRepo.repo,
-        RELEASE_PAGE_SIZE,
-        requestedPage,
-        token
-      );
+      const token = providedToken ?? (await this.getSelectedAccountToken())
+      const result = await gitService.listReleases(targetDetectedRepo.owner, targetDetectedRepo.repo, RELEASE_PAGE_SIZE, requestedPage, token)
 
-      if (
-        requestId !== this.releasesRequestId ||
-        this.repositoryPath !== targetRepoPath ||
-        this.detectedRepo !== targetDetectedRepo ||
-        this.selectedAccountId !== targetAccountId
-      ) {
-        return;
+      if (requestId !== this.releasesRequestId || this.repositoryPath !== targetRepoPath || this.detectedRepo !== targetDetectedRepo || this.selectedAccountId !== targetAccountId) {
+        return
       }
       if (result.success && result.data) {
-        this.releases = append ? [...this.releases, ...result.data] : result.data;
-        this.releasesPage = requestedPage;
-        this.hasMoreReleases = result.data.length === RELEASE_PAGE_SIZE;
+        this.releases = append ? [...this.releases, ...result.data] : result.data
+        this.releasesPage = requestedPage
+        this.hasMoreReleases = result.data.length === RELEASE_PAGE_SIZE
       } else if (!result.success) {
-        this.error = result.error?.message ?? 'Failed to load releases';
+        this.error = result.error?.message ?? 'Failed to load releases'
       }
     } catch (err) {
-      if (
-        requestId !== this.releasesRequestId ||
-        this.repositoryPath !== targetRepoPath ||
-        this.detectedRepo !== targetDetectedRepo ||
-        this.selectedAccountId !== targetAccountId
-      ) {
-        return;
+      if (requestId !== this.releasesRequestId || this.repositoryPath !== targetRepoPath || this.detectedRepo !== targetDetectedRepo || this.selectedAccountId !== targetAccountId) {
+        return
       }
-      this.error = err instanceof Error ? err.message : 'Failed to load releases';
+      this.error = err instanceof Error ? err.message : 'Failed to load releases'
     } finally {
       if (append && requestId === this.releasesRequestId && this.selectedAccountId === targetAccountId) {
-        this.isLoadingMoreReleases = false;
+        this.isLoadingMoreReleases = false
       }
     }
   }
 
   private async handleStartOAuth(): Promise<void> {
-    if (this.oauthPermissionRequest) return;
-    const clientId = getClientId('github');
+    if (this.oauthPermissionRequest) return
+    const clientId = getClientId('github')
     if (!clientId) {
-      this.error = 'GitHub OAuth is not configured. Please use a Personal Access Token.';
-      this.authMethod = 'pat';
-      return;
+      this.error = 'GitHub OAuth is not configured. Please use a Personal Access Token.'
+      this.authMethod = 'pat'
+      return
     }
 
-    this.error = null;
-    this.oauthTargetAccountId = this.selectedAccountId;
-    this.oauthTargetWasAddingAccount = this.isAddingAccount;
+    this.error = null
+    this.oauthTargetAccountId = this.selectedAccountId
+    this.oauthTargetWasAddingAccount = this.isAddingAccount
     this.oauthPermissionRequest = {
       workflowAccess: this.includeWorkflowAccess,
       userId: this.connectionStatus?.user?.id,
-    };
+    }
     // `startOAuth` never rejects — it reports failure through the OAuth state
     // subscriber — so the pinned target is cleared there, not here.
-    await oauthService.startOAuth('github', clientId, undefined, this.includeWorkflowAccess);
+    await oauthService.startOAuth('github', clientId, undefined, this.includeWorkflowAccess)
   }
 
   public async startWorkflowReauthorization(remote?: string): Promise<void> {
-    if (this.isOAuthPending || this.oauthPermissionRequest) return;
+    if (this.isOAuthPending || this.oauthPermissionRequest) return
 
-    this.activeTab = 'connection';
-    this.authMethod = 'oauth';
-    this.showOAuthPermissions = true;
-    this.includeWorkflowAccess = true;
-    this.isAddingAccount = false;
-    this.selectedAccountId = null;
-    this.connectionStatus = null;
+    this.activeTab = 'connection'
+    this.authMethod = 'oauth'
+    this.showOAuthPermissions = true
+    this.includeWorkflowAccess = true
+    this.isAddingAccount = false
+    this.selectedAccountId = null
+    this.connectionStatus = null
 
-    const repoPath = this.repositoryPath;
-    const generation = this.loadGeneration + 1;
-    await this.loadInitialData({ remote });
-    if (!this.open || repoPath !== this.repositoryPath || generation !== this.loadGeneration) return;
+    const repoPath = this.repositoryPath
+    const generation = this.loadGeneration + 1
+    await this.loadInitialData({ remote })
+    if (!this.open || repoPath !== this.repositoryPath || generation !== this.loadGeneration) return
     if (this.isAppConnection(this.selectedAccountId)) {
-      this.showOAuthPermissions = false;
-      this.error = 'Select the GitHub OAuth account you use for this push, then change its permissions.';
-      return;
+      this.showOAuthPermissions = false
+      this.error = 'Select the GitHub OAuth account you use for this push, then change its permissions.'
+      return
     }
 
-    await this.handleStartOAuth();
+    await this.handleStartOAuth()
   }
 
   /**
@@ -1402,97 +1284,89 @@ export class GnGitHubDialog extends GnProviderDialogBase<
    * form can never stay stuck if there is no pending entry to cancel.
    */
   private handleCancelOAuth(): void {
-    oauthService.cancelOAuth('github');
-    this.oauthState = { status: 'idle' };
-    this.error = null;
+    oauthService.cancelOAuth('github')
+    this.oauthState = { status: 'idle' }
+    this.error = null
     // Abandoned flow: release the pinned target so a stray late completion
     // can't be attributed to the account this flow started on.
-    this.clearOAuthTarget();
+    this.clearOAuthTarget()
   }
 
   private clearOAuthTarget(): void {
-    this.oauthTargetAccountId = undefined;
-    this.oauthTargetWasAddingAccount = undefined;
-    this.oauthPermissionRequest = undefined;
+    this.oauthTargetAccountId = undefined
+    this.oauthTargetWasAddingAccount = undefined
+    this.oauthPermissionRequest = undefined
   }
 
   private async handleOAuthComplete(event: CustomEvent<{ provider: string; tokens: OAuthTokenResponse }>): Promise<void> {
-    const { provider, tokens } = event.detail;
+    const { provider, tokens } = event.detail
     // Do not log token material (M5) — only presence, never any prefix/value.
     log.debug('OAuth complete event received', {
       provider,
       hasTokens: !!tokens,
-    });
-    if (provider !== 'github') return;
+    })
+    if (provider !== 'github') return
 
     // The OAuth callback arrives via a window event and can fire after the user
     // has closed the dialog. We still persist the account (the user completed
     // auth — don't throw it away), but the dialog's inline status is invisible
     // when closed, so remember this to surface a toast instead.
-    const wasOpen = this.open;
-    const targetAccountId =
-      this.oauthTargetAccountId !== undefined
-        ? this.oauthTargetAccountId
-        : this.selectedAccountId;
-    const targetWasAddingAccount =
-      this.oauthTargetWasAddingAccount ?? this.isAddingAccount;
-    const permissionRequest = this.oauthPermissionRequest;
-    this.clearOAuthTarget();
+    const wasOpen = this.open
+    const targetAccountId = this.oauthTargetAccountId !== undefined ? this.oauthTargetAccountId : this.selectedAccountId
+    const targetWasAddingAccount = this.oauthTargetWasAddingAccount ?? this.isAddingAccount
+    const permissionRequest = this.oauthPermissionRequest
+    this.clearOAuthTarget()
 
-    const selectionChangedDuringOAuth = (): boolean =>
-      this.selectedAccountId !== targetAccountId ||
-      this.isAddingAccount !== targetWasAddingAccount;
-    const invalidatedLoad = !selectionChangedDuringOAuth();
-    const generation = this.beginAccountOp(invalidatedLoad);
-    const targetAccountExists = (): boolean =>
-      !targetAccountId ||
-      getAccountsByType('github').some((account) => account.id === targetAccountId);
-    let applyOAuthResultToSelection = false;
-    let connectedAccountId: string | undefined;
+    const selectionChangedDuringOAuth = (): boolean => this.selectedAccountId !== targetAccountId || this.isAddingAccount !== targetWasAddingAccount
+    const invalidatedLoad = !selectionChangedDuringOAuth()
+    const generation = this.beginAccountOp(invalidatedLoad)
+    const targetAccountExists = (): boolean => !targetAccountId || getAccountsByType('github').some(account => account.id === targetAccountId)
+    let applyOAuthResultToSelection = false
+    let connectedAccountId: string | undefined
 
     try {
       // IMPORTANT: Ensure profiles are loaded before trying to save the account
       // The OAuth callback fires via window event and may complete before loadInitialData
-      await unifiedProfileService.loadUnifiedProfiles();
+      await unifiedProfileService.loadUnifiedProfiles()
       if (wasOpen && this.repositoryPath) {
-        await unifiedProfileService.loadUnifiedProfileForRepository(this.repositoryPath);
+        await unifiedProfileService.loadUnifiedProfileForRepository(this.repositoryPath)
       }
       if (!targetAccountExists()) {
-        this.error = 'The GitHub account was removed before sign-in completed. Please sign in again.';
-        showToast(this.error, 'error');
-        return;
+        this.error = 'The GitHub account was removed before sign-in completed. Please sign in again.'
+        showToast(this.error, 'error')
+        return
       }
 
       // Verify the token works
-      log.debug('Verifying token');
-      const verifyResult = await gitService.checkGitHubConnectionWithToken(tokens.accessToken);
-      log.debug('Verify result', { success: verifyResult.success, connected: verifyResult.data?.connected });
+      log.debug('Verifying token')
+      const verifyResult = await gitService.checkGitHubConnectionWithToken(tokens.accessToken)
+      log.debug('Verify result', { success: verifyResult.success, connected: verifyResult.data?.connected })
       if (!verifyResult.success || !verifyResult.data?.connected) {
-        this.error = verifyResult.error?.message ?? 'OAuth token verification failed';
-        return;
+        this.error = verifyResult.error?.message ?? 'OAuth token verification failed'
+        return
       }
 
-      const user = verifyResult.data.user;
+      const user = verifyResult.data.user
       if (!targetAccountExists()) {
-        this.error = 'The GitHub account was removed before sign-in completed. Please sign in again.';
-        showToast(this.error, 'error');
-        return;
+        this.error = 'The GitHub account was removed before sign-in completed. Please sign in again.'
+        showToast(this.error, 'error')
+        return
       }
 
       if (permissionRequest) {
-        const grantedScopes = tokens.scope?.split(/[,\s]+/) ?? verifyResult.data.scopes;
-        let permissionError: string | undefined;
+        const grantedScopes = tokens.scope?.split(/[,\s]+/) ?? verifyResult.data.scopes
+        let permissionError: string | undefined
         if (permissionRequest.userId !== undefined && permissionRequest.userId !== user?.id) {
-          permissionError = 'You signed in with a different GitHub account. Sign in again with the account you are reconnecting.';
+          permissionError = 'You signed in with a different GitHub account. Sign in again with the account you are reconnecting.'
         } else if (permissionRequest.workflowAccess && !grantedScopes.includes('workflow')) {
-          permissionError = 'GitHub did not grant workflow access. Sign in again and approve the workflow permission in GitHub.';
+          permissionError = 'GitHub did not grant workflow access. Sign in again and approve the workflow permission in GitHub.'
         } else if (!permissionRequest.workflowAccess && grantedScopes.includes('workflow')) {
-          permissionError = 'GitHub still grants workflow access. Review GitDuda in your GitHub Authorized OAuth Apps settings, then sign in again.';
+          permissionError = 'GitHub still grants workflow access. Review GitDuda in your GitHub Authorized OAuth Apps settings, then sign in again.'
         }
         if (permissionError) {
-          if (wasOpen && !selectionChangedDuringOAuth()) this.error = permissionError;
-          else showToast(permissionError, 'error');
-          return;
+          if (wasOpen && !selectionChangedDuringOAuth()) this.error = permissionError
+          else showToast(permissionError, 'error')
+          return
         }
       }
 
@@ -1500,22 +1374,16 @@ export class GnGitHubDialog extends GnProviderDialogBase<
       log.debug('Creating/updating account', {
         hasSelectedAccountId: !!this.selectedAccountId,
         existingAccountsCount: this.accounts.length,
-      });
+      })
 
       if (targetAccountId) {
-        log.debug('Storing token for existing account', { accountId: targetAccountId });
-        await credentialService.storeAccountOAuthToken(
-          'github',
-          targetAccountId,
-          tokens.accessToken,
-          tokens.refreshToken,
-          tokens.expiresIn,
-        );
+        log.debug('Storing token for existing account', { accountId: targetAccountId })
+        await credentialService.storeAccountOAuthToken('github', targetAccountId, tokens.accessToken, tokens.refreshToken, tokens.expiresIn)
         if (!targetAccountExists()) {
-          await credentialService.deleteAccountToken('github', targetAccountId);
-          this.error = 'The GitHub account was removed before sign-in completed. Please sign in again.';
-          showToast(this.error, 'error');
-          return;
+          await credentialService.deleteAccountToken('github', targetAccountId)
+          this.error = 'The GitHub account was removed before sign-in completed. Please sign in again.'
+          showToast(this.error, 'error')
+          return
         }
         // Refresh cachedUser so the profile card shows the current avatar/username
         // immediately rather than a stale one until the 5-min validation. Mirrors
@@ -1526,135 +1394,114 @@ export class GnGitHubDialog extends GnProviderDialogBase<
             displayName: user.name ?? null,
             email: user.email ?? null,
             avatarUrl: user.avatarUrl ?? null,
-          });
+          })
         }
-        applyOAuthResultToSelection = !selectionChangedDuringOAuth();
+        applyOAuthResultToSelection = !selectionChangedDuringOAuth()
         if (applyOAuthResultToSelection) {
-          this.selectedAccountId = targetAccountId;
+          this.selectedAccountId = targetAccountId
         }
-        connectedAccountId = targetAccountId;
+        connectedAccountId = targetAccountId
       } else {
         // Create a new global account
-        log.debug('Creating new global account');
-        const { createEmptyIntegrationAccount, generateId } = await import('../../types/unified-profile.types.ts');
+        log.debug('Creating new global account')
+        const { createEmptyIntegrationAccount, generateId } = await import('../../types/unified-profile.types.ts')
         const newAccount: IntegrationAccount = {
           ...createEmptyIntegrationAccount('github'),
           id: generateId(),
           name: user?.login ? `GitHub (${user.login})` : 'GitHub Account',
           isDefault: this.accounts.length === 0,
-          cachedUser: user ? {
-            username: user.login,
-            displayName: user.name ?? null,
-            email: user.email ?? null,
-            avatarUrl: user.avatarUrl ?? null,
-          } : null,
-        };
-
-        log.debug('New account', { id: newAccount.id, name: newAccount.name });
-        const savedAccount = await unifiedProfileService.saveGlobalAccount(newAccount);
-        log.debug('Saved account', { id: savedAccount.id });
-        await credentialService.storeAccountOAuthToken(
-          'github',
-          savedAccount.id,
-          tokens.accessToken,
-          tokens.refreshToken,
-          tokens.expiresIn,
-        );
-        // Refresh accounts list from store after adding new account
-        await unifiedProfileService.loadUnifiedProfiles();
-        this.accounts = getAccountsByType('github');
-        log.debug('Refreshed accounts list', { count: this.accounts.length });
-        applyOAuthResultToSelection =
-          (this.selectedAccountId === targetAccountId ||
-            this.selectedAccountId === savedAccount.id) &&
-          this.isAddingAccount === targetWasAddingAccount;
-        if (applyOAuthResultToSelection) {
-          this.selectedAccountId = savedAccount.id;
-          // The new account now exists and is selected — the add flow is complete.
-          this.isAddingAccount = false;
+          cachedUser: user
+            ? {
+                username: user.login,
+                displayName: user.name ?? null,
+                email: user.email ?? null,
+                avatarUrl: user.avatarUrl ?? null,
+              }
+            : null,
         }
-        connectedAccountId = savedAccount.id;
+
+        log.debug('New account', { id: newAccount.id, name: newAccount.name })
+        const savedAccount = await unifiedProfileService.saveGlobalAccount(newAccount)
+        log.debug('Saved account', { id: savedAccount.id })
+        await credentialService.storeAccountOAuthToken('github', savedAccount.id, tokens.accessToken, tokens.refreshToken, tokens.expiresIn)
+        // Refresh accounts list from store after adding new account
+        await unifiedProfileService.loadUnifiedProfiles()
+        this.accounts = getAccountsByType('github')
+        log.debug('Refreshed accounts list', { count: this.accounts.length })
+        applyOAuthResultToSelection = (this.selectedAccountId === targetAccountId || this.selectedAccountId === savedAccount.id) && this.isAddingAccount === targetWasAddingAccount
+        if (applyOAuthResultToSelection) {
+          this.selectedAccountId = savedAccount.id
+          // The new account now exists and is selected — the add flow is complete.
+          this.isAddingAccount = false
+        }
+        connectedAccountId = savedAccount.id
       }
 
       if (connectedAccountId) {
-        unifiedProfileStore
-          .getState()
-          .setAccountConnectionStatus(connectedAccountId, 'connected');
+        unifiedProfileStore.getState().setAccountConnectionStatus(connectedAccountId, 'connected')
       }
       if (!applyOAuthResultToSelection) {
-        this.oauthState = { status: 'idle' };
-        showToast(
-          user?.login ? `Connected GitHub account @${user.login}` : 'Connected GitHub account',
-          'success'
-        );
-        return;
+        this.oauthState = { status: 'idle' }
+        showToast(user?.login ? `Connected GitHub account @${user.login}` : 'Connected GitHub account', 'success')
+        return
       }
 
-      this.connectionStatus = verifyResult.data;
-      this.syncSharedConnectionStatus(true);
-      this.oauthState = { status: 'idle' };
-      this.resetOAuthPermissions();
+      this.connectionStatus = verifyResult.data
+      this.syncSharedConnectionStatus(true)
+      this.oauthState = { status: 'idle' }
+      this.resetOAuthPermissions()
 
       // If the dialog was closed before OAuth completed, its inline status is
       // not visible — surface a toast so the connection isn't a silent no-op.
       if (!wasOpen) {
-        showToast(
-          user?.login ? `Connected GitHub account @${user.login}` : 'Connected GitHub account',
-          'success'
-        );
+        showToast(user?.login ? `Connected GitHub account @${user.login}` : 'Connected GitHub account', 'success')
       }
 
       if (wasOpen && this.repositoryPath && !this.detectedRepo) {
-        await this.detectRepo(false);
+        await this.detectRepo(false)
       }
 
-      if (generation !== this.loadGeneration || this.selectedAccountId !== connectedAccountId) return;
+      if (generation !== this.loadGeneration || this.selectedAccountId !== connectedAccountId) return
       // Load data if connected and repo detected
       if (wasOpen && this.connectionStatus?.connected && this.detectedRepo) {
-        await Promise.all([
-          this.loadPullRequests(tokens.accessToken),
-          this.loadWorkflowRuns(tokens.accessToken),
-          this.loadIssues(tokens.accessToken),
-          this.loadLabels(tokens.accessToken),
-          this.loadReleases(tokens.accessToken),
-        ]);
+        await Promise.all([this.loadPullRequests(tokens.accessToken), this.loadWorkflowRuns(tokens.accessToken), this.loadIssues(tokens.accessToken), this.loadLabels(tokens.accessToken), this.loadReleases(tokens.accessToken)])
       }
     } catch (err) {
       if (connectedAccountId === targetAccountId && targetAccountId && !targetAccountExists()) {
-        await credentialService.deleteAccountToken('github', targetAccountId);
+        await credentialService.deleteAccountToken('github', targetAccountId)
       }
       if (invalidatedLoad && generation === this.loadGeneration) {
-        this.error = err instanceof Error ? err.message : 'OAuth authentication failed';
+        this.error = err instanceof Error ? err.message : 'OAuth authentication failed'
       }
     } finally {
-      this.finishAccountOp(invalidatedLoad ? generation : undefined);
+      this.finishAccountOp(invalidatedLoad ? generation : undefined)
     }
   }
 
   private async handleSaveToken(): Promise<void> {
-    if (!this.tokenInput.trim()) return;
+    if (!this.tokenInput.trim()) return
 
-    const generation = this.beginAccountOp();
-    const tokenToSave = this.tokenInput.trim();
-    const targetAccountId = this.selectedAccountId;
-    const targetWasAddingAccount = this.isAddingAccount;
+    const generation = this.beginAccountOp()
+    const tokenToSave = this.tokenInput.trim()
+    const targetAccountId = this.selectedAccountId
+    const targetWasAddingAccount = this.isAddingAccount
 
     try {
       // First verify the token works by checking connection
-      const verifyResult = await gitService.checkGitHubConnectionWithToken(tokenToSave);
+      const verifyResult = await gitService.checkGitHubConnectionWithToken(tokenToSave)
       if (!verifyResult.success || !verifyResult.data?.connected) {
         if (generation === this.loadGeneration) {
-          this.error = verifyResult.error?.message ?? 'Invalid token or connection failed';
+          this.error = verifyResult.error?.message ?? 'Invalid token or connection failed'
         }
-        return;
+        return
       }
 
-      const user = verifyResult.data.user;
-      let connectedAccountId: string;
+      const user = verifyResult.data.user
+      let connectedAccountId: string
 
       // If we had a selected account when Save was clicked, save token to that account
       if (targetAccountId && !targetWasAddingAccount) {
-        await credentialService.storeAccountToken('github', targetAccountId, tokenToSave);
+        await credentialService.storeAccountToken('github', targetAccountId, tokenToSave)
         // Refresh cachedUser so the profile manager shows the up-to-date
         // avatar/username immediately instead of waiting for background validation.
         if (user) {
@@ -1663,74 +1510,65 @@ export class GnGitHubDialog extends GnProviderDialogBase<
             displayName: user.name ?? null,
             email: user.email ?? null,
             avatarUrl: user.avatarUrl ?? null,
-          });
+          })
         }
-        connectedAccountId = targetAccountId;
+        connectedAccountId = targetAccountId
       } else {
         // No account selected - create a new global account
-        const { createEmptyIntegrationAccount, generateId } = await import('../../types/unified-profile.types.ts');
+        const { createEmptyIntegrationAccount, generateId } = await import('../../types/unified-profile.types.ts')
         const newAccount: IntegrationAccount = {
           ...createEmptyIntegrationAccount('github'),
           id: generateId(),
           name: user?.login ? `GitHub (${user.login})` : 'GitHub Account',
           isDefault: this.accounts.length === 0,
-          cachedUser: user ? {
-            username: user.login,
-            displayName: user.name ?? null,
-            email: user.email ?? null,
-            avatarUrl: user.avatarUrl ?? null,
-          } : null,
-        };
+          cachedUser: user
+            ? {
+                username: user.login,
+                displayName: user.name ?? null,
+                email: user.email ?? null,
+                avatarUrl: user.avatarUrl ?? null,
+              }
+            : null,
+        }
 
-        const savedAccount = await unifiedProfileService.saveGlobalAccount(newAccount);
-        await credentialService.storeAccountToken('github', savedAccount.id, tokenToSave);
-        connectedAccountId = savedAccount.id;
-        if (
-          this.selectedAccountId === targetAccountId &&
-          this.isAddingAccount === targetWasAddingAccount
-        ) {
-          this.selectedAccountId = savedAccount.id;
+        const savedAccount = await unifiedProfileService.saveGlobalAccount(newAccount)
+        await credentialService.storeAccountToken('github', savedAccount.id, tokenToSave)
+        connectedAccountId = savedAccount.id
+        if (this.selectedAccountId === targetAccountId && this.isAddingAccount === targetWasAddingAccount) {
+          this.selectedAccountId = savedAccount.id
           // The new account now exists and is selected — the add flow is complete.
-          this.isAddingAccount = false;
+          this.isAddingAccount = false
         }
 
         // Refresh accounts list
-        await unifiedProfileService.loadUnifiedProfiles();
-        this.accounts = getAccountsByType('github');
+        await unifiedProfileService.loadUnifiedProfiles()
+        this.accounts = getAccountsByType('github')
       }
 
-      unifiedProfileStore
-        .getState()
-        .setAccountConnectionStatus(connectedAccountId, 'connected');
+      unifiedProfileStore.getState().setAccountConnectionStatus(connectedAccountId, 'connected')
       if (this.tokenInput.trim() === tokenToSave) {
-        this.tokenInput = '';
+        this.tokenInput = ''
       }
 
-      if (generation !== this.loadGeneration || this.selectedAccountId !== connectedAccountId) return;
-      this.connectionStatus = verifyResult.data;
+      if (generation !== this.loadGeneration || this.selectedAccountId !== connectedAccountId) return
+      this.connectionStatus = verifyResult.data
 
       if (this.repositoryPath && !this.detectedRepo) {
-        await this.detectRepo(false);
+        await this.detectRepo(false)
       }
 
-      if (generation !== this.loadGeneration || this.selectedAccountId !== connectedAccountId) return;
+      if (generation !== this.loadGeneration || this.selectedAccountId !== connectedAccountId) return
       // Load data if connected and repo detected
       // Pass the token directly since storage might not be ready yet
       if (this.connectionStatus?.connected && this.detectedRepo) {
-        await Promise.all([
-          this.loadPullRequests(tokenToSave),
-          this.loadWorkflowRuns(tokenToSave),
-          this.loadIssues(tokenToSave),
-          this.loadLabels(tokenToSave),
-          this.loadReleases(tokenToSave),
-        ]);
+        await Promise.all([this.loadPullRequests(tokenToSave), this.loadWorkflowRuns(tokenToSave), this.loadIssues(tokenToSave), this.loadLabels(tokenToSave), this.loadReleases(tokenToSave)])
       }
     } catch (err) {
-      if (generation !== this.loadGeneration) return;
-      this.error = err instanceof Error ? err.message : 'Failed to save token';
-      this.tokenInput = tokenToSave;
+      if (generation !== this.loadGeneration) return
+      this.error = err instanceof Error ? err.message : 'Failed to save token'
+      this.tokenInput = tokenToSave
     } finally {
-      this.finishAccountOp(generation);
+      this.finishAccountOp(generation)
     }
   }
 
@@ -1740,22 +1578,19 @@ export class GnGitHubDialog extends GnProviderDialogBase<
    * entry, so removing the account's token alone leaves them working.
    */
   private isAppConnection(accountId: string | null): boolean {
-    return (
-      (accountId?.startsWith('github-app-') ?? false) ||
-      (this.connectionStatus?.scopes?.includes('app-installation') ?? false)
-    );
+    return (accountId?.startsWith('github-app-') ?? false) || (this.connectionStatus?.scopes?.includes('app-installation') ?? false)
   }
 
   private async handleDisconnect(): Promise<void> {
-    const targetAccountId = this.selectedAccountId;
-    const wasAppConnection = this.isAppConnection(targetAccountId);
+    const targetAccountId = this.selectedAccountId
+    const wasAppConnection = this.isAppConnection(targetAccountId)
 
     await this.runDisconnectOperation(
       async () => {
         if (targetAccountId) {
-          await credentialService.deleteAccountToken('github', targetAccountId);
+          await credentialService.deleteAccountToken('github', targetAccountId)
         } else {
-          await gitService.deleteGitHubToken();
+          await gitService.deleteGitHubToken()
         }
 
         // The App config lives in its own keyring entry, so deleting the account
@@ -1763,103 +1598,82 @@ export class GnGitHubDialog extends GnProviderDialogBase<
         // authenticating requests after the user pressed Disconnect.
         if (wasAppConnection) {
           try {
-            await credentialService.removeGitHubAppConfig();
+            await credentialService.removeGitHubAppConfig()
           } catch (appErr) {
-            showToast(
-              appErr instanceof Error
-                ? `Disconnected, but the GitHub App configuration could not be removed: ${appErr.message}`
-                : 'Disconnected, but the GitHub App configuration could not be removed',
-              'warning',
-            );
+            showToast(appErr instanceof Error ? `Disconnected, but the GitHub App configuration could not be removed: ${appErr.message}` : 'Disconnected, but the GitHub App configuration could not be removed', 'warning')
           }
         }
       },
       () => {
-        this.connectionStatus = { connected: false, user: null, scopes: [] };
-        this.pullRequests = [];
-        this.workflowRuns = [];
-        this.issues = [];
-        this.repoLabels = [];
-        this.releases = [];
+        this.connectionStatus = { connected: false, user: null, scopes: [] }
+        this.pullRequests = []
+        this.workflowRuns = []
+        this.issues = []
+        this.repoLabels = []
+        this.releases = []
       },
-    );
+    )
   }
 
   private async handleDeleteIntegration(): Promise<void> {
-    const accountId = this.selectedAccountId;
-    const account = accountId
-      ? (this.accounts.find((a) => a.id === accountId) ??
-        ({ id: accountId, name: 'this account' } as IntegrationAccount))
-      : undefined;
-    const wasAppConnection = this.isAppConnection(accountId);
+    const accountId = this.selectedAccountId
+    const account = accountId ? (this.accounts.find(a => a.id === accountId) ?? ({ id: accountId, name: 'this account' } as IntegrationAccount)) : undefined
+    const wasAppConnection = this.isAppConnection(accountId)
 
     await this.runDeleteIntegrationOperation({
       account,
       providerLabel: 'GitHub',
-      deleteCredentials: async (target) => {
+      deleteCredentials: async target => {
         if (wasAppConnection) {
           try {
-            await credentialService.removeGitHubAppConfig();
+            await credentialService.removeGitHubAppConfig()
           } catch (appErr) {
-            showToast(
-              appErr instanceof Error
-                ? `Account deleted, but the GitHub App configuration could not be removed: ${appErr.message}`
-                : 'Account deleted, but the GitHub App configuration could not be removed',
-              'warning',
-            );
+            showToast(appErr instanceof Error ? `Account deleted, but the GitHub App configuration could not be removed: ${appErr.message}` : 'Account deleted, but the GitHub App configuration could not be removed', 'warning')
           }
         }
-        await credentialService.deleteAccountToken('github', target.id);
+        await credentialService.deleteAccountToken('github', target.id)
       },
       getRemainingAccounts: () => getAccountsByType('github'),
-      onDeleted: async (nextAccountId) => {
-        this.pullRequests = [];
-        this.issues = [];
-        this.workflowRuns = [];
-        this.releases = [];
-        this.repoLabels = [];
+      onDeleted: async nextAccountId => {
+        this.pullRequests = []
+        this.issues = []
+        this.workflowRuns = []
+        this.releases = []
+        this.repoLabels = []
 
         if (nextAccountId) {
-          await this.loadInitialData();
+          await this.loadInitialData()
         }
       },
-    });
+    })
   }
 
   private async handleLoadInstallations(): Promise<void> {
-    if (!this.appId || !this.appPrivateKey) return;
+    if (!this.appId || !this.appPrivateKey) return
 
-    this.loadingInstallations = true;
+    this.loadingInstallations = true
     try {
-      const installations = await import('../../services/credential.service.ts').then(m =>
-        m.listGitHubAppInstallations(parseInt(this.appId, 10), this.appPrivateKey)
-      );
-      this.appInstallations = installations;
+      const installations = await import('../../services/credential.service.ts').then(m => m.listGitHubAppInstallations(parseInt(this.appId, 10), this.appPrivateKey))
+      this.appInstallations = installations
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to load installations', 'error');
+      showToast(err instanceof Error ? err.message : 'Failed to load installations', 'error')
     }
-    this.loadingInstallations = false;
+    this.loadingInstallations = false
   }
 
   private async handleConnectGitHubApp(): Promise<void> {
-    if (!this.appId || !this.appPrivateKey || !this.appInstallationId) return;
+    if (!this.appId || !this.appPrivateKey || !this.appInstallationId) return
 
-    const generation = this.beginAccountOp();
+    const generation = this.beginAccountOp()
 
     try {
       // The backend now validates the key, mints a JWT, and persists the app
       // config to the keyring (M1). Honor the status it returns instead of
       // assuming success — a non-connected result must not persist a fake account.
-      const status = await import('../../services/credential.service.ts').then(m =>
-        m.configureGitHubApp(
-          parseInt(this.appId, 10),
-          this.appPrivateKey,
-          parseInt(this.appInstallationId, 10),
-        )
-      );
+      const status = await import('../../services/credential.service.ts').then(m => m.configureGitHubApp(parseInt(this.appId, 10), this.appPrivateKey, parseInt(this.appInstallationId, 10)))
 
       if (!status.connected) {
-        throw new Error('GitHub App configuration was not accepted by the server');
+        throw new Error('GitHub App configuration was not accepted by the server')
       }
 
       // The App connection always gets its OWN account record. Reusing
@@ -1869,110 +1683,96 @@ export class GnGitHubDialog extends GnProviderDialogBase<
       // cached user, colour, URL patterns and Default flag would be wiped and
       // its id rebound to the App. The PAT and OAuth paths only ever reuse
       // selectedAccountId to store a token, never to rewrite the record.
-      const accountId = `github-app-${this.appId}`;
+      const accountId = `github-app-${this.appId}`
 
       // Create the App account, or refresh an existing one in place without
       // discarding the metadata the user set on it.
-      const unifiedProfile = await import('../../services/unified-profile.service.ts');
-      const { createEmptyIntegrationAccount } = await import('../../types/unified-profile.types.ts');
-      const existingAppAccount = this.accounts.find((a) => a.id === accountId);
+      const unifiedProfile = await import('../../services/unified-profile.service.ts')
+      const { createEmptyIntegrationAccount } = await import('../../types/unified-profile.types.ts')
+      const existingAppAccount = this.accounts.find(a => a.id === accountId)
       // The backend keeps a single GitHub App configuration (one keyring
       // entry), so connecting a different App repoints the credential that
       // every other App account resolves through — those accounts have no
       // token of their own and fall back to that same config. Supersede them
       // instead of leaving entries in the selector that silently authenticate
       // as the App just connected.
-      const supersededAppAccounts = this.accounts.filter(
-        (a) => a.id !== accountId && a.id.startsWith('github-app-'),
-      );
+      const supersededAppAccounts = this.accounts.filter(a => a.id !== accountId && a.id.startsWith('github-app-'))
       const appAccount: IntegrationAccount = {
         ...(existingAppAccount ?? createEmptyIntegrationAccount('github')),
         id: accountId,
         name: existingAppAccount?.name || `GitHub App ${this.appId}`,
-        isDefault: existingAppAccount
-          ? existingAppAccount.isDefault
-          : supersededAppAccounts.some((a) => a.isDefault) || this.accounts.length === 0,
-      };
-      await unifiedProfile.saveGlobalAccount(appAccount);
+        isDefault: existingAppAccount ? existingAppAccount.isDefault : supersededAppAccounts.some(a => a.isDefault) || this.accounts.length === 0,
+      }
+      await unifiedProfile.saveGlobalAccount(appAccount)
       for (const superseded of supersededAppAccounts) {
         try {
-          await unifiedProfileService.deleteGlobalAccount(superseded.id);
+          await unifiedProfileService.deleteGlobalAccount(superseded.id)
         } catch (supersededErr) {
-          showToast(
-            supersededErr instanceof Error
-              ? `Connected, but the previous GitHub App account could not be removed: ${supersededErr.message}`
-              : 'Connected, but the previous GitHub App account could not be removed',
-            'warning',
-          );
+          showToast(supersededErr instanceof Error ? `Connected, but the previous GitHub App account could not be removed: ${supersededErr.message}` : 'Connected, but the previous GitHub App account could not be removed', 'warning')
         }
       }
       // Keep the selector in sync so the new account is listed and a later
       // store emit cannot reset the selection (the subscription clears
       // selectedAccountId when it is not in this.accounts). Mirrors the
       // create-new branches of the PAT and OAuth paths.
-      this.accounts = getAccountsByType('github');
+      this.accounts = getAccountsByType('github')
 
       // Reflect the backend-reported status rather than a hardcoded value (M1).
       this.connectionStatus = {
         connected: status.connected,
         user: status.user ?? null,
         scopes: status.scopes?.length ? status.scopes : ['app-installation'],
-      };
-      this.selectedAccountId = accountId;
+      }
+      this.selectedAccountId = accountId
       // The new account now exists and is selected — the add flow is complete
       // (mirrors the PAT and OAuth success paths).
-      this.isAddingAccount = false;
-      this.syncSharedConnectionStatus(true);
+      this.isAddingAccount = false
+      this.syncSharedConnectionStatus(true)
 
-      showToast('Connected via GitHub App', 'success');
+      showToast('Connected via GitHub App', 'success')
 
       // Reset form
-      this.appId = '';
-      this.appPrivateKey = '';
-      this.appInstallationId = '';
-      this.appInstallations = [];
+      this.appId = ''
+      this.appPrivateKey = ''
+      this.appInstallationId = ''
+      this.appInstallations = []
     } catch (err) {
       if (generation === this.loadGeneration) {
-        this.error = err instanceof Error ? err.message : 'Failed to connect GitHub App';
+        this.error = err instanceof Error ? err.message : 'Failed to connect GitHub App'
       }
-      showToast(err instanceof Error ? err.message : 'Failed to connect GitHub App', 'error');
+      showToast(err instanceof Error ? err.message : 'Failed to connect GitHub App', 'error')
     } finally {
-      this.finishAccountOp(generation);
+      this.finishAccountOp(generation)
     }
   }
 
   private async handleGeneratePrDescription(): Promise<void> {
-    if (!this.repositoryPath || !this.createPrHead || !this.createPrBase) return;
+    if (!this.repositoryPath || !this.createPrHead || !this.createPrBase) return
 
-    const repoPath = this.repositoryPath;
-    const repoGen = this.repoGeneration;
-    this.generatingPrDescription = true;
+    const repoPath = this.repositoryPath
+    const repoGen = this.repoGeneration
+    this.generatingPrDescription = true
     try {
-      const result = await aiService.generatePrDescription(
-        repoPath,
-        this.createPrBase,
-        this.createPrHead,
-        this.createPrTitle || 'Untitled PR',
-      );
-      if (this.repositoryPath !== repoPath || this.repoGeneration !== repoGen) return;
+      const result = await aiService.generatePrDescription(repoPath, this.createPrBase, this.createPrHead, this.createPrTitle || 'Untitled PR')
+      if (this.repositoryPath !== repoPath || this.repoGeneration !== repoGen) return
 
       if (result.success && result.data) {
         if (result.data.title?.trim()) {
-          this.createPrTitle = result.data.title.trim();
+          this.createPrTitle = result.data.title.trim()
         }
-        this.createPrBody = result.data.body;
+        this.createPrBody = result.data.body
       } else {
-        showToast(result.error?.message ?? 'Failed to generate description', 'error');
+        showToast(result.error?.message ?? 'Failed to generate description', 'error')
       }
     } finally {
       if (this.repositoryPath === repoPath && this.repoGeneration === repoGen) {
-        this.generatingPrDescription = false;
+        this.generatingPrDescription = false
       }
     }
   }
 
   private async handleCreatePR(): Promise<void> {
-    if (!this.detectedRepo || !this.createPrTitle || !this.createPrHead || !this.createPrBase) return;
+    if (!this.detectedRepo || !this.createPrTitle || !this.createPrHead || !this.createPrBase) return
 
     const input: CreatePullRequestInput = {
       title: this.createPrTitle,
@@ -1980,81 +1780,81 @@ export class GnGitHubDialog extends GnProviderDialogBase<
       head: this.createPrHead,
       base: this.createPrBase,
       draft: this.createPrDraft || undefined,
-    };
+    }
 
     await this.runCreateOperation({
       successMessage: 'Pull request created successfully',
       failureMessage: 'Failed to create pull request',
-      getToken: (targetAccountId) => this.getSelectedAccountToken(targetAccountId),
+      getToken: targetAccountId => this.getSelectedAccountToken(targetAccountId),
       execute: (repo, token) => gitService.createPullRequest(repo.owner, repo.repo, input, token),
       onSuccess: async () => {
-        this.createPrTitle = '';
-        this.createPrBody = '';
-        this.createPrHead = '';
-        this.createPrBase = '';
-        this.createPrDraft = false;
-        this.activeTab = 'pull-requests';
-        await this.loadPullRequests();
+        this.createPrTitle = ''
+        this.createPrBody = ''
+        this.createPrHead = ''
+        this.createPrBase = ''
+        this.createPrDraft = false
+        this.activeTab = 'pull-requests'
+        await this.loadPullRequests()
       },
-    });
+    })
   }
 
   private handlePrFilterChange(e: Event): void {
-    const select = e.target as HTMLSelectElement;
-    this.prFilter = select.value as 'open' | 'closed' | 'all';
-    this.loadPullRequests();
+    const select = e.target as HTMLSelectElement
+    this.prFilter = select.value as 'open' | 'closed' | 'all'
+    this.loadPullRequests()
   }
 
   private handleIssueFilterChange(e: Event): void {
-    const select = e.target as HTMLSelectElement;
-    this.issueFilter = select.value as 'open' | 'closed' | 'all';
-    this.loadIssues();
+    const select = e.target as HTMLSelectElement
+    this.issueFilter = select.value as 'open' | 'closed' | 'all'
+    this.loadIssues()
   }
 
   private async handleCreateIssue(): Promise<void> {
-    if (!this.detectedRepo || !this.createIssueTitle) return;
+    if (!this.detectedRepo || !this.createIssueTitle) return
 
     const input: CreateIssueInput = {
       title: this.createIssueTitle,
       body: this.createIssueBody || undefined,
       labels: this.createIssueLabels.length > 0 ? [...this.createIssueLabels] : undefined,
-    };
+    }
 
     await this.runCreateOperation({
       successMessage: 'Issue created successfully',
       failureMessage: 'Failed to create issue',
-      getToken: (targetAccountId) => this.getSelectedAccountToken(targetAccountId),
+      getToken: targetAccountId => this.getSelectedAccountToken(targetAccountId),
       execute: (repo, token) => gitService.createIssue(repo.owner, repo.repo, input, token),
       onSuccess: async () => {
-        this.createIssueTitle = '';
-        this.createIssueBody = '';
-        this.createIssueLabels = [];
-        this.activeTab = 'issues';
-        await this.loadIssues();
+        this.createIssueTitle = ''
+        this.createIssueBody = ''
+        this.createIssueLabels = []
+        this.activeTab = 'issues'
+        await this.loadIssues()
       },
-    });
+    })
   }
 
   private toggleIssueLabel(labelName: string): void {
     if (this.createIssueLabels.includes(labelName)) {
-      this.createIssueLabels = this.createIssueLabels.filter(l => l !== labelName);
+      this.createIssueLabels = this.createIssueLabels.filter(l => l !== labelName)
     } else {
-      this.createIssueLabels = [...this.createIssueLabels, labelName];
+      this.createIssueLabels = [...this.createIssueLabels, labelName]
     }
   }
 
   private getLabelTextColor(bgColor: string): string {
     // Simple luminance check to determine if text should be light or dark
-    const hex = bgColor.replace('#', '');
-    const r = parseInt(hex.substring(0, 2), 16);
-    const g = parseInt(hex.substring(2, 4), 16);
-    const b = parseInt(hex.substring(4, 6), 16);
-    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-    return luminance > 0.5 ? '#000000' : '#ffffff';
+    const hex = bgColor.replace('#', '')
+    const r = parseInt(hex.substring(0, 2), 16)
+    const g = parseInt(hex.substring(2, 4), 16)
+    const b = parseInt(hex.substring(4, 6), 16)
+    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+    return luminance > 0.5 ? '#000000' : '#ffffff'
   }
 
   private async handleCreateRelease(): Promise<void> {
-    if (!this.detectedRepo || !this.createReleaseTag) return;
+    if (!this.detectedRepo || !this.createReleaseTag) return
 
     const input: CreateReleaseInput = {
       tagName: this.createReleaseTag,
@@ -2063,24 +1863,24 @@ export class GnGitHubDialog extends GnProviderDialogBase<
       draft: this.createReleaseDraft || undefined,
       prerelease: this.createReleasePrerelease || undefined,
       generateReleaseNotes: this.createReleaseGenerateNotes || undefined,
-    };
+    }
 
     await this.runCreateOperation({
       successMessage: 'Release created successfully',
       failureMessage: 'Failed to create release',
-      getToken: (targetAccountId) => this.getSelectedAccountToken(targetAccountId),
+      getToken: targetAccountId => this.getSelectedAccountToken(targetAccountId),
       execute: (repo, token) => gitService.createRelease(repo.owner, repo.repo, input, token),
       onSuccess: async () => {
-        this.createReleaseTag = '';
-        this.createReleaseName = '';
-        this.createReleaseBody = '';
-        this.createReleasePrerelease = false;
-        this.createReleaseDraft = false;
-        this.createReleaseGenerateNotes = true;
-        this.activeTab = 'releases';
-        await this.loadReleases();
+        this.createReleaseTag = ''
+        this.createReleaseName = ''
+        this.createReleaseBody = ''
+        this.createReleasePrerelease = false
+        this.createReleaseDraft = false
+        this.createReleaseGenerateNotes = true
+        this.activeTab = 'releases'
+        await this.loadReleases()
       },
-    });
+    })
   }
 
   /**
@@ -2097,259 +1897,207 @@ export class GnGitHubDialog extends GnProviderDialogBase<
    * label a dead PR "draft" forever.
    */
   private getPrState(pr: PullRequestSummary): string {
-    if (pr.draft && pr.state === 'open') return 'draft';
-    if (pr.mergedAt) return 'merged';
-    return pr.state;
+    if (pr.draft && pr.state === 'open') return 'draft'
+    if (pr.mergedAt) return 'merged'
+    return pr.state
   }
 
   private get isOAuthPending(): boolean {
-    return this.oauthState.status === 'pending' || this.oauthState.status === 'exchanging';
+    return this.oauthState.status === 'pending' || this.oauthState.status === 'exchanging'
   }
 
   private async copyDeviceCode(code: string): Promise<void> {
-    const result = await gitService.copyToClipboard(code);
-    if (result.success) showToast('Sign-in code copied', 'success');
-    else showToast('Could not copy the code. Enter it in your browser.', 'error');
+    const result = await gitService.copyToClipboard(code)
+    if (result.success) showToast('Sign-in code copied', 'success')
+    else showToast('Could not copy the code. Enter it in your browser.', 'error')
   }
 
   private renderOAuthForm(reauthorizing = false) {
-    const oauthConfigured = isOAuthConfigured('github');
-    const code = this.oauthState.deviceUserCode;
+    const oauthConfigured = isOAuthConfigured('github')
+    const code = this.oauthState.deviceUserCode
     return html`
       <div class="oauth-section">
-        ${this.isOAuthPending ? html`
-          <div class="oauth-pending">
-            <div class="oauth-spinner"></div>
-            ${code ? html`
-              <p>Enter this code on <a href=${GITHUB_DEVICE_VERIFICATION_URL} @click=${handleExternalLink}>GitHub</a> to authorize GitDuda.</p>
-              <code class="oauth-device-code">${code}</code>
-              <button class="btn" @click=${() => this.copyDeviceCode(code)}>Copy code</button>
-            ` : html`<p role="status">Requesting a GitHub sign-in code...</p>`}
-            <button class="btn" @click=${this.handleCancelOAuth}>Cancel</button>
-          </div>
-        ` : html`
-          ${oauthConfigured ? html`
-            <label class="oauth-workflow-access">
-              <input
-                type="checkbox"
-                .checked=${this.includeWorkflowAccess}
-                @change=${(e: Event) => this.includeWorkflowAccess = (e.target as HTMLInputElement).checked}
-                ?disabled=${this.isLoading}
-              />
-              Allow changes to GitHub Actions workflows
-            </label>
-          ` : nothing}
-          <button
-            class="btn btn-oauth"
-            @click=${() => this.handleStartOAuth()}
-            ?disabled=${this.isLoading || !oauthConfigured}
-          >
-            <svg class="github-icon" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
-            </svg>
-            ${reauthorizing ? 'Sign in again with GitHub' : 'Sign in with GitHub'}
-          </button>
-          ${!oauthConfigured ? html`
-            <p class="oauth-hint">OAuth is not configured. Use a Personal Access Token instead.</p>
-          ` : html`
-            <p class="oauth-hint">Opens GitHub in your browser to sign in</p>
-          `}
-        `}
+        ${
+          this.isOAuthPending
+            ? html`
+                <div class="oauth-pending">
+                  <div class="oauth-spinner"></div>
+                  ${
+                    code
+                      ? html`
+                          <p>Enter this code on <a href=${GITHUB_DEVICE_VERIFICATION_URL} @click=${handleExternalLink}>GitHub</a> to authorize GitDuda.</p>
+                          <code class="oauth-device-code">${code}</code>
+                          <button class="btn" @click=${() => this.copyDeviceCode(code)}>Copy code</button>
+                        `
+                      : html`<p role="status">Requesting a GitHub sign-in code...</p>`
+                  }
+                  <button class="btn" @click=${this.handleCancelOAuth}>Cancel</button>
+                </div>
+              `
+            : html`
+                ${
+                  oauthConfigured
+                    ? html`
+                        <label class="oauth-workflow-access">
+                          <input type="checkbox" .checked=${this.includeWorkflowAccess} @change=${(e: Event) => (this.includeWorkflowAccess = (e.target as HTMLInputElement).checked)} ?disabled=${this.isLoading} />
+                          Allow changes to GitHub Actions workflows
+                        </label>
+                      `
+                    : nothing
+                }
+                <button class="btn btn-oauth" @click=${() => this.handleStartOAuth()} ?disabled=${this.isLoading || !oauthConfigured}>
+                  <svg class="github-icon" viewBox="0 0 24 24" fill="currentColor">
+                    <path
+                      d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"
+                    />
+                  </svg>
+                  ${reauthorizing ? 'Sign in again with GitHub' : 'Sign in with GitHub'}
+                </button>
+                ${!oauthConfigured ? html` <p class="oauth-hint">OAuth is not configured. Use a Personal Access Token instead.</p> ` : html` <p class="oauth-hint">Opens GitHub in your browser to sign in</p> `}
+              `
+        }
       </div>
-    `;
+    `
   }
 
   private renderConnectionTab() {
     if (this.connectionStatus?.connected && this.connectionStatus.user) {
-      const user = this.connectionStatus.user;
+      const user = this.connectionStatus.user
       return html`
         <div class="connection-status">
           <img class="avatar" src="${user.avatarUrl}" alt="${user.login}" />
           <div class="user-info">
             <div class="user-name">${user.name ?? user.login}</div>
             <div class="user-login">@${user.login}</div>
-            ${this.connectionStatus.scopes.length > 0 ? html`
-              <div class="scopes">
-                ${this.connectionStatus.scopes.map(scope => html`
-                  <span class="scope-badge">${scope}</span>
-                `)}
-              </div>
-            ` : ''}
+            ${this.connectionStatus.scopes.length > 0 ? html` <div class="scopes">${this.connectionStatus.scopes.map(scope => html` <span class="scope-badge">${scope}</span> `)}</div> ` : ''}
           </div>
           <div class="connection-actions">
-            ${isOAuthConfigured('github') && !this.isAppConnection(this.selectedAccountId) ? html`
-              <button
-                class="btn"
-                aria-expanded=${this.showOAuthPermissions || this.isOAuthPending}
-                @click=${this.toggleOAuthPermissions}
-                ?disabled=${this.isLoading || this.isOAuthPending}
-              >Change permissions</button>
-            ` : nothing}
+            ${
+              isOAuthConfigured('github') && !this.isAppConnection(this.selectedAccountId)
+                ? html` <button class="btn" aria-expanded=${this.showOAuthPermissions || this.isOAuthPending} @click=${this.toggleOAuthPermissions} ?disabled=${this.isLoading || this.isOAuthPending}>Change permissions</button> `
+                : nothing
+            }
             <button class="btn btn-danger" @click=${() => this.handleDisconnect()} ?disabled=${this.isLoading || this.isOAuthPending}>Disconnect</button>
             <button class="btn btn-danger-outline" @click=${() => this.handleDeleteIntegration()} ?disabled=${this.isLoading || this.isOAuthPending}>Delete</button>
           </div>
         </div>
         ${this.showOAuthPermissions || this.isOAuthPending ? this.renderOAuthForm(true) : nothing}
-      `;
+      `
     }
 
-    const oauthConfigured = isOAuthConfigured('github');
+    const oauthConfigured = isOAuthConfigured('github')
 
     return html`
       <div class="token-form">
         <!-- Auth method toggle -->
         <div class="auth-method-toggle">
-          <button
-            class="auth-method-btn ${this.authMethod === 'oauth' ? 'active' : ''}"
-            @click=${() => this.authMethod = 'oauth'}
-            ?disabled=${!oauthConfigured}
-          >
-            Sign in with GitHub
-          </button>
-          <button
-            class="auth-method-btn ${this.authMethod === 'pat' ? 'active' : ''}"
-            @click=${() => this.authMethod = 'pat'}
-          >
-            Personal Access Token
-          </button>
-          <button
-            class="auth-method-btn ${this.authMethod === 'app' ? 'active' : ''}"
-            @click=${() => this.authMethod = 'app'}
-          >
-            GitHub App
-          </button>
+          <button class="auth-method-btn ${this.authMethod === 'oauth' ? 'active' : ''}" @click=${() => (this.authMethod = 'oauth')} ?disabled=${!oauthConfigured}>Sign in with GitHub</button>
+          <button class="auth-method-btn ${this.authMethod === 'pat' ? 'active' : ''}" @click=${() => (this.authMethod = 'pat')}>Personal Access Token</button>
+          <button class="auth-method-btn ${this.authMethod === 'app' ? 'active' : ''}" @click=${() => (this.authMethod = 'app')}>GitHub App</button>
         </div>
 
-        ${this.authMethod === 'oauth' ? html`
-          <!-- OAuth Flow (oauth) -->
-          ${this.renderOAuthForm()}
-        ` : this.authMethod === 'pat' ? html`
-          <!-- PAT Form -->
-          <div class="form-group">
-            <label>Personal Access Token</label>
-            <input
-              type="password"
-              placeholder="ghp_xxxxxxxxxxxx"
-              .value=${this.tokenInput}
-              @input=${(e: Event) => this.tokenInput = (e.target as HTMLInputElement).value}
-              @change=${(e: Event) => this.tokenInput = (e.target as HTMLInputElement).value}
-              @paste=${(e: Event) => {
-                const target = e.target as HTMLInputElement;
-                setTimeout(() => this.tokenInput = target.value, 0);
-              }}
-            />
-            <span class="help-text">
-              Create a token at
-              <a
-                class="help-link"
-                href="https://github.com/settings/tokens/new?scopes=repo,read:user"
-                @click=${handleExternalLink}
-              >github.com/settings/tokens</a>
-              with <code>repo</code> and <code>read:user</code> scopes.
-            </span>
-          </div>
-          <div class="btn-row">
-            ${this.selectedAccountId ? html`
-              <button
-                class="btn btn-danger-outline"
-                @click=${() => this.handleDeleteIntegration()}
-                ?disabled=${this.isLoading}
-              >
-                Delete Integration
-              </button>
-            ` : nothing}
-            <button
-              class="btn btn-primary"
-              @click=${() => this.handleSaveToken()}
-              ?disabled=${this.isLoading || !this.tokenInput.trim()}
-            >
-              Connect to GitHub
-            </button>
-          </div>
-        ` : nothing}
+        ${
+          this.authMethod === 'oauth'
+            ? html`
+                <!-- OAuth Flow (oauth) -->
+                ${this.renderOAuthForm()}
+              `
+            : this.authMethod === 'pat'
+              ? html`
+                  <!-- PAT Form -->
+                  <div class="form-group">
+                    <label>Personal Access Token</label>
+                    <input
+                      type="password"
+                      placeholder="ghp_xxxxxxxxxxxx"
+                      .value=${this.tokenInput}
+                      @input=${(e: Event) => (this.tokenInput = (e.target as HTMLInputElement).value)}
+                      @change=${(e: Event) => (this.tokenInput = (e.target as HTMLInputElement).value)}
+                      @paste=${(e: Event) => {
+                        const target = e.target as HTMLInputElement
+                        setTimeout(() => (this.tokenInput = target.value), 0)
+                      }}
+                    />
+                    <span class="help-text">
+                      Create a token at
+                      <a class="help-link" href="https://github.com/settings/tokens/new?scopes=repo,read:user" @click=${handleExternalLink}>github.com/settings/tokens</a>
+                      with <code>repo</code> and <code>read:user</code> scopes.
+                    </span>
+                  </div>
+                  <div class="btn-row">
+                    ${this.selectedAccountId ? html` <button class="btn btn-danger-outline" @click=${() => this.handleDeleteIntegration()} ?disabled=${this.isLoading}>Delete Integration</button> ` : nothing}
+                    <button class="btn btn-primary" @click=${() => this.handleSaveToken()} ?disabled=${this.isLoading || !this.tokenInput.trim()}>Connect to GitHub</button>
+                  </div>
+                `
+              : nothing
+        }
+        ${
+          this.authMethod === 'app'
+            ? html`
+                <!-- GitHub App Form -->
+                <div class="form-group">
+                  <label>App ID</label>
+                  <input
+                    type="text"
+                    placeholder="123456"
+                    .value=${this.appId}
+                    @input=${(e: Event) => {
+                      this.appId = (e.target as HTMLInputElement).value
+                      this.appInstallations = []
+                    }}
+                  />
+                </div>
+                <div class="form-group">
+                  <label>Private Key (.pem)</label>
+                  <textarea
+                    placeholder="Paste your private key PEM content here..."
+                    rows="4"
+                    style="font-family: var(--font-mono, monospace); font-size: 11px; resize: vertical;"
+                    .value=${this.appPrivateKey}
+                    @input=${(e: Event) => {
+                      this.appPrivateKey = (e.target as HTMLTextAreaElement).value
+                      this.appInstallations = []
+                    }}
+                  ></textarea>
+                  <span class="help-text">Paste the private key from your GitHub App settings, or drag and drop the .pem file.</span>
+                </div>
 
-        ${this.authMethod === 'app' ? html`
-          <!-- GitHub App Form -->
-          <div class="form-group">
-            <label>App ID</label>
-            <input
-              type="text"
-              placeholder="123456"
-              .value=${this.appId}
-              @input=${(e: Event) => {
-                this.appId = (e.target as HTMLInputElement).value;
-                this.appInstallations = [];
-              }}
-            />
-          </div>
-          <div class="form-group">
-            <label>Private Key (.pem)</label>
-            <textarea
-              placeholder="Paste your private key PEM content here..."
-              rows="4"
-              style="font-family: var(--font-mono, monospace); font-size: 11px; resize: vertical;"
-              .value=${this.appPrivateKey}
-              @input=${(e: Event) => {
-                this.appPrivateKey = (e.target as HTMLTextAreaElement).value;
-                this.appInstallations = [];
-              }}
-            ></textarea>
-            <span class="help-text">Paste the private key from your GitHub App settings, or drag and drop the .pem file.</span>
-          </div>
+                ${
+                  this.appId && this.appPrivateKey
+                    ? html`
+                        <div class="form-group">
+                          <div style="display:flex;align-items:center;justify-content:space-between">
+                            <label>Installation</label>
+                            <button class="btn btn-sm" style="font-size:12px;padding:2px 8px" @click=${this.handleLoadInstallations} ?disabled=${this.loadingInstallations}>${this.loadingInstallations ? 'Loading...' : 'Load Installations'}</button>
+                          </div>
+                          ${
+                            this.appInstallations.length > 0
+                              ? html`
+                                  <select .value=${this.appInstallationId} @change=${(e: Event) => (this.appInstallationId = (e.target as HTMLSelectElement).value)}>
+                                    <option value="">Select installation...</option>
+                                    ${this.appInstallations.map(inst => html` <option value=${String(inst.id)}>${inst.account.login} (${inst.targetType})</option> `)}
+                                  </select>
+                                `
+                              : html` <input type="text" placeholder="Installation ID (click Load to discover)" .value=${this.appInstallationId} @input=${(e: Event) => (this.appInstallationId = (e.target as HTMLInputElement).value)} /> `
+                          }
+                        </div>
+                      `
+                    : nothing
+                }
 
-          ${this.appId && this.appPrivateKey ? html`
-            <div class="form-group">
-              <div style="display:flex;align-items:center;justify-content:space-between">
-                <label>Installation</label>
-                <button
-                  class="btn btn-sm"
-                  style="font-size:12px;padding:2px 8px"
-                  @click=${this.handleLoadInstallations}
-                  ?disabled=${this.loadingInstallations}
-                >
-                  ${this.loadingInstallations ? 'Loading...' : 'Load Installations'}
-                </button>
-              </div>
-              ${this.appInstallations.length > 0 ? html`
-                <select
-                  .value=${this.appInstallationId}
-                  @change=${(e: Event) => this.appInstallationId = (e.target as HTMLSelectElement).value}
-                >
-                  <option value="">Select installation...</option>
-                  ${this.appInstallations.map(inst => html`
-                    <option value=${String(inst.id)}>
-                      ${inst.account.login} (${inst.targetType})
-                    </option>
-                  `)}
-                </select>
-              ` : html`
-                <input
-                  type="text"
-                  placeholder="Installation ID (click Load to discover)"
-                  .value=${this.appInstallationId}
-                  @input=${(e: Event) => this.appInstallationId = (e.target as HTMLInputElement).value}
-                />
-              `}
-            </div>
-          ` : nothing}
-
-          <div class="btn-row">
-            <button
-              class="btn btn-primary"
-              @click=${this.handleConnectGitHubApp}
-              ?disabled=${this.isLoading || !this.appId || !this.appPrivateKey || !this.appInstallationId}
-            >
-              Connect via GitHub App
-            </button>
-          </div>
-          <span class="help-text">
-            Create a GitHub App at
-            <a class="help-link" href="https://github.com/settings/apps/new" @click=${handleExternalLink}>github.com/settings/apps</a>
-            with the permissions your workflow needs.
-          </span>
-        ` : nothing}
+                <div class="btn-row">
+                  <button class="btn btn-primary" @click=${this.handleConnectGitHubApp} ?disabled=${this.isLoading || !this.appId || !this.appPrivateKey || !this.appInstallationId}>Connect via GitHub App</button>
+                </div>
+                <span class="help-text">
+                  Create a GitHub App at
+                  <a class="help-link" href="https://github.com/settings/apps/new" @click=${handleExternalLink}>github.com/settings/apps</a>
+                  with the permissions your workflow needs.
+                </span>
+              `
+            : nothing
+        }
       </div>
-    `;
+    `
   }
 
   /**
@@ -2360,11 +2108,9 @@ export class GnGitHubDialog extends GnProviderDialogBase<
   private renderLoadMore(onClick: () => void, isLoading: boolean) {
     return html`
       <div class="load-more">
-        <button class="btn" ?disabled=${isLoading} @click=${onClick}>
-          ${isLoading ? 'Loading...' : 'Load more'}
-        </button>
+        <button class="btn" ?disabled=${isLoading} @click=${onClick}>${isLoading ? 'Loading...' : 'Load more'}</button>
       </div>
-    `;
+    `
   }
 
   private renderPullRequestsTab() {
@@ -2376,11 +2122,11 @@ export class GnGitHubDialog extends GnProviderDialogBase<
           </svg>
           <p>Connect to GitHub to view pull requests</p>
         </div>
-      `;
+      `
     }
 
     if (!this.detectedRepo) {
-      return this.renderNoRepo();
+      return this.renderNoRepo()
     }
 
     return html`
@@ -2390,69 +2136,71 @@ export class GnGitHubDialog extends GnProviderDialogBase<
           <option value="closed" ?selected=${this.prFilter === 'closed'}>Closed</option>
           <option value="all" ?selected=${this.prFilter === 'all'}>All</option>
         </select>
-        <button class="btn" @click=${() => this.activeTab = 'create-pr'}>
-          + New PR
-        </button>
+        <button class="btn" @click=${() => (this.activeTab = 'create-pr')}>+ New PR</button>
       </div>
 
       ${this.isLoading ? html`<div class="loading">Loading pull requests...</div>` : ''}
-
-      ${!this.isLoading && this.pullRequests.length === 0 ? html`
-        <div class="empty-state">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="18" cy="18" r="3"></circle>
-            <circle cx="6" cy="6" r="3"></circle>
-            <path d="M6 21V9a9 9 0 0 0 9 9"></path>
-          </svg>
-          <p>No ${this.prFilter} pull requests</p>
-        </div>
-      ` : ''}
+      ${
+        !this.isLoading && this.pullRequests.length === 0
+          ? html`
+              <div class="empty-state">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="18" cy="18" r="3"></circle>
+                  <circle cx="6" cy="6" r="3"></circle>
+                  <path d="M6 21V9a9 9 0 0 0 9 9"></path>
+                </svg>
+                <p>No ${this.prFilter} pull requests</p>
+              </div>
+            `
+          : ''
+      }
 
       <div class="pr-list">
-        ${this.pullRequests.map(pr => html`
-          <div class="pr-card-wrapper">
-            <div class="pr-item" @click=${() => this.openInBrowser(pr.htmlUrl)}>
-              <span class="pr-number">#${pr.number}</span>
-              <div class="pr-info">
-                <div class="pr-title">${pr.title}</div>
-                <div class="pr-meta">
-                  <span class="pr-state ${this.getPrState(pr)}">${this.getPrState(pr)}</span>
-                  <span class="pr-branch">${pr.headRef} → ${pr.baseRef}</span>
-                  <span>by ${pr.user.login}</span>
-                  <span>${this.formatDate(pr.createdAt)}</span>
+        ${this.pullRequests.map(
+          pr => html`
+            <div class="pr-card-wrapper">
+              <div class="pr-item" @click=${() => this.openInBrowser(pr.htmlUrl)}>
+                <span class="pr-number">#${pr.number}</span>
+                <div class="pr-info">
+                  <div class="pr-title">${pr.title}</div>
+                  <div class="pr-meta">
+                    <span class="pr-state ${this.getPrState(pr)}">${this.getPrState(pr)}</span>
+                    <span class="pr-branch">${pr.headRef} → ${pr.baseRef}</span>
+                    <span>by ${pr.user.login}</span>
+                    <span>${this.formatDate(pr.createdAt)}</span>
+                  </div>
+                </div>
+                ${
+                  pr.additions != null && pr.deletions != null
+                    ? html`
+                        <div class="pr-stats">
+                          <span class="stat-additions">+${pr.additions}</span>
+                          <span class="stat-deletions">-${pr.deletions}</span>
+                        </div>
+                      `
+                    : ''
+                }
+                <div class="pr-actions" @click=${(e: Event) => e.stopPropagation()}>
+                  <button class="btn pr-comments-toggle" data-testid="pr-comments-toggle-${pr.number}" title="Review comments" @click=${() => this.togglePrComments(pr.number)}>
+                    Comments${this.prComments[pr.number] ? ` (${this.prComments[pr.number].length})` : ''}
+                  </button>
                 </div>
               </div>
-              ${pr.additions != null && pr.deletions != null ? html`
-                <div class="pr-stats">
-                  <span class="stat-additions">+${pr.additions}</span>
-                  <span class="stat-deletions">-${pr.deletions}</span>
-                </div>
-              ` : ''}
-              <div class="pr-actions" @click=${(e: Event) => e.stopPropagation()}>
-                <button
-                  class="btn pr-comments-toggle"
-                  data-testid="pr-comments-toggle-${pr.number}"
-                  title="Review comments"
-                  @click=${() => this.togglePrComments(pr.number)}
-                >
-                  Comments${this.prComments[pr.number] ? ` (${this.prComments[pr.number].length})` : ''}
-                </button>
-              </div>
+              ${
+                this.expandedPrNumber === pr.number
+                  ? this.renderPrCommentsDrawer(pr.number, pr.headSha, {
+                      baseRef: pr.baseRef,
+                      headRef: pr.headRef,
+                    })
+                  : nothing
+              }
             </div>
-            ${this.expandedPrNumber === pr.number
-              ? this.renderPrCommentsDrawer(pr.number, pr.headSha, {
-                  baseRef: pr.baseRef,
-                  headRef: pr.headRef,
-                })
-              : nothing}
-          </div>
-        `)}
+          `,
+        )}
       </div>
 
-      ${this.hasMorePrs
-        ? this.renderLoadMore(() => this.loadPullRequests(undefined, true), this.isLoadingMorePrs)
-        : ''}
-    `;
+      ${this.hasMorePrs ? this.renderLoadMore(() => this.loadPullRequests(undefined, true), this.isLoadingMorePrs) : ''}
+    `
   }
 
   private renderActionsTab() {
@@ -2464,58 +2212,63 @@ export class GnGitHubDialog extends GnProviderDialogBase<
           </svg>
           <p>Connect to GitHub to view workflow runs</p>
         </div>
-      `;
+      `
     }
 
     if (!this.detectedRepo) {
-      return this.renderNoRepo();
+      return this.renderNoRepo()
     }
 
     return html`
-      ${this.workflowRuns.length === 0 ? html`
-        <div class="empty-state">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-          </svg>
-          <p>No workflow runs found</p>
-        </div>
-      ` : ''}
+      ${
+        this.workflowRuns.length === 0
+          ? html`
+              <div class="empty-state">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                </svg>
+                <p>No workflow runs found</p>
+              </div>
+            `
+          : ''
+      }
 
       <div class="workflow-list">
-        ${this.workflowRuns.map(run => html`
-          <div class="workflow-item">
-            <div class="workflow-status ${run.conclusion ?? run.status}"></div>
-            <div class="workflow-info">
-              <div class="workflow-name">${run.name}</div>
-              <div class="workflow-meta">
-                <span class="workflow-branch">${run.headBranch}</span>
-                <span>#${run.runNumber}</span>
-                <span>${run.event}</span>
-                <span>${this.formatDate(run.createdAt)}</span>
+        ${this.workflowRuns.map(
+          run => html`
+            <div class="workflow-item">
+              <div class="workflow-status ${run.conclusion ?? run.status}"></div>
+              <div class="workflow-info">
+                <div class="workflow-name">${run.name}</div>
+                <div class="workflow-meta">
+                  <span class="workflow-branch">${run.headBranch}</span>
+                  <span>#${run.runNumber}</span>
+                  <span>${run.event}</span>
+                  <span>${this.formatDate(run.createdAt)}</span>
+                </div>
+                ${
+                  (run.conclusion ?? run.status ?? '').toLowerCase().includes('fail') || run.conclusion === 'timed_out'
+                    ? this.renderCiFailureExplainerButton(run.name, `${run.name} #${run.runNumber} on ${run.headBranch} (${run.event}): ${run.conclusion ?? run.status}`)
+                    : nothing
+                }
               </div>
-              ${(run.conclusion ?? run.status ?? '').toLowerCase().includes('fail') ||
-              run.conclusion === 'timed_out'
-                ? this.renderCiFailureExplainerButton(
-                    run.name,
-                    `${run.name} #${run.runNumber} on ${run.headBranch} (${run.event}): ${run.conclusion ?? run.status}`,
-                  )
-                : nothing}
+              <a
+                class="workflow-link"
+                href="${run.htmlUrl}"
+                @click=${(e: Event) => {
+                  e.stopPropagation()
+                  handleExternalLink(e)
+                }}
+              >
+                View →
+              </a>
             </div>
-            <a
-              class="workflow-link"
-              href="${run.htmlUrl}"
-              @click=${(e: Event) => { e.stopPropagation(); handleExternalLink(e); }}
-            >
-              View →
-            </a>
-          </div>
-        `)}
+          `,
+        )}
       </div>
 
-      ${this.hasMoreRuns
-        ? this.renderLoadMore(() => this.loadWorkflowRuns(undefined, true), this.isLoadingMoreRuns)
-        : ''}
-    `;
+      ${this.hasMoreRuns ? this.renderLoadMore(() => this.loadWorkflowRuns(undefined, true), this.isLoadingMoreRuns) : ''}
+    `
   }
 
   private renderIssuesTab() {
@@ -2527,11 +2280,11 @@ export class GnGitHubDialog extends GnProviderDialogBase<
           </svg>
           <p>Connect to GitHub to view issues</p>
         </div>
-      `;
+      `
     }
 
     if (!this.detectedRepo) {
-      return this.renderNoRepo();
+      return this.renderNoRepo()
     }
 
     return html`
@@ -2541,68 +2294,62 @@ export class GnGitHubDialog extends GnProviderDialogBase<
           <option value="closed" ?selected=${this.issueFilter === 'closed'}>Closed</option>
           <option value="all" ?selected=${this.issueFilter === 'all'}>All</option>
         </select>
-        <button class="btn" @click=${() => this.activeTab = 'create-issue'}>
-          + New Issue
-        </button>
+        <button class="btn" @click=${() => (this.activeTab = 'create-issue')}>+ New Issue</button>
       </div>
 
       ${this.isLoading ? html`<div class="loading">Loading issues...</div>` : ''}
-
-      ${!this.isLoading && this.issues.length === 0 ? html`
-        <div class="empty-state">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="10"></circle>
-            <line x1="12" y1="8" x2="12" y2="12"></line>
-            <line x1="12" y1="16" x2="12.01" y2="16"></line>
-          </svg>
-          <p>
-            ${this.issuesNextPage === null
-              ? html`No ${this.issueFilter} issues`
-              : html`No ${this.issueFilter} issues in the pages searched so far`}
-          </p>
-        </div>
-      ` : ''}
+      ${
+        !this.isLoading && this.issues.length === 0
+          ? html`
+              <div class="empty-state">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <line x1="12" y1="8" x2="12" y2="12"></line>
+                  <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                </svg>
+                <p>${this.issuesNextPage === null ? html`No ${this.issueFilter} issues` : html`No ${this.issueFilter} issues in the pages searched so far`}</p>
+              </div>
+            `
+          : ''
+      }
 
       <div class="pr-list">
-        ${this.issues.map(issue => html`
-          <div class="issue-item" @click=${() => this.openInBrowser(issue.htmlUrl)}>
-            <span class="issue-number">#${issue.number}</span>
-            <div class="issue-info">
-              <div class="issue-title">${issue.title}</div>
-              <div class="issue-meta">
-                <span class="issue-state ${issue.state}">${issue.state}</span>
-                <span>by ${issue.user.login}</span>
-                <span>${this.formatDate(issue.createdAt)}</span>
-                ${issue.comments > 0 ? html`
-                  <span class="issue-comments">
-                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-                    </svg>
-                    ${issue.comments}
-                  </span>
-                ` : ''}
-              </div>
-              ${issue.labels.length > 0 ? html`
-                <div class="issue-labels">
-                  ${issue.labels.map(label => html`
-                    <span
-                      class="issue-label"
-                      style="background: #${label.color}; color: ${this.getLabelTextColor(label.color)}"
-                    >
-                      ${label.name}
-                    </span>
-                  `)}
+        ${this.issues.map(
+          issue => html`
+            <div class="issue-item" @click=${() => this.openInBrowser(issue.htmlUrl)}>
+              <span class="issue-number">#${issue.number}</span>
+              <div class="issue-info">
+                <div class="issue-title">${issue.title}</div>
+                <div class="issue-meta">
+                  <span class="issue-state ${issue.state}">${issue.state}</span>
+                  <span>by ${issue.user.login}</span>
+                  <span>${this.formatDate(issue.createdAt)}</span>
+                  ${
+                    issue.comments > 0
+                      ? html`
+                          <span class="issue-comments">
+                            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2">
+                              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                            </svg>
+                            ${issue.comments}
+                          </span>
+                        `
+                      : ''
+                  }
                 </div>
-              ` : ''}
+                ${
+                  issue.labels.length > 0
+                    ? html` <div class="issue-labels">${issue.labels.map(label => html` <span class="issue-label" style="background: #${label.color}; color: ${this.getLabelTextColor(label.color)}"> ${label.name} </span> `)}</div> `
+                    : ''
+                }
+              </div>
             </div>
-          </div>
-        `)}
+          `,
+        )}
       </div>
 
-      ${this.issuesNextPage !== null
-        ? this.renderLoadMore(() => this.loadIssues(undefined, true), this.isLoadingMoreIssues)
-        : ''}
-    `;
+      ${this.issuesNextPage !== null ? this.renderLoadMore(() => this.loadIssues(undefined, true), this.isLoadingMoreIssues) : ''}
+    `
   }
 
   private renderCreateIssueTab() {
@@ -2610,58 +2357,47 @@ export class GnGitHubDialog extends GnProviderDialogBase<
       <div class="token-form">
         <div class="form-group">
           <label>Title</label>
-          <input
-            type="text"
-            placeholder="Issue title"
-            .value=${this.createIssueTitle}
-            @input=${(e: Event) => this.createIssueTitle = (e.target as HTMLInputElement).value}
-          />
+          <input type="text" placeholder="Issue title" .value=${this.createIssueTitle} @input=${(e: Event) => (this.createIssueTitle = (e.target as HTMLInputElement).value)} />
         </div>
 
         <div class="form-group">
           <label>Description</label>
-          <textarea
-            placeholder="Describe the issue..."
-            .value=${this.createIssueBody}
-            @input=${(e: Event) => this.createIssueBody = (e.target as HTMLTextAreaElement).value}
-          ></textarea>
+          <textarea placeholder="Describe the issue..." .value=${this.createIssueBody} @input=${(e: Event) => (this.createIssueBody = (e.target as HTMLTextAreaElement).value)}></textarea>
         </div>
 
-        ${this.repoLabels.length > 0 ? html`
-          <div class="form-group">
-            <label>Labels</label>
-            <div class="issue-labels" style="cursor: pointer;">
-              ${this.repoLabels.map(label => html`
-                <span
-                  class="issue-label"
-                  style="
+        ${
+          this.repoLabels.length > 0
+            ? html`
+                <div class="form-group">
+                  <label>Labels</label>
+                  <div class="issue-labels" style="cursor: pointer;">
+                    ${this.repoLabels.map(
+                      label => html`
+                        <span
+                          class="issue-label"
+                          style="
                     background: ${this.createIssueLabels.includes(label.name) ? '#' + label.color : 'var(--color-bg-hover)'};
                     color: ${this.createIssueLabels.includes(label.name) ? this.getLabelTextColor(label.color) : 'var(--color-text-secondary)'};
                     border: 1px solid ${this.createIssueLabels.includes(label.name) ? 'transparent' : 'var(--color-border)'};
                   "
-                  @click=${() => this.toggleIssueLabel(label.name)}
-                >
-                  ${label.name}
-                </span>
-              `)}
-            </div>
-          </div>
-        ` : ''}
+                          @click=${() => this.toggleIssueLabel(label.name)}
+                        >
+                          ${label.name}
+                        </span>
+                      `,
+                    )}
+                  </div>
+                </div>
+              `
+            : ''
+        }
 
         <div class="btn-row">
-          <button class="btn" @click=${() => this.activeTab = 'issues'}>
-            Cancel
-          </button>
-          <button
-            class="btn btn-primary"
-            @click=${this.handleCreateIssue}
-            ?disabled=${this.isLoading || !this.detectedRepo || !this.createIssueTitle}
-          >
-            Create Issue
-          </button>
+          <button class="btn" @click=${() => (this.activeTab = 'issues')}>Cancel</button>
+          <button class="btn btn-primary" @click=${this.handleCreateIssue} ?disabled=${this.isLoading || !this.detectedRepo || !this.createIssueTitle}>Create Issue</button>
         </div>
       </div>
-    `;
+    `
   }
 
   private renderReleasesTab() {
@@ -2673,63 +2409,55 @@ export class GnGitHubDialog extends GnProviderDialogBase<
           </svg>
           <p>Connect to GitHub to view releases</p>
         </div>
-      `;
+      `
     }
 
     if (!this.detectedRepo) {
-      return this.renderNoRepo();
+      return this.renderNoRepo()
     }
 
     return html`
       <div class="filter-row">
-        <button class="btn" @click=${() => this.activeTab = 'create-release'}>
-          + New Release
-        </button>
+        <button class="btn" @click=${() => (this.activeTab = 'create-release')}>+ New Release</button>
       </div>
 
       ${this.isLoading ? html`<div class="loading">Loading releases...</div>` : ''}
-
-      ${!this.isLoading && this.releases.length === 0 ? html`
-        <div class="empty-state">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
-            <line x1="7" y1="7" x2="7.01" y2="7"></line>
-          </svg>
-          <p>No releases found</p>
-        </div>
-      ` : ''}
+      ${
+        !this.isLoading && this.releases.length === 0
+          ? html`
+              <div class="empty-state">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+                  <line x1="7" y1="7" x2="7.01" y2="7"></line>
+                </svg>
+                <p>No releases found</p>
+              </div>
+            `
+          : ''
+      }
 
       <div class="pr-list">
-        ${this.releases.map((release, index) => html`
-          <div class="release-item" @click=${() => this.openInBrowser(release.htmlUrl)}>
-            <span class="release-tag">${release.tagName}</span>
-            <div class="release-info">
-              <div class="release-title">${release.name || release.tagName}</div>
-              <div class="release-meta">
-                ${index === 0 && !release.draft && !release.prerelease ? html`
-                  <span class="release-badge latest">Latest</span>
-                ` : ''}
-                ${release.prerelease ? html`
-                  <span class="release-badge prerelease">Pre-release</span>
-                ` : ''}
-                ${release.draft ? html`
-                  <span class="release-badge draft">Draft</span>
-                ` : ''}
-                <span>by ${release.author.login}</span>
-                <span>${this.formatDate(release.createdAt)}</span>
-                ${release.assetsCount > 0 ? html`
-                  <span>${release.assetsCount} asset${release.assetsCount !== 1 ? 's' : ''}</span>
-                ` : ''}
+        ${this.releases.map(
+          (release, index) => html`
+            <div class="release-item" @click=${() => this.openInBrowser(release.htmlUrl)}>
+              <span class="release-tag">${release.tagName}</span>
+              <div class="release-info">
+                <div class="release-title">${release.name || release.tagName}</div>
+                <div class="release-meta">
+                  ${index === 0 && !release.draft && !release.prerelease ? html` <span class="release-badge latest">Latest</span> ` : ''} ${release.prerelease ? html` <span class="release-badge prerelease">Pre-release</span> ` : ''}
+                  ${release.draft ? html` <span class="release-badge draft">Draft</span> ` : ''}
+                  <span>by ${release.author.login}</span>
+                  <span>${this.formatDate(release.createdAt)}</span>
+                  ${release.assetsCount > 0 ? html` <span>${release.assetsCount} asset${release.assetsCount !== 1 ? 's' : ''}</span> ` : ''}
+                </div>
               </div>
             </div>
-          </div>
-        `)}
+          `,
+        )}
       </div>
 
-      ${this.hasMoreReleases
-        ? this.renderLoadMore(() => this.loadReleases(undefined, true), this.isLoadingMoreReleases)
-        : ''}
-    `;
+      ${this.hasMoreReleases ? this.renderLoadMore(() => this.loadReleases(undefined, true), this.isLoadingMoreReleases) : ''}
+    `
   }
 
   private renderCreateReleaseTab() {
@@ -2737,81 +2465,47 @@ export class GnGitHubDialog extends GnProviderDialogBase<
       <div class="token-form">
         <div class="form-group">
           <label>Tag Name</label>
-          <input
-            type="text"
-            placeholder="v1.0.0"
-            .value=${this.createReleaseTag}
-            @input=${(e: Event) => this.createReleaseTag = (e.target as HTMLInputElement).value}
-          />
+          <input type="text" placeholder="v1.0.0" .value=${this.createReleaseTag} @input=${(e: Event) => (this.createReleaseTag = (e.target as HTMLInputElement).value)} />
           <span class="help-text">Create a new tag or use an existing one</span>
         </div>
 
         <div class="form-group">
           <label>Release Title</label>
-          <input
-            type="text"
-            placeholder="Release title (optional)"
-            .value=${this.createReleaseName}
-            @input=${(e: Event) => this.createReleaseName = (e.target as HTMLInputElement).value}
-          />
+          <input type="text" placeholder="Release title (optional)" .value=${this.createReleaseName} @input=${(e: Event) => (this.createReleaseName = (e.target as HTMLInputElement).value)} />
         </div>
 
         <div class="form-group">
           <label>Description</label>
-          <textarea
-            placeholder="Describe this release..."
-            .value=${this.createReleaseBody}
-            @input=${(e: Event) => this.createReleaseBody = (e.target as HTMLTextAreaElement).value}
-          ></textarea>
+          <textarea placeholder="Describe this release..." .value=${this.createReleaseBody} @input=${(e: Event) => (this.createReleaseBody = (e.target as HTMLTextAreaElement).value)}></textarea>
         </div>
 
         <div class="form-group">
           <label>
-            <input
-              type="checkbox"
-              .checked=${this.createReleaseGenerateNotes}
-              @change=${(e: Event) => this.createReleaseGenerateNotes = (e.target as HTMLInputElement).checked}
-            />
+            <input type="checkbox" .checked=${this.createReleaseGenerateNotes} @change=${(e: Event) => (this.createReleaseGenerateNotes = (e.target as HTMLInputElement).checked)} />
             Auto-generate release notes
           </label>
         </div>
 
         <div class="form-group">
           <label>
-            <input
-              type="checkbox"
-              .checked=${this.createReleasePrerelease}
-              @change=${(e: Event) => this.createReleasePrerelease = (e.target as HTMLInputElement).checked}
-            />
+            <input type="checkbox" .checked=${this.createReleasePrerelease} @change=${(e: Event) => (this.createReleasePrerelease = (e.target as HTMLInputElement).checked)} />
             Mark as pre-release
           </label>
         </div>
 
         <div class="form-group">
           <label>
-            <input
-              type="checkbox"
-              .checked=${this.createReleaseDraft}
-              @change=${(e: Event) => this.createReleaseDraft = (e.target as HTMLInputElement).checked}
-            />
+            <input type="checkbox" .checked=${this.createReleaseDraft} @change=${(e: Event) => (this.createReleaseDraft = (e.target as HTMLInputElement).checked)} />
             Save as draft
           </label>
         </div>
 
         <div class="btn-row">
-          <button class="btn" @click=${() => this.activeTab = 'releases'}>
-            Cancel
-          </button>
-          <button
-            class="btn btn-primary"
-            @click=${this.handleCreateRelease}
-            ?disabled=${this.isLoading || !this.detectedRepo || !this.createReleaseTag}
-          >
-            Create Release
-          </button>
+          <button class="btn" @click=${() => (this.activeTab = 'releases')}>Cancel</button>
+          <button class="btn btn-primary" @click=${this.handleCreateRelease} ?disabled=${this.isLoading || !this.detectedRepo || !this.createReleaseTag}>Create Release</button>
         </div>
       </div>
-    `;
+    `
   }
 
   /**
@@ -2825,11 +2519,11 @@ export class GnGitHubDialog extends GnProviderDialogBase<
    * a draft the user already typed here is never overwritten.
    */
   public startCreatePullRequest(sourceBranch: string, baseBranch?: string): void {
-    this.createPrHead = sourceBranch;
+    this.createPrHead = sourceBranch
     if (baseBranch && !this.createPrBase) {
-      this.createPrBase = baseBranch;
+      this.createPrBase = baseBranch
     }
-    this.activeTab = 'create-pr';
+    this.activeTab = 'create-pr'
   }
 
   private renderCreatePrTab() {
@@ -2845,158 +2539,99 @@ export class GnGitHubDialog extends GnProviderDialogBase<
               ?disabled=${this.generatingPrDescription || !this.createPrHead || !this.createPrBase}
               title="Generate title and description using AI"
             >
-              ${this.generatingPrDescription ? 'Generating...' : html`<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1a3.5 3.5 0 0 0-3.5 3.5c0 1.193.603 2.26 1.5 2.898V9.5a1 1 0 0 0 .293.707l1 1a1 1 0 0 0 1.414 0l1-1A1 1 0 0 0 10 9.5V7.398A3.496 3.496 0 0 0 11.5 4.5 3.5 3.5 0 0 0 8 1z"/></svg> AI Generate`}
+              ${this.generatingPrDescription ? 'Generating...' : html`<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1a3.5 3.5 0 0 0-3.5 3.5c0 1.193.603 2.26 1.5 2.898V9.5a1 1 0 0 0 .293.707l1 1a1 1 0 0 0 1.414 0l1-1A1 1 0 0 0 10 9.5V7.398A3.496 3.496 0 0 0 11.5 4.5 3.5 3.5 0 0 0 8 1z" /></svg> AI Generate`}
             </button>
           </div>
-          <input
-            type="text"
-            placeholder="Pull request title"
-            .value=${this.createPrTitle}
-            @input=${(e: Event) => this.createPrTitle = (e.target as HTMLInputElement).value}
-          />
+          <input type="text" placeholder="Pull request title" .value=${this.createPrTitle} @input=${(e: Event) => (this.createPrTitle = (e.target as HTMLInputElement).value)} />
         </div>
 
         <div class="form-group">
           <label>Description</label>
-          <textarea
-            placeholder="Describe your changes..."
-            .value=${this.createPrBody}
-            @input=${(e: Event) => this.createPrBody = (e.target as HTMLTextAreaElement).value}
-          ></textarea>
+          <textarea placeholder="Describe your changes..." .value=${this.createPrBody} @input=${(e: Event) => (this.createPrBody = (e.target as HTMLTextAreaElement).value)}></textarea>
         </div>
 
         <div class="form-group">
           <label>Head Branch (your changes)</label>
-          <input
-            type="text"
-            placeholder="feature-branch"
-            .value=${this.createPrHead}
-            @input=${(e: Event) => this.createPrHead = (e.target as HTMLInputElement).value}
-          />
+          <input type="text" placeholder="feature-branch" .value=${this.createPrHead} @input=${(e: Event) => (this.createPrHead = (e.target as HTMLInputElement).value)} />
         </div>
 
         <div class="form-group">
           <label>Base Branch (merge into)</label>
-          <input
-            type="text"
-            placeholder="main"
-            .value=${this.createPrBase}
-            @input=${(e: Event) => this.createPrBase = (e.target as HTMLInputElement).value}
-          />
+          <input type="text" placeholder="main" .value=${this.createPrBase} @input=${(e: Event) => (this.createPrBase = (e.target as HTMLInputElement).value)} />
         </div>
 
         <div class="form-group">
           <label>
-            <input
-              type="checkbox"
-              .checked=${this.createPrDraft}
-              @change=${(e: Event) => this.createPrDraft = (e.target as HTMLInputElement).checked}
-            />
+            <input type="checkbox" .checked=${this.createPrDraft} @change=${(e: Event) => (this.createPrDraft = (e.target as HTMLInputElement).checked)} />
             Create as draft
           </label>
         </div>
 
         <div class="btn-row">
-          <button class="btn" @click=${() => this.activeTab = 'pull-requests'}>
-            Cancel
-          </button>
-          <button
-            class="btn btn-primary"
-            @click=${this.handleCreatePR}
-            ?disabled=${this.isLoading || !this.detectedRepo || !this.createPrTitle || !this.createPrHead || !this.createPrBase}
-          >
-            Create Pull Request
-          </button>
+          <button class="btn" @click=${() => (this.activeTab = 'pull-requests')}>Cancel</button>
+          <button class="btn btn-primary" @click=${this.handleCreatePR} ?disabled=${this.isLoading || !this.detectedRepo || !this.createPrTitle || !this.createPrHead || !this.createPrBase}>Create Pull Request</button>
         </div>
       </div>
-    `;
+    `
   }
 
   render() {
     return html`
-      <gn-modal
-        ?open=${this.open}
-        ?backButton=${this.backButton}
-        modalTitle="GitHub"
-        @close=${this.handleClose}
-      >
+      <gn-modal ?open=${this.open} ?backButton=${this.backButton} modalTitle="GitHub" @close=${this.handleClose}>
         <div class="content">
           ${this.renderAttachBreadcrumb()}
-          ${this.detectedRepo ? html`
-            <div class="repo-info">
-              <svg class="repo-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"></path>
-              </svg>
-              <span class="repo-name">${this.detectedRepo.owner}/${this.detectedRepo.repo}</span>
-              <span class="repo-remote">(${this.detectedRepo.remoteName})</span>
-            </div>
-          ` : ''}
-
-          ${this.accounts.length > 0 || this.connectionStatus?.connected ? html`
-            <gn-account-selector
-              integrationType="github"
-              .selectedAccountId=${this.selectedAccountId}
-              @account-change=${this.handleAccountChange}
-              @add-account=${this.handleAddAccount}
-              @manage-accounts=${this.handleManageAccounts}
-            ></gn-account-selector>
-          ` : nothing}
+          ${
+            this.detectedRepo
+              ? html`
+                  <div class="repo-info">
+                    <svg class="repo-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path
+                        d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"
+                      ></path>
+                    </svg>
+                    <span class="repo-name">${this.detectedRepo.owner}/${this.detectedRepo.repo}</span>
+                    <span class="repo-remote">(${this.detectedRepo.remoteName})</span>
+                  </div>
+                `
+              : ''
+          }
+          ${
+            this.accounts.length > 0 || this.connectionStatus?.connected
+              ? html`
+                  <gn-account-selector
+                    integrationType="github"
+                    .selectedAccountId=${this.selectedAccountId}
+                    @account-change=${this.handleAccountChange}
+                    @add-account=${this.handleAddAccount}
+                    @manage-accounts=${this.handleManageAccounts}
+                  ></gn-account-selector>
+                `
+              : nothing
+          }
 
           <div class="tabs">
-            <button
-              class="tab ${this.activeTab === 'connection' ? 'active' : ''}"
-              @click=${() => this.activeTab = 'connection'}
-            >
-              Connection
-            </button>
-            <button
-              class="tab ${this.activeTab === 'pull-requests' ? 'active' : ''}"
-              @click=${() => this.activeTab = 'pull-requests'}
-            >
-              Pull Requests
-            </button>
-            <button
-              class="tab ${this.activeTab === 'issues' ? 'active' : ''}"
-              @click=${() => this.activeTab = 'issues'}
-            >
-              Issues
-            </button>
-            <button
-              class="tab ${this.activeTab === 'releases' ? 'active' : ''}"
-              @click=${() => this.activeTab = 'releases'}
-            >
-              Releases
-            </button>
-            <button
-              class="tab ${this.activeTab === 'actions' ? 'active' : ''}"
-              @click=${() => this.activeTab = 'actions'}
-            >
-              Actions
-            </button>
+            <button class="tab ${this.activeTab === 'connection' ? 'active' : ''}" @click=${() => (this.activeTab = 'connection')}>Connection</button>
+            <button class="tab ${this.activeTab === 'pull-requests' ? 'active' : ''}" @click=${() => (this.activeTab = 'pull-requests')}>Pull Requests</button>
+            <button class="tab ${this.activeTab === 'issues' ? 'active' : ''}" @click=${() => (this.activeTab = 'issues')}>Issues</button>
+            <button class="tab ${this.activeTab === 'releases' ? 'active' : ''}" @click=${() => (this.activeTab = 'releases')}>Releases</button>
+            <button class="tab ${this.activeTab === 'actions' ? 'active' : ''}" @click=${() => (this.activeTab = 'actions')}>Actions</button>
           </div>
 
-          ${this.error ? html`
-            <div class="error-message">${this.error}</div>
-          ` : ''}
+          ${this.error ? html` <div class="error-message">${this.error}</div> ` : ''}
 
           <div class="tab-content">
-            ${this.activeTab === 'connection' ? this.renderConnectionTab() : ''}
-            ${this.activeTab === 'pull-requests' ? this.renderPullRequestsTab() : ''}
-            ${this.activeTab === 'issues' ? this.renderIssuesTab() : ''}
-            ${this.activeTab === 'releases' ? this.renderReleasesTab() : ''}
-            ${this.activeTab === 'actions' ? this.renderActionsTab() : ''}
-            ${this.activeTab === 'create-pr' ? this.renderCreatePrTab() : ''}
-            ${this.activeTab === 'create-issue' ? this.renderCreateIssueTab() : ''}
-            ${this.activeTab === 'create-release' ? this.renderCreateReleaseTab() : ''}
+            ${this.activeTab === 'connection' ? this.renderConnectionTab() : ''} ${this.activeTab === 'pull-requests' ? this.renderPullRequestsTab() : ''} ${this.activeTab === 'issues' ? this.renderIssuesTab() : ''}
+            ${this.activeTab === 'releases' ? this.renderReleasesTab() : ''} ${this.activeTab === 'actions' ? this.renderActionsTab() : ''} ${this.activeTab === 'create-pr' ? this.renderCreatePrTab() : ''}
+            ${this.activeTab === 'create-issue' ? this.renderCreateIssueTab() : ''} ${this.activeTab === 'create-release' ? this.renderCreateReleaseTab() : ''}
           </div>
         </div>
       </gn-modal>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-github-dialog': GnGitHubDialog;
+    'gn-github-dialog': GnGitHubDialog
   }
 }

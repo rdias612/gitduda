@@ -15,70 +15,60 @@
  * network call.
  */
 
-import * as gitService from './git.service.ts';
-import type {
-  DetectedAdoRepo,
-  DetectedBitbucketRepo,
-  DetectedGitHubRepo,
-  DetectedGitLabRepo,
-  ProviderUserStatus,
-} from './git.service.ts';
-import type { CommandResult } from '../types/api.types.ts';
-import * as credentialService from './credential.service.ts';
-import {
-  getAccountById,
-  getActiveProfilePreferredAccount,
-  unifiedProfileStore,
-} from '../stores/unified-profile.store.ts';
-import * as unifiedProfileService from './unified-profile.service.ts';
+import { getAccountById, getActiveProfilePreferredAccount, unifiedProfileStore } from '../stores/unified-profile.store.ts'
+import type { CommandResult } from '../types/api.types.ts'
+import * as credentialService from './credential.service.ts'
+import * as gitService from './git.service.ts'
+import type { DetectedAdoRepo, DetectedBitbucketRepo, DetectedGitHubRepo, DetectedGitLabRepo, ProviderUserStatus } from './git.service.ts'
+import * as unifiedProfileService from './unified-profile.service.ts'
 
 /** The hosting providers that can back the sidebar's request list. */
-export type PullRequestProviderId = 'github' | 'gitlab' | 'bitbucket' | 'azure-devops';
+export type PullRequestProviderId = 'github' | 'gitlab' | 'bitbucket' | 'azure-devops'
 
 /** A detected provider plus the coordinates its API calls need. */
 export interface PullRequestProviderTarget {
-  provider: PullRequestProviderId;
+  provider: PullRequestProviderId
   /** Display name, e.g. "GitLab". */
-  providerName: string;
+  providerName: string
   /** "pull request" everywhere except GitLab, which calls them merge requests. */
-  itemNoun: string;
+  itemNoun: string
   /** Plural of {@link itemNoun}. */
-  itemNounPlural: string;
+  itemNounPlural: string
   /** Title-case plural used for headings, e.g. "Merge Requests". */
-  itemNounTitle: string;
+  itemNounTitle: string
   /** Human label for the detected repository, e.g. "owner/repo". */
-  repoLabel: string;
-  github?: DetectedGitHubRepo;
-  gitlab?: DetectedGitLabRepo;
-  bitbucket?: DetectedBitbucketRepo;
-  ado?: DetectedAdoRepo;
+  repoLabel: string
+  github?: DetectedGitHubRepo
+  gitlab?: DetectedGitLabRepo
+  bitbucket?: DetectedBitbucketRepo
+  ado?: DetectedAdoRepo
 }
 
 /** One open request, normalised across the four providers. */
 export interface SidebarPullRequest {
   /** Stable identity for list keying: provider id + number. */
-  key: string;
+  key: string
   /** The number the provider shows the user (`number` / `iid` / `id`). */
-  number: number;
-  title: string;
+  number: number
+  title: string
   /** Display name or login of whoever opened it; empty when unknown. */
-  author: string;
+  author: string
   /** Web URL, opened in the browser on click. */
-  url: string;
-  sourceBranch: string;
-  targetBranch: string;
-  draft: boolean;
+  url: string
+  sourceBranch: string
+  targetBranch: string
+  draft: boolean
   /**
    * Short merge/review status, ONLY where the provider's existing list command
    * already returns one (GitHub's `mergeable`, GitLab's `mergeStatus`). Null
    * everywhere else rather than invented — the alternative would be a second
    * API round trip per row.
    */
-  status: string | null;
+  status: string | null
 }
 
 /** Number of open requests fetched for the sidebar list. */
-const SIDEBAR_PAGE_SIZE = 30;
+const SIDEBAR_PAGE_SIZE = 30
 
 /**
  * Provider detection cache, keyed by repository path.
@@ -89,9 +79,9 @@ const SIDEBAR_PAGE_SIZE = 30;
  * asynchronously under the user's cursor, and keeps an expanded list section
  * from re-detecting on every refresh.
  */
-const detectionCache = new Map<string, PullRequestProviderTarget | null>();
+const detectionCache = new Map<string, PullRequestProviderTarget | null>()
 /** In-flight detections, so concurrent callers share one round of IPC. */
-const detectionInFlight = new Map<string, Promise<PullRequestProviderTarget | null>>();
+const detectionInFlight = new Map<string, Promise<PullRequestProviderTarget | null>>()
 
 /**
  * Forget cached detection. Called when a repository's remotes may have changed
@@ -100,17 +90,17 @@ const detectionInFlight = new Map<string, Promise<PullRequestProviderTarget | nu
  */
 export function invalidateProviderDetection(repoPath?: string): void {
   if (repoPath) {
-    detectionCache.delete(repoPath);
-    detectionInFlight.delete(repoPath);
+    detectionCache.delete(repoPath)
+    detectionInFlight.delete(repoPath)
   } else {
-    detectionCache.clear();
-    detectionInFlight.clear();
+    detectionCache.clear()
+    detectionInFlight.clear()
   }
 }
 
 /** Strip `refs/heads/` from an Azure DevOps ref name for display. */
 function shortRef(refName: string): string {
-  return refName.replace(/^refs\/heads\//, '');
+  return refName.replace(/^refs\/heads\//, '')
 }
 
 /**
@@ -119,29 +109,21 @@ function shortRef(refName: string): string {
  * Order matches `detectRepositoryIntegration` in git.service so the two never
  * disagree about a repo that somehow matches more than one provider.
  */
-export async function detectPullRequestProvider(
-  repoPath: string,
-  options?: { force?: boolean },
-): Promise<PullRequestProviderTarget | null> {
-  if (!repoPath) return null;
+export async function detectPullRequestProvider(repoPath: string, options?: { force?: boolean }): Promise<PullRequestProviderTarget | null> {
+  if (!repoPath) return null
   if (options?.force) {
-    detectionCache.delete(repoPath);
-    detectionInFlight.delete(repoPath);
+    detectionCache.delete(repoPath)
+    detectionInFlight.delete(repoPath)
   } else {
-    if (detectionCache.has(repoPath)) return detectionCache.get(repoPath) ?? null;
-    const pending = detectionInFlight.get(repoPath);
-    if (pending) return pending;
+    if (detectionCache.has(repoPath)) return detectionCache.get(repoPath) ?? null
+    const pending = detectionInFlight.get(repoPath)
+    if (pending) return pending
   }
 
   const run = (async (): Promise<PullRequestProviderTarget | null> => {
-    const [github, ado, gitlab, bitbucket] = await Promise.all([
-      gitService.detectGitHubRepo(repoPath),
-      gitService.detectAdoRepo(repoPath),
-      gitService.detectGitLabRepo(repoPath),
-      gitService.detectBitbucketRepo(repoPath),
-    ]);
+    const [github, ado, gitlab, bitbucket] = await Promise.all([gitService.detectGitHubRepo(repoPath), gitService.detectAdoRepo(repoPath), gitService.detectGitLabRepo(repoPath), gitService.detectBitbucketRepo(repoPath)])
 
-    let target: PullRequestProviderTarget | null = null;
+    let target: PullRequestProviderTarget | null = null
     if (github.success && github.data) {
       target = {
         provider: 'github',
@@ -151,7 +133,7 @@ export async function detectPullRequestProvider(
         itemNounTitle: 'Pull Requests',
         repoLabel: `${github.data.owner}/${github.data.repo}`,
         github: github.data,
-      };
+      }
     } else if (ado.success && ado.data) {
       target = {
         provider: 'azure-devops',
@@ -161,7 +143,7 @@ export async function detectPullRequestProvider(
         itemNounTitle: 'Pull Requests',
         repoLabel: `${ado.data.project}/${ado.data.repository}`,
         ado: ado.data,
-      };
+      }
     } else if (gitlab.success && gitlab.data) {
       target = {
         provider: 'gitlab',
@@ -171,7 +153,7 @@ export async function detectPullRequestProvider(
         itemNounTitle: 'Merge Requests',
         repoLabel: gitlab.data.projectPath,
         gitlab: gitlab.data,
-      };
+      }
     } else if (bitbucket.success && bitbucket.data) {
       target = {
         provider: 'bitbucket',
@@ -181,18 +163,18 @@ export async function detectPullRequestProvider(
         itemNounTitle: 'Pull Requests',
         repoLabel: `${bitbucket.data.workspace}/${bitbucket.data.repoSlug}`,
         bitbucket: bitbucket.data,
-      };
+      }
     }
 
-    detectionCache.set(repoPath, target);
-    return target;
-  })();
+    detectionCache.set(repoPath, target)
+    return target
+  })()
 
-  detectionInFlight.set(repoPath, run);
+  detectionInFlight.set(repoPath, run)
   try {
-    return await run;
+    return await run
   } finally {
-    detectionInFlight.delete(repoPath);
+    detectionInFlight.delete(repoPath)
   }
 }
 
@@ -206,49 +188,39 @@ export async function detectPullRequestProvider(
  * fall back to their legacy single-account credential, exactly as their dialogs
  * do, so a user who never migrated is not told they are disconnected.
  */
-export async function getProviderToken(
-  target: PullRequestProviderTarget,
-): Promise<string | null> {
+export async function getProviderToken(target: PullRequestProviderTarget): Promise<string | null> {
   // Every provider dialog loads the unified profiles before reading accounts.
   // The sidebar can ask earlier than that -- before the app's own
   // initialisation has finished, or while a profile migration is pending -- and
   // an unloaded store would report a connected user as "not connected".
   if (unifiedProfileStore.getState().accounts.length === 0) {
-    await unifiedProfileService.loadUnifiedProfiles();
+    await unifiedProfileService.loadUnifiedProfiles()
   }
 
   switch (target.provider) {
     case 'github': {
       // getGitHubToken() already resolves account-then-legacy for GitHub.
-      const result = await gitService.getGitHubToken();
-      return result.success ? (result.data ?? null) : null;
+      const result = await gitService.getGitHubToken()
+      return result.success ? (result.data ?? null) : null
     }
     case 'gitlab': {
-      const account = getActiveProfilePreferredAccount('gitlab');
-      if (!account) return null;
+      const account = getActiveProfilePreferredAccount('gitlab')
+      if (!account) return null
       // Refresh against the instance the ACCOUNT was created on, never the
       // detected repo's instance — same guard as gn-gitlab-dialog.
-      const stored = getAccountById(account.id);
-      const instanceUrl =
-        stored?.config.type === 'gitlab' ? stored.config.instanceUrl : undefined;
-      return credentialService.getFreshAccountToken(
-        'gitlab',
-        account.id,
-        'gitlab',
-        instanceUrl || undefined,
-      );
+      const stored = getAccountById(account.id)
+      const instanceUrl = stored?.config.type === 'gitlab' ? stored.config.instanceUrl : undefined
+      return credentialService.getFreshAccountToken('gitlab', account.id, 'gitlab', instanceUrl || undefined)
     }
     case 'bitbucket': {
-      const account = getActiveProfilePreferredAccount('bitbucket');
-      if (!account) return null;
-      return credentialService.getFreshAccountToken('bitbucket', account.id, 'bitbucket');
+      const account = getActiveProfilePreferredAccount('bitbucket')
+      if (!account) return null
+      return credentialService.getFreshAccountToken('bitbucket', account.id, 'bitbucket')
     }
     case 'azure-devops': {
-      const account = getActiveProfilePreferredAccount('azure-devops');
-      const token = account
-        ? await credentialService.getFreshAccountToken('azure-devops', account.id, 'azure')
-        : null;
-      return token ?? (await credentialService.AzureDevOpsCredentials.getToken());
+      const account = getActiveProfilePreferredAccount('azure-devops')
+      const token = account ? await credentialService.getFreshAccountToken('azure-devops', account.id, 'azure') : null
+      return token ?? (await credentialService.AzureDevOpsCredentials.getToken())
     }
   }
 }
@@ -260,26 +232,15 @@ export async function getProviderToken(
  * gate's refusal (`BLOCKED`) apart from a real API failure — the gate stays
  * silent for provider calls, so the caller has to explain it in place.
  */
-export async function listOpenPullRequests(
-  target: PullRequestProviderTarget,
-  token: string | null,
-  pageSize: number = SIDEBAR_PAGE_SIZE,
-): Promise<CommandResult<SidebarPullRequest[]>> {
+export async function listOpenPullRequests(target: PullRequestProviderTarget, token: string | null, pageSize: number = SIDEBAR_PAGE_SIZE): Promise<CommandResult<SidebarPullRequest[]>> {
   switch (target.provider) {
     case 'github': {
-      const repo = target.github!;
-      const result = await gitService.listPullRequests(
-        repo.owner,
-        repo.repo,
-        'open',
-        pageSize,
-        1,
-        token,
-      );
-      if (!result.success) return { success: false, error: result.error };
+      const repo = target.github!
+      const result = await gitService.listPullRequests(repo.owner, repo.repo, 'open', pageSize, 1, token)
+      if (!result.success) return { success: false, error: result.error }
       return {
         success: true,
-        data: (result.data ?? []).map((pr) => ({
+        data: (result.data ?? []).map(pr => ({
           key: `github-${pr.number}`,
           number: pr.number,
           title: pr.title,
@@ -292,22 +253,15 @@ export async function listOpenPullRequests(
           // explicit false is a real conflict signal.
           status: pr.mergeable === false ? 'Conflicts' : null,
         })),
-      };
+      }
     }
     case 'azure-devops': {
-      const repo = target.ado!;
-      const result = await gitService.listAdoPullRequests(
-        repo.organization,
-        repo.project,
-        repo.repository,
-        'active',
-        pageSize,
-        token,
-      );
-      if (!result.success) return { success: false, error: result.error };
+      const repo = target.ado!
+      const result = await gitService.listAdoPullRequests(repo.organization, repo.project, repo.repository, 'active', pageSize, token)
+      if (!result.success) return { success: false, error: result.error }
       return {
         success: true,
-        data: (result.data ?? []).map((pr) => ({
+        data: (result.data ?? []).map(pr => ({
           key: `ado-${pr.pullRequestId}`,
           number: pr.pullRequestId,
           title: pr.title,
@@ -318,21 +272,15 @@ export async function listOpenPullRequests(
           draft: pr.isDraft,
           status: null,
         })),
-      };
+      }
     }
     case 'gitlab': {
-      const repo = target.gitlab!;
-      const result = await gitService.listGitLabMergeRequests(
-        repo.instanceUrl,
-        repo.projectPath,
-        'opened',
-        pageSize,
-        token,
-      );
-      if (!result.success) return { success: false, error: result.error };
+      const repo = target.gitlab!
+      const result = await gitService.listGitLabMergeRequests(repo.instanceUrl, repo.projectPath, 'opened', pageSize, token)
+      if (!result.success) return { success: false, error: result.error }
       return {
         success: true,
-        data: (result.data ?? []).map((mr) => ({
+        data: (result.data ?? []).map(mr => ({
           key: `gitlab-${mr.iid}`,
           number: mr.iid,
           title: mr.title,
@@ -343,21 +291,15 @@ export async function listOpenPullRequests(
           draft: mr.draft,
           status: mr.mergeStatus === 'cannot_be_merged' ? 'Conflicts' : null,
         })),
-      };
+      }
     }
     case 'bitbucket': {
-      const repo = target.bitbucket!;
-      const result = await gitService.listBitbucketPullRequests(
-        repo.workspace,
-        repo.repoSlug,
-        'OPEN',
-        pageSize,
-        token,
-      );
-      if (!result.success) return { success: false, error: result.error };
+      const repo = target.bitbucket!
+      const result = await gitService.listBitbucketPullRequests(repo.workspace, repo.repoSlug, 'OPEN', pageSize, token)
+      if (!result.success) return { success: false, error: result.error }
       return {
         success: true,
-        data: (result.data ?? []).map((pr) => ({
+        data: (result.data ?? []).map(pr => ({
           key: `bitbucket-${pr.id}`,
           number: pr.id,
           title: pr.title,
@@ -368,7 +310,7 @@ export async function listOpenPullRequests(
           draft: false,
           status: null,
         })),
-      };
+      }
     }
   }
 }
@@ -376,87 +318,48 @@ export async function listOpenPullRequests(
 /**
  * Check whether a commit author exists and is active in the connected hosting provider.
  */
-export async function checkProviderUserStatus(
-  target: PullRequestProviderTarget,
-  authorName: string | null | undefined,
-  authorEmail: string | null | undefined,
-  token: string | null,
-): Promise<CommandResult<ProviderUserStatus>> {
+export async function checkProviderUserStatus(target: PullRequestProviderTarget, authorName: string | null | undefined, authorEmail: string | null | undefined, token: string | null): Promise<CommandResult<ProviderUserStatus>> {
   switch (target.provider) {
     case 'github':
-      return gitService.checkGitHubUserExists(authorName, authorEmail, token);
+      return gitService.checkGitHubUserExists(authorName, authorEmail, token)
     case 'azure-devops':
-      return gitService.checkAdoUserExists(
-        target.ado!.organization,
-        authorName,
-        authorEmail,
-        token,
-      );
+      return gitService.checkAdoUserExists(target.ado!.organization, authorName, authorEmail, token)
     case 'gitlab':
-      return gitService.checkGitLabUserExists(
-        target.gitlab!.instanceUrl,
-        authorName,
-        authorEmail,
-        token,
-      );
+      return gitService.checkGitLabUserExists(target.gitlab!.instanceUrl, authorName, authorEmail, token)
     case 'bitbucket':
-      return gitService.checkBitbucketUserExists(
-        target.bitbucket!.workspace,
-        authorName,
-        authorEmail,
-        token,
-      );
+      return gitService.checkBitbucketUserExists(target.bitbucket!.workspace, authorName, authorEmail, token)
   }
 }
 
 /** What a new request needs, across providers. */
 export interface NewPullRequest {
-  head: string;
-  base: string;
-  title: string;
-  body: string;
-  draft?: boolean;
+  head: string
+  base: string
+  title: string
+  body: string
+  draft?: boolean
 }
 
 /** A created request's identity, normalised. */
 export interface CreatedPullRequest {
-  number: number;
-  url: string;
+  number: number
+  url: string
 }
 
 /** Open a request on the detected provider. */
-export async function createPullRequestFor(
-  target: PullRequestProviderTarget,
-  token: string | null,
-  input: NewPullRequest,
-): Promise<CommandResult<CreatedPullRequest>> {
+export async function createPullRequestFor(target: PullRequestProviderTarget, token: string | null, input: NewPullRequest): Promise<CommandResult<CreatedPullRequest>> {
   switch (target.provider) {
     case 'github': {
-      const r = await gitService.createPullRequest(
-        target.github!.owner,
-        target.github!.repo,
-        { title: input.title, body: input.body, head: input.head, base: input.base, draft: input.draft },
-        token,
-      );
-      return r.success ? { success: true, data: { number: r.data!.number, url: r.data!.htmlUrl } } : { success: false, error: r.error };
+      const r = await gitService.createPullRequest(target.github!.owner, target.github!.repo, { title: input.title, body: input.body, head: input.head, base: input.base, draft: input.draft }, token)
+      return r.success ? { success: true, data: { number: r.data!.number, url: r.data!.htmlUrl } } : { success: false, error: r.error }
     }
     case 'gitlab': {
-      const r = await gitService.createGitLabMergeRequest(
-        target.gitlab!.instanceUrl,
-        target.gitlab!.projectPath,
-        { title: input.title, description: input.body, sourceBranch: input.head, targetBranch: input.base, draft: input.draft },
-        token,
-      );
-      return r.success ? { success: true, data: { number: r.data!.iid, url: r.data!.webUrl } } : { success: false, error: r.error };
+      const r = await gitService.createGitLabMergeRequest(target.gitlab!.instanceUrl, target.gitlab!.projectPath, { title: input.title, description: input.body, sourceBranch: input.head, targetBranch: input.base, draft: input.draft }, token)
+      return r.success ? { success: true, data: { number: r.data!.iid, url: r.data!.webUrl } } : { success: false, error: r.error }
     }
     case 'bitbucket': {
-      const r = await gitService.createBitbucketPullRequest(
-        target.bitbucket!.workspace,
-        target.bitbucket!.repoSlug,
-        { title: input.title, description: input.body, sourceBranch: input.head, destinationBranch: input.base },
-        token,
-      );
-      return r.success ? { success: true, data: { number: r.data!.id, url: r.data!.url } } : { success: false, error: r.error };
+      const r = await gitService.createBitbucketPullRequest(target.bitbucket!.workspace, target.bitbucket!.repoSlug, { title: input.title, description: input.body, sourceBranch: input.head, destinationBranch: input.base }, token)
+      return r.success ? { success: true, data: { number: r.data!.id, url: r.data!.url } } : { success: false, error: r.error }
     }
     case 'azure-devops': {
       const r = await gitService.createAdoPullRequest(
@@ -465,55 +368,45 @@ export async function createPullRequestFor(
         target.ado!.repository,
         { title: input.title, description: input.body, sourceRefName: input.head, targetRefName: input.base, isDraft: input.draft },
         token,
-      );
-      return r.success ? { success: true, data: { number: r.data!.pullRequestId, url: r.data!.url } } : { success: false, error: r.error };
+      )
+      return r.success ? { success: true, data: { number: r.data!.pullRequestId, url: r.data!.url } } : { success: false, error: r.error }
     }
   }
 }
 
 /** A request's current description ('' when it has none). */
-export async function getPullRequestBody(
-  target: PullRequestProviderTarget,
-  token: string | null,
-  number: number,
-): Promise<CommandResult<string>> {
-  const done = (r: CommandResult<unknown>, text: string | null | undefined): CommandResult<string> =>
-    r.success ? { success: true, data: text ?? '' } : { success: false, error: r.error };
+export async function getPullRequestBody(target: PullRequestProviderTarget, token: string | null, number: number): Promise<CommandResult<string>> {
+  const done = (r: CommandResult<unknown>, text: string | null | undefined): CommandResult<string> => (r.success ? { success: true, data: text ?? '' } : { success: false, error: r.error })
   switch (target.provider) {
     case 'github': {
-      const r = await gitService.getPullRequest(target.github!.owner, target.github!.repo, number, token);
-      return done(r, r.data?.body);
+      const r = await gitService.getPullRequest(target.github!.owner, target.github!.repo, number, token)
+      return done(r, r.data?.body)
     }
     case 'gitlab': {
-      const r = await gitService.getGitLabMergeRequest(target.gitlab!.instanceUrl, target.gitlab!.projectPath, number, token);
-      return done(r, r.data?.description);
+      const r = await gitService.getGitLabMergeRequest(target.gitlab!.instanceUrl, target.gitlab!.projectPath, number, token)
+      return done(r, r.data?.description)
     }
     case 'bitbucket': {
-      const r = await gitService.getBitbucketPullRequest(target.bitbucket!.workspace, target.bitbucket!.repoSlug, number, token);
-      return done(r, r.data?.description);
+      const r = await gitService.getBitbucketPullRequest(target.bitbucket!.workspace, target.bitbucket!.repoSlug, number, token)
+      return done(r, r.data?.description)
     }
     case 'azure-devops': {
-      const r = await gitService.getAdoPullRequest(target.ado!.organization, target.ado!.project, target.ado!.repository, number, token);
-      return done(r, r.data?.description);
+      const r = await gitService.getAdoPullRequest(target.ado!.organization, target.ado!.project, target.ado!.repository, number, token)
+      return done(r, r.data?.description)
     }
   }
 }
 
 /** Retarget a request and/or replace its description. */
-export async function updatePullRequestFor(
-  target: PullRequestProviderTarget,
-  token: string | null,
-  pr: { number: number; title: string },
-  change: { base?: string; body?: string },
-): Promise<CommandResult<void>> {
+export async function updatePullRequestFor(target: PullRequestProviderTarget, token: string | null, pr: { number: number; title: string }, change: { base?: string; body?: string }): Promise<CommandResult<void>> {
   switch (target.provider) {
     case 'github':
-      return gitService.updatePullRequest(target.github!.owner, target.github!.repo, pr.number, { body: change.body, base: change.base }, token);
+      return gitService.updatePullRequest(target.github!.owner, target.github!.repo, pr.number, { body: change.body, base: change.base }, token)
     case 'gitlab':
-      return gitService.updateGitLabMergeRequest(target.gitlab!.instanceUrl, target.gitlab!.projectPath, pr.number, { description: change.body, targetBranch: change.base }, token);
+      return gitService.updateGitLabMergeRequest(target.gitlab!.instanceUrl, target.gitlab!.projectPath, pr.number, { description: change.body, targetBranch: change.base }, token)
     case 'bitbucket':
-      return gitService.updateBitbucketPullRequest(target.bitbucket!.workspace, target.bitbucket!.repoSlug, pr.number, { title: pr.title, description: change.body, destinationBranch: change.base }, token);
+      return gitService.updateBitbucketPullRequest(target.bitbucket!.workspace, target.bitbucket!.repoSlug, pr.number, { title: pr.title, description: change.body, destinationBranch: change.base }, token)
     case 'azure-devops':
-      return gitService.updateAdoPullRequest(target.ado!.organization, target.ado!.project, target.ado!.repository, pr.number, { description: change.body, targetRefName: change.base }, token);
+      return gitService.updateAdoPullRequest(target.ado!.organization, target.ado!.project, target.ado!.repository, pr.number, { description: change.body, targetRefName: change.base }, token)
   }
 }

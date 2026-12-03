@@ -1,3 +1,8 @@
+import { expect, fixture, html } from '@open-wc/testing'
+import '../gn-tag-list.ts'
+import { resetRefOpLocks } from '../../../utils/ref-lock.ts'
+import type { GnTagList } from '../gn-tag-list.ts'
+
 /**
  * Checking out a tag must check out the TAG.
  *
@@ -15,26 +20,21 @@
  */
 
 // ── Tauri mock (must be set before any imports) ────────────────────────────
-type MockInvoke = (command: string, args?: unknown) => Promise<unknown>;
+type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 
-let cbId = 0;
-let mockInvoke: MockInvoke = () => Promise.resolve(null);
-const invokeCalls: Array<{ command: string; args?: unknown }> = [];
+let cbId = 0
+let mockInvoke: MockInvoke = () => Promise.resolve(null)
+const invokeCalls: Array<{ command: string; args?: unknown }> = []
 
-(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
+;(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
   invoke: (command: string, args?: unknown) => {
-    invokeCalls.push({ command, args });
-    return mockInvoke(command, args);
+    invokeCalls.push({ command, args })
+    return mockInvoke(command, args)
   },
   transformCallback: () => cbId++,
-};
+}
 
-import { expect, fixture, html } from '@open-wc/testing';
-import '../gn-tag-list.ts';
-import type { GnTagList } from '../gn-tag-list.ts';
-import { resetRefOpLocks } from '../../../utils/ref-lock.ts';
-
-const REPO_PATH = '/test/repo';
+const REPO_PATH = '/test/repo'
 
 function makeTag(name: string) {
   return {
@@ -43,15 +43,15 @@ function makeTag(name: string) {
     message: null,
     tagger: null,
     isAnnotated: false,
-  };
+  }
 }
 
 function defaultMockInvoke(command: string): Promise<unknown> {
-  if (command === 'get_tags') return Promise.resolve([]);
-  if (command === 'get_tag_sort_mode') return Promise.resolve('name');
+  if (command === 'get_tags') return Promise.resolve([])
+  if (command === 'get_tag_sort_mode') return Promise.resolve('name')
   // The "detached HEAD" confirm goes through the Tauri dialog plugin, which
   // returns the clicked button label; 'Ok' means confirmed.
-  if (command === 'plugin:dialog|message') return Promise.resolve('Ok');
+  if (command === 'plugin:dialog|message') return Promise.resolve('Ok')
   if (command === 'checkout_with_autostash') {
     return Promise.resolve({
       success: true,
@@ -60,73 +60,68 @@ function defaultMockInvoke(command: string): Promise<unknown> {
       stashConflict: false,
       stashOid: null,
       message: 'Switched',
-    });
+    })
   }
-  return Promise.resolve(null);
+  return Promise.resolve(null)
 }
 
 async function createComponent(): Promise<GnTagList> {
-  mockInvoke = defaultMockInvoke;
-  const el = await fixture<GnTagList>(
-    html`<gn-tag-list .repositoryPath=${REPO_PATH}></gn-tag-list>`,
-  );
-  await el.updateComplete;
-  return el;
+  mockInvoke = defaultMockInvoke
+  const el = await fixture<GnTagList>(html`<gn-tag-list .repositoryPath=${REPO_PATH}></gn-tag-list>`)
+  await el.updateComplete
+  return el
 }
 
 /** Drive the context-menu handler the way the other tag-list tests do. */
 async function checkoutTag(el: GnTagList, name: string): Promise<void> {
-  const tag = makeTag(name);
-  (
+  const tag = makeTag(name)
+  ;(
     el as unknown as {
-      contextMenu: { visible: boolean; x: number; y: number; tag: typeof tag | null };
+      contextMenu: { visible: boolean; x: number; y: number; tag: typeof tag | null }
     }
-  ).contextMenu = { visible: true, x: 0, y: 0, tag };
-  await el.updateComplete;
-  await (el as unknown as { handleCheckoutTag: () => Promise<void> }).handleCheckoutTag();
+  ).contextMenu = { visible: true, x: 0, y: 0, tag }
+  await el.updateComplete
+  await (el as unknown as { handleCheckoutTag: () => Promise<void> }).handleCheckoutTag()
 }
 
 describe('gn-tag-list checkout targets the tag ref', () => {
   beforeEach(() => {
-    resetRefOpLocks();
-    invokeCalls.length = 0;
-  });
+    resetRefOpLocks()
+    invokeCalls.length = 0
+  })
 
   it('passes a fully-qualified refs/tags/<name> to the backend', async () => {
-    const el = await createComponent();
-    await checkoutTag(el, 'v2');
+    const el = await createComponent()
+    await checkoutTag(el, 'v2')
 
-    const call = invokeCalls.find((c) => c.command === 'checkout_with_autostash');
-    expect(call, 'checkout should have been invoked').to.exist;
+    const call = invokeCalls.find(c => c.command === 'checkout_with_autostash')
+    expect(call, 'checkout should have been invoked').to.exist
 
-    const args = call!.args as Record<string, unknown>;
-    const payload = (args?.args ?? args) as Record<string, unknown>;
-    expect(
-      payload.refName,
-      'a bare name would resolve to a same-named branch instead of the tag',
-    ).to.equal('refs/tags/v2');
-  });
+    const args = call!.args as Record<string, unknown>
+    const payload = (args?.args ?? args) as Record<string, unknown>
+    expect(payload.refName, 'a bare name would resolve to a same-named branch instead of the tag').to.equal('refs/tags/v2')
+  })
 
   it('qualifies names that collide with common branch names', async () => {
-    const el = await createComponent();
-    await checkoutTag(el, 'release');
+    const el = await createComponent()
+    await checkoutTag(el, 'release')
 
-    const call = invokeCalls.find((c) => c.command === 'checkout_with_autostash');
-    const args = call!.args as Record<string, unknown>;
-    const payload = (args?.args ?? args) as Record<string, unknown>;
-    expect(payload.refName).to.equal('refs/tags/release');
-  });
+    const call = invokeCalls.find(c => c.command === 'checkout_with_autostash')
+    const args = call!.args as Record<string, unknown>
+    const payload = (args?.args ?? args) as Record<string, unknown>
+    expect(payload.refName).to.equal('refs/tags/release')
+  })
 
   // A tag name may carry its own slashes (`release/2.0`, `nightly/2026-01-01`).
   // Those are part of the name, so the prefix goes in front of the whole thing
   // rather than being spliced into it.
   it('qualifies a nested tag name in one piece', async () => {
-    const el = await createComponent();
-    await checkoutTag(el, 'release/2.0');
+    const el = await createComponent()
+    await checkoutTag(el, 'release/2.0')
 
-    const call = invokeCalls.find((c) => c.command === 'checkout_with_autostash');
-    const args = call!.args as Record<string, unknown>;
-    const payload = (args?.args ?? args) as Record<string, unknown>;
-    expect(payload.refName).to.equal('refs/tags/release/2.0');
-  });
-});
+    const call = invokeCalls.find(c => c.command === 'checkout_with_autostash')
+    const args = call!.args as Record<string, unknown>
+    const payload = (args?.args ?? args) as Record<string, unknown>
+    expect(payload.refName).to.equal('refs/tags/release/2.0')
+  })
+})

@@ -3,15 +3,15 @@
  * Allows users to initialize a new Git repository
  */
 
-import { LitElement, html, css } from 'lit';
-import { customElement, state, query } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import { initRepository } from '../../services/git.service.ts';
-import { openDialog } from '../../services/dialog.service.ts';
-import { repositoryStore } from '../../stores/index.ts';
-import { settingsStore } from '../../stores/settings.store.ts';
-import './gn-modal.ts';
-import type { GnModal } from './gn-modal.ts';
+import { css, html, LitElement } from 'lit'
+import { customElement, query, state } from 'lit/decorators.js'
+import { openDialog } from '../../services/dialog.service.ts'
+import { initRepository } from '../../services/git.service.ts'
+import { repositoryStore } from '../../stores/index.ts'
+import { settingsStore } from '../../stores/settings.store.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import './gn-modal.ts'
+import type { GnModal } from './gn-modal.ts'
 
 @customElement('gn-init-dialog')
 export class GnInitDialog extends LitElement {
@@ -94,7 +94,7 @@ export class GnInitDialog extends LitElement {
         gap: var(--spacing-sm);
       }
 
-      .checkbox-field input[type="checkbox"] {
+      .checkbox-field input[type='checkbox'] {
         width: 16px;
         height: 16px;
         accent-color: var(--color-primary);
@@ -178,15 +178,15 @@ export class GnInitDialog extends LitElement {
         color: var(--color-text-primary);
       }
     `,
-  ];
+  ]
 
-  @state() private path = '';
-  @state() private initialBranch = '';
-  @state() private bare = false;
-  @state() private isInitializing = false;
-  @state() private error = '';
+  @state() private path = ''
+  @state() private initialBranch = ''
+  @state() private bare = false
+  @state() private isInitializing = false
+  @state() private error = ''
 
-  @query('gn-modal') private modal!: GnModal;
+  @query('gn-modal') private modal!: GnModal
 
   /**
    * @param path Optional folder to pre-fill, so "initialise this folder"
@@ -197,42 +197,42 @@ export class GnInitDialog extends LitElement {
     // An init already in flight owns this component; reset() would
     // clear `isInitializing` and re-enable the button for a second concurrent run,
     // and the first run's close() would then yank shut the reopened session.
-    if (this.isInitializing) return;
-    this.reset();
-    if (path) this.path = path;
+    if (this.isInitializing) return
+    this.reset()
+    if (path) this.path = path
     // Seed from the "Default Branch Name" setting on every open so the
     // dialog always reflects the current preference.
-    this.initialBranch = settingsStore.getState().defaultBranchName;
-    this.modal.open = true;
+    this.initialBranch = settingsStore.getState().defaultBranchName
+    this.modal.open = true
   }
 
   public close(): void {
-    this.modal.open = false;
+    this.modal.open = false
   }
 
   private reset(): void {
-    this.path = '';
-    this.initialBranch = '';
-    this.bare = false;
-    this.isInitializing = false;
-    this.error = '';
+    this.path = ''
+    this.initialBranch = ''
+    this.bare = false
+    this.isInitializing = false
+    this.error = ''
   }
 
   private handlePathChange(e: Event): void {
-    const input = e.target as HTMLInputElement;
-    this.path = input.value;
-    this.error = '';
+    const input = e.target as HTMLInputElement
+    this.path = input.value
+    this.error = ''
   }
 
   private handleInitialBranchChange(e: Event): void {
-    const input = e.target as HTMLInputElement;
-    this.initialBranch = input.value;
-    this.error = '';
+    const input = e.target as HTMLInputElement
+    this.initialBranch = input.value
+    this.error = ''
   }
 
   private handleBareChange(e: Event): void {
-    const input = e.target as HTMLInputElement;
-    this.bare = input.checked;
+    const input = e.target as HTMLInputElement
+    this.bare = input.checked
   }
 
   private async handleBrowse(): Promise<void> {
@@ -241,23 +241,23 @@ export class GnInitDialog extends LitElement {
       directory: true,
       multiple: false,
       defaultPath: this.path || undefined,
-    });
+    })
 
     if (result && !Array.isArray(result)) {
-      this.path = result;
+      this.path = result
     } else if (Array.isArray(result) && result.length > 0) {
-      this.path = result[0];
+      this.path = result[0]
     }
   }
 
   private async handleInit(): Promise<void> {
     if (!this.path.trim()) {
-      this.error = 'Please select a folder';
-      return;
+      this.error = 'Please select a folder'
+      return
     }
 
-    this.isInitializing = true;
-    this.error = '';
+    this.isInitializing = true
+    this.error = ''
 
     try {
       const result = await initRepository({
@@ -265,22 +265,22 @@ export class GnInitDialog extends LitElement {
         bare: this.bare,
         // Blank means "let git decide" — never send an empty branch name.
         initialBranch: this.initialBranch.trim() || undefined,
-      });
+      })
 
       if (result.success && result.data) {
         // Add the repository to the store
-        const store = repositoryStore.getState();
-        store.addRepository(result.data);
+        const store = repositoryStore.getState()
+        store.addRepository(result.data)
 
         // Close dialog
-        this.close();
+        this.close()
       } else {
-        this.error = result.error?.message ?? 'Failed to initialize repository';
+        this.error = result.error?.message ?? 'Failed to initialize repository'
       }
     } catch (err) {
-      this.error = err instanceof Error ? err.message : 'Unknown error occurred';
+      this.error = err instanceof Error ? err.message : 'Unknown error occurred'
     } finally {
-      this.isInitializing = false;
+      this.isInitializing = false
     }
   }
 
@@ -291,29 +291,26 @@ export class GnInitDialog extends LitElement {
     // visible surface — and reported any failure into `error` on a hidden
     // dialog. Mirrors gn-branch-cleanup-dialog.handleModalClose.
     if (this.isInitializing) {
-      this.modal.open = true;
-      return;
+      this.modal.open = true
+      return
     }
 
-    this.reset();
+    this.reset()
   }
 
   private get canInit(): boolean {
-    return Boolean(this.path.trim() && !this.isInitializing);
+    return Boolean(this.path.trim() && !this.isInitializing)
   }
 
   private get folderName(): string {
-    if (!this.path) return '';
-    const segments = this.path.split(/[/\\]/).filter(Boolean);
-    return segments[segments.length - 1] || '';
+    if (!this.path) return ''
+    const segments = this.path.split(/[/\\]/).filter(Boolean)
+    return segments[segments.length - 1] || ''
   }
 
   render() {
     return html`
-      <gn-modal
-        modalTitle="Initialize Repository"
-        @close=${this.handleModalClose}
-      >
+      <gn-modal modalTitle="Initialize Repository" @close=${this.handleModalClose}>
         <div class="form">
           <div class="info-box">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -321,87 +318,42 @@ export class GnInitDialog extends LitElement {
               <line x1="12" y1="16" x2="12" y2="12"></line>
               <line x1="12" y1="8" x2="12.01" y2="8"></line>
             </svg>
-            <div class="info-box-text">
-              Initialize a new Git repository in the selected folder.
-              This will create a .git directory to track your project's history.
-            </div>
+            <div class="info-box-text">Initialize a new Git repository in the selected folder. This will create a .git directory to track your project's history.</div>
           </div>
 
           <div class="field-row">
             <div class="field">
               <label for="path">Repository Location</label>
-              <input
-                id="path"
-                type="text"
-                placeholder="/path/to/folder"
-                .value=${this.path}
-                @input=${this.handlePathChange}
-                ?disabled=${this.isInitializing}
-              />
+              <input id="path" type="text" placeholder="/path/to/folder" .value=${this.path} @input=${this.handlePathChange} ?disabled=${this.isInitializing} />
             </div>
-            <button
-              class="browse-btn"
-              @click=${this.handleBrowse}
-              ?disabled=${this.isInitializing}
-            >
-              Browse...
-            </button>
+            <button class="browse-btn" @click=${this.handleBrowse} ?disabled=${this.isInitializing}>Browse...</button>
           </div>
 
           <div class="field">
             <label for="initial-branch">Initial Branch Name</label>
-            <input
-              id="initial-branch"
-              type="text"
-              placeholder="Use git's default"
-              .value=${this.initialBranch}
-              @input=${this.handleInitialBranchChange}
-              ?disabled=${this.isInitializing}
-            />
+            <input id="initial-branch" type="text" placeholder="Use git's default" .value=${this.initialBranch} @input=${this.handleInitialBranchChange} ?disabled=${this.isInitializing} />
           </div>
 
           <div class="checkbox-field">
-            <input
-              id="bare"
-              type="checkbox"
-              .checked=${this.bare}
-              @change=${this.handleBareChange}
-              ?disabled=${this.isInitializing}
-            />
+            <input id="bare" type="checkbox" .checked=${this.bare} @change=${this.handleBareChange} ?disabled=${this.isInitializing} />
             <label for="bare">Create a bare repository</label>
           </div>
-          <div class="checkbox-hint">
-            Bare repositories are typically used as central repositories for collaboration.
-          </div>
+          <div class="checkbox-hint">Bare repositories are typically used as central repositories for collaboration.</div>
 
-          ${this.error
-            ? html`<div class="error-message">${this.error}</div>`
-            : ''}
+          ${this.error ? html`<div class="error-message">${this.error}</div>` : ''}
         </div>
 
         <div slot="footer">
-          <button
-            class="btn btn-secondary"
-            @click=${this.close}
-            ?disabled=${this.isInitializing}
-          >
-            Cancel
-          </button>
-          <button
-            class="btn btn-primary"
-            @click=${this.handleInit}
-            ?disabled=${!this.canInit}
-          >
-            ${this.isInitializing ? 'Initializing...' : 'Initialize Repository'}
-          </button>
+          <button class="btn btn-secondary" @click=${this.close} ?disabled=${this.isInitializing}>Cancel</button>
+          <button class="btn btn-primary" @click=${this.handleInit} ?disabled=${!this.canInit}>${this.isInitializing ? 'Initializing...' : 'Initialize Repository'}</button>
         </div>
       </gn-modal>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-init-dialog': GnInitDialog;
+    'gn-init-dialog': GnInitDialog
   }
 }

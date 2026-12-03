@@ -3,41 +3,31 @@
  * Displays and manages repository tags with filtering, sorting, and version grouping
  */
 
-import { LitElement, html, css, nothing } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import * as gitService from '../../services/git.service.ts';
-import { showConfirm } from '../../services/dialog.service.ts';
-import { showToast } from '../../services/notification.service.ts';
-import { showErrorWithSuggestion } from '../../services/error-suggestion.service.ts';
-import type { Tag, Remote } from '../../types/git.types.ts';
-import { isTopOverlay } from '../../utils/overlay-stack.ts';
-import { confirmDeleteTag, offerRemoteTagDelete } from '../../utils/tag-delete.ts';
-import {
-  tryAcquireRefOpOrWarn,
-  releaseRefOp,
-  isRefOpRunning,
-  subscribeRefOps,
-  pushTagKey,
-  tryAcquirePush,
-  releasePush,
-  warnRepositoryBusy,
-  isPushRunning,
-} from '../../utils/ref-lock.ts';
-import { positionContextMenu } from '../../utils/context-menu-position.ts';
+import { css, html, LitElement, nothing } from 'lit'
+import { customElement, property, state } from 'lit/decorators.js'
+import { showConfirm } from '../../services/dialog.service.ts'
+import { showErrorWithSuggestion } from '../../services/error-suggestion.service.ts'
+import * as gitService from '../../services/git.service.ts'
+import { showToast } from '../../services/notification.service.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import type { Remote, Tag } from '../../types/git.types.ts'
+import { positionContextMenu } from '../../utils/context-menu-position.ts'
+import { isTopOverlay } from '../../utils/overlay-stack.ts'
+import { isPushRunning, isRefOpRunning, pushTagKey, releasePush, releaseRefOp, subscribeRefOps, tryAcquirePush, tryAcquireRefOpOrWarn, warnRepositoryBusy } from '../../utils/ref-lock.ts'
+import { confirmDeleteTag, offerRemoteTagDelete } from '../../utils/tag-delete.ts'
 
-type TagSortMode = 'name' | 'date' | 'date-asc';
+type TagSortMode = 'name' | 'date' | 'date-asc'
 
 interface TagGroup {
-  name: string;
-  tags: Tag[];
+  name: string
+  tags: Tag[]
 }
 
 interface ContextMenuState {
-  visible: boolean;
-  x: number;
-  y: number;
-  tag: Tag | null;
+  visible: boolean
+  x: number
+  y: number
+  tag: Tag | null
 }
 
 @customElement('gn-tag-list')
@@ -345,34 +335,34 @@ export class GnTagList extends LitElement {
         border-radius: var(--radius-full);
       }
     `,
-  ];
+  ]
 
-  @property({ type: String }) repositoryPath: string = '';
+  @property({ type: String }) repositoryPath: string = ''
 
-  @state() private tags: Tag[] = [];
-  @state() private loading = true;
-  @state() private contextMenu: ContextMenuState = { visible: false, x: 0, y: 0, tag: null };
-  @state() private filterText = '';
-  @state() private sortMode: TagSortMode = 'name';
-  @state() private showFilter = false;
-  @state() private showSortMenu = false;
-  @state() private collapsedGroups = new Set<string>();
+  @state() private tags: Tag[] = []
+  @state() private loading = true
+  @state() private contextMenu: ContextMenuState = { visible: false, x: 0, y: 0, tag: null }
+  @state() private filterText = ''
+  @state() private sortMode: TagSortMode = 'name'
+  @state() private showFilter = false
+  @state() private showSortMenu = false
+  @state() private collapsedGroups = new Set<string>()
   /**
    * The bound repo's remotes, loaded when the context menu opens.
    *
    * null = not known yet, or the read failed: the menu then keeps the old
    * behaviour and lets the backend resolve the push destination.
    */
-  @state() private remotes: Remote[] | null = null;
+  @state() private remotes: Remote[] | null = null
   /**
    * The remote read for the open context menu, while it is still in flight.
    *
    * A Push click that lands before it resolves waits for it, rather than
    * pushing to whatever the backend resolves.
    */
-  private remotesLoad: Promise<void> | null = null;
+  private remotesLoad: Promise<void> | null = null
   /** The multi-remote push item's sub-list is open. */
-  @state() private pushRemotesExpanded = false;
+  @state() private pushRemotesExpanded = false
   /**
    * The working-tree lock, shared with app-shell and the other sidebar lists.
    *
@@ -380,8 +370,8 @@ export class GnTagList extends LitElement {
    * and a checkout started here ran concurrently against the same working
    * tree. See utils/ref-lock.ts.
    */
-  @state() private refOpsVersion = 0;
-  private unsubscribeRefOps?: () => void;
+  @state() private refOpsVersion = 0
+  private unsubscribeRefOps?: () => void
 
   /**
    * True when the right-clicked tag already has a push in flight.
@@ -394,14 +384,14 @@ export class GnTagList extends LitElement {
    * on push-slot transitions (both share notify()), so the binding re-renders.
    */
   private get tagPushInFlight(): boolean {
-    void this.refOpsVersion;
-    const name = this.contextMenu.tag?.name;
-    return name !== undefined && isPushRunning(pushTagKey(this.repositoryPath, name));
+    void this.refOpsVersion
+    const name = this.contextMenu.tag?.name
+    return name !== undefined && isPushRunning(pushTagKey(this.repositoryPath, name))
   }
 
   private get operationInProgress(): boolean {
-    void this.refOpsVersion;
-    return isRefOpRunning(this.repositoryPath);
+    void this.refOpsVersion
+    return isRefOpRunning(this.repositoryPath)
   }
 
   /**
@@ -416,101 +406,99 @@ export class GnTagList extends LitElement {
     // Reports the refusal: these components hold the same lock app-shell does,
     // and a gesture with no disabled binding — the double-clicked branch row —
     // otherwise looked like a hung app for the whole other operation.
-    return tryAcquireRefOpOrWarn(repoPath);
+    return tryAcquireRefOpOrWarn(repoPath)
   }
 
   private releaseOperation(repoPath: string): void {
-    releaseRefOp(repoPath);
+    releaseRefOp(repoPath)
   }
 
-
-
   async connectedCallback(): Promise<void> {
-    super.connectedCallback();
+    super.connectedCallback()
     // isRefOpRunning is plain module state Lit cannot observe, so without this
     // the ?disabled bindings never re-render on a lock transition: a context
     // menu opened before an operation started stayed fully enabled through it,
     // and one opened during an operation stayed disabled after it finished —
     // a dead control with no explanation until the menu is reopened.
     this.unsubscribeRefOps = subscribeRefOps(() => {
-      this.refOpsVersion++;
-    });
+      this.refOpsVersion++
+    })
     // Keep in sync with app-level refreshes (e.g. a gitflow release finish
     // creating a tag completes inside the shared conflict dialog) — same
     // subscription as the sibling branch/stash/gitflow lists.
-    window.addEventListener('repository-refresh', this.handleRepositoryRefresh);
-    window.addEventListener('resize', this.positionContextMenu);
-    await this.loadTags();
-    document.addEventListener('click', this.handleDocumentClick);
-    document.addEventListener('keydown', this.handleKeydown);
+    window.addEventListener('repository-refresh', this.handleRepositoryRefresh)
+    window.addEventListener('resize', this.positionContextMenu)
+    await this.loadTags()
+    document.addEventListener('click', this.handleDocumentClick)
+    document.addEventListener('keydown', this.handleKeydown)
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    this.unsubscribeRefOps?.();
-    this.unsubscribeRefOps = undefined;
-    window.removeEventListener('repository-refresh', this.handleRepositoryRefresh);
-    window.removeEventListener('resize', this.positionContextMenu);
-    document.removeEventListener('click', this.handleDocumentClick);
-    document.removeEventListener('keydown', this.handleKeydown);
+    super.disconnectedCallback()
+    this.unsubscribeRefOps?.()
+    this.unsubscribeRefOps = undefined
+    window.removeEventListener('repository-refresh', this.handleRepositoryRefresh)
+    window.removeEventListener('resize', this.positionContextMenu)
+    document.removeEventListener('click', this.handleDocumentClick)
+    document.removeEventListener('keydown', this.handleKeydown)
   }
 
   private handleRepositoryRefresh = (e: Event): void => {
-    const detail = (e as CustomEvent<{ repoPath?: string; source?: string }>).detail;
-    if (detail?.source === 'sidebar-panel') return;
-    if (detail?.repoPath && detail.repoPath !== this.repositoryPath) return;
-    void this.loadTags();
-  };
+    const detail = (e as CustomEvent<{ repoPath?: string; source?: string }>).detail
+    if (detail?.source === 'sidebar-panel') return
+    if (detail?.repoPath && detail.repoPath !== this.repositoryPath) return
+    void this.loadTags()
+  }
 
   private handleDocumentClick = (): void => {
     if (this.contextMenu.visible) {
-      this.contextMenu = { ...this.contextMenu, visible: false };
+      this.contextMenu = { ...this.contextMenu, visible: false }
     }
     if (this.showSortMenu) {
-      this.showSortMenu = false;
+      this.showSortMenu = false
     }
-  };
+  }
 
   private handleKeydown = (e: KeyboardEvent): void => {
     // A context menu must not eat an Escape aimed at a dialog opened over
     // it: every global keydown listener fires on the same keypress.
-    if (!isTopOverlay(this)) return;
+    if (!isTopOverlay(this)) return
     if (e.key === 'Escape' && this.contextMenu.visible) {
-      this.contextMenu = { ...this.contextMenu, visible: false };
+      this.contextMenu = { ...this.contextMenu, visible: false }
     }
-  };
+  }
 
   private handleContextMenuKeydown(e: KeyboardEvent): void {
-    const menu = this.renderRoot.querySelector('.context-menu') as HTMLElement;
-    if (!menu) return;
+    const menu = this.renderRoot.querySelector('.context-menu') as HTMLElement
+    if (!menu) return
 
-    const items = Array.from(menu.querySelectorAll('.context-menu-item:not([disabled])')) as HTMLElement[];
-    const currentIndex = items.indexOf(e.target as HTMLElement);
+    const items = Array.from(menu.querySelectorAll('.context-menu-item:not([disabled])')) as HTMLElement[]
+    const currentIndex = items.indexOf(e.target as HTMLElement)
 
     switch (e.key) {
       case 'ArrowDown': {
-        e.preventDefault();
-        const next = currentIndex < items.length - 1 ? currentIndex + 1 : 0;
-        items[next]?.focus();
-        break;
+        e.preventDefault()
+        const next = currentIndex < items.length - 1 ? currentIndex + 1 : 0
+        items[next]?.focus()
+        break
       }
       case 'ArrowUp': {
-        e.preventDefault();
-        const prev = currentIndex > 0 ? currentIndex - 1 : items.length - 1;
-        items[prev]?.focus();
-        break;
+        e.preventDefault()
+        const prev = currentIndex > 0 ? currentIndex - 1 : items.length - 1
+        items[prev]?.focus()
+        break
       }
       case 'Escape':
-        e.preventDefault();
-        this.contextMenu = { ...this.contextMenu, visible: false };
-        break;
+        e.preventDefault()
+        this.contextMenu = { ...this.contextMenu, visible: false }
+        break
     }
   }
 
   private handleTagItemKeydown(e: KeyboardEvent, tag: Tag): void {
     if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      this.handleTagClick(tag);
+      e.preventDefault()
+      this.handleTagClick(tag)
     }
   }
 
@@ -520,25 +508,21 @@ export class GnTagList extends LitElement {
       // from `this.repositoryPath` at click time — and a keyboard tab switch
       // produces neither a document click nor Escape, so the menu would survive
       // the rebind and delete repo A's `v1.0.0` inside repo B.
-      this.contextMenu = { ...this.contextMenu, visible: false };
+      this.contextMenu = { ...this.contextMenu, visible: false }
       // Drop the previous repo's remotes before the reload: they must never
       // label the new repo's menu.
-      this.remotes = null;
-      await this.loadTags();
-      return;
+      this.remotes = null
+      await this.loadTags()
+      return
     }
 
-    if (
-      changedProperties.has('contextMenu') ||
-      changedProperties.has('remotes') ||
-      changedProperties.has('pushRemotesExpanded')
-    ) {
-      this.positionContextMenu();
+    if (changedProperties.has('contextMenu') || changedProperties.has('remotes') || changedProperties.has('pushRemotesExpanded')) {
+      this.positionContextMenu()
     }
   }
 
   public async refresh(): Promise<void> {
-    await this.loadTags();
+    await this.loadTags()
   }
 
   /**
@@ -554,77 +538,82 @@ export class GnTagList extends LitElement {
    * landed on a different commit. Same shape as
    * gn-branch-list.branchesLoadSeq and gn-file-status.statusLoadSeq.
    */
-  private tagsLoadSeq = new Map<string, number>();
+  private tagsLoadSeq = new Map<string, number>()
 
   /**
    * The load for the CURRENT repo failed. Rendered, because the alternative —
    * leaving the previous repo's rows on screen — is indistinguishable from
    * real data and every one of those rows is a live delete/checkout target.
    */
-  @state() private error: string | null = null;
+  @state() private error: string | null = null
 
   private async loadTags(): Promise<void> {
-    if (!this.repositoryPath) return;
+    if (!this.repositoryPath) return
 
     // Captured before the await so a mid-flight tab switch still resolves this
     // result against the repo it was loaded FROM.
-    const loadedPath = this.repositoryPath;
-    const seq = (this.tagsLoadSeq.get(loadedPath) ?? 0) + 1;
-    this.tagsLoadSeq.set(loadedPath, seq);
+    const loadedPath = this.repositoryPath
+    const seq = (this.tagsLoadSeq.get(loadedPath) ?? 0) + 1
+    this.tagsLoadSeq.set(loadedPath, seq)
     /** Latest load for this path AND this path is still the bound one. */
-    const isFresh = (): boolean =>
-      this.tagsLoadSeq.get(loadedPath) === seq && this.repositoryPath === loadedPath;
+    const isFresh = (): boolean => this.tagsLoadSeq.get(loadedPath) === seq && this.repositoryPath === loadedPath
 
-    this.loading = true;
+    this.loading = true
 
     try {
-      const result = await gitService.getTags(loadedPath);
+      const result = await gitService.getTags(loadedPath)
       // A superseded load must touch NOTHING: not the rows, not the count
       // badge, not the loading flag the live load owns.
-      if (!isFresh()) return;
+      if (!isFresh()) return
 
       if (result.success) {
-        this.error = null;
-        this.tags = result.data!;
+        this.error = null
+        this.tags = result.data!
         // Emit count changed event
-        this.dispatchEvent(new CustomEvent('tag-count-changed', {
-          detail: { count: this.tags.length },
-          bubbles: true,
-          composed: true,
-        }));
+        this.dispatchEvent(
+          new CustomEvent('tag-count-changed', {
+            detail: { count: this.tags.length },
+            bubbles: true,
+            composed: true,
+          }),
+        )
       } else {
-        this.error = result.error?.message || 'Failed to load tags';
-        this.tags = [];
-        this.dispatchEvent(new CustomEvent('tag-count-changed', {
-          detail: { count: 0 },
-          bubbles: true,
-          composed: true,
-        }));
-        showToast(this.error, 'error');
+        this.error = result.error?.message || 'Failed to load tags'
+        this.tags = []
+        this.dispatchEvent(
+          new CustomEvent('tag-count-changed', {
+            detail: { count: 0 },
+            bubbles: true,
+            composed: true,
+          }),
+        )
+        showToast(this.error, 'error')
       }
     } catch (err) {
-      console.error('Failed to load tags:', err);
+      console.error('Failed to load tags:', err)
       if (isFresh()) {
-        this.error = err instanceof Error ? err.message : 'Failed to load tags';
-        this.tags = [];
-        this.dispatchEvent(new CustomEvent('tag-count-changed', {
-          detail: { count: 0 },
-          bubbles: true,
-          composed: true,
-        }));
-        showToast('Failed to load tags', 'error');
+        this.error = err instanceof Error ? err.message : 'Failed to load tags'
+        this.tags = []
+        this.dispatchEvent(
+          new CustomEvent('tag-count-changed', {
+            detail: { count: 0 },
+            bubbles: true,
+            composed: true,
+          }),
+        )
+        showToast('Failed to load tags', 'error')
       }
     } finally {
       if (isFresh()) {
-        this.loading = false;
+        this.loading = false
       }
     }
   }
 
   private filterTags(tags: Tag[]): Tag[] {
-    if (!this.filterText) return tags;
-    const lower = this.filterText.toLowerCase();
-    return tags.filter((t) => t.name.toLowerCase().includes(lower));
+    if (!this.filterText) return tags
+    const lower = this.filterText.toLowerCase()
+    return tags.filter(t => t.name.toLowerCase().includes(lower))
   }
 
   private sortTags(tags: Tag[]): Tag[] {
@@ -632,87 +621,87 @@ export class GnTagList extends LitElement {
       switch (this.sortMode) {
         case 'date': {
           // Newest first; lightweight tags (no tagger) sort to end
-          const aTime = a.tagger?.timestamp ?? 0;
-          const bTime = b.tagger?.timestamp ?? 0;
-          if (aTime === 0 && bTime === 0) return a.name.localeCompare(b.name);
-          if (aTime === 0) return 1;
-          if (bTime === 0) return -1;
-          return bTime - aTime;
+          const aTime = a.tagger?.timestamp ?? 0
+          const bTime = b.tagger?.timestamp ?? 0
+          if (aTime === 0 && bTime === 0) return a.name.localeCompare(b.name)
+          if (aTime === 0) return 1
+          if (bTime === 0) return -1
+          return bTime - aTime
         }
         case 'date-asc': {
           // Oldest first; lightweight tags (no tagger) sort to end
-          const aTime = a.tagger?.timestamp ?? 0;
-          const bTime = b.tagger?.timestamp ?? 0;
-          if (aTime === 0 && bTime === 0) return a.name.localeCompare(b.name);
-          if (aTime === 0) return 1;
-          if (bTime === 0) return -1;
-          return aTime - bTime;
+          const aTime = a.tagger?.timestamp ?? 0
+          const bTime = b.tagger?.timestamp ?? 0
+          if (aTime === 0 && bTime === 0) return a.name.localeCompare(b.name)
+          if (aTime === 0) return 1
+          if (bTime === 0) return -1
+          return aTime - bTime
         }
         case 'name':
         default:
-          return a.name.localeCompare(b.name);
+          return a.name.localeCompare(b.name)
       }
-    });
+    })
   }
 
   private groupTags(tags: Tag[]): TagGroup[] {
-    const versionRegex = /^v?(\d+)\./;
-    const groupMap = new Map<string, Tag[]>();
+    const versionRegex = /^v?(\d+)\./
+    const groupMap = new Map<string, Tag[]>()
 
     for (const tag of tags) {
-      const match = tag.name.match(versionRegex);
-      const key = match ? `v${match[1]}.x` : 'Other';
+      const match = tag.name.match(versionRegex)
+      const key = match ? `v${match[1]}.x` : 'Other'
       if (!groupMap.has(key)) {
-        groupMap.set(key, []);
+        groupMap.set(key, [])
       }
-      groupMap.get(key)!.push(tag);
+      groupMap.get(key)!.push(tag)
     }
 
     // If only one group, return flat (no headers needed)
     if (groupMap.size <= 1) {
-      return [{ name: '', tags }];
+      return [{ name: '', tags }]
     }
 
     // Sort groups: newest major version first, "Other" last
-    const groups = Array.from(groupMap.entries()).map(([name, tags]) => ({ name, tags }));
+    const groups = Array.from(groupMap.entries()).map(([name, tags]) => ({ name, tags }))
     groups.sort((a, b) => {
-      if (a.name === 'Other') return 1;
-      if (b.name === 'Other') return -1;
+      if (a.name === 'Other') return 1
+      if (b.name === 'Other') return -1
       // Extract version number for comparison
-      const aNum = parseInt(a.name.replace('v', ''));
-      const bNum = parseInt(b.name.replace('v', ''));
-      return bNum - aNum; // Newest first
-    });
+      const aNum = parseInt(a.name.replace('v', ''))
+      const bNum = parseInt(b.name.replace('v', ''))
+      return bNum - aNum // Newest first
+    })
 
-    return groups;
+    return groups
   }
 
   private handleContextMenu(e: MouseEvent, tag: Tag): void {
-    e.preventDefault();
-    e.stopPropagation();
+    e.preventDefault()
+    e.stopPropagation()
 
-    this.renderRoot.querySelector('.context-menu')?.scrollTo(0, 0);
+    this.renderRoot.querySelector('.context-menu')?.scrollTo(0, 0)
     this.contextMenu = {
       visible: true,
       x: e.clientX,
       y: e.clientY,
       tag,
-    };
-    this.pushRemotesExpanded = false;
+    }
+    this.pushRemotesExpanded = false
     // Re-read on every open, so a remote just added or renamed in the Remote
     // dialog labels the menu correctly without a reload. Kept, not discarded:
     // a Push click landing before it resolves awaits it.
-    this.remotesLoad = this.loadRemotes();
+    this.remotesLoad = this.loadRemotes()
   }
 
   private positionContextMenu = (): void => {
-    if (!this.contextMenu.visible) return;
-    const menu = this.renderRoot.querySelector<HTMLElement>('.context-menu');
-    if (!menu) return;
+    if (!this.contextMenu.visible) return
+    const menu = this.renderRoot.querySelector<HTMLElement>('.context-menu')
+    if (!menu) return
 
-    const { x, y } = this.contextMenu;
-    positionContextMenu(menu, x, y);
-  };
+    const { x, y } = this.contextMenu
+    positionContextMenu(menu, x, y)
+  }
 
   /**
    * Load the bound repo's remotes so the Push item can name its destination.
@@ -721,43 +710,38 @@ export class GnTagList extends LitElement {
    * on every context-menu open.
    */
   private async loadRemotes(): Promise<void> {
-    if (!this.repositoryPath) return;
+    if (!this.repositoryPath) return
     // Pinned like loadTags: a mid-flight tab switch must not let repo A's
     // remotes label repo B's menu.
-    const loadedPath = this.repositoryPath;
+    const loadedPath = this.repositoryPath
     try {
-      const result = await gitService.getRemotes(loadedPath);
-      if (this.repositoryPath !== loadedPath) return;
-      this.remotes = result.success ? (result.data ?? []) : null;
+      const result = await gitService.getRemotes(loadedPath)
+      if (this.repositoryPath !== loadedPath) return
+      this.remotes = result.success ? (result.data ?? []) : null
     } catch (err) {
-      console.error('Failed to load remotes:', err);
-      if (this.repositoryPath !== loadedPath) return;
-      this.remotes = null;
+      console.error('Failed to load remotes:', err)
+      if (this.repositoryPath !== loadedPath) return
+      this.remotes = null
     }
   }
 
   private async handleCheckoutTag(): Promise<void> {
-    const tag = this.contextMenu.tag;
-    if (!tag) return;
-    const lockedRepo = this.repositoryPath;
-    if (!this.claimOperation(lockedRepo)) return;
+    const tag = this.contextMenu.tag
+    if (!tag) return
+    const lockedRepo = this.repositoryPath
+    if (!this.claimOperation(lockedRepo)) return
 
-    this.contextMenu = { ...this.contextMenu, visible: false };
+    this.contextMenu = { ...this.contextMenu, visible: false }
 
     // Captured BEFORE the confirm await: the checkout must run on the repo it
     // was invoked on (and the conflict event must carry it), even if the user
     // switches tabs while the confirm is up and the prop rebinds.
-    const repoPath = this.repositoryPath;
-    const confirmed = await showConfirm(
-      'Checkout Tag',
-      `Checking out tag "${tag.name}" will put you in 'detached HEAD' state. Any new commits won't belong to any branch. Continue?`,
-      'warning'
-    );
+    const repoPath = this.repositoryPath
+    const confirmed = await showConfirm('Checkout Tag', `Checking out tag "${tag.name}" will put you in 'detached HEAD' state. Any new commits won't belong to any branch. Continue?`, 'warning')
     if (!confirmed) {
-      this.releaseOperation(lockedRepo);
-      return;
+      this.releaseOperation(lockedRepo)
+      return
     }
-
 
     try {
       // Fully-qualified, not the bare tag name.
@@ -771,131 +755,142 @@ export class GnTagList extends LitElement {
       //
       // This also restores git's own disambiguation, which prefers
       // refs/tags/<name> over refs/heads/<name>.
-      const result = await gitService.checkoutWithAutoStash(repoPath, `refs/tags/${tag.name}`);
+      const result = await gitService.checkoutWithAutoStash(repoPath, `refs/tags/${tag.name}`)
 
       if (result.success && result.data?.success) {
-        const data = result.data;
+        const data = result.data
         if (data.stashed && data.stashConflict) {
-          showToast(`Switched to ${tag.name} — stash conflicts need resolution`, 'warning');
+          showToast(`Switched to ${tag.name} — stash conflicts need resolution`, 'warning')
           // Open the conflict resolution dialog so the user can resolve the failed
           // auto-stash pop (pop semantics: drop it once resolved). Identified by
           // oid, not position — another surface or a terminal can push a stash
           // in between and renumber the list.
-          this.dispatchEvent(new CustomEvent('open-conflict-dialog', {
+          this.dispatchEvent(
+            new CustomEvent('open-conflict-dialog', {
+              bubbles: true,
+              composed: true,
+              detail: {
+                operationType: 'stash',
+                stashOid: data.stashOid ?? null,
+                stashIndex: 0,
+                dropStashOnComplete: true,
+                repositoryPath: repoPath,
+              },
+            }),
+          )
+        } else if (data.stashed && data.stashApplied) {
+          showToast(data.message, data.message.includes('staged status was not preserved') ? 'warning' : 'info')
+        } else if (data.stashed && !data.stashApplied) {
+          showToast(data.message, 'warning')
+        }
+        this.dispatchEvent(
+          new CustomEvent('tag-checkout', {
+            detail: { tag, repositoryPath: repoPath },
             bubbles: true,
             composed: true,
-            detail: {
-              operationType: 'stash',
-              stashOid: data.stashOid ?? null,
-              stashIndex: 0,
-              dropStashOnComplete: true,
-              repositoryPath: repoPath,
-            },
-          }));
-        } else if (data.stashed && data.stashApplied) {
-          showToast(data.message, data.message.includes('staged status was not preserved') ? 'warning' : 'info');
-        } else if (data.stashed && !data.stashApplied) {
-          showToast(data.message, 'warning');
-        }
-        this.dispatchEvent(new CustomEvent('tag-checkout', {
-          detail: { tag, repositoryPath: repoPath },
-          bubbles: true,
-          composed: true,
-        }));
+          }),
+        )
       } else {
-        const errorMsg = result.data?.message || result.error?.message || '';
-        console.error('Failed to checkout tag:', errorMsg);
+        const errorMsg = result.data?.message || result.error?.message || ''
+        console.error('Failed to checkout tag:', errorMsg)
         // Same translation the branch and graph checkout paths get.
-        showErrorWithSuggestion(errorMsg, 'Failed to checkout tag');
+        showErrorWithSuggestion(errorMsg, 'Failed to checkout tag')
       }
     } finally {
-      this.releaseOperation(lockedRepo);
+      this.releaseOperation(lockedRepo)
     }
   }
 
   private async handleDeleteTag(): Promise<void> {
-    const tag = this.contextMenu.tag;
-    if (!tag) return;
-    const lockedRepo = this.repositoryPath;
-    if (!this.claimOperation(lockedRepo)) return;
+    const tag = this.contextMenu.tag
+    if (!tag) return
+    const lockedRepo = this.repositoryPath
+    if (!this.claimOperation(lockedRepo)) return
 
-    this.contextMenu = { ...this.contextMenu, visible: false };
+    this.contextMenu = { ...this.contextMenu, visible: false }
 
     // Captured BEFORE the confirm await: tag deletion is irreversible and must
     // target the repo it was invoked on, even if the user switches tabs (to a
     // repo that may have a same-named tag) while the confirm is up.
-    const repoPath = this.repositoryPath;
-    const confirmed = await confirmDeleteTag(tag.name);
+    const repoPath = this.repositoryPath
+    const confirmed = await confirmDeleteTag(tag.name)
 
     if (!confirmed) {
-      this.releaseOperation(lockedRepo);
-      return;
+      this.releaseOperation(lockedRepo)
+      return
     }
-
 
     try {
       const result = await gitService.deleteTag({
         path: repoPath,
         name: tag.name,
-      });
+      })
 
       if (result.success) {
-        await this.loadTags();
+        await this.loadTags()
         // The same delete from the graph's ref menu toasts (app-shell
         // handleDeleteTag). Here the row just vanished from a list that is
         // often filtered or scrolled away from the deleted row, so the only
         // signal the destructive operation ran at all was absence.
-        showToast(`Deleted tag ${tag.name}`, 'success');
-        this.dispatchEvent(new CustomEvent('tags-changed', {
-          detail: { repositoryPath: repoPath },
-          bubbles: true,
-          composed: true,
-        }));
+        showToast(`Deleted tag ${tag.name}`, 'success')
+        this.dispatchEvent(
+          new CustomEvent('tags-changed', {
+            detail: { repositoryPath: repoPath },
+            bubbles: true,
+            composed: true,
+          }),
+        )
         // The local ref is gone; the remote copy is not, and the tag fetch
         // refspec would restore it. Asked here, inside the claim, so the
         // follow-up push is serialized with the rest of this repo's ref ops.
-        await offerRemoteTagDelete(repoPath, tag.name);
+        await offerRemoteTagDelete(repoPath, tag.name)
       } else {
-        console.error('Failed to delete tag:', result.error);
-        showToast(`Failed to delete tag: ${result.error?.message ?? 'Unknown error'}`, 'error');
+        console.error('Failed to delete tag:', result.error)
+        showToast(`Failed to delete tag: ${result.error?.message ?? 'Unknown error'}`, 'error')
       }
     } finally {
-      this.releaseOperation(lockedRepo);
+      this.releaseOperation(lockedRepo)
     }
   }
 
   private handleTagClick(tag: Tag): void {
-    this.dispatchEvent(new CustomEvent('tag-selected', {
-      detail: { tag },
-      bubbles: true,
-      composed: true,
-    }));
+    this.dispatchEvent(
+      new CustomEvent('tag-selected', {
+        detail: { tag },
+        bubbles: true,
+        composed: true,
+      }),
+    )
   }
 
   private handleCreateBranchFromTag(): void {
-    const tag = this.contextMenu.tag;
-    this.contextMenu = { ...this.contextMenu, visible: false };
-    if (!tag) return;
-    this.dispatchEvent(new CustomEvent('create-branch', {
-      bubbles: true,
-      composed: true,
-      detail: { startPoint: `refs/tags/${tag.name}` },
-    }));
+    const tag = this.contextMenu.tag
+    this.contextMenu = { ...this.contextMenu, visible: false }
+    if (!tag) return
+    this.dispatchEvent(
+      new CustomEvent('create-branch', {
+        bubbles: true,
+        composed: true,
+        detail: { startPoint: `refs/tags/${tag.name}` },
+      }),
+    )
   }
 
   private handleCreateTagFromContext(): void {
-    const tag = this.contextMenu.tag;
-    this.contextMenu = { ...this.contextMenu, visible: false };
+    const tag = this.contextMenu.tag
+    this.contextMenu = { ...this.contextMenu, visible: false }
     // Ask app-shell to open THE create-tag dialog, aimed at the selected tag's
     // target. This list used to mount a second instance of its own: with two
     // copies alive, each `open()`'s "already open, don't wipe the input" guard
     // only knew about itself, so opening from here and then from the palette
     // stacked two dialogs with different pinned targets over each other.
-    this.dispatchEvent(new CustomEvent('create-tag', {
-      bubbles: true,
-      composed: true,
-      detail: { targetRef: tag?.targetOid },
-    }));
+    this.dispatchEvent(
+      new CustomEvent('create-tag', {
+        bubbles: true,
+        composed: true,
+        detail: { targetRef: tag?.targetOid },
+      }),
+    )
   }
 
   /**
@@ -907,68 +902,65 @@ export class GnTagList extends LitElement {
    * actually went.
    */
   private async handlePushTag(remote?: string): Promise<void> {
-    const tag = this.contextMenu.tag;
-    if (!tag) return;
+    const tag = this.contextMenu.tag
+    if (!tag) return
 
-    let destination = remote;
+    let destination = remote
     // The menu opened and was clicked before its remote read landed. Pushing
     // now would leave the destination to the backend resolver — on a fork
     // checkout that is `origin`, and the picker the menu was about to render
     // would never be offered. Wait for the answer instead.
     // Captured as a boolean so the check below does not narrow the field: it
     // is re-read after the await, and the narrowing would survive it.
-    const destinationUnknown = this.remotes === null;
+    const destinationUnknown = this.remotes === null
     if (destination === undefined && destinationUnknown && this.remotesLoad) {
-      await this.remotesLoad;
+      await this.remotesLoad
       // Dismissed, or moved to another tag, while waiting.
-      if (!this.contextMenu.visible || this.contextMenu.tag !== tag) return;
+      if (!this.contextMenu.visible || this.contextMenu.tag !== tag) return
       if ((this.remotes?.length ?? 0) > 1) {
         // Ask, exactly as a click landing after the read would have.
-        this.pushRemotesExpanded = true;
-        return;
+        this.pushRemotesExpanded = true
+        return
       }
-      if (this.remotes?.length === 1) destination = this.remotes[0].name;
+      if (this.remotes?.length === 1) destination = this.remotes[0].name
     }
 
     // A repo with no remote cannot push a tag anywhere. The backend's answer —
     // "Remote not found: origin" — names a remote the user never configured,
     // which reads as a bug rather than as missing setup.
     if (destination === undefined && this.remotes?.length === 0) {
-      this.contextMenu = { ...this.contextMenu, visible: false };
-      showToast('No remotes configured. Add a remote before pushing tags.', 'error');
-      return;
+      this.contextMenu = { ...this.contextMenu, visible: false }
+      showToast('No remotes configured. Add a remote before pushing tags.', 'error')
+      return
     }
-    const lockedRepo = this.repositoryPath;
-    if (!this.claimOperation(lockedRepo)) return;
+    const lockedRepo = this.repositoryPath
+    if (!this.claimOperation(lockedRepo)) return
 
     // Also the shared tag-push key. Force Push Tag — reachable from the
     // rejected-push suggestion toast — holds this across its "moves the remote
     // tag" confirm and takes no working-tree claim, so without it a click here
     // pushed the same tag out from under the force push being authorised.
-    const tagKey = pushTagKey(lockedRepo, tag.name);
+    const tagKey = pushTagKey(lockedRepo, tag.name)
     if (!tryAcquirePush(tagKey)) {
-      this.releaseOperation(lockedRepo);
-      warnRepositoryBusy();
-      return;
+      this.releaseOperation(lockedRepo)
+      warnRepositoryBusy()
+      return
     }
 
-    this.contextMenu = { ...this.contextMenu, visible: false };
+    this.contextMenu = { ...this.contextMenu, visible: false }
 
     // Captured BEFORE the push await: the push and its refresh must pin to the
     // repo it was invoked on, even if the user switches tabs during the (often
     // slow) network push, which rebinds this.repositoryPath.
-    const repoPath = this.repositoryPath;
+    const repoPath = this.repositoryPath
     try {
       if (!destination) {
-        const remoteResult = await gitService.getPushRemote(repoPath);
+        const remoteResult = await gitService.getPushRemote(repoPath)
         if (!remoteResult.success || !remoteResult.data) {
-          showToast(
-            `Could not determine the tag destination: ${remoteResult.error?.message ?? 'Unknown error'}`,
-            'error',
-          );
-          return;
+          showToast(`Could not determine the tag destination: ${remoteResult.error?.message ?? 'Unknown error'}`, 'error')
+          return
         }
-        destination = remoteResult.data;
+        destination = remoteResult.data
       }
       const result = await gitService.pushTag({
         path: repoPath,
@@ -977,21 +969,20 @@ export class GnTagList extends LitElement {
         // the force retry and git.service's allowlist/token lookups all key off
         // the same remote.
         remote: destination,
-      });
+      })
 
       if (result.success) {
-        await this.loadTags();
-        showToast(
-          `Pushed tag ${tag.name} to ${destination}`,
-          'success',
-        );
-        this.dispatchEvent(new CustomEvent('tags-changed', {
-          detail: { repositoryPath: repoPath },
-          bubbles: true,
-          composed: true,
-        }));
+        await this.loadTags()
+        showToast(`Pushed tag ${tag.name} to ${destination}`, 'success')
+        this.dispatchEvent(
+          new CustomEvent('tags-changed', {
+            detail: { repositoryPath: repoPath },
+            bubbles: true,
+            composed: true,
+          }),
+        )
       } else if (!gitService.isNetworkGateRefusal(result.error)) {
-        console.error('Failed to push tag:', result.error);
+        console.error('Failed to push tag:', result.error)
         // Same routing the graph's push-tag gesture gets — this was the last
         // push surface still building a raw toast.
         showErrorWithSuggestion(result.error?.message ?? '', 'Failed to push tag', {
@@ -1003,51 +994,51 @@ export class GnTagList extends LitElement {
           // And the destination: a force retry that re-resolved it would move
           // the tag on a remote the user never aimed at.
           remote: destination,
-        });
+        })
       }
     } finally {
-      releasePush(tagKey);
-      this.releaseOperation(lockedRepo);
+      releasePush(tagKey)
+      this.releaseOperation(lockedRepo)
     }
   }
 
   private handleFilterInput(e: InputEvent): void {
-    this.filterText = (e.target as HTMLInputElement).value;
+    this.filterText = (e.target as HTMLInputElement).value
   }
 
   private clearFilter(): void {
-    this.filterText = '';
+    this.filterText = ''
   }
 
   private toggleFilter(): void {
-    this.showFilter = !this.showFilter;
+    this.showFilter = !this.showFilter
     if (!this.showFilter) {
-      this.filterText = '';
+      this.filterText = ''
     }
   }
 
   private toggleSortMenu(e: Event): void {
-    e.stopPropagation();
-    this.showSortMenu = !this.showSortMenu;
+    e.stopPropagation()
+    this.showSortMenu = !this.showSortMenu
   }
 
   private setSortMode(mode: TagSortMode): void {
-    this.sortMode = mode;
-    this.showSortMenu = false;
+    this.sortMode = mode
+    this.showSortMenu = false
   }
 
   private toggleGroupCollapse(groupName: string): void {
     if (this.collapsedGroups.has(groupName)) {
-      this.collapsedGroups.delete(groupName);
+      this.collapsedGroups.delete(groupName)
     } else {
-      this.collapsedGroups.add(groupName);
+      this.collapsedGroups.add(groupName)
     }
-    this.requestUpdate();
+    this.requestUpdate()
   }
 
   private togglePushRemotes = (): void => {
-    this.pushRemotesExpanded = !this.pushRemotesExpanded;
-  };
+    this.pushRemotesExpanded = !this.pushRemotesExpanded
+  }
 
   /**
    * The Push item, and the remote picker it expands into.
@@ -1058,53 +1049,28 @@ export class GnTagList extends LitElement {
    * the destination, exactly as before.
    */
   private renderPushMenuItems() {
-    const remotes = this.remotes;
-    const busy = this.operationInProgress || this.tagPushInFlight;
-    const sole = remotes?.length === 1 ? remotes[0].name : undefined;
-    const many = (remotes?.length ?? 0) > 1;
+    const remotes = this.remotes
+    const busy = this.operationInProgress || this.tagPushInFlight
+    const sole = remotes?.length === 1 ? remotes[0].name : undefined
+    const many = (remotes?.length ?? 0) > 1
 
     return html`
-      <button
-        class="context-menu-item"
-        role="menuitem"
-        aria-expanded=${many ? String(this.pushRemotesExpanded) : nothing}
-        ?disabled=${busy}
-        @click=${many ? this.togglePushRemotes : (): void => void this.handlePushTag(sole)}
-      >
+      <button class="context-menu-item" role="menuitem" aria-expanded=${many ? String(this.pushRemotesExpanded) : nothing} ?disabled=${busy} @click=${many ? this.togglePushRemotes : (): void => void this.handlePushTag(sole)}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <line x1="12" y1="19" x2="12" y2="5"></line>
           <polyline points="5 12 12 5 19 12"></polyline>
         </svg>
         ${sole ? `Push to ${sole}` : 'Push to Remote'}
       </button>
-      ${many && this.pushRemotesExpanded
-        ? remotes!.map(
-            (r) => html`
-              <button
-                class="context-menu-item push-remote-item"
-                role="menuitem"
-                ?disabled=${busy}
-                @click=${(): void => void this.handlePushTag(r.name)}
-              >
-                ${r.name}
-              </button>
-            `
-          )
-        : nothing}
-    `;
+      ${many && this.pushRemotesExpanded ? remotes!.map(r => html` <button class="context-menu-item push-remote-item" role="menuitem" ?disabled=${busy} @click=${(): void => void this.handlePushTag(r.name)}>${r.name}</button> `) : nothing}
+    `
   }
 
   private renderContextMenu() {
-    if (!this.contextMenu.visible || !this.contextMenu.tag) return nothing;
+    if (!this.contextMenu.visible || !this.contextMenu.tag) return nothing
 
     return html`
-      <div
-        class="context-menu"
-        role="menu"
-        aria-label="Tag actions"
-        @click=${(e: Event) => e.stopPropagation()}
-        @keydown=${(e: KeyboardEvent) => this.handleContextMenuKeydown(e)}
-      >
+      <div class="context-menu" role="menu" aria-label="Tag actions" @click=${(e: Event) => e.stopPropagation()} @keydown=${(e: KeyboardEvent) => this.handleContextMenuKeydown(e)}>
         <button class="context-menu-item" role="menuitem" ?disabled=${this.operationInProgress} @click=${this.handleCheckoutTag}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <polyline points="20 6 9 17 4 12"></polyline>
@@ -1139,7 +1105,7 @@ export class GnTagList extends LitElement {
           Delete
         </button>
       </div>
-    `;
+    `
   }
 
   private renderTagItem(tag: Tag) {
@@ -1162,89 +1128,84 @@ export class GnTagList extends LitElement {
           <div class="tag-type">${tag.isAnnotated ? 'annotated' : 'lightweight'}</div>
         </div>
       </li>
-    `;
+    `
   }
 
   private renderControls() {
     return html`
       <div class="controls" style="position: relative;">
-        <button
-          class="controls-btn ${this.showFilter ? 'active' : ''}"
-          title="Filter tags"
-          aria-label="Filter tags"
-          @click=${this.toggleFilter}
-        >
+        <button class="controls-btn ${this.showFilter ? 'active' : ''}" title="Filter tags" aria-label="Filter tags" @click=${this.toggleFilter}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <circle cx="11" cy="11" r="8"></circle>
             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           </svg>
         </button>
-        <button
-          class="controls-btn ${this.showSortMenu ? 'active' : ''}"
-          title="Sort tags"
-          aria-label="Sort tags"
-          @click=${(e: Event) => this.toggleSortMenu(e)}
-        >
+        <button class="controls-btn ${this.showSortMenu ? 'active' : ''}" title="Sort tags" aria-label="Sort tags" @click=${(e: Event) => this.toggleSortMenu(e)}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <line x1="4" y1="6" x2="20" y2="6"></line>
             <line x1="4" y1="12" x2="16" y2="12"></line>
             <line x1="4" y1="18" x2="12" y2="18"></line>
           </svg>
         </button>
-        ${this.showSortMenu ? html`
-          <div class="sort-menu" role="menu" aria-label="Sort options" @click=${(e: Event) => e.stopPropagation()}>
-            <button class="sort-option ${this.sortMode === 'name' ? 'active' : ''}" role="menuitem" @click=${() => this.setSortMode('name')}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <path d="M4 6h7M4 12h5M4 18h3M17 6v12M14 18l3 3 3-3"></path>
-              </svg>
-              Name (A-Z)
-            </button>
-            <button class="sort-option ${this.sortMode === 'date' ? 'active' : ''}" role="menuitem" @click=${() => this.setSortMode('date')}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-                <line x1="16" y1="2" x2="16" y2="6"></line>
-                <line x1="8" y1="2" x2="8" y2="6"></line>
-                <line x1="3" y1="10" x2="21" y2="10"></line>
-              </svg>
-              Date (Newest)
-            </button>
-            <button class="sort-option ${this.sortMode === 'date-asc' ? 'active' : ''}" role="menuitem" @click=${() => this.setSortMode('date-asc')}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-                <line x1="16" y1="2" x2="16" y2="6"></line>
-                <line x1="8" y1="2" x2="8" y2="6"></line>
-                <line x1="3" y1="10" x2="21" y2="10"></line>
-              </svg>
-              Date (Oldest)
-            </button>
-          </div>
-        ` : nothing}
+        ${
+          this.showSortMenu
+            ? html`
+                <div class="sort-menu" role="menu" aria-label="Sort options" @click=${(e: Event) => e.stopPropagation()}>
+                  <button class="sort-option ${this.sortMode === 'name' ? 'active' : ''}" role="menuitem" @click=${() => this.setSortMode('name')}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <path d="M4 6h7M4 12h5M4 18h3M17 6v12M14 18l3 3 3-3"></path>
+                    </svg>
+                    Name (A-Z)
+                  </button>
+                  <button class="sort-option ${this.sortMode === 'date' ? 'active' : ''}" role="menuitem" @click=${() => this.setSortMode('date')}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                      <line x1="16" y1="2" x2="16" y2="6"></line>
+                      <line x1="8" y1="2" x2="8" y2="6"></line>
+                      <line x1="3" y1="10" x2="21" y2="10"></line>
+                    </svg>
+                    Date (Newest)
+                  </button>
+                  <button class="sort-option ${this.sortMode === 'date-asc' ? 'active' : ''}" role="menuitem" @click=${() => this.setSortMode('date-asc')}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                      <line x1="16" y1="2" x2="16" y2="6"></line>
+                      <line x1="8" y1="2" x2="8" y2="6"></line>
+                      <line x1="3" y1="10" x2="21" y2="10"></line>
+                    </svg>
+                    Date (Oldest)
+                  </button>
+                </div>
+              `
+            : nothing
+        }
       </div>
-      ${this.showFilter ? html`
-        <div class="filter-bar">
-          <svg style="width:14px;height:14px;color:var(--color-text-muted);margin-right:4px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <circle cx="11" cy="11" r="8"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-          </svg>
-          <input
-            class="filter-input"
-            type="text"
-            placeholder="Filter tags..."
-            aria-label="Filter tags"
-            .value=${this.filterText}
-            @input=${this.handleFilterInput}
-          />
-          ${this.filterText ? html`
-            <button class="filter-clear" aria-label="Clear filter" @click=${this.clearFilter}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <line x1="18" y1="6" x2="6" y2="18"></line>
-                <line x1="6" y1="6" x2="18" y2="18"></line>
-              </svg>
-            </button>
-          ` : nothing}
-        </div>
-      ` : nothing}
-    `;
+      ${
+        this.showFilter
+          ? html`
+              <div class="filter-bar">
+                <svg style="width:14px;height:14px;color:var(--color-text-muted);margin-right:4px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input class="filter-input" type="text" placeholder="Filter tags..." aria-label="Filter tags" .value=${this.filterText} @input=${this.handleFilterInput} />
+                ${
+                  this.filterText
+                    ? html`
+                        <button class="filter-clear" aria-label="Clear filter" @click=${this.clearFilter}>
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
+                          </svg>
+                        </button>
+                      `
+                    : nothing
+                }
+              </div>
+            `
+          : nothing
+      }
+    `
   }
 
   render() {
@@ -1254,75 +1215,83 @@ export class GnTagList extends LitElement {
     // empty<->non-empty (e.g. a watcher refresh after an external `git tag`).
     // Lit re-clones a subtree when the enclosing template literal changes, so
     // the varying content goes through renderBody() while the dialog stays put.
-    return html`
-      ${this.renderBody()}
-      ${this.renderContextMenu()}
-    `;
+    return html` ${this.renderBody()} ${this.renderContextMenu()} `
   }
 
   private renderBody() {
     if (this.loading) {
-      return html`<div class="loading">Loading tags...</div>`;
+      return html`<div class="loading">Loading tags...</div>`
     }
 
     // Before the empty check: "No tags" over a repo whose tag load failed is a
     // lie the user would act on (and the previous repo's rows would be worse).
     if (this.error) {
-      return html`<div class="error" role="alert">${this.error}</div>`;
+      return html`<div class="error" role="alert">${this.error}</div>`
     }
 
     if (this.tags.length === 0) {
       return html`
         ${this.renderControls()}
         <div class="empty">No tags</div>
-      `;
+      `
     }
 
-    const filtered = this.filterTags(this.tags);
-    const sorted = this.sortTags(filtered);
-    const groups = this.groupTags(sorted);
+    const filtered = this.filterTags(this.tags)
+    const sorted = this.sortTags(filtered)
+    const groups = this.groupTags(sorted)
 
     return html`
       ${this.renderControls()}
-
-      ${filtered.length === 0
-        ? html`<div class="empty">No matching tags</div>`
-        : groups.length === 1 && groups[0].name === ''
-          ? html`
-              <ul class="tag-list" role="list">
-                ${groups[0].tags.map((tag) => this.renderTagItem(tag))}
-              </ul>
-            `
-          : groups.map((group) => {
-              const collapsed = this.collapsedGroups.has(group.name);
-              return html`
-                <div class="group-header"
-                  role="button"
-                  tabindex="0"
-                  aria-expanded=${!collapsed}
-                  aria-label="${group.name} tags group, ${group.tags.length} tags"
-                  @click=${() => this.toggleGroupCollapse(group.name)}
-                  @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.toggleGroupCollapse(group.name); } }}
-                >
-                  <svg class="chevron ${collapsed ? '' : 'expanded'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                    <polyline points="9 18 15 12 9 6"></polyline>
-                  </svg>
-                  <span class="group-name">${group.name}</span>
-                  <span class="group-count">${group.tags.length}</span>
-                </div>
-                ${!collapsed ? html`
-                  <ul class="tag-list" role="list">
-                    ${group.tags.map((tag) => this.renderTagItem(tag))}
-                  </ul>
-                ` : nothing}
-              `;
-            })}
-    `;
+      ${
+        filtered.length === 0
+          ? html`<div class="empty">No matching tags</div>`
+          : groups.length === 1 && groups[0].name === ''
+            ? html`
+                <ul class="tag-list" role="list">
+                  ${groups[0].tags.map(tag => this.renderTagItem(tag))}
+                </ul>
+              `
+            : groups.map(group => {
+                const collapsed = this.collapsedGroups.has(group.name)
+                return html`
+                  <div
+                    class="group-header"
+                    role="button"
+                    tabindex="0"
+                    aria-expanded=${!collapsed}
+                    aria-label="${group.name} tags group, ${group.tags.length} tags"
+                    @click=${() => this.toggleGroupCollapse(group.name)}
+                    @keydown=${(e: KeyboardEvent) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        this.toggleGroupCollapse(group.name)
+                      }
+                    }}
+                  >
+                    <svg class="chevron ${collapsed ? '' : 'expanded'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <polyline points="9 18 15 12 9 6"></polyline>
+                    </svg>
+                    <span class="group-name">${group.name}</span>
+                    <span class="group-count">${group.tags.length}</span>
+                  </div>
+                  ${
+                    !collapsed
+                      ? html`
+                          <ul class="tag-list" role="list">
+                            ${group.tags.map(tag => this.renderTagItem(tag))}
+                          </ul>
+                        `
+                      : nothing
+                  }
+                `
+              })
+      }
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-tag-list': GnTagList;
+    'gn-tag-list': GnTagList
   }
 }

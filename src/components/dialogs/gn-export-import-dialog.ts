@@ -12,56 +12,51 @@
  * place instead of three.
  */
 
-import { LitElement, html, css, nothing, type PropertyValues } from 'lit';
-import { customElement, property, state, query } from 'lit/decorators.js';
-import { sharedStyles, buttonStyles } from '../../styles/shared-styles.ts';
-import * as gitService from '../../services/git.service.ts';
-import type { BundleRef, BundleVerifyResult } from '../../services/git.service.ts';
-import { openDialog, saveDialog } from '../../services/dialog.service.ts';
-import { showToast } from '../../services/notification.service.ts';
-import type { Branch, Commit } from '../../types/git.types.ts';
-import './gn-modal.ts';
-import type { GnModal } from './gn-modal.ts';
-import {
-  tryAcquireRefOp,
-  releaseRefOp,
-  warnRepositoryBusy,
-  RefLockController,
-} from '../../utils/ref-lock.ts';
+import { css, html, LitElement, nothing, type PropertyValues } from 'lit'
+import { customElement, property, query, state } from 'lit/decorators.js'
+import { openDialog, saveDialog } from '../../services/dialog.service.ts'
+import * as gitService from '../../services/git.service.ts'
+import type { BundleRef, BundleVerifyResult } from '../../services/git.service.ts'
+import { showToast } from '../../services/notification.service.ts'
+import { buttonStyles, sharedStyles } from '../../styles/shared-styles.ts'
+import type { Branch, Commit } from '../../types/git.types.ts'
+import './gn-modal.ts'
+import { RefLockController, releaseRefOp, tryAcquireRefOp, warnRepositoryBusy } from '../../utils/ref-lock.ts'
+import type { GnModal } from './gn-modal.ts'
 
-export type ExportImportTab = 'archive' | 'patch' | 'bundle';
-export type PatchMode = 'create' | 'apply';
-export type BundleMode = 'create' | 'import';
-type ArchiveFormat = 'zip' | 'tar' | 'tar.gz';
-type PatchTarget = 'worktree' | 'index';
+export type ExportImportTab = 'archive' | 'patch' | 'bundle'
+export type PatchMode = 'create' | 'apply'
+export type BundleMode = 'create' | 'import'
+type ArchiveFormat = 'zip' | 'tar' | 'tar.gz'
+type PatchTarget = 'worktree' | 'index'
 
 export interface ExportImportOpenOptions {
-  tab?: ExportImportTab;
-  patchMode?: PatchMode;
-  bundleMode?: BundleMode;
+  tab?: ExportImportTab
+  patchMode?: PatchMode
+  bundleMode?: BundleMode
   /** Pre-select this ref on the Archive tab (from the graph ref menu). */
-  ref?: string;
+  ref?: string
   /** Pre-check this commit on the Patch tab (from the commit menu). */
-  commitOid?: string;
+  commitOid?: string
   /**
    * Pre-check a whole set on the Patch tab (from the graph's multi-selection
    * menu). Deep-linked exactly like `commitOid`: each row is pinned visible so
    * the filter and the row cap cannot hide a commit the dialog says is ticked.
    */
-  commitOids?: string[];
+  commitOids?: string[]
 }
 
 /** How many rows of a potentially huge list are rendered at once. */
-const MAX_ROWS = 200;
+const MAX_ROWS = 200
 
 function basename(path: string): string {
-  const parts = path.split(/[\\/]/).filter(Boolean);
-  return parts[parts.length - 1] ?? 'repository';
+  const parts = path.split(/[\\/]/).filter(Boolean)
+  return parts[parts.length - 1] ?? 'repository'
 }
 
 /** Make a ref safe to drop into a suggested filename. */
 function sanitizeForFilename(ref: string): string {
-  return ref.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'HEAD';
+  return ref.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'HEAD'
 }
 
 @customElement('gn-export-import-dialog')
@@ -230,195 +225,193 @@ export class GnExportImportDialog extends LitElement {
         font-size: var(--font-size-sm);
       }
     `,
-  ];
+  ]
 
   /** Bound live to the active tab — never used for IPC, see pinnedRepoPath. */
-  @property({ type: String }) repositoryPath = '';
-  @property({ type: String }) graphRepositoryPath = '';
-  @property({ attribute: false }) branches: Branch[] = [];
-  private pinnedBranches: Branch[] = [];
-  private pinnedTags: Array<{ name: string; oid: string }> = [];
-  private pinnedCommits: Commit[] = [];
-  @property({ attribute: false }) tags: Array<{ name: string; oid: string }> = [];
-  @property({ attribute: false }) commits: Commit[] = [];
+  @property({ type: String }) repositoryPath = ''
+  @property({ type: String }) graphRepositoryPath = ''
+  @property({ attribute: false }) branches: Branch[] = []
+  private pinnedBranches: Branch[] = []
+  private pinnedTags: Array<{ name: string; oid: string }> = []
+  private pinnedCommits: Commit[] = []
+  @property({ attribute: false }) tags: Array<{ name: string; oid: string }> = []
+  @property({ attribute: false }) commits: Commit[] = []
 
   /**
    * The repo this dialog was opened for, captured at open(). `repositoryPath`
    * follows the active tab, so a tab switch behind the open modal would
    * otherwise make Apply/Import land in the wrong repository.
    */
-  private pinnedRepoPath = '';
-  private isOpen = false;
+  private pinnedRepoPath = ''
+  private isOpen = false
 
   /** The pinned repo while open, else null — lets the host sweep close this
    * dialog when that repo's tab goes away. */
   public get pinnedRepositoryPathIfOpen(): string | null {
-    return this.isOpen ? this.pinnedRepoPath : null;
+    return this.isOpen ? this.pinnedRepoPath : null
   }
 
   /** The one flag dismiss()/handleModalClose() refuse on, so the host sweep
    * can never announce a cancellation that did not happen. */
   public get operationInFlight(): boolean {
-    return this.operationRunning;
+    return this.operationRunning
   }
 
   /** Observe the shared working-tree lock so Apply/Import go grey while
    * another surface holds it, instead of staying lit and only toasting. */
-  private lock = new RefLockController(this, () => this.pinnedRepoPath || this.repositoryPath);
+  private lock = new RefLockController(this, () => this.pinnedRepoPath || this.repositoryPath)
 
-  @state() private tab: ExportImportTab = 'archive';
-  @state() private operationRunning = false;
-  @state() private error = '';
+  @state() private tab: ExportImportTab = 'archive'
+  @state() private operationRunning = false
+  @state() private error = ''
 
   // ── Archive ──────────────────────────────────────────────────────────────
-  @state() private archiveRef = 'HEAD';
-  @state() private archiveFormat: ArchiveFormat = 'zip';
-  @state() private archivePrefix = '';
-  @state() private previewFiles: string[] = [];
-  @state() private previewLoading = false;
+  @state() private archiveRef = 'HEAD'
+  @state() private archiveFormat: ArchiveFormat = 'zip'
+  @state() private archivePrefix = ''
+  @state() private previewFiles: string[] = []
+  @state() private previewLoading = false
   /** A deep-linked ref that is not in branches/tags (a detached or filtered
    * ref) still has to appear in the select, or the deep link would silently
    * fall back to HEAD and export the wrong tree. */
-  @state() private extraRef = '';
+  @state() private extraRef = ''
 
   // ── Patch ────────────────────────────────────────────────────────────────
-  @state() private patchMode: PatchMode = 'create';
-  @state() private commitFilter = '';
-  @state() private selectedCommits: ReadonlySet<string> = new Set<string>();
+  @state() private patchMode: PatchMode = 'create'
+  @state() private commitFilter = ''
+  @state() private selectedCommits: ReadonlySet<string> = new Set<string>()
   /** Deep-linked commits, kept visible even when the filter or the row cap
    * would otherwise hide the rows the user just right-clicked. */
-  @state() private pinnedCommitOids: ReadonlySet<string> = new Set<string>();
-  @state() private patchFile = '';
-  @state() private patchTarget: PatchTarget = 'worktree';
+  @state() private pinnedCommitOids: ReadonlySet<string> = new Set<string>()
+  @state() private patchFile = ''
+  @state() private patchTarget: PatchTarget = 'worktree'
 
   // ── Bundle ───────────────────────────────────────────────────────────────
-  @state() private bundleMode: BundleMode = 'create';
-  @state() private bundleAllRefs = true;
-  @state() private selectedRefs: ReadonlySet<string> = new Set<string>();
-  @state() private bundleFile = '';
-  @state() private bundleHeads: BundleRef[] = [];
-  @state() private bundleVerifyResult: BundleVerifyResult | null = null;
-  @state() private bundleInspecting = false;
+  @state() private bundleMode: BundleMode = 'create'
+  @state() private bundleAllRefs = true
+  @state() private selectedRefs: ReadonlySet<string> = new Set<string>()
+  @state() private bundleFile = ''
+  @state() private bundleHeads: BundleRef[] = []
+  @state() private bundleVerifyResult: BundleVerifyResult | null = null
+  @state() private bundleInspecting = false
   /** Bumped for every bundle inspection. A slow answer for the file that was
    * chosen first must not land on the file that is chosen now, or a stale
    * `isValid` would enable Import for a bundle nobody verified. */
-  private bundleInspectSeq = 0;
-  private archivePreviewSeq = 0;
+  private bundleInspectSeq = 0
+  private archivePreviewSeq = 0
 
-  @query('gn-modal') private modal!: GnModal;
+  @query('gn-modal') private modal!: GnModal
 
   public open(opts: ExportImportOpenOptions = {}): void {
     // An operation already owns this component; reset() would clear
     // `operationRunning` and re-enable the action button for a second
     // concurrent run against the same working tree.
-    if (this.operationRunning) return;
+    if (this.operationRunning) return
 
     // Re-entering must NOT reset. Several entry points converge on this one
     // instance (two context menus, five palette entries), and Ctrl+P fires
     // even while the user is typing in this dialog — so re-opening would wipe
     // a chosen patch file or a half-built commit selection.
     if (this.isOpen) {
-      this.applyOptions(opts);
-      return;
+      this.applyOptions(opts)
+      return
     }
 
-    this.reset();
-    this.pinnedRepoPath = this.repositoryPath;
-    this.pinnedBranches = [...this.branches];
-    this.pinnedTags =
-      this.graphRepositoryPath === this.repositoryPath ? [...this.tags] : [];
-    this.pinnedCommits =
-      this.graphRepositoryPath === this.repositoryPath ? [...this.commits] : [];
-    this.isOpen = true;
-    this.applyOptions(opts);
+    this.reset()
+    this.pinnedRepoPath = this.repositoryPath
+    this.pinnedBranches = [...this.branches]
+    this.pinnedTags = this.graphRepositoryPath === this.repositoryPath ? [...this.tags] : []
+    this.pinnedCommits = this.graphRepositoryPath === this.repositoryPath ? [...this.commits] : []
+    this.isOpen = true
+    this.applyOptions(opts)
 
     // Reveal only AFTER the reset above has rendered, and only while still
     // open, so a close() landing in this window cannot be undone.
     void this.updateComplete.then(() => {
-      if (!this.isOpen) return;
-      this.modal.open = true;
-    });
+      if (!this.isOpen) return
+      this.modal.open = true
+    })
   }
 
   private get scopedBranches(): Branch[] {
-    return this.repositoryPath === this.pinnedRepoPath ? this.branches : this.pinnedBranches;
+    return this.repositoryPath === this.pinnedRepoPath ? this.branches : this.pinnedBranches
   }
 
   private get scopedTags(): Array<{ name: string; oid: string }> {
-    return this.graphRepositoryPath === this.pinnedRepoPath ? this.tags : this.pinnedTags;
+    return this.graphRepositoryPath === this.pinnedRepoPath ? this.tags : this.pinnedTags
   }
 
   private get scopedCommits(): Commit[] {
-    return this.graphRepositoryPath === this.pinnedRepoPath ? this.commits : this.pinnedCommits;
+    return this.graphRepositoryPath === this.pinnedRepoPath ? this.commits : this.pinnedCommits
   }
 
   protected willUpdate(changedProperties: PropertyValues<this>): void {
-    if (!this.isOpen) return;
+    if (!this.isOpen) return
     if (this.repositoryPath === this.pinnedRepoPath && changedProperties.has('branches')) {
-      this.pinnedBranches = [...this.branches];
+      this.pinnedBranches = [...this.branches]
     }
     if (this.graphRepositoryPath === this.pinnedRepoPath) {
-      if (changedProperties.has('tags')) this.pinnedTags = [...this.tags];
-      if (changedProperties.has('commits')) this.pinnedCommits = [...this.commits];
+      if (changedProperties.has('tags')) this.pinnedTags = [...this.tags]
+      if (changedProperties.has('commits')) this.pinnedCommits = [...this.commits]
     }
   }
 
   public close(): void {
-    this.isOpen = false;
-    if (this.modal) this.modal.open = false;
+    this.isOpen = false
+    if (this.modal) this.modal.open = false
   }
 
   private applyOptions(opts: ExportImportOpenOptions): void {
-    if (opts.tab) this.tab = opts.tab;
-    if (opts.patchMode) this.patchMode = opts.patchMode;
-    if (opts.bundleMode) this.bundleMode = opts.bundleMode;
+    if (opts.tab) this.tab = opts.tab
+    if (opts.patchMode) this.patchMode = opts.patchMode
+    if (opts.bundleMode) this.bundleMode = opts.bundleMode
     if (opts.ref) {
-      this.archiveRef = opts.ref;
-      this.extraRef = this.knownRefs().includes(opts.ref) ? '' : opts.ref;
+      this.archiveRef = opts.ref
+      this.extraRef = this.knownRefs().includes(opts.ref) ? '' : opts.ref
     }
-    const deepLinked = [...(opts.commitOids ?? []), ...(opts.commitOid ? [opts.commitOid] : [])];
+    const deepLinked = [...(opts.commitOids ?? []), ...(opts.commitOid ? [opts.commitOid] : [])]
     if (deepLinked.length > 0) {
-      this.pinnedCommitOids = new Set([...this.pinnedCommitOids, ...deepLinked]);
-      this.selectedCommits = new Set([...this.selectedCommits, ...deepLinked]);
+      this.pinnedCommitOids = new Set([...this.pinnedCommitOids, ...deepLinked])
+      this.selectedCommits = new Set([...this.selectedCommits, ...deepLinked])
     }
     if (this.tab === 'archive') {
-      void this.loadArchivePreview();
+      void this.loadArchivePreview()
     }
   }
 
   private reset(): void {
-    this.tab = 'archive';
-    this.operationRunning = false;
-    this.error = '';
-    this.archiveRef = 'HEAD';
-    this.archiveFormat = 'zip';
-    this.archivePrefix = '';
-    this.previewFiles = [];
-    this.previewLoading = false;
-    this.extraRef = '';
-    this.patchMode = 'create';
-    this.commitFilter = '';
-    this.selectedCommits = new Set<string>();
-    this.pinnedCommitOids = new Set<string>();
-    this.patchFile = '';
-    this.patchTarget = 'worktree';
-    this.bundleMode = 'create';
-    this.bundleAllRefs = true;
-    this.selectedRefs = new Set<string>();
-    this.bundleFile = '';
-    this.bundleHeads = [];
-    this.bundleVerifyResult = null;
-    this.bundleInspecting = false;
+    this.tab = 'archive'
+    this.operationRunning = false
+    this.error = ''
+    this.archiveRef = 'HEAD'
+    this.archiveFormat = 'zip'
+    this.archivePrefix = ''
+    this.previewFiles = []
+    this.previewLoading = false
+    this.extraRef = ''
+    this.patchMode = 'create'
+    this.commitFilter = ''
+    this.selectedCommits = new Set<string>()
+    this.pinnedCommitOids = new Set<string>()
+    this.patchFile = ''
+    this.patchTarget = 'worktree'
+    this.bundleMode = 'create'
+    this.bundleAllRefs = true
+    this.selectedRefs = new Set<string>()
+    this.bundleFile = ''
+    this.bundleHeads = []
+    this.bundleVerifyResult = null
+    this.bundleInspecting = false
     // An inspection still in flight from the previous open must not report
     // into the freshly reset dialog.
-    this.bundleInspectSeq++;
-    this.archivePreviewSeq++;
+    this.bundleInspectSeq++
+    this.archivePreviewSeq++
   }
 
   /** Cancel / × / Escape / overlay all honour the same rule. */
   private dismiss(): void {
-    if (this.operationRunning) return;
-    this.close();
+    if (this.operationRunning) return
+    this.close()
   }
 
   private handleModalClose(): void {
@@ -426,155 +419,132 @@ export class GnExportImportDialog extends LitElement {
     // operation would carry on with no visible surface and report its result
     // into a hidden dialog.
     if (this.operationRunning) {
-      this.modal.open = true;
-      return;
+      this.modal.open = true
+      return
     }
-    this.isOpen = false;
+    this.isOpen = false
   }
 
   private handleTabChange(tab: ExportImportTab): void {
-    this.tab = tab;
-    this.error = '';
+    this.tab = tab
+    this.error = ''
     if (tab === 'archive' && this.previewFiles.length === 0 && !this.previewLoading) {
-      void this.loadArchivePreview();
+      void this.loadArchivePreview()
     }
   }
 
   // ── Archive ──────────────────────────────────────────────────────────────
 
   private knownRefs(): string[] {
-    const locals = this.scopedBranches.filter((b) => !b.isRemote).map((b) => b.shorthand);
-    const remotes = this.scopedBranches.filter((b) => b.isRemote).map((b) => b.shorthand);
-    return ['HEAD', ...locals, ...remotes, ...this.scopedTags.map((t) => t.name)];
+    const locals = this.scopedBranches.filter(b => !b.isRemote).map(b => b.shorthand)
+    const remotes = this.scopedBranches.filter(b => b.isRemote).map(b => b.shorthand)
+    return ['HEAD', ...locals, ...remotes, ...this.scopedTags.map(t => t.name)]
   }
 
   private archiveRefOptions(): string[] {
-    const known = this.knownRefs();
-    return this.extraRef && !known.includes(this.extraRef) ? [this.extraRef, ...known] : known;
+    const known = this.knownRefs()
+    return this.extraRef && !known.includes(this.extraRef) ? [this.extraRef, ...known] : known
   }
 
   private async loadArchivePreview(): Promise<void> {
-    const repoPath = this.pinnedRepoPath;
-    if (!repoPath) return;
-    const ref = this.archiveRef;
-    const seq = ++this.archivePreviewSeq;
-    this.previewLoading = true;
-    this.error = '';
+    const repoPath = this.pinnedRepoPath
+    if (!repoPath) return
+    const ref = this.archiveRef
+    const seq = ++this.archivePreviewSeq
+    this.previewLoading = true
+    this.error = ''
     try {
-      const result = await gitService.getArchiveFiles(repoPath, ref);
+      const result = await gitService.getArchiveFiles(repoPath, ref)
       // A ref change or dialog reopen while this was in flight must not be
       // overwritten by the stale answer.
-      if (
-        seq !== this.archivePreviewSeq ||
-        this.archiveRef !== ref ||
-        this.pinnedRepoPath !== repoPath
-      ) {
-        return;
+      if (seq !== this.archivePreviewSeq || this.archiveRef !== ref || this.pinnedRepoPath !== repoPath) {
+        return
       }
       if (result.success) {
-        this.previewFiles = result.data ?? [];
+        this.previewFiles = result.data ?? []
       } else {
-        this.previewFiles = [];
-        this.error = result.error?.message ?? 'Failed to list archive contents';
+        this.previewFiles = []
+        this.error = result.error?.message ?? 'Failed to list archive contents'
       }
     } catch (err) {
-      if (
-        seq !== this.archivePreviewSeq ||
-        this.archiveRef !== ref ||
-        this.pinnedRepoPath !== repoPath
-      ) {
-        return;
+      if (seq !== this.archivePreviewSeq || this.archiveRef !== ref || this.pinnedRepoPath !== repoPath) {
+        return
       }
-      this.previewFiles = [];
-      this.error = err instanceof Error ? err.message : 'Failed to list archive contents';
+      this.previewFiles = []
+      this.error = err instanceof Error ? err.message : 'Failed to list archive contents'
     } finally {
       if (seq === this.archivePreviewSeq && this.archiveRef === ref) {
-        this.previewLoading = false;
+        this.previewLoading = false
       }
     }
   }
 
   private handleArchiveRefChange(e: Event): void {
-    this.archiveRef = (e.target as HTMLSelectElement).value;
-    void this.loadArchivePreview();
+    this.archiveRef = (e.target as HTMLSelectElement).value
+    void this.loadArchivePreview()
   }
 
   private get archiveExtension(): string {
-    return this.archiveFormat;
+    return this.archiveFormat
   }
 
   private async handleExportArchive(): Promise<void> {
-    if (this.operationRunning) return;
-    const repoPath = this.pinnedRepoPath;
-    const archiveRef = this.archiveRef;
-    const archiveFormat = this.archiveFormat;
-    const archivePrefix = this.archivePrefix.trim() || undefined;
-    const ext = this.archiveExtension;
-    const suggested = `${basename(repoPath)}-${sanitizeForFilename(archiveRef)}.${ext}`;
+    if (this.operationRunning) return
+    const repoPath = this.pinnedRepoPath
+    const archiveRef = this.archiveRef
+    const archiveFormat = this.archiveFormat
+    const archivePrefix = this.archivePrefix.trim() || undefined
+    const ext = this.archiveExtension
+    const suggested = `${basename(repoPath)}-${sanitizeForFilename(archiveRef)}.${ext}`
 
-    this.operationRunning = true;
-    this.error = '';
+    this.operationRunning = true
+    this.error = ''
     try {
       const chosen = await saveDialog({
         title: 'Export Archive',
         defaultPath: suggested,
         filters: [{ name: archiveFormat, extensions: [ext] }],
-      });
+      })
       // Cancelling the picker is not a failure: no invoke, no error banner.
-      if (!chosen) return;
+      if (!chosen) return
 
-      const result = await gitService.createArchive(
-        repoPath,
-        chosen,
-        archiveRef,
-        archiveFormat,
-        archivePrefix,
-      );
+      const result = await gitService.createArchive(repoPath, chosen, archiveRef, archiveFormat, archivePrefix)
       if (result.success) {
-        showToast(`Archive written to ${chosen}`, 'success');
-        this.close();
+        showToast(`Archive written to ${chosen}`, 'success')
+        this.close()
       } else {
-        this.error = result.error?.message ?? 'Failed to create archive';
+        this.error = result.error?.message ?? 'Failed to create archive'
       }
     } catch (err) {
-      this.error = err instanceof Error ? err.message : 'Failed to create archive';
+      this.error = err instanceof Error ? err.message : 'Failed to create archive'
     } finally {
-      this.operationRunning = false;
+      this.operationRunning = false
     }
   }
 
   // ── Patch ────────────────────────────────────────────────────────────────
 
   private visibleCommits(): { rows: Commit[]; total: number; pinned: Commit[] } {
-    const needle = this.commitFilter.trim().toLowerCase();
-    const matches = needle
-      ? this.scopedCommits.filter(
-          (c) =>
-            c.summary.toLowerCase().includes(needle) ||
-            c.shortId.toLowerCase().includes(needle) ||
-            c.oid.toLowerCase().startsWith(needle),
-        )
-      : this.scopedCommits;
-    const rows = matches.slice(0, MAX_ROWS);
+    const needle = this.commitFilter.trim().toLowerCase()
+    const matches = needle ? this.scopedCommits.filter(c => c.summary.toLowerCase().includes(needle) || c.shortId.toLowerCase().includes(needle) || c.oid.toLowerCase().startsWith(needle)) : this.scopedCommits
+    const rows = matches.slice(0, MAX_ROWS)
     // Keep the graph's order for the pinned block: the deep link can carry a
     // whole multi-selection, and listing it newest-first matches the rows
     // below it.
-    const pinned = this.scopedCommits.filter(
-      (c) => this.pinnedCommitOids.has(c.oid) && !rows.some((row) => row.oid === c.oid),
-    );
-    return { rows, total: matches.length, pinned };
+    const pinned = this.scopedCommits.filter(c => this.pinnedCommitOids.has(c.oid) && !rows.some(row => row.oid === c.oid))
+    return { rows, total: matches.length, pinned }
   }
 
   private toggleCommit(oid: string): void {
-    const next = new Set(this.selectedCommits);
-    if (next.has(oid)) next.delete(oid);
-    else next.add(oid);
-    this.selectedCommits = next;
+    const next = new Set(this.selectedCommits)
+    if (next.has(oid)) next.delete(oid)
+    else next.add(oid)
+    this.selectedCommits = next
   }
 
   private async handleCreatePatch(): Promise<void> {
-    if (this.operationRunning || this.selectedCommits.size === 0) return;
-    const repoPath = this.pinnedRepoPath;
+    if (this.operationRunning || this.selectedCommits.size === 0) return
+    const repoPath = this.pinnedRepoPath
 
     // The backend numbers the files 0001-, 0002-, ... in the order it is
     // given, and stamps "Subject: [PATCH n/total]" the same way. The graph
@@ -587,42 +557,37 @@ export class GnExportImportDialog extends LitElement {
     // those would keep the order they were ticked in and could number a child
     // before its parent, which `git am` cannot replay. Fall back to graph
     // order, which is newest-first, so an ancestor always wins the tie.
-    const order = new Map(
-      this.scopedCommits.map((c, i) => [c.oid, { timestamp: c.timestamp, index: i }]),
-    );
+    const order = new Map(this.scopedCommits.map((c, i) => [c.oid, { timestamp: c.timestamp, index: i }]))
     const oids = [...this.selectedCommits].sort((a, b) => {
-      const ea = order.get(a);
-      const eb = order.get(b);
-      const byTime = (ea?.timestamp ?? 0) - (eb?.timestamp ?? 0);
-      if (byTime !== 0) return byTime;
-      return (eb?.index ?? Number.MAX_SAFE_INTEGER) - (ea?.index ?? Number.MAX_SAFE_INTEGER);
-    });
+      const ea = order.get(a)
+      const eb = order.get(b)
+      const byTime = (ea?.timestamp ?? 0) - (eb?.timestamp ?? 0)
+      if (byTime !== 0) return byTime
+      return (eb?.index ?? Number.MAX_SAFE_INTEGER) - (ea?.index ?? Number.MAX_SAFE_INTEGER)
+    })
 
-    this.operationRunning = true;
-    this.error = '';
+    this.operationRunning = true
+    this.error = ''
     try {
       const chosen = await openDialog({
         title: 'Choose a folder for the patch files',
         directory: true,
-      });
-      const dir = Array.isArray(chosen) ? (chosen[0] ?? null) : chosen;
-      if (!dir) return;
+      })
+      const dir = Array.isArray(chosen) ? (chosen[0] ?? null) : chosen
+      if (!dir) return
 
-      const result = await gitService.createPatch(repoPath, oids, dir);
+      const result = await gitService.createPatch(repoPath, oids, dir)
       if (result.success) {
-        const files = result.data ?? [];
-        showToast(
-          `Wrote ${files.length} patch file${files.length === 1 ? '' : 's'} to ${dir}`,
-          'success',
-        );
-        this.close();
+        const files = result.data ?? []
+        showToast(`Wrote ${files.length} patch file${files.length === 1 ? '' : 's'} to ${dir}`, 'success')
+        this.close()
       } else {
-        this.error = result.error?.message ?? 'Failed to create patch files';
+        this.error = result.error?.message ?? 'Failed to create patch files'
       }
     } catch (err) {
-      this.error = err instanceof Error ? err.message : 'Failed to create patch files';
+      this.error = err instanceof Error ? err.message : 'Failed to create patch files'
     } finally {
-      this.operationRunning = false;
+      this.operationRunning = false
     }
   }
 
@@ -630,130 +595,113 @@ export class GnExportImportDialog extends LitElement {
     const chosen = await openDialog({
       title: 'Choose a patch file',
       filters: [{ name: 'Patch', extensions: ['patch', 'diff'] }],
-    });
-    const file = Array.isArray(chosen) ? (chosen[0] ?? null) : chosen;
-    if (!file) return;
-    this.patchFile = file;
-    this.error = '';
+    })
+    const file = Array.isArray(chosen) ? (chosen[0] ?? null) : chosen
+    if (!file) return
+    this.patchFile = file
+    this.error = ''
   }
 
   private async handleCheckPatch(): Promise<void> {
-    if (!this.patchFile) return;
-    const repoPath = this.pinnedRepoPath;
-    this.operationRunning = true;
-    this.error = '';
+    if (!this.patchFile) return
+    const repoPath = this.pinnedRepoPath
+    this.operationRunning = true
+    this.error = ''
     try {
       // Dry run ONLY. It never falls through to a real apply — the user asked
       // whether it would work, not for it to happen.
-      const result = await gitService.applyPatch(repoPath, this.patchFile, true);
+      const result = await gitService.applyPatch(repoPath, this.patchFile, true)
       if (result.success) {
-        showToast('Patch applies cleanly', 'success');
+        showToast('Patch applies cleanly', 'success')
       } else {
-        this.error = result.error?.message ?? 'Patch would not apply cleanly';
+        this.error = result.error?.message ?? 'Patch would not apply cleanly'
       }
     } catch (err) {
-      this.error = err instanceof Error ? err.message : 'Patch would not apply cleanly';
+      this.error = err instanceof Error ? err.message : 'Patch would not apply cleanly'
     } finally {
-      this.operationRunning = false;
+      this.operationRunning = false
     }
   }
 
   private async handleApplyPatch(): Promise<void> {
-    if (!this.patchFile) return;
-    const repoPath = this.pinnedRepoPath;
+    if (!this.patchFile) return
+    const repoPath = this.pinnedRepoPath
     // Applying writes the working tree (or the index), so it serializes on the
     // same lock as checkout/reset/clean.
     if (!tryAcquireRefOp(repoPath)) {
-      warnRepositoryBusy();
-      return;
+      warnRepositoryBusy()
+      return
     }
 
-    this.operationRunning = true;
-    this.error = '';
-    const target = this.patchTarget;
+    this.operationRunning = true
+    this.error = ''
+    const target = this.patchTarget
     try {
-      const result =
-        target === 'index'
-          ? await gitService.applyPatchToIndex(repoPath, this.patchFile)
-          : await gitService.applyPatch(repoPath, this.patchFile);
+      const result = target === 'index' ? await gitService.applyPatchToIndex(repoPath, this.patchFile) : await gitService.applyPatch(repoPath, this.patchFile)
       if (result.success) {
-        showToast(
-          target === 'index' ? 'Patch applied to the index' : 'Patch applied to the working tree',
-          'success',
-        );
+        showToast(target === 'index' ? 'Patch applied to the index' : 'Patch applied to the working tree', 'success')
         this.dispatchEvent(
           new CustomEvent('patch-applied', {
             detail: { repositoryPath: repoPath, target },
             bubbles: true,
             composed: true,
           }),
-        );
-        this.close();
+        )
+        this.close()
       } else {
-        this.error = result.error?.message ?? 'Failed to apply patch';
+        this.error = result.error?.message ?? 'Failed to apply patch'
       }
     } catch (err) {
-      this.error = err instanceof Error ? err.message : 'Failed to apply patch';
+      this.error = err instanceof Error ? err.message : 'Failed to apply patch'
     } finally {
-      this.operationRunning = false;
-      releaseRefOp(repoPath);
+      this.operationRunning = false
+      releaseRefOp(repoPath)
     }
   }
 
   // ── Bundle ───────────────────────────────────────────────────────────────
 
   private bundleRefOptions(): string[] {
-    return [
-      ...this.scopedBranches.filter((b) => !b.isRemote).map((b) => `refs/heads/${b.shorthand}`),
-      ...this.scopedTags.map((t) => `refs/tags/${t.name}`),
-    ];
+    return [...this.scopedBranches.filter(b => !b.isRemote).map(b => `refs/heads/${b.shorthand}`), ...this.scopedTags.map(t => `refs/tags/${t.name}`)]
   }
 
   private toggleBundleRef(ref: string): void {
-    const next = new Set(this.selectedRefs);
-    if (next.has(ref)) next.delete(ref);
-    else next.add(ref);
-    this.selectedRefs = next;
+    const next = new Set(this.selectedRefs)
+    if (next.has(ref)) next.delete(ref)
+    else next.add(ref)
+    this.selectedRefs = next
   }
 
   private async handleCreateBundle(): Promise<void> {
     // The backend rejects "no refs and not --all"; the button is disabled for
     // that combination so the user can never reach the error.
-    if (this.operationRunning || (!this.bundleAllRefs && this.selectedRefs.size === 0)) return;
-    const repoPath = this.pinnedRepoPath;
-    const allRefs = this.bundleAllRefs;
-    const refs = allRefs ? [] : [...this.selectedRefs];
+    if (this.operationRunning || (!this.bundleAllRefs && this.selectedRefs.size === 0)) return
+    const repoPath = this.pinnedRepoPath
+    const allRefs = this.bundleAllRefs
+    const refs = allRefs ? [] : [...this.selectedRefs]
 
-    this.operationRunning = true;
-    this.error = '';
+    this.operationRunning = true
+    this.error = ''
     try {
       const chosen = await saveDialog({
         title: 'Create Bundle',
         defaultPath: `${basename(repoPath)}.bundle`,
         filters: [{ name: 'Git bundle', extensions: ['bundle'] }],
-      });
-      if (!chosen) return;
+      })
+      if (!chosen) return
 
-      const result = await gitService.bundleCreate(
-        repoPath,
-        chosen,
-        refs,
-        allRefs,
-      );
+      const result = await gitService.bundleCreate(repoPath, chosen, refs, allRefs)
       if (result.success) {
-        const data = result.data;
-        showToast(
-          `Bundle written — ${data?.refsCount ?? 0} refs, ${data?.objectsCount ?? 0} objects`,
-          'success',
-        );
-        this.close();
+        const data = result.data
+        showToast(`Bundle written — ${data?.refsCount ?? 0} refs, ${data?.objectsCount ?? 0} objects`, 'success')
+        this.close()
       } else {
-        this.error = result.error?.message ?? 'Failed to create bundle';
+        this.error = result.error?.message ?? 'Failed to create bundle'
       }
     } catch (err) {
-      this.error = err instanceof Error ? err.message : 'Failed to create bundle';
+      this.error = err instanceof Error ? err.message : 'Failed to create bundle'
     } finally {
-      this.operationRunning = false;
+      this.operationRunning = false
     }
   }
 
@@ -761,86 +709,83 @@ export class GnExportImportDialog extends LitElement {
     const chosen = await openDialog({
       title: 'Choose a bundle file',
       filters: [{ name: 'Git bundle', extensions: ['bundle'] }],
-    });
-    const file = Array.isArray(chosen) ? (chosen[0] ?? null) : chosen;
-    if (!file) return;
+    })
+    const file = Array.isArray(chosen) ? (chosen[0] ?? null) : chosen
+    if (!file) return
 
-    this.bundleFile = file;
-    this.bundleHeads = [];
-    this.bundleVerifyResult = null;
-    this.bundleInspecting = true;
-    this.error = '';
+    this.bundleFile = file
+    this.bundleHeads = []
+    this.bundleVerifyResult = null
+    this.bundleInspecting = true
+    this.error = ''
     // The Choose button stays live while this runs, so the user can pick a
     // second bundle before the first answer arrives. Only the newest request
     // is allowed to write the heads / verify result the Import button reads.
-    const seq = ++this.bundleInspectSeq;
+    const seq = ++this.bundleInspectSeq
     try {
       // Two separate questions: what the bundle CONTAINS (readable even when
       // this repo lacks the prerequisites) and whether it can be APPLIED here.
-      const [heads, verify] = await Promise.all([
-        gitService.bundleListHeads(file),
-        gitService.bundleVerify(this.pinnedRepoPath, file),
-      ]);
-      if (seq !== this.bundleInspectSeq) return;
+      const [heads, verify] = await Promise.all([gitService.bundleListHeads(file), gitService.bundleVerify(this.pinnedRepoPath, file)])
+      if (seq !== this.bundleInspectSeq) return
       if (heads.success) {
-        this.bundleHeads = heads.data ?? [];
+        this.bundleHeads = heads.data ?? []
       } else {
-        this.error = heads.error?.message ?? 'Failed to read the bundle';
+        this.error = heads.error?.message ?? 'Failed to read the bundle'
       }
       if (verify.success) {
-        this.bundleVerifyResult = verify.data ?? null;
+        this.bundleVerifyResult = verify.data ?? null
       } else if (!this.error) {
-        this.error = verify.error?.message ?? 'Failed to verify the bundle';
+        this.error = verify.error?.message ?? 'Failed to verify the bundle'
       }
     } catch (err) {
-      if (seq !== this.bundleInspectSeq) return;
-      this.error = err instanceof Error ? err.message : 'Failed to read the bundle';
+      if (seq !== this.bundleInspectSeq) return
+      this.error = err instanceof Error ? err.message : 'Failed to read the bundle'
     } finally {
       // A superseded request must leave the spinner alone — the newer one owns
       // it and is still running.
-      if (seq === this.bundleInspectSeq) this.bundleInspecting = false;
+      if (seq === this.bundleInspectSeq) this.bundleInspecting = false
     }
   }
 
   private async handleImportBundle(): Promise<void> {
-    if (!this.bundleFile || !this.bundleVerifyResult?.isValid) return;
-    const repoPath = this.pinnedRepoPath;
+    if (!this.bundleFile || !this.bundleVerifyResult?.isValid) return
+    const repoPath = this.pinnedRepoPath
     // Unbundling writes refs into this repository.
     if (!tryAcquireRefOp(repoPath)) {
-      warnRepositoryBusy();
-      return;
+      warnRepositoryBusy()
+      return
     }
 
-    this.operationRunning = true;
-    this.error = '';
+    this.operationRunning = true
+    this.error = ''
     try {
-      const result = await gitService.bundleUnbundle(repoPath, this.bundleFile);
+      const result = await gitService.bundleUnbundle(repoPath, this.bundleFile)
       if (result.success) {
-        const refs = result.data ?? [];
-        showToast(`Imported ${refs.length} ref${refs.length === 1 ? '' : 's'}`, 'success');
+        const refs = result.data ?? []
+        showToast(`Imported ${refs.length} ref${refs.length === 1 ? '' : 's'}`, 'success')
         this.dispatchEvent(
           new CustomEvent('bundle-imported', {
             detail: { repositoryPath: repoPath, refs },
             bubbles: true,
             composed: true,
           }),
-        );
-        this.close();
+        )
+        this.close()
       } else {
-        this.error = result.error?.message ?? 'Failed to import the bundle';
+        this.error = result.error?.message ?? 'Failed to import the bundle'
       }
     } catch (err) {
-      this.error = err instanceof Error ? err.message : 'Failed to import the bundle';
+      this.error = err instanceof Error ? err.message : 'Failed to import the bundle'
     } finally {
-      this.operationRunning = false;
-      releaseRefOp(repoPath);
+      this.operationRunning = false
+      releaseRefOp(repoPath)
     }
   }
 
   // ── Render ───────────────────────────────────────────────────────────────
 
   private renderArchive() {
-    const shown = this.previewFiles.slice(0, MAX_ROWS);
+    const shown = this.previewFiles.slice(0, MAX_ROWS)
     return html`
       <div class="row">
         <div class="field">
@@ -848,14 +793,8 @@ export class GnExportImportDialog extends LitElement {
           <!-- .selected on each option, not .value on the select: Lit commits
                the select's own bindings BEFORE its children exist, so a .value
                naming a deep-linked ref silently fell back to the first entry. -->
-          <select
-            id="archive-ref"
-            @change=${this.handleArchiveRefChange}
-            ?disabled=${this.operationRunning}
-          >
-            ${this.archiveRefOptions().map(
-              (r) => html`<option value=${r} .selected=${r === this.archiveRef}>${r}</option>`,
-            )}
+          <select id="archive-ref" @change=${this.handleArchiveRefChange} ?disabled=${this.operationRunning}>
+            ${this.archiveRefOptions().map(r => html`<option value=${r} .selected=${r === this.archiveRef}>${r}</option>`)}
           </select>
         </div>
         <div class="field">
@@ -863,13 +802,11 @@ export class GnExportImportDialog extends LitElement {
           <select
             id="archive-format"
             @change=${(e: Event) => {
-              this.archiveFormat = (e.target as HTMLSelectElement).value as ArchiveFormat;
+              this.archiveFormat = (e.target as HTMLSelectElement).value as ArchiveFormat
             }}
             ?disabled=${this.operationRunning}
           >
-            ${(['zip', 'tar', 'tar.gz'] as ArchiveFormat[]).map(
-              (f) => html`<option value=${f} .selected=${f === this.archiveFormat}>${f}</option>`,
-            )}
+            ${(['zip', 'tar', 'tar.gz'] as ArchiveFormat[]).map(f => html`<option value=${f} .selected=${f === this.archiveFormat}>${f}</option>`)}
           </select>
         </div>
       </div>
@@ -882,7 +819,7 @@ export class GnExportImportDialog extends LitElement {
           placeholder="my-project"
           .value=${this.archivePrefix}
           @input=${(e: Event) => {
-            this.archivePrefix = (e.target as HTMLInputElement).value;
+            this.archivePrefix = (e.target as HTMLInputElement).value
           }}
           ?disabled=${this.operationRunning}
         />
@@ -891,42 +828,28 @@ export class GnExportImportDialog extends LitElement {
 
       <div class="field">
         <label>Contents</label>
-        ${this.previewLoading
-          ? html`<div class="empty">Reading the tree…</div>`
-          : html`
-              <div class="hint" data-testid="archive-file-count">
-                ${this.previewFiles.length} file${this.previewFiles.length === 1 ? '' : 's'}
-              </div>
-              <div class="list">
-                ${shown.length === 0
-                  ? html`<div class="empty">No files in this tree</div>`
-                  : shown.map((f) => html`<div class="list-row mono truncate">${f}</div>`)}
-              </div>
-              ${this.previewFiles.length > MAX_ROWS
-                ? html`<span class="hint"
-                    >Showing first ${MAX_ROWS} of ${this.previewFiles.length}</span
-                  >`
-                : nothing}
-            `}
+        ${
+          this.previewLoading
+            ? html`<div class="empty">Reading the tree…</div>`
+            : html`
+                <div class="hint" data-testid="archive-file-count">${this.previewFiles.length} file${this.previewFiles.length === 1 ? '' : 's'}</div>
+                <div class="list">${shown.length === 0 ? html`<div class="empty">No files in this tree</div>` : shown.map(f => html`<div class="list-row mono truncate">${f}</div>`)}</div>
+                ${this.previewFiles.length > MAX_ROWS ? html`<span class="hint">Showing first ${MAX_ROWS} of ${this.previewFiles.length}</span>` : nothing}
+              `
+        }
       </div>
-    `;
+    `
   }
 
   private renderPatchCreate() {
-    const { rows, total, pinned } = this.visibleCommits();
+    const { rows, total, pinned } = this.visibleCommits()
     const row = (c: Commit, isPinned: boolean) => html`
       <label class="list-row ${isPinned ? 'pinned' : ''}">
-        <input
-          type="checkbox"
-          .checked=${this.selectedCommits.has(c.oid)}
-          @change=${() => this.toggleCommit(c.oid)}
-          ?disabled=${this.operationRunning}
-          data-oid=${c.oid}
-        />
+        <input type="checkbox" .checked=${this.selectedCommits.has(c.oid)} @change=${() => this.toggleCommit(c.oid)} ?disabled=${this.operationRunning} data-oid=${c.oid} />
         <span class="mono">${c.shortId}</span>
         <span class="truncate">${c.summary}</span>
       </label>
-    `;
+    `
     return html`
       <div class="field">
         <label for="commit-filter">Commits</label>
@@ -936,24 +859,15 @@ export class GnExportImportDialog extends LitElement {
           placeholder="Filter by summary or id"
           .value=${this.commitFilter}
           @input=${(e: Event) => {
-            this.commitFilter = (e.target as HTMLInputElement).value;
+            this.commitFilter = (e.target as HTMLInputElement).value
           }}
           ?disabled=${this.operationRunning}
         />
-        <div class="list">
-          ${pinned.map((c) => row(c, true))}
-          ${rows.length === 0 && pinned.length === 0
-            ? html`<div class="empty">No commits match</div>`
-            : rows.map((c) => row(c, false))}
-        </div>
-        ${total > MAX_ROWS
-          ? html`<span class="hint">Showing first ${MAX_ROWS} of ${total}</span>`
-          : nothing}
-        <span class="hint" data-testid="patch-selected-count"
-          >${this.selectedCommits.size} selected — files are numbered oldest first</span
-        >
+        <div class="list">${pinned.map(c => row(c, true))} ${rows.length === 0 && pinned.length === 0 ? html`<div class="empty">No commits match</div>` : rows.map(c => row(c, false))}</div>
+        ${total > MAX_ROWS ? html`<span class="hint">Showing first ${MAX_ROWS} of ${total}</span>` : nothing}
+        <span class="hint" data-testid="patch-selected-count">${this.selectedCommits.size} selected — files are numbered oldest first</span>
       </div>
-    `;
+    `
   }
 
   private renderPatchApply() {
@@ -961,17 +875,8 @@ export class GnExportImportDialog extends LitElement {
       <div class="field">
         <label>Patch file</label>
         <div class="check-row">
-          <button
-            class="btn btn-secondary"
-            data-testid="patch-choose-file"
-            @click=${this.handleChoosePatchFile}
-            ?disabled=${this.operationRunning}
-          >
-            Choose patch file…
-          </button>
-          <span class="chosen-file" data-testid="chosen-patch-file"
-            >${this.patchFile || 'No file chosen'}</span
-          >
+          <button class="btn btn-secondary" data-testid="patch-choose-file" @click=${this.handleChoosePatchFile} ?disabled=${this.operationRunning}>Choose patch file…</button>
+          <span class="chosen-file" data-testid="chosen-patch-file">${this.patchFile || 'No file chosen'}</span>
         </div>
       </div>
 
@@ -985,7 +890,7 @@ export class GnExportImportDialog extends LitElement {
               value="worktree"
               .checked=${this.patchTarget === 'worktree'}
               @change=${() => {
-                this.patchTarget = 'worktree';
+                this.patchTarget = 'worktree'
               }}
               ?disabled=${this.operationRunning}
             />
@@ -998,7 +903,7 @@ export class GnExportImportDialog extends LitElement {
               value="index"
               .checked=${this.patchTarget === 'index'}
               @change=${() => {
-                this.patchTarget = 'index';
+                this.patchTarget = 'index'
               }}
               ?disabled=${this.operationRunning}
             />
@@ -1006,7 +911,7 @@ export class GnExportImportDialog extends LitElement {
           </label>
         </div>
       </div>
-    `;
+    `
   }
 
   private renderPatch() {
@@ -1018,8 +923,8 @@ export class GnExportImportDialog extends LitElement {
             name="patch-mode"
             .checked=${this.patchMode === 'create'}
             @change=${() => {
-              this.patchMode = 'create';
-              this.error = '';
+              this.patchMode = 'create'
+              this.error = ''
             }}
             ?disabled=${this.operationRunning}
           />
@@ -1031,8 +936,8 @@ export class GnExportImportDialog extends LitElement {
             name="patch-mode"
             .checked=${this.patchMode === 'apply'}
             @change=${() => {
-              this.patchMode = 'apply';
-              this.error = '';
+              this.patchMode = 'apply'
+              this.error = ''
             }}
             ?disabled=${this.operationRunning}
           />
@@ -1040,7 +945,7 @@ export class GnExportImportDialog extends LitElement {
         </label>
       </div>
       ${this.patchMode === 'create' ? this.renderPatchCreate() : this.renderPatchApply()}
-    `;
+    `
   }
 
   private renderBundleCreate() {
@@ -1051,94 +956,91 @@ export class GnExportImportDialog extends LitElement {
           type="checkbox"
           .checked=${this.bundleAllRefs}
           @change=${(e: Event) => {
-            this.bundleAllRefs = (e.target as HTMLInputElement).checked;
+            this.bundleAllRefs = (e.target as HTMLInputElement).checked
           }}
           ?disabled=${this.operationRunning}
         />
         <label for="bundle-all">Include all refs (--all)</label>
       </div>
-      ${this.bundleAllRefs
-        ? nothing
-        : html`
-            <div class="field">
-              <label>Refs to include</label>
-              <div class="list">
-                ${this.bundleRefOptions().length === 0
-                  ? html`<div class="empty">No local refs to bundle</div>`
-                  : this.bundleRefOptions().map(
-                      (r) => html`
-                        <label class="list-row">
-                          <input
-                            type="checkbox"
-                            .checked=${this.selectedRefs.has(r)}
-                            @change=${() => this.toggleBundleRef(r)}
-                            ?disabled=${this.operationRunning}
-                            data-ref=${r}
-                          />
-                          <span class="mono truncate">${r}</span>
-                        </label>
-                      `,
-                    )}
+      ${
+        this.bundleAllRefs
+          ? nothing
+          : html`
+              <div class="field">
+                <label>Refs to include</label>
+                <div class="list">
+                  ${
+                    this.bundleRefOptions().length === 0
+                      ? html`<div class="empty">No local refs to bundle</div>`
+                      : this.bundleRefOptions().map(
+                          r => html`
+                            <label class="list-row">
+                              <input type="checkbox" .checked=${this.selectedRefs.has(r)} @change=${() => this.toggleBundleRef(r)} ?disabled=${this.operationRunning} data-ref=${r} />
+                              <span class="mono truncate">${r}</span>
+                            </label>
+                          `,
+                        )
+                  }
+                </div>
               </div>
-            </div>
-          `}
-    `;
+            `
+      }
+    `
   }
 
   private renderBundleImport() {
-    const verify = this.bundleVerifyResult;
+    const verify = this.bundleVerifyResult
     return html`
       <div class="field">
         <label>Bundle file</label>
         <div class="check-row">
-          <button
-            class="btn btn-secondary"
-            data-testid="bundle-choose-file"
-            @click=${this.handleChooseBundleFile}
-            ?disabled=${this.operationRunning}
-          >
-            Choose bundle…
-          </button>
-          <span class="chosen-file" data-testid="chosen-bundle-file"
-            >${this.bundleFile || 'No file chosen'}</span
-          >
+          <button class="btn btn-secondary" data-testid="bundle-choose-file" @click=${this.handleChooseBundleFile} ?disabled=${this.operationRunning}>Choose bundle…</button>
+          <span class="chosen-file" data-testid="chosen-bundle-file">${this.bundleFile || 'No file chosen'}</span>
         </div>
       </div>
 
       ${this.bundleInspecting ? html`<div class="empty">Reading the bundle…</div>` : nothing}
-      ${this.bundleFile && !this.bundleInspecting
-        ? html`
-            <div class="field">
-              <label>This bundle contains</label>
-              <div class="list">
-                ${this.bundleHeads.length === 0
-                  ? html`<div class="empty">This bundle contains no refs</div>`
-                  : this.bundleHeads.map(
-                      (r) => html`
-                        <div class="list-row">
-                          <span class="mono">${r.oid.substring(0, 7)}</span>
-                          <span class="truncate">${r.name}</span>
-                        </div>
-                      `,
-                    )}
+      ${
+        this.bundleFile && !this.bundleInspecting
+          ? html`
+              <div class="field">
+                <label>This bundle contains</label>
+                <div class="list">
+                  ${
+                    this.bundleHeads.length === 0
+                      ? html`<div class="empty">This bundle contains no refs</div>`
+                      : this.bundleHeads.map(
+                          r => html`
+                            <div class="list-row">
+                              <span class="mono">${r.oid.substring(0, 7)}</span>
+                              <span class="truncate">${r.name}</span>
+                            </div>
+                          `,
+                        )
+                  }
+                </div>
               </div>
-            </div>
-          `
-        : nothing}
-      ${verify && !verify.isValid
-        ? html`
-            <div class="warning" data-testid="bundle-unimportable">
-              <div>${verify.message ?? 'This bundle cannot be imported into this repository.'}</div>
-              ${verify.requires.length > 0
-                ? html`
-                    <div class="hint">Missing prerequisite commits</div>
-                    ${verify.requires.map((oid) => html`<div class="mono">${oid}</div>`)}
-                  `
-                : nothing}
-            </div>
-          `
-        : nothing}
-    `;
+            `
+          : nothing
+      }
+      ${
+        verify && !verify.isValid
+          ? html`
+              <div class="warning" data-testid="bundle-unimportable">
+                <div>${verify.message ?? 'This bundle cannot be imported into this repository.'}</div>
+                ${
+                  verify.requires.length > 0
+                    ? html`
+                        <div class="hint">Missing prerequisite commits</div>
+                        ${verify.requires.map(oid => html`<div class="mono">${oid}</div>`)}
+                      `
+                    : nothing
+                }
+              </div>
+            `
+          : nothing
+      }
+    `
   }
 
   private renderBundle() {
@@ -1150,8 +1052,8 @@ export class GnExportImportDialog extends LitElement {
             name="bundle-mode"
             .checked=${this.bundleMode === 'create'}
             @change=${() => {
-              this.bundleMode = 'create';
-              this.error = '';
+              this.bundleMode = 'create'
+              this.error = ''
             }}
             ?disabled=${this.operationRunning}
           />
@@ -1163,8 +1065,8 @@ export class GnExportImportDialog extends LitElement {
             name="bundle-mode"
             .checked=${this.bundleMode === 'import'}
             @change=${() => {
-              this.bundleMode = 'import';
-              this.error = '';
+              this.bundleMode = 'import'
+              this.error = ''
             }}
             ?disabled=${this.operationRunning}
           />
@@ -1172,81 +1074,38 @@ export class GnExportImportDialog extends LitElement {
         </label>
       </div>
       ${this.bundleMode === 'create' ? this.renderBundleCreate() : this.renderBundleImport()}
-    `;
+    `
   }
 
   private renderFooterAction() {
     if (this.tab === 'archive') {
-      return html`
-        <button
-          class="btn btn-primary"
-          data-testid="archive-export"
-          @click=${this.handleExportArchive}
-          ?disabled=${this.operationRunning}
-        >
-          ${this.operationRunning ? 'Exporting…' : 'Export archive'}
-        </button>
-      `;
+      return html` <button class="btn btn-primary" data-testid="archive-export" @click=${this.handleExportArchive} ?disabled=${this.operationRunning}>${this.operationRunning ? 'Exporting…' : 'Export archive'}</button> `
     }
 
     if (this.tab === 'patch') {
       if (this.patchMode === 'create') {
         return html`
-          <button
-            class="btn btn-primary"
-            data-testid="patch-create"
-            @click=${this.handleCreatePatch}
-            ?disabled=${this.operationRunning || this.selectedCommits.size === 0}
-          >
-            ${this.operationRunning ? 'Writing…' : 'Create patch files…'}
-          </button>
-        `;
+          <button class="btn btn-primary" data-testid="patch-create" @click=${this.handleCreatePatch} ?disabled=${this.operationRunning || this.selectedCommits.size === 0}>${this.operationRunning ? 'Writing…' : 'Create patch files…'}</button>
+        `
       }
       return html`
-        <button
-          class="btn btn-secondary"
-          data-testid="patch-check"
-          @click=${this.handleCheckPatch}
-          ?disabled=${this.operationRunning || !this.patchFile}
-        >
-          Check
-        </button>
-        <button
-          class="btn btn-primary"
-          data-testid="patch-apply"
-          @click=${this.handleApplyPatch}
-          ?disabled=${this.operationRunning || !this.patchFile || this.lock.busy}
-        >
-          ${this.operationRunning ? 'Applying…' : 'Apply'}
-        </button>
-      `;
+        <button class="btn btn-secondary" data-testid="patch-check" @click=${this.handleCheckPatch} ?disabled=${this.operationRunning || !this.patchFile}>Check</button>
+        <button class="btn btn-primary" data-testid="patch-apply" @click=${this.handleApplyPatch} ?disabled=${this.operationRunning || !this.patchFile || this.lock.busy}>${this.operationRunning ? 'Applying…' : 'Apply'}</button>
+      `
     }
 
     if (this.bundleMode === 'create') {
       return html`
-        <button
-          class="btn btn-primary"
-          data-testid="bundle-create"
-          @click=${this.handleCreateBundle}
-          ?disabled=${this.operationRunning ||
-          (!this.bundleAllRefs && this.selectedRefs.size === 0)}
-        >
+        <button class="btn btn-primary" data-testid="bundle-create" @click=${this.handleCreateBundle} ?disabled=${this.operationRunning || (!this.bundleAllRefs && this.selectedRefs.size === 0)}>
           ${this.operationRunning ? 'Writing…' : 'Create bundle…'}
         </button>
-      `;
+      `
     }
     return html`
-      <button
-        class="btn btn-primary"
-        data-testid="bundle-import"
-        @click=${this.handleImportBundle}
-        ?disabled=${this.operationRunning ||
-        !this.bundleVerifyResult?.isValid ||
-        this.lock.busy}
-      >
+      <button class="btn btn-primary" data-testid="bundle-import" @click=${this.handleImportBundle} ?disabled=${this.operationRunning || !this.bundleVerifyResult?.isValid || this.lock.busy}>
         ${this.operationRunning ? 'Importing…' : 'Import refs'}
       </button>
-    `;
+    `
   }
 
   render() {
@@ -1255,43 +1114,28 @@ export class GnExportImportDialog extends LitElement {
         <div class="body">
           <div class="tabs" role="tablist">
             ${(['archive', 'patch', 'bundle'] as ExportImportTab[]).map(
-              (t) => html`
-                <button
-                  class="tab ${this.tab === t ? 'active' : ''}"
-                  role="tab"
-                  aria-selected=${this.tab === t ? 'true' : 'false'}
-                  data-tab=${t}
-                  @click=${() => this.handleTabChange(t)}
-                  ?disabled=${this.operationRunning}
-                >
+              t => html`
+                <button class="tab ${this.tab === t ? 'active' : ''}" role="tab" aria-selected=${this.tab === t ? 'true' : 'false'} data-tab=${t} @click=${() => this.handleTabChange(t)} ?disabled=${this.operationRunning}>
                   ${t === 'archive' ? 'Archive' : t === 'patch' ? 'Patch' : 'Bundle'}
                 </button>
               `,
             )}
           </div>
 
-          ${this.tab === 'archive'
-            ? this.renderArchive()
-            : this.tab === 'patch'
-              ? this.renderPatch()
-              : this.renderBundle()}
-
-          ${this.error ? html`<div class="error" data-testid="dialog-error">${this.error}</div>` : nothing}
+          ${this.tab === 'archive' ? this.renderArchive() : this.tab === 'patch' ? this.renderPatch() : this.renderBundle()} ${this.error ? html`<div class="error" data-testid="dialog-error">${this.error}</div>` : nothing}
         </div>
 
         <div slot="footer">
-          <button class="btn btn-secondary" @click=${this.dismiss} ?disabled=${this.operationRunning}>
-            Cancel
-          </button>
+          <button class="btn btn-secondary" @click=${this.dismiss} ?disabled=${this.operationRunning}>Cancel</button>
           ${this.renderFooterAction()}
         </div>
       </gn-modal>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-export-import-dialog': GnExportImportDialog;
+    'gn-export-import-dialog': GnExportImportDialog
   }
 }

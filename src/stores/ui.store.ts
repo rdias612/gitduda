@@ -1,58 +1,58 @@
-import { createStore } from 'zustand/vanilla';
+import { createStore } from 'zustand/vanilla'
 
-export type PanelId = 'left' | 'right' | 'bottom';
+export type PanelId = 'left' | 'right' | 'bottom'
 
 export interface PanelState {
-  isVisible: boolean;
-  width: number;
-  isCollapsed: boolean;
+  isVisible: boolean
+  width: number
+  isCollapsed: boolean
 }
 
 export interface UIState {
   // Panels
-  panels: Record<PanelId, PanelState>;
+  panels: Record<PanelId, PanelState>
 
   // Global loading
-  globalLoading: boolean;
+  globalLoading: boolean
 
   // Toasts
-  toasts: Toast[];
+  toasts: Toast[]
 
   // Actions
-  togglePanel: (panel: PanelId) => void;
-  setPanelWidth: (panel: PanelId, width: number) => void;
-  setPanelCollapsed: (panel: PanelId, collapsed: boolean) => void;
-  setGlobalLoading: (loading: boolean) => void;
-  addToast: (toast: Omit<Toast, 'id'>) => void;
-  removeToast: (id: string) => void;
+  togglePanel: (panel: PanelId) => void
+  setPanelWidth: (panel: PanelId, width: number) => void
+  setPanelCollapsed: (panel: PanelId, collapsed: boolean) => void
+  setGlobalLoading: (loading: boolean) => void
+  addToast: (toast: Omit<Toast, 'id'>) => void
+  removeToast: (id: string) => void
 }
 
 export interface ToastAction {
-  label: string;
-  callback: () => void;
+  label: string
+  callback: () => void
 }
 
 export interface Toast {
-  id: string;
-  type: 'info' | 'success' | 'warning' | 'error';
-  message: string;
-  duration?: number;
-  action?: ToastAction;
+  id: string
+  type: 'info' | 'success' | 'warning' | 'error'
+  message: string
+  duration?: number
+  action?: ToastAction
 }
 
 const defaultPanelState: Record<PanelId, PanelState> = {
   left: { isVisible: true, width: 250, isCollapsed: false },
   right: { isVisible: true, width: 350, isCollapsed: false },
   bottom: { isVisible: false, width: 200, isCollapsed: false },
-};
+}
 
-export const uiStore = createStore<UIState>((set) => ({
+export const uiStore = createStore<UIState>(set => ({
   panels: defaultPanelState,
   globalLoading: false,
   toasts: [],
 
-  togglePanel: (panel) =>
-    set((state) => ({
+  togglePanel: panel =>
+    set(state => ({
       panels: {
         ...state.panels,
         [panel]: {
@@ -63,7 +63,7 @@ export const uiStore = createStore<UIState>((set) => ({
     })),
 
   setPanelWidth: (panel, width) =>
-    set((state) => ({
+    set(state => ({
       panels: {
         ...state.panels,
         [panel]: { ...state.panels[panel], width },
@@ -71,25 +71,22 @@ export const uiStore = createStore<UIState>((set) => ({
     })),
 
   setPanelCollapsed: (panel, isCollapsed) =>
-    set((state) => ({
+    set(state => ({
       panels: {
         ...state.panels,
         [panel]: { ...state.panels[panel], isCollapsed },
       },
     })),
 
-  setGlobalLoading: (globalLoading) => set({ globalLoading }),
+  setGlobalLoading: globalLoading => set({ globalLoading }),
 
-  addToast: (toast) =>
-    set((state) => ({
-      toasts: [
-        ...state.toasts,
-        { ...toast, id: `toast-${Date.now()}-${Math.random()}` },
-      ],
+  addToast: toast =>
+    set(state => ({
+      toasts: [...state.toasts, { ...toast, id: `toast-${Date.now()}-${Math.random()}` }],
     })),
 
-  removeToast: (id) =>
-    set((state) => ({
-      toasts: state.toasts.filter((t) => t.id !== id),
+  removeToast: id =>
+    set(state => ({
+      toasts: state.toasts.filter(t => t.id !== id),
     })),
-}));
+}))

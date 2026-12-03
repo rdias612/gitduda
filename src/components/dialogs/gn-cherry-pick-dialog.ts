@@ -3,20 +3,16 @@
  * Allows users to cherry-pick a commit with options
  */
 
-import { localized } from '@lit/localize';
-import { getAppLocale } from '../../i18n/index.ts';
-import { LitElement, html, css, nothing } from 'lit';
-import { customElement, state, property, query } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import { cherryPick } from '../../services/git.service.ts';
-import './gn-modal.ts';
-import type { GnModal } from './gn-modal.ts';
-import type { Commit } from '../../types/git.types.ts';
-import {
-  tryAcquireRefOp,
-  releaseRefOp,
-  RefLockController,
-} from '../../utils/ref-lock.ts';
+import { localized } from '@lit/localize'
+import { css, html, LitElement, nothing } from 'lit'
+import { customElement, property, query, state } from 'lit/decorators.js'
+import { getAppLocale } from '../../i18n/index.ts'
+import { cherryPick } from '../../services/git.service.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import './gn-modal.ts'
+import type { Commit } from '../../types/git.types.ts'
+import { RefLockController, releaseRefOp, tryAcquireRefOp } from '../../utils/ref-lock.ts'
+import type { GnModal } from './gn-modal.ts'
 
 @customElement('gn-cherry-pick-dialog')
 @localized()
@@ -126,7 +122,7 @@ export class GnCherryPickDialog extends LitElement {
         padding: var(--spacing-xs) 0;
       }
 
-      .option-row input[type="checkbox"] {
+      .option-row input[type='checkbox'] {
         margin-top: 2px;
         accent-color: var(--color-primary);
       }
@@ -203,9 +199,9 @@ export class GnCherryPickDialog extends LitElement {
         gap: var(--spacing-xs);
       }
     `,
-  ];
+  ]
 
-  @property({ type: String }) repositoryPath = '';
+  @property({ type: String }) repositoryPath = ''
 
   /**
    * Observe the shared working-tree lock, not just claim it.
@@ -215,48 +211,48 @@ export class GnCherryPickDialog extends LitElement {
    * checkout, reset or gc ran elsewhere they stayed lit and did nothing except
    * raise a refusal toast.
    */
-  private lock = new RefLockController(this, () => this.pinnedRepoPath || this.repositoryPath);
-  @property({ type: String }) currentBranch = '';
+  private lock = new RefLockController(this, () => this.pinnedRepoPath || this.repositoryPath)
+  @property({ type: String }) currentBranch = ''
 
-  @query('gn-modal') private modal!: GnModal;
+  @query('gn-modal') private modal!: GnModal
 
-  @state() private commit: Commit | null = null;
-  @state() private noCommit = false;
-  @state() private mainline = 1;
-  @state() private isExecuting = false;
-  @state() private error = '';
-  @state() private isOpen = false;
+  @state() private commit: Commit | null = null
+  @state() private noCommit = false
+  @state() private mainline = 1
+  @state() private isExecuting = false
+  @state() private error = ''
+  @state() private isOpen = false
   /** Repo captured at open. This is a long-lived dialog (open → review →
    * a separate later click to execute); the reactive `repositoryPath`
    * prop rebinds the instant the user Ctrl+Tabs to another repo, so every
    * internal op must use THIS pinned value, not the live prop. */
-  private pinnedRepoPath = '';
+  private pinnedRepoPath = ''
   /** Target branch captured at open — the reactive `currentBranch` prop
    * also rebinds on a tab switch, so the "Cherry-pick onto" LABEL must show
    * the pinned branch, or it would advertise the wrong target the operation
    * won't actually use. */
-  @state() private pinnedCurrentBranch = '';
+  @state() private pinnedCurrentBranch = ''
 
   public open(commit: Commit): void {
     // A cherry-pick already running owns this component; reset() would clear
     // isExecuting and re-enable the button for a second concurrent run against
     // the same repo.
-    if (this.isExecuting) return;
-    this.reset();
-    this.commit = commit;
-    this.pinnedRepoPath = this.repositoryPath;
-    this.pinnedCurrentBranch = this.currentBranch;
-    this.isOpen = true;
+    if (this.isExecuting) return
+    this.reset()
+    this.commit = commit
+    this.pinnedRepoPath = this.repositoryPath
+    this.pinnedCurrentBranch = this.currentBranch
+    this.isOpen = true
   }
 
   public close(): void {
-    this.isOpen = false;
+    this.isOpen = false
   }
 
   /** The repo this dialog is pinned to while open, or null when closed.
    * The host uses it to close the dialog if that repo's tab is closed. */
   public get pinnedRepositoryPathIfOpen(): string | null {
-    return this.isOpen ? this.pinnedRepoPath : null;
+    return this.isOpen ? this.pinnedRepoPath : null
   }
 
   /**
@@ -265,48 +261,48 @@ export class GnCherryPickDialog extends LitElement {
    * `close()` is a bare `isOpen = false` that bypasses that guard.
    */
   public get operationInFlight(): boolean {
-    return this.isExecuting;
+    return this.isExecuting
   }
 
   private reset(): void {
-    this.commit = null;
-    this.noCommit = false;
-    this.mainline = 1;
-    this.isExecuting = false;
-    this.error = '';
-    this.isOpen = false;
+    this.commit = null
+    this.noCommit = false
+    this.mainline = 1
+    this.isExecuting = false
+    this.error = ''
+    this.isOpen = false
   }
 
   private get isMergeCommit(): boolean {
-    return (this.commit?.parentIds.length ?? 0) > 1;
+    return (this.commit?.parentIds.length ?? 0) > 1
   }
 
   private handleNoCommitChange(e: Event): void {
-    const input = e.target as HTMLInputElement;
-    this.noCommit = input.checked;
+    const input = e.target as HTMLInputElement
+    this.noCommit = input.checked
   }
 
   private handleMainlineChange(e: Event): void {
-    const select = e.target as HTMLSelectElement;
-    this.mainline = Number(select.value);
+    const select = e.target as HTMLSelectElement
+    this.mainline = Number(select.value)
   }
 
   private async handleCherryPick(): Promise<void> {
-    if (!this.commit) return;
+    if (!this.commit) return
 
     // The repo pinned at open — NOT the live prop, which rebinds on a
     // tab switch while this dialog sits open.
-    const repoPath = this.pinnedRepoPath;
+    const repoPath = this.pinnedRepoPath
     // `isExecuting` only stops a second click on THIS button. The sidebar
     // lists and the graph menu gate on the shared working-tree lock, so
     // without claiming it a concurrent checkout stayed enabled.
     if (!tryAcquireRefOp(repoPath)) {
-      this.error = 'Another operation is already running in this repository.';
-      return;
+      this.error = 'Another operation is already running in this repository.'
+      return
     }
 
-    this.isExecuting = true;
-    this.error = '';
+    this.isExecuting = true
+    this.error = ''
 
     try {
       const result = await cherryPick({
@@ -316,56 +312,57 @@ export class GnCherryPickDialog extends LitElement {
         // A merge commit needs an explicit mainline parent (like
         // `git cherry-pick -m`); the backend refuses otherwise.
         mainline: this.isMergeCommit ? this.mainline : undefined,
-      });
+      })
 
       if (result.success) {
-        this.dispatchEvent(new CustomEvent('cherry-pick-complete', {
-          detail: {
-            commit: result.data,
-            sourceCommit: this.commit,
-            noCommit: this.noCommit,
-            // Same pinning as the conflict sibling: the refresh must target
-            // the repo the cherry-pick ran on, not whichever tab is active
-            // by the time it completes.
-            repositoryPath: repoPath,
-          },
-          bubbles: true,
-          composed: true,
-        }));
-        this.close();
-      } else {
-        // Check if it's a conflict — match the structured code like every
-        // other entry point, with the message match as a fallback.
-        if (
-          result.error?.code === 'CHERRY_PICK_CONFLICT' ||
-          result.error?.message?.toLowerCase().includes('conflict')
-        ) {
-          this.dispatchEvent(new CustomEvent('cherry-pick-conflict', {
+        this.dispatchEvent(
+          new CustomEvent('cherry-pick-complete', {
             detail: {
+              commit: result.data,
               sourceCommit: this.commit,
-              error: result.error,
+              noCommit: this.noCommit,
+              // Same pinning as the conflict sibling: the refresh must target
+              // the repo the cherry-pick ran on, not whichever tab is active
+              // by the time it completes.
               repositoryPath: repoPath,
             },
             bubbles: true,
             composed: true,
-          }));
-          this.close();
+          }),
+        )
+        this.close()
+      } else {
+        // Check if it's a conflict — match the structured code like every
+        // other entry point, with the message match as a fallback.
+        if (result.error?.code === 'CHERRY_PICK_CONFLICT' || result.error?.message?.toLowerCase().includes('conflict')) {
+          this.dispatchEvent(
+            new CustomEvent('cherry-pick-conflict', {
+              detail: {
+                sourceCommit: this.commit,
+                error: result.error,
+                repositoryPath: repoPath,
+              },
+              bubbles: true,
+              composed: true,
+            }),
+          )
+          this.close()
         } else {
-          this.error = result.error?.message ?? 'Failed to cherry-pick commit';
+          this.error = result.error?.message ?? 'Failed to cherry-pick commit'
         }
       }
     } catch (err) {
-      this.error = err instanceof Error ? err.message : 'Unknown error occurred';
+      this.error = err instanceof Error ? err.message : 'Unknown error occurred'
     } finally {
-      this.isExecuting = false;
-      releaseRefOp(repoPath);
+      this.isExecuting = false
+      releaseRefOp(repoPath)
     }
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
     if (e.key === 'Enter' && !e.shiftKey && this.commit && !this.isExecuting) {
-      e.preventDefault();
-      this.handleCherryPick();
+      e.preventDefault()
+      this.handleCherryPick()
     }
   }
 
@@ -375,11 +372,11 @@ export class GnCherryPickDialog extends LitElement {
     // dispatching, so without re-asserting it the operation kept running with
     // no visible surface and reported failure into a hidden dialog.
     if (this.isExecuting) {
-      this.modal.open = true;
-      return;
+      this.modal.open = true
+      return
     }
 
-    this.close();
+    this.close()
   }
 
   private formatDate(timestamp: number): string {
@@ -389,20 +386,16 @@ export class GnCherryPickDialog extends LitElement {
       day: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
-    });
+    })
   }
 
   render() {
     if (!this.commit) {
-      return html`<gn-modal modalTitle="Cherry-Pick" ?open=${false}></gn-modal>`;
+      return html`<gn-modal modalTitle="Cherry-Pick" ?open=${false}></gn-modal>`
     }
 
     return html`
-      <gn-modal
-        modalTitle="Cherry-Pick Commit"
-        ?open=${this.isOpen}
-        @close=${this.handleModalClose}
-      >
+      <gn-modal modalTitle="Cherry-Pick Commit" ?open=${this.isOpen} @close=${this.handleModalClose}>
         <div class="form" @keydown=${this.handleKeyDown}>
           <!-- Commit Preview -->
           <div class="commit-preview">
@@ -411,9 +404,7 @@ export class GnCherryPickDialog extends LitElement {
               <span class="commit-date">${this.formatDate(this.commit.timestamp)}</span>
             </div>
             <div class="commit-message">${this.commit.summary}</div>
-            ${this.commit.body ? html`
-              <div class="commit-body">${this.commit.body}</div>
-            ` : nothing}
+            ${this.commit.body ? html` <div class="commit-body">${this.commit.body}</div> ` : nothing}
             <div class="commit-author">
               by <strong>${this.commit.author.name}</strong>
               &lt;${this.commit.author.email}&gt;
@@ -430,39 +421,24 @@ export class GnCherryPickDialog extends LitElement {
           <div class="options-section">
             <div class="options-header">Options</div>
 
-            ${this.isMergeCommit ? html`
-              <div class="option-row">
-                <label class="option-label" for="mainline-select">
-                  <span class="option-label-main">Mainline parent</span>
-                  <span class="option-label-hint">
-                    This is a merge commit — choose which parent's changes to keep as
-                    the baseline (like <code>git cherry-pick -m</code>).
-                  </span>
-                </label>
-                <select
-                  id="mainline-select"
-                  class="mainline-select"
-                  .value=${String(this.mainline)}
-                  @change=${this.handleMainlineChange}
-                  ?disabled=${this.isExecuting}
-                >
-                  ${this.commit!.parentIds.map((parentId, i) => html`
-                    <option value=${i + 1}>
-                      Parent ${i + 1}${i === 0 ? ' (mainline)' : ''} — ${parentId.substring(0, 7)}
-                    </option>
-                  `)}
-                </select>
-              </div>
-            ` : nothing}
+            ${
+              this.isMergeCommit
+                ? html`
+                    <div class="option-row">
+                      <label class="option-label" for="mainline-select">
+                        <span class="option-label-main">Mainline parent</span>
+                        <span class="option-label-hint"> This is a merge commit — choose which parent's changes to keep as the baseline (like <code>git cherry-pick -m</code>). </span>
+                      </label>
+                      <select id="mainline-select" class="mainline-select" .value=${String(this.mainline)} @change=${this.handleMainlineChange} ?disabled=${this.isExecuting}>
+                        ${this.commit!.parentIds.map((parentId, i) => html` <option value=${i + 1}>Parent ${i + 1}${i === 0 ? ' (mainline)' : ''} — ${parentId.substring(0, 7)}</option> `)}
+                      </select>
+                    </div>
+                  `
+                : nothing
+            }
 
             <div class="option-row">
-              <input
-                type="checkbox"
-                id="no-commit"
-                .checked=${this.noCommit}
-                @change=${this.handleNoCommitChange}
-                ?disabled=${this.isExecuting}
-              />
+              <input type="checkbox" id="no-commit" .checked=${this.noCommit} @change=${this.handleNoCommitChange} ?disabled=${this.isExecuting} />
               <label class="option-label" for="no-commit">
                 <span class="option-label-main">Stage changes only (no commit)</span>
                 <span class="option-label-hint">Apply changes to working directory without committing</span>
@@ -470,34 +446,20 @@ export class GnCherryPickDialog extends LitElement {
             </div>
           </div>
 
-          ${this.error
-            ? html`<div class="error-message">${this.error}</div>`
-            : nothing}
+          ${this.error ? html`<div class="error-message">${this.error}</div>` : nothing}
         </div>
 
         <div slot="footer">
-          <button
-            class="btn btn-secondary"
-            @click=${this.close}
-            ?disabled=${this.isExecuting}
-          >
-            Cancel
-          </button>
-          <button
-            class="btn btn-primary"
-            @click=${this.handleCherryPick}
-            ?disabled=${this.isExecuting || this.lock.busy}
-          >
-            ${this.isExecuting ? 'Cherry-picking...' : 'Cherry-Pick'}
-          </button>
+          <button class="btn btn-secondary" @click=${this.close} ?disabled=${this.isExecuting}>Cancel</button>
+          <button class="btn btn-primary" @click=${this.handleCherryPick} ?disabled=${this.isExecuting || this.lock.busy}>${this.isExecuting ? 'Cherry-picking...' : 'Cherry-Pick'}</button>
         </div>
       </gn-modal>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-cherry-pick-dialog': GnCherryPickDialog;
+    'gn-cherry-pick-dialog': GnCherryPickDialog
   }
 }

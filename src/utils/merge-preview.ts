@@ -18,67 +18,58 @@
  * conflict to resolve it; the point is that they choose to.
  */
 
-import * as gitService from '../services/git.service.ts';
-import type { MergePreview } from '../services/git.service.ts';
-import { loggers } from './logger.ts';
+import * as gitService from '../services/git.service.ts'
+import type { MergePreview } from '../services/git.service.ts'
+import { loggers } from './logger.ts'
 
 /** How many conflicting paths the confirm lists before it summarises the rest. */
-export const MERGE_PREVIEW_LISTED_PATHS = 8;
+export const MERGE_PREVIEW_LISTED_PATHS = 8
 
 /**
  * The prediction as a block appended to a merge confirm, starting with a blank
  * line. Empty string when there is nothing to say.
  */
 export function formatMergePreview(preview: MergePreview, sourceLabel: string): string {
-  const lines: string[] = [];
+  const lines: string[] = []
 
   switch (preview.outcome) {
     case 'upToDate':
-      lines.push('Already up to date — this merge would do nothing.');
-      break;
+      lines.push('Already up to date — this merge would do nothing.')
+      break
     case 'fastForward':
-      lines.push('This will fast-forward — no merge commit, no conflicts.');
-      break;
+      lines.push('This will fast-forward — no merge commit, no conflicts.')
+      break
     case 'unborn':
-      lines.push(
-        `The branch being merged into has no commits yet — it will be set to "${sourceLabel}".`,
-      );
-      break;
+      lines.push(`The branch being merged into has no commits yet — it will be set to "${sourceLabel}".`)
+      break
     case 'normal':
       if (preview.conflictCount === 0) {
-        lines.push('This will create a merge commit. No conflicts predicted.');
+        lines.push('This will create a merge commit. No conflicts predicted.')
       } else {
-        const shown = preview.conflictingFiles.slice(0, MERGE_PREVIEW_LISTED_PATHS);
-        lines.push(
-          preview.conflictCount === 1
-            ? '1 file would conflict:'
-            : `${preview.conflictCount} files would conflict:`,
-        );
-        for (const file of shown) lines.push(`  • ${file}`);
+        const shown = preview.conflictingFiles.slice(0, MERGE_PREVIEW_LISTED_PATHS)
+        lines.push(preview.conflictCount === 1 ? '1 file would conflict:' : `${preview.conflictCount} files would conflict:`)
+        for (const file of shown) lines.push(`  • ${file}`)
         // `conflictingFiles` is itself capped by the backend, so the remainder
         // is counted from conflictCount — the only exact number available.
-        const remaining = preview.conflictCount - shown.length;
-        if (remaining > 0) lines.push(`  …and ${remaining} more`);
-        lines.push('You can still merge and resolve the conflicts.');
+        const remaining = preview.conflictCount - shown.length
+        if (remaining > 0) lines.push(`  …and ${remaining} more`)
+        lines.push('You can still merge and resolve the conflicts.')
       }
-      break;
+      break
     default:
       // An outcome this build does not know about. Saying nothing beats
       // guessing — the confirm still works, just without a prediction.
-      break;
+      break
   }
 
   if (preview.unrelatedHistories) {
-    lines.push('These branches share no common history.');
+    lines.push('These branches share no common history.')
   }
   if (preview.operationInProgress) {
-    lines.push(
-      `A ${preview.operationInProgress.toLowerCase()} is already in progress — ` +
-        'finish or abort it first, or this merge will be refused.',
-    );
+    lines.push(`A ${preview.operationInProgress.toLowerCase()} is already in progress — ` + 'finish or abort it first, or this merge will be refused.')
   }
 
-  return lines.length > 0 ? `\n\n${lines.join('\n')}` : '';
+  return lines.length > 0 ? `\n\n${lines.join('\n')}` : ''
 }
 
 /**
@@ -92,23 +83,19 @@ export function formatMergePreview(preview: MergePreview, sourceLabel: string): 
  *
  * @param intoRef Branch the merge will land on; omit for HEAD.
  */
-export async function mergePreviewSummary(
-  repoPath: string,
-  sourceRef: string,
-  intoRef?: string,
-): Promise<string> {
+export async function mergePreviewSummary(repoPath: string, sourceRef: string, intoRef?: string): Promise<string> {
   try {
-    const result = await gitService.previewMerge(repoPath, sourceRef, intoRef);
+    const result = await gitService.previewMerge(repoPath, sourceRef, intoRef)
     if (!result.success || !result.data) {
       // Deliberately not a toast: the confirm that follows is the user-visible
       // feedback, and a warning about a prediction they never asked for would
       // be noise in front of the question they did ask.
-      loggers.git.warn('Merge preview unavailable:', result.error);
-      return '';
+      loggers.git.warn('Merge preview unavailable:', result.error)
+      return ''
     }
-    return formatMergePreview(result.data, sourceRef);
+    return formatMergePreview(result.data, sourceRef)
   } catch (error) {
-    loggers.git.warn('Merge preview failed:', error);
-    return '';
+    loggers.git.warn('Merge preview failed:', error)
+    return ''
   }
 }

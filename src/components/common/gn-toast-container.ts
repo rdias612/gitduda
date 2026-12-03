@@ -1,7 +1,7 @@
-import { LitElement, html, css } from 'lit';
-import { customElement, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import { uiStore, type Toast } from '../../stores/ui.store.ts';
+import { css, html, LitElement } from 'lit'
+import { customElement, state } from 'lit/decorators.js'
+import { uiStore, type Toast } from '../../stores/ui.store.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
 
 /**
  * Toast notification container component
@@ -168,79 +168,79 @@ export class GnToastContainer extends LitElement {
         border-left: 3px solid var(--color-error);
       }
     `,
-  ];
+  ]
 
-  @state() private toasts: Toast[] = [];
-  @state() private exitingToasts: Set<string> = new Set();
+  @state() private toasts: Toast[] = []
+  @state() private exitingToasts: Set<string> = new Set()
 
-  private unsubscribe?: () => void;
-  private timeouts: Map<string, number> = new Map();
+  private unsubscribe?: () => void
+  private timeouts: Map<string, number> = new Map()
   /** Toast ids whose action has already run; see handleAction. */
-  private firedActions: Set<string> = new Set();
+  private firedActions: Set<string> = new Set()
 
   connectedCallback(): void {
-    super.connectedCallback();
-    this.unsubscribe = uiStore.subscribe((state) => {
-      const newToasts = state.toasts;
+    super.connectedCallback()
+    this.unsubscribe = uiStore.subscribe(state => {
+      const newToasts = state.toasts
 
       // Set up auto-dismiss timers for new toasts
-      newToasts.forEach((toast) => {
+      newToasts.forEach(toast => {
         if (!this.timeouts.has(toast.id)) {
-          const duration = toast.duration ?? 5000;
+          const duration = toast.duration ?? 5000
           if (duration > 0) {
             const timeoutId = window.setTimeout(() => {
-              this.dismissToast(toast.id);
-            }, duration);
-            this.timeouts.set(toast.id, timeoutId);
+              this.dismissToast(toast.id)
+            }, duration)
+            this.timeouts.set(toast.id, timeoutId)
           }
         }
-      });
+      })
 
       // Clean up timers for removed toasts
       this.timeouts.forEach((timeoutId, toastId) => {
-        if (!newToasts.find((t) => t.id === toastId)) {
-          window.clearTimeout(timeoutId);
-          this.timeouts.delete(toastId);
+        if (!newToasts.find(t => t.id === toastId)) {
+          window.clearTimeout(timeoutId)
+          this.timeouts.delete(toastId)
         }
-      });
+      })
 
-      this.toasts = newToasts;
-    });
+      this.toasts = newToasts
+    })
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    this.unsubscribe?.();
+    super.disconnectedCallback()
+    this.unsubscribe?.()
 
     // Clear all timeouts
-    this.timeouts.forEach((timeoutId) => {
-      window.clearTimeout(timeoutId);
-    });
-    this.timeouts.clear();
+    this.timeouts.forEach(timeoutId => {
+      window.clearTimeout(timeoutId)
+    })
+    this.timeouts.clear()
   }
 
   private dismissToast(id: string): void {
     // Add to exiting set for animation
-    this.exitingToasts = new Set([...this.exitingToasts, id]);
-    this.requestUpdate();
+    this.exitingToasts = new Set([...this.exitingToasts, id])
+    this.requestUpdate()
 
     // Remove after animation
     setTimeout(() => {
-      uiStore.getState().removeToast(id);
-      this.exitingToasts.delete(id);
-      this.firedActions.delete(id);
-      this.requestUpdate();
-    }, 200);
+      uiStore.getState().removeToast(id)
+      this.exitingToasts.delete(id)
+      this.firedActions.delete(id)
+      this.requestUpdate()
+    }, 200)
   }
 
   private handleClose(id: string): void {
     // Clear the auto-dismiss timer
-    const timeoutId = this.timeouts.get(id);
+    const timeoutId = this.timeouts.get(id)
     if (timeoutId) {
-      window.clearTimeout(timeoutId);
-      this.timeouts.delete(id);
+      window.clearTimeout(timeoutId)
+      this.timeouts.delete(id)
     }
-    this.dismissToast(id);
+    this.dismissToast(id)
   }
 
   private getIcon(type: Toast['type']) {
@@ -252,14 +252,14 @@ export class GnToastContainer extends LitElement {
             <line x1="12" y1="16" x2="12" y2="12"></line>
             <line x1="12" y1="8" x2="12.01" y2="8"></line>
           </svg>
-        `;
+        `
       case 'success':
         return html`
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
             <polyline points="22 4 12 14.01 9 11.01"></polyline>
           </svg>
-        `;
+        `
       case 'warning':
         return html`
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -267,7 +267,7 @@ export class GnToastContainer extends LitElement {
             <line x1="12" y1="9" x2="12" y2="13"></line>
             <line x1="12" y1="17" x2="12.01" y2="17"></line>
           </svg>
-        `;
+        `
       case 'error':
         return html`
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -275,7 +275,7 @@ export class GnToastContainer extends LitElement {
             <line x1="15" y1="9" x2="9" y2="15"></line>
             <line x1="9" y1="9" x2="15" y2="15"></line>
           </svg>
-        `;
+        `
     }
   }
 
@@ -290,59 +290,49 @@ export class GnToastContainer extends LitElement {
     //
     // Guarded here rather than in each handler so it covers every toast action,
     // including any added later.
-    if (this.firedActions.has(toast.id)) return;
-    this.firedActions.add(toast.id);
+    if (this.firedActions.has(toast.id)) return
+    this.firedActions.add(toast.id)
     if (toast.action?.callback) {
-      toast.action.callback();
+      toast.action.callback()
     }
-    this.handleClose(toast.id);
+    this.handleClose(toast.id)
   }
 
   render() {
     return html`
       <div aria-live="polite" aria-atomic="false">
-      ${this.toasts.map(
-        (toast) => html`
-          <div
-            class="toast ${toast.type} ${this.exitingToasts.has(toast.id) ? 'exiting' : ''}"
-            role="${toast.type === 'error' ? 'alert' : 'status'}"
-          >
-            <div class="toast-icon">
-              ${this.getIcon(toast.type)}
+        ${this.toasts.map(
+          toast => html`
+            <div class="toast ${toast.type} ${this.exitingToasts.has(toast.id) ? 'exiting' : ''}" role="${toast.type === 'error' ? 'alert' : 'status'}">
+              <div class="toast-icon">${this.getIcon(toast.type)}</div>
+              <div class="toast-content">
+                <span class="toast-message">${toast.message}</span>
+                ${
+                  toast.action
+                    ? html`
+                        <div class="toast-action">
+                          <button class="toast-action-btn" @click=${() => this.handleAction(toast)}>${toast.action.label}</button>
+                        </div>
+                      `
+                    : ''
+                }
+              </div>
+              <button class="toast-close" @click=${() => this.handleClose(toast.id)} title="Dismiss">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
             </div>
-            <div class="toast-content">
-              <span class="toast-message">${toast.message}</span>
-              ${toast.action ? html`
-                <div class="toast-action">
-                  <button
-                    class="toast-action-btn"
-                    @click=${() => this.handleAction(toast)}
-                  >
-                    ${toast.action.label}
-                  </button>
-                </div>
-              ` : ''}
-            </div>
-            <button
-              class="toast-close"
-              @click=${() => this.handleClose(toast.id)}
-              title="Dismiss"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <line x1="18" y1="6" x2="6" y2="18"></line>
-                <line x1="6" y1="6" x2="18" y2="18"></line>
-              </svg>
-            </button>
-          </div>
-        `
-      )}
+          `,
+        )}
       </div>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-toast-container': GnToastContainer;
+    'gn-toast-container': GnToastContainer
   }
 }

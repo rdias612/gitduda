@@ -9,7 +9,7 @@
  * newest-first walk), never from the order the user happened to click.
  */
 
-import type { Commit } from '../types/git.types.ts';
+import type { Commit } from '../types/git.types.ts'
 
 /**
  * Put a selection into ancestor→descendant order, using the graph's loaded
@@ -23,28 +23,25 @@ import type { Commit } from '../types/git.types.ts';
  * both the label and the work from this same list, so the count a user reads
  * always matches the commits that will be touched.
  */
-export function orderCommitsForApply(
-  selected: readonly Commit[],
-  loaded: readonly Commit[],
-): Commit[] {
-  const rank = new Map<string, number>();
+export function orderCommitsForApply(selected: readonly Commit[], loaded: readonly Commit[]): Commit[] {
+  const rank = new Map<string, number>()
   loaded.forEach((commit, index) => {
     // First occurrence wins — a duplicated oid in the walk must not move the
     // commit's rank.
-    if (!rank.has(commit.oid)) rank.set(commit.oid, index);
-  });
+    if (!rank.has(commit.oid)) rank.set(commit.oid, index)
+  })
 
-  const seen = new Set<string>();
-  const known: Commit[] = [];
+  const seen = new Set<string>()
+  const known: Commit[] = []
   for (const commit of selected) {
-    if (!rank.has(commit.oid) || seen.has(commit.oid)) continue;
-    seen.add(commit.oid);
-    known.push(commit);
+    if (!rank.has(commit.oid) || seen.has(commit.oid)) continue
+    seen.add(commit.oid)
+    known.push(commit)
   }
 
   // Higher rank = further down the newest-first walk = older, so descending
   // rank is ancestor→descendant.
-  return known.sort((a, b) => (rank.get(b.oid) ?? 0) - (rank.get(a.oid) ?? 0));
+  return known.sort((a, b) => (rank.get(b.oid) ?? 0) - (rank.get(a.oid) ?? 0))
 }
 
 /**
@@ -55,17 +52,14 @@ export function orderCommitsForApply(
  * subject would push the rest of the list off the side.
  */
 export function shortCommitLabel(commit: Commit, maxSummary = 60): string {
-  const short = commit.shortId || commit.oid.substring(0, 7);
-  const summary =
-    commit.summary.length > maxSummary
-      ? `${commit.summary.substring(0, maxSummary - 1).trimEnd()}…`
-      : commit.summary;
-  return `${short} ${summary}`;
+  const short = commit.shortId || commit.oid.substring(0, 7)
+  const summary = commit.summary.length > maxSummary ? `${commit.summary.substring(0, maxSummary - 1).trimEnd()}…` : commit.summary
+  return `${short} ${summary}`
 }
 
 /** A numbered, one-per-line rendering of an ordered commit list. */
 export function numberedCommitList(commits: readonly Commit[]): string {
-  return commits.map((commit, i) => `${i + 1}. ${shortCommitLabel(commit)}`).join('\n');
+  return commits.map((commit, i) => `${i + 1}. ${shortCommitLabel(commit)}`).join('\n')
 }
 
 /**
@@ -80,7 +74,7 @@ export function cherryPickConfirmMessage(commits: readonly Commit[], branch: str
     `${numberedCommitList(commits)}\n\n` +
     'They are applied one at a time. If one conflicts or fails, the ' +
     'sequence stops there and the remaining commits are left alone.'
-  );
+  )
 }
 
 /**
@@ -90,24 +84,13 @@ export function cherryPickConfirmMessage(commits: readonly Commit[], branch: str
  * useless: the repository is now in a state the user did not ask for, and the
  * only way to finish the job is to know which commits still need applying.
  */
-export function cherryPickFailureMessage(
-  applied: readonly Commit[],
-  notApplied: readonly Commit[],
-  total: number,
-  reason: string,
-): string {
-  const [failed, ...rest] = notApplied;
-  const head =
-    applied.length === 0
-      ? `Cherry-pick stopped on the first of ${total} commits`
-      : `Cherry-picked ${applied.length} of ${total} commits, then stopped`;
-  const at = failed ? ` at ${shortCommitLabel(failed)}` : '';
-  const because = reason ? `: ${reason}` : '';
-  const remaining =
-    rest.length > 0
-      ? ` Still to apply after it: ${rest.map((c) => c.shortId || c.oid.substring(0, 7)).join(', ')}.`
-      : ' It was the last one in the sequence.';
-  return `${head}${at}${because}.${remaining}`;
+export function cherryPickFailureMessage(applied: readonly Commit[], notApplied: readonly Commit[], total: number, reason: string): string {
+  const [failed, ...rest] = notApplied
+  const head = applied.length === 0 ? `Cherry-pick stopped on the first of ${total} commits` : `Cherry-picked ${applied.length} of ${total} commits, then stopped`
+  const at = failed ? ` at ${shortCommitLabel(failed)}` : ''
+  const because = reason ? `: ${reason}` : ''
+  const remaining = rest.length > 0 ? ` Still to apply after it: ${rest.map(c => c.shortId || c.oid.substring(0, 7)).join(', ')}.` : ' It was the last one in the sequence.'
+  return `${head}${at}${because}.${remaining}`
 }
 
 /**
@@ -124,34 +107,28 @@ export function cherryPickFailureMessage(
  */
 export function validateSquashSelection(commits: readonly Commit[]): string | null {
   if (commits.length < 2) {
-    return 'Select at least 2 commits to squash';
+    return 'Select at least 2 commits to squash'
   }
 
-  const merge = commits.find((c) => c.parentIds.length > 1);
+  const merge = commits.find(c => c.parentIds.length > 1)
   if (merge) {
-    return (
-      `${merge.shortId || merge.oid.substring(0, 7)} is a merge commit — ` +
-      'use interactive rebase to squash across merges'
-    );
+    return `${merge.shortId || merge.oid.substring(0, 7)} is a merge commit — ` + 'use interactive rebase to squash across merges'
   }
 
   for (let i = 1; i < commits.length; i += 1) {
-    const prev = commits[i - 1];
-    const curr = commits[i];
+    const prev = commits[i - 1]
+    const curr = commits[i]
     if (curr.parentIds[0] !== prev.oid) {
-      return 'Selected commits are not contiguous — select an unbroken chain of commits to squash';
+      return 'Selected commits are not contiguous — select an unbroken chain of commits to squash'
     }
   }
 
-  const oldest = commits[0];
+  const oldest = commits[0]
   if (oldest.parentIds.length === 0) {
-    return (
-      `Cannot squash ${oldest.shortId || oldest.oid.substring(0, 7)} — ` +
-      'it is the root commit and has no parent'
-    );
+    return `Cannot squash ${oldest.shortId || oldest.oid.substring(0, 7)} — ` + 'it is the root commit and has no parent'
   }
 
-  return null;
+  return null
 }
 
 /**
@@ -161,19 +138,14 @@ export function validateSquashSelection(commits: readonly Commit[]): string | nu
  */
 export function combinedSquashMessage(commits: readonly Commit[]): string {
   return commits
-    .map((c) => (c.message || c.summary).trim())
-    .filter((m) => m.length > 0)
-    .join('\n\n');
+    .map(c => (c.message || c.summary).trim())
+    .filter(m => m.length > 0)
+    .join('\n\n')
 }
 
 /**
  * The confirm body for a multi-commit squash.
  */
 export function squashConfirmMessage(commits: readonly Commit[], branch: string): string {
-  return (
-    `Squash ${commits.length} commits on ${branch} into a single commit, oldest first:\n\n` +
-    `${numberedCommitList(commits)}\n\n` +
-    'This rewrites history on the current branch and replays any later commits on top.'
-  );
+  return `Squash ${commits.length} commits on ${branch} into a single commit, oldest first:\n\n` + `${numberedCommitList(commits)}\n\n` + 'This rewrites history on the current branch and replays any later commits on top.'
 }
-

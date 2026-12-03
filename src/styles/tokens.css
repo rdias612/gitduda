@@ -194,7 +194,7 @@
 
 /* Dark Theme - System preference */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root:not([data-theme='light']) {
     --color-bg-primary: #1e1e1e;
     --color-bg-secondary: #252526;
     --color-bg-tertiary: #2d2d30;
@@ -232,15 +232,15 @@
     --toggle-knob-color: #e4e4e4;
 
     /* Graph Colors - muted, harmonious palette */
-    --color-branch-1: #6e9ecf;  /* Muted blue */
-    --color-branch-2: #73b875;  /* Muted green */
-    --color-branch-3: #cf7171;  /* Muted coral */
-    --color-branch-4: #d4a55a;  /* Muted gold */
-    --color-branch-5: #a88cc4;  /* Muted purple */
-    --color-branch-6: #5bb5b5;  /* Muted teal */
-    --color-branch-7: #cc8866;  /* Muted peach */
-    --color-branch-8: #8eb86e;  /* Muted sage */
-    --color-branch-9: #c980ac;  /* Muted pink */
+    --color-branch-1: #6e9ecf; /* Muted blue */
+    --color-branch-2: #73b875; /* Muted green */
+    --color-branch-3: #cf7171; /* Muted coral */
+    --color-branch-4: #d4a55a; /* Muted gold */
+    --color-branch-5: #a88cc4; /* Muted purple */
+    --color-branch-6: #5bb5b5; /* Muted teal */
+    --color-branch-7: #cc8866; /* Muted peach */
+    --color-branch-8: #8eb86e; /* Muted sage */
+    --color-branch-9: #c980ac; /* Muted pink */
     --color-branch-10: #6bb2a4; /* Muted sea green */
     --color-branch-11: #8a92cf; /* Muted indigo */
     --color-branch-12: #b3927f; /* Muted brown */
@@ -274,19 +274,19 @@
     --pr-merged-text: #a371f7;
 
     /* Ref label colors - dark mode (semi-transparent backgrounds) */
-    --ref-local-bg: rgba(115, 184, 117, 0.18);   /* Subtle green */
+    --ref-local-bg: rgba(115, 184, 117, 0.18); /* Subtle green */
     --ref-local-text: #8cc98e;
-    --ref-remote-bg: rgba(110, 158, 207, 0.18);  /* Subtle blue */
+    --ref-remote-bg: rgba(110, 158, 207, 0.18); /* Subtle blue */
     --ref-remote-text: #8ab4d9;
-    --ref-tag-bg: rgba(212, 165, 90, 0.18);      /* Subtle gold */
+    --ref-tag-bg: rgba(212, 165, 90, 0.18); /* Subtle gold */
     --ref-tag-text: #d4b46a;
-    --ref-head-bg: rgba(207, 113, 113, 0.18);    /* Subtle coral */
+    --ref-head-bg: rgba(207, 113, 113, 0.18); /* Subtle coral */
     --ref-head-text: #cf9191;
   }
 }
 
 /* Dark Theme - Manual override via data-theme attribute */
-:root[data-theme="dark"] {
+:root[data-theme='dark'] {
   --color-bg-primary: #1e1e1e;
   --color-bg-secondary: #252526;
   --color-bg-tertiary: #2d2d30;
@@ -324,15 +324,15 @@
   --toggle-knob-color: #e4e4e4;
 
   /* Graph Colors - muted, harmonious palette */
-  --color-branch-1: #6e9ecf;  /* Muted blue */
-  --color-branch-2: #73b875;  /* Muted green */
-  --color-branch-3: #cf7171;  /* Muted coral */
-  --color-branch-4: #d4a55a;  /* Muted gold */
-  --color-branch-5: #a88cc4;  /* Muted purple */
-  --color-branch-6: #5bb5b5;  /* Muted teal */
-  --color-branch-7: #cc8866;  /* Muted peach */
-  --color-branch-8: #8eb86e;  /* Muted sage */
-  --color-branch-9: #c980ac;  /* Muted pink */
+  --color-branch-1: #6e9ecf; /* Muted blue */
+  --color-branch-2: #73b875; /* Muted green */
+  --color-branch-3: #cf7171; /* Muted coral */
+  --color-branch-4: #d4a55a; /* Muted gold */
+  --color-branch-5: #a88cc4; /* Muted purple */
+  --color-branch-6: #5bb5b5; /* Muted teal */
+  --color-branch-7: #cc8866; /* Muted peach */
+  --color-branch-8: #8eb86e; /* Muted sage */
+  --color-branch-9: #c980ac; /* Muted pink */
   --color-branch-10: #6bb2a4; /* Muted sea green */
   --color-branch-11: #8a92cf; /* Muted indigo */
   --color-branch-12: #b3927f; /* Muted brown */
@@ -366,13 +366,13 @@
   --pr-merged-text: #a371f7;
 
   /* Ref label colors - dark mode (semi-transparent backgrounds) */
-  --ref-local-bg: rgba(115, 184, 117, 0.18);   /* Subtle green */
+  --ref-local-bg: rgba(115, 184, 117, 0.18); /* Subtle green */
   --ref-local-text: #8cc98e;
-  --ref-remote-bg: rgba(110, 158, 207, 0.18);  /* Subtle blue */
+  --ref-remote-bg: rgba(110, 158, 207, 0.18); /* Subtle blue */
   --ref-remote-text: #8ab4d9;
-  --ref-tag-bg: rgba(212, 165, 90, 0.18);      /* Subtle gold */
+  --ref-tag-bg: rgba(212, 165, 90, 0.18); /* Subtle gold */
   --ref-tag-text: #d4b46a;
-  --ref-head-bg: rgba(207, 113, 113, 0.18);    /* Subtle coral */
+  --ref-head-bg: rgba(207, 113, 113, 0.18); /* Subtle coral */
   --ref-head-text: #cf9191;
 }
 
@@ -434,7 +434,7 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 summary:focus-visible,
-[tabindex]:not([tabindex="-1"]):focus-visible {
+[tabindex]:not([tabindex='-1']):focus-visible {
   outline: var(--gn-focus-ring);
   outline-offset: var(--gn-focus-ring-offset);
 }

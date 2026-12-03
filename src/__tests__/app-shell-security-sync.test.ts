@@ -1,3 +1,12 @@
+// ── Imports (after Tauri mock) ─────────────────────────────────────────────
+import { expect, waitUntil } from '@open-wc/testing'
+import type { AppShell } from '../app-shell.ts'
+import '../app-shell.ts'
+import { emitSecuritySettings, SECURITY_SETTINGS_EVENT } from '../services/security-sync.service.ts'
+import { repositoryStore } from '../stores/repository.store.ts'
+import { settingsStore } from '../stores/settings.store.ts'
+import { uiStore } from '../stores/ui.store.ts'
+
 /**
  * The security settings have to REACH the backend.
  *
@@ -15,158 +24,131 @@
  */
 
 // ── Tauri mock (must be set before any imports) ────────────────────────────
-const invokeCallArgs: Array<{ command: string; args: Record<string, unknown> }> = [];
+const invokeCallArgs: Array<{ command: string; args: Record<string, unknown> }> = []
 
-let cbId = 0;
-(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
+let cbId = 0
+;(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
   invoke: (command: string, args?: Record<string, unknown>) => {
-    invokeCallArgs.push({ command, args: args || {} });
-    return Promise.resolve(null);
+    invokeCallArgs.push({ command, args: args || {} })
+    return Promise.resolve(null)
   },
   transformCallback: () => cbId++,
-};
-
-// ── Imports (after Tauri mock) ─────────────────────────────────────────────
-import { expect, waitUntil } from '@open-wc/testing';
-import type { AppShell } from '../app-shell.ts';
-import '../app-shell.ts';
-import { settingsStore } from '../stores/settings.store.ts';
-import { uiStore } from '../stores/ui.store.ts';
-import { repositoryStore } from '../stores/repository.store.ts';
-import {
-  SECURITY_SETTINGS_EVENT,
-  emitSecuritySettings,
-} from '../services/security-sync.service.ts';
+}
 
 interface SecurityPayload {
-  offlineMode: boolean;
-  remoteAllowlist: string[];
+  offlineMode: boolean
+  remoteAllowlist: string[]
 }
 
 /** Every `update-security-settings` emit seen so far, oldest first. */
 function securityPushes(): SecurityPayload[] {
-  return invokeCallArgs
-    .filter(
-      (c) =>
-        c.command === 'plugin:event|emit' && c.args.event === SECURITY_SETTINGS_EVENT,
-    )
-    .map((c) => c.args.payload as SecurityPayload);
+  return invokeCallArgs.filter(c => c.command === 'plugin:event|emit' && c.args.event === SECURITY_SETTINGS_EVENT).map(c => c.args.payload as SecurityPayload)
 }
 
 function lastPush(): SecurityPayload | undefined {
-  const pushes = securityPushes();
-  return pushes[pushes.length - 1];
+  const pushes = securityPushes()
+  return pushes[pushes.length - 1]
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 describe('security settings reach the backend', () => {
-  let el: AppShell | undefined;
+  let el: AppShell | undefined
 
   beforeEach(() => {
-    invokeCallArgs.length = 0;
+    invokeCallArgs.length = 0
     settingsStore.setState({
       offlineMode: false,
       remoteAllowlist: [],
       autoFetchInterval: 0,
-    });
-    repositoryStore.getState().reset();
-  });
+    })
+    repositoryStore.getState().reset()
+  })
 
   afterEach(() => {
     // The subscription installed by setupAutoFetch outlives the element unless
     // it is torn down, and a leaked one would push during the next test.
-    (el as any)?.autoFetchUnsubscribe?.();
-    el = undefined;
-    repositoryStore.getState().reset();
-    settingsStore.setState({ offlineMode: false, remoteAllowlist: [] });
-  });
+    ;(el as any)?.autoFetchUnsubscribe?.()
+    el = undefined
+    repositoryStore.getState().reset()
+    settingsStore.setState({ offlineMode: false, remoteAllowlist: [] })
+  })
 
   it('pushes the current values on startup, before anything can run', async () => {
-    settingsStore.setState({ offlineMode: true, remoteAllowlist: ['github.com'] });
-    el = document.createElement('gn-app-shell') as AppShell;
+    settingsStore.setState({ offlineMode: true, remoteAllowlist: ['github.com'] })
+    el = document.createElement('gn-app-shell') as AppShell
 
-    (el as any).setupAutoFetch();
+    ;(el as any).setupAutoFetch()
 
-    await waitUntil(() => securityPushes().length > 0, 'the startup push happens');
+    await waitUntil(() => securityPushes().length > 0, 'the startup push happens')
     expect(lastPush()).to.deep.equal({
       offlineMode: true,
       remoteAllowlist: ['github.com'],
-    });
-  });
+    })
+  })
 
   it('pushes again when offline mode is turned on', async () => {
-    el = document.createElement('gn-app-shell') as AppShell;
-    (el as any).setupAutoFetch();
-    await waitUntil(() => securityPushes().length > 0);
-    const before = securityPushes().length;
+    el = document.createElement('gn-app-shell') as AppShell
+    ;(el as any).setupAutoFetch()
+    await waitUntil(() => securityPushes().length > 0)
+    const before = securityPushes().length
 
-    settingsStore.getState().setOfflineMode(true);
+    settingsStore.getState().setOfflineMode(true)
 
-    await waitUntil(
-      () => securityPushes().length > before,
-      'a settings change reaches the backend',
-    );
-    expect(lastPush()?.offlineMode, 'the backend is told about offline mode').to.equal(
-      true,
-    );
-  });
+    await waitUntil(() => securityPushes().length > before, 'a settings change reaches the backend')
+    expect(lastPush()?.offlineMode, 'the backend is told about offline mode').to.equal(true)
+  })
 
   it('pushes again when the remote allowlist changes', async () => {
-    el = document.createElement('gn-app-shell') as AppShell;
-    (el as any).setupAutoFetch();
-    await waitUntil(() => securityPushes().length > 0);
-    const before = securityPushes().length;
+    el = document.createElement('gn-app-shell') as AppShell
+    ;(el as any).setupAutoFetch()
+    await waitUntil(() => securityPushes().length > 0)
+    const before = securityPushes().length
 
-    settingsStore.getState().setRemoteAllowlist(['gitlab.example.test']);
+    settingsStore.getState().setRemoteAllowlist(['gitlab.example.test'])
 
-    await waitUntil(() => securityPushes().length > before);
-    expect(lastPush()?.remoteAllowlist).to.deep.equal(['gitlab.example.test']);
-  });
+    await waitUntil(() => securityPushes().length > before)
+    expect(lastPush()?.remoteAllowlist).to.deep.equal(['gitlab.example.test'])
+  })
 
   it('sends a copy of the allowlist, not the store array', async () => {
-    const allowlist = ['github.com'];
-    await emitSecuritySettings({ offlineMode: false, remoteAllowlist: allowlist });
+    const allowlist = ['github.com']
+    await emitSecuritySettings({ offlineMode: false, remoteAllowlist: allowlist })
 
-    const sent = lastPush()!.remoteAllowlist;
-    expect(sent).to.deep.equal(['github.com']);
-    expect(sent, 'a later mutation must not change what was sent').to.not.equal(
-      allowlist,
-    );
-  });
+    const sent = lastPush()!.remoteAllowlist
+    expect(sent).to.deep.equal(['github.com'])
+    expect(sent, 'a later mutation must not change what was sent').to.not.equal(allowlist)
+  })
 
   it('reports a failed push once, not once per settings write', async () => {
     const internals = (globalThis as Record<string, unknown>).__TAURI_INTERNALS__ as {
-      invoke: (c: string, a?: Record<string, unknown>) => Promise<unknown>;
-    };
-    const original = internals.invoke;
-    uiStore.setState({ toasts: [] });
-    internals.invoke = () => Promise.reject(new Error('no backend'));
+      invoke: (c: string, a?: Record<string, unknown>) => Promise<unknown>
+    }
+    const original = internals.invoke
+    uiStore.setState({ toasts: [] })
+    internals.invoke = () => Promise.reject(new Error('no backend'))
     try {
       // Must not throw: the callers are a startup hook and a store
       // subscription, neither of which has anywhere to put an exception.
-      await emitSecuritySettings({ offlineMode: true, remoteAllowlist: [] });
-      await emitSecuritySettings({ offlineMode: true, remoteAllowlist: [] });
+      await emitSecuritySettings({ offlineMode: true, remoteAllowlist: [] })
+      await emitSecuritySettings({ offlineMode: true, remoteAllowlist: [] })
     } finally {
-      internals.invoke = original;
+      internals.invoke = original
     }
 
-    const errors = uiStore.getState().toasts.filter((t) => t.type === 'error');
-    expect(errors.length, 'the outage is reported exactly once').to.equal(1);
-    expect(errors[0].message).to.contain('security settings');
+    const errors = uiStore.getState().toasts.filter(t => t.type === 'error')
+    expect(errors.length, 'the outage is reported exactly once').to.equal(1)
+    expect(errors[0].message).to.contain('security settings')
 
     // Recovering re-arms the report, so a second outage is not swallowed.
-    uiStore.setState({ toasts: [] });
-    await emitSecuritySettings({ offlineMode: false, remoteAllowlist: [] });
-    internals.invoke = () => Promise.reject(new Error('no backend'));
+    uiStore.setState({ toasts: [] })
+    await emitSecuritySettings({ offlineMode: false, remoteAllowlist: [] })
+    internals.invoke = () => Promise.reject(new Error('no backend'))
     try {
-      await emitSecuritySettings({ offlineMode: true, remoteAllowlist: [] });
+      await emitSecuritySettings({ offlineMode: true, remoteAllowlist: [] })
     } finally {
-      internals.invoke = original;
+      internals.invoke = original
     }
-    expect(
-      uiStore.getState().toasts.filter((t) => t.type === 'error').length,
-      'a fresh outage is reported again',
-    ).to.equal(1);
-  });
-});
+    expect(uiStore.getState().toasts.filter(t => t.type === 'error').length, 'a fresh outage is reported again').to.equal(1)
+  })
+})

@@ -11,29 +11,22 @@
  * list and persistence behave exactly as they do for the Open button.
  */
 
-import { LitElement, html, css, type PropertyValues } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import {
-  scanForRepositories,
-  cancelRepositoryScan,
-  onRepositoryScanProgress,
-  type DiscoveredRepository,
-  type RepositoryScanResult,
-  type RepositoryScanProgress,
-} from '../../services/repo-scan.service.ts';
-import { openRepositoryPath } from '../../services/repository-open.service.ts';
-import { showToast } from '../../services/notification.service.ts';
-import { repositoryStore } from '../../stores/index.ts';
-import type { UnlistenFn } from '@tauri-apps/api/event';
-import './gn-modal.ts';
+import type { UnlistenFn } from '@tauri-apps/api/event'
+import { css, html, LitElement, type PropertyValues } from 'lit'
+import { customElement, property, state } from 'lit/decorators.js'
+import { showToast } from '../../services/notification.service.ts'
+import { cancelRepositoryScan, onRepositoryScanProgress, scanForRepositories, type DiscoveredRepository, type RepositoryScanProgress, type RepositoryScanResult } from '../../services/repo-scan.service.ts'
+import { openRepositoryPath } from '../../services/repository-open.service.ts'
+import { repositoryStore } from '../../stores/index.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import './gn-modal.ts'
 
-type ScanPhase = 'offer' | 'scanning' | 'results' | 'error';
+type ScanPhase = 'offer' | 'scanning' | 'results' | 'error'
 
 /** Last path segment, for toasts that must not print a whole absolute path. */
 function folderName(path: string): string {
-  const segments = path.split(/[\\/]/).filter(Boolean);
-  return segments[segments.length - 1] ?? path;
+  const segments = path.split(/[\\/]/).filter(Boolean)
+  return segments[segments.length - 1] ?? path
 }
 
 @customElement('gn-scan-repositories-dialog')
@@ -234,20 +227,20 @@ export class GnScanRepositoriesDialog extends LitElement {
         cursor: not-allowed;
       }
     `,
-  ];
+  ]
 
   /** Controlled by the shell, like every other top-level dialog. */
-  @property({ type: Boolean, reflect: true }) open = false;
+  @property({ type: Boolean, reflect: true }) open = false
 
   /** The folder to scan (or the dropped folder being offered). */
-  @property({ type: String }) scanPath = '';
+  @property({ type: String }) scanPath = ''
 
   /**
    * `scan` starts scanning as soon as the dialog opens (the user already chose
    * the folder); `offer` first asks what to do with a dropped folder that is
    * not a repository.
    */
-  @property({ type: String }) mode: 'scan' | 'offer' = 'scan';
+  @property({ type: String }) mode: 'scan' | 'offer' = 'scan'
 
   /**
    * Bumped by the shell for every request to show this dialog.
@@ -257,25 +250,25 @@ export class GnScanRepositoriesDialog extends LitElement {
    * tell that the drop happened — and the drop said nothing at all, the one
    * drop outcome in the app that was silent.
    */
-  @property({ type: Number }) requestId = 0;
+  @property({ type: Number }) requestId = 0
 
-  @state() private phase: ScanPhase = 'offer';
-  @state() private progress: RepositoryScanProgress | null = null;
-  @state() private result: RepositoryScanResult | null = null;
-  @state() private selected: Set<string> = new Set();
-  @state() private error = '';
-  @state() private isOpening = false;
-  @state() private isCancelling = false;
+  @state() private phase: ScanPhase = 'offer'
+  @state() private progress: RepositoryScanProgress | null = null
+  @state() private result: RepositoryScanResult | null = null
+  @state() private selected: Set<string> = new Set()
+  @state() private error = ''
+  @state() private isOpening = false
+  @state() private isCancelling = false
   /** Paths already open, so the list can mark them instead of implying a new tab. */
-  @state() private openPaths: string[] = [];
+  @state() private openPaths: string[] = []
 
-  private progressUnlisten?: UnlistenFn;
+  private progressUnlisten?: UnlistenFn
   /**
    * Bumped for every scan (and every close). A scan that resolves after the
    * dialog was closed — or after a second scan started — must not write its
    * results over what the user is looking at now.
    */
-  private scanToken = 0;
+  private scanToken = 0
   /**
    * Set by Cancel. The backend clears its own cancellation flag when a scan
    * STARTS, so a cancel pressed in the gap between "scanning" appearing and
@@ -283,9 +276,9 @@ export class GnScanRepositoriesDialog extends LitElement {
    * would sit on "Cancelling…" for the length of a full scan. Cancelling in
    * that gap stops the scan before it is ever sent.
    */
-  private cancelRequested = false;
+  private cancelRequested = false
   /** True once the scan command has actually been sent to the backend. */
-  private scanIssued = false;
+  private scanIssued = false
   /**
    * A cancellation that has been sent but not yet answered.
    *
@@ -297,14 +290,14 @@ export class GnScanRepositoriesDialog extends LitElement {
    * when a scan STARTS, so a cancel still in flight can land on the next scan
    * and abort a folder the user never cancelled.
    */
-  private pendingCancel?: Promise<unknown>;
+  private pendingCancel?: Promise<unknown>
   /**
    * What the last `activate()` pointed the dialog at, so a re-drop of the same
    * folder can be told apart from a drop of a different one and reported for
    * what it is.
    */
-  private activatedPath: string | null = null;
-  private activatedMode: 'scan' | 'offer' | null = null;
+  private activatedPath: string | null = null
+  private activatedMode: 'scan' | 'offer' | null = null
 
   updated(changed: PropertyValues): void {
     // An OS folder drop is not blocked by an in-page modal, so a second folder
@@ -313,16 +306,13 @@ export class GnScanRepositoriesDialog extends LitElement {
     // dialog that is open already — `open` never changes, so reacting only to
     // `open` would leave the user looking at the FIRST folder while every
     // action here (Initialize, the re-scan) silently used the second one.
-    const retargeted =
-      this.open &&
-      !changed.has('open') &&
-      (changed.has('scanPath') || changed.has('mode') || changed.has('requestId'));
-    if (!changed.has('open') && !retargeted) return;
+    const retargeted = this.open && !changed.has('open') && (changed.has('scanPath') || changed.has('mode') || changed.has('requestId'))
+    if (!changed.has('open') && !retargeted) return
 
     if (this.open) {
-      void this.activate(retargeted);
+      void this.activate(retargeted)
     } else {
-      this.abortScan();
+      this.abortScan()
     }
   }
 
@@ -338,11 +328,11 @@ export class GnScanRepositoriesDialog extends LitElement {
     // Closing (or re-pointing) mid-scan must stop the backend walk, not leave
     // it running against a dialog nobody can see.
     if (this.phase === 'scanning') {
-      this.cancelRequested = true;
-      if (this.scanIssued) this.issueCancel();
+      this.cancelRequested = true
+      if (this.scanIssued) this.issueCancel()
     }
-    this.scanToken++;
-    this.detachProgress();
+    this.scanToken++
+    this.detachProgress()
   }
 
   /**
@@ -355,13 +345,13 @@ export class GnScanRepositoriesDialog extends LitElement {
    */
   private issueCancel(): ReturnType<typeof cancelRepositoryScan> {
     // That walk is cancelled; nothing may ask for it to be cancelled twice.
-    this.scanIssued = false;
+    this.scanIssued = false
     const cancelling = cancelRepositoryScan().finally(() => {
       // Only clear it if a later cancellation has not already replaced it.
-      if (this.pendingCancel === cancelling) this.pendingCancel = undefined;
-    });
-    this.pendingCancel = cancelling;
-    return cancelling;
+      if (this.pendingCancel === cancelling) this.pendingCancel = undefined
+    })
+    this.pendingCancel = cancelling
+    return cancelling
   }
 
   /** Point the dialog at `scanPath`, whether it just opened or was re-targeted. */
@@ -372,23 +362,20 @@ export class GnScanRepositoriesDialog extends LitElement {
     // untouched offer step is the exception: it is a question the user has not
     // answered yet, so re-asking it (and saying why) beats scanning behind their
     // back.
-    const sameFolder =
-      retargeted && this.scanPath === this.activatedPath && this.mode === this.activatedMode;
-    const rescanSameFolder = sameFolder && this.phase !== 'offer';
-    this.activatedPath = this.scanPath;
-    this.activatedMode = this.mode;
-    this.abortScan();
-    const token = this.scanToken;
+    const sameFolder = retargeted && this.scanPath === this.activatedPath && this.mode === this.activatedMode
+    const rescanSameFolder = sameFolder && this.phase !== 'offer'
+    this.activatedPath = this.scanPath
+    this.activatedMode = this.mode
+    this.abortScan()
+    const token = this.scanToken
 
-    this.reset();
-    this.openPaths = repositoryStore
-      .getState()
-      .openRepositories.map((repo) => repo.repository.path);
+    this.reset()
+    this.openPaths = repositoryStore.getState().openRepositories.map(repo => repo.repository.path)
 
     if (retargeted) {
       // The dialog was already on screen: say what the drop just did, or it
       // looks like it did nothing.
-      showToast(this.retargetMessage(sameFolder, rescanSameFolder), 'info');
+      showToast(this.retargetMessage(sameFolder, rescanSameFolder), 'info')
     }
 
     // Wait for every cancellation still outstanding — the one abortScan just
@@ -397,125 +384,125 @@ export class GnScanRepositoriesDialog extends LitElement {
     // cancellation flag when a scan STARTS, so a cancel still in flight would
     // otherwise stop the new scan and report it as one the user cancelled.
     while (this.pendingCancel) {
-      await this.pendingCancel;
+      await this.pendingCancel
       // Re-targeted (or closed) again while we waited; that pass owns the
       // dialog now.
-      if (token !== this.scanToken) return;
+      if (token !== this.scanToken) return
     }
 
     if ((this.mode === 'scan' || rescanSameFolder) && this.scanPath) {
-      void this.startScan();
+      void this.startScan()
     }
   }
 
   /** What a drop onto the already-open dialog just did. */
   private retargetMessage(sameFolder: boolean, rescanSameFolder: boolean): string {
-    const name = folderName(this.scanPath);
-    if (rescanSameFolder) return `Rescanning ${name}`;
+    const name = folderName(this.scanPath)
+    if (rescanSameFolder) return `Rescanning ${name}`
     // Re-dropped onto its own unanswered offer: nothing changed, so say why the
     // same question is still on screen rather than leaving the drop unexplained.
-    if (sameFolder) return `${name} is still not a Git repository`;
-    return this.mode === 'scan' ? `Now scanning ${name}` : `Now showing ${name}`;
+    if (sameFolder) return `${name} is still not a Git repository`
+    return this.mode === 'scan' ? `Now scanning ${name}` : `Now showing ${name}`
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    this.scanToken++;
-    this.detachProgress();
+    super.disconnectedCallback()
+    this.scanToken++
+    this.detachProgress()
   }
 
   private reset(): void {
-    this.phase = this.mode === 'scan' ? 'scanning' : 'offer';
-    this.progress = null;
-    this.result = null;
-    this.selected = new Set();
-    this.error = '';
-    this.isOpening = false;
-    this.isCancelling = false;
+    this.phase = this.mode === 'scan' ? 'scanning' : 'offer'
+    this.progress = null
+    this.result = null
+    this.selected = new Set()
+    this.error = ''
+    this.isOpening = false
+    this.isCancelling = false
   }
 
   private detachProgress(): void {
-    const unlisten = this.progressUnlisten;
-    this.progressUnlisten = undefined;
-    unlisten?.();
+    const unlisten = this.progressUnlisten
+    this.progressUnlisten = undefined
+    unlisten?.()
   }
 
   private async startScan(): Promise<void> {
     if (!this.scanPath) {
-      this.phase = 'error';
-      this.error = 'No folder was chosen to scan';
-      return;
+      this.phase = 'error'
+      this.error = 'No folder was chosen to scan'
+      return
     }
 
-    this.phase = 'scanning';
-    this.progress = null;
-    this.error = '';
-    this.isCancelling = false;
+    this.phase = 'scanning'
+    this.progress = null
+    this.error = ''
+    this.isCancelling = false
 
-    const token = ++this.scanToken;
-    this.cancelRequested = false;
-    this.scanIssued = false;
-    this.detachProgress();
-    const unlisten = await onRepositoryScanProgress((progress) => {
+    const token = ++this.scanToken
+    this.cancelRequested = false
+    this.scanIssued = false
+    this.detachProgress()
+    const unlisten = await onRepositoryScanProgress(progress => {
       // A late event from a scan the user already cancelled must not reanimate
       // the progress line under the results.
-      if (token === this.scanToken && this.phase === 'scanning') this.progress = progress;
-    });
+      if (token === this.scanToken && this.phase === 'scanning') this.progress = progress
+    })
 
     // Closed, reopened, or rescanned while the listener was being attached.
     if (token !== this.scanToken) {
-      unlisten();
-      return;
+      unlisten()
+      return
     }
-    this.progressUnlisten = unlisten;
+    this.progressUnlisten = unlisten
     if (this.cancelRequested) {
       // Cancelled before the walk was even asked for: report it as the empty
       // cancelled scan it is rather than starting one nobody wants.
-      this.detachProgress();
+      this.detachProgress()
       this.result = {
         root: this.scanPath,
         repositories: [],
         scannedDirectories: 0,
         truncated: false,
         cancelled: true,
-      };
-      this.phase = 'results';
-      return;
+      }
+      this.phase = 'results'
+      return
     }
 
-    this.scanIssued = true;
-    const response = await scanForRepositories(this.scanPath);
+    this.scanIssued = true
+    const response = await scanForRepositories(this.scanPath)
     if (this.progressUnlisten === unlisten) {
-      this.detachProgress();
+      this.detachProgress()
     }
     // Closed, reopened, or rescanned while this scan was running.
-    if (token !== this.scanToken) return;
+    if (token !== this.scanToken) return
 
     if (!response.success || !response.data) {
-      this.phase = 'error';
-      this.error = response.error?.message ?? 'Failed to scan for repositories';
-      return;
+      this.phase = 'error'
+      this.error = response.error?.message ?? 'Failed to scan for repositories'
+      return
     }
 
-    this.result = response.data;
+    this.result = response.data
     // Nothing is pre-selected: a scan can return hundreds of repositories and
     // "Open selected" must never be a one-click way to open all of them.
-    this.selected = new Set();
-    this.phase = 'results';
+    this.selected = new Set()
+    this.phase = 'results'
   }
 
   private async handleCancelScan(): Promise<void> {
-    this.isCancelling = true;
-    this.cancelRequested = true;
+    this.isCancelling = true
+    this.cancelRequested = true
     // Nothing is running in the backend yet; startScan will stop on its own.
-    if (!this.scanIssued) return;
-    const result = await this.issueCancel();
+    if (!this.scanIssued) return
+    const result = await this.issueCancel()
     if (!result.success) {
-      this.isCancelling = false;
+      this.isCancelling = false
       // The walk is still running, so closing the dialog (or dropping another
       // folder on it) must still be allowed to try to stop it.
-      this.scanIssued = true;
-      showToast(result.error?.message ?? 'Failed to cancel the scan', 'error');
+      this.scanIssued = true
+      showToast(result.error?.message ?? 'Failed to cancel the scan', 'error')
     }
   }
 
@@ -529,7 +516,7 @@ export class GnScanRepositoriesDialog extends LitElement {
    * differ — and init must act on what the user can see.
    */
   private get displayedPath(): string {
-    return this.phase === 'results' ? (this.result?.root ?? this.scanPath) : this.scanPath;
+    return this.phase === 'results' ? (this.result?.root ?? this.scanPath) : this.scanPath
   }
 
   /**
@@ -544,28 +531,26 @@ export class GnScanRepositoriesDialog extends LitElement {
    * can be got back except by scanning the whole folder again.
    */
   public get isOfferingInitialize(): boolean {
-    if (this.phase === 'offer') return true;
-    return this.phase === 'results' && (this.result?.repositories.length ?? 0) === 0;
+    if (this.phase === 'offer') return true
+    return this.phase === 'results' && (this.result?.repositories.length ?? 0) === 0
   }
 
   private handleScanFromOffer(): void {
-    void this.startScan();
+    void this.startScan()
   }
 
   private handleInitialize(): void {
-    const path = this.displayedPath;
+    const path = this.displayedPath
     // The folder can become a repository while this offer sits on screen: that
     // is what the offer asks for, and dropping it again opens it as a tab. The
     // shell closes this dialog when that happens; refusing here as well means
     // the action can never hand a real repository to `init` — not even in the
     // frame between the drop resolving and the close landing.
-    const alreadyOpen = repositoryStore
-      .getState()
-      .openRepositories.some((repo) => repo.repository.path === path);
+    const alreadyOpen = repositoryStore.getState().openRepositories.some(repo => repo.repository.path === path)
     if (alreadyOpen) {
-      showToast(`${folderName(path)} is already a Git repository`, 'info');
-      this.close();
-      return;
+      showToast(`${folderName(path)} is already a Git repository`, 'info')
+      this.close()
+      return
     }
 
     // The init dialog lives in the shell (or on the welcome screen); it owns
@@ -578,96 +563,76 @@ export class GnScanRepositoriesDialog extends LitElement {
         bubbles: true,
         composed: true,
       }),
-    );
-    this.close();
+    )
+    this.close()
   }
 
   private toggleSelection(path: string): void {
-    const next = new Set(this.selected);
+    const next = new Set(this.selected)
     if (next.has(path)) {
-      next.delete(path);
+      next.delete(path)
     } else {
-      next.add(path);
+      next.add(path)
     }
-    this.selected = next;
+    this.selected = next
   }
 
   private selectAll(): void {
-    this.selected = new Set((this.result?.repositories ?? []).map((repo) => repo.path));
+    this.selected = new Set((this.result?.repositories ?? []).map(repo => repo.path))
   }
 
   private clearSelection(): void {
-    this.selected = new Set();
+    this.selected = new Set()
   }
 
   private async handleOpenSelected(): Promise<void> {
-    const paths = (this.result?.repositories ?? [])
-      .map((repo) => repo.path)
-      .filter((path) => this.selected.has(path));
-    if (paths.length === 0) return;
+    const paths = (this.result?.repositories ?? []).map(repo => repo.path).filter(path => this.selected.has(path))
+    if (paths.length === 0) return
 
     // Opening a repository takes seconds, and an OS folder drop is not blocked
     // by the modal: the dialog can be closed or re-pointed at another folder
     // while this loop is still running. The same token that keeps a stale scan
     // off the screen keeps this loop's outcome off it too.
-    const token = this.scanToken;
-    this.isOpening = true;
-    let opened = 0;
-    let alreadyOpen = 0;
-    const failures: string[] = [];
+    const token = this.scanToken
+    this.isOpening = true
+    let opened = 0
+    let alreadyOpen = 0
+    const failures: string[] = []
 
     try {
       for (const path of paths) {
-        const outcome = await openRepositoryPath(path);
-        if (outcome.status === 'opened') opened++;
-        else if (outcome.status === 'already-open') alreadyOpen++;
-        else failures.push(`${outcome.path}: ${outcome.message ?? 'failed to open'}`);
+        const outcome = await openRepositoryPath(path)
+        if (outcome.status === 'opened') opened++
+        else if (outcome.status === 'already-open') alreadyOpen++
+        else failures.push(`${outcome.path}: ${outcome.message ?? 'failed to open'}`)
       }
     } finally {
       // `reset()` already cleared this for the folder that replaced ours; only
       // release the guard if this loop still owns the dialog, or Escape would
       // be let through for a pass that never armed it.
-      if (token === this.scanToken) this.isOpening = false;
+      if (token === this.scanToken) this.isOpening = false
     }
 
     if (token !== this.scanToken) {
-      this.reportAbandonedOpen(opened, failures);
-      return;
+      this.reportAbandonedOpen(opened, failures)
+      return
     }
 
     if (failures.length > 0) {
       // Keep the dialog open so the user can retry the ones that worked or
       // deselect the ones that did not.
-      this.error =
-        failures.length === 1
-          ? `Could not open ${failures[0]}`
-          : `Could not open ${failures.length} of ${paths.length} repositories: ${failures.join('; ')}`;
-      showToast(
-        opened > 0
-          ? `Opened ${opened} of ${paths.length} repositories`
-          : 'Could not open the selected repositories',
-        opened > 0 ? 'warning' : 'error',
-      );
-      this.openPaths = repositoryStore
-        .getState()
-        .openRepositories.map((repo) => repo.repository.path);
-      return;
+      this.error = failures.length === 1 ? `Could not open ${failures[0]}` : `Could not open ${failures.length} of ${paths.length} repositories: ${failures.join('; ')}`
+      showToast(opened > 0 ? `Opened ${opened} of ${paths.length} repositories` : 'Could not open the selected repositories', opened > 0 ? 'warning' : 'error')
+      this.openPaths = repositoryStore.getState().openRepositories.map(repo => repo.repository.path)
+      return
     }
 
     if (opened > 0) {
-      showToast(
-        opened === 1 ? 'Opened 1 repository' : `Opened ${opened} repositories`,
-        'success',
-      );
+      showToast(opened === 1 ? 'Opened 1 repository' : `Opened ${opened} repositories`, 'success')
     } else if (alreadyOpen > 0) {
-      showToast(
-        alreadyOpen === 1
-          ? 'That repository is already open'
-          : 'Those repositories are already open',
-        'info',
-      );
+      showToast(alreadyOpen === 1 ? 'That repository is already open' : 'Those repositories are already open', 'info')
     }
-    this.close();
+    this.close()
   }
 
   /**
@@ -681,31 +646,26 @@ export class GnScanRepositoriesDialog extends LitElement {
    */
   private reportAbandonedOpen(opened: number, failures: string[]): void {
     if (opened > 0) {
-      showToast(
-        opened === 1 ? 'Opened 1 repository' : `Opened ${opened} repositories`,
-        'success',
-      );
+      showToast(opened === 1 ? 'Opened 1 repository' : `Opened ${opened} repositories`, 'success')
     }
     for (const failure of failures) {
-      showToast(`Could not open ${failure}`, 'error');
+      showToast(`Could not open ${failure}`, 'error')
     }
     // Anything that did open belongs in the "already open" badges of whatever
     // the dialog is showing now.
-    this.openPaths = repositoryStore
-      .getState()
-      .openRepositories.map((repo) => repo.repository.path);
+    this.openPaths = repositoryStore.getState().openRepositories.map(repo => repo.repository.path)
   }
 
   public close(): void {
-    this.open = false;
-    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
+    this.open = false
+    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }))
   }
 
   private handleModalClose(): void {
     // Cancel is disabled while repositories are being opened; Escape, the
     // overlay and the × must honour the same rule.
-    if (this.isOpening) return;
-    this.close();
+    if (this.isOpening) return
+    this.close()
   }
 
   private renderOffer() {
@@ -714,15 +674,11 @@ export class GnScanRepositoriesDialog extends LitElement {
         <div class="explanation">This folder is not a Git repository.</div>
         <div class="folder-path">${this.scanPath}</div>
         <div class="offer-actions">
-          <button class="btn btn-primary" @click=${this.handleScanFromOffer}>
-            Scan it for repositories
-          </button>
-          <button class="btn btn-secondary" @click=${this.handleInitialize}>
-            Initialize a repository here
-          </button>
+          <button class="btn btn-primary" @click=${this.handleScanFromOffer}>Scan it for repositories</button>
+          <button class="btn btn-secondary" @click=${this.handleInitialize}>Initialize a repository here</button>
         </div>
       </div>
-    `;
+    `
   }
 
   private renderScanning() {
@@ -731,96 +687,60 @@ export class GnScanRepositoriesDialog extends LitElement {
         <div class="folder-path">${this.scanPath}</div>
         <div class="progress">
           <span class="spinner" aria-hidden="true"></span>
-          <span role="status">
-            ${this.progress
-              ? `Searched ${this.progress.scannedDirectories} folders — found ${this.progress.found} ${this.progress.found === 1 ? 'repository' : 'repositories'}`
-              : 'Searching for repositories…'}
-          </span>
+          <span role="status"> ${this.progress ? `Searched ${this.progress.scannedDirectories} folders — found ${this.progress.found} ${this.progress.found === 1 ? 'repository' : 'repositories'}` : 'Searching for repositories…'} </span>
         </div>
       </div>
-    `;
+    `
   }
 
   private renderResultItem(repo: DiscoveredRepository) {
-    const isOpen = this.openPaths.includes(repo.path);
+    const isOpen = this.openPaths.includes(repo.path)
     return html`
       <label class="result-item">
-        <input
-          type="checkbox"
-          .checked=${this.selected.has(repo.path)}
-          aria-label="Select ${repo.name}"
-          @change=${() => this.toggleSelection(repo.path)}
-        />
+        <input type="checkbox" .checked=${this.selected.has(repo.path)} aria-label="Select ${repo.name}" @change=${() => this.toggleSelection(repo.path)} />
         <div class="result-info">
           <div class="result-name">${repo.name}</div>
           <div class="result-path">${repo.path}</div>
         </div>
-        ${repo.isBare ? html`<span class="badge">bare</span>` : ''}
-        ${isOpen ? html`<span class="badge">already open</span>` : ''}
+        ${repo.isBare ? html`<span class="badge">bare</span>` : ''} ${isOpen ? html`<span class="badge">already open</span>` : ''}
       </label>
-    `;
+    `
   }
 
   private renderResults() {
-    const result = this.result;
-    if (!result) return html``;
-    const repositories = result.repositories;
+    const result = this.result
+    if (!result) return html``
+    const repositories = result.repositories
 
     if (repositories.length === 0) {
       return html`
         <div class="body">
-          <div class="explanation">
-            No Git repositories were found in this folder
-            ${result.cancelled ? ' before the scan was cancelled' : ''}.
-          </div>
+          <div class="explanation">No Git repositories were found in this folder ${result.cancelled ? ' before the scan was cancelled' : ''}.</div>
           <div class="folder-path">${result.root}</div>
-          <div class="notice">
-            Searched ${result.scannedDirectories}
-            ${result.scannedDirectories === 1 ? 'folder' : 'folders'}. Nested folders more than a
-            few levels deep, hidden folders and dependency folders such as node_modules are
-            skipped.
-          </div>
+          <div class="notice">Searched ${result.scannedDirectories} ${result.scannedDirectories === 1 ? 'folder' : 'folders'}. Nested folders more than a few levels deep, hidden folders and dependency folders such as node_modules are skipped.</div>
           <div class="offer-actions">
-            <button class="btn btn-secondary" @click=${this.handleInitialize}>
-              Initialize a repository here
-            </button>
+            <button class="btn btn-secondary" @click=${this.handleInitialize}>Initialize a repository here</button>
           </div>
         </div>
-      `;
+      `
     }
 
     return html`
       <div class="body">
         <div class="folder-path">${result.root}</div>
         <div class="results-toolbar">
-          <span>
-            ${repositories.length}
-            ${repositories.length === 1 ? 'repository' : 'repositories'} found in
-            ${result.scannedDirectories}
-            ${result.scannedDirectories === 1 ? 'folder' : 'folders'}
-          </span>
+          <span> ${repositories.length} ${repositories.length === 1 ? 'repository' : 'repositories'} found in ${result.scannedDirectories} ${result.scannedDirectories === 1 ? 'folder' : 'folders'} </span>
           <span class="toolbar-actions">
             <button class="link-btn" @click=${this.selectAll}>Select all</button>
             <button class="link-btn" @click=${this.clearSelection}>Clear</button>
           </span>
         </div>
-        ${result.cancelled
-          ? html`<div class="notice warning">
-              Scan cancelled — showing what was found before you stopped it.
-            </div>`
-          : ''}
-        ${result.truncated
-          ? html`<div class="notice warning">
-              The scan stopped early because this folder is very large. Choose a folder closer to
-              your repositories to see the rest.
-            </div>`
-          : ''}
-        <div class="results-list" role="group" aria-label="Repositories found">
-          ${repositories.map((repo) => this.renderResultItem(repo))}
-        </div>
+        ${result.cancelled ? html`<div class="notice warning">Scan cancelled — showing what was found before you stopped it.</div>` : ''}
+        ${result.truncated ? html`<div class="notice warning">The scan stopped early because this folder is very large. Choose a folder closer to your repositories to see the rest.</div>` : ''}
+        <div class="results-list" role="group" aria-label="Repositories found">${repositories.map(repo => this.renderResultItem(repo))}</div>
         ${this.error ? html`<div class="error-message">${this.error}</div>` : ''}
       </div>
-    `;
+    `
   }
 
   private renderError() {
@@ -829,35 +749,19 @@ export class GnScanRepositoriesDialog extends LitElement {
         <div class="error-message">${this.error}</div>
         <div class="folder-path">${this.scanPath}</div>
       </div>
-    `;
+    `
   }
 
   private renderFooter() {
     if (this.phase === 'scanning') {
-      return html`
-        <button
-          class="btn btn-secondary"
-          @click=${this.handleCancelScan}
-          ?disabled=${this.isCancelling}
-        >
-          ${this.isCancelling ? 'Cancelling…' : 'Cancel scan'}
-        </button>
-      `;
+      return html` <button class="btn btn-secondary" @click=${this.handleCancelScan} ?disabled=${this.isCancelling}>${this.isCancelling ? 'Cancelling…' : 'Cancel scan'}</button> `
     }
 
     if (this.phase === 'results' && (this.result?.repositories.length ?? 0) > 0) {
       return html`
-        <button class="btn btn-secondary" @click=${this.close} ?disabled=${this.isOpening}>
-          Close
-        </button>
-        <button
-          class="btn btn-primary"
-          @click=${this.handleOpenSelected}
-          ?disabled=${this.selected.size === 0 || this.isOpening}
-        >
-          ${this.isOpening ? 'Opening…' : `Open selected (${this.selected.size})`}
-        </button>
-      `;
+        <button class="btn btn-secondary" @click=${this.close} ?disabled=${this.isOpening}>Close</button>
+        <button class="btn btn-primary" @click=${this.handleOpenSelected} ?disabled=${this.selected.size === 0 || this.isOpening}>${this.isOpening ? 'Opening…' : `Open selected (${this.selected.size})`}</button>
+      `
     }
 
     // A failed scan used to offer nothing but Close: the folder was gone from
@@ -868,31 +772,24 @@ export class GnScanRepositoriesDialog extends LitElement {
       return html`
         <button class="btn btn-secondary" @click=${this.close}>Close</button>
         <button class="btn btn-primary" @click=${this.handleScanFromOffer}>Try again</button>
-      `;
+      `
     }
 
-    return html`<button class="btn btn-secondary" @click=${this.close}>Close</button>`;
+    return html`<button class="btn btn-secondary" @click=${this.close}>Close</button>`
   }
 
   render() {
     return html`
-      <gn-modal
-        modalTitle="Scan for Repositories"
-        ?open=${this.open}
-        @close=${this.handleModalClose}
-      >
-        ${this.phase === 'offer' ? this.renderOffer() : ''}
-        ${this.phase === 'scanning' ? this.renderScanning() : ''}
-        ${this.phase === 'results' ? this.renderResults() : ''}
-        ${this.phase === 'error' ? this.renderError() : ''}
+      <gn-modal modalTitle="Scan for Repositories" ?open=${this.open} @close=${this.handleModalClose}>
+        ${this.phase === 'offer' ? this.renderOffer() : ''} ${this.phase === 'scanning' ? this.renderScanning() : ''} ${this.phase === 'results' ? this.renderResults() : ''} ${this.phase === 'error' ? this.renderError() : ''}
         <div slot="footer">${this.renderFooter()}</div>
       </gn-modal>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-scan-repositories-dialog': GnScanRepositoriesDialog;
+    'gn-scan-repositories-dialog': GnScanRepositoriesDialog
   }
 }

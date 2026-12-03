@@ -6,12 +6,17 @@
  * re-render in the new language on the spot — no restart, no reopening.
  */
 
-import { expect, fixture, html, waitUntil } from '@open-wc/testing';
+import { expect, fixture, html, waitUntil } from '@open-wc/testing'
+// Import AFTER setting up the mock
+import '../gn-settings-dialog.ts'
+import { getAppLocale, setAppLocale } from '../../../i18n/index.ts'
+import { settingsStore } from '../../../stores/settings.store.ts'
+import type { GnSettingsDialog } from '../gn-settings-dialog.ts'
 
-type MockInvoke = (command: string, args?: unknown) => Promise<unknown>;
+type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 
 const mockInvoke: MockInvoke = async (command: string) => {
-  if (command === 'plugin:notification|is_permission_granted') return false;
+  if (command === 'plugin:notification|is_permission_granted') return false
 
   switch (command) {
     // Two REAL `AiProviderInfo`s. With none, the entire API-key provider block
@@ -42,152 +47,137 @@ const mockInvoke: MockInvoke = async (command: string) => {
           models: [],
           selectedModel: null,
         },
-      ];
+      ]
     case 'get_app_version':
-      return '0.1.0';
+      return '0.1.0'
     case 'get_settings':
-      return {};
+      return {}
     case 'get_available_diff_tools':
     case 'get_available_merge_tools':
     case 'list_diff_tools':
-      return [];
+      return []
     case 'get_mcp_status':
-      return { servers: [], totalTools: 0 };
+      return { servers: [], totalTools: 0 }
     case 'get_merge_tool_config':
-      return { toolName: null, toolCmd: null };
+      return { toolName: null, toolCmd: null }
     case 'get_diff_tool':
-      return { tool: null, cmd: null, prompt: false };
+      return { tool: null, cmd: null, prompt: false }
     default:
-      return null;
+      return null
   }
-};
+}
 
-let nextCallbackId = 1;
+let nextCallbackId = 1
 
-(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
+;(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
   invoke: mockInvoke,
   transformCallback: () => nextCallbackId++,
-};
+}
 
-(globalThis as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+;(globalThis as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__ = {
   unregisterListener: () => {},
-};
-
-// Import AFTER setting up the mock
-import '../gn-settings-dialog.ts';
-import type { GnSettingsDialog } from '../gn-settings-dialog.ts';
-import { settingsStore } from '../../../stores/settings.store.ts';
-import { getAppLocale, setAppLocale } from '../../../i18n/index.ts';
+}
 
 function select(el: GnSettingsDialog): HTMLSelectElement {
-  const node = el.shadowRoot?.querySelector<HTMLSelectElement>('#language-select');
-  expect(node, 'language select exists').to.exist;
-  return node as HTMLSelectElement;
+  const node = el.shadowRoot?.querySelector<HTMLSelectElement>('#language-select')
+  expect(node, 'language select exists').to.exist
+  return node as HTMLSelectElement
 }
 
 function sectionTitles(el: GnSettingsDialog): string[] {
-  return Array.from(el.shadowRoot?.querySelectorAll('.section-title') ?? []).map(
-    (node) => node.textContent?.trim() ?? ''
-  );
+  return Array.from(el.shadowRoot?.querySelectorAll('.section-title') ?? []).map(node => node.textContent?.trim() ?? '')
 }
 
 async function choose(el: GnSettingsDialog, locale: string): Promise<void> {
-  const languageSelect = select(el);
-  languageSelect.value = locale;
-  languageSelect.dispatchEvent(new Event('change'));
+  const languageSelect = select(el)
+  languageSelect.value = locale
+  languageSelect.dispatchEvent(new Event('change'))
 }
 
 describe('gn-settings-dialog language setting', () => {
-  let el: GnSettingsDialog;
+  let el: GnSettingsDialog
 
   beforeEach(async () => {
-    await setAppLocale('en');
-    settingsStore.setState({ language: 'en' });
-    el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`);
-    await el.updateComplete;
-  });
+    await setAppLocale('en')
+    settingsStore.setState({ language: 'en' })
+    el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+    await el.updateComplete
+  })
 
   afterEach(async () => {
-    settingsStore.setState({ language: 'en' });
-    await setAppLocale('en');
-  });
+    settingsStore.setState({ language: 'en' })
+    await setAppLocale('en')
+  })
 
   it('lists every locale the app ships, in English by default', () => {
-    const options = Array.from(select(el).options).map((o) => ({
+    const options = Array.from(select(el).options).map(o => ({
       value: o.value,
       label: o.textContent?.trim(),
-    }));
+    }))
     expect(options).to.deep.equal([
       { value: 'en', label: 'English' },
       { value: 'es', label: 'Español' },
       { value: 'fr', label: 'Français' },
       { value: 'pt-BR', label: 'Português (Brasil)' },
-    ]);
-    expect(select(el).value).to.equal('en');
-    expect(sectionTitles(el)[0]).to.equal('Appearance');
-  });
+    ])
+    expect(select(el).value).to.equal('en')
+    expect(sectionTitles(el)[0]).to.equal('Appearance')
+  })
 
   it('persists the choice and re-renders the dialog without a reload', async () => {
-    let changed = 0;
-    const onChange = (): number => (changed += 1);
-    window.addEventListener('settings-changed', onChange);
+    let changed = 0
+    const onChange = (): number => (changed += 1)
+    window.addEventListener('settings-changed', onChange)
 
-    await choose(el, 'fr');
+    await choose(el, 'fr')
 
-    await waitUntil(
-      () => sectionTitles(el)[0] === 'Apparence',
-      'the settings dialog re-rendered in French'
-    );
-    window.removeEventListener('settings-changed', onChange);
+    await waitUntil(() => sectionTitles(el)[0] === 'Apparence', 'the settings dialog re-rendered in French')
+    window.removeEventListener('settings-changed', onChange)
 
-    expect(settingsStore.getState().language).to.equal('fr');
-    expect(getAppLocale()).to.equal('fr');
-    expect(sectionTitles(el)).to.include('Sécurité');
+    expect(settingsStore.getState().language).to.equal('fr')
+    expect(getAppLocale()).to.equal('fr')
+    expect(sectionTitles(el)).to.include('Sécurité')
     // The toggle rows take their label from the same strings.
-    const toggleLabels = Array.from(el.shadowRoot?.querySelectorAll('.setting-name') ?? []).map(
-      (node) => node.textContent?.trim()
-    );
-    expect(toggleLabels).to.include('Mode hors ligne');
-    expect(changed, 'settings-changed was dispatched once').to.equal(1);
-  });
+    const toggleLabels = Array.from(el.shadowRoot?.querySelectorAll('.setting-name') ?? []).map(node => node.textContent?.trim())
+    expect(toggleLabels).to.include('Mode hors ligne')
+    expect(changed, 'settings-changed was dispatched once').to.equal(1)
+  })
 
-  for (const [locale, appearance] of [['pt-BR', 'Aparência'], ['es', 'Apariencia']] as const) {
+  for (const [locale, appearance] of [
+    ['pt-BR', 'Aparência'],
+    ['es', 'Apariencia'],
+  ] as const) {
     it(`restores ${locale} from storage after selection`, async () => {
-      await choose(el, locale);
-      await waitUntil(() => sectionTitles(el)[0] === appearance);
-      expect(JSON.parse(localStorage.getItem('gitduda-settings')!).state.language).to.equal(locale);
+      await choose(el, locale)
+      await waitUntil(() => sectionTitles(el)[0] === appearance)
+      expect(JSON.parse(localStorage.getItem('gitduda-settings')!).state.language).to.equal(locale)
 
-      await setAppLocale('en');
-      await settingsStore.persist.rehydrate();
-      await waitUntil(() => getAppLocale() === locale && sectionTitles(el)[0] === appearance);
-      expect(select(el).value).to.equal(locale);
-      expect(document.documentElement.lang).to.equal(locale);
-    });
+      await setAppLocale('en')
+      await settingsStore.persist.rehydrate()
+      await waitUntil(() => getAppLocale() === locale && sectionTitles(el)[0] === appearance)
+      expect(select(el).value).to.equal(locale)
+      expect(document.documentElement.lang).to.equal(locale)
+    })
   }
 
   it('keeps the select in step with the persisted locale when reopened', async () => {
-    await choose(el, 'fr');
-    await waitUntil(() => settingsStore.getState().language === 'fr');
+    await choose(el, 'fr')
+    await waitUntil(() => settingsStore.getState().language === 'fr')
 
-    const reopened = await fixture<GnSettingsDialog>(
-      html`<gn-settings-dialog></gn-settings-dialog>`
-    );
-    await reopened.updateComplete;
-    await waitUntil(() => select(reopened).value === 'fr', 'the reopened dialog shows French');
-    expect(select(reopened).options[0].textContent?.trim()).to.equal('English');
-  });
+    const reopened = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+    await reopened.updateComplete
+    await waitUntil(() => select(reopened).value === 'fr', 'the reopened dialog shows French')
+    expect(select(reopened).options[0].textContent?.trim()).to.equal('English')
+  })
 
   it('switches back to English', async () => {
-    await choose(el, 'fr');
-    await waitUntil(() => sectionTitles(el)[0] === 'Apparence');
+    await choose(el, 'fr')
+    await waitUntil(() => sectionTitles(el)[0] === 'Apparence')
 
-    await choose(el, 'en');
-    await waitUntil(
-      () => sectionTitles(el)[0] === 'Appearance',
-      'the settings dialog went back to English'
-    );
-    expect(settingsStore.getState().language).to.equal('en');
-  });
+    await choose(el, 'en')
+    await waitUntil(() => sectionTitles(el)[0] === 'Appearance', 'the settings dialog went back to English')
+    expect(settingsStore.getState().language).to.equal('en')
+  })
 
   /**
    * A half-translated screen is worse than an untranslated one, and the way it
@@ -211,21 +201,15 @@ describe('gn-settings-dialog language setting', () => {
     // entirely on the mocks at the top of this file — the selector was widened
     // once while they kept every one of those regions empty — so the control
     // block below asserts each named pill is really in the comparison.
-    const LOCALISED =
-      '.section-title, .setting-name, .setting-description, .error-text, .status-indicator';
+    const LOCALISED = '.section-title, .setting-name, .setting-description, .error-text, .status-indicator'
     // The mock answers `test_ai_provider` with nothing, which the dialog
     // reports as the provider being unavailable.
     const provokeAiError = async (): Promise<void> => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await (el as any).handleTestProvider('open_ai');
-      await el.updateComplete;
-    };
-    const visibleText = (): Set<string> =>
-      new Set(
-        Array.from(el.shadowRoot?.querySelectorAll(LOCALISED) ?? []).map(
-          (node) => node.textContent?.trim() ?? ''
-        )
-      );
+      await (el as any).handleTestProvider('open_ai')
+      await el.updateComplete
+    }
+    const visibleText = (): Set<string> => new Set(Array.from(el.shadowRoot?.querySelectorAll(LOCALISED) ?? []).map(node => node.textContent?.trim() ?? ''))
 
     /**
      * Text that is legitimately identical in both languages. Every entry has to
@@ -233,79 +217,65 @@ describe('gn-settings-dialog language setting', () => {
      * translated it, that is the bug this test exists to catch.
      */
     // `Port` is a word French borrows unchanged.
-    const SAME_IN_FRENCH = new Set(['Port']);
+    const SAME_IN_FRENCH = new Set(['Port'])
 
-    await provokeAiError();
-    const english = visibleText();
-    expect(english.size, 'the dialog rendered its rows in English').to.be.greaterThan(50);
+    await provokeAiError()
+    const english = visibleText()
+    expect(english.size, 'the dialog rendered its rows in English').to.be.greaterThan(50)
     expect(
-      [...english].some((text) => text.includes('OpenAI is not available')),
-      'control: the AI banner is on screen and part of the comparison'
-    ).to.be.true;
+      [...english].some(text => text.includes('OpenAI is not available')),
+      'control: the AI banner is on screen and part of the comparison',
+    ).to.be.true
     // Every pill the comment above names, proved present rather than assumed:
     // a mock trimmed back to `[]` would empty these regions again and quietly
     // narrow the comparison to nothing.
     for (const pill of ['Configured', 'Not configured', '✗ Failed']) {
-      expect(
-        english.has(pill),
-        `control: the "${pill}" pill is on screen and part of the comparison`
-      ).to.be.true;
+      expect(english.has(pill), `control: the "${pill}" pill is on screen and part of the comparison`).to.be.true
     }
 
-    await choose(el, 'fr');
-    await waitUntil(() => sectionTitles(el)[0] === 'Apparence');
-    await provokeAiError();
+    await choose(el, 'fr')
+    await waitUntil(() => sectionTitles(el)[0] === 'Apparence')
+    await provokeAiError()
 
-    const leftInEnglish = [...visibleText()].filter(
-      (text) => text !== '' && english.has(text) && !SAME_IN_FRENCH.has(text)
-    );
+    const leftInEnglish = [...visibleText()].filter(text => text !== '' && english.has(text) && !SAME_IN_FRENCH.has(text))
     expect(
       leftInEnglish,
-      `${leftInEnglish.length} label(s) render the same text under "fr" as under "en" — ` +
-        `their translation is missing or detached from the source string:\n` +
-        leftInEnglish.map((text) => `  ${JSON.stringify(text)}`).join('\n')
-    ).to.deep.equal([]);
-  });
+      `${leftInEnglish.length} label(s) render the same text under "fr" as under "en" — ` + `their translation is missing or detached from the source string:\n` + leftInEnglish.map(text => `  ${JSON.stringify(text)}`).join('\n'),
+    ).to.deep.equal([])
+  })
 
   it('localises the menu labels that live in the settings store', async () => {
     // The whitespace menu's labels are built in the settings store, not in this
     // component, so they have to be localised there rather than baked into a
     // module-level constant that freezes at the startup locale.
-    await choose(el, 'fr');
-    await waitUntil(() => sectionTitles(el)[0] === 'Apparence');
+    await choose(el, 'fr')
+    await waitUntil(() => sectionTitles(el)[0] === 'Apparence')
 
-    const options = Array.from(
-      el.shadowRoot?.querySelectorAll('#diff-whitespace-select option') ?? []
-    ).map((option) => option.textContent?.trim());
-    expect(options).to.deep.equal([
-      'Afficher tous les espaces',
-      'Ignorer les espaces en fin de ligne',
-      "Ignorer les modifications d'espaces",
-      'Ignorer tous les espaces',
-    ]);
-  });
+    const options = Array.from(el.shadowRoot?.querySelectorAll('#diff-whitespace-select option') ?? []).map(option => option.textContent?.trim())
+    expect(options).to.deep.equal(['Afficher tous les espaces', 'Ignorer les espaces en fin de ligne', "Ignorer les modifications d'espaces", 'Ignorer tous les espaces'])
+  })
 
   it('falls back to English when asked for a locale the app does not ship', async () => {
-    const applied = await settingsStore.getState().setLanguage('xx-YY');
-    expect(applied).to.equal('en');
-    expect(settingsStore.getState().language).to.equal('en');
-    await el.updateComplete;
-    expect(sectionTitles(el)[0]).to.equal('Appearance');
-  });
+    const applied = await settingsStore.getState().setLanguage('xx-YY')
+    expect(applied).to.equal('en')
+    expect(settingsStore.getState().language).to.equal('en')
+    await el.updateComplete
+    expect(sectionTitles(el)[0]).to.equal('Appearance')
+  })
 
   it('maps a regional tag onto the locale it ships', async () => {
-    const applied = await settingsStore.getState().setLanguage('fr-CA');
-    expect(applied).to.equal('fr');
-    expect(settingsStore.getState().language).to.equal('fr');
-  });
+    const applied = await settingsStore.getState().setLanguage('fr-CA')
+    expect(applied).to.equal('fr')
+    expect(settingsStore.getState().language).to.equal('fr')
+  })
 
   it('resets the language along with every other preference', async () => {
-    await settingsStore.getState().setLanguage('fr');
-    expect(settingsStore.getState().language).to.equal('fr');
+    await settingsStore.getState().setLanguage('fr')
+    expect(settingsStore.getState().language).to.equal('fr')
 
-    settingsStore.getState().resetToDefaults();
+    settingsStore.getState().resetToDefaults()
 
-    expect(settingsStore.getState().language).to.equal('en');
-    await waitUntil(() => getAppLocale() === 'en', 'the reset put the locale back to English');
-  });
-});
+    expect(settingsStore.getState().language).to.equal('en')
+    await waitUntil(() => getAppLocale() === 'en', 'the reset put the locale back to English')
+  })
+})

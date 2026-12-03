@@ -3,29 +3,21 @@
  * Create, edit, and manage multi-repository workspaces
  */
 
-import { LitElement, html, css, nothing } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import * as workspaceService from '../../services/workspace.service.ts';
-import * as gitService from '../../services/git.service.ts';
-import {
-  openRepositoriesDialog,
-  openDialog,
-  saveDialog,
-  showConfirm,
-} from '../../services/dialog.service.ts';
-import { showToast } from '../../services/notification.service.ts';
-import { workspaceStore } from '../../stores/workspace.store.ts';
-import { readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
-import type { Workspace, WorkspaceRepoStatus, WorkspaceSearchResult } from '../../types/git.types.ts';
-import { pushOverlay, removeOverlay, isTopOverlay } from '../../utils/overlay-stack.ts';
-import { hasConfiguredRemote } from '../../utils/remote-availability.ts';
-import { tryAcquireRefOp, releaseRefOp } from '../../utils/ref-lock.ts';
+import { readTextFile, writeTextFile } from '@tauri-apps/plugin-fs'
+import { css, html, LitElement, nothing } from 'lit'
+import { customElement, property, state } from 'lit/decorators.js'
+import { openDialog, openRepositoriesDialog, saveDialog, showConfirm } from '../../services/dialog.service.ts'
+import * as gitService from '../../services/git.service.ts'
+import { showToast } from '../../services/notification.service.ts'
+import * as workspaceService from '../../services/workspace.service.ts'
+import { workspaceStore } from '../../stores/workspace.store.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import type { Workspace, WorkspaceRepoStatus, WorkspaceSearchResult } from '../../types/git.types.ts'
+import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
+import { releaseRefOp, tryAcquireRefOp } from '../../utils/ref-lock.ts'
+import { hasConfiguredRemote } from '../../utils/remote-availability.ts'
 
-const WORKSPACE_COLORS = [
-  '#4fc3f7', '#81c784', '#ef5350', '#ffb74d',
-  '#ce93d8', '#4dd0e1', '#ff8a65', '#aed581',
-];
+const WORKSPACE_COLORS = ['#4fc3f7', '#81c784', '#ef5350', '#ffb74d', '#ce93d8', '#4dd0e1', '#ff8a65', '#aed581']
 
 @customElement('gn-workspace-manager-dialog')
 export class GnWorkspaceManagerDialog extends LitElement {
@@ -247,7 +239,8 @@ export class GnWorkspaceManagerDialog extends LitElement {
         color: var(--color-text-secondary);
       }
 
-      .form-input, .form-textarea {
+      .form-input,
+      .form-textarea {
         padding: var(--spacing-sm) var(--spacing-md);
         border: 1px solid var(--color-border);
         border-radius: var(--radius-md);
@@ -259,7 +252,8 @@ export class GnWorkspaceManagerDialog extends LitElement {
         transition: border-color var(--transition-fast);
       }
 
-      .form-input:focus, .form-textarea:focus {
+      .form-input:focus,
+      .form-textarea:focus {
         border-color: var(--color-primary);
       }
 
@@ -697,91 +691,95 @@ export class GnWorkspaceManagerDialog extends LitElement {
         height: 12px;
       }
     `,
-  ];
+  ]
 
-  @property({ type: Boolean, reflect: true }) open = false;
+  @property({ type: Boolean, reflect: true }) open = false
 
-  @state() private workspaces: Workspace[] = [];
-  @state() private selectedWorkspaceId: string | null = null;
-  @state() private repoStatuses: Map<string, WorkspaceRepoStatus> = new Map();
+  @state() private workspaces: Workspace[] = []
+  @state() private selectedWorkspaceId: string | null = null
+  @state() private repoStatuses: Map<string, WorkspaceRepoStatus> = new Map()
   /** Which batch is running, so the button the user pressed reports it —
    *  a shared boolean made Fetch All read "Running..." during a Pull All. */
-  @state() private batchRunning: 'fetch' | 'pull' | null = null;
-  @state() private deletingWorkspace = false;
-  @state() private addingRepositories = false;
-  @state() private removingRepoPath: string | null = null;
-  @state() private statusLoading = false;
+  @state() private batchRunning: 'fetch' | 'pull' | null = null
+  @state() private deletingWorkspace = false
+  @state() private addingRepositories = false
+  @state() private removingRepoPath: string | null = null
+  @state() private statusLoading = false
 
   // Search
-  @state() private searchQuery = '';
-  @state() private searchResults: WorkspaceSearchResult[] = [];
-  @state() private searchFailures: string[] = [];
-  @state() private searchCompleted = false;
-  @state() private searching = false;
-  private searchRequestId = 0;
+  @state() private searchQuery = ''
+  @state() private searchResults: WorkspaceSearchResult[] = []
+  @state() private searchFailures: string[] = []
+  @state() private searchCompleted = false
+  @state() private searching = false
+  private searchRequestId = 0
 
   // Editable fields
-  @state() private editName = '';
-  @state() private editDescription = '';
-  @state() private editColor = WORKSPACE_COLORS[0];
+  @state() private editName = ''
+  @state() private editDescription = ''
+  @state() private editColor = WORKSPACE_COLORS[0]
 
   async updated(changedProps: Map<string, unknown>): Promise<void> {
     // Announce/withdraw overlay ownership of Escape. Missing this made a
     // dialog opened over another one dismiss BOTH on a single keypress:
     // the one underneath was still stack-top, so its own guard passed.
     if (changedProps.has('open')) {
-      if (this.open) { pushOverlay(this); } else { removeOverlay(this); }
+      if (this.open) {
+        pushOverlay(this)
+      } else {
+        removeOverlay(this)
+      }
     }
     if (changedProps.has('open') && this.open) {
       // A stale failure banner from a previous session must not reappear as if
       // it described a fresh search.
-      this.resetSearchState();
-      await this.loadWorkspaces();
+      this.resetSearchState()
+      await this.loadWorkspaces()
     }
   }
 
   private get selectedWorkspace(): Workspace | undefined {
-    return this.workspaces.find((w) => w.id === this.selectedWorkspaceId);
+    return this.workspaces.find(w => w.id === this.selectedWorkspaceId)
   }
 
   private async loadWorkspaces(): Promise<void> {
-    const result = await workspaceService.getWorkspaces();
+    const result = await workspaceService.getWorkspaces()
     if (result.success && result.data) {
-      this.workspaces = result.data;
-      workspaceStore.getState().setWorkspaces(result.data);
+      this.workspaces = result.data
+      workspaceStore.getState().setWorkspaces(result.data)
       // Select first workspace if none selected
       if (!this.selectedWorkspaceId && this.workspaces.length > 0) {
-        this.selectWorkspace(this.workspaces[0].id);
+        this.selectWorkspace(this.workspaces[0].id)
       } else if (this.selectedWorkspaceId) {
         // Re-sync editor fields
-        this.syncEditorFields();
+        this.syncEditorFields()
       }
     }
   }
 
   private resetSearchState(): void {
-    this.searchQuery = '';
-    this.searchResults = [];
-    this.searchFailures = [];
-    this.searchCompleted = false;
-    this.searching = false;
-    this.searchRequestId++;
+    this.searchQuery = ''
+    this.searchResults = []
+    this.searchFailures = []
+    this.searchCompleted = false
+    this.searching = false
+    this.searchRequestId++
   }
 
   private selectWorkspace(id: string): void {
-    this.selectedWorkspaceId = id;
-    this.repoStatuses = new Map();
-    this.resetSearchState();
-    this.syncEditorFields();
-    this.refreshStatus();
+    this.selectedWorkspaceId = id
+    this.repoStatuses = new Map()
+    this.resetSearchState()
+    this.syncEditorFields()
+    this.refreshStatus()
   }
 
   private syncEditorFields(): void {
-    const ws = this.selectedWorkspace;
+    const ws = this.selectedWorkspace
     if (ws) {
-      this.editName = ws.name;
-      this.editDescription = ws.description;
-      this.editColor = ws.color || WORKSPACE_COLORS[0];
+      this.editName = ws.name
+      this.editDescription = ws.description
+      this.editColor = ws.color || WORKSPACE_COLORS[0]
     }
   }
 
@@ -794,44 +792,44 @@ export class GnWorkspaceManagerDialog extends LitElement {
       repositories: [],
       createdAt: new Date().toISOString(),
       lastOpened: null,
-    };
+    }
 
-    const result = await workspaceService.saveWorkspace(newWs);
+    const result = await workspaceService.saveWorkspace(newWs)
     if (result.success && result.data) {
-      await this.loadWorkspaces();
-      this.selectWorkspace(result.data.id);
+      await this.loadWorkspaces()
+      this.selectWorkspace(result.data.id)
     }
   }
 
   private async handleSave(): Promise<void> {
-    const ws = this.selectedWorkspace;
-    if (!ws) return;
+    const ws = this.selectedWorkspace
+    if (!ws) return
 
     const updated: Workspace = {
       ...ws,
       name: this.editName,
       description: this.editDescription,
       color: this.editColor,
-    };
+    }
 
-    const result = await workspaceService.saveWorkspace(updated);
+    const result = await workspaceService.saveWorkspace(updated)
     if (result.success && result.data) {
-      workspaceStore.getState().addOrUpdateWorkspace(result.data);
-      await this.loadWorkspaces();
+      workspaceStore.getState().addOrUpdateWorkspace(result.data)
+      await this.loadWorkspaces()
     } else {
-      showToast(result.error?.message || 'Failed to save workspace', 'error');
+      showToast(result.error?.message || 'Failed to save workspace', 'error')
     }
   }
 
   private async handleDelete(): Promise<void> {
-    const ws = this.selectedWorkspace;
-    if (!ws || this.deletingWorkspace) return;
+    const ws = this.selectedWorkspace
+    if (!ws || this.deletingWorkspace) return
     // Claimed BEFORE the confirm — this button had no in-flight state at all.
     // showConfirm is an IPC round trip before the native dialog takes focus, so
     // a double-click stacked two prompts for the same workspace and the second
     // delete then failed against a record that was already gone, contradicting
     // the success the user just read.
-    this.deletingWorkspace = true;
+    this.deletingWorkspace = true
 
     // The footer's single Delete button permanently drops a named, saved
     // multi-repo configuration with no undo. Its direct sibling — the profile
@@ -839,145 +837,131 @@ export class GnWorkspaceManagerDialog extends LitElement {
     // dialog was the one that didn't. The count matters: a user with several
     // workspaces selected the wrong row often enough that the confirm has to
     // name which one and how much is in it.
-    const count = ws.repositories.length;
+    const count = ws.repositories.length
     const confirmed = await showConfirm(
       'Delete Workspace',
-      `Delete workspace "${ws.name}"? This removes the workspace and its ` +
-        `${count} tracked ${count === 1 ? 'repository' : 'repositories'}. ` +
-        `The repositories themselves are not touched.`,
-      'warning'
-    );
+      `Delete workspace "${ws.name}"? This removes the workspace and its ` + `${count} tracked ${count === 1 ? 'repository' : 'repositories'}. ` + `The repositories themselves are not touched.`,
+      'warning',
+    )
     if (!confirmed) {
-      this.deletingWorkspace = false;
-      return;
+      this.deletingWorkspace = false
+      return
     }
 
     try {
-      const result = await workspaceService.deleteWorkspace(ws.id);
+      const result = await workspaceService.deleteWorkspace(ws.id)
       if (result.success) {
-        workspaceStore.getState().removeWorkspace(ws.id);
-        this.selectedWorkspaceId = null;
-        await this.loadWorkspaces();
-        showToast(`Deleted workspace ${ws.name}`, 'success');
+        workspaceStore.getState().removeWorkspace(ws.id)
+        this.selectedWorkspaceId = null
+        await this.loadWorkspaces()
+        showToast(`Deleted workspace ${ws.name}`, 'success')
       } else {
-        showToast(result.error?.message || 'Failed to delete workspace', 'error');
+        showToast(result.error?.message || 'Failed to delete workspace', 'error')
       }
     } finally {
-      this.deletingWorkspace = false;
+      this.deletingWorkspace = false
     }
   }
 
   private async handleAddRepo(): Promise<void> {
-    const ws = this.selectedWorkspace;
-    if (!ws || this.addingRepositories) return;
+    const ws = this.selectedWorkspace
+    if (!ws || this.addingRepositories) return
 
-    this.addingRepositories = true;
+    this.addingRepositories = true
     try {
-      const paths = await openRepositoriesDialog();
-      if (paths.length === 0) return;
+      const paths = await openRepositoriesDialog()
+      if (paths.length === 0) return
 
-      const folders = paths.map((path) => {
-        const parts = path.split(path.startsWith('/') ? '/' : /[\\/]/).filter(Boolean);
-        const name = parts.pop() ?? path;
-        return { path, name, parent: parts.join('/') };
-      });
-      const selectedParent = folders[0].parent;
+      const folders = paths.map(path => {
+        const parts = path.split(path.startsWith('/') ? '/' : /[\\/]/).filter(Boolean)
+        const name = parts.pop() ?? path
+        return { path, name, parent: parts.join('/') }
+      })
+      const selectedParent = folders[0].parent
       if (folders.some(({ parent }) => parent !== selectedParent)) {
-        showToast('Select repository folders from the same parent folder.', 'warning');
-        return;
+        showToast('Select repository folders from the same parent folder.', 'warning')
+        return
       }
 
-      const existingPaths = new Set(ws.repositories.map(({ path }) => path));
-      const duplicates: string[] = [];
-      const failures: string[] = [];
-      let added = 0;
+      const existingPaths = new Set(ws.repositories.map(({ path }) => path))
+      const duplicates: string[] = []
+      const failures: string[] = []
+      let added = 0
 
       // Each command reads and writes the same workspace config file.
       for (const { path, name } of folders) {
         if (existingPaths.has(path)) {
-          duplicates.push(name);
-          continue;
+          duplicates.push(name)
+          continue
         }
 
-        const result = await workspaceService.addRepositoryToWorkspace(ws.id, path, name);
+        const result = await workspaceService.addRepositoryToWorkspace(ws.id, path, name)
         if (result.success) {
-          existingPaths.add(path);
-          added++;
+          existingPaths.add(path)
+          added++
         } else {
-          failures.push(`${name}: ${result.error?.message || 'Unknown error'}`);
+          failures.push(`${name}: ${result.error?.message || 'Unknown error'}`)
         }
       }
 
-      await this.loadWorkspaces();
-      await this.refreshStatus();
+      await this.loadWorkspaces()
+      await this.refreshStatus()
 
       showToast(
-        `Add repositories: ${added} added` +
-          (duplicates.length
-            ? `, ${duplicates.length} already in workspace (${duplicates.join(', ')})`
-            : '') +
-          (failures.length ? `, ${failures.length} failed (${failures.join(', ')})` : ''),
+        `Add repositories: ${added} added` + (duplicates.length ? `, ${duplicates.length} already in workspace (${duplicates.join(', ')})` : '') + (failures.length ? `, ${failures.length} failed (${failures.join(', ')})` : ''),
         failures.length ? (added ? 'warning' : 'error') : duplicates.length ? 'info' : 'success',
-      );
+      )
     } catch (error) {
-      showToast(
-        `Failed to add repositories: ${error instanceof Error ? error.message : String(error)}`,
-        'error',
-      );
+      showToast(`Failed to add repositories: ${error instanceof Error ? error.message : String(error)}`, 'error')
     } finally {
-      this.addingRepositories = false;
+      this.addingRepositories = false
     }
   }
 
   private async handleRemoveRepo(path: string): Promise<void> {
-    const ws = this.selectedWorkspace;
-    if (!ws || this.removingRepoPath === path) return;
+    const ws = this.selectedWorkspace
+    if (!ws || this.removingRepoPath === path) return
     // Claimed before the confirm, like every other destructive button here.
-    this.removingRepoPath = path;
+    this.removingRepoPath = path
 
     // The × sits at the end of a dense row next to other controls. Nothing on
     // disk is touched, but the workspace entry — including the path — is gone,
     // and putting it back means knowing where that repo lives and re-browsing
     // to it. A confirm naming the row is cheap next to that.
-    const name = ws.repositories.find((r) => r.path === path)?.name ?? path;
-    const confirmed = await showConfirm(
-      'Remove Repository',
-      `Remove "${name}" from the workspace "${ws.name}"? ` +
-        `The repository itself is not deleted — only its entry here.`,
-      'warning'
-    );
+    const name = ws.repositories.find(r => r.path === path)?.name ?? path
+    const confirmed = await showConfirm('Remove Repository', `Remove "${name}" from the workspace "${ws.name}"? ` + `The repository itself is not deleted — only its entry here.`, 'warning')
     if (!confirmed) {
-      this.removingRepoPath = null;
-      return;
+      this.removingRepoPath = null
+      return
     }
 
-    const result = await workspaceService.removeRepositoryFromWorkspace(ws.id, path);
-    this.removingRepoPath = null;
+    const result = await workspaceService.removeRepositoryFromWorkspace(ws.id, path)
+    this.removingRepoPath = null
     if (result.success) {
-      const newStatuses = new Map(this.repoStatuses);
-      newStatuses.delete(path);
-      this.repoStatuses = newStatuses;
-      await this.loadWorkspaces();
-      showToast(`Removed ${name} from ${ws.name}`, 'success');
+      const newStatuses = new Map(this.repoStatuses)
+      newStatuses.delete(path)
+      this.repoStatuses = newStatuses
+      await this.loadWorkspaces()
+      showToast(`Removed ${name} from ${ws.name}`, 'success')
     } else {
-      showToast(result.error?.message || 'Failed to remove repository', 'error');
+      showToast(result.error?.message || 'Failed to remove repository', 'error')
     }
   }
 
   private async refreshStatus(): Promise<void> {
-    const ws = this.selectedWorkspace;
-    if (!ws || ws.repositories.length === 0) return;
+    const ws = this.selectedWorkspace
+    if (!ws || ws.repositories.length === 0) return
 
-    this.statusLoading = true;
-    const result = await workspaceService.validateWorkspaceRepositories(ws.id);
+    this.statusLoading = true
+    const result = await workspaceService.validateWorkspaceRepositories(ws.id)
     if (result.success && result.data) {
-      const statusMap = new Map<string, WorkspaceRepoStatus>();
+      const statusMap = new Map<string, WorkspaceRepoStatus>()
       for (const status of result.data) {
-        statusMap.set(status.path, status);
+        statusMap.set(status.path, status)
       }
-      this.repoStatuses = statusMap;
+      this.repoStatuses = statusMap
     }
-    this.statusLoading = false;
+    this.statusLoading = false
   }
 
   /**
@@ -999,108 +983,102 @@ export class GnWorkspaceManagerDialog extends LitElement {
    * its own error, exactly as an unreadable repository does elsewhere.
    */
   private async workspaceRepoHasRemote(path: string): Promise<boolean> {
-    const result = await gitService.getRemotes(path);
-    if (!result.success || !result.data) return true;
+    const result = await gitService.getRemotes(path)
+    if (!result.success || !result.data) return true
     // Through the shared predicate, not a local `length > 0`: re-stating the
     // rule here is how a sixth copy of it gets back into the tree, which is
     // the whole reason it lives in one module.
-    return hasConfiguredRemote({ remotes: result.data });
+    return hasConfiguredRemote({ remotes: result.data })
   }
 
   private async handleFetchAll(): Promise<void> {
-    const ws = this.selectedWorkspace;
-    if (!ws) return;
+    const ws = this.selectedWorkspace
+    if (!ws) return
 
-    this.batchRunning = 'fetch';
-    let successCount = 0;
-    let failCount = 0;
+    this.batchRunning = 'fetch'
+    let successCount = 0
+    let failCount = 0
     // A security-gate refusal is not a failure: with offline mode on, every
     // repo in the workspace used to count as "failed" and the summary read
     // "0 succeeded, 8 failed" for eight operations that were never attempted.
-    let skippedCount = 0;
+    let skippedCount = 0
     // Repos that are gone or no longer git repos were silently dropped, so a
     // summary that now reads as fully accounted-for (succeeded/failed/skipped)
     // still didn't add up to the workspace size.
-    let unavailableCount = 0;
+    let unavailableCount = 0
     // Repos with nowhere to fetch FROM. Named, not just counted: "1 failed"
     // with no repo and no reason was the whole complaint.
-    const noRemote: string[] = [];
+    const noRemote: string[] = []
 
     for (const repo of ws.repositories) {
-      const status = this.repoStatuses.get(repo.path);
+      const status = this.repoStatuses.get(repo.path)
       if (status && (!status.exists || !status.isValidRepo)) {
-        unavailableCount++;
-        continue;
+        unavailableCount++
+        continue
       }
 
       if (!(await this.workspaceRepoHasRemote(repo.path))) {
-        noRemote.push(repo.name);
-        continue;
+        noRemote.push(repo.name)
+        continue
       }
 
-      const result = await gitService.fetch({ path: repo.path, silent: true });
+      const result = await gitService.fetch({ path: repo.path, silent: true })
       if (result.success) {
-        successCount++;
+        successCount++
       } else if (gitService.isNetworkGateRefusal(result.error)) {
-        skippedCount++;
+        skippedCount++
       } else {
-        failCount++;
+        failCount++
       }
     }
 
-    this.batchRunning = null;
+    this.batchRunning = null
     showToast(
       `Fetch all: ${successCount} succeeded` +
         (failCount > 0 ? `, ${failCount} failed` : '') +
-        (noRemote.length > 0
-          ? `, ${noRemote.length} with no remote configured (${noRemote.join(', ')})`
-          : '') +
+        (noRemote.length > 0 ? `, ${noRemote.length} with no remote configured (${noRemote.join(', ')})` : '') +
         (skippedCount > 0 ? `, ${skippedCount} skipped by security settings` : '') +
         (unavailableCount > 0 ? `, ${unavailableCount} unavailable` : ''),
-      failCount > 0 || unavailableCount > 0 || noRemote.length > 0
-        ? 'warning'
-        : skippedCount > 0
-          ? 'info'
-          : 'success',
-    );
-    await this.refreshStatus();
+      failCount > 0 || unavailableCount > 0 || noRemote.length > 0 ? 'warning' : skippedCount > 0 ? 'info' : 'success',
+    )
+    await this.refreshStatus()
   }
 
   private async handlePullAll(): Promise<void> {
-    const ws = this.selectedWorkspace;
-    if (!ws) return;
+    const ws = this.selectedWorkspace
+    if (!ws) return
 
-    this.batchRunning = 'pull';
-    let successCount = 0;
+    this.batchRunning = 'pull'
+    let successCount = 0
     // Named, not just counted: "2 failed" across a 10-repo workspace gave the
     // user nothing to act on.
-    const failed: string[] = [];
-    const conflicted: string[] = [];
+    const failed: string[] = []
+    const conflicted: string[] = []
     // A security-gate refusal is not a failure: with offline mode on, every
     // repo in the workspace used to count as "failed" and the summary read
     // "0 succeeded, 8 failed" for eight operations that were never attempted.
-    let skippedCount = 0;
+    let skippedCount = 0
     // Repos that are gone or no longer git repos were silently dropped, so a
     // summary that now reads as fully accounted-for (succeeded/failed/skipped)
     // still didn't add up to the workspace size.
     // Repos skipped because another operation held their working-tree lock.
-    const busy: string[] = [];
+    const busy: string[] = []
     // Repos with nowhere to pull FROM, named like the rest of this summary.
-    const noRemote: string[] = [];
-    let unavailableCount = 0;
+    const noRemote: string[] = []
+    let unavailableCount = 0
 
     for (const repo of ws.repositories) {
-      const status = this.repoStatuses.get(repo.path);
+      const status = this.repoStatuses.get(repo.path)
       if (status && (!status.exists || !status.isValidRepo)) {
-        unavailableCount++;
-        continue;
+        unavailableCount++
+        continue
       }
 
       // Before the working-tree lock: a repository that cannot pull at all
       // must not take a lock other operations then wait behind.
       if (!(await this.workspaceRepoHasRemote(repo.path))) {
-        noRemote.push(repo.name);
-        continue;
+        noRemote.push(repo.name)
+        continue
       }
 
       // The fourth surface reaching pull. handlePull's own comment enumerates
@@ -1110,169 +1088,135 @@ export class GnWorkspaceManagerDialog extends LitElement {
       // it must take the shared working-tree lock like every other caller.
       // Per repo, since separate repos have separate trees.
       if (!tryAcquireRefOp(repo.path)) {
-        busy.push(repo.name);
-        continue;
+        busy.push(repo.name)
+        continue
       }
-      let result;
+      let result
       try {
-        result = await gitService.pull({ path: repo.path, silent: true });
+        result = await gitService.pull({ path: repo.path, silent: true })
       } finally {
-        releaseRefOp(repo.path);
+        releaseRefOp(repo.path)
       }
       if (result.success) {
-        successCount++;
+        successCount++
       } else if (gitService.isNetworkGateRefusal(result.error)) {
-        skippedCount++;
-      } else if (
-        result.error?.code === 'MERGE_CONFLICT' ||
-        result.error?.code === 'REBASE_CONFLICT'
-      ) {
+        skippedCount++
+      } else if (result.error?.code === 'MERGE_CONFLICT' || result.error?.code === 'REBASE_CONFLICT') {
         // Counting this as "failed" is wrong in the direction that matters: the
         // pull LANDED and left a conflicted index behind. A summary reading
         // "6 succeeded, 2 failed" told the user nothing happened in two repos
         // that are in fact sitting mid-merge, and named neither of them — so
         // there was no way to find them short of opening all eight.
-        conflicted.push(repo.name);
+        conflicted.push(repo.name)
       } else {
-        failed.push(repo.name);
+        failed.push(repo.name)
       }
     }
 
-    const failCount = failed.length;
-    this.batchRunning = null;
+    const failCount = failed.length
+    this.batchRunning = null
     showToast(
       `Pull all: ${successCount} succeeded` +
-        (conflicted.length > 0
-          ? `, ${conflicted.length} need conflict resolution (${conflicted.join(', ')})`
-          : '') +
+        (conflicted.length > 0 ? `, ${conflicted.length} need conflict resolution (${conflicted.join(', ')})` : '') +
         (failCount > 0 ? `, ${failCount} failed (${failed.join(', ')})` : '') +
-        (noRemote.length > 0
-          ? `, ${noRemote.length} with no remote configured (${noRemote.join(', ')})`
-          : '') +
+        (noRemote.length > 0 ? `, ${noRemote.length} with no remote configured (${noRemote.join(', ')})` : '') +
         (skippedCount > 0 ? `, ${skippedCount} skipped by security settings` : '') +
         // Named, not just counted: a repo skipped because something else was
         // running in it did NOT pull, and a summary that stays silent about it
         // reads as "everything is up to date".
-        (busy.length > 0
-          ? `, ${busy.length} busy with another operation (${busy.join(', ')})`
-          : '') +
+        (busy.length > 0 ? `, ${busy.length} busy with another operation (${busy.join(', ')})` : '') +
         (unavailableCount > 0 ? `, ${unavailableCount} unavailable` : ''),
-      failCount > 0 ||
-      conflicted.length > 0 ||
-      unavailableCount > 0 ||
-      busy.length > 0 ||
-      noRemote.length > 0
-        ? 'warning'
-        : skippedCount > 0
-          ? 'info'
-          : 'success',
-    );
-    await this.refreshStatus();
+      failCount > 0 || conflicted.length > 0 || unavailableCount > 0 || busy.length > 0 || noRemote.length > 0 ? 'warning' : skippedCount > 0 ? 'info' : 'success',
+    )
+    await this.refreshStatus()
   }
 
   private async handleOpenWorkspace(): Promise<void> {
-    const ws = this.selectedWorkspace;
-    if (!ws || ws.repositories.length === 0 || workspaceStore.getState().isLoading) return;
+    const ws = this.selectedWorkspace
+    if (!ws || ws.repositories.length === 0 || workspaceStore.getState().isLoading) return
 
-    await workspaceService.openWorkspace(ws, this.repoStatuses);
-    this.close();
+    await workspaceService.openWorkspace(ws, this.repoStatuses)
+    this.close()
   }
 
   private async handleSearch(): Promise<void> {
-    const ws = this.selectedWorkspace;
-    if (!ws || !this.searchQuery.trim()) return;
+    const ws = this.selectedWorkspace
+    if (!ws || !this.searchQuery.trim()) return
 
-    const query = this.searchQuery;
-    const requestId = ++this.searchRequestId;
-    this.searching = true;
-    this.searchResults = [];
-    this.searchFailures = [];
-    this.searchCompleted = false;
+    const query = this.searchQuery
+    const requestId = ++this.searchRequestId
+    this.searching = true
+    this.searchResults = []
+    this.searchFailures = []
+    this.searchCompleted = false
 
-    const result = await workspaceService.searchWorkspace(
-      ws.id,
-      query,
-      false,
-      false,
-      undefined,
-      200,
-    );
+    const result = await workspaceService.searchWorkspace(ws.id, query, false, false, undefined, 200)
 
     // A dialog closed mid-search has no failure panel left on screen, so a
     // toast pointing at "the details below" would be a dead end.
-    if (
-      !this.open ||
-      requestId !== this.searchRequestId ||
-      this.searchQuery !== query ||
-      this.selectedWorkspace?.id !== ws.id
-    ) {
-      return;
+    if (!this.open || requestId !== this.searchRequestId || this.searchQuery !== query || this.selectedWorkspace?.id !== ws.id) {
+      return
     }
 
     if (result.success && result.data) {
-      this.searchResults = result.data.results ?? [];
-      this.searchFailures = result.data.failures ?? [];
-      this.searchCompleted = true;
+      this.searchResults = result.data.results ?? []
+      this.searchFailures = result.data.failures ?? []
+      this.searchCompleted = true
       if (this.searchFailures.length > 0) {
         // The toast renders as plain text, so newlines collapse: summarise here
         // and leave the per-repository detail to the .search-failures panel,
         // which stays on screen.
-        showToast(
-          this.searchFailures.length === 1
-            ? this.searchFailures[0]
-            : `Search completed with ${this.searchFailures.length} problems — see the details below`,
-          this.searchResults.length > 0 ? 'warning' : 'error',
-        );
+        showToast(this.searchFailures.length === 1 ? this.searchFailures[0] : `Search completed with ${this.searchFailures.length} problems — see the details below`, this.searchResults.length > 0 ? 'warning' : 'error')
       }
     } else {
-      showToast(result.error?.message ?? 'Search failed', 'error');
-      this.searchFailures = [result.error?.message ?? 'Search failed'];
+      showToast(result.error?.message ?? 'Search failed', 'error')
+      this.searchFailures = [result.error?.message ?? 'Search failed']
     }
-    this.searching = false;
+    this.searching = false
   }
 
   private handleSearchKeyDown(e: KeyboardEvent): void {
     if (e.key === 'Enter') {
-      this.handleSearch();
+      this.handleSearch()
     }
   }
 
   private getGroupedSearchResults(): Map<string, WorkspaceSearchResult[]> {
-    const grouped = new Map<string, WorkspaceSearchResult[]>();
+    const grouped = new Map<string, WorkspaceSearchResult[]>()
     for (const r of this.searchResults) {
-      const key = r.repoName;
+      const key = r.repoName
       if (!grouped.has(key)) {
-        grouped.set(key, []);
+        grouped.set(key, [])
       }
-      grouped.get(key)!.push(r);
+      grouped.get(key)!.push(r)
     }
-    return grouped;
+    return grouped
   }
 
   private async handleExportWorkspace(): Promise<void> {
-    const ws = this.selectedWorkspace;
-    if (!ws) return;
+    const ws = this.selectedWorkspace
+    if (!ws) return
 
-    const result = await workspaceService.exportWorkspace(ws.id);
+    const result = await workspaceService.exportWorkspace(ws.id)
     if (!result.success || !result.data) {
-      showToast('Failed to export workspace', 'error');
-      return;
+      showToast('Failed to export workspace', 'error')
+      return
     }
 
     const filePath = await saveDialog({
       title: 'Export Workspace',
       defaultPath: `${ws.name.replace(/\s+/g, '-').toLowerCase()}-workspace.json`,
       filters: [{ name: 'JSON', extensions: ['json'] }],
-    });
+    })
 
-    if (!filePath) return;
+    if (!filePath) return
 
     try {
-      await writeTextFile(filePath, result.data);
-      showToast(`Workspace exported to ${filePath}`, 'success');
+      await writeTextFile(filePath, result.data)
+      showToast(`Workspace exported to ${filePath}`, 'success')
     } catch (err) {
-      console.error('Failed to write file:', err);
-      showToast('Failed to write file', 'error');
+      console.error('Failed to write file:', err)
+      showToast('Failed to write file', 'error')
     }
   }
 
@@ -1280,84 +1224,84 @@ export class GnWorkspaceManagerDialog extends LitElement {
     const filePath = await openDialog({
       title: 'Import Workspace',
       filters: [{ name: 'JSON', extensions: ['json'] }],
-    });
+    })
 
-    if (!filePath || Array.isArray(filePath)) return;
+    if (!filePath || Array.isArray(filePath)) return
 
     try {
-      const content = await readTextFile(filePath);
-      const result = await workspaceService.importWorkspace(content);
+      const content = await readTextFile(filePath)
+      const result = await workspaceService.importWorkspace(content)
       if (result.success && result.data) {
-        showToast(`Workspace "${result.data.name}" imported`, 'success');
-        await this.loadWorkspaces();
-        this.selectWorkspace(result.data.id);
+        showToast(`Workspace "${result.data.name}" imported`, 'success')
+        await this.loadWorkspaces()
+        this.selectWorkspace(result.data.id)
       } else {
-        showToast(`Import failed: ${result.error?.message ?? 'Unknown error'}`, 'error');
+        showToast(`Import failed: ${result.error?.message ?? 'Unknown error'}`, 'error')
       }
     } catch (err) {
-      console.error('Failed to import workspace:', err);
-      showToast('Failed to read file', 'error');
+      console.error('Failed to import workspace:', err)
+      showToast('Failed to read file', 'error')
     }
   }
 
   private handleOverlayClick(e: MouseEvent): void {
     if (e.target === e.currentTarget) {
-      this.close();
+      this.close()
     }
   }
 
   private handleKeyDown = (e: KeyboardEvent): void => {
     // Only the topmost overlay owns Escape.
-    if (!this.open || !isTopOverlay(this)) return;
+    if (!this.open || !isTopOverlay(this)) return
 
     if (e.key === 'Escape') {
-      this.close();
+      this.close()
     }
-  };
+  }
 
   connectedCallback(): void {
-    super.connectedCallback();
-    document.addEventListener('keydown', this.handleKeyDown);
+    super.connectedCallback()
+    document.addEventListener('keydown', this.handleKeyDown)
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    removeOverlay(this);
-    document.removeEventListener('keydown', this.handleKeyDown);
+    super.disconnectedCallback()
+    removeOverlay(this)
+    document.removeEventListener('keydown', this.handleKeyDown)
   }
 
   public close(): void {
-    this.open = false;
-    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
+    this.open = false
+    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }))
   }
 
   private renderRepoStatus(status: WorkspaceRepoStatus | undefined) {
-    if (!status) return nothing;
+    if (!status) return nothing
 
     if (!status.exists || !status.isValidRepo) {
-      return html`<span class="repo-status missing">${!status.exists ? 'missing' : 'invalid'}</span>`;
+      return html`<span class="repo-status missing">${!status.exists ? 'missing' : 'invalid'}</span>`
     }
 
     if (status.changedFilesCount > 0) {
-      return html`<span class="repo-status changed">${status.changedFilesCount} changed</span>`;
+      return html`<span class="repo-status changed">${status.changedFilesCount} changed</span>`
     }
 
-    return html`<span class="repo-status clean">clean</span>`;
+    return html`<span class="repo-status clean">clean</span>`
   }
 
   private renderAheadBehind(status: WorkspaceRepoStatus | undefined) {
-    if (!status || !status.exists || !status.isValidRepo) return nothing;
-    if (status.ahead === 0 && status.behind === 0) return nothing;
+    if (!status || !status.exists || !status.isValidRepo) return nothing
+    if (status.ahead === 0 && status.behind === 0) return nothing
 
-    const parts: string[] = [];
-    if (status.ahead > 0) parts.push(`↑${status.ahead}`);
-    if (status.behind > 0) parts.push(`↓${status.behind}`);
-    return html`<span class="repo-ahead-behind">${parts.join(' ')}</span>`;
+    const parts: string[] = []
+    if (status.ahead > 0) parts.push(`↑${status.ahead}`)
+    if (status.behind > 0) parts.push(`↓${status.behind}`)
+    return html`<span class="repo-ahead-behind">${parts.join(' ')}</span>`
   }
 
   render() {
-    const ws = this.selectedWorkspace;
-    const hasRepos = ws ? ws.repositories.length > 0 : false;
+    const ws = this.selectedWorkspace
+    const hasRepos = ws ? ws.repositories.length > 0 : false
 
     return html`
       <div class="overlay" @click=${this.handleOverlayClick}></div>
@@ -1399,15 +1343,9 @@ export class GnWorkspaceManagerDialog extends LitElement {
             </button>
             <div class="workspace-list">
               ${this.workspaces.map(
-                (w) => html`
-                  <button
-                    class="workspace-item ${w.id === this.selectedWorkspaceId ? 'active' : ''}"
-                    @click=${() => this.selectWorkspace(w.id)}
-                  >
-                    <span
-                      class="workspace-color-dot"
-                      style="background: ${w.color || WORKSPACE_COLORS[0]}"
-                    ></span>
+                w => html`
+                  <button class="workspace-item ${w.id === this.selectedWorkspaceId ? 'active' : ''}" @click=${() => this.selectWorkspace(w.id)}>
+                    <span class="workspace-color-dot" style="background: ${w.color || WORKSPACE_COLORS[0]}"></span>
                     <span class="workspace-item-name">${w.name}</span>
                   </button>
                 `,
@@ -1416,253 +1354,204 @@ export class GnWorkspaceManagerDialog extends LitElement {
           </div>
 
           <div class="right-panel">
-            ${ws
-              ? html`
-                  <div class="form-group">
-                    <label class="form-label">Name</label>
-                    <input
-                      class="form-input"
-                      type="text"
-                      .value=${this.editName}
-                      @input=${(e: InputEvent) => {
-                        this.editName = (e.target as HTMLInputElement).value;
-                      }}
-                      @blur=${() => this.handleSave()}
-                    />
-                  </div>
-
-                  <div class="form-group">
-                    <label class="form-label">Description</label>
-                    <textarea
-                      class="form-textarea"
-                      .value=${this.editDescription}
-                      @input=${(e: InputEvent) => {
-                        this.editDescription = (e.target as HTMLTextAreaElement).value;
-                      }}
-                      @blur=${() => this.handleSave()}
-                    ></textarea>
-                  </div>
-
-                  <div class="form-group">
-                    <label class="form-label">Color</label>
-                    <div class="color-swatches">
-                      ${WORKSPACE_COLORS.map(
-                        (color) => html`
-                          <button
-                            class="color-swatch ${this.editColor === color ? 'selected' : ''}"
-                            style="background: ${color}"
-                            @click=${() => {
-                              this.editColor = color;
-                              this.handleSave();
-                            }}
-                          ></button>
-                        `,
-                      )}
+            ${
+              ws
+                ? html`
+                    <div class="form-group">
+                      <label class="form-label">Name</label>
+                      <input
+                        class="form-input"
+                        type="text"
+                        .value=${this.editName}
+                        @input=${(e: InputEvent) => {
+                          this.editName = (e.target as HTMLInputElement).value
+                        }}
+                        @blur=${() => this.handleSave()}
+                      />
                     </div>
-                  </div>
 
-                  <hr class="section-divider" />
+                    <div class="form-group">
+                      <label class="form-label">Description</label>
+                      <textarea
+                        class="form-textarea"
+                        .value=${this.editDescription}
+                        @input=${(e: InputEvent) => {
+                          this.editDescription = (e.target as HTMLTextAreaElement).value
+                        }}
+                        @blur=${() => this.handleSave()}
+                      ></textarea>
+                    </div>
 
-                  ${hasRepos ? html`
-                    <div class="search-section">
-                      <div class="search-bar">
-                        <input
-                          class="search-input"
-                          type="text"
-                          placeholder="Search across all repos..."
-                          .value=${this.searchQuery}
-                          @input=${(e: InputEvent) => {
-                            this.searchQuery = (e.target as HTMLInputElement).value;
-                            this.searchResults = [];
-                            this.searchFailures = [];
-                            this.searchCompleted = false;
-                            this.searching = false;
-                            this.searchRequestId++;
-                          }}
-                          @keydown=${(e: KeyboardEvent) => this.handleSearchKeyDown(e)}
-                        />
-                        <button
-                          class="search-btn"
-                          ?disabled=${this.searching || !this.searchQuery.trim()}
-                          @click=${this.handleSearch}
-                        >
-                          ${this.searching ? 'Searching...' : 'Search'}
+                    <div class="form-group">
+                      <label class="form-label">Color</label>
+                      <div class="color-swatches">
+                        ${WORKSPACE_COLORS.map(
+                          color => html`
+                            <button
+                              class="color-swatch ${this.editColor === color ? 'selected' : ''}"
+                              style="background: ${color}"
+                              @click=${() => {
+                                this.editColor = color
+                                this.handleSave()
+                              }}
+                            ></button>
+                          `,
+                        )}
+                      </div>
+                    </div>
+
+                    <hr class="section-divider" />
+
+                    ${
+                      hasRepos
+                        ? html`
+                            <div class="search-section">
+                              <div class="search-bar">
+                                <input
+                                  class="search-input"
+                                  type="text"
+                                  placeholder="Search across all repos..."
+                                  .value=${this.searchQuery}
+                                  @input=${(e: InputEvent) => {
+                                    this.searchQuery = (e.target as HTMLInputElement).value
+                                    this.searchResults = []
+                                    this.searchFailures = []
+                                    this.searchCompleted = false
+                                    this.searching = false
+                                    this.searchRequestId++
+                                  }}
+                                  @keydown=${(e: KeyboardEvent) => this.handleSearchKeyDown(e)}
+                                />
+                                <button class="search-btn" ?disabled=${this.searching || !this.searchQuery.trim()} @click=${this.handleSearch}>${this.searching ? 'Searching...' : 'Search'}</button>
+                              </div>
+                              ${this.searchFailures.length > 0 ? html` <div class="search-failures">${this.searchFailures.map(failure => html`<div>${failure}</div>`)}</div> ` : nothing}
+                              ${
+                                this.searchResults.length > 0
+                                  ? html`
+                                      <div class="search-results">
+                                        ${Array.from(this.getGroupedSearchResults().entries()).map(
+                                          ([repoName, results]) => html`
+                                            <div class="search-result-group">
+                                              <div class="search-result-repo">${repoName}</div>
+                                              ${results.map(
+                                                r => html`
+                                                  <div
+                                                    class="search-result-item"
+                                                    @click=${() => {
+                                                      this.dispatchEvent(
+                                                        new CustomEvent('open-repo-file', {
+                                                          detail: { repoPath: r.repoPath, filePath: r.filePath, lineNumber: r.lineNumber },
+                                                          bubbles: true,
+                                                          composed: true,
+                                                        }),
+                                                      )
+                                                    }}
+                                                  >
+                                                    <span class="search-result-file">${r.filePath}</span>
+                                                    <span class="search-result-line">:${r.lineNumber}</span>
+                                                    <span class="search-result-content">${r.lineContent}</span>
+                                                  </div>
+                                                `,
+                                              )}
+                                            </div>
+                                          `,
+                                        )}
+                                      </div>
+                                    `
+                                  : this.searchCompleted && !this.searching
+                                    ? html` <div class="search-no-results">No results found</div> `
+                                    : nothing
+                              }
+                            </div>
+                            <hr class="section-divider" />
+                          `
+                        : nothing
+                    }
+
+                    <div class="repos-header">
+                      <span class="repos-title"> Repositories (${ws.repositories.length}) </span>
+                      <div class="import-export-btns">
+                        <button class="ie-btn" @click=${this.handleExportWorkspace} title="Export workspace">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"></path>
+                            <polyline points="17 8 12 3 7 8"></polyline>
+                            <line x1="12" y1="3" x2="12" y2="15"></line>
+                          </svg>
+                          Export
+                        </button>
+                        <button class="add-repo-btn" ?disabled=${this.addingRepositories} @click=${this.handleAddRepo}>
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="12" y1="5" x2="12" y2="19"></line>
+                            <line x1="5" y1="12" x2="19" y2="12"></line>
+                          </svg>
+                          Add Repo
                         </button>
                       </div>
-                      ${this.searchFailures.length > 0 ? html`
-                        <div class="search-failures">
-                          ${this.searchFailures.map((failure) => html`<div>${failure}</div>`)}
-                        </div>
-                      ` : nothing}
-                      ${this.searchResults.length > 0 ? html`
-                        <div class="search-results">
-                          ${Array.from(this.getGroupedSearchResults().entries()).map(
-                            ([repoName, results]) => html`
-                              <div class="search-result-group">
-                                <div class="search-result-repo">${repoName}</div>
-                                ${results.map(
-                                  (r) => html`
-                                    <div class="search-result-item" @click=${() => {
-                                      this.dispatchEvent(new CustomEvent('open-repo-file', {
-                                        detail: { repoPath: r.repoPath, filePath: r.filePath, lineNumber: r.lineNumber },
-                                        bubbles: true,
-                                        composed: true,
-                                      }));
-                                    }}>
-                                      <span class="search-result-file">${r.filePath}</span>
-                                      <span class="search-result-line">:${r.lineNumber}</span>
-                                      <span class="search-result-content">${r.lineContent}</span>
+                    </div>
+
+                    ${
+                      hasRepos
+                        ? html`
+                            <div class="repo-list">
+                              ${ws.repositories.map(repo => {
+                                const status = this.repoStatuses.get(repo.path)
+                                const isMissing = status && (!status.exists || !status.isValidRepo)
+                                return html`
+                                  <div class="repo-item ${isMissing ? 'missing' : ''}">
+                                    <div class="repo-info">
+                                      <span class="repo-name" title="${repo.path}">${repo.name}</span>
+                                      ${status?.currentBranch ? html`<span class="repo-branch">${status.currentBranch}</span>` : status?.isDetached ? html`<span class="repo-branch detached">detached HEAD</span>` : nothing}
+                                      ${this.renderRepoStatus(status)} ${this.renderAheadBehind(status)}
                                     </div>
-                                  `,
-                                )}
-                              </div>
-                            `,
-                          )}
-                        </div>
-                      ` : this.searchCompleted && !this.searching ? html`
-                        <div class="search-no-results">No results found</div>
-                      ` : nothing}
+                                    <button class="repo-remove" title="Remove from workspace" ?disabled=${this.removingRepoPath === repo.path} @click=${() => this.handleRemoveRepo(repo.path)}>
+                                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                                      </svg>
+                                    </button>
+                                  </div>
+                                `
+                              })}
+                            </div>
+
+                            <div class="batch-ops">
+                              <button class="batch-btn" ?disabled=${this.batchRunning !== null} @click=${this.handleFetchAll}>${this.batchRunning === 'fetch' ? 'Running...' : 'Fetch All'}</button>
+                              <button class="batch-btn" ?disabled=${this.batchRunning !== null} @click=${this.handlePullAll}>${this.batchRunning === 'pull' ? 'Running...' : 'Pull All'}</button>
+                              <button class="batch-btn" ?disabled=${this.statusLoading} @click=${() => this.refreshStatus()}>${this.statusLoading ? 'Loading...' : 'Refresh Status'}</button>
+                            </div>
+                          `
+                        : html`<div class="no-repos">No repositories added yet</div>`
+                    }
+                  `
+                : html`
+                    <div class="empty-state">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <rect x="3" y="3" width="7" height="7"></rect>
+                        <rect x="14" y="3" width="7" height="7"></rect>
+                        <rect x="3" y="14" width="7" height="7"></rect>
+                        <rect x="14" y="14" width="7" height="7"></rect>
+                      </svg>
+                      <div>Select a workspace or create a new one</div>
                     </div>
-                    <hr class="section-divider" />
-                  ` : nothing}
-
-                  <div class="repos-header">
-                    <span class="repos-title">
-                      Repositories (${ws.repositories.length})
-                    </span>
-                    <div class="import-export-btns">
-                      <button class="ie-btn" @click=${this.handleExportWorkspace} title="Export workspace">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                          <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"></path>
-                          <polyline points="17 8 12 3 7 8"></polyline>
-                          <line x1="12" y1="3" x2="12" y2="15"></line>
-                        </svg>
-                        Export
-                      </button>
-                      <button
-                        class="add-repo-btn"
-                        ?disabled=${this.addingRepositories}
-                        @click=${this.handleAddRepo}
-                      >
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                          <line x1="12" y1="5" x2="12" y2="19"></line>
-                          <line x1="5" y1="12" x2="19" y2="12"></line>
-                        </svg>
-                        Add Repo
-                      </button>
-                    </div>
-                  </div>
-
-                  ${hasRepos
-                    ? html`
-                        <div class="repo-list">
-                          ${ws.repositories.map((repo) => {
-                            const status = this.repoStatuses.get(repo.path);
-                            const isMissing = status && (!status.exists || !status.isValidRepo);
-                            return html`
-                              <div class="repo-item ${isMissing ? 'missing' : ''}">
-                                <div class="repo-info">
-                                  <span class="repo-name" title="${repo.path}">${repo.name}</span>
-                                  ${status?.currentBranch
-                                    ? html`<span class="repo-branch">${status.currentBranch}</span>`
-                                    : status?.isDetached
-                                      ? html`<span class="repo-branch detached">detached HEAD</span>`
-                                      : nothing}
-                                  ${this.renderRepoStatus(status)}
-                                  ${this.renderAheadBehind(status)}
-                                </div>
-                                <button
-                                  class="repo-remove"
-                                  title="Remove from workspace"
-                                  ?disabled=${this.removingRepoPath === repo.path}
-                                  @click=${() => this.handleRemoveRepo(repo.path)}
-                                >
-                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                    <line x1="18" y1="6" x2="6" y2="18"></line>
-                                    <line x1="6" y1="6" x2="18" y2="18"></line>
-                                  </svg>
-                                </button>
-                              </div>
-                            `;
-                          })}
-                        </div>
-
-                        <div class="batch-ops">
-                          <button
-                            class="batch-btn"
-                            ?disabled=${this.batchRunning !== null}
-                            @click=${this.handleFetchAll}
-                          >
-                            ${this.batchRunning === 'fetch' ? 'Running...' : 'Fetch All'}
-                          </button>
-                          <button
-                            class="batch-btn"
-                            ?disabled=${this.batchRunning !== null}
-                            @click=${this.handlePullAll}
-                          >
-                            ${this.batchRunning === 'pull' ? 'Running...' : 'Pull All'}
-                          </button>
-                          <button
-                            class="batch-btn"
-                            ?disabled=${this.statusLoading}
-                            @click=${() => this.refreshStatus()}
-                          >
-                            ${this.statusLoading ? 'Loading...' : 'Refresh Status'}
-                          </button>
-                        </div>
-                      `
-                    : html`<div class="no-repos">No repositories added yet</div>`}
-                `
-              : html`
-                  <div class="empty-state">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                      <rect x="3" y="3" width="7" height="7"></rect>
-                      <rect x="14" y="3" width="7" height="7"></rect>
-                      <rect x="3" y="14" width="7" height="7"></rect>
-                      <rect x="14" y="14" width="7" height="7"></rect>
-                    </svg>
-                    <div>Select a workspace or create a new one</div>
-                  </div>
-                `}
+                  `
+            }
           </div>
         </div>
 
         <div class="footer">
-          <div class="footer-left">
-            ${ws
-              ? html`
-                  <button
-                    class="btn btn-danger"
-                    ?disabled=${this.deletingWorkspace}
-                    @click=${this.handleDelete}
-                  >
-                    Delete
-                  </button>
-                `
-              : nothing}
-          </div>
+          <div class="footer-left">${ws ? html` <button class="btn btn-danger" ?disabled=${this.deletingWorkspace} @click=${this.handleDelete}>Delete</button> ` : nothing}</div>
           <div class="footer-right">
-            ${ws
-              ? html`
-                  <button
-                    class="btn btn-primary"
-                    ?disabled=${!hasRepos}
-                    @click=${this.handleOpenWorkspace}
-                  >
-                    Open Workspace
-                  </button>
-                `
-              : nothing}
+            ${ws ? html` <button class="btn btn-primary" ?disabled=${!hasRepos} @click=${this.handleOpenWorkspace}>Open Workspace</button> ` : nothing}
             <button class="btn btn-secondary" @click=${this.close}>Close</button>
           </div>
         </div>
       </div>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-workspace-manager-dialog': GnWorkspaceManagerDialog;
+    'gn-workspace-manager-dialog': GnWorkspaceManagerDialog
   }
 }

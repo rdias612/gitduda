@@ -16,40 +16,36 @@
  * dead-end list.
  */
 
-import { localized } from '@lit/localize';
-import { getAppLocale } from '../../i18n/index.ts';
-import { LitElement, html, css, nothing } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import * as gitService from '../../services/git.service.ts';
-import type {
-  SearchResult,
-  SearchFileResult,
-  SearchCommit,
-} from '../../services/git.service.ts';
-import { embeddingIndexService } from '../../services/embedding-index.service.ts';
-import { pushOverlay, removeOverlay, isTopOverlay } from '../../utils/overlay-stack.ts';
-import { containsDeepActiveElement } from '../../utils/focus.ts';
+import { localized } from '@lit/localize'
+import { css, html, LitElement, nothing } from 'lit'
+import { customElement, property, state } from 'lit/decorators.js'
+import { getAppLocale } from '../../i18n/index.ts'
+import { embeddingIndexService } from '../../services/embedding-index.service.ts'
+import * as gitService from '../../services/git.service.ts'
+import type { SearchCommit, SearchFileResult, SearchResult } from '../../services/git.service.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import { containsDeepActiveElement } from '../../utils/focus.ts'
+import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
 
-export type SearchDialogMode = 'files' | 'diff' | 'commits' | 'semantic';
+export type SearchDialogMode = 'files' | 'diff' | 'commits' | 'semantic'
 
 export interface SemanticSearchResult {
-  oid: string;
-  distance?: number;
-  summary: string;
-  similarity?: number;
-  matchedFiles?: string[];
-  matchedSymbols?: string[];
-  matchSources?: string[];
+  oid: string
+  distance?: number
+  summary: string
+  similarity?: number
+  matchedFiles?: string[]
+  matchedSymbols?: string[]
+  matchSources?: string[]
 }
 
 /** Mirrors the backend defaults so the "narrow your search" hint is truthful. */
-const FILE_MATCH_CAP = 500;
-const COMMIT_CAP = 100;
+const FILE_MATCH_CAP = 500
+const COMMIT_CAP = 100
 
 /** Reused so a result list of hundreds of rows does not build one per row. */
-const UTF8_ENCODER = new TextEncoder();
-const UTF8_DECODER = new TextDecoder();
+const UTF8_ENCODER = new TextEncoder()
+const UTF8_DECODER = new TextDecoder()
 
 @customElement('gn-search-dialog')
 @localized()
@@ -430,34 +426,34 @@ export class GnSearchDialog extends LitElement {
         color: var(--color-text-secondary);
       }
     `,
-  ];
+  ]
 
-  @property({ type: Boolean, reflect: true }) open = false;
-  @property({ type: String }) repositoryPath = '';
-  @property({ type: String }) mode: SearchDialogMode = 'files';
+  @property({ type: Boolean, reflect: true }) open = false
+  @property({ type: String }) repositoryPath = ''
+  @property({ type: String }) mode: SearchDialogMode = 'files'
 
-  @state() private query = '';
-  @state() private caseSensitive = false;
-  @state() private useRegex = false;
-  @state() private filePattern = '';
-  @state() private staged = false;
-  @state() private ignoreCase = false;
+  @state() private query = ''
+  @state() private caseSensitive = false
+  @state() private useRegex = false
+  @state() private filePattern = ''
+  @state() private staged = false
+  @state() private ignoreCase = false
 
-  @state() private searching = false;
-  @state() private searched = false;
-  @state() private capped = false;
-  @state() private error: string | null = null;
-  @state() private repoChanged = false;
-  @state() private fileResults: SearchFileResult[] = [];
-  @state() private diffResults: SearchResult[] = [];
+  @state() private searching = false
+  @state() private searched = false
+  @state() private capped = false
+  @state() private error: string | null = null
+  @state() private repoChanged = false
+  @state() private fileResults: SearchFileResult[] = []
+  @state() private diffResults: SearchResult[] = []
   /**
    * The staged flag the rows on screen were found with. The radio can be
    * flipped after a search, so reading `staged` at click time would open the
    * opposite side of the diff from the one the match came from.
    */
-  @state() private diffResultsStaged = false;
-  @state() private commitResults: SearchCommit[] = [];
-  @state() private semanticResults: SemanticSearchResult[] = [];
+  @state() private diffResultsStaged = false
+  @state() private commitResults: SearchCommit[] = []
+  @state() private semanticResults: SemanticSearchResult[] = []
 
   /**
    * Repo captured when the dialog opened. `repositoryPath` is live-bound to
@@ -466,11 +462,11 @@ export class GnSearchDialog extends LitElement {
    * the pinned path, so the rows on screen and the repository they navigate
    * into can never disagree.
    */
-  private pinnedRepoPath = '';
+  private pinnedRepoPath = ''
 
   /** The repo this dialog is pinned to while open, or null when closed. */
   public get pinnedRepositoryPathIfOpen(): string | null {
-    return this.open ? this.pinnedRepoPath : null;
+    return this.open ? this.pinnedRepoPath : null
   }
 
   /**
@@ -478,37 +474,37 @@ export class GnSearchDialog extends LitElement {
    * its token is still current, so a slow git grep against repo A cannot paint
    * its rows over repo B after a tab switch.
    */
-  private searchToken = 0;
+  private searchToken = 0
 
   connectedCallback(): void {
-    super.connectedCallback();
-    document.addEventListener('keydown', this.handleKeyDown);
+    super.connectedCallback()
+    document.addEventListener('keydown', this.handleKeyDown)
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    removeOverlay(this);
-    document.removeEventListener('keydown', this.handleKeyDown);
+    super.disconnectedCallback()
+    removeOverlay(this)
+    document.removeEventListener('keydown', this.handleKeyDown)
   }
 
   // Pinning happens BEFORE the render that follows it, so the dropped results
   // never paint: doing it in updated() would queue a second update and flash
   // the previous repository's rows.
   willUpdate(changedProps: Map<string, unknown>): void {
-    const opening = changedProps.has('open') && this.open;
-    const switchedWhileOpen = this.open && !opening && changedProps.has('repositoryPath');
+    const opening = changedProps.has('open') && this.open
+    const switchedWhileOpen = this.open && !opening && changedProps.has('repositoryPath')
     if ((opening || switchedWhileOpen) && this.repositoryPath !== this.pinnedRepoPath) {
-      this.repin(switchedWhileOpen);
+      this.repin(switchedWhileOpen)
     }
   }
 
   updated(changedProps: Map<string, unknown>): void {
     if (changedProps.has('open')) {
       if (this.open) {
-        pushOverlay(this);
-        this.focusInitialControl();
+        pushOverlay(this)
+        this.focusInitialControl()
       } else {
-        removeOverlay(this);
+        removeOverlay(this)
       }
     }
   }
@@ -519,17 +515,17 @@ export class GnSearchDialog extends LitElement {
    * hit found in repo A.
    */
   private repin(announce: boolean): void {
-    this.pinnedRepoPath = this.repositoryPath;
-    this.searchToken++;
-    this.fileResults = [];
-    this.diffResults = [];
-    this.commitResults = [];
-    this.semanticResults = [];
-    this.error = null;
-    this.searched = false;
-    this.capped = false;
-    this.searching = false;
-    this.repoChanged = announce;
+    this.pinnedRepoPath = this.repositoryPath
+    this.searchToken++
+    this.fileResults = []
+    this.diffResults = []
+    this.commitResults = []
+    this.semanticResults = []
+    this.error = null
+    this.searched = false
+    this.capped = false
+    this.searching = false
+    this.repoChanged = announce
   }
 
   /**
@@ -539,140 +535,116 @@ export class GnSearchDialog extends LitElement {
    */
   private focusInitialControl(): void {
     requestAnimationFrame(() => {
-      if (!this.open) return;
-      if (containsDeepActiveElement(this)) return;
-      const input = this.shadowRoot?.querySelector('.query-input') as HTMLElement | null;
-      input?.focus();
-    });
+      if (!this.open) return
+      if (containsDeepActiveElement(this)) return
+      const input = this.shadowRoot?.querySelector('.query-input') as HTMLElement | null
+      input?.focus()
+    })
   }
 
   private handleKeyDown = (e: KeyboardEvent): void => {
     // Only the topmost overlay owns Escape — every dialog listens on document.
-    if (!this.open || !isTopOverlay(this)) return;
-    if (e.key === 'Escape') this.close();
-  };
+    if (!this.open || !isTopOverlay(this)) return
+    if (e.key === 'Escape') this.close()
+  }
 
   private handleOverlayClick(e: MouseEvent): void {
-    if (e.target === e.currentTarget) this.close();
+    if (e.target === e.currentTarget) this.close()
   }
 
   public close(): void {
-    this.open = false;
-    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
+    this.open = false
+    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }))
   }
 
   private setMode(mode: SearchDialogMode): void {
-    if (this.mode === mode) return;
-    this.mode = mode;
+    if (this.mode === mode) return
+    this.mode = mode
     // A search still in flight belongs to the mode we just left: bumping the
     // token drops its response, so it cannot mark the new mode searched and
     // report a false "No matches found" over results it never produced.
-    this.searchToken++;
-    this.searching = false;
+    this.searchToken++
+    this.searching = false
     // The result arrays are per-mode, so only the shared banners need clearing.
-    this.error = null;
-    this.capped = false;
-    this.searched = false;
+    this.error = null
+    this.capped = false
+    this.searched = false
     // The mode is parent-owned: without telling app-shell, its `.mode` binding
     // still holds the value it last pushed, so reopening the dialog in that
     // same mode would be dirty-checked away and land on this one instead.
-    this.dispatchEvent(
-      new CustomEvent('mode-changed', { detail: { mode }, bubbles: true, composed: true }),
-    );
+    this.dispatchEvent(new CustomEvent('mode-changed', { detail: { mode }, bubbles: true, composed: true }))
   }
 
   private get canSearch(): boolean {
-    return !!this.query.trim() && !this.searching;
+    return !!this.query.trim() && !this.searching
   }
 
   private async runSearch(): Promise<void> {
-    if (!this.canSearch) return;
-    const repoPath = this.pinnedRepoPath;
-    if (!repoPath) return;
+    if (!this.canSearch) return
+    const repoPath = this.pinnedRepoPath
+    if (!repoPath) return
 
-    const query = this.query.trim();
-    const mode = this.mode;
-    const token = ++this.searchToken;
+    const query = this.query.trim()
+    const mode = this.mode
+    const token = ++this.searchToken
 
-    this.searching = true;
-    this.error = null;
-    this.capped = false;
-    this.repoChanged = false;
+    this.searching = true
+    this.error = null
+    this.capped = false
+    this.repoChanged = false
 
     try {
       if (mode === 'files') {
-        const result = await gitService.searchInFiles(
-          repoPath,
-          query,
-          this.caseSensitive,
-          this.useRegex,
-          this.filePattern.trim() || undefined,
-          FILE_MATCH_CAP,
-        );
-        if (token !== this.searchToken) return;
+        const result = await gitService.searchInFiles(repoPath, query, this.caseSensitive, this.useRegex, this.filePattern.trim() || undefined, FILE_MATCH_CAP)
+        if (token !== this.searchToken) return
         if (result.success) {
-          this.fileResults = result.data ?? [];
-          this.capped = this.totalFileMatches >= FILE_MATCH_CAP;
-          this.finishSuccess();
+          this.fileResults = result.data ?? []
+          this.capped = this.totalFileMatches >= FILE_MATCH_CAP
+          this.finishSuccess()
         } else {
-          this.fail(result.error?.message);
+          this.fail(result.error?.message)
         }
       } else if (mode === 'diff') {
-        const staged = this.staged;
-        const result = await gitService.searchInDiff(repoPath, query, staged);
-        if (token !== this.searchToken) return;
+        const staged = this.staged
+        const result = await gitService.searchInDiff(repoPath, query, staged)
+        if (token !== this.searchToken) return
         if (result.success) {
-          this.diffResults = result.data ?? [];
-          this.diffResultsStaged = staged;
-          this.finishSuccess();
+          this.diffResults = result.data ?? []
+          this.diffResultsStaged = staged
+          this.finishSuccess()
         } else {
-          this.fail(result.error?.message);
+          this.fail(result.error?.message)
         }
       } else if (mode === 'semantic') {
-        const results = (await embeddingIndexService.semanticSearch(
-          repoPath,
-          query,
-          COMMIT_CAP,
-        )) as SemanticSearchResult[];
-        if (token !== this.searchToken) return;
-        this.semanticResults = results ?? [];
-        this.capped = this.semanticResults.length >= COMMIT_CAP;
-        this.finishSuccess();
+        const results = (await embeddingIndexService.semanticSearch(repoPath, query, COMMIT_CAP)) as SemanticSearchResult[]
+        if (token !== this.searchToken) return
+        this.semanticResults = results ?? []
+        this.capped = this.semanticResults.length >= COMMIT_CAP
+        this.finishSuccess()
       } else {
-        const result = await gitService.searchCommitsByContent(
-          repoPath,
-          query,
-          this.useRegex,
-          this.ignoreCase,
-          COMMIT_CAP,
-        );
-        if (token !== this.searchToken) return;
+        const result = await gitService.searchCommitsByContent(repoPath, query, this.useRegex, this.ignoreCase, COMMIT_CAP)
+        if (token !== this.searchToken) return
         if (result.success) {
-          this.commitResults = result.data ?? [];
-          this.capped = this.commitResults.length >= COMMIT_CAP;
-          this.finishSuccess();
+          this.commitResults = result.data ?? []
+          this.capped = this.commitResults.length >= COMMIT_CAP
+          this.finishSuccess()
         } else {
-          this.fail(result.error?.message);
+          this.fail(result.error?.message)
         }
       }
     } catch (err) {
       if (token === this.searchToken) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : typeof err === 'object' && err !== null && 'message' in err
-              ? String((err as { message: unknown }).message)
-              : undefined;
-        this.fail(msg);
+        const msg = err instanceof Error ? err.message : typeof err === 'object' && err !== null && 'message' in err ? String((err as { message: unknown }).message) : undefined
+        this.fail(msg)
       }
     } finally {
-      if (token === this.searchToken) this.searching = false;
+      if (token === this.searchToken) this.searching = false
     }
   }
 
   private finishSuccess(): void {
-    this.error = null;
-    this.searched = true;
+    this.error = null
+    this.searched = true
   }
 
   /**
@@ -681,36 +653,36 @@ export class GnSearchDialog extends LitElement {
    * still looking at.
    */
   private fail(message?: string): void {
-    this.error = message ?? 'Search failed';
-    this.fileResults = [];
-    this.diffResults = [];
-    this.commitResults = [];
-    this.semanticResults = [];
-    this.capped = false;
-    this.searched = true;
+    this.error = message ?? 'Search failed'
+    this.fileResults = []
+    this.diffResults = []
+    this.commitResults = []
+    this.semanticResults = []
+    this.capped = false
+    this.searched = true
   }
 
   private get totalFileMatches(): number {
-    return this.fileResults.reduce((sum, f) => sum + f.matches.length, 0);
+    return this.fileResults.reduce((sum, f) => sum + f.matches.length, 0)
   }
 
   private get hasResults(): boolean {
-    if (this.mode === 'files') return this.fileResults.length > 0;
-    if (this.mode === 'diff') return this.diffResults.length > 0;
-    if (this.mode === 'semantic') return this.semanticResults.length > 0;
-    return this.commitResults.length > 0;
+    if (this.mode === 'files') return this.fileResults.length > 0
+    if (this.mode === 'diff') return this.diffResults.length > 0
+    if (this.mode === 'semantic') return this.semanticResults.length > 0
+    return this.commitResults.length > 0
   }
 
   private handleQueryKeyDown(e: KeyboardEvent): void {
     if (e.key === 'Enter') {
-      e.preventDefault();
-      void this.runSearch();
+      e.preventDefault()
+      void this.runSearch()
     }
   }
 
   private emitAndClose(type: string, detail: unknown): void {
-    this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
-    this.close();
+    this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }))
+    this.close()
   }
 
   /**
@@ -720,19 +692,19 @@ export class GnSearchDialog extends LitElement {
    * non-ASCII character before the match. Slice the encoded bytes instead.
    */
   private renderHighlighted(content: string, start: number, end: number) {
-    const bytes = UTF8_ENCODER.encode(content);
+    const bytes = UTF8_ENCODER.encode(content)
     if (end <= start || start < 0 || start >= bytes.length) {
-      return html`${content}`;
+      return html`${content}`
     }
-    const safeEnd = Math.min(end, bytes.length);
-    const before = UTF8_DECODER.decode(bytes.subarray(0, start));
-    const match = UTF8_DECODER.decode(bytes.subarray(start, safeEnd));
-    const after = UTF8_DECODER.decode(bytes.subarray(safeEnd));
-    return html`${before}<mark class="result-match">${match}</mark>${after}`;
+    const safeEnd = Math.min(end, bytes.length)
+    const before = UTF8_DECODER.decode(bytes.subarray(0, start))
+    const match = UTF8_DECODER.decode(bytes.subarray(start, safeEnd))
+    const after = UTF8_DECODER.decode(bytes.subarray(safeEnd))
+    return html`${before}<mark class="result-match">${match}</mark>${after}`
   }
 
   private formatDate(timestamp: number): string {
-    return new Date(timestamp * 1000).toLocaleString(getAppLocale());
+    return new Date(timestamp * 1000).toLocaleString(getAppLocale())
   }
 
   render() {
@@ -767,45 +739,22 @@ export class GnSearchDialog extends LitElement {
                 ['commits', 'Commits'],
                 ['semantic', 'Semantic'],
               ] as Array<[SearchDialogMode, string]>
-            ).map(
-              ([value, label]) => html`
-                <button
-                  class="mode-btn ${this.mode === value ? 'active' : ''}"
-                  type="button"
-                  aria-pressed=${this.mode === value ? 'true' : 'false'}
-                  @click=${() => this.setMode(value)}
-                >
-                  ${label}
-                </button>
-              `,
-            )}
+            ).map(([value, label]) => html` <button class="mode-btn ${this.mode === value ? 'active' : ''}" type="button" aria-pressed=${this.mode === value ? 'true' : 'false'} @click=${() => this.setMode(value)}>${label}</button> `)}
           </div>
 
           <div class="query-row">
             <input
               class="query-input"
               type="text"
-              placeholder=${this.mode === 'files'
-                ? 'Search tracked files…'
-                : this.mode === 'diff'
-                  ? 'Search the current diff…'
-                  : this.mode === 'semantic'
-                    ? 'Search commits by concept, symbol, or file…'
-                    : 'Find commits that added or removed…'}
+              placeholder=${this.mode === 'files' ? 'Search tracked files…' : this.mode === 'diff' ? 'Search the current diff…' : this.mode === 'semantic' ? 'Search commits by concept, symbol, or file…' : 'Find commits that added or removed…'}
               aria-label="Search query"
               .value=${this.query}
               @input=${(e: InputEvent) => {
-                this.query = (e.target as HTMLInputElement).value;
+                this.query = (e.target as HTMLInputElement).value
               }}
               @keydown=${this.handleQueryKeyDown}
             />
-            <button
-              class="search-btn"
-              ?disabled=${!this.canSearch}
-              @click=${() => void this.runSearch()}
-            >
-              ${this.searching ? 'Searching…' : 'Search'}
-            </button>
+            <button class="search-btn" ?disabled=${!this.canSearch} @click=${() => void this.runSearch()}>${this.searching ? 'Searching…' : 'Search'}</button>
           </div>
 
           <div class="options">${this.renderModeOptions()}</div>
@@ -813,7 +762,7 @@ export class GnSearchDialog extends LitElement {
 
         <div class="content">${this.renderResults()}</div>
       </div>
-    `;
+    `
   }
 
   private renderModeOptions() {
@@ -825,7 +774,7 @@ export class GnSearchDialog extends LitElement {
             class="opt-case"
             .checked=${this.caseSensitive}
             @change=${(e: Event) => {
-              this.caseSensitive = (e.target as HTMLInputElement).checked;
+              this.caseSensitive = (e.target as HTMLInputElement).checked
             }}
           />
           Case sensitive
@@ -836,7 +785,7 @@ export class GnSearchDialog extends LitElement {
             class="opt-regex"
             .checked=${this.useRegex}
             @change=${(e: Event) => {
-              this.useRegex = (e.target as HTMLInputElement).checked;
+              this.useRegex = (e.target as HTMLInputElement).checked
             }}
           />
           Regex
@@ -848,11 +797,11 @@ export class GnSearchDialog extends LitElement {
           aria-label="File pattern"
           .value=${this.filePattern}
           @input=${(e: InputEvent) => {
-            this.filePattern = (e.target as HTMLInputElement).value;
+            this.filePattern = (e.target as HTMLInputElement).value
           }}
           @keydown=${this.handleQueryKeyDown}
         />
-      `;
+      `
     }
 
     if (this.mode === 'diff') {
@@ -864,7 +813,7 @@ export class GnSearchDialog extends LitElement {
             class="opt-unstaged"
             .checked=${!this.staged}
             @change=${() => {
-              this.staged = false;
+              this.staged = false
             }}
           />
           Unstaged
@@ -876,16 +825,16 @@ export class GnSearchDialog extends LitElement {
             class="opt-staged"
             .checked=${this.staged}
             @change=${() => {
-              this.staged = true;
+              this.staged = true
             }}
           />
           Staged
         </label>
-      `;
+      `
     }
 
     if (this.mode === 'semantic') {
-      return nothing;
+      return nothing
     }
 
     return html`
@@ -895,7 +844,7 @@ export class GnSearchDialog extends LitElement {
           class="opt-regex"
           .checked=${this.useRegex}
           @change=${(e: Event) => {
-            this.useRegex = (e.target as HTMLInputElement).checked;
+            this.useRegex = (e.target as HTMLInputElement).checked
           }}
         />
         Regex
@@ -906,96 +855,81 @@ export class GnSearchDialog extends LitElement {
           class="opt-ignore-case"
           .checked=${this.ignoreCase}
           @change=${(e: Event) => {
-            this.ignoreCase = (e.target as HTMLInputElement).checked;
+            this.ignoreCase = (e.target as HTMLInputElement).checked
           }}
         />
         Ignore case
       </label>
-    `;
+    `
   }
 
   private renderResults() {
-    if (this.searching) return html`<div class="status">Searching…</div>`;
-    if (this.error) return html`<div class="error">${this.error}</div>`;
+    if (this.searching) return html`<div class="status">Searching…</div>`
+    if (this.error) return html`<div class="error">${this.error}</div>`
 
-    const notice = this.repoChanged
-      ? html`<div class="notice">Repository changed — run the search again</div>`
-      : nothing;
+    const notice = this.repoChanged ? html`<div class="notice">Repository changed — run the search again</div>` : nothing
 
     if (!this.searched) {
       return html`${notice}
-        <div class="status">Enter a search and press Enter.</div>`;
+        <div class="status">Enter a search and press Enter.</div>`
     }
     if (!this.hasResults) {
-      return html`${notice}<div class="empty">No matches found</div>`;
+      return html`${notice}
+        <div class="empty">No matches found</div>`
     }
 
     return html`
       ${notice}
       <div class="result-summary">${this.summaryText()}</div>
-      ${this.mode === 'files'
-        ? this.renderFileResults()
-        : this.mode === 'diff'
-          ? this.renderDiffResults()
-          : this.mode === 'semantic'
-            ? this.renderSemanticResults()
-            : this.renderCommitResults()}
-    `;
+      ${this.mode === 'files' ? this.renderFileResults() : this.mode === 'diff' ? this.renderDiffResults() : this.mode === 'semantic' ? this.renderSemanticResults() : this.renderCommitResults()}
+    `
   }
 
   private summaryText(): string {
     if (this.mode === 'files') {
-      const files = this.fileResults.length;
-      const matches = this.totalFileMatches;
-      const base = `${matches} ${matches === 1 ? 'match' : 'matches'} in ${files} ${
-        files === 1 ? 'file' : 'files'
-      }`;
-      return this.capped ? `${base} — showing the first ${FILE_MATCH_CAP}, narrow your search` : base;
+      const files = this.fileResults.length
+      const matches = this.totalFileMatches
+      const base = `${matches} ${matches === 1 ? 'match' : 'matches'} in ${files} ${files === 1 ? 'file' : 'files'}`
+      return this.capped ? `${base} — showing the first ${FILE_MATCH_CAP}, narrow your search` : base
     }
     if (this.mode === 'diff') {
-      const n = this.diffResults.length;
-      return `${n} ${n === 1 ? 'match' : 'matches'}`;
+      const n = this.diffResults.length
+      return `${n} ${n === 1 ? 'match' : 'matches'}`
     }
-    const n = this.mode === 'semantic' ? this.semanticResults.length : this.commitResults.length;
-    const base = `${n} ${n === 1 ? 'commit' : 'commits'}`;
-    return this.capped ? `${base} — showing the first ${COMMIT_CAP}, narrow your search` : base;
+    const n = this.mode === 'semantic' ? this.semanticResults.length : this.commitResults.length
+    const base = `${n} ${n === 1 ? 'commit' : 'commits'}`
+    return this.capped ? `${base} — showing the first ${COMMIT_CAP}, narrow your search` : base
   }
 
   private renderRowButton(onActivate: () => void, extraClass: string, body: unknown) {
-    return html`
-      <button class="result-item ${extraClass}" type="button" @click=${onActivate}>
-        ${body}
-      </button>
-    `;
+    return html` <button class="result-item ${extraClass}" type="button" @click=${onActivate}>${body}</button> `
   }
 
   private renderFileResults() {
     return html`
       ${this.fileResults.map(
-        (file) => html`
+        file => html`
           <div class="result-group">
             <div class="result-file">${file.filePath}</div>
-            ${file.matches.map((m) =>
+            ${file.matches.map(m =>
               this.renderRowButton(
                 () => this.emitAndClose('show-blame', { filePath: file.filePath }),
                 '',
                 html`
                   <span class="result-line">:${m.lineNumber}</span>
-                  <span class="result-content"
-                    >${this.renderHighlighted(m.lineContent, m.matchStart, m.matchEnd)}</span
-                  >
+                  <span class="result-content">${this.renderHighlighted(m.lineContent, m.matchStart, m.matchEnd)}</span>
                 `,
               ),
             )}
           </div>
         `,
       )}
-    `;
+    `
   }
 
   private renderDiffResults() {
     return html`
-      ${this.diffResults.map((m) =>
+      ${this.diffResults.map(m =>
         this.renderRowButton(
           () =>
             this.emitAndClose('show-working-diff', {
@@ -1006,18 +940,16 @@ export class GnSearchDialog extends LitElement {
           html`
             <span class="result-path">${m.filePath}</span>
             <span class="result-line">:${m.lineNumber}</span>
-            <span class="result-content"
-              >${this.renderHighlighted(m.lineContent, m.matchStart, m.matchEnd)}</span
-            >
+            <span class="result-content">${this.renderHighlighted(m.lineContent, m.matchStart, m.matchEnd)}</span>
           `,
         ),
       )}
-    `;
+    `
   }
 
   private renderCommitResults() {
     return html`
-      ${this.commitResults.map((c) =>
+      ${this.commitResults.map(c =>
         this.renderRowButton(
           () => this.emitAndClose('show-commit', { oid: c.oid }),
           'commit-item',
@@ -1030,22 +962,18 @@ export class GnSearchDialog extends LitElement {
               <span>${c.authorName}</span>
               <span>${this.formatDate(c.authorDate)}</span>
             </span>
-            ${c.matches.length > 0
-              ? html`<span class="commit-files"
-                  >${c.matches.map((m) => m.filePath).join(', ')}</span
-                >`
-              : nothing}
+            ${c.matches.length > 0 ? html`<span class="commit-files">${c.matches.map(m => m.filePath).join(', ')}</span>` : nothing}
           `,
         ),
       )}
-    `;
+    `
   }
 
   private renderSemanticResults() {
     return html`
-      ${this.semanticResults.map((r) => {
-        const symbols = (r.matchedSymbols ?? []).slice(0, 3);
-        const files = (r.matchedFiles ?? []).slice(0, 2);
+      ${this.semanticResults.map(r => {
+        const symbols = (r.matchedSymbols ?? []).slice(0, 3)
+        const files = (r.matchedFiles ?? []).slice(0, 2)
         return this.renderRowButton(
           () => this.emitAndClose('show-commit', { oid: r.oid }),
           'commit-item',
@@ -1054,27 +982,20 @@ export class GnSearchDialog extends LitElement {
               <span class="commit-oid">${r.oid.slice(0, 7)}</span>
               <span class="commit-message">${r.summary}</span>
             </span>
-            ${symbols.length > 0 || files.length > 0
-              ? html`
-                  <span class="match-badges">
-                    ${symbols.map(
-                      (sym) => html`<span class="match-badge symbol-badge">${sym}</span>`,
-                    )}
-                    ${files.map(
-                      (file) => html`<span class="match-badge file-badge">${file}</span>`,
-                    )}
-                  </span>
-                `
-              : nothing}
+            ${
+              symbols.length > 0 || files.length > 0
+                ? html` <span class="match-badges"> ${symbols.map(sym => html`<span class="match-badge symbol-badge">${sym}</span>`)} ${files.map(file => html`<span class="match-badge file-badge">${file}</span>`)} </span> `
+                : nothing
+            }
           `,
-        );
+        )
       })}
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-search-dialog': GnSearchDialog;
+    'gn-search-dialog': GnSearchDialog
   }
 }

@@ -15,18 +15,18 @@
  * that opens twice without closing does not appear twice.
  */
 
-const stack: object[] = [];
+const stack: object[] = []
 
 /** Mark `owner` as the topmost overlay. */
 export function pushOverlay(owner: object): void {
-  removeOverlay(owner);
-  stack.push(owner);
+  removeOverlay(owner)
+  stack.push(owner)
 }
 
 /** Remove `owner` from the stack; the previous overlay regains the key. */
 export function removeOverlay(owner: object): void {
-  const i = stack.indexOf(owner);
-  if (i !== -1) stack.splice(i, 1);
+  const i = stack.indexOf(owner)
+  if (i !== -1) stack.splice(i, 1)
 }
 
 /**
@@ -35,7 +35,7 @@ export function removeOverlay(owner: object): void {
  * going silently dead.
  */
 export function isTopOverlay(owner: object): boolean {
-  return stack.length === 0 || stack[stack.length - 1] === owner;
+  return stack.length === 0 || stack[stack.length - 1] === owner
 }
 
 /**
@@ -49,10 +49,10 @@ export function isTopOverlay(owner: object): boolean {
  * case to be lenient about. See keyboard.service.
  */
 export function isOverlayOpen(): boolean {
-  return stack.length > 0;
+  return stack.length > 0
 }
 
 /** Test seam: drop all registrations. */
 export function resetOverlayStack(): void {
-  stack.length = 0;
+  stack.length = 0
 }

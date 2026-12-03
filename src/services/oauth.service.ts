@@ -8,20 +8,13 @@
  * `127.0.0.1` and, best-effort, `[::1]`, so a `localhost` callback lands either way.
  */
 
-import { onOpenUrl, getCurrent } from '@tauri-apps/plugin-deep-link';
-import { open } from '@tauri-apps/plugin-shell';
-import { listen } from '@tauri-apps/api/event';
-import { invokeCommand } from './tauri-api.ts';
-import { checkOutboundHostAllowed } from './git.service.ts';
-import { loggers } from '../utils/logger.ts';
-import type {
-  OAuthProvider,
-  StartOAuthResponse,
-  CallbackResponse,
-  OAuthTokenResponse,
-  PendingOAuth,
-  OAuthFlowState,
-} from '../types/oauth.types';
+import { listen } from '@tauri-apps/api/event'
+import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link'
+import { open } from '@tauri-apps/plugin-shell'
+import type { CallbackResponse, OAuthFlowState, OAuthProvider, OAuthTokenResponse, PendingOAuth, StartOAuthResponse } from '../types/oauth.types'
+import { loggers } from '../utils/logger.ts'
+import { checkOutboundHostAllowed } from './git.service.ts'
+import { invokeCommand } from './tauri-api.ts'
 
 /**
  * OAuth Client IDs for each provider
@@ -38,7 +31,7 @@ const OAUTH_CLIENT_IDS: Partial<Record<OAuthProvider, string>> = {
   // supported by this client).
   azure: '872cd9fa-d31f-45e0-9eab-6e460a02d1f1',
   bitbucket: 'Tv5UjEqLKK7GSYjAJn',
-};
+}
 
 /**
  * OAuth Client Secrets for providers that require them
@@ -61,22 +54,20 @@ const OAUTH_CLIENT_IDS: Partial<Record<OAuthProvider, string>> = {
 const OAUTH_CLIENT_SECRETS: Partial<Record<OAuthProvider, string>> = {
   // Bitbucket requires client secret for token exchange
   bitbucket: 'HAqqaX24y8QSexmnvfbQkEPShUjskmUm',
-};
-
-const log = loggers.oauth;
-
-export const GITHUB_DEVICE_VERIFICATION_URL = 'https://github.com/login/device';
-
-interface GitHubDeviceAuthorization {
-  deviceCode: string;
-  userCode: string;
-  expiresIn: number;
-  interval: number;
 }
 
-type GitHubDevicePoll =
-  | { status: 'pending' | 'slow_down' }
-  | { status: 'complete'; tokens: OAuthTokenResponse };
+const log = loggers.oauth
+
+export const GITHUB_DEVICE_VERIFICATION_URL = 'https://github.com/login/device'
+
+interface GitHubDeviceAuthorization {
+  deviceCode: string
+  userCode: string
+  expiresIn: number
+  interval: number
+}
+
+type GitHubDevicePoll = { status: 'pending' | 'slow_down' } | { status: 'complete'; tokens: OAuthTokenResponse }
 
 /**
  * The host a provider's OAuth endpoints live on, so the remote allowlist has a
@@ -90,19 +81,19 @@ type GitHubDevicePoll =
 function oauthHost(provider: OAuthProvider, instanceUrl?: string): string | null {
   switch (provider) {
     case 'github':
-      return 'https://github.com';
+      return 'https://github.com'
     case 'gitlab':
-      return instanceUrl?.trim() || 'https://gitlab.com';
+      return instanceUrl?.trim() || 'https://gitlab.com'
     case 'azure':
-      return 'https://login.microsoftonline.com';
+      return 'https://login.microsoftonline.com'
     case 'bitbucket':
-      return 'https://bitbucket.org';
+      return 'https://bitbucket.org'
     case 'oidc':
       // An Enterprise SSO issuer is whatever the user configured; without one
       // there is no destination to judge.
-      return instanceUrl?.trim() || null;
+      return instanceUrl?.trim() || null
     default:
-      return null;
+      return null
   }
 }
 
@@ -119,40 +110,31 @@ function oauthHost(provider: OAuthProvider, instanceUrl?: string): string | null
  *
  * Returns null when the step may proceed, or the message to report.
  */
-async function oauthBlockedReason(
-  provider: OAuthProvider,
-  instanceUrl?: string,
-): Promise<string | null> {
-  const host = oauthHost(provider, instanceUrl);
-  const reason = await checkOutboundHostAllowed(host);
-  if (!reason) return null;
-  const where = host ?? 'the sign-in provider';
-  return reason === 'allowlist'
-    ? `Signing in needs ${where}, which is not in your remote allowlist. ` +
-        'Add it in Settings > Security.'
-    : `Signing in needs ${where}, and offline mode is enabled. ` +
-        'Turn it off in Settings > Security.';
+async function oauthBlockedReason(provider: OAuthProvider, instanceUrl?: string): Promise<string | null> {
+  const host = oauthHost(provider, instanceUrl)
+  const reason = await checkOutboundHostAllowed(host)
+  if (!reason) return null
+  const where = host ?? 'the sign-in provider'
+  return reason === 'allowlist' ? `Signing in needs ${where}, which is not in your remote allowlist. ` + 'Add it in Settings > Security.' : `Signing in needs ${where}, and offline mode is enabled. ` + 'Turn it off in Settings > Security.'
 }
 
 /** Currently pending OAuth authentications, keyed by provider to prevent race conditions */
-const pendingAuthByProvider = new Map<OAuthProvider, PendingOAuth>();
+const pendingAuthByProvider = new Map<OAuthProvider, PendingOAuth>()
 
 /** Listeners for OAuth state changes */
-const stateListeners = new Set<(state: OAuthFlowState) => void>();
+const stateListeners = new Set<(state: OAuthFlowState) => void>()
 
 /** Notify all state listeners */
 function notifyStateChange(state: OAuthFlowState): void {
-  stateListeners.forEach((listener) => listener(state));
+  stateListeners.forEach(listener => listener(state))
 }
 
 /**
  * Subscribe to OAuth state changes
  */
-export function onOAuthStateChange(
-  listener: (state: OAuthFlowState) => void
-): () => void {
-  stateListeners.add(listener);
-  return () => stateListeners.delete(listener);
+export function onOAuthStateChange(listener: (state: OAuthFlowState) => void): () => void {
+  stateListeners.add(listener)
+  return () => stateListeners.delete(listener)
 }
 
 /**
@@ -162,33 +144,33 @@ export function onOAuthStateChange(
 export async function initOAuthListener(): Promise<void> {
   // Check if app was launched via deep link
   try {
-    const urls = await getCurrent();
+    const urls = await getCurrent()
     if (urls?.length) {
-      handleDeepLink(urls[0]);
+      handleDeepLink(urls[0])
     }
   } catch (e) {
     // Deep link plugin may not be available in dev mode
-    log.debug('Deep link getCurrent not available:', e);
+    log.debug('Deep link getCurrent not available:', e)
   }
 
   // Listen for deep links while app is running
   try {
     await onOpenUrl((urls: string[]) => {
       if (urls.length) {
-        handleDeepLink(urls[0]);
+        handleDeepLink(urls[0])
       }
-    });
+    })
   } catch (e) {
-    log.debug('Deep link onOpenUrl not available:', e);
+    log.debug('Deep link onOpenUrl not available:', e)
   }
 
   // Also listen for deep links via single-instance plugin (Windows/Linux)
   try {
-    await listen<string>('deep-link', (event) => {
-      handleDeepLink(event.payload);
-    });
+    await listen<string>('deep-link', event => {
+      handleDeepLink(event.payload)
+    })
   } catch (e) {
-    log.debug('Deep link event listener not available:', e);
+    log.debug('Deep link event listener not available:', e)
   }
 }
 
@@ -196,54 +178,54 @@ export async function initOAuthListener(): Promise<void> {
  * OAuth callback deep-link prefixes (see `deep-link.desktop.schemes` in
  * tauri.conf.json).
  */
-export const OAUTH_DEEP_LINK_PREFIXES = ['gitduda://oauth/'] as const;
+export const OAUTH_DEEP_LINK_PREFIXES = ['gitduda://oauth/'] as const
 
 /**
  * The provider segment of an OAuth callback deep link
  * (`<scheme>://oauth/{provider}/callback?…`), or `null` for any other URL.
  */
 export function oauthDeepLinkProvider(url: string): OAuthProvider | null {
-  const prefix = OAUTH_DEEP_LINK_PREFIXES.find((p) => url.startsWith(p));
-  if (!prefix) return null;
-  const segment = url.slice(prefix.length).split(/[/?#]/)[0];
-  return segment ? (segment as OAuthProvider) : null;
+  const prefix = OAUTH_DEEP_LINK_PREFIXES.find(p => url.startsWith(p))
+  if (!prefix) return null
+  const segment = url.slice(prefix.length).split(/[/?#]/)[0]
+  return segment ? (segment as OAuthProvider) : null
 }
 
 /**
  * Handle incoming deep link
  */
 async function handleDeepLink(url: string): Promise<void> {
-  const providerSegment = oauthDeepLinkProvider(url);
+  const providerSegment = oauthDeepLinkProvider(url)
   if (providerSegment === null) {
     // Don't log the raw URL — it may carry sensitive query params (code/state).
-    log.debug('Ignoring non-OAuth deep link');
-    return;
+    log.debug('Ignoring non-OAuth deep link')
+    return
   }
-  log.debug('Received OAuth deep link');
+  log.debug('Received OAuth deep link')
 
-  const pending = pendingAuthByProvider.get(providerSegment);
+  const pending = pendingAuthByProvider.get(providerSegment)
 
   if (!pending?.state) {
-    log.warn('Received OAuth callback but no pending auth for provider:', providerSegment);
-    return;
+    log.warn('Received OAuth callback but no pending auth for provider:', providerSegment)
+    return
   }
 
   try {
     // Parse the URL: gitduda://oauth/{provider}/callback?code=xxx&state=yyy
-    const parsed = new URL(url);
-    const code = parsed.searchParams.get('code');
-    const state = parsed.searchParams.get('state');
-    const error = parsed.searchParams.get('error');
-    const errorDescription = parsed.searchParams.get('error_description');
+    const parsed = new URL(url)
+    const code = parsed.searchParams.get('code')
+    const state = parsed.searchParams.get('state')
+    const error = parsed.searchParams.get('error')
+    const errorDescription = parsed.searchParams.get('error_description')
 
     if (error) {
       notifyStateChange({
         status: 'error',
         error: errorDescription || error,
         provider: pending.provider,
-      });
-      pendingAuthByProvider.delete(pending.provider);
-      return;
+      })
+      pendingAuthByProvider.delete(pending.provider)
+      return
     }
 
     if (!code) {
@@ -251,9 +233,9 @@ async function handleDeepLink(url: string): Promise<void> {
         status: 'error',
         error: 'No authorization code received',
         provider: pending.provider,
-      });
-      pendingAuthByProvider.delete(pending.provider);
-      return;
+      })
+      pendingAuthByProvider.delete(pending.provider)
+      return
     }
 
     // Verify state matches
@@ -262,9 +244,9 @@ async function handleDeepLink(url: string): Promise<void> {
         status: 'error',
         error: 'State mismatch - possible CSRF attack',
         provider: pending.provider,
-      });
-      pendingAuthByProvider.delete(pending.provider);
-      return;
+      })
+      pendingAuthByProvider.delete(pending.provider)
+      return
     }
 
     // Exchange code for tokens. The server holds the PKCE verifier and the
@@ -272,14 +254,14 @@ async function handleDeepLink(url: string): Promise<void> {
     notifyStateChange({
       status: 'exchanging',
       provider: pending.provider,
-    });
+    })
 
-    const tokens = await exchangeCode(pending.provider, state, code);
+    const tokens = await exchangeCode(pending.provider, state, code)
 
     notifyStateChange({
       status: 'success',
       provider: pending.provider,
-    });
+    })
 
     // Dispatch event for the dialog to handle
     window.dispatchEvent(
@@ -289,57 +271,52 @@ async function handleDeepLink(url: string): Promise<void> {
           tokens,
           instanceUrl: pending.instanceUrl,
         },
-      })
-    );
+      }),
+    )
 
-    pendingAuthByProvider.delete(pending.provider);
+    pendingAuthByProvider.delete(pending.provider)
   } catch (e) {
-    log.error('OAuth callback error:', e);
+    log.error('OAuth callback error:', e)
     notifyStateChange({
       status: 'error',
       error: e instanceof Error ? e.message : 'Unknown error',
       provider: pending.provider,
-    });
-    pendingAuthByProvider.delete(pending.provider);
+    })
+    pendingAuthByProvider.delete(pending.provider)
   }
 }
 
 /**
  * Start OAuth flow for a provider
  */
-export async function startOAuth(
-  provider: OAuthProvider,
-  clientId: string,
-  instanceUrl?: string,
-  githubWorkflowAccess?: boolean,
-): Promise<void> {
+export async function startOAuth(provider: OAuthProvider, clientId: string, instanceUrl?: string, githubWorkflowAccess?: boolean): Promise<void> {
   // Before anything else, and in particular before the browser is opened: an
   // authorisation the user cannot then complete is worse than a refusal, since
   // they have already granted a real account access to the app.
-  const blocked = await oauthBlockedReason(provider, instanceUrl);
+  const blocked = await oauthBlockedReason(provider, instanceUrl)
   if (blocked) {
-    log.warn('OAuth sign-in refused by the security gate');
-    notifyStateChange({ status: 'error', error: blocked, provider });
-    return;
+    log.warn('OAuth sign-in refused by the security gate')
+    notifyStateChange({ status: 'error', error: blocked, provider })
+    return
   }
 
   if (provider === 'github') {
-    await startGitHubDeviceFlow(clientId, githubWorkflowAccess);
-    return;
+    await startGitHubDeviceFlow(clientId, githubWorkflowAccess)
+    return
   }
 
   try {
-    notifyStateChange({ status: 'pending', provider });
+    notifyStateChange({ status: 'pending', provider })
 
     const cmdResult = await invokeCommand<StartOAuthResponse>('oauth_get_authorize_url', {
       provider,
       clientId,
       instanceUrl,
-    });
+    })
     if (!cmdResult.success || !cmdResult.data) {
-      throw new Error(cmdResult.error?.message ?? 'Failed to get authorize URL');
+      throw new Error(cmdResult.error?.message ?? 'Failed to get authorize URL')
     }
-    const response = cmdResult.data;
+    const response = cmdResult.data
 
     pendingAuthByProvider.set(provider, {
       provider,
@@ -347,10 +324,10 @@ export async function startOAuth(
       instanceUrl,
       loopbackPort: response.loopbackPort,
       startedAt: Date.now(),
-    });
+    })
 
     // Open the authorization URL in the browser
-    await open(response.authorizeUrl);
+    await open(response.authorizeUrl)
 
     // For providers using loopback server, poll for the callback. Pass this
     // flow's `state` captured HERE (synchronously, before any further await) as
@@ -358,120 +335,113 @@ export async function startOAuth(
     // racy, since a cancel+restart during `await open()` above can replace the
     // pending entry before the poll runs.
     if (response.loopbackPort) {
-      pollLoopbackCallback(provider, response.loopbackPort, response.state).catch((e) => {
-        log.error(`OAuth polling error for ${provider}:`, e);
-        pendingAuthByProvider.delete(provider);
+      pollLoopbackCallback(provider, response.loopbackPort, response.state).catch(e => {
+        log.error(`OAuth polling error for ${provider}:`, e)
+        pendingAuthByProvider.delete(provider)
         notifyStateChange({
           status: 'error',
           error: e instanceof Error ? e.message : 'OAuth polling failed',
           provider,
-        });
-      });
+        })
+      })
     }
   } catch (e) {
-    log.error('Failed to start OAuth:', e);
+    log.error('Failed to start OAuth:', e)
     notifyStateChange({
       status: 'error',
       error: e instanceof Error ? e.message : 'Failed to start OAuth',
       provider,
-    });
+    })
   }
 }
 
 async function startGitHubDeviceFlow(clientId: string, githubWorkflowAccess?: boolean): Promise<void> {
-  const provider = 'github';
-  if (pendingAuthByProvider.has(provider)) return;
+  const provider = 'github'
+  if (pendingAuthByProvider.has(provider)) return
 
   // A device flow has no callback state. Object identity guards against an
   // in-flight response from a cancelled or replaced sign-in.
-  const pending: PendingOAuth = { provider, state: '', startedAt: Date.now() };
-  pendingAuthByProvider.set(provider, pending);
+  const pending: PendingOAuth = { provider, state: '', startedAt: Date.now() }
+  pendingAuthByProvider.set(provider, pending)
   const fail = (error: unknown): void => {
-    if (pendingAuthByProvider.get(provider) !== pending) return;
-    pendingAuthByProvider.delete(provider);
+    if (pendingAuthByProvider.get(provider) !== pending) return
+    pendingAuthByProvider.delete(provider)
     notifyStateChange({
       status: 'error',
       provider,
       error: error instanceof Error ? error.message : 'GitHub sign-in failed',
-    });
-  };
+    })
+  }
 
   try {
-    notifyStateChange({ status: 'pending', provider });
+    notifyStateChange({ status: 'pending', provider })
     const result = await invokeCommand<GitHubDeviceAuthorization>('oauth_start_github_device_flow', {
       clientId,
       githubWorkflowAccess,
-    });
-    if (pendingAuthByProvider.get(provider) !== pending) return;
+    })
+    if (pendingAuthByProvider.get(provider) !== pending) return
     if (!result.success || !result.data) {
-      throw new Error(result.error?.message ?? 'Could not get a GitHub sign-in code');
+      throw new Error(result.error?.message ?? 'Could not get a GitHub sign-in code')
     }
-    const authorization = result.data;
-    const expiresAt = performance.now() + authorization.expiresIn * 1000;
-    notifyStateChange({ status: 'pending', provider, deviceUserCode: authorization.userCode });
-    await open(GITHUB_DEVICE_VERIFICATION_URL);
-    void pollGitHubDeviceFlow(pending, clientId, authorization, expiresAt).catch(fail);
+    const authorization = result.data
+    const expiresAt = performance.now() + authorization.expiresIn * 1000
+    notifyStateChange({ status: 'pending', provider, deviceUserCode: authorization.userCode })
+    await open(GITHUB_DEVICE_VERIFICATION_URL)
+    void pollGitHubDeviceFlow(pending, clientId, authorization, expiresAt).catch(fail)
   } catch (error) {
-    fail(error);
+    fail(error)
   }
 }
 
-async function pollGitHubDeviceFlow(
-  pending: PendingOAuth,
-  clientId: string,
-  authorization: GitHubDeviceAuthorization,
-  expiresAt: number,
-): Promise<void> {
-  const { provider } = pending;
-  let intervalMs = Math.max(1, authorization.interval) * 1000;
+async function pollGitHubDeviceFlow(pending: PendingOAuth, clientId: string, authorization: GitHubDeviceAuthorization, expiresAt: number): Promise<void> {
+  const { provider } = pending
+  let intervalMs = Math.max(1, authorization.interval) * 1000
   while (pendingAuthByProvider.get(provider) === pending) {
-    await new Promise(resolve => setTimeout(resolve, Math.max(0, Math.min(intervalMs, expiresAt - performance.now()))));
-    if (pendingAuthByProvider.get(provider) !== pending) return;
-    if (performance.now() >= expiresAt) throw new Error('GitHub sign-in code expired. Sign in again.');
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, Math.min(intervalMs, expiresAt - performance.now()))))
+    if (pendingAuthByProvider.get(provider) !== pending) return
+    if (performance.now() >= expiresAt) throw new Error('GitHub sign-in code expired. Sign in again.')
 
     const result = await invokeCommand<GitHubDevicePoll>('oauth_poll_github_device_flow', {
       clientId,
       deviceCode: authorization.deviceCode,
-    });
-    if (pendingAuthByProvider.get(provider) !== pending) return;
+    })
+    if (pendingAuthByProvider.get(provider) !== pending) return
     if (!result.success || !result.data) {
-      throw new Error(result.error?.message ?? 'GitHub could not complete sign-in');
+      throw new Error(result.error?.message ?? 'GitHub could not complete sign-in')
     }
     if (result.data.status === 'complete') {
-      pendingAuthByProvider.delete(provider);
-      notifyStateChange({ status: 'success', provider });
-      window.dispatchEvent(new CustomEvent('oauth-complete', {
-        detail: { provider, tokens: result.data.tokens },
-      }));
-      return;
+      pendingAuthByProvider.delete(provider)
+      notifyStateChange({ status: 'success', provider })
+      window.dispatchEvent(
+        new CustomEvent('oauth-complete', {
+          detail: { provider, tokens: result.data.tokens },
+        }),
+      )
+      return
     }
-    if (result.data.status === 'slow_down') intervalMs += 5000;
+    if (result.data.status === 'slow_down') intervalMs += 5000
   }
 }
 
 /**
  * Poll for loopback callback (works for GitHub, GitLab, and any provider using loopback server)
  */
-async function pollLoopbackCallback(
-  provider: OAuthProvider,
-  port: number,
-  expectedState: string,
-): Promise<void> {
+async function pollLoopbackCallback(provider: OAuthProvider, port: number, expectedState: string): Promise<void> {
   try {
     // Wait for the callback on the loopback server. The backend validates the
     // provider-echoed `state` against the pending flow before returning (M11).
     const callbackResult = await invokeCommand<CallbackResponse>('oauth_wait_for_callback', {
       port,
-    });
+    })
     if (!callbackResult.success || !callbackResult.data) {
-      throw new Error(callbackResult.error?.message ?? 'Failed to receive OAuth callback');
+      throw new Error(callbackResult.error?.message ?? 'Failed to receive OAuth callback')
     }
-    const { code, state } = callbackResult.data;
+    const { code, state } = callbackResult.data
 
     // Re-check in case user cancelled while waiting for callback
-    const current = pendingAuthByProvider.get(provider);
+    const current = pendingAuthByProvider.get(provider)
     if (!current) {
-      return; // User cancelled or timeout
+      return // User cancelled or timeout
     }
 
     // If the flow THIS poll started was superseded (the user cancelled and
@@ -481,29 +451,29 @@ async function pollLoopbackCallback(
     // "state mismatch" for the user's real, in-progress sign-in. Identity comes
     // from `expectedState` (captured at start), not a racy re-read.
     if (current.state !== expectedState) {
-      return;
+      return
     }
 
     // Guard against stale/overlapping flows: the callback's state must match the
     // flow we started for this provider. The backend validates state too, but
     // checking here avoids exchanging the wrong flow when callbacks interleave.
     if (state !== current.state) {
-      pendingAuthByProvider.delete(provider);
+      pendingAuthByProvider.delete(provider)
       notifyStateChange({
         status: 'error',
         error: 'OAuth state mismatch — ignoring a stale or unexpected callback',
         provider,
-      });
-      return;
+      })
+      return
     }
 
     notifyStateChange({
       status: 'exchanging',
       provider,
-    });
+    })
 
     // Server derives verifier/redirect/instance from the stored flow keyed by state.
-    const tokens = await exchangeCode(provider, state, code);
+    const tokens = await exchangeCode(provider, state, code)
 
     // The user may have cancelled — or cancelled AND restarted — during the token
     // exchange network round-trip (after the pre-exchange re-check above). If the
@@ -511,15 +481,15 @@ async function pollLoopbackCallback(
     // newer flow (different state), do NOT dispatch: otherwise this abandoned
     // flow's tokens would surface as if they belonged to the current flow. Only
     // delete our own entry (the still-current flow below); leave a newer one alone.
-    const afterExchange = pendingAuthByProvider.get(provider);
+    const afterExchange = pendingAuthByProvider.get(provider)
     if (!afterExchange || afterExchange.state !== state) {
-      return;
+      return
     }
 
     notifyStateChange({
       status: 'success',
       provider,
-    });
+    })
 
     window.dispatchEvent(
       new CustomEvent('oauth-complete', {
@@ -528,12 +498,12 @@ async function pollLoopbackCallback(
           tokens,
           instanceUrl: current.instanceUrl,
         },
-      })
-    );
+      }),
+    )
 
-    pendingAuthByProvider.delete(provider);
+    pendingAuthByProvider.delete(provider)
   } catch (e) {
-    log.error(`${provider} OAuth error:`, e);
+    log.error(`${provider} OAuth error:`, e)
     // Same guard as the success path: only surface/clean up if the flow THIS poll
     // served is still the current one. `cancelOAuth` aborts the backend wait via
     // `oauth_cancel_flow`, so the abandoned wait rejects promptly — often while
@@ -541,16 +511,16 @@ async function pollLoopbackCallback(
     // error must NOT fire a spurious error for the new flow or delete the new
     // flow's pending entry (which would silently drop the user's real,
     // in-progress sign-in).
-    const current = pendingAuthByProvider.get(provider);
+    const current = pendingAuthByProvider.get(provider)
     if (!current || current.state !== expectedState) {
-      return;
+      return
     }
     notifyStateChange({
       status: 'error',
       error: e instanceof Error ? e.message : `${provider} OAuth failed`,
       provider,
-    });
-    pendingAuthByProvider.delete(provider);
+    })
+    pendingAuthByProvider.delete(provider)
   }
 }
 
@@ -562,43 +532,36 @@ async function pollLoopbackCallback(
  * only supplies `state`, `code`, and the embedded client credentials. The
  * `provider` argument is used solely to look up those client credentials.
  */
-export async function exchangeCode(
-  provider: OAuthProvider,
-  state: string,
-  code: string
-): Promise<OAuthTokenResponse> {
+export async function exchangeCode(provider: OAuthProvider, state: string, code: string): Promise<OAuthTokenResponse> {
   // The instance/issuer for this flow is held with the pending entry — the
   // caller only carries `state` and `code`.
-  const blocked = await oauthBlockedReason(
-    provider,
-    pendingAuthByProvider.get(provider)?.instanceUrl,
-  );
-  if (blocked) throw new Error(blocked);
+  const blocked = await oauthBlockedReason(provider, pendingAuthByProvider.get(provider)?.instanceUrl)
+  if (blocked) throw new Error(blocked)
 
   // Get client ID and secret from config
-  const clientId = getClientId(provider);
-  const clientSecret = getClientSecret(provider);
+  const clientId = getClientId(provider)
+  const clientSecret = getClientSecret(provider)
 
   const cmdResult = await invokeCommand<OAuthTokenResponse>('oauth_exchange_code', {
     state,
     code,
     clientId,
     clientSecret,
-  });
+  })
   if (!cmdResult.success || !cmdResult.data) {
-    throw new Error(cmdResult.error?.message ?? 'Failed to exchange OAuth code');
+    throw new Error(cmdResult.error?.message ?? 'Failed to exchange OAuth code')
   }
 
-  const result = cmdResult.data;
+  const result = cmdResult.data
 
   // Handle both camelCase and snake_case field names (Rust serde serialization edge case)
   const rawResult = result as OAuthTokenResponse & {
-    access_token?: string;
-    refresh_token?: string;
-    expires_in?: number;
-    token_type?: string;
-    id_token?: string;
-  };
+    access_token?: string
+    refresh_token?: string
+    expires_in?: number
+    token_type?: string
+    id_token?: string
+  }
   const normalizedResult: OAuthTokenResponse = {
     accessToken: rawResult.accessToken || rawResult.access_token || '',
     refreshToken: rawResult.refreshToken || rawResult.refresh_token,
@@ -608,26 +571,22 @@ export async function exchangeCode(
     // Preserve the OIDC ID token — it's the only source of user identity for
     // Enterprise SSO accounts (decoded in the OIDC dialog for the cached user).
     idToken: rawResult.idToken || rawResult.id_token,
-  };
+  }
 
-  return normalizedResult;
+  return normalizedResult
 }
 
 /**
  * Refresh an OAuth token
  */
-export async function refreshToken(
-  provider: OAuthProvider,
-  refreshTokenValue: string,
-  instanceUrl?: string
-): Promise<OAuthTokenResponse> {
-  const blocked = await oauthBlockedReason(provider, instanceUrl);
-  if (blocked) throw new Error(blocked);
+export async function refreshToken(provider: OAuthProvider, refreshTokenValue: string, instanceUrl?: string): Promise<OAuthTokenResponse> {
+  const blocked = await oauthBlockedReason(provider, instanceUrl)
+  if (blocked) throw new Error(blocked)
 
-  const clientId = getClientId(provider);
+  const clientId = getClientId(provider)
   // Bitbucket authenticates refresh with a client secret. GitHub device flow
   // and the public PKCE clients (GitLab, Entra) send only the client id.
-  const clientSecret = getClientSecret(provider);
+  const clientSecret = getClientSecret(provider)
 
   const result = await invokeCommand<OAuthTokenResponse>('oauth_refresh_token', {
     provider,
@@ -635,20 +594,20 @@ export async function refreshToken(
     clientId,
     clientSecret,
     instanceUrl,
-  });
+  })
   if (!result.success || !result.data) {
-    throw new Error(result.error?.message ?? 'Failed to refresh OAuth token');
+    throw new Error(result.error?.message ?? 'Failed to refresh OAuth token')
   }
 
   // Normalize snake_case/camelCase like exchangeCode (serde edge case),
   // so callers reliably read accessToken/refreshToken/expiresIn.
   const raw = result.data as OAuthTokenResponse & {
-    access_token?: string;
-    refresh_token?: string;
-    expires_in?: number;
-    token_type?: string;
-    id_token?: string;
-  };
+    access_token?: string
+    refresh_token?: string
+    expires_in?: number
+    token_type?: string
+    id_token?: string
+  }
   return {
     accessToken: raw.accessToken || raw.access_token || '',
     refreshToken: raw.refreshToken || raw.refresh_token,
@@ -656,7 +615,7 @@ export async function refreshToken(
     tokenType: raw.tokenType || raw.token_type || 'bearer',
     scope: raw.scope,
     idToken: raw.idToken || raw.id_token,
-  };
+  }
 }
 
 /**
@@ -669,18 +628,18 @@ export async function refreshToken(
  * until that timeout, so it is not surfaced to the user.
  */
 function releaseLoopbackServer(pending: PendingOAuth): void {
-  const port = pending.loopbackPort;
-  if (port === undefined) return;
+  const port = pending.loopbackPort
+  if (port === undefined) return
   void invokeCommand('oauth_cancel_flow', { port }).then(
-    (result) => {
+    result => {
       if (!result.success) {
-        log.debug(`Failed to release OAuth loopback server on port ${port}:`, result.error?.message);
+        log.debug(`Failed to release OAuth loopback server on port ${port}:`, result.error?.message)
       }
     },
-    (e) => {
-      log.debug(`Failed to release OAuth loopback server on port ${port}:`, e);
-    }
-  );
+    e => {
+      log.debug(`Failed to release OAuth loopback server on port ${port}:`, e)
+    },
+  )
 }
 
 /**
@@ -688,19 +647,19 @@ function releaseLoopbackServer(pending: PendingOAuth): void {
  */
 export function cancelOAuth(provider?: OAuthProvider): void {
   if (provider) {
-    const pending = pendingAuthByProvider.get(provider);
+    const pending = pendingAuthByProvider.get(provider)
     if (pending) {
-      notifyStateChange({ status: 'idle', provider });
-      pendingAuthByProvider.delete(provider);
-      releaseLoopbackServer(pending);
+      notifyStateChange({ status: 'idle', provider })
+      pendingAuthByProvider.delete(provider)
+      releaseLoopbackServer(pending)
     }
   } else {
-    const cancelled = [...pendingAuthByProvider.values()];
+    const cancelled = [...pendingAuthByProvider.values()]
     for (const [p] of pendingAuthByProvider) {
-      notifyStateChange({ status: 'idle', provider: p });
+      notifyStateChange({ status: 'idle', provider: p })
     }
-    pendingAuthByProvider.clear();
-    cancelled.forEach(releaseLoopbackServer);
+    pendingAuthByProvider.clear()
+    cancelled.forEach(releaseLoopbackServer)
   }
 }
 
@@ -708,36 +667,36 @@ export function cancelOAuth(provider?: OAuthProvider): void {
  * Check if an OAuth flow is pending
  */
 export function isPendingOAuth(): boolean {
-  return pendingAuthByProvider.size > 0;
+  return pendingAuthByProvider.size > 0
 }
 
 /**
  * Get the pending OAuth provider
  */
 export function getPendingProvider(): OAuthProvider | null {
-  const first = pendingAuthByProvider.keys().next();
-  return first.done ? null : first.value;
+  const first = pendingAuthByProvider.keys().next()
+  return first.done ? null : first.value
 }
 
 /**
  * Get client ID for a provider
  */
 export function getClientId(provider: OAuthProvider): string {
-  return OAUTH_CLIENT_IDS[provider] || '';
+  return OAUTH_CLIENT_IDS[provider] || ''
 }
 
 /**
  * Get client secret for a provider (if required)
  */
 export function getClientSecret(provider: OAuthProvider): string | undefined {
-  return OAUTH_CLIENT_SECRETS[provider];
+  return OAUTH_CLIENT_SECRETS[provider]
 }
 
 /**
  * Check if OAuth is configured for a provider
  */
 export function isOAuthConfigured(provider: OAuthProvider): boolean {
-  return !!getClientId(provider);
+  return !!getClientId(provider)
 }
 
 // ========================================================================
@@ -745,19 +704,19 @@ export function isOAuthConfigured(provider: OAuthProvider): boolean {
 // ========================================================================
 
 export interface OidcDiscovery {
-  authorizationEndpoint: string;
-  tokenEndpoint: string;
-  jwksUri: string | null;
-  issuer: string;
-  scopesSupported: string[];
+  authorizationEndpoint: string
+  tokenEndpoint: string
+  jwksUri: string | null
+  issuer: string
+  scopesSupported: string[]
 }
 
 export interface OidcUserInfo {
-  sub: string;
-  email: string | null;
-  name: string | null;
-  preferredUsername: string | null;
-  picture: string | null;
+  sub: string
+  email: string | null
+  name: string | null
+  preferredUsername: string | null
+  picture: string | null
 }
 
 /**
@@ -767,23 +726,23 @@ export async function discoverOidcProvider(issuerUrl: string): Promise<OidcDisco
   // The issuer's `.well-known/openid-configuration` is a real outbound
   // request. The backend guards it too; refusing here keeps the message the
   // same as every other step of the flow.
-  const blocked = await oauthBlockedReason('oidc', issuerUrl);
-  if (blocked) throw new Error(blocked);
+  const blocked = await oauthBlockedReason('oidc', issuerUrl)
+  if (blocked) throw new Error(blocked)
 
-  const result = await invokeCommand<OidcDiscovery>('discover_oidc_provider', { issuerUrl });
+  const result = await invokeCommand<OidcDiscovery>('discover_oidc_provider', { issuerUrl })
   if (!result.success || !result.data) {
-    throw new Error(result.error?.message ?? 'Failed to discover OIDC provider');
+    throw new Error(result.error?.message ?? 'Failed to discover OIDC provider')
   }
-  return result.data;
+  return result.data
 }
 
 /**
  * Decode an OIDC ID token to extract user identity
  */
 export async function decodeOidcIdToken(idToken: string): Promise<OidcUserInfo> {
-  const result = await invokeCommand<OidcUserInfo>('decode_oidc_id_token', { idToken });
+  const result = await invokeCommand<OidcUserInfo>('decode_oidc_id_token', { idToken })
   if (!result.success || !result.data) {
-    throw new Error(result.error?.message ?? 'Failed to decode OIDC ID token');
+    throw new Error(result.error?.message ?? 'Failed to decode OIDC ID token')
   }
-  return result.data;
+  return result.data
 }

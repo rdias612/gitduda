@@ -1,14 +1,6 @@
-import { test, expect } from '@playwright/test';
-import { setupOpenRepository } from '../fixtures/tauri-mock';
-import {
-  startCommandCapture,
-  findCommand,
-  waitForCommand,
-  injectCommandError,
-  injectCommandMock,
-  openViaCommandPalette,
-  autoConfirmDialogs,
-} from '../fixtures/test-helpers';
+import { expect, test } from '@playwright/test'
+import { setupOpenRepository } from '../fixtures/tauri-mock'
+import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, openViaCommandPalette, startCommandCapture, waitForCommand } from '../fixtures/test-helpers'
 
 /**
  * E2E tests for Bisect Dialog
@@ -22,13 +14,13 @@ import {
 
 /** Open the bisect dialog via the command palette */
 async function openBisectDialog(page: import('@playwright/test').Page) {
-  await openViaCommandPalette(page, 'bisect');
-  await page.locator('gn-bisect-dialog .dialog').waitFor({ state: 'visible' });
+  await openViaCommandPalette(page, 'bisect')
+  await page.locator('gn-bisect-dialog .dialog').waitFor({ state: 'visible' })
 }
 
 test.describe('Bisect Dialog - Setup State', () => {
   test.beforeEach(async ({ page }) => {
-    await setupOpenRepository(page);
+    await setupOpenRepository(page)
 
     // Mock bisect commands to return inactive status initially
     await injectCommandMock(page, {
@@ -67,98 +59,98 @@ test.describe('Bisect Dialog - Setup State', () => {
         parentIds: [],
         timestamp: Math.floor(Date.now() / 1000),
       },
-    });
-  });
+    })
+  })
 
   test('dialog opens and shows setup state with bad/good commit inputs', async ({ page }) => {
-    await openBisectDialog(page);
+    await openBisectDialog(page)
 
-    const dialog = page.locator('gn-bisect-dialog .dialog');
-    await expect(dialog).toBeVisible();
+    const dialog = page.locator('gn-bisect-dialog .dialog')
+    await expect(dialog).toBeVisible()
 
     // Should show "Git Bisect" title
-    const title = page.locator('gn-bisect-dialog .dialog-title');
-    await expect(title).toContainText('Git Bisect');
+    const title = page.locator('gn-bisect-dialog .dialog-title')
+    await expect(title).toContainText('Git Bisect')
 
     // Should have Bad Commit and Good Commit sections
-    const badSection = page.locator('gn-bisect-dialog h3', { hasText: 'Bad Commit' });
-    const goodSection = page.locator('gn-bisect-dialog h3', { hasText: 'Good Commit' });
-    await expect(badSection).toBeVisible();
-    await expect(goodSection).toBeVisible();
+    const badSection = page.locator('gn-bisect-dialog h3', { hasText: 'Bad Commit' })
+    const goodSection = page.locator('gn-bisect-dialog h3', { hasText: 'Good Commit' })
+    await expect(badSection).toBeVisible()
+    await expect(goodSection).toBeVisible()
 
     // Should have two input fields
-    const inputs = page.locator('gn-bisect-dialog .commit-input input');
-    await expect(inputs).toHaveCount(2);
-  });
+    const inputs = page.locator('gn-bisect-dialog .commit-input input')
+    await expect(inputs).toHaveCount(2)
+  })
 
   test('Start Bisect button is disabled without both inputs', async ({ page }) => {
-    await openBisectDialog(page);
+    await openBisectDialog(page)
 
-    const startBtn = page.locator('gn-bisect-dialog .btn-primary', { hasText: 'Start Bisect' });
-    await expect(startBtn).toBeDisabled();
-  });
+    const startBtn = page.locator('gn-bisect-dialog .btn-primary', { hasText: 'Start Bisect' })
+    await expect(startBtn).toBeDisabled()
+  })
 
   test('filling both inputs enables Start Bisect button', async ({ page }) => {
-    await openBisectDialog(page);
+    await openBisectDialog(page)
 
     // Fill in bad commit
-    const badInput = page.locator('gn-bisect-dialog .commit-input input').first();
-    await badInput.fill('HEAD');
+    const badInput = page.locator('gn-bisect-dialog .commit-input input').first()
+    await badInput.fill('HEAD')
 
     // Fill in good commit
-    const goodInput = page.locator('gn-bisect-dialog .commit-input input').nth(1);
-    await goodInput.fill('abc123');
+    const goodInput = page.locator('gn-bisect-dialog .commit-input input').nth(1)
+    await goodInput.fill('abc123')
 
     // Start button should be enabled
-    const startBtn = page.locator('gn-bisect-dialog .btn-primary', { hasText: 'Start Bisect' });
-    await expect(startBtn).toBeEnabled();
-  });
+    const startBtn = page.locator('gn-bisect-dialog .btn-primary', { hasText: 'Start Bisect' })
+    await expect(startBtn).toBeEnabled()
+  })
 
   test('clicking Start Bisect calls bisect_start and transitions to in-progress', async ({ page }) => {
-    await startCommandCapture(page);
-    await openBisectDialog(page);
+    await startCommandCapture(page)
+    await openBisectDialog(page)
 
     // Fill inputs
-    const badInput = page.locator('gn-bisect-dialog .commit-input input').first();
-    await badInput.fill('HEAD');
-    const goodInput = page.locator('gn-bisect-dialog .commit-input input').nth(1);
-    await goodInput.fill('abc123');
+    const badInput = page.locator('gn-bisect-dialog .commit-input input').first()
+    await badInput.fill('HEAD')
+    const goodInput = page.locator('gn-bisect-dialog .commit-input input').nth(1)
+    await goodInput.fill('abc123')
 
     // Click Start
-    const startBtn = page.locator('gn-bisect-dialog .btn-primary', { hasText: 'Start Bisect' });
-    await startBtn.click();
+    const startBtn = page.locator('gn-bisect-dialog .btn-primary', { hasText: 'Start Bisect' })
+    await startBtn.click()
 
-    await waitForCommand(page, 'bisect_start');
+    await waitForCommand(page, 'bisect_start')
 
-    const commands = await findCommand(page, 'bisect_start');
-    expect(commands.length).toBeGreaterThanOrEqual(1);
+    const commands = await findCommand(page, 'bisect_start')
+    expect(commands.length).toBeGreaterThanOrEqual(1)
 
     // Verify args contain bad and good commits
-    const args = commands[0].args as { badCommit?: string; goodCommit?: string };
-    expect(args.badCommit).toBe('HEAD');
-    expect(args.goodCommit).toBe('abc123');
+    const args = commands[0].args as { badCommit?: string; goodCommit?: string }
+    expect(args.badCommit).toBe('HEAD')
+    expect(args.goodCommit).toBe('abc123')
 
     // Should transition to in-progress state showing current commit
-    const currentCommitLabel = page.locator('gn-bisect-dialog .current-commit-label');
-    await expect(currentCommitLabel).toBeVisible();
-    await expect(currentCommitLabel).toContainText('Current Commit');
-  });
+    const currentCommitLabel = page.locator('gn-bisect-dialog .current-commit-label')
+    await expect(currentCommitLabel).toBeVisible()
+    await expect(currentCommitLabel).toContainText('Current Commit')
+  })
 
   test('Cancel button closes dialog', async ({ page }) => {
-    await openBisectDialog(page);
+    await openBisectDialog(page)
 
-    const cancelBtn = page.locator('gn-bisect-dialog .btn-secondary', { hasText: 'Cancel' });
-    await cancelBtn.click();
+    const cancelBtn = page.locator('gn-bisect-dialog .btn-secondary', { hasText: 'Cancel' })
+    await cancelBtn.click()
 
     // Dialog should close (no longer visible)
-    const dialog = page.locator('gn-bisect-dialog .dialog');
-    await expect(dialog).not.toBeVisible();
-  });
-});
+    const dialog = page.locator('gn-bisect-dialog .dialog')
+    await expect(dialog).not.toBeVisible()
+  })
+})
 
 test.describe('Bisect Dialog - In-Progress State', () => {
   test.beforeEach(async ({ page }) => {
-    await setupOpenRepository(page);
+    await setupOpenRepository(page)
 
     // Mock bisect status as already in-progress
     await injectCommandMock(page, {
@@ -242,87 +234,87 @@ test.describe('Bisect Dialog - In-Progress State', () => {
         culprit: null,
         message: 'Bisect reset',
       },
-    });
-  });
+    })
+  })
 
   test('shows current commit info with OID and message', async ({ page }) => {
-    await openBisectDialog(page);
+    await openBisectDialog(page)
 
     // Should display the current commit OID (truncated to first 12 chars)
-    const commitOid = page.locator('gn-bisect-dialog .current-commit-oid');
-    await expect(commitOid).toBeVisible();
-    await expect(commitOid).toContainText('test123abc45');
+    const commitOid = page.locator('gn-bisect-dialog .current-commit-oid')
+    await expect(commitOid).toBeVisible()
+    await expect(commitOid).toContainText('test123abc45')
 
     // Should display the commit message
-    const commitMessage = page.locator('gn-bisect-dialog .current-commit-message');
-    await expect(commitMessage).toBeVisible();
-    await expect(commitMessage).toContainText('Test commit to evaluate');
-  });
+    const commitMessage = page.locator('gn-bisect-dialog .current-commit-message')
+    await expect(commitMessage).toBeVisible()
+    await expect(commitMessage).toContainText('Test commit to evaluate')
+  })
 
   test('shows progress stats (commits left, steps taken, total steps)', async ({ page }) => {
-    await openBisectDialog(page);
+    await openBisectDialog(page)
 
-    const statValues = page.locator('gn-bisect-dialog .progress-stat-value');
+    const statValues = page.locator('gn-bisect-dialog .progress-stat-value')
     // Should have at least 3 stat values
-    await expect(statValues.first()).toBeVisible();
-    const count = await statValues.count();
-    expect(count).toBeGreaterThanOrEqual(3);
-  });
+    await expect(statValues.first()).toBeVisible()
+    const count = await statValues.count()
+    expect(count).toBeGreaterThanOrEqual(3)
+  })
 
   test('shows Good, Bad, and Skip action buttons', async ({ page }) => {
-    await openBisectDialog(page);
+    await openBisectDialog(page)
 
-    const goodBtn = page.locator('gn-bisect-dialog .action-btn.good');
-    const badBtn = page.locator('gn-bisect-dialog .action-btn.bad');
-    const skipBtn = page.locator('gn-bisect-dialog .action-btn.skip');
+    const goodBtn = page.locator('gn-bisect-dialog .action-btn.good')
+    const badBtn = page.locator('gn-bisect-dialog .action-btn.bad')
+    const skipBtn = page.locator('gn-bisect-dialog .action-btn.skip')
 
-    await expect(goodBtn).toBeVisible();
-    await expect(badBtn).toBeVisible();
-    await expect(skipBtn).toBeVisible();
+    await expect(goodBtn).toBeVisible()
+    await expect(badBtn).toBeVisible()
+    await expect(skipBtn).toBeVisible()
 
-    await expect(goodBtn).toContainText('Good');
-    await expect(badBtn).toContainText('Bad');
-    await expect(skipBtn).toContainText('Skip');
-  });
+    await expect(goodBtn).toContainText('Good')
+    await expect(badBtn).toContainText('Bad')
+    await expect(skipBtn).toContainText('Skip')
+  })
 
   test('Abort Bisect button calls bisect_reset and closes the dialog', async ({ page }) => {
-    await startCommandCapture(page);
-    await openBisectDialog(page);
+    await startCommandCapture(page)
+    await openBisectDialog(page)
 
     // Verify we start in the in-progress state with action buttons visible
-    await expect(page.locator('gn-bisect-dialog .action-btn.good')).toBeVisible();
+    await expect(page.locator('gn-bisect-dialog .action-btn.good')).toBeVisible()
 
-    const abortBtn = page.locator('gn-bisect-dialog .btn-danger', { hasText: 'Abort Bisect' });
-    await expect(abortBtn).toBeVisible();
+    const abortBtn = page.locator('gn-bisect-dialog .btn-danger', { hasText: 'Abort Bisect' })
+    await expect(abortBtn).toBeVisible()
     // Aborting now asks first — a bisect session is many deliberate good/bad
     // decisions and nothing in git records them.
-    await autoConfirmDialogs(page);
-    await abortBtn.click();
+    await autoConfirmDialogs(page)
+    await abortBtn.click()
 
-    await waitForCommand(page, 'bisect_reset');
+    await waitForCommand(page, 'bisect_reset')
 
-    const commands = await findCommand(page, 'bisect_reset');
-    expect(commands.length).toBeGreaterThanOrEqual(1);
+    const commands = await findCommand(page, 'bisect_reset')
+    expect(commands.length).toBeGreaterThanOrEqual(1)
 
     // Verify the dialog closes after aborting bisect (handleReset dispatches 'bisect-complete')
-    await expect(page.locator('gn-bisect-dialog .dialog')).not.toBeVisible({ timeout: 5000 });
-  });
+    await expect(page.locator('gn-bisect-dialog .dialog')).not.toBeVisible({ timeout: 5000 })
+  })
 
   test('shows bisect history log', async ({ page }) => {
-    await openBisectDialog(page);
+    await openBisectDialog(page)
 
-    const logTitle = page.locator('gn-bisect-dialog .bisect-log-title');
-    await expect(logTitle).toBeVisible();
-    await expect(logTitle).toContainText('Bisect History');
+    const logTitle = page.locator('gn-bisect-dialog .bisect-log-title')
+    await expect(logTitle).toBeVisible()
+    await expect(logTitle).toContainText('Bisect History')
 
-    const logEntries = page.locator('gn-bisect-dialog .bisect-log-entry');
-    await expect(logEntries).toHaveCount(2);
-  });
-});
+    const logEntries = page.locator('gn-bisect-dialog .bisect-log-entry')
+    await expect(logEntries).toHaveCount(2)
+  })
+})
 
 test.describe('Bisect Dialog - Complete State', () => {
   test.beforeEach(async ({ page }) => {
-    await setupOpenRepository(page);
+    await setupOpenRepository(page)
 
     // Mock bisect as completing with a culprit found
     await injectCommandMock(page, {
@@ -384,8 +376,8 @@ test.describe('Bisect Dialog - Complete State', () => {
         parentIds: [],
         timestamp: Math.floor(Date.now() / 1000),
       },
-    });
-  });
+    })
+  })
 
   test('marking good that finds culprit shows Bug-Introducing Commit Found', async ({ page }) => {
     // Override to in-progress first to trigger good -> culprit
@@ -444,32 +436,32 @@ test.describe('Bisect Dialog - Complete State', () => {
         culprit: null,
         message: 'Reset',
       },
-    });
+    })
 
-    await openBisectDialog(page);
+    await openBisectDialog(page)
 
     // Click Good to trigger culprit detection
-    const goodBtn = page.locator('gn-bisect-dialog .action-btn.good');
-    await goodBtn.click();
+    const goodBtn = page.locator('gn-bisect-dialog .action-btn.good')
+    await goodBtn.click()
 
-    const culpritCard = page.locator('gn-bisect-dialog .culprit-card');
-    await expect(culpritCard).toBeVisible();
+    const culpritCard = page.locator('gn-bisect-dialog .culprit-card')
+    await expect(culpritCard).toBeVisible()
 
     // Should show "Bug-Introducing Commit Found"
-    const culpritTitle = page.locator('gn-bisect-dialog .culprit-title');
-    await expect(culpritTitle).toContainText('Bug-Introducing Commit Found');
+    const culpritTitle = page.locator('gn-bisect-dialog .culprit-title')
+    await expect(culpritTitle).toContainText('Bug-Introducing Commit Found')
 
     // Should show culprit OID and summary
-    const culpritOid = page.locator('gn-bisect-dialog .culprit-oid');
-    await expect(culpritOid).toContainText('culprit_abc123def456');
+    const culpritOid = page.locator('gn-bisect-dialog .culprit-oid')
+    await expect(culpritOid).toContainText('culprit_abc123def456')
 
-    const culpritSummary = page.locator('gn-bisect-dialog .culprit-summary');
-    await expect(culpritSummary).toContainText('This commit introduced the bug');
+    const culpritSummary = page.locator('gn-bisect-dialog .culprit-summary')
+    await expect(culpritSummary).toContainText('This commit introduced the bug')
 
     // Should show Finish button instead of action buttons
-    const finishBtn = page.locator('gn-bisect-dialog .btn-primary', { hasText: 'Finish' });
-    await expect(finishBtn).toBeVisible();
-  });
+    const finishBtn = page.locator('gn-bisect-dialog .btn-primary', { hasText: 'Finish' })
+    await expect(finishBtn).toBeVisible()
+  })
 
   test('Finish button resets bisect and returns to setup', async ({ page }) => {
     // Same setup as above to get to complete state
@@ -523,27 +515,27 @@ test.describe('Bisect Dialog - Complete State', () => {
         culprit: null,
         message: 'Reset',
       },
-    });
+    })
 
-    await startCommandCapture(page);
-    await openBisectDialog(page);
+    await startCommandCapture(page)
+    await openBisectDialog(page)
 
     // Get to complete state
-    const goodBtn = page.locator('gn-bisect-dialog .action-btn.good');
-    await goodBtn.click();
+    const goodBtn = page.locator('gn-bisect-dialog .action-btn.good')
+    await goodBtn.click()
 
-    const finishBtn = page.locator('gn-bisect-dialog .btn-primary', { hasText: 'Finish' });
-    await expect(finishBtn).toBeVisible();
-    await finishBtn.click();
+    const finishBtn = page.locator('gn-bisect-dialog .btn-primary', { hasText: 'Finish' })
+    await expect(finishBtn).toBeVisible()
+    await finishBtn.click()
 
-    await waitForCommand(page, 'bisect_reset');
+    await waitForCommand(page, 'bisect_reset')
 
-    const commands = await findCommand(page, 'bisect_reset');
-    expect(commands.length).toBeGreaterThanOrEqual(1);
+    const commands = await findCommand(page, 'bisect_reset')
+    expect(commands.length).toBeGreaterThanOrEqual(1)
 
     // Verify the dialog closes after finishing bisect
-    await expect(page.locator('gn-bisect-dialog .dialog')).not.toBeVisible({ timeout: 5000 });
-  });
+    await expect(page.locator('gn-bisect-dialog .dialog')).not.toBeVisible({ timeout: 5000 })
+  })
 
   // The session stays active in git until Finish runs `bisect reset`, so a
   // dialog closed at the result screen (X, Escape, overlay click) must reopen
@@ -566,20 +558,16 @@ test.describe('Bisect Dialog - Complete State', () => {
           email: 'test@example.com',
         },
       },
-    });
+    })
 
     // No Good/Bad clicks: this is the reopen path, straight from status.
-    await openBisectDialog(page);
+    await openBisectDialog(page)
 
-    await expect(page.locator('gn-bisect-dialog .culprit-card')).toBeVisible();
-    await expect(page.locator('gn-bisect-dialog .culprit-oid')).toContainText(
-      'culprit_abc123def456'
-    );
-    await expect(
-      page.locator('gn-bisect-dialog .btn-primary', { hasText: 'Finish' })
-    ).toBeVisible();
-    await expect(page.locator('gn-bisect-dialog .action-btn')).toHaveCount(0);
-  });
+    await expect(page.locator('gn-bisect-dialog .culprit-card')).toBeVisible()
+    await expect(page.locator('gn-bisect-dialog .culprit-oid')).toContainText('culprit_abc123def456')
+    await expect(page.locator('gn-bisect-dialog .btn-primary', { hasText: 'Finish' })).toBeVisible()
+    await expect(page.locator('gn-bisect-dialog .action-btn')).toHaveCount(0)
+  })
 
   // A range holding a single candidate converges inside `git bisect start`
   // itself, and the session stays active until reset. The start used to read
@@ -619,25 +607,23 @@ test.describe('Bisect Dialog - Complete State', () => {
         culprit: null,
         message: 'Bisect session started',
       },
-    });
+    })
 
-    await openBisectDialog(page);
+    await openBisectDialog(page)
 
-    await page.locator('gn-bisect-dialog .commit-input input').first().fill('HEAD');
-    await page.locator('gn-bisect-dialog .commit-input input').nth(1).fill('HEAD~1');
-    await page.locator('gn-bisect-dialog .btn-primary', { hasText: 'Start Bisect' }).click();
+    await page.locator('gn-bisect-dialog .commit-input input').first().fill('HEAD')
+    await page.locator('gn-bisect-dialog .commit-input input').nth(1).fill('HEAD~1')
+    await page.locator('gn-bisect-dialog .btn-primary', { hasText: 'Start Bisect' }).click()
 
-    await expect(page.locator('gn-bisect-dialog .culprit-card')).toBeVisible();
-    await expect(page.locator('gn-bisect-dialog .culprit-oid')).toContainText(
-      'culprit_abc123def456'
-    );
-    await expect(page.locator('gn-bisect-dialog .action-btn')).toHaveCount(0);
-  });
-});
+    await expect(page.locator('gn-bisect-dialog .culprit-card')).toBeVisible()
+    await expect(page.locator('gn-bisect-dialog .culprit-oid')).toContainText('culprit_abc123def456')
+    await expect(page.locator('gn-bisect-dialog .action-btn')).toHaveCount(0)
+  })
+})
 
 test.describe('Bisect Dialog - Error Handling', () => {
   test.beforeEach(async ({ page }) => {
-    await setupOpenRepository(page);
+    await setupOpenRepository(page)
 
     await injectCommandMock(page, {
       get_bisect_status: {
@@ -650,41 +636,41 @@ test.describe('Bisect Dialog - Error Handling', () => {
         currentStep: null,
         log: [],
       },
-    });
-  });
+    })
+  })
 
   test('start bisect failure shows error message', async ({ page }) => {
-    await injectCommandError(page, 'bisect_start', 'Invalid commit reference');
+    await injectCommandError(page, 'bisect_start', 'Invalid commit reference')
 
-    await openBisectDialog(page);
+    await openBisectDialog(page)
 
     // Fill inputs
-    const badInput = page.locator('gn-bisect-dialog .commit-input input').first();
-    await badInput.fill('HEAD');
-    const goodInput = page.locator('gn-bisect-dialog .commit-input input').nth(1);
-    await goodInput.fill('nonexistent');
+    const badInput = page.locator('gn-bisect-dialog .commit-input input').first()
+    await badInput.fill('HEAD')
+    const goodInput = page.locator('gn-bisect-dialog .commit-input input').nth(1)
+    await goodInput.fill('nonexistent')
 
     // Click Start
-    const startBtn = page.locator('gn-bisect-dialog .btn-primary', { hasText: 'Start Bisect' });
-    await startBtn.click();
+    const startBtn = page.locator('gn-bisect-dialog .btn-primary', { hasText: 'Start Bisect' })
+    await startBtn.click()
 
-    const errorMessage = page.locator('gn-bisect-dialog .message.error');
-    await expect(errorMessage).toBeVisible();
-    await expect(errorMessage).toContainText('Invalid commit reference');
-  });
+    const errorMessage = page.locator('gn-bisect-dialog .message.error')
+    await expect(errorMessage).toBeVisible()
+    await expect(errorMessage).toContainText('Invalid commit reference')
+  })
 
   test('empty inputs show validation error', async ({ page }) => {
-    await openBisectDialog(page);
+    await openBisectDialog(page)
 
     // The Start Bisect button should be disabled when inputs are empty
-    const startBtn = page.locator('gn-bisect-dialog .btn-primary', { hasText: 'Start Bisect' });
-    await expect(startBtn).toBeDisabled();
-  });
-});
+    const startBtn = page.locator('gn-bisect-dialog .btn-primary', { hasText: 'Start Bisect' })
+    await expect(startBtn).toBeDisabled()
+  })
+})
 
 test.describe('Bisect Dialog - Extended Tests', () => {
   test('marking a commit as good updates step count and current commit in UI', async ({ page }) => {
-    await setupOpenRepository(page);
+    await setupOpenRepository(page)
 
     // Start with in-progress bisect at step 2 of 7
     await injectCommandMock(page, {
@@ -749,34 +735,34 @@ test.describe('Bisect Dialog - Extended Tests', () => {
         message: 'Bisecting: 2 revisions left',
       },
       bisect_reset: null,
-    });
+    })
 
-    await openBisectDialog(page);
+    await openBisectDialog(page)
 
     // Verify initial state shows current commit OID
-    const commitOid = page.locator('gn-bisect-dialog .current-commit-oid');
-    await expect(commitOid).toBeVisible();
-    await expect(commitOid).toContainText('commit_step2');
+    const commitOid = page.locator('gn-bisect-dialog .current-commit-oid')
+    await expect(commitOid).toBeVisible()
+    await expect(commitOid).toContainText('commit_step2')
 
     // Verify initial progress stats are visible
-    const statValues = page.locator('gn-bisect-dialog .progress-stat-value');
-    await expect(statValues.first()).toBeVisible();
+    const statValues = page.locator('gn-bisect-dialog .progress-stat-value')
+    await expect(statValues.first()).toBeVisible()
 
     // Click Good to advance bisect
-    const goodBtn = page.locator('gn-bisect-dialog .action-btn.good');
-    await goodBtn.click();
+    const goodBtn = page.locator('gn-bisect-dialog .action-btn.good')
+    await goodBtn.click()
 
     // After marking good, the dialog should update to show new current commit
     // The commit OID should change to the next commit
-    await expect(commitOid).toContainText('commit_step3');
+    await expect(commitOid).toContainText('commit_step3')
 
     // The dialog should remain in the in-progress state with action buttons
-    await expect(page.locator('gn-bisect-dialog .action-btn.good')).toBeVisible();
-    await expect(page.locator('gn-bisect-dialog .action-btn.bad')).toBeVisible();
-  });
+    await expect(page.locator('gn-bisect-dialog .action-btn.good')).toBeVisible()
+    await expect(page.locator('gn-bisect-dialog .action-btn.bad')).toBeVisible()
+  })
 
   test('bisect history log shows entries with correct good/bad action labels', async ({ page }) => {
-    await setupOpenRepository(page);
+    await setupOpenRepository(page)
 
     // Set up bisect in-progress with a log that has both good and bad entries
     await injectCommandMock(page, {
@@ -806,29 +792,29 @@ test.describe('Bisect Dialog - Extended Tests', () => {
         timestamp: Math.floor(Date.now() / 1000),
       },
       bisect_reset: null,
-    });
+    })
 
-    await openBisectDialog(page);
+    await openBisectDialog(page)
 
     // The bisect history log section should be visible
-    const logTitle = page.locator('gn-bisect-dialog .bisect-log-title');
-    await expect(logTitle).toBeVisible();
-    await expect(logTitle).toContainText('Bisect History');
+    const logTitle = page.locator('gn-bisect-dialog .bisect-log-title')
+    await expect(logTitle).toBeVisible()
+    await expect(logTitle).toContainText('Bisect History')
 
     // Verify the correct number of log entries (3 steps taken)
-    const logEntries = page.locator('gn-bisect-dialog .bisect-log-entry');
-    await expect(logEntries).toHaveCount(3);
+    const logEntries = page.locator('gn-bisect-dialog .bisect-log-entry')
+    await expect(logEntries).toHaveCount(3)
 
     // Verify the first entry shows "bad" action label
-    const firstEntry = logEntries.first();
-    await expect(firstEntry).toContainText(/bad/i);
+    const firstEntry = logEntries.first()
+    await expect(firstEntry).toContainText(/bad/i)
 
     // Verify the second entry shows "good" action label
-    const secondEntry = logEntries.nth(1);
-    await expect(secondEntry).toContainText(/good/i);
+    const secondEntry = logEntries.nth(1)
+    await expect(secondEntry).toContainText(/good/i)
 
     // Verify the third entry shows "bad" action label
-    const thirdEntry = logEntries.nth(2);
-    await expect(thirdEntry).toContainText(/bad/i);
-  });
-});
+    const thirdEntry = logEntries.nth(2)
+    await expect(thirdEntry).toContainText(/bad/i)
+  })
+})

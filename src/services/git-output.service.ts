@@ -16,22 +16,19 @@
  * output, before the event is emitted — see `redact_secrets` there.
  */
 
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import {
-  claimGitOperationForEntry,
-  logGitCommand,
-} from './output-log.service.ts';
-import { safeUnlisten } from './tauri-api.ts';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { claimGitOperationForEntry, logGitCommand } from './output-log.service.ts'
+import { safeUnlisten } from './tauri-api.ts'
 
 /** Payload of the backend's `git-command-executed` event. */
 export interface GitCommandExecutedEvent {
   /** The effective, already-redacted command line (e.g. `git push --force origin main`) */
-  command: string;
+  command: string
   /** Combined stderr/stdout of the run, already redacted and truncated */
-  output: string;
-  success: boolean;
-  durationMs: number;
-  repoPath?: string | null;
+  output: string
+  success: boolean
+  durationMs: number
+  repoPath?: string | null
 }
 
 /**
@@ -41,7 +38,7 @@ export interface GitCommandExecutedEvent {
  * bridge — the listener below is a one-line adapter onto this.
  */
 export function recordGitCommandEvent(payload: GitCommandExecutedEvent): void {
-  const { command, output, success, durationMs, repoPath } = payload;
+  const { command, output, success, durationMs, repoPath } = payload
   const entryId = logGitCommand(command, output ?? '', success, {
     repoPath: repoPath ?? undefined,
     gitCommand: command,
@@ -50,16 +47,16 @@ export function recordGitCommandEvent(payload: GitCommandExecutedEvent): void {
     // equivalent of what libgit2 did".
     synthesized: false,
     durationMs,
-  });
+  })
   // This IS the invocation the IPC layer would otherwise describe from its
   // arguments. Claim that operation so it writes no second, weaker row — the
   // synthesised line cannot know about flags the backend added (`-S` for a
   // commit signed because of `commit.gpgsign`), so the two could disagree.
-  claimGitOperationForEntry(entryId, repoPath ?? undefined, command);
+  claimGitOperationForEntry(entryId, repoPath ?? undefined, command)
 }
 
-let unlisten: UnlistenFn | undefined;
-let starting: Promise<void> | undefined;
+let unlisten: UnlistenFn | undefined
+let starting: Promise<void> | undefined
 
 /**
  * Start recording backend git invocations into the output log.
@@ -69,24 +66,24 @@ let starting: Promise<void> | undefined;
  */
 export async function startGitCommandLogging(): Promise<void> {
   if (unlisten || starting) {
-    return starting;
+    return starting
   }
 
-  starting = listen<GitCommandExecutedEvent>('git-command-executed', (event) => {
-    recordGitCommandEvent(event.payload);
+  starting = listen<GitCommandExecutedEvent>('git-command-executed', event => {
+    recordGitCommandEvent(event.payload)
   })
-    .then((fn) => {
-      unlisten = fn;
+    .then(fn => {
+      unlisten = fn
     })
     .catch(() => {
       // No Tauri event bridge (unit tests, plain browser). The panel still
       // shows the git2 equivalents recorded by the IPC layer.
     })
     .finally(() => {
-      starting = undefined;
-    });
+      starting = undefined
+    })
 
-  return starting;
+  return starting
 }
 
 /**
@@ -98,6 +95,6 @@ export async function startGitCommandLogging(): Promise<void> {
  * disconnectedCallback, which has no one to hand a rejection to.
  */
 export function stopGitCommandLogging(): void {
-  safeUnlisten(unlisten);
-  unlisten = undefined;
+  safeUnlisten(unlisten)
+  unlisten = undefined
 }

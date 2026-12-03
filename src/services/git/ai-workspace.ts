@@ -1,32 +1,20 @@
-import { invokeCommand } from "../tauri-api.ts";
-import type {
-  AvatarInfo,
-} from "../../types/git.types.ts";
-import type {
-  GetAvatarUrlCommand,
-  GetAvatarUrlsCommand,
-  CommandResult,
-} from "../../types/api.types.ts";
+import type { CommandResult, GetAvatarUrlCommand, GetAvatarUrlsCommand } from '../../types/api.types.ts'
+import type { AvatarInfo } from '../../types/git.types.ts'
+import { invokeCommand } from '../tauri-api.ts'
 
 /**
  * Terminal integration
  */
-export async function openTerminal(
-  repoPath: string,
-): Promise<CommandResult<void>> {
-  return invokeCommand<void>("open_terminal", { path: repoPath });
+export async function openTerminal(repoPath: string): Promise<CommandResult<void>> {
+  return invokeCommand<void>('open_terminal', { path: repoPath })
 }
 
-export async function openFileManager(
-  repoPath: string,
-): Promise<CommandResult<void>> {
-  return invokeCommand<void>("open_file_manager", { path: repoPath });
+export async function openFileManager(repoPath: string): Promise<CommandResult<void>> {
+  return invokeCommand<void>('open_file_manager', { path: repoPath })
 }
 
-export async function openInEditor(
-  filePath: string,
-): Promise<CommandResult<void>> {
-  return invokeCommand<void>("open_in_editor", { filePath });
+export async function openInEditor(filePath: string): Promise<CommandResult<void>> {
+  return invokeCommand<void>('open_in_editor', { filePath })
 }
 
 /**
@@ -35,26 +23,26 @@ export async function openInEditor(
 
 /** Result of file open/reveal operations */
 export interface OpenResult {
-  success: boolean;
-  message?: string;
+  success: boolean
+  message?: string
   /** Set when the open succeeded via a fallback the user should know about. */
-  notice?: string;
+  notice?: string
   /** Set when no editor is configured so the UI can guide the user to Settings. */
-  notConfigured?: boolean;
+  notConfigured?: boolean
 }
 
 /** Editor configuration from git config */
 export interface EditorConfig {
-  editor?: string;
-  visual?: string;
+  editor?: string
+  visual?: string
 }
 
 /** Information about a code editor preset and its availability */
 export interface EditorInfo {
-  id: string;
-  displayName: string;
-  command: string;
-  available: boolean;
+  id: string
+  displayName: string
+  command: string
+  available: boolean
 }
 
 /**
@@ -62,20 +50,16 @@ export interface EditorInfo {
  * This will select/highlight the file in the file manager
  * @param path Absolute path to the file or folder
  */
-export async function revealInFileManager(
-  path: string,
-): Promise<CommandResult<OpenResult>> {
-  return invokeCommand<OpenResult>("reveal_in_file_manager", { path });
+export async function revealInFileManager(path: string): Promise<CommandResult<OpenResult>> {
+  return invokeCommand<OpenResult>('reveal_in_file_manager', { path })
 }
 
 /**
  * Open a file with the system's default application
  * @param path Absolute path to the file
  */
-export async function openInDefaultApp(
-  path: string,
-): Promise<CommandResult<OpenResult>> {
-  return invokeCommand<OpenResult>("open_in_default_app", { path });
+export async function openInDefaultApp(path: string): Promise<CommandResult<OpenResult>> {
+  return invokeCommand<OpenResult>('open_in_default_app', { path })
 }
 
 /**
@@ -85,16 +69,12 @@ export async function openInDefaultApp(
  * @param filePath File path (absolute or relative to repo)
  * @param line Optional line number to open at
  */
-export async function openInConfiguredEditor(
-  repoPath: string,
-  filePath: string,
-  line?: number,
-): Promise<CommandResult<OpenResult>> {
-  return invokeCommand<OpenResult>("open_in_configured_editor", {
+export async function openInConfiguredEditor(repoPath: string, filePath: string, line?: number): Promise<CommandResult<OpenResult>> {
+  return invokeCommand<OpenResult>('open_in_configured_editor', {
     path: repoPath,
     filePath,
     line,
-  });
+  })
 }
 
 /**
@@ -102,14 +82,11 @@ export async function openInConfiguredEditor(
  * @param repoPath Repository path
  * @param global If true, only return global config; otherwise prefer local
  */
-export async function getEditorConfig(
-  repoPath: string,
-  global: boolean = false,
-): Promise<CommandResult<EditorConfig>> {
-  return invokeCommand<EditorConfig>("get_editor_config", {
+export async function getEditorConfig(repoPath: string, global: boolean = false): Promise<CommandResult<EditorConfig>> {
+  return invokeCommand<EditorConfig>('get_editor_config', {
     path: repoPath,
     global,
-  });
+  })
 }
 
 /**
@@ -118,27 +95,20 @@ export async function getEditorConfig(
  * @param editor Editor command (e.g., "code --wait", "vim")
  * @param global If true, set in global config; otherwise set in local repo config
  */
-export async function setEditorConfig(
-  repoPath: string,
-  editor: string,
-  global: boolean = false,
-): Promise<CommandResult<OpenResult>> {
-  return invokeCommand<OpenResult>("set_editor_config", {
+export async function setEditorConfig(repoPath: string, editor: string, global: boolean = false): Promise<CommandResult<OpenResult>> {
+  return invokeCommand<OpenResult>('set_editor_config', {
     path: repoPath,
     editor,
     global,
-  });
+  })
 }
 
 /**
  * Get a list of commonly available code editors for the current OS
  */
-export async function getAvailableEditors(): Promise<
-  CommandResult<EditorInfo[]>
-> {
-  return invokeCommand<EditorInfo[]>("get_available_editors");
+export async function getAvailableEditors(): Promise<CommandResult<EditorInfo[]>> {
+  return invokeCommand<EditorInfo[]>('get_available_editors')
 }
-
 
 /**
  * Avatar operations
@@ -147,19 +117,15 @@ export async function getAvailableEditors(): Promise<
 /**
  * Get avatar info for a single email address
  */
-export async function getAvatarUrl(
-  args: GetAvatarUrlCommand,
-): Promise<CommandResult<AvatarInfo>> {
-  return invokeCommand<AvatarInfo>("get_avatar_url", args);
+export async function getAvatarUrl(args: GetAvatarUrlCommand): Promise<CommandResult<AvatarInfo>> {
+  return invokeCommand<AvatarInfo>('get_avatar_url', args)
 }
 
 /**
  * Get avatar info for multiple email addresses (batch)
  */
-export async function getAvatarUrls(
-  args: GetAvatarUrlsCommand,
-): Promise<CommandResult<AvatarInfo[]>> {
-  return invokeCommand<AvatarInfo[]>("get_avatar_urls", args);
+export async function getAvatarUrls(args: GetAvatarUrlsCommand): Promise<CommandResult<AvatarInfo[]>> {
+  return invokeCommand<AvatarInfo[]>('get_avatar_urls', args)
 }
 
 /**
@@ -170,75 +136,61 @@ export async function getAvatarUrls(
  * Repository bookmark
  */
 export interface RepoBookmark {
-  path: string;
-  name: string;
-  group: string | null;
-  pinned: boolean;
-  lastOpened: number;
-  color: string | null;
+  path: string
+  name: string
+  group: string | null
+  pinned: boolean
+  lastOpened: number
+  color: string | null
 }
 
 /**
  * Get all bookmarks
  */
 export async function getBookmarks(): Promise<CommandResult<RepoBookmark[]>> {
-  return invokeCommand<RepoBookmark[]>("get_bookmarks", {});
+  return invokeCommand<RepoBookmark[]>('get_bookmarks', {})
 }
 
 /**
  * Add a new bookmark
  */
-export async function addBookmark(
-  path: string,
-  name: string,
-  group?: string | null,
-  pinned?: boolean,
-  color?: string | null,
-): Promise<CommandResult<RepoBookmark[]>> {
-  return invokeCommand<RepoBookmark[]>("add_bookmark", {
+export async function addBookmark(path: string, name: string, group?: string | null, pinned?: boolean, color?: string | null): Promise<CommandResult<RepoBookmark[]>> {
+  return invokeCommand<RepoBookmark[]>('add_bookmark', {
     path,
     name,
     group: group ?? null,
     pinned: pinned ?? false,
     color: color ?? null,
-  });
+  })
 }
 
 /**
  * Remove a bookmark
  */
-export async function removeBookmark(
-  path: string,
-): Promise<CommandResult<RepoBookmark[]>> {
-  return invokeCommand<RepoBookmark[]>("remove_bookmark", { path });
+export async function removeBookmark(path: string): Promise<CommandResult<RepoBookmark[]>> {
+  return invokeCommand<RepoBookmark[]>('remove_bookmark', { path })
 }
 
 /**
  * Update an existing bookmark
  */
-export async function updateBookmark(
-  bookmark: RepoBookmark,
-): Promise<CommandResult<RepoBookmark[]>> {
-  return invokeCommand<RepoBookmark[]>("update_bookmark", { bookmark });
+export async function updateBookmark(bookmark: RepoBookmark): Promise<CommandResult<RepoBookmark[]>> {
+  return invokeCommand<RepoBookmark[]>('update_bookmark', { bookmark })
 }
 
 /**
  * Get recently opened repositories
  */
 export async function getRecentRepos(): Promise<CommandResult<RepoBookmark[]>> {
-  return invokeCommand<RepoBookmark[]>("get_recent_repos", {});
+  return invokeCommand<RepoBookmark[]>('get_recent_repos', {})
 }
 
 /**
  * Record that a repository was opened
  */
-export async function recordRepoOpened(
-  path: string,
-  name: string,
-): Promise<CommandResult<void>> {
-  return invokeCommand<void>("record_repo_opened", { path, name });
+export async function recordRepoOpened(path: string, name: string): Promise<CommandResult<void>> {
+  return invokeCommand<void>('record_repo_opened', { path, name })
 }
-
 
 /**
  * Custom Actions
@@ -248,69 +200,57 @@ export async function recordRepoOpened(
  * A user-defined custom action
  */
 export interface CustomAction {
-  id: string;
-  name: string;
-  command: string;
-  arguments: string | null;
-  workingDirectory: string | null;
-  shortcut: string | null;
-  showInToolbar: boolean;
-  openInTerminal: boolean;
-  confirmBeforeRun: boolean;
+  id: string
+  name: string
+  command: string
+  arguments: string | null
+  workingDirectory: string | null
+  shortcut: string | null
+  showInToolbar: boolean
+  openInTerminal: boolean
+  confirmBeforeRun: boolean
 }
 
 /**
  * Result of executing a custom action
  */
 export interface ActionResult {
-  exitCode: number;
-  stdout: string;
-  stderr: string;
-  success: boolean;
+  exitCode: number
+  stdout: string
+  stderr: string
+  success: boolean
 }
 
 /**
  * Get all custom actions for a repository
  */
-export async function getCustomActions(
-  path: string,
-): Promise<CommandResult<CustomAction[]>> {
-  return invokeCommand<CustomAction[]>("get_custom_actions", { path });
+export async function getCustomActions(path: string): Promise<CommandResult<CustomAction[]>> {
+  return invokeCommand<CustomAction[]>('get_custom_actions', { path })
 }
 
 /**
  * Save a custom action
  */
-export async function saveCustomAction(
-  path: string,
-  action: CustomAction,
-): Promise<CommandResult<CustomAction[]>> {
-  return invokeCommand<CustomAction[]>("save_custom_action", { path, action });
+export async function saveCustomAction(path: string, action: CustomAction): Promise<CommandResult<CustomAction[]>> {
+  return invokeCommand<CustomAction[]>('save_custom_action', { path, action })
 }
 
 /**
  * Delete a custom action
  */
-export async function deleteCustomAction(
-  path: string,
-  actionId: string,
-): Promise<CommandResult<CustomAction[]>> {
-  return invokeCommand<CustomAction[]>("delete_custom_action", {
+export async function deleteCustomAction(path: string, actionId: string): Promise<CommandResult<CustomAction[]>> {
+  return invokeCommand<CustomAction[]>('delete_custom_action', {
     path,
     actionId,
-  });
+  })
 }
 
 /**
  * Run a custom action
  */
-export async function runCustomAction(
-  path: string,
-  actionId: string,
-): Promise<CommandResult<ActionResult>> {
-  return invokeCommand<ActionResult>("run_custom_action", { path, actionId });
+export async function runCustomAction(path: string, actionId: string): Promise<CommandResult<ActionResult>> {
+  return invokeCommand<ActionResult>('run_custom_action', { path, actionId })
 }
-
 
 // ============================================================================
 // Clipboard Operations
@@ -320,24 +260,19 @@ export async function runCustomAction(
  * Result of a clipboard copy operation
  */
 export interface CopyResult {
-  success: boolean;
-  text: string;
+  success: boolean
+  text: string
 }
 
 /**
  * Format options for commit info
  */
-export type CommitInfoFormat =
-  | "sha"
-  | "short_sha"
-  | "message"
-  | "full"
-  | "patch";
+export type CommitInfoFormat = 'sha' | 'short_sha' | 'message' | 'full' | 'patch'
 
 /**
  * Format options for file paths
  */
-export type FilePathFormat = "relative" | "absolute" | "filename";
+export type FilePathFormat = 'relative' | 'absolute' | 'filename'
 
 /**
  * How long to wait for `navigator.clipboard.writeText` before giving up on it.
@@ -349,7 +284,7 @@ export type FilePathFormat = "relative" | "absolute" | "filename";
  * clipboard entry nor an error — the operation just disappears. Bound the wait
  * and fall through to the synchronous fallback below instead.
  */
-const CLIPBOARD_WRITE_TIMEOUT_MS = 2000;
+const CLIPBOARD_WRITE_TIMEOUT_MS = 2000
 
 /**
  * Last-resort clipboard write using the legacy synchronous API.
@@ -362,34 +297,34 @@ const CLIPBOARD_WRITE_TIMEOUT_MS = 2000;
  * @returns true when the copy was accepted
  */
 function copyToClipboardFallback(text: string): boolean {
-  if (typeof document === "undefined" || !document.body) {
-    return false;
+  if (typeof document === 'undefined' || !document.body) {
+    return false
   }
 
-  const textarea = document.createElement("textarea");
-  textarea.value = text;
+  const textarea = document.createElement('textarea')
+  textarea.value = text
   // Keep it out of view and out of the layout, but still focusable/selectable —
   // `display: none` and `visibility: hidden` elements cannot hold a selection.
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.top = "-9999px";
-  textarea.style.left = "-9999px";
-  textarea.style.opacity = "0";
-  textarea.setAttribute("aria-hidden", "true");
+  textarea.setAttribute('readonly', '')
+  textarea.style.position = 'fixed'
+  textarea.style.top = '-9999px'
+  textarea.style.left = '-9999px'
+  textarea.style.opacity = '0'
+  textarea.setAttribute('aria-hidden', 'true')
 
-  const previouslyFocused = document.activeElement as HTMLElement | null;
-  document.body.appendChild(textarea);
+  const previouslyFocused = document.activeElement as HTMLElement | null
+  document.body.appendChild(textarea)
 
   try {
-    textarea.select();
-    textarea.setSelectionRange(0, text.length);
-    return document.execCommand("copy");
+    textarea.select()
+    textarea.setSelectionRange(0, text.length)
+    return document.execCommand('copy')
   } catch {
-    return false;
+    return false
   } finally {
-    textarea.remove();
+    textarea.remove()
     // Restore focus so the fallback is invisible to the user.
-    previouslyFocused?.focus?.();
+    previouslyFocused?.focus?.()
   }
 }
 
@@ -407,30 +342,28 @@ function copyToClipboardFallback(text: string): boolean {
  * @param text Text to copy
  * @returns Result with the copied text
  */
-export async function copyToClipboard(
-  text: string,
-): Promise<CommandResult<CopyResult>> {
-  let asyncError: unknown;
+export async function copyToClipboard(text: string): Promise<CommandResult<CopyResult>> {
+  let asyncError: unknown
 
-  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-    let timer: ReturnType<typeof setTimeout> | undefined;
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    let timer: ReturnType<typeof setTimeout> | undefined
     try {
       const wrote = await Promise.race([
         navigator.clipboard.writeText(text).then(() => true),
-        new Promise<boolean>((resolve) => {
-          timer = setTimeout(() => resolve(false), CLIPBOARD_WRITE_TIMEOUT_MS);
+        new Promise<boolean>(resolve => {
+          timer = setTimeout(() => resolve(false), CLIPBOARD_WRITE_TIMEOUT_MS)
         }),
-      ]);
+      ])
       if (wrote) {
         return {
           success: true,
           data: { success: true, text },
-        };
+        }
       }
     } catch (error) {
-      asyncError = error;
+      asyncError = error
     } finally {
-      if (timer !== undefined) clearTimeout(timer);
+      if (timer !== undefined) clearTimeout(timer)
     }
   }
 
@@ -438,19 +371,16 @@ export async function copyToClipboard(
     return {
       success: true,
       data: { success: true, text },
-    };
+    }
   }
 
   return {
     success: false,
     error: {
-      code: "CLIPBOARD_ERROR",
-      message:
-        asyncError instanceof Error
-          ? asyncError.message
-          : "Failed to copy to clipboard",
+      code: 'CLIPBOARD_ERROR',
+      message: asyncError instanceof Error ? asyncError.message : 'Failed to copy to clipboard',
     },
-  };
+  }
 }
 
 /**
@@ -460,16 +390,12 @@ export async function copyToClipboard(
  * @param format Format type: "sha", "short_sha", "message", "full", "patch"
  * @returns Formatted commit info
  */
-export async function getCommitInfoForCopy(
-  path: string,
-  oid: string,
-  format: CommitInfoFormat,
-): Promise<CommandResult<CopyResult>> {
-  return invokeCommand<CopyResult>("get_commit_info_for_copy", {
+export async function getCommitInfoForCopy(path: string, oid: string, format: CommitInfoFormat): Promise<CommandResult<CopyResult>> {
+  return invokeCommand<CopyResult>('get_commit_info_for_copy', {
     path,
     oid,
     format,
-  });
+  })
 }
 
 /**
@@ -479,16 +405,12 @@ export async function getCommitInfoForCopy(
  * @param format Format type: "relative", "absolute", "filename"
  * @returns Formatted file path
  */
-export async function getFilePathForCopy(
-  path: string,
-  filePath: string,
-  format: FilePathFormat,
-): Promise<CommandResult<CopyResult>> {
-  return invokeCommand<CopyResult>("get_file_path_for_copy", {
+export async function getFilePathForCopy(path: string, filePath: string, format: FilePathFormat): Promise<CommandResult<CopyResult>> {
+  return invokeCommand<CopyResult>('get_file_path_for_copy', {
     path,
     filePath,
     format,
-  });
+  })
 }
 
 /**
@@ -499,19 +421,15 @@ export async function getFilePathForCopy(
  * @param short If true, copy short SHA (7 characters)
  * @returns Result with the copied text
  */
-export async function copyCommitSha(
-  path: string,
-  oid: string,
-  short?: boolean,
-): Promise<CommandResult<CopyResult>> {
-  const format: CommitInfoFormat = short ? "short_sha" : "sha";
-  const infoResult = await getCommitInfoForCopy(path, oid, format);
+export async function copyCommitSha(path: string, oid: string, short?: boolean): Promise<CommandResult<CopyResult>> {
+  const format: CommitInfoFormat = short ? 'short_sha' : 'sha'
+  const infoResult = await getCommitInfoForCopy(path, oid, format)
 
   if (!infoResult.success || !infoResult.data) {
-    return infoResult;
+    return infoResult
   }
 
-  return copyToClipboard(infoResult.data.text);
+  return copyToClipboard(infoResult.data.text)
 }
 
 /**
@@ -520,17 +438,14 @@ export async function copyCommitSha(
  * @param oid Commit OID
  * @returns Result with the copied text
  */
-export async function copyCommitMessage(
-  path: string,
-  oid: string,
-): Promise<CommandResult<CopyResult>> {
-  const infoResult = await getCommitInfoForCopy(path, oid, "message");
+export async function copyCommitMessage(path: string, oid: string): Promise<CommandResult<CopyResult>> {
+  const infoResult = await getCommitInfoForCopy(path, oid, 'message')
 
   if (!infoResult.success || !infoResult.data) {
-    return infoResult;
+    return infoResult
   }
 
-  return copyToClipboard(infoResult.data.text);
+  return copyToClipboard(infoResult.data.text)
 }
 
 /**
@@ -539,17 +454,14 @@ export async function copyCommitMessage(
  * @param oid Commit OID
  * @returns Result with the copied patch text
  */
-export async function copyCommitPatch(
-  path: string,
-  oid: string,
-): Promise<CommandResult<CopyResult>> {
-  const infoResult = await getCommitInfoForCopy(path, oid, "patch");
+export async function copyCommitPatch(path: string, oid: string): Promise<CommandResult<CopyResult>> {
+  const infoResult = await getCommitInfoForCopy(path, oid, 'patch')
 
   if (!infoResult.success || !infoResult.data) {
-    return infoResult;
+    return infoResult
   }
 
-  return copyToClipboard(infoResult.data.text);
+  return copyToClipboard(infoResult.data.text)
 }
 
 /**
@@ -559,17 +471,12 @@ export async function copyCommitPatch(
  * @param format Format type: "relative", "absolute", "filename"
  * @returns Result with the copied text
  */
-export async function copyFilePath(
-  repoPath: string,
-  filePath: string,
-  format: FilePathFormat = "relative",
-): Promise<CommandResult<CopyResult>> {
-  const pathResult = await getFilePathForCopy(repoPath, filePath, format);
+export async function copyFilePath(repoPath: string, filePath: string, format: FilePathFormat = 'relative'): Promise<CommandResult<CopyResult>> {
+  const pathResult = await getFilePathForCopy(repoPath, filePath, format)
 
   if (!pathResult.success || !pathResult.data) {
-    return pathResult;
+    return pathResult
   }
 
-  return copyToClipboard(pathResult.data.text);
+  return copyToClipboard(pathResult.data.text)
 }
-

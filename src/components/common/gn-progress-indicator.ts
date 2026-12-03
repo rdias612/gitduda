@@ -3,15 +3,15 @@
  * Shows ongoing operations with progress and cancellation support
  */
 
-import { localized } from '@lit/localize';
-import { getAppLocale } from '../../i18n/index.ts';
-import { LitElement, html, css } from 'lit';
-import { customElement, property } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import type { ProgressOperation } from '../../services/progress.service.ts';
+import { localized } from '@lit/localize'
+import { css, html, LitElement } from 'lit'
+import { customElement, property } from 'lit/decorators.js'
+import { getAppLocale } from '../../i18n/index.ts'
+import type { ProgressOperation } from '../../services/progress.service.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
 
 // Re-export for backwards compatibility
-export type { ProgressOperation } from '../../services/progress.service.ts';
+export type { ProgressOperation } from '../../services/progress.service.ts'
 
 @customElement('gn-progress-indicator')
 @localized()
@@ -69,8 +69,12 @@ export class GnProgressIndicator extends LitElement {
       }
 
       @keyframes spin {
-        from { transform: rotate(0deg); }
-        to { transform: rotate(360deg); }
+        from {
+          transform: rotate(0deg);
+        }
+        to {
+          transform: rotate(360deg);
+        }
       }
 
       .progress-content {
@@ -107,8 +111,12 @@ export class GnProgressIndicator extends LitElement {
       }
 
       @keyframes indeterminate {
-        0% { transform: translateX(-100%); }
-        100% { transform: translateX(400%); }
+        0% {
+          transform: translateX(-100%);
+        }
+        100% {
+          transform: translateX(400%);
+        }
       }
 
       /* Same reasoning as the global loading bar in app-shell: with motion
@@ -160,21 +168,21 @@ export class GnProgressIndicator extends LitElement {
         text-overflow: ellipsis;
       }
     `,
-  ];
+  ]
 
-  @property({ type: Array }) operations: ProgressOperation[] = [];
+  @property({ type: Array }) operations: ProgressOperation[] = []
 
   /** Bytes as the transfer line shows them — the units git itself uses. */
   private formatBytes(bytes: number): string {
-    if (bytes < 1024) return `${bytes} B`;
-    const units = ['KiB', 'MiB', 'GiB'];
-    let value = bytes / 1024;
-    let unit = 0;
+    if (bytes < 1024) return `${bytes} B`
+    const units = ['KiB', 'MiB', 'GiB']
+    let value = bytes / 1024
+    let unit = 0
     while (value >= 1024 && unit < units.length - 1) {
-      value /= 1024;
-      unit++;
+      value /= 1024
+      unit++
     }
-    return `${value.toFixed(value < 10 ? 2 : 1)} ${units[unit]}`;
+    return `${value.toFixed(value < 10 ? 2 : 1)} ${units[unit]}`
   }
 
   /**
@@ -183,21 +191,20 @@ export class GnProgressIndicator extends LitElement {
    * transfer the remote has not started).
    */
   private transferDetail(op: ProgressOperation): string {
-    const { receivedObjects, totalObjects, receivedBytes } = op;
-    if (receivedObjects === undefined) return '';
-    const objects =
-      totalObjects && totalObjects > 0
-        ? `${receivedObjects.toLocaleString(getAppLocale())} / ${totalObjects.toLocaleString(getAppLocale())} objects`
-        : `${receivedObjects.toLocaleString(getAppLocale())} objects`;
-    return receivedBytes ? `${objects} · ${this.formatBytes(receivedBytes)}` : objects;
+    const { receivedObjects, totalObjects, receivedBytes } = op
+    if (receivedObjects === undefined) return ''
+    const objects = totalObjects && totalObjects > 0 ? `${receivedObjects.toLocaleString(getAppLocale())} / ${totalObjects.toLocaleString(getAppLocale())} objects` : `${receivedObjects.toLocaleString(getAppLocale())} objects`
+    return receivedBytes ? `${objects} · ${this.formatBytes(receivedBytes)}` : objects
   }
 
   private handleCancel(id: string): void {
-    this.dispatchEvent(new CustomEvent('cancel-operation', {
-      detail: { id },
-      bubbles: true,
-      composed: true,
-    }));
+    this.dispatchEvent(
+      new CustomEvent('cancel-operation', {
+        detail: { id },
+        bubbles: true,
+        composed: true,
+      }),
+    )
   }
 
   private getIcon(type: ProgressOperation['type']) {
@@ -208,27 +215,27 @@ export class GnProgressIndicator extends LitElement {
           <svg class="progress-icon spinning" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M21 12a9 9 0 11-6.219-8.56"></path>
           </svg>
-        `;
+        `
       case 'push':
         return html`
           <svg class="progress-icon spinning" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M12 19V5M5 12l7-7 7 7"></path>
           </svg>
-        `;
+        `
       case 'clone':
         return html`
           <svg class="progress-icon spinning" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <rect x="3" y="3" width="18" height="18" rx="2"></rect>
             <path d="M12 8v8M8 12h8"></path>
           </svg>
-        `;
+        `
       case 'checkout':
         return html`
           <svg class="progress-icon spinning" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M9 20l-5.447-2.724A1 1 0 0 1 3 16.382V5.618a1 1 0 0 1 1.447-.894L9 7"></path>
             <path d="M15 4l5.447 2.724A1 1 0 0 1 21 7.618v10.764a1 1 0 0 1-1.447.894L15 17"></path>
           </svg>
-        `;
+        `
       case 'rebase':
       case 'merge':
         return html`
@@ -238,64 +245,65 @@ export class GnProgressIndicator extends LitElement {
             <path d="M13 6h3a2 2 0 0 1 2 2v7"></path>
             <path d="M6 9v12"></path>
           </svg>
-        `;
+        `
       default:
         return html`
           <svg class="progress-icon spinning" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="10"></circle>
             <path d="M12 6v6l4 2"></path>
           </svg>
-        `;
+        `
     }
   }
 
   render() {
     if (this.operations.length === 0) {
-      return html``;
+      return html``
     }
 
     return html`
       <div class="progress-container">
-        ${this.operations.map(op => html`
-          <div class="progress-item">
-            ${this.getIcon(op.type)}
-            <div class="progress-content">
-              <div class="progress-message">${op.message}</div>
-              <div class="progress-bar">
-                <div
-                  class="progress-fill ${op.progress === undefined ? 'indeterminate' : ''}"
-                  style="width: ${op.progress ?? 0}%"
-                ></div>
-              </div>
-              ${op.progress !== undefined || this.transferDetail(op) ? html`
-                <div class="progress-percentage">
-                  ${op.progress !== undefined ? html`<span class="progress-percent-value">${Math.round(op.progress)}%</span>` : ''}
-                  ${this.transferDetail(op) ? html`<span class="progress-counts">${this.transferDetail(op)}</span>` : ''}
+        ${this.operations.map(
+          op => html`
+            <div class="progress-item">
+              ${this.getIcon(op.type)}
+              <div class="progress-content">
+                <div class="progress-message">${op.message}</div>
+                <div class="progress-bar">
+                  <div class="progress-fill ${op.progress === undefined ? 'indeterminate' : ''}" style="width: ${op.progress ?? 0}%"></div>
                 </div>
-              ` : ''}
+                ${
+                  op.progress !== undefined || this.transferDetail(op)
+                    ? html`
+                        <div class="progress-percentage">
+                          ${op.progress !== undefined ? html`<span class="progress-percent-value">${Math.round(op.progress)}%</span>` : ''} ${this.transferDetail(op) ? html`<span class="progress-counts">${this.transferDetail(op)}</span>` : ''}
+                        </div>
+                      `
+                    : ''
+                }
+              </div>
+              ${
+                op.cancellable
+                  ? html`
+                      <button class="cancel-btn" @click=${() => this.handleCancel(op.id)} title="Cancel" aria-label="Cancel ${op.type}">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                          <line x1="18" y1="6" x2="6" y2="18"></line>
+                          <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                      </button>
+                    `
+                  : ''
+              }
             </div>
-            ${op.cancellable ? html`
-              <button
-                class="cancel-btn"
-                @click=${() => this.handleCancel(op.id)}
-                title="Cancel"
-                aria-label="Cancel ${op.type}"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <line x1="18" y1="6" x2="6" y2="18"></line>
-                  <line x1="6" y1="6" x2="18" y2="18"></line>
-                </svg>
-              </button>
-            ` : ''}
-          </div>
-        `)}
+          `,
+        )}
       </div>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-progress-indicator': GnProgressIndicator;
+    'gn-progress-indicator': GnProgressIndicator
   }
 }

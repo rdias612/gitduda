@@ -1,42 +1,42 @@
-import { localized } from '@lit/localize';
-import { getAppLocale } from '../../i18n/index.ts';
-import { LitElement, html, css, nothing } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import { codeStyles } from '../../styles/code-styles.ts';
-import { getFileBlame } from '../../services/git.service.ts';
-import { showToast } from '../../services/notification.service.ts';
-import { formatRelativeTime } from '../../utils/format.ts';
-import { CodeRenderMixin } from '../../mixins/code-render-mixin.ts';
-import type { BlameLine } from '../../types/git.types.ts';
+import { localized } from '@lit/localize'
+import { css, html, LitElement, nothing } from 'lit'
+import { customElement, property, state } from 'lit/decorators.js'
+import { getAppLocale } from '../../i18n/index.ts'
+import { CodeRenderMixin } from '../../mixins/code-render-mixin.ts'
+import { getFileBlame } from '../../services/git.service.ts'
+import { showToast } from '../../services/notification.service.ts'
+import { codeStyles } from '../../styles/code-styles.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import type { BlameLine } from '../../types/git.types.ts'
+import { formatRelativeTime } from '../../utils/format.ts'
 
 // Group of consecutive lines from the same commit
 interface BlameGroup {
-  commitOid: string;
-  commitShortId: string;
-  authorName: string;
-  authorEmail: string;
-  summary: string;
-  timestamp: number;
-  lines: BlameLine[];
+  commitOid: string
+  commitShortId: string
+  authorName: string
+  authorEmail: string
+  summary: string
+  timestamp: number
+  lines: BlameLine[]
 }
 
 interface BlameContextMenuState {
-  visible: boolean;
-  x: number;
-  y: number;
-  group: BlameGroup | null;
-  line: BlameLine | null;
+  visible: boolean
+  x: number
+  y: number
+  group: BlameGroup | null
+  line: BlameLine | null
 }
 
 // Generate consistent color for author
 function getAuthorColor(name: string): string {
-  let hash = 0;
+  let hash = 0
   for (let i = 0; i < name.length; i++) {
-    hash = name.charCodeAt(i) + ((hash << 5) - hash);
+    hash = name.charCodeAt(i) + ((hash << 5) - hash)
   }
-  const hue = Math.abs(hash % 360);
-  return `hsl(${hue}, 50%, 55%)`;
+  const hue = Math.abs(hash % 360)
+  return `hsl(${hue}, 50%, 55%)`
 }
 
 @customElement('gn-blame-view')
@@ -274,7 +274,9 @@ export class GnBlameView extends CodeRenderMixin(LitElement) {
       }
 
       @keyframes spin {
-        to { transform: rotate(360deg); }
+        to {
+          transform: rotate(360deg);
+        }
       }
 
       .error {
@@ -371,110 +373,106 @@ export class GnBlameView extends CodeRenderMixin(LitElement) {
         margin: var(--spacing-xs) 0;
       }
     `,
-  ];
+  ]
 
-  @property({ type: String }) repositoryPath = '';
-  @property({ type: String }) filePath = '';
-  @property({ type: String }) commitOid: string | null = null;
+  @property({ type: String }) repositoryPath = ''
+  @property({ type: String }) filePath = ''
+  @property({ type: String }) commitOid: string | null = null
 
-  @state() private lines: BlameLine[] = [];
-  @state() private groups: BlameGroup[] = [];
-  @state() private isLoading = false;
-  @state() private error: string | null = null;
-  @state() private contextMenu: BlameContextMenuState = { visible: false, x: 0, y: 0, group: null, line: null };
+  @state() private lines: BlameLine[] = []
+  @state() private groups: BlameGroup[] = []
+  @state() private isLoading = false
+  @state() private error: string | null = null
+  @state() private contextMenu: BlameContextMenuState = { visible: false, x: 0, y: 0, group: null, line: null }
 
   private handleDocumentClick = (): void => {
     if (this.contextMenu.visible) {
-      this.contextMenu = { ...this.contextMenu, visible: false };
+      this.contextMenu = { ...this.contextMenu, visible: false }
     }
-  };
+  }
 
   connectedCallback(): void {
-    super.connectedCallback();
-    document.addEventListener('click', this.handleDocumentClick);
+    super.connectedCallback()
+    document.addEventListener('click', this.handleDocumentClick)
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    document.removeEventListener('click', this.handleDocumentClick);
+    super.disconnectedCallback()
+    document.removeEventListener('click', this.handleDocumentClick)
   }
-  private authorColors: Map<string, string> = new Map();
-  private uniqueAuthors: Set<string> = new Set();
-  private uniqueCommits: Set<string> = new Set();
-  private loadSeq = 0;
+  private authorColors: Map<string, string> = new Map()
+  private uniqueAuthors: Set<string> = new Set()
+  private uniqueCommits: Set<string> = new Set()
+  private loadSeq = 0
 
   updated(changedProps: Map<string, unknown>): void {
-    if (
-      changedProps.has('filePath') ||
-      changedProps.has('repositoryPath') ||
-      changedProps.has('commitOid')
-    ) {
-      this.loadBlame();
+    if (changedProps.has('filePath') || changedProps.has('repositoryPath') || changedProps.has('commitOid')) {
+      this.loadBlame()
     }
   }
 
   private async loadBlame(): Promise<void> {
-    const seq = ++this.loadSeq;
-    this.contextMenu = { ...this.contextMenu, visible: false };
+    const seq = ++this.loadSeq
+    this.contextMenu = { ...this.contextMenu, visible: false }
 
     if (!this.repositoryPath || !this.filePath) {
-      this.lines = [];
-      this.processLinesIntoGroups();
-      this.error = null;
-      this.isLoading = false;
-      return;
+      this.lines = []
+      this.processLinesIntoGroups()
+      this.error = null
+      this.isLoading = false
+      return
     }
 
-    const repoPath = this.repositoryPath;
-    const filePath = this.filePath;
-    const commitOid = this.commitOid ?? undefined;
+    const repoPath = this.repositoryPath
+    const filePath = this.filePath
+    const commitOid = this.commitOid ?? undefined
 
-    this.isLoading = true;
-    this.error = null;
+    this.isLoading = true
+    this.error = null
 
     try {
       // Initialize Shiki highlighter and detect language
-      await this.initCodeLanguage(filePath);
-      if (seq !== this.loadSeq) return;
+      await this.initCodeLanguage(filePath)
+      if (seq !== this.loadSeq) return
 
-      const result = await getFileBlame(repoPath, filePath, commitOid);
-      if (seq !== this.loadSeq) return;
+      const result = await getFileBlame(repoPath, filePath, commitOid)
+      if (seq !== this.loadSeq) return
 
       if (result.success && result.data) {
-        this.lines = result.data.lines;
-        this.processLinesIntoGroups();
+        this.lines = result.data.lines
+        this.processLinesIntoGroups()
       } else {
-        this.lines = [];
-        this.processLinesIntoGroups();
-        this.error = result.error?.message ?? 'Failed to load blame';
+        this.lines = []
+        this.processLinesIntoGroups()
+        this.error = result.error?.message ?? 'Failed to load blame'
       }
     } catch (e) {
-      if (seq !== this.loadSeq) return;
-      this.lines = [];
-      this.processLinesIntoGroups();
-      this.error = e instanceof Error ? e.message : 'Failed to load blame';
+      if (seq !== this.loadSeq) return
+      this.lines = []
+      this.processLinesIntoGroups()
+      this.error = e instanceof Error ? e.message : 'Failed to load blame'
     } finally {
       if (seq === this.loadSeq) {
-        this.isLoading = false;
+        this.isLoading = false
       }
     }
   }
 
   private processLinesIntoGroups(): void {
-    this.authorColors.clear();
-    this.uniqueAuthors.clear();
-    this.uniqueCommits.clear();
-    this.groups = [];
+    this.authorColors.clear()
+    this.uniqueAuthors.clear()
+    this.uniqueCommits.clear()
+    this.groups = []
 
-    if (this.lines.length === 0) return;
+    if (this.lines.length === 0) return
 
-    let currentGroup: BlameGroup | null = null;
+    let currentGroup: BlameGroup | null = null
 
     for (const line of this.lines) {
-      this.uniqueAuthors.add(line.authorName);
-      this.uniqueCommits.add(line.commitOid);
+      this.uniqueAuthors.add(line.authorName)
+      this.uniqueCommits.add(line.commitOid)
       if (!this.authorColors.has(line.authorName)) {
-        this.authorColors.set(line.authorName, getAuthorColor(line.authorName));
+        this.authorColors.set(line.authorName, getAuthorColor(line.authorName))
       }
 
       // Start a new group if commit changed
@@ -487,16 +485,16 @@ export class GnBlameView extends CodeRenderMixin(LitElement) {
           summary: line.summary,
           timestamp: line.timestamp,
           lines: [],
-        };
-        this.groups.push(currentGroup);
+        }
+        this.groups.push(currentGroup)
       }
 
-      currentGroup.lines.push(line);
+      currentGroup.lines.push(line)
     }
   }
 
   private handleClose(): void {
-    this.dispatchEvent(new CustomEvent('close'));
+    this.dispatchEvent(new CustomEvent('close'))
   }
 
   private handleCommitClick(group: BlameGroup): void {
@@ -505,55 +503,52 @@ export class GnBlameView extends CodeRenderMixin(LitElement) {
         detail: { oid: group.commitOid },
         bubbles: true,
         composed: true,
-      })
-    );
+      }),
+    )
   }
 
   // Context menu handlers
   private handleContextMenu(e: MouseEvent, group: BlameGroup, line: BlameLine): void {
-    e.preventDefault();
-    e.stopPropagation();
-    this.contextMenu = { visible: true, x: e.clientX, y: e.clientY, group, line };
+    e.preventDefault()
+    e.stopPropagation()
+    this.contextMenu = { visible: true, x: e.clientX, y: e.clientY, group, line }
   }
 
   private handleContextShowCommit(): void {
-    const group = this.contextMenu.group;
-    if (!group) return;
-    this.contextMenu = { ...this.contextMenu, visible: false };
-    this.handleCommitClick(group);
+    const group = this.contextMenu.group
+    if (!group) return
+    this.contextMenu = { ...this.contextMenu, visible: false }
+    this.handleCommitClick(group)
   }
 
   private async handleContextCopyHash(): Promise<void> {
-    const group = this.contextMenu.group;
-    if (!group) return;
-    this.contextMenu = { ...this.contextMenu, visible: false };
+    const group = this.contextMenu.group
+    if (!group) return
+    this.contextMenu = { ...this.contextMenu, visible: false }
     try {
-      await navigator.clipboard.writeText(group.commitOid);
-      showToast(
-        `Copied SHA ${group.commitShortId || group.commitOid.substring(0, 7)} to clipboard`,
-        'success'
-      );
+      await navigator.clipboard.writeText(group.commitOid)
+      showToast(`Copied SHA ${group.commitShortId || group.commitOid.substring(0, 7)} to clipboard`, 'success')
     } catch (err) {
-      console.error('Failed to copy hash:', err);
-      showToast('Failed to copy hash to clipboard', 'error');
+      console.error('Failed to copy hash:', err)
+      showToast('Failed to copy hash to clipboard', 'error')
     }
   }
 
   private async handleContextCopyLine(): Promise<void> {
-    const line = this.contextMenu.line;
-    if (!line) return;
-    this.contextMenu = { ...this.contextMenu, visible: false };
+    const line = this.contextMenu.line
+    if (!line) return
+    this.contextMenu = { ...this.contextMenu, visible: false }
     try {
-      await navigator.clipboard.writeText(line.content);
-      showToast('Copied line to clipboard', 'success');
+      await navigator.clipboard.writeText(line.content)
+      showToast('Copied line to clipboard', 'success')
     } catch (err) {
-      console.error('Failed to copy line:', err);
-      showToast('Failed to copy line to clipboard', 'error');
+      console.error('Failed to copy line:', err)
+      showToast('Failed to copy line to clipboard', 'error')
     }
   }
 
   private getFileName(): string {
-    return this.filePath.split('/').pop() || this.filePath;
+    return this.filePath.split('/').pop() || this.filePath
   }
 
   render() {
@@ -578,7 +573,7 @@ export class GnBlameView extends CodeRenderMixin(LitElement) {
           <div class="loading-spinner"></div>
           <span>Loading blame...</span>
         </div>
-      `;
+      `
     }
 
     if (this.error) {
@@ -606,11 +601,11 @@ export class GnBlameView extends CodeRenderMixin(LitElement) {
           </svg>
           <span>${this.error}</span>
         </div>
-      `;
+      `
     }
 
     if (!this.filePath) {
-      return html`<div class="empty">Select a file to view blame</div>`;
+      return html`<div class="empty">Select a file to view blame</div>`
     }
 
     return html`
@@ -622,12 +617,16 @@ export class GnBlameView extends CodeRenderMixin(LitElement) {
           </svg>
           <span class="file-path" title="${this.filePath}">${this.getFileName()}</span>
         </div>
-        ${this.commitOid ? html`
-          <div class="commit-badge">
-            <span>at</span>
-            <code>${this.commitOid.substring(0, 7)}</code>
-          </div>
-        ` : nothing}
+        ${
+          this.commitOid
+            ? html`
+                <div class="commit-badge">
+                  <span>at</span>
+                  <code>${this.commitOid.substring(0, 7)}</code>
+                </div>
+              `
+            : nothing
+        }
         <button class="close-btn" @click=${this.handleClose} title="Close blame view (Esc)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -653,20 +652,13 @@ export class GnBlameView extends CodeRenderMixin(LitElement) {
 
       <div class="blame-content">
         <div class="blame-table">
-          ${this.groups.map((group) => {
-            const authorColor = this.authorColors.get(group.authorName) || '#888';
+          ${this.groups.map(group => {
+            const authorColor = this.authorColors.get(group.authorName) || '#888'
 
             return html`
               <div class="blame-group">
-                <div
-                  class="group-info"
-                  @click=${() => this.handleCommitClick(group)}
-                  title="${group.summary}&#10;&#10;${group.authorName}&#10;${new Date(group.timestamp * 1000).toLocaleString(getAppLocale())}"
-                >
-                  <div
-                    class="author-indicator"
-                    style="background: ${authorColor}"
-                  ></div>
+                <div class="group-info" @click=${() => this.handleCommitClick(group)} title="${group.summary}&#10;&#10;${group.authorName}&#10;${new Date(group.timestamp * 1000).toLocaleString(getAppLocale())}">
+                  <div class="author-indicator" style="background: ${authorColor}"></div>
                   <div class="commit-details">
                     <div class="commit-top-row">
                       <span class="commit-hash">${group.commitShortId}</span>
@@ -686,30 +678,27 @@ export class GnBlameView extends CodeRenderMixin(LitElement) {
                 </div>
                 <div class="group-lines">
                   ${group.lines.map(
-                    (line) => html`
-                      <div
-                        class="blame-line"
-                        @contextmenu=${(e: MouseEvent) => this.handleContextMenu(e, group, line)}
-                      >
+                    line => html`
+                      <div class="blame-line" @contextmenu=${(e: MouseEvent) => this.handleContextMenu(e, group, line)}>
                         <div class="line-number code-line-no">${line.lineNumber}</div>
                         <div class="line-content">${this.renderHighlightedContent(line.content)}</div>
                       </div>
-                    `
+                    `,
                   )}
                 </div>
               </div>
-            `;
+            `
           })}
         </div>
       </div>
       ${this.renderContextMenu()}
-    `;
+    `
   }
 
   private renderContextMenu() {
-    if (!this.contextMenu.visible) return nothing;
+    if (!this.contextMenu.visible) return nothing
 
-    const { x, y } = this.contextMenu;
+    const { x, y } = this.contextMenu
 
     return html`
       <div class="context-menu" style="left: ${x}px; top: ${y}px">
@@ -737,12 +726,12 @@ export class GnBlameView extends CodeRenderMixin(LitElement) {
           Copy line
         </button>
       </div>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-blame-view': GnBlameView;
+    'gn-blame-view': GnBlameView
   }
 }

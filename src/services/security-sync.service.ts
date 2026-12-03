@@ -16,8 +16,8 @@
  * with a camelCase payload, emitted once at startup and again on every change.
  */
 
-import { emit } from '@tauri-apps/api/event';
-import { showToast } from './notification.service.ts';
+import { emit } from '@tauri-apps/api/event'
+import { showToast } from './notification.service.ts'
 
 /**
  * Whether the last push failed and has already been reported.
@@ -27,15 +27,15 @@ import { showToast } from './notification.service.ts';
  * long as the IPC stays broken. Report the outage once, and again only after
  * it has recovered and broken a second time.
  */
-let failureReported = false;
+let failureReported = false
 
 /** Event name the Rust listener in `src-tauri/src/lib.rs` is registered on. */
-export const SECURITY_SETTINGS_EVENT = 'update-security-settings';
+export const SECURITY_SETTINGS_EVENT = 'update-security-settings'
 
 /** The two settings the backend guard reads. */
 export interface BackendSecuritySettings {
-  offlineMode: boolean;
-  remoteAllowlist: string[];
+  offlineMode: boolean
+  remoteAllowlist: string[]
 }
 
 /**
@@ -47,24 +47,19 @@ export interface BackendSecuritySettings {
  * the one the backend is enforcing, and silently leaving that mismatch in place
  * is exactly the kind of quiet gap this whole change exists to close.
  */
-export async function emitSecuritySettings(
-  settings: BackendSecuritySettings,
-): Promise<void> {
+export async function emitSecuritySettings(settings: BackendSecuritySettings): Promise<void> {
   try {
     await emit(SECURITY_SETTINGS_EVENT, {
       offlineMode: settings.offlineMode,
       // A copy, not the store's array: the payload is serialized asynchronously.
       remoteAllowlist: [...settings.remoteAllowlist],
-    });
-    failureReported = false;
+    })
+    failureReported = false
   } catch (err) {
-    console.error('Failed to send security settings to the backend:', err);
+    console.error('Failed to send security settings to the backend:', err)
     if (!failureReported) {
-      failureReported = true;
-      showToast(
-        'Could not apply your security settings to the backend. Restart Gitduda to be sure they take effect.',
-        'error',
-      );
+      failureReported = true
+      showToast('Could not apply your security settings to the backend. Restart Gitduda to be sure they take effect.', 'error')
     }
   }
 }

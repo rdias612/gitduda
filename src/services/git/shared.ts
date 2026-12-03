@@ -1,19 +1,12 @@
-import { invokeCommand } from "../tauri-api.ts";
-import { showToast } from "../notification.service.ts";
-import { showConfirm } from "../dialog.service.ts";
-import { settingsStore } from "../../stores/settings.store.ts";
-import type {
-  Remote,
-} from "../../types/git.types.ts";
-import type {
-  CommandResult,
-} from "../../types/api.types.ts";
-import type {
-  IntegrationType,
-  IntegrationAccount,
-} from "../../types/unified-profile.types.ts";
+import { settingsStore } from '../../stores/settings.store.ts'
+import type { CommandResult } from '../../types/api.types.ts'
+import type { Remote } from '../../types/git.types.ts'
+import type { IntegrationAccount, IntegrationType } from '../../types/unified-profile.types.ts'
+import { showConfirm } from '../dialog.service.ts'
+import { showToast } from '../notification.service.ts'
+import { invokeCommand } from '../tauri-api.ts'
 
-export type NetworkBlockReason = 'offline' | 'allowlist' | 'declined';
+export type NetworkBlockReason = 'offline' | 'allowlist' | 'declined'
 
 /**
  * Which question the gate's "is this a place on this machine?" carve-out is
@@ -25,7 +18,7 @@ export type NetworkBlockReason = 'offline' | 'allowlist' | 'declined';
  * the request through with its host never judged. Mirrors the `check` /
  * `check_remote` split in `src-tauri/src/services/security.rs`.
  */
-export type NetworkTargetKind = 'remote' | 'host';
+export type NetworkTargetKind = 'remote' | 'host'
 
 /**
  * Resolve a remote *name* to its URL so the allowlist has a domain to match.
@@ -48,38 +41,34 @@ export type NetworkTargetKind = 'remote' | 'host';
  */
 export async function resolveRemoteUrl(repoPath: string, remote?: string): Promise<string | null> {
   if (remote && looksLikeUrl(remote)) {
-    return remote;
+    return remote
   }
-  let wanted = remote;
+  let wanted = remote
   if (wanted === undefined) {
-    const resolved = await invokeCommand<string>('get_fetch_remote', { path: repoPath });
-    if (resolved.success && resolved.data) wanted = resolved.data;
+    const resolved = await invokeCommand<string>('get_fetch_remote', { path: repoPath })
+    if (resolved.success && resolved.data) wanted = resolved.data
   }
-  const result = await invokeCommand<Remote[]>("get_remotes", { path: repoPath });
-  if (!result.success || !result.data) return null;
+  const result = await invokeCommand<Remote[]>('get_remotes', { path: repoPath })
+  if (!result.success || !result.data) return null
   // A caller that NAMED a remote gets that remote or nothing. Falling back to
   // the first in the list judged — and reported — a host the caller never
   // named, which is the same defect the `git@`-only URL test above caused by
   // another route. The backend half (`resolve_remote_url`, `security.rs`) and
   // the sibling below both fail closed here; the gate then refuses, because a
   // target it cannot see is a target it must not wave through.
-  const match =
-    result.data.find((r) => r.name === (wanted ?? 'origin')) ??
-    (remote === undefined ? result.data[0] : undefined);
-  return match?.url ?? null;
+  const match = result.data.find(r => r.name === (wanted ?? 'origin')) ?? (remote === undefined ? result.data[0] : undefined)
+  return match?.url ?? null
 }
 
 export async function resolveRemotePushUrl(repoPath: string, remote?: string): Promise<string | null> {
   if (remote && looksLikeUrl(remote)) {
-    return remote;
+    return remote
   }
-  const result = await invokeCommand<Remote[]>("get_remotes", { path: repoPath });
-  if (!result.success || !result.data) return null;
-  const wanted = remote ?? 'origin';
-  const match =
-    result.data.find((r) => r.name === wanted) ??
-    (remote === undefined ? result.data[0] : undefined);
-  return match?.pushUrl ?? match?.url ?? null;
+  const result = await invokeCommand<Remote[]>('get_remotes', { path: repoPath })
+  if (!result.success || !result.data) return null
+  const wanted = remote ?? 'origin'
+  const match = result.data.find(r => r.name === wanted) ?? (remote === undefined ? result.data[0] : undefined)
+  return match?.pushUrl ?? match?.url ?? null
 }
 
 /**
@@ -120,36 +109,36 @@ export async function resolveRemotePushUrl(repoPath: string, remote?: string): P
  *   (`C:\repos\app.git`, `c:x`), which git carves out too.
  */
 export function scpLikeHost(value: string): string | null {
-  const trimmed = value.trim();
+  const trimmed = value.trim()
   // Step for step the same walk as `split_scp_like`, rather than one regex
   // that has to be read twice to see that it agrees with it: the two halves
   // have to answer alike for every string, and a backtracking alternation
   // quietly did not (`x@:y` matched the host `x@` here while the Rust half
   // declined it).
-  const delimiter = /[@:/]/.exec(trimmed);
-  let login: string | null = null;
-  let rest = trimmed;
+  const delimiter = /[@:/]/.exec(trimmed)
+  let login: string | null = null
+  let rest = trimmed
   if (delimiter && delimiter[0] === '@') {
     // `@host:path` names an empty login: not a form git accepts.
-    if (delimiter.index === 0) return null;
-    login = trimmed.slice(0, delimiter.index);
-    rest = trimmed.slice(delimiter.index + 1);
+    if (delimiter.index === 0) return null
+    login = trimmed.slice(0, delimiter.index)
+    rest = trimmed.slice(delimiter.index + 1)
   }
   // A bracketed IPv6 literal carries colons of its own; only one AFTER the
   // closing bracket separates the host from the path.
-  let colon: number;
+  let colon: number
   if (rest.startsWith('[')) {
-    const close = rest.indexOf(']');
-    if (close < 0) return null;
-    colon = rest.indexOf(':', close);
+    const close = rest.indexOf(']')
+    if (close < 0) return null
+    colon = rest.indexOf(':', close)
   } else {
-    colon = rest.indexOf(':');
+    colon = rest.indexOf(':')
   }
-  if (colon <= 0) return null;
-  const host = rest.slice(0, colon);
-  if (host.includes('/') || host.includes('\\')) return null;
-  if (login === null && /^[A-Za-z]$/.test(host)) return null;
-  return host.toLowerCase();
+  if (colon <= 0) return null
+  const host = rest.slice(0, colon)
+  if (host.includes('/') || host.includes('\\')) return null
+  if (login === null && /^[A-Za-z]$/.test(host)) return null
+  return host.toLowerCase()
 }
 
 /**
@@ -172,8 +161,8 @@ export function scpLikeHost(value: string): string | null {
  * gate would abort the operation with a stack trace instead of refusing it.
  */
 export function looksLikeUrl(value: string): boolean {
-  const trimmed = String(value ?? '').trim();
-  return trimmed.includes('://') || scpLikeHost(trimmed) !== null;
+  const trimmed = String(value ?? '').trim()
+  return trimmed.includes('://') || scpLikeHost(trimmed) !== null
 }
 
 /**
@@ -206,26 +195,26 @@ export function looksLikeUrl(value: string): boolean {
  * nothing in the string says so, and the kernel, not this app, does that I/O.
  */
 export function isLocalTarget(target: string): boolean {
-  const trimmed = target.trim();
-  if (!trimmed) return false;
+  const trimmed = target.trim()
+  if (!trimmed) return false
   // UNC, in either spelling.
-  if (trimmed.startsWith('//') || trimmed.startsWith('\\\\')) return false;
+  if (trimmed.startsWith('//') || trimmed.startsWith('\\\\')) return false
   if (/^file:\/\//i.test(trimmed)) {
     try {
-      const host = new URL(trimmed).hostname;
+      const host = new URL(trimmed).hostname
       // The URL spec folds `file://localhost/…` to an empty host. Anything
       // else on LOOPBACK is this machine too — `is_local_target` says so, and
       // refusing here what the backend gate permits would toast "Offline mode
       // is enabled" for a target that opens no socket off this box, with no
       // allowlist entry able to work around it.
-      return host === '' || isLoopbackHost(host);
+      return host === '' || isLoopbackHost(host)
     } catch {
-      return false;
+      return false
     }
   }
   // A scheme, or the scp-like form, means a transport — never a path.
   if (trimmed.includes('://') || scpLikeHost(trimmed) !== null) {
-    return false;
+    return false
   }
   return (
     trimmed.startsWith('/') ||
@@ -239,7 +228,7 @@ export function isLocalTarget(target: string): boolean {
     trimmed.startsWith('..\\') ||
     trimmed.startsWith('~') ||
     /^[A-Za-z]:[\\/]/.test(trimmed)
-  );
+  )
 }
 
 /**
@@ -267,7 +256,7 @@ export function isLocalTarget(target: string): boolean {
  * always read as local.
  */
 export function isLocalRemoteTarget(target: string): boolean {
-  return isLocalTarget(target) || isBareRelativePath(target);
+  return isLocalTarget(target) || isBareRelativePath(target)
 }
 
 /**
@@ -279,12 +268,12 @@ export function isLocalRemoteTarget(target: string): boolean {
  * scp-like form is an ssh remote whose colon comes BEFORE any separator.
  */
 export function isBareRelativePath(target: string): boolean {
-  const trimmed = target.trim();
-  if (trimmed.startsWith('//') || trimmed.startsWith('\\\\')) return false;
+  const trimmed = target.trim()
+  if (trimmed.startsWith('//') || trimmed.startsWith('\\\\')) return false
   // `file://…` is caught by the scheme test, and `isLocalTarget` has already
   // given it the answer its host deserves.
-  if (trimmed.includes('://') || scpLikeHost(trimmed) !== null) return false;
-  return trimmed.includes('/') || trimmed.includes('\\');
+  if (trimmed.includes('://') || scpLikeHost(trimmed) !== null) return false
+  return trimmed.includes('/') || trimmed.includes('\\')
 }
 
 /**
@@ -298,10 +287,10 @@ export function isBareRelativePath(target: string): boolean {
  * `.localhost` suffix is required, so `localhost.evil.test` does not match.
  */
 export function isLoopbackHost(host: string): boolean {
-  const bare = host.replace(/^\[/, '').replace(/\]$/, '').toLowerCase();
-  if (bare === 'localhost' || bare.endsWith('.localhost') || bare === '::1') return true;
-  const octets = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(bare);
-  return octets !== null && octets[1] === '127' && octets.slice(1).every((o) => Number(o) <= 255);
+  const bare = host.replace(/^\[/, '').replace(/\]$/, '').toLowerCase()
+  if (bare === 'localhost' || bare.endsWith('.localhost') || bare === '::1') return true
+  const octets = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(bare)
+  return octets !== null && octets[1] === '127' && octets.slice(1).every(o => Number(o) <= 255)
 }
 
 export async function checkNetworkAllowed(
@@ -328,34 +317,33 @@ export async function checkNetworkAllowed(
    * `src-tauri/src/services/security.rs`. */
   targetKind: NetworkTargetKind = repoPath !== null ? 'remote' : 'host',
 ): Promise<NetworkBlockReason | null> {
-  const settings = settingsStore.getState();
+  const settings = settingsStore.getState()
 
   // Nothing is in force, so nothing has to be resolved — the hot path for
   // every push and fetch on a machine with neither setting on.
-  if (!settings.offlineMode && settings.remoteAllowlist.length === 0) return null;
+  if (!settings.offlineMode && settings.remoteAllowlist.length === 0) return null
 
   // An allowlist that cannot see the URL must refuse, not wave the operation
   // through: silently allowing is the failure mode that made this setting
   // decorative. Offline mode used to refuse here without resolving anything,
   // which is why it refused a push to a USB disk; it needs the target too, to
   // tell a remote that leaves the machine from one that does not.
-  const url =
-    resolvedUrl ?? (repoPath ? await resolveRemoteUrl(repoPath, remote) : (remote ?? null));
+  const url = resolvedUrl ?? (repoPath ? await resolveRemoteUrl(repoPath, remote) : (remote ?? null))
 
   // A remote on this machine is neither setting's business. Same carve-out the
   // backend's `check` / `check_remote` make, ahead of the offline branch for
   // the same reason.
-  const isLocal = targetKind === 'remote' ? isLocalRemoteTarget : isLocalTarget;
-  if (url && isLocal(url)) return null;
+  const isLocal = targetKind === 'remote' ? isLocalRemoteTarget : isLocalTarget
+  if (url && isLocal(url)) return null
 
   if (settings.offlineMode) {
     if (!silent) {
-      showToast('Offline mode is enabled. Disable in Settings > Security.', 'warning');
+      showToast('Offline mode is enabled. Disable in Settings > Security.', 'warning')
     }
-    return 'offline';
+    return 'offline'
   }
 
-  if (settings.remoteAllowlist.length === 0) return null;
+  if (settings.remoteAllowlist.length === 0) return null
   // Try the string as it stands, then as an https URL. Branching on '@'
   // instead broke the bare `git@host` form the SSH connection test hands over:
   // `cloneUrlHost`'s scheme-less branch only matches the scp shape
@@ -363,7 +351,7 @@ export async function checkNetworkAllowed(
   // while `github.com`, `git@github.com:22` and `ssh://git@github.com` were
   // all allowed. Parsing `https://git@github.com` yields `github.com`, and the
   // fallback only ever runs where the direct parse already yielded nothing.
-  const host = url ? (cloneUrlHost(url) ?? cloneUrlHost(`https://${url}`)) : null;
+  const host = url ? (cloneUrlHost(url) ?? cloneUrlHost(`https://${url}`)) : null
   // Entries are domains (the settings field says so, and offers "github.com,
   // gitlab.com"), so they are compared against the URL's HOST. A substring
   // match over the whole URL — what this used to do — let a look-alike host
@@ -373,32 +361,25 @@ export async function checkNetworkAllowed(
   // subdomains, which is what a bare entry already means.
   const allowed =
     !!host &&
-    settings.remoteAllowlist.some((entry) => {
-      const normalized = entry.trim().toLowerCase().replace(/^\*\./, '');
-      const allowedHost =
-        cloneUrlHost(normalized.includes('://') ? normalized : `https://${normalized}`) ??
-        normalized;
-      return host === allowedHost || host.endsWith(`.${allowedHost}`);
-    });
+    settings.remoteAllowlist.some(entry => {
+      const normalized = entry.trim().toLowerCase().replace(/^\*\./, '')
+      const allowedHost = cloneUrlHost(normalized.includes('://') ? normalized : `https://${normalized}`) ?? normalized
+      return host === allowedHost || host.endsWith(`.${allowedHost}`)
+    })
   if (!allowed) {
     if (!silent) {
-      showToast(
-        url
-          ? `Remote "${url}" is not in your allowlist`
-          : 'Could not determine the remote URL, and an allowlist is configured',
-        'error',
-      );
+      showToast(url ? `Remote "${url}" is not in your allowlist` : 'Could not determine the remote URL, and an allowlist is configured', 'error')
     }
-    return 'allowlist';
+    return 'allowlist'
   }
-  return null;
+  return null
 }
 
 /** One remote in a multi-remote gate check: its name, and its URL when the
  * caller already has one to hand. */
 export interface NetworkRemoteTarget {
-  name?: string;
-  url?: string | null;
+  name?: string
+  url?: string | null
 }
 
 /**
@@ -425,25 +406,21 @@ export async function checkNetworkPermission(
   targetKind: NetworkTargetKind = repoPath !== null ? 'remote' : 'host',
 ): Promise<boolean> {
   for (const target of remotes ?? [{ name: remote, url: resolvedUrl }]) {
-    if (await checkNetworkAllowed(repoPath, target.name, false, target.url, targetKind))
-      return false;
+    if (await checkNetworkAllowed(repoPath, target.name, false, target.url, targetKind)) return false
   }
 
   if (settingsStore.getState().confirmNetworkOps) {
     // A declined confirm is the user's own decision, not a failure — callers
     // distinguish it from a block so they don't report it back as a red error.
-    const label = remotes ? remotes.map((t) => t.name).join(', ') : remote;
-    const ok = await showConfirm(
-      'Network Operation',
-      `Allow ${operation}${label ? ` to ${label}` : ''}?`,
-    );
+    const label = remotes ? remotes.map(t => t.name).join(', ') : remote
+    const ok = await showConfirm('Network Operation', `Allow ${operation}${label ? ` to ${label}` : ''}?`)
     if (!ok) {
-      lastNetworkBlockReason = 'declined';
-      return false;
+      lastNetworkBlockReason = 'declined'
+      return false
     }
   }
 
-  return true;
+  return true
 }
 
 /**
@@ -459,10 +436,7 @@ export async function checkNetworkPermission(
  * list has to be remembered, and the enumeration test below fails if a new
  * provider command starts using bare `invokeCommand`.
  */
-export async function invokeProviderCommand<T>(
-  command: string,
-  args?: Record<string, unknown>,
-): Promise<CommandResult<T>> {
+export async function invokeProviderCommand<T>(command: string, args?: Record<string, unknown>): Promise<CommandResult<T>> {
   // Pass the API host so the allowlist has a domain to match. Without it every
   // provider call refused the moment ANY allowlist existed — `checkNetworkAllowed`
   // fails closed when it cannot see a URL, which is right for a git remote and
@@ -470,9 +444,9 @@ export async function invokeProviderCommand<T>(
   // With the host supplied, allowlisting "github.com" permits GitHub and still
   // blocks GitLab, which is what setting an allowlist means.
   if (await checkNetworkAllowed(null, providerApiHost(command, args), true)) {
-    return blockedResult();
+    return blockedResult()
   }
-  return invokeCommand<T>(command, args);
+  return invokeCommand<T>(command, args)
 }
 
 /**
@@ -482,18 +456,18 @@ export async function invokeProviderCommand<T>(
  */
 export function providerApiHost(command: string, args?: Record<string, unknown>): string {
   if (command === 'test_ssh_connection') {
-    return String(args?.host ?? '');
+    return String(args?.host ?? '')
   }
   if (command.includes('gitlab')) {
-    return String(args?.instanceUrl ?? 'https://gitlab.com');
+    return String(args?.instanceUrl ?? 'https://gitlab.com')
   }
   if (command.includes('bitbucket')) {
-    return 'https://api.bitbucket.org';
+    return 'https://api.bitbucket.org'
   }
   if (command.includes('ado') || command.includes('azure')) {
-    return 'https://dev.azure.com';
+    return 'https://dev.azure.com'
   }
-  return 'https://api.github.com';
+  return 'https://api.github.com'
 }
 
 /**
@@ -506,8 +480,8 @@ export function providerApiHost(command: string, args?: Record<string, unknown>)
  * fail-OPEN, which is the failure mode this gate exists to avoid.
  */
 export function isNetworkPolicyActive(): boolean {
-  const settings = settingsStore.getState();
-  return settings.offlineMode || settings.remoteAllowlist.length > 0;
+  const settings = settingsStore.getState()
+  return settings.offlineMode || settings.remoteAllowlist.length > 0
 }
 
 /**
@@ -528,11 +502,8 @@ export function isNetworkPolicyActive(): boolean {
  *
  * Returns null when allowed, or the reason it was refused.
  */
-export async function checkOutboundHostAllowed(
-  host: string | null,
-  silent = true,
-): Promise<NetworkBlockReason | null> {
-  return checkNetworkAllowed(null, host ?? undefined, silent);
+export async function checkOutboundHostAllowed(host: string | null, silent = true): Promise<NetworkBlockReason | null> {
+  return checkNetworkAllowed(null, host ?? undefined, silent)
 }
 
 /**
@@ -542,7 +513,7 @@ export async function checkOutboundHostAllowed(
  * report either back as an error.
  */
 export function isNetworkGateRefusal(error?: { code?: string }): boolean {
-  return error?.code === 'BLOCKED' || error?.code === 'CANCELLED';
+  return error?.code === 'BLOCKED' || error?.code === 'CANCELLED'
 }
 
 /**
@@ -560,9 +531,9 @@ export function isNetworkGateRefusal(error?: { code?: string }): boolean {
  */
 export function surfaceBackendRefusal<T>(result: CommandResult<T>): CommandResult<T> {
   if (!result.success && result.error?.code === 'BLOCKED' && result.error.message) {
-    showToast(result.error.message, 'error');
+    showToast(result.error.message, 'error')
   }
-  return result;
+  return result
 }
 
 /**
@@ -577,11 +548,11 @@ export function surfaceBackendRefusal<T>(result: CommandResult<T>): CommandResul
  * actually aborted.
  */
 export function isOperationCancelled(error?: { code?: string }): boolean {
-  return error?.code === 'OPERATION_CANCELLED';
+  return error?.code === 'OPERATION_CANCELLED'
 }
 
 /** Set by the most recent refusal so `blockedResult` can label it. */
-let lastNetworkBlockReason: NetworkBlockReason = 'offline';
+let lastNetworkBlockReason: NetworkBlockReason = 'offline'
 
 /**
  * The refusal a gated operation returns. `CANCELLED` means the user declined
@@ -589,16 +560,13 @@ let lastNetworkBlockReason: NetworkBlockReason = 'offline';
  * so in a toast. Callers must not toast either one again.
  */
 export function blockedResult<T>(): CommandResult<T> {
-  const declined = lastNetworkBlockReason === 'declined';
-  lastNetworkBlockReason = 'offline';
+  const declined = lastNetworkBlockReason === 'declined'
+  lastNetworkBlockReason = 'offline'
   return {
     success: false,
-    error: declined
-      ? { code: 'CANCELLED', message: 'Cancelled' }
-      : { code: 'BLOCKED', message: 'Operation blocked by security settings' },
-  };
+    error: declined ? { code: 'CANCELLED', message: 'Cancelled' } : { code: 'BLOCKED', message: 'Operation blocked by security settings' },
+  }
 }
-
 
 /**
  * Host of a clone URL. Covers the forms the clone dialog accepts:
@@ -619,18 +587,18 @@ export function blockedResult<T>(): CommandResult<T> {
  * remote the allowlist did name, and no entry could fix it.
  */
 export function cloneUrlHost(url: string): string | null {
-  const trimmed = url.trim();
-  if (!trimmed.includes("://")) {
+  const trimmed = url.trim()
+  if (!trimmed.includes('://')) {
     // `[...]` first: only a colon AFTER the closing bracket separates host
     // from path. The unbracketed alternative refuses a leading `[` so a
     // half-written literal falls through to the caller's `https://` fallback
     // rather than being read as a host that is not one.
-    return scpLikeHost(trimmed);
+    return scpLikeHost(trimmed)
   }
   try {
-    return new URL(trimmed).hostname.toLowerCase();
+    return new URL(trimmed).hostname.toLowerCase()
   } catch {
-    return null;
+    return null
   }
 }
 
@@ -643,10 +611,10 @@ export function cloneUrlHost(url: string): string | null {
  * form) authenticate with a key and never transmit it, so they stay eligible.
  */
 export function cloneUrlIsCredentialSafe(url: string): boolean {
-  const trimmed = url.trim();
+  const trimmed = url.trim()
   // scp-like `git@host:owner/repo.git` — always the ssh transport.
-  if (!trimmed.includes("://")) return true;
-  return /^(?:https|ssh):\/\//i.test(trimmed);
+  if (!trimmed.includes('://')) return true
+  return /^(?:https|ssh):\/\//i.test(trimmed)
 }
 
 /**
@@ -659,23 +627,23 @@ export function cloneUrlIsCredentialSafe(url: string): boolean {
  *   https://{org}.visualstudio.com/{project}/_git/{repo}
  */
 export function adoUrlOrganization(url: string, host: string): string | undefined {
-  if (host.endsWith(".visualstudio.com")) {
-    return host.slice(0, -".visualstudio.com".length) || undefined;
+  if (host.endsWith('.visualstudio.com')) {
+    return host.slice(0, -'.visualstudio.com'.length) || undefined
   }
-  const trimmed = url.trim();
-  let path: string;
-  if (trimmed.includes("://")) {
+  const trimmed = url.trim()
+  let path: string
+  if (trimmed.includes('://')) {
     try {
-      path = new URL(trimmed).pathname;
+      path = new URL(trimmed).pathname
     } catch {
-      return undefined;
+      return undefined
     }
   } else {
-    path = /^[^@/]+@[^:/]+:(.*)$/.exec(trimmed)?.[1] ?? "";
+    path = /^[^@/]+@[^:/]+:(.*)$/.exec(trimmed)?.[1] ?? ''
   }
-  const segments = path.split("/").filter(Boolean);
+  const segments = path.split('/').filter(Boolean)
   // ssh.dev.azure.com paths carry a `v3` protocol-version prefix.
-  return segments[segments[0] === "v3" ? 1 : 0];
+  return segments[segments[0] === 'v3' ? 1 : 0]
 }
 
 /**
@@ -684,14 +652,10 @@ export function adoUrlOrganization(url: string, host: string): string | undefine
  * keeps one org's token off another org's clone in a multi-account setup.
  */
 export async function findAdoAccountForOrg(organization: string) {
-  const { getAccountsByType } = await import("../../stores/unified-profile.store.ts");
-  const wanted = organization.toLowerCase();
-  const matches = getAccountsByType("azure-devops").filter(
-    (account) =>
-      account.config.type === "azure-devops" &&
-      account.config.organization.toLowerCase() === wanted,
-  );
-  return matches.find((account) => account.isDefault) ?? matches[0];
+  const { getAccountsByType } = await import('../../stores/unified-profile.store.ts')
+  const wanted = organization.toLowerCase()
+  const matches = getAccountsByType('azure-devops').filter(account => account.config.type === 'azure-devops' && account.config.organization.toLowerCase() === wanted)
+  return matches.find(account => account.isDefault) ?? matches[0]
 }
 
 /**
@@ -701,13 +665,9 @@ export async function findAdoAccountForOrg(organization: string) {
  * gitlab.com account is the global default.
  */
 export async function findGitLabAccountForHost(host: string) {
-  const { getAccountsByType } = await import("../../stores/unified-profile.store.ts");
-  const matches = getAccountsByType("gitlab").filter(
-    (account) =>
-      account.config.type === "gitlab" &&
-      cloneUrlHost(account.config.instanceUrl) === host,
-  );
-  return matches.find((account) => account.isDefault) ?? matches[0];
+  const { getAccountsByType } = await import('../../stores/unified-profile.store.ts')
+  const matches = getAccountsByType('gitlab').filter(account => account.config.type === 'gitlab' && cloneUrlHost(account.config.instanceUrl) === host)
+  return matches.find(account => account.isDefault) ?? matches[0]
 }
 
 /**
@@ -733,147 +693,127 @@ export async function findGitLabAccountForHost(host: string) {
  * `x-token-auth`, so the one token slot carries either kind.
  */
 function isSshRemoteUrl(url: string): boolean {
-  const trimmed = url.trim();
-  if (!trimmed) return false;
-  if (/^ssh:\/\//i.test(trimmed)) return true;
-  return !trimmed.includes("://") && scpLikeHost(trimmed) !== null;
+  const trimmed = url.trim()
+  if (!trimmed) return false
+  if (/^ssh:\/\//i.test(trimmed)) return true
+  return !trimmed.includes('://') && scpLikeHost(trimmed) !== null
 }
 
 function isKnownCloneProviderHost(host: string): boolean {
   return (
-    host === "github.com" ||
-    host.endsWith(".github.com") ||
-    host === "dev.azure.com" ||
-    host === "ssh.dev.azure.com" ||
-    host.endsWith(".visualstudio.com") ||
-    host === "gitlab.com" ||
-    host.endsWith(".gitlab.com") ||
-    host === "bitbucket.org" ||
-    host.endsWith(".bitbucket.org")
-  );
+    host === 'github.com' ||
+    host.endsWith('.github.com') ||
+    host === 'dev.azure.com' ||
+    host === 'ssh.dev.azure.com' ||
+    host.endsWith('.visualstudio.com') ||
+    host === 'gitlab.com' ||
+    host.endsWith('.gitlab.com') ||
+    host === 'bitbucket.org' ||
+    host.endsWith('.bitbucket.org')
+  )
 }
 
 async function lookupCloneTokenByHost(url: string, host: string): Promise<string | undefined> {
-  if (host === "github.com" || host.endsWith(".github.com")) {
-    const { getGitHubToken } = await import("./providers.ts");
-    const result = await getGitHubToken();
-    return result.success && result.data ? result.data : undefined;
+  if (host === 'github.com' || host.endsWith('.github.com')) {
+    const { getGitHubToken } = await import('./providers.ts')
+    const result = await getGitHubToken()
+    return result.success && result.data ? result.data : undefined
   }
 
-  if (
-    host === "dev.azure.com" ||
-    host === "ssh.dev.azure.com" ||
-    host.endsWith(".visualstudio.com")
-  ) {
-    const org = adoUrlOrganization(url, host);
-    const adoAccount = org ? await findAdoAccountForOrg(org) : undefined;
+  if (host === 'dev.azure.com' || host === 'ssh.dev.azure.com' || host.endsWith('.visualstudio.com')) {
+    const org = adoUrlOrganization(url, host)
+    const adoAccount = org ? await findAdoAccountForOrg(org) : undefined
     if (adoAccount) {
-      const { getFreshAccountToken } = await import("../credential.service.ts");
+      const { getFreshAccountToken } = await import('../credential.service.ts')
       // Refreshes an expiring Entra OAuth token, so a long-lived session
       // still clones with a valid credential.
-      const token = await getFreshAccountToken("azure-devops", adoAccount.id, "azure");
-      if (token) return token;
+      const token = await getFreshAccountToken('azure-devops', adoAccount.id, 'azure')
+      if (token) return token
     }
     // Legacy single-token storage, for a user who never created an account.
     // Deliberately not getAdoToken(): that falls back to the default account
     // whatever its organization, which would hand another org's token over.
-    const { AzureDevOpsCredentials } = await import("../credential.service.ts");
-    const token = await AzureDevOpsCredentials.getToken();
-    return token ?? undefined;
+    const { AzureDevOpsCredentials } = await import('../credential.service.ts')
+    const token = await AzureDevOpsCredentials.getToken()
+    return token ?? undefined
   }
 
-  const gitlabAccount = await findGitLabAccountForHost(host);
+  const gitlabAccount = await findGitLabAccountForHost(host)
   if (gitlabAccount) {
-    const { getFreshAccountToken } = await import("../credential.service.ts");
+    const { getFreshAccountToken } = await import('../credential.service.ts')
     // Refresh-aware for the same reason the Azure DevOps branch is: a GitLab
     // account connected by OAuth holds an access token that expires, and the
     // stored one may already be dead. A PAT account has no OAuth bundle, so
     // this returns its stored token unchanged.
-    const token = await getFreshAccountToken(
-      "gitlab",
-      gitlabAccount.id,
-      "gitlab",
-      gitlabAccount.config.type === "gitlab" ? gitlabAccount.config.instanceUrl : undefined,
-    );
-    if (token) return token;
+    const token = await getFreshAccountToken('gitlab', gitlabAccount.id, 'gitlab', gitlabAccount.config.type === 'gitlab' ? gitlabAccount.config.instanceUrl : undefined)
+    if (token) return token
   }
-  if (host === "gitlab.com" || host.endsWith(".gitlab.com")) {
+  if (host === 'gitlab.com' || host.endsWith('.gitlab.com')) {
     // Legacy single-token storage, for a user who never created an account.
     // Deliberately not getGitLabToken(): that falls back to the default
     // account whatever its instance, which would hand a self-hosted
     // instance's token to gitlab.com.
-    const { GitLabCredentials } = await import("../credential.service.ts");
-    const token = await GitLabCredentials.getToken();
-    if (token) return token;
+    const { GitLabCredentials } = await import('../credential.service.ts')
+    const token = await GitLabCredentials.getToken()
+    if (token) return token
   }
 
-  if (host === "bitbucket.org" || host.endsWith(".bitbucket.org")) {
-    const { selectDefaultGlobalAccount } = await import("../../stores/unified-profile.store.ts");
-    const {
-      getFreshTokenForAccount,
-      BitbucketCredentials,
-      formatBitbucketAppPasswordCredential,
-    } = await import("../credential.service.ts");
-    const bitbucketAccount = selectDefaultGlobalAccount("bitbucket");
+  if (host === 'bitbucket.org' || host.endsWith('.bitbucket.org')) {
+    const { selectDefaultGlobalAccount } = await import('../../stores/unified-profile.store.ts')
+    const { getFreshTokenForAccount, BitbucketCredentials, formatBitbucketAppPasswordCredential } = await import('../credential.service.ts')
+    const bitbucketAccount = selectDefaultGlobalAccount('bitbucket')
     if (bitbucketAccount) {
-      const token = await getFreshTokenForAccount(bitbucketAccount);
-      if (token) return token;
+      const token = await getFreshTokenForAccount(bitbucketAccount)
+      if (token) return token
     }
     // Legacy single-credential storage: a username/app-password pair, carried
     // in the same prefixed form the per-account slot uses.
-    const legacy = await BitbucketCredentials.getCredentials();
+    const legacy = await BitbucketCredentials.getCredentials()
     if (legacy) {
-      return formatBitbucketAppPasswordCredential(legacy.username, legacy.password);
+      return formatBitbucketAppPasswordCredential(legacy.username, legacy.password)
     }
   }
 
-  return undefined;
+  return undefined
 }
 
-export async function getCloneToken(
-  url: string,
-  account?: IntegrationAccount | null,
-  strictAccount = false,
-): Promise<string | undefined> {
-  const host = cloneUrlHost(url);
-  if (!host || !cloneUrlIsCredentialSafe(url)) return undefined;
+export async function getCloneToken(url: string, account?: IntegrationAccount | null, strictAccount = false): Promise<string | undefined> {
+  const host = cloneUrlHost(url)
+  if (!host || !cloneUrlIsCredentialSafe(url)) return undefined
 
   try {
     if (account) {
-      const { getFreshTokenForAccount } = await import("../credential.service.ts");
-      const token = await getFreshTokenForAccount(account);
-      if (token) return token;
-      if (strictAccount) return undefined;
+      const { getFreshTokenForAccount } = await import('../credential.service.ts')
+      const token = await getFreshTokenForAccount(account)
+      if (token) return token
+      if (strictAccount) return undefined
       // The picked account has no stored credential (or was disconnected in
       // the meantime): fall through to the host lookup rather than clone
       // unauthenticated when another account for the host could still work.
     }
 
-    const directToken = await lookupCloneTokenByHost(url, host);
-    if (directToken) return directToken;
+    const directToken = await lookupCloneTokenByHost(url, host)
+    if (directToken) return directToken
 
     // Slow path for SSH host aliases defined in ~/.ssh/config: ask the backend
     // to expand the alias to its canonical HTTPS URL without duplicating the
     // SSH config parser in TypeScript.
     if (!account && isSshRemoteUrl(url) && !isKnownCloneProviderHost(host)) {
-      const canonicalResult = await invokeCommand<string | null>(
-        "resolve_canonical_remote_url",
-        { url },
-      );
-      const canonicalUrl = canonicalResult.success ? canonicalResult.data : null;
+      const canonicalResult = await invokeCommand<string | null>('resolve_canonical_remote_url', { url })
+      const canonicalUrl = canonicalResult.success ? canonicalResult.data : null
       if (canonicalUrl && cloneUrlIsCredentialSafe(canonicalUrl)) {
-        const canonicalHost = cloneUrlHost(canonicalUrl);
+        const canonicalHost = cloneUrlHost(canonicalUrl)
         if (canonicalHost && canonicalHost !== host) {
-          return await lookupCloneTokenByHost(canonicalUrl, canonicalHost);
+          return await lookupCloneTokenByHost(canonicalUrl, canonicalHost)
         }
       }
     }
   } catch (err) {
     // Same posture as getRepoToken: a credential lookup failure must not stop
     // the clone — it just proceeds unauthenticated, as it does today.
-    console.error("Failed to auto-detect clone token:", err);
+    console.error('Failed to auto-detect clone token:', err)
   }
-  return undefined;
+  return undefined
 }
 
 /**
@@ -900,33 +840,27 @@ export async function resolveRepoAccount(
    * `get_remotes` round trip on paths that walk every remote in the repo. */
   knownRemoteUrl?: string | null,
 ): Promise<{ account: IntegrationAccount | undefined; repoSpecific: boolean }> {
-  const { selectDefaultGlobalAccount } = await import("../../stores/unified-profile.store.ts");
+  const { selectDefaultGlobalAccount } = await import('../../stores/unified-profile.store.ts')
   try {
     // Dynamic import: unified-profile.service.ts statically imports this module,
     // so a static import back would close a runtime cycle.
-    const { getAssignedUnifiedProfile, fetchRepositoryPreferredAccount } = await import(
-      "../unified-profile.service.ts"
-    );
+    const { getAssignedUnifiedProfile, fetchRepositoryPreferredAccount } = await import('../unified-profile.service.ts')
     const [profile, repoUrl] = await Promise.all([
       // A failed profile lookup must not cost us the account-level urlPatterns
       // tier or the global default — resolve with no profile instead.
       getAssignedUnifiedProfile(repoPath).catch(() => null),
       knownRemoteUrl ?? resolveRemoteUrl(repoPath, remoteName),
-    ]);
+    ])
     // An unknown profile id resolves to no profile on the backend, which simply
     // falls through to the remaining tiers.
-    const account = await fetchRepositoryPreferredAccount(
-      profile?.id ?? "",
-      integrationType,
-      repoUrl,
-    );
-    if (account) return { account, repoSpecific: true };
+    const account = await fetchRepositoryPreferredAccount(profile?.id ?? '', integrationType, repoUrl)
+    if (account) return { account, repoSpecific: true }
   } catch (err) {
     // Must be caught here: letting it reach getRepoToken's outer catch would
     // skip the remaining providers and every legacy fallback below.
-    console.error("Failed to resolve the repository's preferred account:", err);
+    console.error("Failed to resolve the repository's preferred account:", err)
   }
-  return { account: selectDefaultGlobalAccount(integrationType), repoSpecific: false };
+  return { account: selectDefaultGlobalAccount(integrationType), repoSpecific: false }
 }
 
 /**
@@ -940,16 +874,16 @@ export async function resolveRepoAccount(
  * the one it does.
  */
 export interface ResolvedRepoToken {
-  token?: string;
-  remoteName?: string;
-  credentialHost?: string;
-  refused?: boolean;
+  token?: string
+  remoteName?: string
+  credentialHost?: string
+  refused?: boolean
   /**
    * The account the token belongs to, when one resolved it. Absent for the
    * legacy single-token fallbacks, which have no account to speak of.
    */
-  accountId?: string;
-  integrationType?: IntegrationType;
+  accountId?: string
+  integrationType?: IntegrationType
 }
 
 /**
@@ -958,166 +892,122 @@ export interface ResolvedRepoToken {
  * patterns, then the repo's assigned profile, then the global default —
  * before falling back to the legacy single-token methods.
  */
-export async function resolveRepoToken(
-  repoPath: string,
-  remoteName?: string,
-): Promise<ResolvedRepoToken> {
+export async function resolveRepoToken(repoPath: string, remoteName?: string): Promise<ResolvedRepoToken> {
   try {
     // --- Multi-account system (preferred) ---
-    const {
-      detectGitHubRepo,
-      getGitHubToken,
-      detectAdoRepo,
-      getAdoToken,
-      syncAdoGitCredentials,
-      detectGitLabRepo,
-      getGitLabToken,
-    } = await import("./providers.ts");
+    const { detectGitHubRepo, getGitHubToken, detectAdoRepo, getAdoToken, syncAdoGitCredentials, detectGitLabRepo, getGitLabToken } = await import('./providers.ts')
     // GitHub
-    const ghRepoResult = await detectGitHubRepo(repoPath, remoteName);
-    if (
-      ghRepoResult.success &&
-      ghRepoResult.data &&
-      (!remoteName || ghRepoResult.data.remoteName === remoteName)
-    ) {
-      const resolvedRemote = ghRepoResult.data.remoteName;
-      const { account, repoSpecific } = await resolveRepoAccount(
-        repoPath,
-        "github",
-        resolvedRemote,
-      );
+    const ghRepoResult = await detectGitHubRepo(repoPath, remoteName)
+    if (ghRepoResult.success && ghRepoResult.data && (!remoteName || ghRepoResult.data.remoteName === remoteName)) {
+      const resolvedRemote = ghRepoResult.data.remoteName
+      const { account, repoSpecific } = await resolveRepoAccount(repoPath, 'github', resolvedRemote)
       if (account) {
-        const { getFreshAccountToken } = await import("../credential.service.ts");
-        const token = await getFreshAccountToken("github", account.id, "github");
+        const { getFreshAccountToken } = await import('../credential.service.ts')
+        const token = await getFreshAccountToken('github', account.id, 'github')
         if (token) {
           return {
             token,
             remoteName: resolvedRemote,
-            credentialHost: "github.com",
+            credentialHost: 'github.com',
             accountId: account.id,
-            integrationType: "github",
-          };
+            integrationType: 'github',
+          }
         }
         // This repo resolves to THIS account, but its keyring entry is gone. Every
         // fallback below re-resolves the global default, so continuing would push
         // as a different identity. Fail instead and let the user reconnect it.
-        if (repoSpecific) return { refused: true };
+        if (repoSpecific) return { refused: true }
       }
       // Legacy fallback for GitHub
-      const tokenResult = await getGitHubToken();
+      const tokenResult = await getGitHubToken()
       if (tokenResult.success && tokenResult.data) {
         return {
           token: tokenResult.data,
           remoteName: resolvedRemote,
-          credentialHost: "github.com",
-        };
+          credentialHost: 'github.com',
+        }
       }
     }
 
     // Azure DevOps
-    const adoRepoResult = await detectAdoRepo(repoPath, remoteName);
-    if (
-      adoRepoResult.success &&
-      adoRepoResult.data &&
-      (!remoteName || adoRepoResult.data.remoteName === remoteName)
-    ) {
-      const resolvedRemote = adoRepoResult.data.remoteName;
-      const { account, repoSpecific } = await resolveRepoAccount(
-        repoPath,
-        "azure-devops",
-        resolvedRemote,
-      );
+    const adoRepoResult = await detectAdoRepo(repoPath, remoteName)
+    if (adoRepoResult.success && adoRepoResult.data && (!remoteName || adoRepoResult.data.remoteName === remoteName)) {
+      const resolvedRemote = adoRepoResult.data.remoteName
+      const { account, repoSpecific } = await resolveRepoAccount(repoPath, 'azure-devops', resolvedRemote)
       if (account) {
         // Refresh the Entra OAuth access token if it is expiring, so push/pull/
         // fetch (which pass this token directly) keep working past the ~1h expiry.
-        const { getFreshAccountToken } = await import("../credential.service.ts");
-        const token = await getFreshAccountToken("azure-devops", account.id, "azure");
+        const { getFreshAccountToken } = await import('../credential.service.ts')
+        const token = await getFreshAccountToken('azure-devops', account.id, 'azure')
         if (token) {
           // Keep the OS keyring git credential fresh too, so EXTERNAL git CLI
           // operations (which read the keyring, not this returned token) also work
           // after a refresh. Only sync when the resolved account actually belongs
           // to THIS repo's org — otherwise, in a multi-account setup, a different
           // org's token would clobber the keyring credential for the repo's org.
-          const accountOrg =
-            account.config.type === "azure-devops" ? account.config.organization : undefined;
+          const accountOrg = account.config.type === 'azure-devops' ? account.config.organization : undefined
           if (accountOrg && accountOrg === adoRepoResult.data.organization) {
-            await syncAdoGitCredentials(adoRepoResult.data.organization, token);
+            await syncAdoGitCredentials(adoRepoResult.data.organization, token)
           }
           return {
             token,
             remoteName: resolvedRemote,
             accountId: account.id,
-            integrationType: "azure-devops",
-          };
+            integrationType: 'azure-devops',
+          }
         }
         // See the GitHub branch: a repo-specific account with no usable token
         // must not silently borrow the global default's.
-        if (repoSpecific) return { refused: true };
+        if (repoSpecific) return { refused: true }
       }
       // Legacy fallback for Azure DevOps
-      const tokenResult = await getAdoToken();
+      const tokenResult = await getAdoToken()
       if (tokenResult.success && tokenResult.data) {
-        return { token: tokenResult.data, remoteName: resolvedRemote };
+        return { token: tokenResult.data, remoteName: resolvedRemote }
       }
     }
 
     // GitLab
-    const gitlabRepoResult = await detectGitLabRepo(repoPath, remoteName);
-    if (
-      gitlabRepoResult.success &&
-      gitlabRepoResult.data &&
-      (!remoteName || gitlabRepoResult.data.remoteName === remoteName)
-    ) {
-      const resolvedRemote = gitlabRepoResult.data.remoteName;
-      const { account, repoSpecific } = await resolveRepoAccount(
-        repoPath,
-        "gitlab",
-        resolvedRemote,
-      );
+    const gitlabRepoResult = await detectGitLabRepo(repoPath, remoteName)
+    if (gitlabRepoResult.success && gitlabRepoResult.data && (!remoteName || gitlabRepoResult.data.remoteName === remoteName)) {
+      const resolvedRemote = gitlabRepoResult.data.remoteName
+      const { account, repoSpecific } = await resolveRepoAccount(repoPath, 'gitlab', resolvedRemote)
       if (account) {
         // main refreshes an expiring OAuth access token before use; this branch
         // additionally pins the credential host, so keep both.
-        const { getFreshAccountToken } = await import("../credential.service.ts");
-        const token = await getFreshAccountToken(
-          "gitlab",
-          account.id,
-          "gitlab",
-          account.config.type === "gitlab" ? account.config.instanceUrl : undefined,
-        );
-        const credentialHost =
-          account.config.type === "gitlab"
-            ? cloneUrlHost(account.config.instanceUrl)
-            : null;
+        const { getFreshAccountToken } = await import('../credential.service.ts')
+        const token = await getFreshAccountToken('gitlab', account.id, 'gitlab', account.config.type === 'gitlab' ? account.config.instanceUrl : undefined)
+        const credentialHost = account.config.type === 'gitlab' ? cloneUrlHost(account.config.instanceUrl) : null
         if (token && credentialHost) {
           return {
             token,
             remoteName: resolvedRemote,
             credentialHost,
             accountId: account.id,
-            integrationType: "gitlab",
-          };
+            integrationType: 'gitlab',
+          }
         }
         // See the GitHub branch: a repo-specific account with no usable token
         // must not silently borrow the global default's.
-        if (repoSpecific) return { refused: true };
+        if (repoSpecific) return { refused: true }
       }
       // Legacy fallback for GitLab
-      const detectedHost = cloneUrlHost(gitlabRepoResult.data.instanceUrl);
-      if (detectedHost === "gitlab.com" || detectedHost?.endsWith(".gitlab.com")) {
-        const tokenResult = await getGitLabToken();
+      const detectedHost = cloneUrlHost(gitlabRepoResult.data.instanceUrl)
+      if (detectedHost === 'gitlab.com' || detectedHost?.endsWith('.gitlab.com')) {
+        const tokenResult = await getGitLabToken()
         if (tokenResult.success && tokenResult.data) {
           return {
             token: tokenResult.data,
             remoteName: resolvedRemote,
             credentialHost: detectedHost,
-          };
+          }
         }
       }
     }
   } catch (err) {
-    console.error("Failed to auto-detect repository token:", err);
+    console.error('Failed to auto-detect repository token:', err)
   }
-  return {};
+  return {}
 }
 
 /**
@@ -1127,41 +1017,26 @@ export async function resolveRepoToken(
  * with git2 need only the token; callers that hand it to the git CLI want
  * `resolveRepoToken`, so the credential can be scoped to the right host.
  */
-export async function getRepoToken(
-  repoPath: string,
-  remoteName?: string,
-): Promise<string | undefined> {
-  return (await resolveRepoToken(repoPath, remoteName)).token;
+export async function getRepoToken(repoPath: string, remoteName?: string): Promise<string | undefined> {
+  return (await resolveRepoToken(repoPath, remoteName)).token
 }
 
-export async function getRemoteToken(
-  repoPath: string,
-  remoteName: string,
-): Promise<string | undefined> {
-  let resolved = await resolveRepoToken(repoPath, remoteName);
+export async function getRemoteToken(repoPath: string, remoteName: string): Promise<string | undefined> {
+  let resolved = await resolveRepoToken(repoPath, remoteName)
   if (!resolved.token && !resolved.refused) {
-    resolved = await resolveRepoToken(repoPath);
+    resolved = await resolveRepoToken(repoPath)
   }
-  if (!resolved.token || resolved.refused || !resolved.remoteName) return undefined;
+  if (!resolved.token || resolved.refused || !resolved.remoteName) return undefined
 
-  const [sourceUrl, targetUrl] = await Promise.all([
-    resolveRemoteUrl(repoPath, resolved.remoteName),
-    resolveRemoteUrl(repoPath, remoteName),
-  ]);
-  const sourceHost = sourceUrl ? cloneUrlHost(sourceUrl) : null;
-  const targetHost = targetUrl ? cloneUrlHost(targetUrl) : null;
-  if (
-    !sourceHost ||
-    !targetHost ||
-    sourceHost !== targetHost ||
-    !targetUrl ||
-    !cloneUrlIsCredentialSafe(targetUrl)
-  ) {
-    return undefined;
+  const [sourceUrl, targetUrl] = await Promise.all([resolveRemoteUrl(repoPath, resolved.remoteName), resolveRemoteUrl(repoPath, remoteName)])
+  const sourceHost = sourceUrl ? cloneUrlHost(sourceUrl) : null
+  const targetHost = targetUrl ? cloneUrlHost(targetUrl) : null
+  if (!sourceHost || !targetHost || sourceHost !== targetHost || !targetUrl || !cloneUrlIsCredentialSafe(targetUrl)) {
+    return undefined
   }
 
   if (!resolved.credentialHost || resolved.credentialHost === targetHost) {
-    return resolved.token;
+    return resolved.token
   }
 
   // Slow path for SSH host aliases: when the credential is pinned to a
@@ -1169,17 +1044,14 @@ export async function getRemoteToken(
   // alias (e.g. "github-rdias612"), resolve the canonical URL on the backend
   // and still enforce strict host isolation against the resolved host.
   if (isSshRemoteUrl(targetUrl)) {
-    const canonicalResult = await invokeCommand<string | null>(
-      "resolve_canonical_remote_url",
-      { url: targetUrl },
-    );
-    const canonicalUrl = canonicalResult.success ? canonicalResult.data : null;
+    const canonicalResult = await invokeCommand<string | null>('resolve_canonical_remote_url', { url: targetUrl })
+    const canonicalUrl = canonicalResult.success ? canonicalResult.data : null
     if (canonicalUrl && resolved.credentialHost === cloneUrlHost(canonicalUrl)) {
-      return resolved.token;
+      return resolved.token
     }
   }
 
-  return undefined;
+  return undefined
 }
 
 /**
@@ -1196,50 +1068,35 @@ export async function getRemoteToken(
  * A lookup that cannot answer withholds the token, which is exactly what the
  * remote-scoped lookup did before this fallback existed.
  */
-export async function fallbackAccountOwnsPushUrl(
-  repoPath: string,
-  integrationType: IntegrationType,
-  accountId: string,
-  pushUrl: string,
-): Promise<boolean> {
+export async function fallbackAccountOwnsPushUrl(repoPath: string, integrationType: IntegrationType, accountId: string, pushUrl: string): Promise<boolean> {
   try {
     // Dynamic import for the same cycle reason as resolveRepoAccount's.
-    const { getAssignedUnifiedProfile, fetchRepositoryPreferredAccount } = await import(
-      "../unified-profile.service.ts"
-    );
-    const profile = await getAssignedUnifiedProfile(repoPath).catch(() => null);
-    const account = await fetchRepositoryPreferredAccount(
-      profile?.id ?? "",
-      integrationType,
-      pushUrl,
-    );
-    return !!account && account.id === accountId;
+    const { getAssignedUnifiedProfile, fetchRepositoryPreferredAccount } = await import('../unified-profile.service.ts')
+    const profile = await getAssignedUnifiedProfile(repoPath).catch(() => null)
+    const account = await fetchRepositoryPreferredAccount(profile?.id ?? '', integrationType, pushUrl)
+    return !!account && account.id === accountId
   } catch (err) {
-    console.error("Failed to resolve the push URL's account:", err);
-    return false;
+    console.error("Failed to resolve the push URL's account:", err)
+    return false
   }
 }
 
-export async function getPushUrlToken(
-  repoPath: string,
-  remoteName: string,
-  pushUrl: string,
-): Promise<string | undefined> {
-  let resolved = await resolveRepoToken(repoPath, remoteName);
+export async function getPushUrlToken(repoPath: string, remoteName: string, pushUrl: string): Promise<string | undefined> {
+  let resolved = await resolveRepoToken(repoPath, remoteName)
   // The provider detectors report the FIRST remote they recognise, so a push to
   // any other remote never matches the name filter and resolves nothing. Retry
   // unfiltered so those pushes still get a credential — guarded below, because
   // an unfiltered answer is about a different remote.
-  let unfiltered = false;
+  let unfiltered = false
   if (!resolved.token && !resolved.refused) {
-    resolved = await resolveRepoToken(repoPath);
-    unfiltered = true;
+    resolved = await resolveRepoToken(repoPath)
+    unfiltered = true
   }
-  if (!resolved.token || resolved.refused || !resolved.remoteName) return undefined;
+  if (!resolved.token || resolved.refused || !resolved.remoteName) return undefined
 
-  const fetchUrl = await resolveRemoteUrl(repoPath, resolved.remoteName);
-  const fetchHost = fetchUrl ? cloneUrlHost(fetchUrl) : null;
-  const pushHost = cloneUrlHost(pushUrl);
+  const fetchUrl = await resolveRemoteUrl(repoPath, resolved.remoteName)
+  const fetchHost = fetchUrl ? cloneUrlHost(fetchUrl) : null
+  const pushHost = cloneUrlHost(pushUrl)
   // The plaintext gate applies to the UNFILTERED answer only. A remote-name
   // match resolved the token for the very remote being pushed to, which is
   // exactly what `push`, `fetch` and `pull` do with no transport check — gating
@@ -1247,26 +1104,11 @@ export async function getPushUrlToken(
   // `http://` remote while the toolbar Push kept working, with nothing telling
   // the user why. The unfiltered fallback lends a token resolved for a
   // DIFFERENT remote, so it stays off cleartext transports.
-  if (
-    !fetchHost ||
-    !pushHost ||
-    fetchHost !== pushHost ||
-    (unfiltered && !cloneUrlIsCredentialSafe(pushUrl))
-  ) {
-    return undefined;
+  if (!fetchHost || !pushHost || fetchHost !== pushHost || (unfiltered && !cloneUrlIsCredentialSafe(pushUrl))) {
+    return undefined
   }
-  if (
-    unfiltered &&
-    resolved.accountId &&
-    resolved.integrationType &&
-    !(await fallbackAccountOwnsPushUrl(
-      repoPath,
-      resolved.integrationType,
-      resolved.accountId,
-      pushUrl,
-    ))
-  ) {
-    return undefined;
+  if (unfiltered && resolved.accountId && resolved.integrationType && !(await fallbackAccountOwnsPushUrl(repoPath, resolved.integrationType, resolved.accountId, pushUrl))) {
+    return undefined
   }
-  return resolved.token;
+  return resolved.token
 }

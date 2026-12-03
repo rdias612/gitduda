@@ -8,13 +8,8 @@
  * here means both surfaces cannot drift apart again.
  */
 
-import { showConfirm } from '../services/dialog.service.ts';
-import {
-  tryAcquireRefOp,
-  releaseRefOp,
-  isRefOpRunning,
-  notifyRefOpListeners,
-} from './ref-lock.ts';
+import { showConfirm } from '../services/dialog.service.ts'
+import { isRefOpRunning, notifyRefOpListeners, releaseRefOp, tryAcquireRefOp } from './ref-lock.ts'
 
 /**
  * Confirm a `git gc` run.
@@ -27,12 +22,9 @@ import {
 export function confirmGarbageCollection(aggressive: boolean): Promise<boolean> {
   return showConfirm(
     aggressive ? 'Run Garbage Collection (Aggressive)' : 'Run Garbage Collection',
-    'This repacks the repository and removes unreachable objects that are past ' +
-      "git's grace period (2 weeks by default), along with expired reflog " +
-      'entries. Recently dropped stashes and deleted branches are not affected. ' +
-      'Continue?',
-    'warning'
-  );
+    'This repacks the repository and removes unreachable objects that are past ' + "git's grace period (2 weeks by default), along with expired reflog " + 'entries. Recently dropped stashes and deleted branches are not affected. ' + 'Continue?',
+    'warning',
+  )
 }
 
 /**
@@ -45,11 +37,9 @@ export function confirmGarbageCollection(aggressive: boolean): Promise<boolean> 
 export function confirmPrune(): Promise<boolean> {
   return showConfirm(
     'Prune Unreachable Objects',
-    'This permanently deletes unreachable objects with no grace period. Work ' +
-      'recoverable only through the reflog — dropped stashes, deleted ' +
-      'branches, amended commits — will become unrecoverable. Continue?',
-    'warning'
-  );
+    'This permanently deletes unreachable objects with no grace period. Work ' + 'recoverable only through the reflog — dropped stashes, deleted ' + 'branches, amended commits — will become unrecoverable. Continue?',
+    'warning',
+  )
 }
 
 /**
@@ -64,13 +54,13 @@ export function confirmPrune(): Promise<boolean> {
  * the same command, so summarising only one of them left the problem reachable.
  */
 export function summariseFsck(message: string | undefined): string {
-  const text = (message ?? '').trim();
-  if (!text) return 'Repository integrity check completed';
+  const text = (message ?? '').trim()
+  if (!text) return 'Repository integrity check completed'
 
-  const lines = text.split('\n').filter((l) => l.trim().length > 0);
-  if (lines.length <= 2 && text.length <= 200) return text;
+  const lines = text.split('\n').filter(l => l.trim().length > 0)
+  if (lines.length <= 2 && text.length <= 200) return text
 
-  return `Repository integrity check completed — ${lines.length} notes reported (${lines[0].trim()}, …)`;
+  return `Repository integrity check completed — ${lines.length} notes reported (${lines[0].trim()}, …)`
 }
 
 /**
@@ -86,7 +76,7 @@ export function summariseFsck(message: string | undefined): string {
  *
  * Keyed by repository path: maintenance on different repos is independent.
  */
-const maintenanceInFlight = new Set<string>();
+const maintenanceInFlight = new Set<string>()
 
 /**
  * Claim the maintenance slot for a repo. False when one is already running,
@@ -102,10 +92,10 @@ const maintenanceInFlight = new Set<string>();
  * stale in this codebase every time it has been attempted.
  */
 export function tryAcquireMaintenance(repoPath: string): boolean {
-  if (maintenanceInFlight.has(repoPath)) return false;
-  if (!tryAcquireRefOp(repoPath)) return false;
-  maintenanceInFlight.add(repoPath);
-  return true;
+  if (maintenanceInFlight.has(repoPath)) return false
+  if (!tryAcquireRefOp(repoPath)) return false
+  maintenanceInFlight.add(repoPath)
+  return true
 }
 
 /**
@@ -120,31 +110,31 @@ export function tryAcquireMaintenance(repoPath: string): boolean {
  * from under a concurrent write) does not apply to a command that only reads.
  */
 export function tryAcquireMaintenanceReadOnly(repoPath: string): boolean {
-  if (maintenanceInFlight.has(repoPath)) return false;
-  maintenanceInFlight.add(repoPath);
-  readOnlyMaintenance.add(repoPath);
+  if (maintenanceInFlight.has(repoPath)) return false
+  maintenanceInFlight.add(repoPath)
+  readOnlyMaintenance.add(repoPath)
   // This claim takes no ref lock, so nothing else would tell the components
   // bound to it that the maintenance buttons must re-render.
-  notifyRefOpListeners();
-  return true;
+  notifyRefOpListeners()
+  return true
 }
 
 /** Slots claimed read-only, so release knows not to free a lock it never took. */
-const readOnlyMaintenance = new Set<string>();
+const readOnlyMaintenance = new Set<string>()
 
 /** Release the slot, and the working-tree lock if this claim took one. */
 export function releaseMaintenance(repoPath: string): void {
-  if (!maintenanceInFlight.delete(repoPath)) return;
+  if (!maintenanceInFlight.delete(repoPath)) return
   if (readOnlyMaintenance.delete(repoPath)) {
-    notifyRefOpListeners();
+    notifyRefOpListeners()
   } else {
-    releaseRefOp(repoPath);
+    releaseRefOp(repoPath)
   }
 }
 
 /** True while a maintenance command is running against `repoPath`. */
 export function isMaintenanceRunning(repoPath: string): boolean {
-  return maintenanceInFlight.has(repoPath);
+  return maintenanceInFlight.has(repoPath)
 }
 
 /**
@@ -159,14 +149,14 @@ export function isMaintenanceRunning(repoPath: string): boolean {
  * the two cannot describe different conditions.
  */
 export function isMaintenanceBlocked(repoPath: string): boolean {
-  return maintenanceInFlight.has(repoPath) || isRefOpRunning(repoPath);
+  return maintenanceInFlight.has(repoPath) || isRefOpRunning(repoPath)
 }
 
 /** Test seam: drop all claims. */
 export function resetMaintenanceLocks(): void {
   for (const repoPath of maintenanceInFlight) {
-    if (!readOnlyMaintenance.has(repoPath)) releaseRefOp(repoPath);
+    if (!readOnlyMaintenance.has(repoPath)) releaseRefOp(repoPath)
   }
-  maintenanceInFlight.clear();
-  readOnlyMaintenance.clear();
+  maintenanceInFlight.clear()
+  readOnlyMaintenance.clear()
 }

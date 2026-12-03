@@ -6,19 +6,13 @@
  * branch comparison, or working tree change.
  */
 
-import { LitElement, html, css, nothing, type PropertyValues } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import {
-  explainGitTarget,
-  explainGitTargetStream,
-  type AiExplanation,
-  type AiExplainTokenEvent,
-  type ExplainTargetType,
-} from '../../services/ai-explain.service.ts';
-import { listenToEvent, safeUnlisten } from '../../services/tauri-api.ts';
-import { showToast } from '../../services/notification.service.ts';
-import type { UnlistenFn } from '@tauri-apps/api/event';
+import type { UnlistenFn } from '@tauri-apps/api/event'
+import { css, html, LitElement, nothing, type PropertyValues } from 'lit'
+import { customElement, property, state } from 'lit/decorators.js'
+import { explainGitTarget, explainGitTargetStream, type AiExplainTokenEvent, type AiExplanation, type ExplainTargetType } from '../../services/ai-explain.service.ts'
+import { showToast } from '../../services/notification.service.ts'
+import { listenToEvent, safeUnlisten } from '../../services/tauri-api.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
 
 @customElement('gn-ai-explain-drawer')
 export class GnAiExplainDrawer extends LitElement {
@@ -220,187 +214,154 @@ export class GnAiExplainDrawer extends LitElement {
         margin-bottom: 2px;
       }
     `,
-  ];
+  ]
 
-  @property({ type: String }) repositoryPath = '';
-  @property({ type: String }) targetType: ExplainTargetType = 'commit';
-  @property({ type: String }) targetId = '';
-  @property({ type: String }) baseRef = '';
-  @property({ type: String }) filePath = '';
-  @property({ type: Boolean, reflect: true }) open = false;
+  @property({ type: String }) repositoryPath = ''
+  @property({ type: String }) targetType: ExplainTargetType = 'commit'
+  @property({ type: String }) targetId = ''
+  @property({ type: String }) baseRef = ''
+  @property({ type: String }) filePath = ''
+  @property({ type: Boolean, reflect: true }) open = false
 
-  @state() private loading = false;
-  @state() private error: string | null = null;
-  @state() private explanation: AiExplanation | null = null;
-  @state() private streamBuffer = '';
+  @state() private loading = false
+  @state() private error: string | null = null
+  @state() private explanation: AiExplanation | null = null
+  @state() private streamBuffer = ''
 
-  private unlistenStream: UnlistenFn | null = null;
-  private requestGeneration = 0;
-  private lastLoadedKey = '';
-  private attemptedKey = '';
+  private unlistenStream: UnlistenFn | null = null
+  private requestGeneration = 0
+  private lastLoadedKey = ''
+  private attemptedKey = ''
 
   connectedCallback(): void {
-    super.connectedCallback();
+    super.connectedCallback()
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    safeUnlisten(this.unlistenStream);
-    this.unlistenStream = null;
+    super.disconnectedCallback()
+    safeUnlisten(this.unlistenStream)
+    this.unlistenStream = null
   }
 
   private async ensureStreamListener(): Promise<void> {
-    if (this.unlistenStream) return;
-    if (!(globalThis as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__) return;
+    if (this.unlistenStream) return
+    if (!(globalThis as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__) return
     try {
-      this.unlistenStream = await listenToEvent<AiExplainTokenEvent>(
-        'ai-explain-token',
-        (payload) => {
-          if (!payload || payload.targetId !== this.targetId) return;
-          if (!payload.done && payload.token) {
-            this.streamBuffer += payload.token;
-          }
-        },
-      );
+      this.unlistenStream = await listenToEvent<AiExplainTokenEvent>('ai-explain-token', payload => {
+        if (!payload || payload.targetId !== this.targetId) return
+        if (!payload.done && payload.token) {
+          this.streamBuffer += payload.token
+        }
+      })
     } catch {
       // Event bridge is optional in unit test environments
-      this.unlistenStream = null;
+      this.unlistenStream = null
     }
   }
 
   protected updated(changed: PropertyValues): void {
-    super.updated(changed);
+    super.updated(changed)
 
-    const key = `${this.repositoryPath}|${this.targetType}|${this.targetId}|${this.baseRef}|${this.filePath}`;
-    if (
-      changed.has('repositoryPath') ||
-      changed.has('targetType') ||
-      changed.has('targetId') ||
-      changed.has('baseRef') ||
-      changed.has('filePath')
-    ) {
+    const key = `${this.repositoryPath}|${this.targetType}|${this.targetId}|${this.baseRef}|${this.filePath}`
+    if (changed.has('repositoryPath') || changed.has('targetType') || changed.has('targetId') || changed.has('baseRef') || changed.has('filePath')) {
       if (key !== this.lastLoadedKey) {
-        this.explanation = null;
-        this.error = null;
-        this.streamBuffer = '';
+        this.explanation = null
+        this.error = null
+        this.streamBuffer = ''
       }
     }
 
     if (changed.has('open') && this.open && this.error) {
-      this.attemptedKey = '';
-      this.error = null;
+      this.attemptedKey = ''
+      this.error = null
     }
 
-    if (
-      this.open &&
-      this.repositoryPath &&
-      this.targetId &&
-      key !== this.attemptedKey
-    ) {
-      void this.loadExplanation();
+    if (this.open && this.repositoryPath && this.targetId && key !== this.attemptedKey) {
+      void this.loadExplanation()
     }
   }
 
   public async loadExplanation(force = false): Promise<void> {
-    if (!this.repositoryPath || !this.targetId) return;
-    const key = `${this.repositoryPath}|${this.targetType}|${this.targetId}|${this.baseRef}|${this.filePath}`;
-    if (!force && key === this.lastLoadedKey && this.explanation) return;
+    if (!this.repositoryPath || !this.targetId) return
+    const key = `${this.repositoryPath}|${this.targetType}|${this.targetId}|${this.baseRef}|${this.filePath}`
+    if (!force && key === this.lastLoadedKey && this.explanation) return
 
-    this.attemptedKey = key;
-    const gen = ++this.requestGeneration;
-    this.loading = true;
-    this.error = null;
-    this.streamBuffer = '';
+    this.attemptedKey = key
+    const gen = ++this.requestGeneration
+    this.loading = true
+    this.error = null
+    this.streamBuffer = ''
 
-    await this.ensureStreamListener();
+    await this.ensureStreamListener()
 
     try {
-      const base = this.baseRef || undefined;
-      const result = this.filePath
-        ? await explainGitTarget(
-            this.repositoryPath,
-            this.targetType,
-            this.targetId,
-            base,
-            this.filePath,
-          )
-        : await explainGitTargetStream(
-            this.repositoryPath,
-            this.targetType,
-            this.targetId,
-            base,
-          );
+      const base = this.baseRef || undefined
+      const result = this.filePath ? await explainGitTarget(this.repositoryPath, this.targetType, this.targetId, base, this.filePath) : await explainGitTargetStream(this.repositoryPath, this.targetType, this.targetId, base)
 
-      if (gen !== this.requestGeneration) return;
+      if (gen !== this.requestGeneration) return
 
       if (result.success && result.data) {
-        this.explanation = result.data;
-        this.lastLoadedKey = key;
+        this.explanation = result.data
+        this.lastLoadedKey = key
       } else {
-        this.error = result.error?.message ?? 'Failed to generate AI explanation';
+        this.error = result.error?.message ?? 'Failed to generate AI explanation'
       }
     } catch (err) {
-      if (gen !== this.requestGeneration) return;
-      this.error = err instanceof Error ? err.message : 'Failed to generate AI explanation';
+      if (gen !== this.requestGeneration) return
+      this.error = err instanceof Error ? err.message : 'Failed to generate AI explanation'
     } finally {
       if (gen === this.requestGeneration) {
-        this.loading = false;
+        this.loading = false
       }
     }
   }
 
   public formatMarkdown(): string {
-    if (!this.explanation) return '';
-    const e = this.explanation;
-    const lines: string[] = [
-      `## ${e.title}`,
-      '',
-      `**Intent:** ${e.intent}`,
-      '',
-      e.summary,
-    ];
+    if (!this.explanation) return ''
+    const e = this.explanation
+    const lines: string[] = [`## ${e.title}`, '', `**Intent:** ${e.intent}`, '', e.summary]
 
     if (e.keyChanges.length > 0) {
-      lines.push('', '### Key Changes');
+      lines.push('', '### Key Changes')
       for (const item of e.keyChanges) {
-        lines.push(`- ${item}`);
+        lines.push(`- ${item}`)
       }
     }
 
     if (e.risks.length > 0) {
-      lines.push('', '### Potential Risks');
+      lines.push('', '### Potential Risks')
       for (const risk of e.risks) {
-        lines.push(`- ${risk}`);
+        lines.push(`- ${risk}`)
       }
     }
 
-    return lines.join('\n');
+    return lines.join('\n')
   }
 
   private async handleCopyMarkdown(): Promise<void> {
-    const md = this.formatMarkdown();
-    if (!md) return;
+    const md = this.formatMarkdown()
+    if (!md) return
     try {
-      await navigator.clipboard.writeText(md);
-      showToast('Explanation copied as Markdown', 'success');
+      await navigator.clipboard.writeText(md)
+      showToast('Explanation copied as Markdown', 'success')
     } catch {
-      showToast('Failed to copy explanation to clipboard', 'error');
+      showToast('Failed to copy explanation to clipboard', 'error')
     }
   }
 
   private handleRegenerate(): void {
-    void this.loadExplanation(true);
+    void this.loadExplanation(true)
   }
 
   private handleClose(): void {
-    this.open = false;
-    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
+    this.open = false
+    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }))
   }
 
   render() {
-    if (!this.open) return nothing;
+    if (!this.open) return nothing
 
-    const exp = this.explanation;
+    const exp = this.explanation
 
     return html`
       <div class="drawer" role="region" aria-label="AI Explanation">
@@ -410,113 +371,80 @@ export class GnAiExplainDrawer extends LitElement {
               <path d="M12 3l1.9 5.8a2 2 0 001.3 1.3L21 12l-5.8 1.9a2 2 0 00-1.3 1.3L12 21l-1.9-5.8a2 2 0 00-1.3-1.3L3 12l5.8-1.9a2 2 0 001.3-1.3L12 3z"></path>
             </svg>
             <span class="drawer-title">AI Explanation</span>
-            ${exp
-              ? html`
-                  <span
-                    class="provider-pill ${exp.isLocal ? 'local' : 'cloud'}"
-                    data-testid="provider-pill"
-                  >
-                    ${exp.isLocal ? 'Local' : 'Cloud'} · ${exp.providerUsed}
-                  </span>
-                `
-              : nothing}
+            ${exp ? html` <span class="provider-pill ${exp.isLocal ? 'local' : 'cloud'}" data-testid="provider-pill"> ${exp.isLocal ? 'Local' : 'Cloud'} · ${exp.providerUsed} </span> ` : nothing}
           </div>
 
           <div class="header-actions">
-            <button
-              class="action-btn"
-              type="button"
-              title="Regenerate explanation"
-              data-testid="regenerate-btn"
-              ?disabled=${this.loading}
-              @click=${this.handleRegenerate}
-            >
-              Regenerate
-            </button>
-            <button
-              class="action-btn"
-              type="button"
-              title="Copy explanation as Markdown"
-              data-testid="copy-markdown-btn"
-              ?disabled=${this.loading || !exp}
-              @click=${this.handleCopyMarkdown}
-            >
-              Copy Markdown
-            </button>
-            <button
-              class="action-btn"
-              type="button"
-              title="Close explanation"
-              aria-label="Close explanation"
-              data-testid="close-explain-btn"
-              @click=${this.handleClose}
-            >
-              Close
-            </button>
+            <button class="action-btn" type="button" title="Regenerate explanation" data-testid="regenerate-btn" ?disabled=${this.loading} @click=${this.handleRegenerate}>Regenerate</button>
+            <button class="action-btn" type="button" title="Copy explanation as Markdown" data-testid="copy-markdown-btn" ?disabled=${this.loading || !exp} @click=${this.handleCopyMarkdown}>Copy Markdown</button>
+            <button class="action-btn" type="button" title="Close explanation" aria-label="Close explanation" data-testid="close-explain-btn" @click=${this.handleClose}>Close</button>
           </div>
         </div>
 
-        ${this.loading
-          ? html`
-              <div class="loading-row" data-testid="explain-loading">
-                <span class="spinner"></span>
-                <span>Analyzing changes with AI…</span>
-              </div>
-              ${this.streamBuffer
-                ? html`<pre class="stream-preview" data-testid="stream-preview">${this.streamBuffer}</pre>`
-                : nothing}
-            `
-          : nothing}
+        ${
+          this.loading
+            ? html`
+                <div class="loading-row" data-testid="explain-loading">
+                  <span class="spinner"></span>
+                  <span>Analyzing changes with AI…</span>
+                </div>
+                ${this.streamBuffer ? html`<pre class="stream-preview" data-testid="stream-preview">${this.streamBuffer}</pre>` : nothing}
+              `
+            : nothing
+        }
+        ${
+          !this.loading && this.error
+            ? html`
+                <div class="error-box" role="alert" data-testid="explain-error">
+                  <span>${this.error}</span>
+                  <button class="action-btn" type="button" @click=${this.handleRegenerate}>Retry</button>
+                </div>
+              `
+            : nothing
+        }
+        ${
+          !this.loading && !this.error && exp
+            ? html`
+                <div class="explanation-body" data-testid="explanation-body">
+                  <div class="headline" data-testid="explanation-title">${exp.title}</div>
 
-        ${!this.loading && this.error
-          ? html`
-              <div class="error-box" role="alert" data-testid="explain-error">
-                <span>${this.error}</span>
-                <button class="action-btn" type="button" @click=${this.handleRegenerate}>
-                  Retry
-                </button>
-              </div>
-            `
-          : nothing}
+                  <div class="block-label">Intent</div>
+                  <div class="block-text" data-testid="explanation-intent">${exp.intent}</div>
 
-        ${!this.loading && !this.error && exp
-          ? html`
-              <div class="explanation-body" data-testid="explanation-body">
-                <div class="headline" data-testid="explanation-title">${exp.title}</div>
+                  <div class="block-label">Summary</div>
+                  <div class="block-text" data-testid="explanation-summary">${exp.summary}</div>
 
-                <div class="block-label">Intent</div>
-                <div class="block-text" data-testid="explanation-intent">${exp.intent}</div>
-
-                <div class="block-label">Summary</div>
-                <div class="block-text" data-testid="explanation-summary">${exp.summary}</div>
-
-                ${exp.keyChanges.length > 0
-                  ? html`
-                      <div class="block-label">Key Changes</div>
-                      <ul class="bullet-list" data-testid="explanation-key-changes">
-                        ${exp.keyChanges.map((item) => html`<li>${item}</li>`)}
-                      </ul>
-                    `
-                  : nothing}
-
-                ${exp.risks.length > 0
-                  ? html`
-                      <div class="block-label">Potential Risks</div>
-                      <ul class="bullet-list" data-testid="explanation-risks">
-                        ${exp.risks.map((risk) => html`<li>${risk}</li>`)}
-                      </ul>
-                    `
-                  : nothing}
-              </div>
-            `
-          : nothing}
+                  ${
+                    exp.keyChanges.length > 0
+                      ? html`
+                          <div class="block-label">Key Changes</div>
+                          <ul class="bullet-list" data-testid="explanation-key-changes">
+                            ${exp.keyChanges.map(item => html`<li>${item}</li>`)}
+                          </ul>
+                        `
+                      : nothing
+                  }
+                  ${
+                    exp.risks.length > 0
+                      ? html`
+                          <div class="block-label">Potential Risks</div>
+                          <ul class="bullet-list" data-testid="explanation-risks">
+                            ${exp.risks.map(risk => html`<li>${risk}</li>`)}
+                          </ul>
+                        `
+                      : nothing
+                  }
+                </div>
+              `
+            : nothing
+        }
       </div>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-ai-explain-drawer': GnAiExplainDrawer;
+    'gn-ai-explain-drawer': GnAiExplainDrawer
   }
 }

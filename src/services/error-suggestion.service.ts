@@ -3,60 +3,57 @@
  * Maps common Git error messages to user-friendly suggestions with optional action buttons
  */
 
-import { showToast } from './notification.service.ts';
-import type { ToastAction } from '../stores/ui.store.ts';
+import type { ToastAction } from '../stores/ui.store.ts'
+import { showToast } from './notification.service.ts'
 
 export interface ErrorSuggestion {
-  message: string;
-  action?: ToastAction;
+  message: string
+  action?: ToastAction
 }
 
 export interface ErrorContext {
-  operation?: string;
-  branchName?: string;
+  operation?: string
+  branchName?: string
   /** Repo the failing operation ran against. Pinned into any suggested
    *  action, because a toast outlives a repository switch. */
-  repoPath?: string;
+  repoPath?: string
   /** Remote the failing operation was aimed at, when the caller chose one.
    *  Pinned into the suggested action for the same reason `repoPath` is: a
    *  retry that re-resolves the destination can land on a different remote
    *  than the attempt the user is recovering from. */
-  remote?: string;
+  remote?: string
 }
 
-export function getGitHubWorkflowPushSuggestion(
-  errorMessage: string,
-  context?: Pick<ErrorContext, 'repoPath' | 'remote'>,
-): ErrorSuggestion | null {
-  const message = errorMessage.toLowerCase();
+export function getGitHubWorkflowPushSuggestion(errorMessage: string, context?: Pick<ErrorContext, 'repoPath' | 'remote'>): ErrorSuggestion | null {
+  const message = errorMessage.toLowerCase()
   if (message.includes('oauth app') && /without\s+[`'"]?workflow[`'"]?\s+scope/.test(message)) {
     return {
       message: 'GitHub requires workflow access for this push. Sign in again to grant it, then retry the push.',
       action: {
         label: 'Sign in again',
-        callback: () => window.dispatchEvent(new CustomEvent('reauthorize-github-workflows', {
-          detail: { repoPath: context?.repoPath, remote: context?.remote },
-        })),
+        callback: () =>
+          window.dispatchEvent(
+            new CustomEvent('reauthorize-github-workflows', {
+              detail: { repoPath: context?.repoPath, remote: context?.remote },
+            }),
+          ),
       },
-    };
+    }
   }
-  return null;
+  return null
 }
 
 /**
  * Match a Git error message to a user-friendly suggestion with optional action.
  * Returns null if no suggestion matches.
  */
-export function getErrorSuggestion(
-  errorMessage: string,
-  context?: ErrorContext
-): ErrorSuggestion | null {
-  if (!errorMessage) return null;
+export function getErrorSuggestion(errorMessage: string, context?: ErrorContext): ErrorSuggestion | null {
+  if (!errorMessage) return null
 
-  const workflowSuggestion = getGitHubWorkflowPushSuggestion(errorMessage, context);
-  if (workflowSuggestion) return workflowSuggestion;
+  const workflowSuggestion = getGitHubWorkflowPushSuggestion(errorMessage, context)
+  if (workflowSuggestion) return workflowSuggestion
 
-  const msg = errorMessage.toLowerCase();
+  const msg = errorMessage.toLowerCase()
 
   // The backend refused because this repository already has a fetch, pull or
   // push in flight (GitdudaError::RemoteOperationInFlight).
@@ -69,9 +66,8 @@ export function getErrorSuggestion(
   // rules below would otherwise claim it and replace that with something
   // wrong: the timeout rule ("increase the timeout in Settings") and the
   // repository-lock rule ("remove the lock file").
-  if (msg.includes('already running for this repository') ||
-      msg.includes('remote_operation_in_flight')) {
-    return { message: errorMessage };
+  if (msg.includes('already running for this repository') || msg.includes('remote_operation_in_flight')) {
+    return { message: errorMessage }
   }
 
   // A push the remote refused. libgit2 emits TWO different messages here
@@ -105,46 +101,50 @@ export function getErrorSuggestion(
           // remote the user picked, and a force retry that re-resolved the
           // destination would move the tag on a DIFFERENT remote and report
           // success.
-          callback: () => window.dispatchEvent(new CustomEvent('force-push-tag', {
-            detail: {
-              tagName: context?.branchName,
-              repoPath: context?.repoPath,
-              remote: context?.remote,
-            },
-          })),
+          callback: () =>
+            window.dispatchEvent(
+              new CustomEvent('force-push-tag', {
+                detail: {
+                  tagName: context?.branchName,
+                  repoPath: context?.repoPath,
+                  remote: context?.remote,
+                },
+              }),
+            ),
         },
-      };
+      }
     }
     // Deliberately does NOT suggest pulling: that merges the pre-amend commits
     // back in, duplicating them and undoing the amend. Force-with-lease is the
     // safe recovery, and it refuses if the remote moved since the last fetch.
     return {
-      message:
-        'Your local history has diverged from the remote (an amend or rebase). Force-push to replace the remote commits with yours.',
+      message: 'Your local history has diverged from the remote (an amend or rebase). Force-push to replace the remote commits with yours.',
       action: {
         label: 'Force Push',
-        callback: () => window.dispatchEvent(new CustomEvent('force-push', {
-          detail: { repoPath: context?.repoPath },
-        })),
+        callback: () =>
+          window.dispatchEvent(
+            new CustomEvent('force-push', {
+              detail: { repoPath: context?.repoPath },
+            }),
+          ),
       },
-    };
+    }
   }
 
-  if (
-    msg.includes('not present locally') ||
-    /non-fast-?forward/.test(msg) ||
-    (msg.includes('rejected') && context?.operation === 'push')
-  ) {
+  if (msg.includes('not present locally') || /non-fast-?forward/.test(msg) || (msg.includes('rejected') && context?.operation === 'push')) {
     return {
       message: 'Remote has newer changes. Pull before pushing.',
       action: {
         label: 'Pull Now',
-        callback: () => window.dispatchEvent(new CustomEvent('trigger-pull', {
-          // Pinned like force-delete below: the toast outlives a repo switch.
-          detail: { repoPath: context?.repoPath },
-        })),
+        callback: () =>
+          window.dispatchEvent(
+            new CustomEvent('trigger-pull', {
+              // Pinned like force-delete below: the toast outlives a repo switch.
+              detail: { repoPath: context?.repoPath },
+            }),
+          ),
       },
-    };
+    }
   }
 
   // Branch not fully merged
@@ -158,11 +158,14 @@ export function getErrorSuggestion(
         // repo when the button is clicked force-deleted from whichever tab
         // happened to be active then — discarding unmerged commits in a repo
         // the user never aimed at.
-        callback: () => window.dispatchEvent(new CustomEvent('force-delete-branch', {
-          detail: { branchName: context?.branchName, repoPath: context?.repoPath },
-        })),
+        callback: () =>
+          window.dispatchEvent(
+            new CustomEvent('force-delete-branch', {
+              detail: { branchName: context?.branchName, repoPath: context?.repoPath },
+            }),
+          ),
       },
-    };
+    }
   }
 
   // Authentication errors.
@@ -173,12 +176,7 @@ export function getErrorSuggestion(
   // real filesystem error with "check your SSH keys" and an Open Settings
   // button. Match it only for operations that actually talk to a remote, or
   // alongside wording only an auth failure produces.
-  const isNetworkOp =
-    context?.operation === 'push' ||
-    context?.operation === 'pull' ||
-    context?.operation === 'fetch' ||
-    context?.operation === 'clone' ||
-    context?.operation === 'push-tag';
+  const isNetworkOp = context?.operation === 'push' || context?.operation === 'pull' || context?.operation === 'fetch' || context?.operation === 'clone' || context?.operation === 'push-tag'
   if (
     // `authenticat` covers BOTH "authentication failed" and libssh2's verb form
     // ("Failed to authenticate SSH session: ..."). Scoping the permission-denied
@@ -196,25 +194,19 @@ export function getErrorSuggestion(
         label: 'Open Settings',
         callback: () => window.dispatchEvent(new CustomEvent('open-settings')),
       },
-    };
+    }
   }
 
   // Unresolved remote host or SSH alias (libgit2 DNS failure, OpenSSH hostname
   // lookup failure, or localized Windows DNS messages like "este host").
-  if (
-    msg.includes('failed to resolve address') ||
-    msg.includes('could not resolve hostname') ||
-    msg.includes('este host') ||
-    msg.includes('host not found')
-  ) {
+  if (msg.includes('failed to resolve address') || msg.includes('could not resolve hostname') || msg.includes('este host') || msg.includes('host not found')) {
     return {
-      message:
-        'Could not resolve the remote host. Check your SSH host alias in ~/.ssh/config or your Profile credentials in Settings.',
+      message: 'Could not resolve the remote host. Check your SSH host alias in ~/.ssh/config or your Profile credentials in Settings.',
       action: {
         label: 'Open Settings',
         callback: () => window.dispatchEvent(new CustomEvent('open-settings')),
       },
-    };
+    }
   }
 
   // Rebase in progress
@@ -223,23 +215,24 @@ export function getErrorSuggestion(
       message: 'A rebase is already in progress. Resolve or abort it first.',
       action: {
         label: 'Abort Rebase',
-        callback: () => window.dispatchEvent(new CustomEvent('trigger-abort', {
-          // Pinned: aborting discards the in-progress rebase AND any conflict
-          // resolution — doing that to whichever tab happens to be active when
-          // an 8-second toast is clicked is exactly the bug force-delete had.
-          detail: { repoPath: context?.repoPath },
-        })),
+        callback: () =>
+          window.dispatchEvent(
+            new CustomEvent('trigger-abort', {
+              // Pinned: aborting discards the in-progress rebase AND any conflict
+              // resolution — doing that to whichever tab happens to be active when
+              // an 8-second toast is clicked is exactly the bug force-delete had.
+              detail: { repoPath: context?.repoPath },
+            }),
+          ),
       },
-    };
+    }
   }
 
   // No upstream branch
-  if (msg.includes('no upstream') || msg.includes('no tracking') ||
-      msg.includes('does not have a commit checked out') ||
-      msg.includes('has no upstream branch')) {
+  if (msg.includes('no upstream') || msg.includes('no tracking') || msg.includes('does not have a commit checked out') || msg.includes('has no upstream branch')) {
     return {
       message: 'No upstream branch configured. Push with --set-upstream to create one.',
-    };
+    }
   }
 
   // Operation timeout
@@ -250,14 +243,14 @@ export function getErrorSuggestion(
         label: 'Open Settings',
         callback: () => window.dispatchEvent(new CustomEvent('open-settings')),
       },
-    };
+    }
   }
 
   // Operation cancelled
   if (msg.includes('operation_cancelled')) {
     return {
       message: 'Operation was cancelled.',
-    };
+    }
   }
 
   // git refuses a checkout that would overwrite local changes. libgit2's own
@@ -265,9 +258,8 @@ export function getErrorSuggestion(
   // forward, and this path is reachable whenever Auto-Stash on Checkout is off.
   if (/conflicts? prevent(s)? checkout|would be overwritten by checkout/.test(msg)) {
     return {
-      message:
-        'Your local changes would be overwritten by this checkout. Stash or commit them first, or turn on Auto-Stash on Checkout in Settings > Behavior.',
-    };
+      message: 'Your local changes would be overwritten by this checkout. Stash or commit them first, or turn on Auto-Stash on Checkout in Settings > Behavior.',
+    }
   }
 
   // Repository lock. Matched on a word boundary: plain `includes('lock')` also
@@ -277,24 +269,20 @@ export function getErrorSuggestion(
   if (/\block\b|\blocked\b|index\.lock/.test(msg)) {
     return {
       message: 'Repository is locked by another process. Wait or remove the lock file.',
-    };
+    }
   }
 
-  return null;
+  return null
 }
 
 /**
  * Show an error toast with a suggestion if one matches, otherwise show a fallback message.
  */
-export function showErrorWithSuggestion(
-  errorMessage: string,
-  fallbackMessage: string,
-  context?: ErrorContext
-): void {
-  const suggestion = getErrorSuggestion(errorMessage, context);
+export function showErrorWithSuggestion(errorMessage: string, fallbackMessage: string, context?: ErrorContext): void {
+  const suggestion = getErrorSuggestion(errorMessage, context)
   if (suggestion) {
-    showToast(suggestion.message, 'error', 8000, suggestion.action);
+    showToast(suggestion.message, 'error', 8000, suggestion.action)
   } else {
-    showToast(errorMessage || fallbackMessage, 'error');
+    showToast(errorMessage || fallbackMessage, 'error')
   }
 }

@@ -1,18 +1,14 @@
-import { LitElement, html, css } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import * as gitService from '../../services/git.service.ts';
-import { showConfirm } from '../../services/dialog.service.ts';
-import { showToast } from '../../services/notification.service.ts';
-import type {
-  CredentialHelper,
-  AvailableHelper,
-  CredentialTestResult,
-} from '../../services/git.service.ts';
-import type { Remote } from '../../types/git.types.ts';
-import './gn-modal.ts';
+import { css, html, LitElement } from 'lit'
+import { customElement, property, state } from 'lit/decorators.js'
+import { showConfirm } from '../../services/dialog.service.ts'
+import * as gitService from '../../services/git.service.ts'
+import type { AvailableHelper, CredentialHelper, CredentialTestResult } from '../../services/git.service.ts'
+import { showToast } from '../../services/notification.service.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import type { Remote } from '../../types/git.types.ts'
+import './gn-modal.ts'
 
-type TabId = 'helpers' | 'test';
+type TabId = 'helpers' | 'test'
 
 /**
  * Credential Management Dialog
@@ -401,32 +397,32 @@ export class GnCredentialsDialog extends LitElement {
         word-break: break-all;
       }
     `,
-  ];
+  ]
 
-  @property({ type: Boolean, reflect: true }) open = false;
-  @property({ type: String }) repositoryPath = '';
+  @property({ type: Boolean, reflect: true }) open = false
+  @property({ type: String }) repositoryPath = ''
 
-  @state() private activeTab: TabId = 'helpers';
-  @state() private loading = false;
-  @state() private error: string | null = null;
+  @state() private activeTab: TabId = 'helpers'
+  @state() private loading = false
+  @state() private error: string | null = null
 
   // Helpers state
-  @state() private helpers: CredentialHelper[] = [];
-  @state() private availableHelpers: AvailableHelper[] = [];
-  @state() private newHelper = '';
-  @state() private newHelperScope: 'global' | 'local' = 'global';
+  @state() private helpers: CredentialHelper[] = []
+  @state() private availableHelpers: AvailableHelper[] = []
+  @state() private newHelper = ''
+  @state() private newHelperScope: 'global' | 'local' = 'global'
 
   // Test state
-  @state() private remotes: Remote[] = [];
-  @state() private selectedRemote: Remote | null = null;
-  @state() private testing = false;
-  @state() private testResult: CredentialTestResult | null = null;
+  @state() private remotes: Remote[] = []
+  @state() private selectedRemote: Remote | null = null
+  @state() private testing = false
+  @state() private testResult: CredentialTestResult | null = null
 
   // GCM status
-  @state() private gcmStatus: import('../../services/credential.service.ts').CredentialManagerStatus | null = null;
+  @state() private gcmStatus: import('../../services/credential.service.ts').CredentialManagerStatus | null = null
 
   async connectedCallback(): Promise<void> {
-    super.connectedCallback();
+    super.connectedCallback()
   }
 
   /**
@@ -437,11 +433,11 @@ export class GnCredentialsDialog extends LitElement {
    * read and every mutation must use THIS value, or the dialog acts on a
    * repository the user is not looking at.
    */
-  private pinnedRepoPath = '';
+  private pinnedRepoPath = ''
 
   /** The repo this dialog is pinned to while open, or null when closed. */
   public get pinnedRepositoryPathIfOpen(): string | null {
-    return this.open ? this.pinnedRepoPath : null;
+    return this.open ? this.pinnedRepoPath : null
   }
 
   /**
@@ -449,115 +445,103 @@ export class GnCredentialsDialog extends LitElement {
    * repo's remote. The host's tab-close sweep must not claim otherwise.
    */
   public get operationInFlight(): boolean {
-    return this.testing;
+    return this.testing
   }
 
   updated(changedProperties: Map<string, unknown>): void {
     if (changedProperties.has('open') && this.open) {
-      this.pinnedRepoPath = this.repositoryPath;
-      this.selectedRemote = null;
-      this.testResult = null;
-      this.gcmStatus = null;
-      this.newHelper = '';
-      this.error = null;
-      this.loadData();
+      this.pinnedRepoPath = this.repositoryPath
+      this.selectedRemote = null
+      this.testResult = null
+      this.gcmStatus = null
+      this.newHelper = ''
+      this.error = null
+      this.loadData()
     }
   }
 
   private async loadData(): Promise<void> {
-    const targetRepo = this.pinnedRepoPath;
-    this.loading = true;
-    this.error = null;
+    const targetRepo = this.pinnedRepoPath
+    this.loading = true
+    this.error = null
 
     try {
-      const [helpersResult, availableResult, remotesResult] = await Promise.all([
-        gitService.getCredentialHelpers(targetRepo),
-        gitService.getAvailableHelpers(),
-        gitService.getRemotes(targetRepo),
-      ]);
+      const [helpersResult, availableResult, remotesResult] = await Promise.all([gitService.getCredentialHelpers(targetRepo), gitService.getAvailableHelpers(), gitService.getRemotes(targetRepo)])
 
-      if (targetRepo !== this.pinnedRepoPath) return;
+      if (targetRepo !== this.pinnedRepoPath) return
 
       if (helpersResult.success && helpersResult.data) {
-        this.helpers = helpersResult.data;
+        this.helpers = helpersResult.data
       } else if (!helpersResult.success) {
-        this.helpers = [];
-        this.error = helpersResult.error?.message || 'Failed to load credential helpers';
+        this.helpers = []
+        this.error = helpersResult.error?.message || 'Failed to load credential helpers'
       }
 
       if (availableResult.success && availableResult.data) {
-        this.availableHelpers = availableResult.data;
+        this.availableHelpers = availableResult.data
       } else if (!availableResult.success) {
-        this.availableHelpers = [];
+        this.availableHelpers = []
       }
 
       if (remotesResult.success && remotesResult.data) {
-        this.remotes = remotesResult.data;
-        const currentStillPresent =
-          this.selectedRemote &&
-          this.remotes.some(
-            (r) => r.name === this.selectedRemote?.name && r.url === this.selectedRemote?.url
-          );
+        this.remotes = remotesResult.data
+        const currentStillPresent = this.selectedRemote && this.remotes.some(r => r.name === this.selectedRemote?.name && r.url === this.selectedRemote?.url)
         if (!currentStillPresent) {
-          this.selectedRemote = this.remotes[0] ?? null;
+          this.selectedRemote = this.remotes[0] ?? null
         }
       } else if (!remotesResult.success) {
-        this.remotes = [];
-        this.selectedRemote = null;
+        this.remotes = []
+        this.selectedRemote = null
         if (!this.error) {
-          this.error = remotesResult.error?.message || 'Failed to load remotes';
+          this.error = remotesResult.error?.message || 'Failed to load remotes'
         }
       }
 
       // Detect GCM status
       try {
-        const { detectCredentialManager } = await import('../../services/credential.service.ts');
-        const status = await detectCredentialManager(targetRepo);
+        const { detectCredentialManager } = await import('../../services/credential.service.ts')
+        const status = await detectCredentialManager(targetRepo)
         if (targetRepo === this.pinnedRepoPath) {
-          this.gcmStatus = status;
+          this.gcmStatus = status
         }
       } catch {
         // GCM detection is best-effort
         if (targetRepo === this.pinnedRepoPath) {
-          this.gcmStatus = null;
+          this.gcmStatus = null
         }
       }
     } catch (e) {
       if (targetRepo === this.pinnedRepoPath) {
-        this.error = e instanceof Error ? e.message : 'Failed to load data';
+        this.error = e instanceof Error ? e.message : 'Failed to load data'
       }
     } finally {
       if (targetRepo === this.pinnedRepoPath) {
-        this.loading = false;
+        this.loading = false
       }
     }
   }
 
   private handleClose(): void {
-    this.dispatchEvent(new CustomEvent('close'));
+    this.dispatchEvent(new CustomEvent('close'))
   }
 
   private async handleAddHelper(): Promise<void> {
-    if (!this.newHelper) return;
+    if (!this.newHelper) return
 
-    this.error = null;
+    this.error = null
 
     try {
-      const result = await gitService.setCredentialHelper(
-        this.newHelperScope === 'local' ? this.pinnedRepoPath : null,
-        this.newHelper,
-        this.newHelperScope === 'global'
-      );
+      const result = await gitService.setCredentialHelper(this.newHelperScope === 'local' ? this.pinnedRepoPath : null, this.newHelper, this.newHelperScope === 'global')
 
       if (result.success) {
-        this.newHelper = '';
-        showToast('Credential helper configured', 'success');
-        await this.loadData();
+        this.newHelper = ''
+        showToast('Credential helper configured', 'success')
+        await this.loadData()
       } else {
-        this.error = result.error?.message || 'Failed to set helper';
+        this.error = result.error?.message || 'Failed to set helper'
       }
     } catch (e) {
-      this.error = e instanceof Error ? e.message : 'Failed to set helper';
+      this.error = e instanceof Error ? e.message : 'Failed to set helper'
     }
   }
 
@@ -568,65 +552,58 @@ export class GnCredentialsDialog extends LitElement {
    * (system/worktree), where `--local`/`--global` would silently miss.
    */
   private removalTarget(helper: CredentialHelper): { path: string | null; global: boolean } | null {
-    if (helper.configScope === 'global') return { path: null, global: true };
-    if (helper.configScope === 'local') return { path: this.pinnedRepoPath, global: false };
-    return null;
+    if (helper.configScope === 'global') return { path: null, global: true }
+    if (helper.configScope === 'local') return { path: this.pinnedRepoPath, global: false }
+    return null
   }
 
   private async handleRemoveHelper(helper: CredentialHelper): Promise<void> {
-    const target = this.removalTarget(helper);
+    const target = this.removalTarget(helper)
     if (!target) {
-      this.error = `"${helper.name}" is configured in the ${helper.configScope} git config, which this dialog cannot change.`;
-      return;
+      this.error = `"${helper.name}" is configured in the ${helper.configScope} git config, which this dialog cannot change.`
+      return
     }
 
-    const confirmed = await showConfirm('Remove Helper', `Remove credential helper "${helper.name}"?`, 'warning');
-    if (!confirmed) return;
+    const confirmed = await showConfirm('Remove Helper', `Remove credential helper "${helper.name}"?`, 'warning')
+    if (!confirmed) return
 
-    this.error = null;
+    this.error = null
 
     try {
-      const result = await gitService.unsetCredentialHelper(
-        target.path,
-        target.global,
-        helper.urlPattern ?? undefined
-      );
+      const result = await gitService.unsetCredentialHelper(target.path, target.global, helper.urlPattern ?? undefined)
 
       if (result.success) {
-        showToast('Credential helper removed', 'success');
-        await this.loadData();
+        showToast('Credential helper removed', 'success')
+        await this.loadData()
       } else {
-        this.error = result.error?.message || 'Failed to remove helper';
+        this.error = result.error?.message || 'Failed to remove helper'
       }
     } catch (e) {
-      this.error = e instanceof Error ? e.message : 'Failed to remove helper';
+      this.error = e instanceof Error ? e.message : 'Failed to remove helper'
     }
   }
 
   private async handleTestCredentials(): Promise<void> {
-    if (!this.selectedRemote) return;
+    if (!this.selectedRemote) return
 
-    this.testing = true;
-    this.error = null;
-    this.testResult = null;
+    this.testing = true
+    this.error = null
+    this.testResult = null
 
     try {
-      const result = await gitService.testCredentials(
-        this.pinnedRepoPath,
-        this.selectedRemote.url
-      );
+      const result = await gitService.testCredentials(this.pinnedRepoPath, this.selectedRemote.url)
 
       if (result.success && result.data) {
-        this.testResult = result.data;
+        this.testResult = result.data
       } else if (!gitService.isNetworkGateRefusal(result.error)) {
         // A gate refusal has already been toasted with its own reason;
         // repeating it inline would say the same thing twice.
-        this.error = result.error?.message || 'Failed to test credentials';
+        this.error = result.error?.message || 'Failed to test credentials'
       }
     } catch (e) {
-      this.error = e instanceof Error ? e.message : 'Failed to test credentials';
+      this.error = e instanceof Error ? e.message : 'Failed to test credentials'
     } finally {
-      this.testing = false;
+      this.testing = false
     }
   }
 
@@ -640,7 +617,7 @@ export class GnCredentialsDialog extends LitElement {
    * precisely nothing.
    */
   private usesStoredCredentials(protocol: string): boolean {
-    return protocol === 'https' || protocol === 'http';
+    return protocol === 'https' || protocol === 'http'
   }
 
   /**
@@ -655,9 +632,9 @@ export class GnCredentialsDialog extends LitElement {
    * real fault.
    */
   private testResultTone(result: CredentialTestResult): 'success' | 'error' | 'info' {
-    if (result.success) return 'success';
-    if (result.protocol === 'ssh' || this.usesStoredCredentials(result.protocol)) return 'error';
-    return 'info';
+    if (result.success) return 'success'
+    if (result.protocol === 'ssh' || this.usesStoredCredentials(result.protocol)) return 'error'
+    return 'info'
   }
 
   /**
@@ -672,10 +649,10 @@ export class GnCredentialsDialog extends LitElement {
    * holding a username whose token was revoked, is in exactly that state.
    */
   private testResultHeadline(result: CredentialTestResult, tone: string): string {
-    if (tone === 'success') return 'Credentials Working';
-    if (tone === 'info') return 'No Credentials Needed';
-    if (result.protocol === 'ssh') return 'SSH Authentication Failed';
-    return result.username ? 'Password Not Stored' : 'No Credentials Found';
+    if (tone === 'success') return 'Credentials Working'
+    if (tone === 'info') return 'No Credentials Needed'
+    if (result.protocol === 'ssh') return 'SSH Authentication Failed'
+    return result.username ? 'Password Not Stored' : 'No Credentials Found'
   }
 
   /**
@@ -696,7 +673,7 @@ export class GnCredentialsDialog extends LitElement {
    * `resolved` half of the rule that never used to cross the IPC boundary.
    */
   private isPathTarget(result: CredentialTestResult): boolean {
-    return result.isPathTarget;
+    return result.isPathTarget
   }
 
   /**
@@ -710,14 +687,14 @@ export class GnCredentialsDialog extends LitElement {
    * for a remote that is a plain path.
    */
   private testResultMessage(result: CredentialTestResult, tone: string): string {
-    if (tone !== 'info') return result.message;
+    if (tone !== 'info') return result.message
     if (this.isPathTarget(result)) {
       // Not "a local repository": a UNC share lands here too, and it is not on
       // this machine — git simply opens it as a path and asks no helper about
       // it, which is the whole of what this sentence has to say.
-      return 'Git opens this remote as a filesystem path, so there is no credential to store for it.';
+      return 'Git opens this remote as a filesystem path, so there is no credential to store for it.'
     }
-    return `${result.protocol}:// remotes do not authenticate, so nothing is stored for ${result.host}.`;
+    return `${result.protocol}:// remotes do not authenticate, so nothing is stored for ${result.host}.`
   }
 
   /**
@@ -728,148 +705,106 @@ export class GnCredentialsDialog extends LitElement {
    * the very protocol it was found under.
    */
   private async handleEraseCredentials(): Promise<void> {
-    if (!this.testResult) return;
+    if (!this.testResult) return
 
-    const confirmed = await showConfirm(
-      'Erase Credentials',
-      `Erase stored credentials for ${this.testResult.host}?\n\nYou will need to re-authenticate on your next push/pull.`,
-      'warning'
-    );
-    if (!confirmed) return;
+    const confirmed = await showConfirm('Erase Credentials', `Erase stored credentials for ${this.testResult.host}?\n\nYou will need to re-authenticate on your next push/pull.`, 'warning')
+    if (!confirmed) return
 
-    this.error = null;
+    this.error = null
 
     try {
-      const result = await gitService.eraseCredentials(
-        this.pinnedRepoPath,
-        this.testResult.host,
-        this.testResult.protocol
-      );
+      const result = await gitService.eraseCredentials(this.pinnedRepoPath, this.testResult.host, this.testResult.protocol)
 
       if (result.success) {
-        this.testResult = null;
-        await this.handleTestCredentials();
+        this.testResult = null
+        await this.handleTestCredentials()
       } else {
-        this.error = result.error?.message || 'Failed to erase credentials';
+        this.error = result.error?.message || 'Failed to erase credentials'
       }
     } catch (e) {
-      this.error = e instanceof Error ? e.message : 'Failed to erase credentials';
+      this.error = e instanceof Error ? e.message : 'Failed to erase credentials'
     }
   }
 
   private renderHelpersTab() {
     if (this.loading) {
-      return html`<div class="loading-indicator">Loading...</div>`;
+      return html`<div class="loading-indicator">Loading...</div>`
     }
 
     return html`
-      ${this.helpers.length > 0
-        ? html`
-            <div class="helper-list">
-              ${this.helpers.map(
-                (helper) => html`
-                  <div class="helper-item">
-                    <div class="helper-info">
-                      <span class="helper-name">
-                        ${helper.name}
-                        <span class="scope-badge">${helper.scope}</span>
-                        ${helper.scope === 'url'
-                          ? html`<span class="scope-badge">${helper.configScope}</span>`
-                          : ''}
-                        ${helper.urlPattern
-                          ? html`<span class="scope-badge">${helper.urlPattern}</span>`
-                          : ''}
-                      </span>
-                      <span class="helper-command">${helper.command}</span>
+      ${
+        this.helpers.length > 0
+          ? html`
+              <div class="helper-list">
+                ${this.helpers.map(
+                  helper => html`
+                    <div class="helper-item">
+                      <div class="helper-info">
+                        <span class="helper-name">
+                          ${helper.name}
+                          <span class="scope-badge">${helper.scope}</span>
+                          ${helper.scope === 'url' ? html`<span class="scope-badge">${helper.configScope}</span>` : ''} ${helper.urlPattern ? html`<span class="scope-badge">${helper.urlPattern}</span>` : ''}
+                        </span>
+                        <span class="helper-command">${helper.command}</span>
+                      </div>
+                      <button
+                        class="btn-icon danger"
+                        ?disabled=${this.removalTarget(helper) === null}
+                        title=${this.removalTarget(helper) === null ? `Configured in the ${helper.configScope} git config — remove it there` : 'Remove helper'}
+                        @click=${() => this.handleRemoveHelper(helper)}
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                          <polyline points="3 6 5 6 21 6"></polyline>
+                          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                        </svg>
+                      </button>
                     </div>
-                    <button
-                      class="btn-icon danger"
-                      ?disabled=${this.removalTarget(helper) === null}
-                      title=${this.removalTarget(helper) === null
-                        ? `Configured in the ${helper.configScope} git config — remove it there`
-                        : 'Remove helper'}
-                      @click=${() => this.handleRemoveHelper(helper)}
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <polyline points="3 6 5 6 21 6"></polyline>
-                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                      </svg>
-                    </button>
-                  </div>
-                `
-              )}
-            </div>
-          `
-        : html`
-            <div class="empty-state" style="padding: var(--spacing-md)">
-              <p>No credential helpers configured</p>
-            </div>
-          `}
+                  `,
+                )}
+              </div>
+            `
+          : html`
+              <div class="empty-state" style="padding: var(--spacing-md)">
+                <p>No credential helpers configured</p>
+              </div>
+            `
+      }
 
       <div class="add-helper-form">
         <h4>Configure Credential Helper</h4>
         <div class="scope-toggle">
-          <button
-            class="scope-btn ${this.newHelperScope === 'global' ? 'active' : ''}"
-            @click=${() => (this.newHelperScope = 'global')}
-          >
-            Global
-          </button>
-          <button
-            class="scope-btn ${this.newHelperScope === 'local' ? 'active' : ''}"
-            @click=${() => (this.newHelperScope = 'local')}
-          >
-            Repository
-          </button>
+          <button class="scope-btn ${this.newHelperScope === 'global' ? 'active' : ''}" @click=${() => (this.newHelperScope = 'global')}>Global</button>
+          <button class="scope-btn ${this.newHelperScope === 'local' ? 'active' : ''}" @click=${() => (this.newHelperScope = 'local')}>Repository</button>
         </div>
 
         <div class="form-group">
           <label>Helper</label>
-          <select
-            .value=${this.newHelper}
-            @change=${(e: Event) => (this.newHelper = (e.target as HTMLSelectElement).value)}
-          >
+          <select .value=${this.newHelper} @change=${(e: Event) => (this.newHelper = (e.target as HTMLSelectElement).value)}>
             <option value="">Select a helper...</option>
-            ${this.availableHelpers
-              .filter((h) => h.available)
-              .map(
-                (h) => html`
-                  <option value=${h.name}>${h.name} - ${h.description}</option>
-                `
-              )}
+            ${this.availableHelpers.filter(h => h.available).map(h => html` <option value=${h.name}>${h.name} - ${h.description}</option> `)}
           </select>
-          <div class="hint">
-            Credential helpers securely store your Git passwords and tokens
-          </div>
+          <div class="hint">Credential helpers securely store your Git passwords and tokens</div>
         </div>
 
         <div class="form-actions">
-          <button
-            class="btn btn-primary"
-            ?disabled=${!this.newHelper}
-            @click=${this.handleAddHelper}
-          >
-            Set Helper
-          </button>
+          <button class="btn btn-primary" ?disabled=${!this.newHelper} @click=${this.handleAddHelper}>Set Helper</button>
         </div>
       </div>
-    `;
+    `
   }
 
   private renderTestTab() {
     if (this.loading) {
-      return html`<div class="loading-indicator">Loading...</div>`;
+      return html`<div class="loading-indicator">Loading...</div>`
     }
 
     if (this.remotes.length === 0) {
       return html`
         <div class="empty-state">
           <p>No remotes configured</p>
-          <p style="font-size: var(--font-size-xs); margin-top: var(--spacing-sm)">
-            Add a remote to test credentials
-          </p>
+          <p style="font-size: var(--font-size-xs); margin-top: var(--spacing-sm)">Add a remote to test credentials</p>
         </div>
-      `;
+      `
     }
 
     return html`
@@ -878,12 +813,12 @@ export class GnCredentialsDialog extends LitElement {
       </div>
       <div class="remote-list">
         ${this.remotes.map(
-          (remote) => html`
+          remote => html`
             <div
               class="remote-item ${this.selectedRemote?.name === remote.name ? 'selected' : ''}"
               @click=${() => {
-                this.selectedRemote = remote;
-                this.testResult = null;
+                this.selectedRemote = remote
+                this.testResult = null
               }}
             >
               <div class="remote-info">
@@ -891,52 +826,48 @@ export class GnCredentialsDialog extends LitElement {
                 <span class="remote-url">${remote.url}</span>
               </div>
             </div>
-          `
+          `,
         )}
       </div>
 
       <div class="form-actions">
-        <button
-          class="btn btn-primary"
-          ?disabled=${!this.selectedRemote || this.testing}
-          @click=${this.handleTestCredentials}
-        >
-          ${this.testing ? 'Testing...' : 'Test Credentials'}
-        </button>
+        <button class="btn btn-primary" ?disabled=${!this.selectedRemote || this.testing} @click=${this.handleTestCredentials}>${this.testing ? 'Testing...' : 'Test Credentials'}</button>
       </div>
 
       ${this.testResult ? this.renderTestResult(this.testResult) : ''}
-    `;
+    `
   }
 
   private renderTestResult(result: CredentialTestResult) {
-    const tone = this.testResultTone(result);
-    const message = this.testResultMessage(result, tone);
+    const tone = this.testResultTone(result)
+    const message = this.testResultMessage(result, tone)
     return html`
       <div class="test-result ${tone}">
         <div class="test-result-header ${tone}">
-          ${tone === 'success'
-            ? html`
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
-                  <polyline points="22 4 12 14.01 9 11.01"></polyline>
-                </svg>
-              `
-            : tone === 'info'
+          ${
+            tone === 'success'
               ? html`
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <circle cx="12" cy="12" r="10"></circle>
-                    <line x1="12" y1="16" x2="12" y2="12"></line>
-                    <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+                    <polyline points="22 4 12 14.01 9 11.01"></polyline>
                   </svg>
                 `
-              : html`
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <circle cx="12" cy="12" r="10"></circle>
-                    <line x1="15" y1="9" x2="9" y2="15"></line>
-                    <line x1="9" y1="9" x2="15" y2="15"></line>
-                  </svg>
-                `}
+              : tone === 'info'
+                ? html`
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <circle cx="12" cy="12" r="10"></circle>
+                      <line x1="12" y1="16" x2="12" y2="12"></line>
+                      <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                    </svg>
+                  `
+                : html`
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <circle cx="12" cy="12" r="10"></circle>
+                      <line x1="15" y1="9" x2="9" y2="15"></line>
+                      <line x1="9" y1="9" x2="15" y2="15"></line>
+                    </svg>
+                  `
+          }
           ${this.testResultHeadline(result, tone)}
         </div>
         <div class="test-result-details">
@@ -945,75 +876,74 @@ export class GnCredentialsDialog extends LitElement {
           ${result.username ? html`<div>Username: ${result.username}</div>` : ''}
         </div>
         ${message ? html`<div class="test-result-message">${message}</div>` : ''}
-        ${result.success && this.usesStoredCredentials(result.protocol)
-          ? html`
-              <div class="form-actions" style="margin-top: var(--spacing-sm)">
-                <button class="btn btn-secondary" @click=${this.handleEraseCredentials}>
-                  Erase Credentials
-                </button>
-              </div>
-            `
-          : ''}
+        ${
+          result.success && this.usesStoredCredentials(result.protocol)
+            ? html`
+                <div class="form-actions" style="margin-top: var(--spacing-sm)">
+                  <button class="btn btn-secondary" @click=${this.handleEraseCredentials}>Erase Credentials</button>
+                </div>
+              `
+            : ''
+        }
       </div>
-    `;
+    `
   }
 
   render() {
-    if (!this.open) return null;
+    if (!this.open) return null
 
     return html`
       <gn-modal modalTitle="Credential Management" open @close=${this.handleClose}>
         <div class="content">
-          ${this.error
-            ? html`
-                <div class="error-banner">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <circle cx="12" cy="12" r="10"></circle>
-                    <line x1="15" y1="9" x2="9" y2="15"></line>
-                    <line x1="9" y1="9" x2="15" y2="15"></line>
-                  </svg>
-                  ${this.error}
-                </div>
-              `
-            : ''}
-
-          ${this.gcmStatus ? html`
-            <div style="padding: 8px 12px; margin-bottom: 8px; border-radius: 6px; font-size: 12px;
+          ${
+            this.error
+              ? html`
+                  <div class="error-banner">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <circle cx="12" cy="12" r="10"></circle>
+                      <line x1="15" y1="9" x2="9" y2="15"></line>
+                      <line x1="9" y1="9" x2="15" y2="15"></line>
+                    </svg>
+                    ${this.error}
+                  </div>
+                `
+              : ''
+          }
+          ${
+            this.gcmStatus
+              ? html`
+                  <div
+                    style="padding: 8px 12px; margin-bottom: 8px; border-radius: 6px; font-size: 12px;
               background: ${this.gcmStatus.gcmAvailable || this.gcmStatus.configuredHelper ? 'var(--color-success-bg, #0d2818)' : 'var(--color-bg-secondary)'};
               border: 1px solid ${this.gcmStatus.gcmAvailable || this.gcmStatus.configuredHelper ? 'var(--color-success, #2ea043)' : 'var(--color-border)'};
-              color: ${this.gcmStatus.gcmAvailable || this.gcmStatus.configuredHelper ? 'var(--color-success, #2ea043)' : 'var(--color-text-secondary)'};">
-              ${this.gcmStatus.gcmAvailable
-                ? html`<strong>Git Credential Manager</strong> detected${this.gcmStatus.gcmVersion ? html` (${this.gcmStatus.gcmVersion})` : ''} — credentials managed by GCM`
-                : this.gcmStatus.configuredHelper
-                  ? html`<strong>Credential helper</strong>: <code>${this.gcmStatus.configuredHelper}</code> — credentials managed by system`
-                  : html`No credential manager detected — using Gitduda's built-in credential storage`}
-            </div>
-          ` : ''}
+              color: ${this.gcmStatus.gcmAvailable || this.gcmStatus.configuredHelper ? 'var(--color-success, #2ea043)' : 'var(--color-text-secondary)'};"
+                  >
+                    ${
+                      this.gcmStatus.gcmAvailable
+                        ? html`<strong>Git Credential Manager</strong> detected${this.gcmStatus.gcmVersion ? html` (${this.gcmStatus.gcmVersion})` : ''} — credentials managed by GCM`
+                        : this.gcmStatus.configuredHelper
+                          ? html`<strong>Credential helper</strong>: <code>${this.gcmStatus.configuredHelper}</code> — credentials managed by system`
+                          : html`No credential manager detected — using Gitduda's built-in credential storage`
+                    }
+                  </div>
+                `
+              : ''
+          }
 
           <div class="tabs">
-            <button
-              class="tab ${this.activeTab === 'helpers' ? 'active' : ''}"
-              @click=${() => (this.activeTab = 'helpers')}
-            >
-              Credential Helpers
-            </button>
-            <button
-              class="tab ${this.activeTab === 'test' ? 'active' : ''}"
-              @click=${() => (this.activeTab = 'test')}
-            >
-              Test Credentials
-            </button>
+            <button class="tab ${this.activeTab === 'helpers' ? 'active' : ''}" @click=${() => (this.activeTab = 'helpers')}>Credential Helpers</button>
+            <button class="tab ${this.activeTab === 'test' ? 'active' : ''}" @click=${() => (this.activeTab = 'test')}>Test Credentials</button>
           </div>
 
           ${this.activeTab === 'helpers' ? this.renderHelpersTab() : this.renderTestTab()}
         </div>
       </gn-modal>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-credentials-dialog': GnCredentialsDialog;
+    'gn-credentials-dialog': GnCredentialsDialog
   }
 }

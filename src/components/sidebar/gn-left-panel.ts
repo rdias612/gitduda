@@ -1,14 +1,14 @@
-import { LitElement, html, css } from 'lit';
-import { customElement, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import { repositoryStore } from '../../stores/index.ts';
-import './gn-branch-list.ts';
-import './gn-worktree-list.ts';
-import './gn-stash-list.ts';
-import './gn-tag-list.ts';
-import './gn-pull-request-list.ts';
-import './gn-gitflow-panel.ts';
-import type { GnPullRequestList } from './gn-pull-request-list.ts';
+import { css, html, LitElement } from 'lit'
+import { customElement, state } from 'lit/decorators.js'
+import { repositoryStore } from '../../stores/index.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import './gn-branch-list.ts'
+import './gn-worktree-list.ts'
+import './gn-stash-list.ts'
+import './gn-tag-list.ts'
+import './gn-pull-request-list.ts'
+import './gn-gitflow-panel.ts'
+import type { GnPullRequestList } from './gn-pull-request-list.ts'
 
 /**
  * Left panel container component
@@ -151,53 +151,53 @@ export class GnLeftPanel extends LitElement {
         text-align: center;
       }
     `,
-  ];
+  ]
 
-  @state() private repositoryPath: string | null = null;
-  @state() private worktreeCount: number = 0;
-  @state() private stashCount: number = 0;
-  @state() private tagCount: number = 0;
-  @state() private pullRequestCount: number = 0;
-  @state() private expandedSections = new Set<string>(['branches']);
+  @state() private repositoryPath: string | null = null
+  @state() private worktreeCount: number = 0
+  @state() private stashCount: number = 0
+  @state() private tagCount: number = 0
+  @state() private pullRequestCount: number = 0
+  @state() private expandedSections = new Set<string>(['branches'])
 
-  private unsubscribe?: () => void;
+  private unsubscribe?: () => void
 
   connectedCallback(): void {
-    super.connectedCallback();
+    super.connectedCallback()
     // Get initial state
-    const initialState = repositoryStore.getState();
-    this.repositoryPath = initialState.getActiveRepository()?.repository.path ?? null;
+    const initialState = repositoryStore.getState()
+    this.repositoryPath = initialState.getActiveRepository()?.repository.path ?? null
 
     // Subscribe to changes
-    this.unsubscribe = repositoryStore.subscribe((state) => {
-      const activeRepo = state.getActiveRepository();
-      const nextPath = activeRepo?.repository.path ?? null;
+    this.unsubscribe = repositoryStore.subscribe(state => {
+      const activeRepo = state.getActiveRepository()
+      const nextPath = activeRepo?.repository.path ?? null
       if (nextPath !== this.repositoryPath) {
-        this.worktreeCount = 0;
-        this.stashCount = 0;
-        this.tagCount = 0;
-        this.pullRequestCount = 0;
+        this.worktreeCount = 0
+        this.stashCount = 0
+        this.tagCount = 0
+        this.pullRequestCount = 0
       }
-      this.repositoryPath = nextPath;
-    });
+      this.repositoryPath = nextPath
+    })
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    this.unsubscribe?.();
+    super.disconnectedCallback()
+    this.unsubscribe?.()
   }
 
   render() {
     if (!this.repositoryPath) {
-      return html`<div class="placeholder">No repository open</div>`;
+      return html`<div class="placeholder">No repository open</div>`
     }
 
-    const branchesExpanded = this.expandedSections.has('branches');
-    const worktreesExpanded = this.expandedSections.has('worktrees');
-    const stashesExpanded = this.expandedSections.has('stashes');
-    const tagsExpanded = this.expandedSections.has('tags');
-    const pullRequestsExpanded = this.expandedSections.has('pull-requests');
-    const gitflowExpanded = this.expandedSections.has('gitflow');
+    const branchesExpanded = this.expandedSections.has('branches')
+    const worktreesExpanded = this.expandedSections.has('worktrees')
+    const stashesExpanded = this.expandedSections.has('stashes')
+    const tagsExpanded = this.expandedSections.has('tags')
+    const pullRequestsExpanded = this.expandedSections.has('pull-requests')
+    const gitflowExpanded = this.expandedSections.has('gitflow')
 
     return html`
       <!-- Branches Section -->
@@ -207,11 +207,7 @@ export class GnLeftPanel extends LitElement {
           <span class="title">Branches</span>
         </header>
         <div class="section-content">
-          <gn-branch-list
-            .repositoryPath=${this.repositoryPath}
-            @branch-checkout=${this.handleBranchCheckout}
-            @branches-changed=${this.handleBranchesChanged}
-          ></gn-branch-list>
+          <gn-branch-list .repositoryPath=${this.repositoryPath} @branch-checkout=${this.handleBranchCheckout} @branches-changed=${this.handleBranchesChanged}></gn-branch-list>
         </div>
       </section>
 
@@ -221,11 +217,7 @@ export class GnLeftPanel extends LitElement {
           ${this.renderChevron(worktreesExpanded)}
           <span class="title">Worktrees</span>
           ${this.worktreeCount > 0 ? html`<span class="count">${this.worktreeCount}</span>` : ''}
-          <button
-            class="section-action"
-            title="Manage worktrees"
-            @click=${this.handleManageWorktrees}
-          >
+          <button class="section-action" title="Manage worktrees" @click=${this.handleManageWorktrees}>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="12" y1="5" x2="12" y2="19"></line>
               <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -233,11 +225,7 @@ export class GnLeftPanel extends LitElement {
           </button>
         </header>
         <div class="section-content">
-          <gn-worktree-list
-            .repositoryPath=${this.repositoryPath}
-            @worktrees-changed=${this.handleWorktreesChanged}
-            @worktree-count-changed=${this.handleWorktreeCountChanged}
-          ></gn-worktree-list>
+          <gn-worktree-list .repositoryPath=${this.repositoryPath} @worktrees-changed=${this.handleWorktreesChanged} @worktree-count-changed=${this.handleWorktreeCountChanged}></gn-worktree-list>
         </div>
       </section>
 
@@ -272,11 +260,7 @@ export class GnLeftPanel extends LitElement {
           ${this.renderChevron(tagsExpanded)}
           <span class="title">Tags</span>
           ${this.tagCount > 0 ? html`<span class="count">${this.tagCount}</span>` : ''}
-          <button
-            class="section-action"
-            title="Create tag"
-            @click=${this.handleCreateTag}
-          >
+          <button class="section-action" title="Create tag" @click=${this.handleCreateTag}>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="12" y1="5" x2="12" y2="19"></line>
               <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -290,16 +274,8 @@ export class GnLeftPanel extends LitElement {
              gn-branch-list each already carry this exact fix internally; the
              same hazard one level up was never addressed. An external
              "git tag -d" picked up by the watcher is enough to trigger it. -->
-        <div
-          class="section-content"
-          style=${this.tagCount > 0 ? '' : 'display: none;'}
-        >
-          <gn-tag-list
-            .repositoryPath=${this.repositoryPath}
-            @tags-changed=${this.handleTagsChanged}
-            @tag-checkout=${this.handleTagCheckout}
-            @tag-count-changed=${this.handleTagCountChanged}
-          ></gn-tag-list>
+        <div class="section-content" style=${this.tagCount > 0 ? '' : 'display: none;'}>
+          <gn-tag-list .repositoryPath=${this.repositoryPath} @tags-changed=${this.handleTagsChanged} @tag-checkout=${this.handleTagCheckout} @tag-count-changed=${this.handleTagCountChanged}></gn-tag-list>
         </div>
       </section>
 
@@ -314,26 +290,21 @@ export class GnLeftPanel extends LitElement {
           ${this.renderChevron(pullRequestsExpanded)}
           <span class="title">Pull Requests</span>
           ${this.pullRequestCount > 0 ? html`<span class="count">${this.pullRequestCount}</span>` : ''}
-          ${pullRequestsExpanded ? html`
-            <button
-              class="section-action"
-              title="Refresh pull requests"
-              aria-label="Refresh pull requests"
-              @click=${this.handleRefreshPullRequests}
-            >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="23 4 23 10 17 10"></polyline>
-                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-              </svg>
-            </button>
-          ` : ''}
+          ${
+            pullRequestsExpanded
+              ? html`
+                  <button class="section-action" title="Refresh pull requests" aria-label="Refresh pull requests" @click=${this.handleRefreshPullRequests}>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <polyline points="23 4 23 10 17 10"></polyline>
+                      <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                    </svg>
+                  </button>
+                `
+              : ''
+          }
         </header>
         <div class="section-content">
-          <gn-pull-request-list
-            .repositoryPath=${this.repositoryPath}
-            .expanded=${pullRequestsExpanded}
-            @pull-request-count-changed=${this.handlePullRequestCountChanged}
-          ></gn-pull-request-list>
+          <gn-pull-request-list .repositoryPath=${this.repositoryPath} .expanded=${pullRequestsExpanded} @pull-request-count-changed=${this.handlePullRequestCountChanged}></gn-pull-request-list>
         </div>
       </section>
 
@@ -344,111 +315,104 @@ export class GnLeftPanel extends LitElement {
           <span class="title">Git Flow</span>
         </header>
         <div class="section-content">
-          <gn-gitflow-panel
-            .repositoryPath=${this.repositoryPath}
-          ></gn-gitflow-panel>
+          <gn-gitflow-panel .repositoryPath=${this.repositoryPath}></gn-gitflow-panel>
         </div>
       </section>
-    `;
+    `
   }
 
   /** Forward the originating repo path (captured pre-await by the sidebar
    * handler) so the host pins the refresh to the repo the operation ran on,
    * not whichever tab is active if the user switched mid-operation. */
   private forwardRefresh(e?: Event): void {
-    const repoPath = (e as CustomEvent<{ repositoryPath?: string }> | undefined)?.detail
-      ?.repositoryPath;
+    const repoPath = (e as CustomEvent<{ repositoryPath?: string }> | undefined)?.detail?.repositoryPath
     this.dispatchEvent(
       new CustomEvent('repository-changed', {
         detail: repoPath ? { repositoryPath: repoPath } : undefined,
         bubbles: true,
         composed: true,
-      })
-    );
+      }),
+    )
     window.dispatchEvent(
       new CustomEvent('repository-refresh', {
         detail: { ...(repoPath ? { repoPath } : {}), source: 'sidebar-panel' },
-      })
-    );
+      }),
+    )
   }
 
   private handleStashApplied(e?: Event): void {
-    this.forwardRefresh(e);
+    this.forwardRefresh(e)
   }
 
   private handleStashCreated(e?: Event): void {
-    this.forwardRefresh(e);
+    this.forwardRefresh(e)
   }
 
   private handleStashDropped(e?: Event): void {
-    this.forwardRefresh(e);
+    this.forwardRefresh(e)
   }
 
   private handleTagCheckout(e?: Event): void {
-    this.forwardRefresh(e);
+    this.forwardRefresh(e)
   }
 
   private handleBranchCheckout(e?: Event): void {
-    this.forwardRefresh(e);
+    this.forwardRefresh(e)
   }
 
   private handleBranchesChanged(e?: Event): void {
-    this.forwardRefresh(e);
+    this.forwardRefresh(e)
   }
 
   private handleWorktreesChanged(e?: Event): void {
-    this.forwardRefresh(e);
+    this.forwardRefresh(e)
   }
 
   private handleWorktreeCountChanged(e: CustomEvent<{ count: number }>): void {
-    this.worktreeCount = e.detail.count;
+    this.worktreeCount = e.detail.count
   }
 
   private handleManageWorktrees(e: Event): void {
-    e.stopPropagation();
-    this.dispatchEvent(new CustomEvent('manage-worktrees', {
-      bubbles: true,
-      composed: true,
-    }));
+    e.stopPropagation()
+    this.dispatchEvent(
+      new CustomEvent('manage-worktrees', {
+        bubbles: true,
+        composed: true,
+      }),
+    )
   }
 
   private handleTagsChanged(e?: Event): void {
-    this.forwardRefresh(e);
+    this.forwardRefresh(e)
   }
 
-  private static readonly SECONDARY_SECTIONS = [
-    'worktrees',
-    'stashes',
-    'tags',
-    'pull-requests',
-    'gitflow',
-  ] as const;
+  private static readonly SECONDARY_SECTIONS = ['worktrees', 'stashes', 'tags', 'pull-requests', 'gitflow'] as const
 
   private toggleSection(section: string): void {
-    const newExpanded = new Set(this.expandedSections);
+    const newExpanded = new Set(this.expandedSections)
     if (newExpanded.has(section)) {
-      newExpanded.delete(section);
+      newExpanded.delete(section)
     } else {
       if (section !== 'branches') {
         for (const secondary of GnLeftPanel.SECONDARY_SECTIONS) {
-          newExpanded.delete(secondary);
+          newExpanded.delete(secondary)
         }
       }
-      newExpanded.add(section);
+      newExpanded.add(section)
     }
-    this.expandedSections = newExpanded;
+    this.expandedSections = newExpanded
   }
 
   private handleStashCountChanged(e: CustomEvent<{ count: number }>): void {
-    this.stashCount = e.detail.count;
+    this.stashCount = e.detail.count
   }
 
   private handleTagCountChanged(e: CustomEvent<{ count: number }>): void {
-    this.tagCount = e.detail.count;
+    this.tagCount = e.detail.count
   }
 
   private handlePullRequestCountChanged(e: CustomEvent<{ count: number }>): void {
-    this.pullRequestCount = e.detail.count;
+    this.pullRequestCount = e.detail.count
   }
 
   /**
@@ -459,18 +423,20 @@ export class GnLeftPanel extends LitElement {
    */
   private handleRefreshPullRequests(e: Event): void {
     // The button sits inside the header that toggles the section.
-    e.stopPropagation();
-    const list = this.renderRoot.querySelector('gn-pull-request-list') as GnPullRequestList | null;
-    void list?.refresh();
+    e.stopPropagation()
+    const list = this.renderRoot.querySelector('gn-pull-request-list') as GnPullRequestList | null
+    void list?.refresh()
   }
 
   private handleCreateTag(e: Event): void {
-    e.stopPropagation();
+    e.stopPropagation()
     // Dispatch event for app-shell to handle (since the dialog in gn-tag-list may be hidden)
-    this.dispatchEvent(new CustomEvent('create-tag', {
-      bubbles: true,
-      composed: true,
-    }));
+    this.dispatchEvent(
+      new CustomEvent('create-tag', {
+        bubbles: true,
+        composed: true,
+      }),
+    )
   }
 
   private renderChevron(expanded: boolean) {
@@ -478,12 +444,12 @@ export class GnLeftPanel extends LitElement {
       <svg class="chevron ${expanded ? 'expanded' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <polyline points="9 18 15 12 9 6"></polyline>
       </svg>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-left-panel': GnLeftPanel;
+    'gn-left-panel': GnLeftPanel
   }
 }

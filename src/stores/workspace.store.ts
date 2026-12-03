@@ -4,24 +4,24 @@
  * Workspace data is always loaded from Rust backend.
  */
 
-import { createStore } from 'zustand/vanilla';
-import { persist } from 'zustand/middleware';
-import type { Workspace } from '../types/git.types.ts';
+import { persist } from 'zustand/middleware'
+import { createStore } from 'zustand/vanilla'
+import type { Workspace } from '../types/git.types.ts'
 
 export interface WorkspaceState {
-  workspaces: Workspace[];
-  activeWorkspaceId: string | null;
-  isLoading: boolean;
-  error: string | null;
+  workspaces: Workspace[]
+  activeWorkspaceId: string | null
+  isLoading: boolean
+  error: string | null
 
   // Actions
-  setWorkspaces: (workspaces: Workspace[]) => void;
-  addOrUpdateWorkspace: (workspace: Workspace) => void;
-  removeWorkspace: (workspaceId: string) => void;
-  setActiveWorkspaceId: (id: string | null) => void;
-  setLoading: (loading: boolean) => void;
-  setError: (error: string | null) => void;
-  reset: () => void;
+  setWorkspaces: (workspaces: Workspace[]) => void
+  addOrUpdateWorkspace: (workspace: Workspace) => void
+  removeWorkspace: (workspaceId: string) => void
+  setActiveWorkspaceId: (id: string | null) => void
+  setLoading: (loading: boolean) => void
+  setError: (error: string | null) => void
+  reset: () => void
 }
 
 const defaultState = {
@@ -29,45 +29,44 @@ const defaultState = {
   activeWorkspaceId: null as string | null,
   isLoading: false,
   error: null as string | null,
-};
+}
 
 export const workspaceStore = createStore<WorkspaceState>()(
   persist(
-    (set) => ({
+    set => ({
       ...defaultState,
 
-      setWorkspaces: (workspaces) => set({ workspaces }),
+      setWorkspaces: workspaces => set({ workspaces }),
 
-      addOrUpdateWorkspace: (workspace) =>
-        set((state) => {
-          const idx = state.workspaces.findIndex((w) => w.id === workspace.id);
+      addOrUpdateWorkspace: workspace =>
+        set(state => {
+          const idx = state.workspaces.findIndex(w => w.id === workspace.id)
           if (idx >= 0) {
-            const updated = [...state.workspaces];
-            updated[idx] = workspace;
-            return { workspaces: updated };
+            const updated = [...state.workspaces]
+            updated[idx] = workspace
+            return { workspaces: updated }
           }
-          return { workspaces: [...state.workspaces, workspace] };
+          return { workspaces: [...state.workspaces, workspace] }
         }),
 
-      removeWorkspace: (workspaceId) =>
-        set((state) => ({
-          workspaces: state.workspaces.filter((w) => w.id !== workspaceId),
-          activeWorkspaceId:
-            state.activeWorkspaceId === workspaceId ? null : state.activeWorkspaceId,
+      removeWorkspace: workspaceId =>
+        set(state => ({
+          workspaces: state.workspaces.filter(w => w.id !== workspaceId),
+          activeWorkspaceId: state.activeWorkspaceId === workspaceId ? null : state.activeWorkspaceId,
         })),
 
-      setActiveWorkspaceId: (activeWorkspaceId) => set({ activeWorkspaceId }),
+      setActiveWorkspaceId: activeWorkspaceId => set({ activeWorkspaceId }),
 
-      setLoading: (isLoading) => set({ isLoading }),
+      setLoading: isLoading => set({ isLoading }),
 
-      setError: (error) => set({ error }),
+      setError: error => set({ error }),
 
       reset: () => set(defaultState),
     }),
     {
       name: 'gitduda-workspaces',
       version: 1,
-      partialize: (state) => ({ activeWorkspaceId: state.activeWorkspaceId }),
-    }
-  )
-);
+      partialize: state => ({ activeWorkspaceId: state.activeWorkspaceId }),
+    },
+  ),
+)

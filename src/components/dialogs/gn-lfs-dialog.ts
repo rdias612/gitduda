@@ -3,21 +3,17 @@
  * Manage Git Large File Storage
  */
 
-import { html, css } from 'lit';
-import { customElement, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import * as gitService from '../../services/git.service.ts';
-import { showConfirm } from '../../services/dialog.service.ts';
-import { handleExternalLink } from '../../utils/index.ts';
-import type { LfsStatus, LfsFile } from '../../services/git.service.ts';
-import { pushOverlay, removeOverlay, isTopOverlay } from '../../utils/overlay-stack.ts';
-import {
-  tryAcquireMaintenance,
-  releaseMaintenance,
-  isMaintenanceBlocked,
-} from '../../utils/maintenance-confirms.ts';
-import { warnRepositoryBusy, subscribeRefOps } from '../../utils/ref-lock.ts';
-import { GnRepoScopedDialogBase } from './gn-repo-scoped-dialog-base.ts';
+import { css, html } from 'lit'
+import { customElement, state } from 'lit/decorators.js'
+import { showConfirm } from '../../services/dialog.service.ts'
+import * as gitService from '../../services/git.service.ts'
+import type { LfsFile, LfsStatus } from '../../services/git.service.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import { handleExternalLink } from '../../utils/index.ts'
+import { isMaintenanceBlocked, releaseMaintenance, tryAcquireMaintenance } from '../../utils/maintenance-confirms.ts'
+import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
+import { subscribeRefOps, warnRepositoryBusy } from '../../utils/ref-lock.ts'
+import { GnRepoScopedDialogBase } from './gn-repo-scoped-dialog-base.ts'
 
 @customElement('gn-lfs-dialog')
 export class GnLfsDialog extends GnRepoScopedDialogBase {
@@ -382,13 +378,13 @@ export class GnLfsDialog extends GnRepoScopedDialogBase {
         color: var(--color-text-secondary);
       }
     `,
-  ];
+  ]
 
-  @state() private status: LfsStatus | null = null;
-  @state() private files: LfsFile[] = [];
-  @state() private loading = false;
+  @state() private status: LfsStatus | null = null
+  @state() private files: LfsFile[] = []
+  @state() private loading = false
   /** Re-entrancy guard for Prune, kept separate from the load spinner. */
-  @state() private pruning = false;
+  @state() private pruning = false
 
   /**
    * The shared maintenance lock, which LFS prune alone was missing.
@@ -401,17 +397,17 @@ export class GnLfsDialog extends GnRepoScopedDialogBase {
    * routed through the helper, leaving it the one destructive maintenance
    * command that could run concurrently with a `git gc`.
    */
-  @state() private refOpsVersion = 0;
-  private unsubscribeRefOps?: () => void;
+  @state() private refOpsVersion = 0
+  private unsubscribeRefOps?: () => void
 
   private get maintenanceBlocked(): boolean {
-    void this.refOpsVersion;
-    return isMaintenanceBlocked(this.pinnedRepoPath || this.repositoryPath);
+    void this.refOpsVersion
+    return isMaintenanceBlocked(this.pinnedRepoPath || this.repositoryPath)
   }
-  @state() private error = '';
-  @state() private success = '';
-  @state() private newPattern = '';
-  @state() private showFiles = false;
+  @state() private error = ''
+  @state() private success = ''
+  @state() private newPattern = ''
+  @state() private showFiles = false
 
   /**
    * This dialog paints its own overlay instead of using gn-modal, so it had no
@@ -422,29 +418,29 @@ export class GnLfsDialog extends GnRepoScopedDialogBase {
   private handleKeyDown = (e: KeyboardEvent): void => {
     // Only the topmost overlay owns Escape: every dialog listens on
     // `document`, so without this one keypress ran all of them.
-    if (!this.open || !isTopOverlay(this)) return;
+    if (!this.open || !isTopOverlay(this)) return
     if (e.key === 'Escape') {
-      this.handleClose();
+      this.handleClose()
     }
-  };
+  }
 
   async connectedCallback(): Promise<void> {
-    super.connectedCallback();
-    document.addEventListener('keydown', this.handleKeyDown);
+    super.connectedCallback()
+    document.addEventListener('keydown', this.handleKeyDown)
     this.unsubscribeRefOps = subscribeRefOps(() => {
-      this.refOpsVersion++;
-    });
+      this.refOpsVersion++
+    })
     if (this.open) {
-      await this.loadStatus();
+      await this.loadStatus()
     }
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    removeOverlay(this);
-    document.removeEventListener('keydown', this.handleKeyDown);
-    this.unsubscribeRefOps?.();
-    this.unsubscribeRefOps = undefined;
+    super.disconnectedCallback()
+    removeOverlay(this)
+    document.removeEventListener('keydown', this.handleKeyDown)
+    this.unsubscribeRefOps?.()
+    this.unsubscribeRefOps = undefined
   }
 
   /**
@@ -455,11 +451,11 @@ export class GnLfsDialog extends GnRepoScopedDialogBase {
    * read and every mutation must use THIS value, or the dialog acts on a
    * repository the user is not looking at.
    */
-  private pinnedRepoPath = '';
+  private pinnedRepoPath = ''
 
   /** The repo this dialog is pinned to while open, or null when closed. */
   public get pinnedRepositoryPathIfOpen(): string | null {
-    return this.open ? this.pinnedRepoPath : null;
+    return this.open ? this.pinnedRepoPath : null
   }
 
   /**
@@ -468,14 +464,18 @@ export class GnLfsDialog extends GnRepoScopedDialogBase {
    * and goes right on doing it.
    */
   public get operationInFlight(): boolean {
-    return this.pruning;
+    return this.pruning
   }
 
   override async updated(changedProperties: Map<string, unknown>): Promise<void> {
-    super.updated(changedProperties);
+    super.updated(changedProperties)
     // Announce/withdraw overlay ownership of Escape.
     if (changedProperties.has('open')) {
-      if (this.open) { pushOverlay(this); } else { removeOverlay(this); }
+      if (this.open) {
+        pushOverlay(this)
+      } else {
+        removeOverlay(this)
+      }
     }
     if (changedProperties.has('open') && this.open) {
       // A prune started against the previous pin may still be running (the
@@ -483,19 +483,19 @@ export class GnLfsDialog extends GnRepoScopedDialogBase {
       // under it would point every post-await read and the `-changed` event at
       // a repository the prune never touched, while the one whose local LFS
       // objects were just deleted went unrefreshed.
-      if (this.operationInFlight) return;
-      this.pinnedRepoPath = this.repositoryPath;
+      if (this.operationInFlight) return
+      this.pinnedRepoPath = this.repositoryPath
       // Cleared on the OPEN transition, not just per handler. These dialogs
       // stay mounted (app-shell only toggles ?open), so `success` survived
       // close/reopen — and a Ctrl+Tab in between meant "Worktree removed" was
       // replayed above a DIFFERENT repository's untouched list. `error` never
       // leaked because every loader resets it; this is the third entry point
       // in the same sweep, after the handlers and the mode-switch buttons.
-      this.success = '';
-      this.error = '';
-      this.newPattern = '';
-      this.showFiles = false;
-      await this.loadStatus();
+      this.success = ''
+      this.error = ''
+      this.newPattern = ''
+      this.showFiles = false
+      await this.loadStatus()
     }
   }
 
@@ -508,199 +508,196 @@ export class GnLfsDialog extends GnRepoScopedDialogBase {
    * refresh to the repo that actually changed.
    */
   private async loadStatus(repoPath: string = this.pinnedRepoPath): Promise<void> {
-    if (repoPath !== this.pinnedRepoPath) return;
+    if (repoPath !== this.pinnedRepoPath) return
 
-    this.loading = true;
-    this.error = '';
+    this.loading = true
+    this.error = ''
 
     try {
-      const result = await gitService.getLfsStatus(repoPath);
+      const result = await gitService.getLfsStatus(repoPath)
 
-      if (repoPath !== this.pinnedRepoPath) return;
+      if (repoPath !== this.pinnedRepoPath) return
 
       if (result.success && result.data) {
-        this.status = result.data;
+        this.status = result.data
         if (result.data.enabled) {
-          await this.loadFiles(repoPath);
+          await this.loadFiles(repoPath)
         } else {
-          this.files = [];
+          this.files = []
         }
       } else {
-        this.status = null;
-        this.files = [];
-        this.error = result.error?.message || 'Failed to load LFS status';
+        this.status = null
+        this.files = []
+        this.error = result.error?.message || 'Failed to load LFS status'
       }
     } catch (err) {
-      if (repoPath !== this.pinnedRepoPath) return;
-      this.status = null;
-      this.files = [];
-      this.error = err instanceof Error ? err.message : 'Failed to load LFS status';
+      if (repoPath !== this.pinnedRepoPath) return
+      this.status = null
+      this.files = []
+      this.error = err instanceof Error ? err.message : 'Failed to load LFS status'
     } finally {
       if (repoPath === this.pinnedRepoPath) {
-        this.loading = false;
+        this.loading = false
       }
     }
   }
 
   /** @param repoPath See loadStatus. */
   private async loadFiles(repoPath: string = this.pinnedRepoPath): Promise<void> {
-    if (repoPath !== this.pinnedRepoPath) return;
+    if (repoPath !== this.pinnedRepoPath) return
 
     try {
-      const result = await gitService.getLfsFiles(repoPath);
+      const result = await gitService.getLfsFiles(repoPath)
 
-      if (repoPath !== this.pinnedRepoPath) return;
+      if (repoPath !== this.pinnedRepoPath) return
 
       if (result.success && result.data) {
-        this.files = result.data;
+        this.files = result.data
       } else {
-        this.files = [];
+        this.files = []
         if (!result.success && !this.error) {
-          this.error = result.error?.message || 'Failed to load LFS files';
+          this.error = result.error?.message || 'Failed to load LFS files'
         }
       }
     } catch (err) {
-      if (repoPath !== this.pinnedRepoPath) return;
-      this.files = [];
+      if (repoPath !== this.pinnedRepoPath) return
+      this.files = []
       if (!this.error) {
-        this.error = err instanceof Error ? err.message : 'Failed to load LFS files';
+        this.error = err instanceof Error ? err.message : 'Failed to load LFS files'
       }
     }
   }
 
   private async handleInit(): Promise<void> {
-    const repoPath = this.pinnedRepoPath;
+    const repoPath = this.pinnedRepoPath
     if (!tryAcquireMaintenance(repoPath)) {
-      warnRepositoryBusy();
-      return;
+      warnRepositoryBusy()
+      return
     }
 
-    this.loading = true;
-    this.error = '';
-    this.success = '';
+    this.loading = true
+    this.error = ''
+    this.success = ''
 
     try {
-    const result = await gitService.initLfs(repoPath);
+      const result = await gitService.initLfs(repoPath)
 
-    if (result.success) {
-      // Says what actually happened: `git lfs install` sets hooks and config
-      // but writes no .gitattributes, so nothing is tracked yet.
-      this.success = 'Git LFS hooks installed — add a pattern below to start tracking files';
-      await this.loadStatus(repoPath);
-      this.dispatchRepoEvent('lfs-changed', repoPath || this.repositoryPath);
-    } else {
-      this.error = result.error?.message || 'Failed to initialize LFS';
-    }
+      if (result.success) {
+        // Says what actually happened: `git lfs install` sets hooks and config
+        // but writes no .gitattributes, so nothing is tracked yet.
+        this.success = 'Git LFS hooks installed — add a pattern below to start tracking files'
+        await this.loadStatus(repoPath)
+        this.dispatchRepoEvent('lfs-changed', repoPath || this.repositoryPath)
+      } else {
+        this.error = result.error?.message || 'Failed to initialize LFS'
+      }
     } finally {
-      this.loading = false;
-      releaseMaintenance(repoPath);
+      this.loading = false
+      releaseMaintenance(repoPath)
     }
   }
 
   private async handleTrack(): Promise<void> {
-    if (!this.newPattern) return;
+    if (!this.newPattern) return
 
-    const repoPath = this.pinnedRepoPath;
+    const repoPath = this.pinnedRepoPath
     // The same gate Prune takes — see handlePull.
     if (!tryAcquireMaintenance(repoPath)) {
-      warnRepositoryBusy();
-      return;
+      warnRepositoryBusy()
+      return
     }
 
-    this.loading = true;
-    this.error = '';
-    this.success = '';
+    this.loading = true
+    this.error = ''
+    this.success = ''
 
     try {
+      // Captured before the await: the input is cleared on success, and the
+      // message has to name what was actually tracked.
+      const pattern = this.newPattern
+      const result = await gitService.lfsTrack(repoPath, pattern)
 
-    // Captured before the await: the input is cleared on success, and the
-    // message has to name what was actually tracked.
-    const pattern = this.newPattern;
-    const result = await gitService.lfsTrack(repoPath, pattern);
-
-    if (result.success) {
-      // Init, Pull and Prune in this same dialog all report success; Track and
-      // Untrack did not, and the pattern list is long enough that a row
-      // appearing or vanishing is not by itself a signal. The dialog stays
-      // open, so it gets the same inline message its siblings use.
-      this.success = `Now tracking ${pattern}`;
-      this.newPattern = '';
-      await this.loadStatus(repoPath);
-      this.dispatchRepoEvent('lfs-changed', repoPath || this.repositoryPath);
-    } else {
-      this.error = result.error?.message || 'Failed to track pattern';
-    }
+      if (result.success) {
+        // Init, Pull and Prune in this same dialog all report success; Track and
+        // Untrack did not, and the pattern list is long enough that a row
+        // appearing or vanishing is not by itself a signal. The dialog stays
+        // open, so it gets the same inline message its siblings use.
+        this.success = `Now tracking ${pattern}`
+        this.newPattern = ''
+        await this.loadStatus(repoPath)
+        this.dispatchRepoEvent('lfs-changed', repoPath || this.repositoryPath)
+      } else {
+        this.error = result.error?.message || 'Failed to track pattern'
+      }
     } finally {
-      this.loading = false;
-      releaseMaintenance(repoPath);
+      this.loading = false
+      releaseMaintenance(repoPath)
     }
   }
 
   private async handleUntrack(pattern: string): Promise<void> {
-    const repoPath = this.pinnedRepoPath;
+    const repoPath = this.pinnedRepoPath
     // The same gate Prune takes. These write the superproject too — pull runs
     // `git lfs fetch` + `git lfs checkout` into the working tree, track and
     // untrack rewrite .gitattributes, init rewrites .git/config and the hooks
     // — so a `git gc` from Repository Health, or this dialog's own prune
     // through its confirm, could run straight over them.
     if (!tryAcquireMaintenance(repoPath)) {
-      warnRepositoryBusy();
-      return;
+      warnRepositoryBusy()
+      return
     }
 
-    this.loading = true;
-    this.error = '';
-    this.success = '';
+    this.loading = true
+    this.error = ''
+    this.success = ''
 
     try {
+      const result = await gitService.lfsUntrack(repoPath, pattern)
 
-    const result = await gitService.lfsUntrack(repoPath, pattern);
-
-    if (result.success) {
-      // Same asymmetry as handleTrack — see the note there.
-      this.success = `No longer tracking ${pattern}`;
-      await this.loadStatus(repoPath);
-      this.dispatchRepoEvent('lfs-changed', repoPath || this.repositoryPath);
-    } else {
-      this.error = result.error?.message || 'Failed to untrack pattern';
-    }
+      if (result.success) {
+        // Same asymmetry as handleTrack — see the note there.
+        this.success = `No longer tracking ${pattern}`
+        await this.loadStatus(repoPath)
+        this.dispatchRepoEvent('lfs-changed', repoPath || this.repositoryPath)
+      } else {
+        this.error = result.error?.message || 'Failed to untrack pattern'
+      }
     } finally {
-      this.loading = false;
-      releaseMaintenance(repoPath);
+      this.loading = false
+      releaseMaintenance(repoPath)
     }
   }
 
   private async handlePull(): Promise<void> {
-    const repoPath = this.pinnedRepoPath;
+    const repoPath = this.pinnedRepoPath
     // The same gate Prune takes. These write the superproject too — pull runs
     // `git lfs fetch` + `git lfs checkout` into the working tree, track and
     // untrack rewrite .gitattributes, init rewrites .git/config and the hooks
     // — so a `git gc` from Repository Health, or this dialog's own prune
     // through its confirm, could run straight over them.
     if (!tryAcquireMaintenance(repoPath)) {
-      warnRepositoryBusy();
-      return;
+      warnRepositoryBusy()
+      return
     }
 
-    this.loading = true;
-    this.error = '';
-    this.success = '';
+    this.loading = true
+    this.error = ''
+    this.success = ''
 
     try {
+      const result = await gitService.lfsPull(repoPath)
 
-    const result = await gitService.lfsPull(repoPath);
-
-    if (result.success) {
-      this.success = 'LFS files pulled successfully';
-      await this.loadFiles(repoPath);
-      this.dispatchRepoEvent('lfs-changed', repoPath || this.repositoryPath);
-    } else if (!gitService.isNetworkGateRefusal(result.error)) {
-      // The gate already said why; a declined confirm needs no message at all.
-      this.error = result.error?.message || 'Failed to pull LFS files';
-    }
+      if (result.success) {
+        this.success = 'LFS files pulled successfully'
+        await this.loadFiles(repoPath)
+        this.dispatchRepoEvent('lfs-changed', repoPath || this.repositoryPath)
+      } else if (!gitService.isNetworkGateRefusal(result.error)) {
+        // The gate already said why; a declined confirm needs no message at all.
+        this.error = result.error?.message || 'Failed to pull LFS files'
+      }
     } finally {
-      this.loading = false;
-      releaseMaintenance(repoPath);
+      this.loading = false
+      releaseMaintenance(repoPath)
     }
   }
 
@@ -712,70 +709,65 @@ export class GnLfsDialog extends GnRepoScopedDialogBase {
     // before the native dialog opens and takes focus, and the button stays
     // enabled through that window — so a double-click made the user read and
     // dismiss the same irreversible-deletion warning twice for one gesture.
-    if (this.pruning) return;
+    if (this.pruning) return
 
     // Captured BEFORE the confirm await: this dialog is bound to the active
     // repository and rebinds live on a tab switch.
-    const repoPath = this.pinnedRepoPath;
+    const repoPath = this.pinnedRepoPath
 
     // Checked before the confirm, claimed after it — the same order gc and
     // prune use in the Repository Health dialog, so the user is not walked
     // through an irreversible-deletion warning only to be refused at the end.
     if (isMaintenanceBlocked(repoPath)) {
-      warnRepositoryBusy();
-      return;
+      warnRepositoryBusy()
+      return
     }
 
-    this.pruning = true;
+    this.pruning = true
 
     // `git lfs prune` deletes local LFS objects that recent commits don't
     // reference. Unless lfs.pruneverifyremotealways is configured it does not
     // verify the objects exist on the remote first, so blobs from a commit that
     // was never pushed can be deleted with no copy left anywhere.
-    const confirmed = await showConfirm(
-      'Prune LFS Files',
-      'This permanently deletes local LFS objects that recent commits do not ' +
-        'reference. Objects that were never pushed cannot be recovered. Continue?',
-      'warning'
-    );
+    const confirmed = await showConfirm('Prune LFS Files', 'This permanently deletes local LFS objects that recent commits do not ' + 'reference. Objects that were never pushed cannot be recovered. Continue?', 'warning')
 
     if (!confirmed) {
-      this.pruning = false;
-      return;
+      this.pruning = false
+      return
     }
 
     if (!tryAcquireMaintenance(repoPath)) {
-      this.pruning = false;
-      warnRepositoryBusy();
-      return;
+      this.pruning = false
+      warnRepositoryBusy()
+      return
     }
 
-    this.loading = true;
-    this.error = '';
-    this.success = '';
+    this.loading = true
+    this.error = ''
+    this.success = ''
 
     try {
-      const result = await gitService.lfsPrune(repoPath);
+      const result = await gitService.lfsPrune(repoPath)
 
       if (result.success) {
-        this.success = result.data || 'LFS files pruned';
-        await this.loadStatus(repoPath);
-        this.dispatchRepoEvent('lfs-changed', repoPath || this.repositoryPath);
+        this.success = result.data || 'LFS files pruned'
+        await this.loadStatus(repoPath)
+        this.dispatchRepoEvent('lfs-changed', repoPath || this.repositoryPath)
       } else {
-        this.error = result.error?.message || 'Failed to prune LFS files';
+        this.error = result.error?.message || 'Failed to prune LFS files'
       }
     } finally {
-      this.loading = false;
-      this.pruning = false;
-      releaseMaintenance(repoPath);
+      this.loading = false
+      this.pruning = false
+      releaseMaintenance(repoPath)
     }
   }
 
   private formatSize(bytes: number): string {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-    return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+    if (bytes < 1024) return `${bytes} B`
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`
   }
 
   private handleClose(): void {
@@ -784,12 +776,12 @@ export class GnLfsDialog extends GnRepoScopedDialogBase {
     // with no visible surface, and a Ctrl+Tab plus reopen then re-pinned the
     // dialog at another repository which the prune's own completion proceeded
     // to report against.
-    if (this.operationInFlight) return;
-    this.dispatchEvent(new CustomEvent('close'));
+    if (this.operationInFlight) return
+    this.dispatchEvent(new CustomEvent('close'))
   }
 
   render() {
-    if (!this.open) return null;
+    if (!this.open) return null
 
     return html`
       <div class="dialog-overlay" @click=${this.handleClose}>
@@ -797,16 +789,12 @@ export class GnLfsDialog extends GnRepoScopedDialogBase {
           <div class="dialog-header">
             <span class="dialog-title">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-                <path d="M12 8v8m-4-4h8"/>
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                <path d="M12 8v8m-4-4h8" />
               </svg>
               Git LFS
             </span>
-            <button
-              class="close-btn"
-              @click=${this.handleClose}
-              ?disabled=${this.operationInFlight}
-            >
+            <button class="close-btn" @click=${this.handleClose} ?disabled=${this.operationInFlight}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <line x1="18" y1="6" x2="6" y2="18"></line>
                 <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -815,78 +803,61 @@ export class GnLfsDialog extends GnRepoScopedDialogBase {
           </div>
 
           <div class="dialog-content">
-            ${this.loading ? html`<div class="loading">Loading...</div>` : ''}
-
-            ${this.error ? html`<div class="message error">${this.error}</div>` : ''}
-
-            ${this.success ? html`<div class="message success">${this.success}</div>` : ''}
-
+            ${this.loading ? html`<div class="loading">Loading...</div>` : ''} ${this.error ? html`<div class="message error">${this.error}</div>` : ''} ${this.success ? html`<div class="message success">${this.success}</div>` : ''}
             ${!this.loading && this.status ? this.renderContent() : ''}
           </div>
 
           <div class="dialog-footer">
-            <button
-              class="btn btn-secondary"
-              @click=${this.handleClose}
-              ?disabled=${this.operationInFlight}
-            >
-              Close
-            </button>
+            <button class="btn btn-secondary" @click=${this.handleClose} ?disabled=${this.operationInFlight}>Close</button>
           </div>
         </div>
       </div>
-    `;
+    `
   }
 
   private renderContent() {
-    if (!this.status) return '';
+    if (!this.status) return ''
     // The backend always sends `patterns` (a Vec); tolerate its absence anyway,
     // because a throw inside render() rejects the whole update.
-    const patterns = this.status.patterns ?? [];
+    const patterns = this.status.patterns ?? []
 
     if (!this.status.installed) {
       return html`
         <div class="message warning">
           Git LFS is not installed. Please install it to manage large files.
-          <br><br>
-          <a href="https://git-lfs.github.io/" @click=${handleExternalLink} style="color: inherit; text-decoration: underline;">
-            Learn more about Git LFS
-          </a>
+          <br /><br />
+          <a href="https://git-lfs.github.io/" @click=${handleExternalLink} style="color: inherit; text-decoration: underline;"> Learn more about Git LFS </a>
         </div>
-      `;
+      `
     }
 
     return html`
       <div class="status-section">
         <div class="status-header">
           <span class="status-title">Status</span>
-          <span class="status-badge ${this.status.enabled ? 'enabled' : 'disabled'}">
-            ${this.status.enabled ? 'Enabled' : 'Not configured'}
-          </span>
+          <span class="status-badge ${this.status.enabled ? 'enabled' : 'disabled'}"> ${this.status.enabled ? 'Enabled' : 'Not configured'} </span>
         </div>
-        <div style="font-size: var(--font-size-xs); color: var(--color-text-muted);">
-          ${this.status.version}
-        </div>
-        ${this.status.enabled
-          ? html`
-              <div class="status-stats">
-                <div class="stat">
-                  <div class="stat-value">${this.status.fileCount}</div>
-                  <div class="stat-label">Files</div>
+        <div style="font-size: var(--font-size-xs); color: var(--color-text-muted);">${this.status.version}</div>
+        ${
+          this.status.enabled
+            ? html`
+                <div class="status-stats">
+                  <div class="stat">
+                    <div class="stat-value">${this.status.fileCount}</div>
+                    <div class="stat-label">Files</div>
+                  </div>
+                  <div class="stat">
+                    <div class="stat-value">${this.formatSize(this.status.totalSize)}</div>
+                    <div class="stat-label">Total size</div>
+                  </div>
                 </div>
-                <div class="stat">
-                  <div class="stat-value">${this.formatSize(this.status.totalSize)}</div>
-                  <div class="stat-label">Total size</div>
+              `
+            : html`
+                <div class="actions">
+                  <button class="btn btn-primary" @click=${this.handleInit} ?disabled=${this.loading || this.pruning || this.maintenanceBlocked}>Initialize LFS</button>
                 </div>
-              </div>
-            `
-          : html`
-              <div class="actions">
-                <button class="btn btn-primary" @click=${this.handleInit} ?disabled=${this.loading || this.pruning || this.maintenanceBlocked}>
-                  Initialize LFS
-                </button>
-              </div>
-            `}
+              `
+        }
       </div>
 
       <!-- Tracked Patterns is gated on INSTALLED, not enabled.
@@ -897,125 +868,114 @@ export class GnLfsDialog extends GnRepoScopedDialogBase {
            success, the badge stayed "Not configured", and the one control that
            could have changed it was unreachable. The dialog was a dead end on
            every repo adopting LFS for the first time. -->
-      ${this.status.installed
-        ? html`
-            <div class="section">
-              <div class="section-header">
-                <span class="section-title">Tracked Patterns</span>
+      ${
+        this.status.installed
+          ? html`
+              <div class="section">
+                <div class="section-header">
+                  <span class="section-title">Tracked Patterns</span>
+                </div>
+                <div class="pattern-list">
+                  ${
+                    patterns.length === 0
+                      ? html`<span class="empty-text">No patterns configured</span>`
+                      : patterns.map(
+                          p => html`
+                            <div class="pattern-item">
+                              <span class="pattern-text">${p.pattern}</span>
+                              <button class="btn-icon danger" title="Remove" @click=${() => this.handleUntrack(p.pattern)} ?disabled=${this.loading || this.pruning || this.maintenanceBlocked}>
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                                </svg>
+                              </button>
+                            </div>
+                          `,
+                        )
+                  }
+                </div>
+                <div class="add-form" style="margin-top: var(--spacing-sm);">
+                  <input
+                    type="text"
+                    class="add-input"
+                    placeholder="*.psd, *.zip, images/**"
+                    .value=${this.newPattern}
+                    @input=${(e: Event) => {
+                      this.newPattern = (e.target as HTMLInputElement).value
+                    }}
+                    @keydown=${(e: KeyboardEvent) => {
+                      if (e.key === 'Enter') this.handleTrack()
+                    }}
+                  />
+                  <button class="btn btn-primary btn-sm" @click=${this.handleTrack} ?disabled=${this.loading || this.pruning || this.maintenanceBlocked || !this.newPattern}>Track</button>
+                </div>
               </div>
-              <div class="pattern-list">
-                ${patterns.length === 0
-                  ? html`<span class="empty-text">No patterns configured</span>`
-                  : patterns.map(
-                      (p) => html`
-                        <div class="pattern-item">
-                          <span class="pattern-text">${p.pattern}</span>
-                          <button
-                            class="btn-icon danger"
-                            title="Remove"
-                            @click=${() => this.handleUntrack(p.pattern)}
-                            ?disabled=${this.loading || this.pruning || this.maintenanceBlocked}
-                          >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                              <line x1="18" y1="6" x2="6" y2="18"></line>
-                              <line x1="6" y1="6" x2="18" y2="18"></line>
-                            </svg>
-                          </button>
+            `
+          : ''
+      }
+      ${
+        this.status.enabled
+          ? html`
+              <div class="section">
+                <div class="section-header">
+                  <span class="section-title">LFS Files (${this.files.length})</span>
+                  <button
+                    class="btn btn-secondary btn-sm"
+                    @click=${() => {
+                      this.showFiles = !this.showFiles
+                    }}
+                  >
+                    ${this.showFiles ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+                ${
+                  this.showFiles
+                    ? html`
+                        <div class="files-list">
+                          ${
+                            this.files.length === 0
+                              ? html`<div style="padding: var(--spacing-md); color: var(--color-text-muted); text-align: center;">No LFS files</div>`
+                              : this.files.map(
+                                  f => html`
+                                    <div class="file-item">
+                                      <span class="file-status ${f.downloaded ? 'downloaded' : 'pointer'}"> ${f.downloaded ? '&#10003;' : '&#8226;'} </span>
+                                      <span class="file-path" title="${f.path}">${f.path}</span>
+                                    </div>
+                                  `,
+                                )
+                          }
                         </div>
                       `
-                    )}
+                    : ''
+                }
               </div>
-              <div class="add-form" style="margin-top: var(--spacing-sm);">
-                <input
-                  type="text"
-                  class="add-input"
-                  placeholder="*.psd, *.zip, images/**"
-                  .value=${this.newPattern}
-                  @input=${(e: Event) => {
-                    this.newPattern = (e.target as HTMLInputElement).value;
-                  }}
-                  @keydown=${(e: KeyboardEvent) => {
-                    if (e.key === 'Enter') this.handleTrack();
-                  }}
-                />
-                <button
-                  class="btn btn-primary btn-sm"
-                  @click=${this.handleTrack}
-                  ?disabled=${this.loading || this.pruning || this.maintenanceBlocked || !this.newPattern}
-                >
-                  Track
+
+              <div class="actions">
+                <button class="btn btn-secondary" @click=${this.handlePull} ?disabled=${this.loading || this.pruning || this.maintenanceBlocked}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  Pull Files
+                </button>
+                <button class="btn btn-secondary" @click=${this.handlePrune} ?disabled=${this.loading || this.pruning || this.maintenanceBlocked}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="3 6 5 6 21 6" />
+                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                  </svg>
+                  Prune Old Files
                 </button>
               </div>
-            </div>
-          `
-        : ''}
-
-      ${this.status.enabled
-        ? html`
-
-            <div class="section">
-              <div class="section-header">
-                <span class="section-title">LFS Files (${this.files.length})</span>
-                <button
-                  class="btn btn-secondary btn-sm"
-                  @click=${() => {
-                    this.showFiles = !this.showFiles;
-                  }}
-                >
-                  ${this.showFiles ? 'Hide' : 'Show'}
-                </button>
-              </div>
-              ${this.showFiles
-                ? html`
-                    <div class="files-list">
-                      ${this.files.length === 0
-                        ? html`<div style="padding: var(--spacing-md); color: var(--color-text-muted); text-align: center;">
-                            No LFS files
-                          </div>`
-                        : this.files.map(
-                            (f) => html`
-                              <div class="file-item">
-                                <span class="file-status ${f.downloaded ? 'downloaded' : 'pointer'}">
-                                  ${f.downloaded ? '&#10003;' : '&#8226;'}
-                                </span>
-                                <span class="file-path" title="${f.path}">${f.path}</span>
-                              </div>
-                            `
-                          )}
-                    </div>
-                  `
-                : ''}
-            </div>
-
-            <div class="actions">
-              <button class="btn btn-secondary" @click=${this.handlePull} ?disabled=${this.loading || this.pruning || this.maintenanceBlocked}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                  <polyline points="7 10 12 15 17 10"/>
-                  <line x1="12" y1="15" x2="12" y2="3"/>
-                </svg>
-                Pull Files
-              </button>
-              <button
-                class="btn btn-secondary"
-                @click=${this.handlePrune}
-                ?disabled=${this.loading || this.pruning || this.maintenanceBlocked}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="3 6 5 6 21 6"/>
-                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
-                </svg>
-                Prune Old Files
-              </button>
-            </div>
-          `
-        : ''}
-    `;
+            `
+          : ''
+      }
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-lfs-dialog': GnLfsDialog;
+    'gn-lfs-dialog': GnLfsDialog
   }
 }

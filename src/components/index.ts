@@ -4,19 +4,19 @@
  */
 
 // Common components
-export * from './common/index.ts';
+export * from './common/index.ts'
 
 // Graph components
-export * from './graph/index.ts';
+export * from './graph/index.ts'
 
 // Panel components
-export * from './panels/index.ts';
+export * from './panels/index.ts'
 
 // Toolbar components
-export * from './toolbar/index.ts';
+export * from './toolbar/index.ts'
 
 // Welcome components
-export * from './welcome/index.ts';
+export * from './welcome/index.ts'
 
 // Sidebar components
-export * from './sidebar/index.ts';
+export * from './sidebar/index.ts'

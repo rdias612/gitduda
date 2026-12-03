@@ -1,28 +1,26 @@
-import { expect, fixture, html, waitUntil } from '@open-wc/testing';
-import '../gn-ai-routing-ledger.ts';
-import type { GnAiRoutingLedger } from '../gn-ai-routing-ledger.ts';
+import { expect, fixture, html, waitUntil } from '@open-wc/testing'
+import '../gn-ai-routing-ledger.ts'
+import type { GnAiRoutingLedger } from '../gn-ai-routing-ledger.ts'
 
-type MockInvoke = (command: string, args?: unknown) => Promise<unknown>;
-let invokedCommands: Array<{ command: string; args?: unknown }> = [];
-let mockResponses: Record<string, unknown> = {};
+type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
+let invokedCommands: Array<{ command: string; args?: unknown }> = []
+let mockResponses: Record<string, unknown> = {}
 
-(globalThis as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
+;(globalThis as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
   invoke: ((command: string, args?: unknown) => {
-    invokedCommands.push({ command, args });
+    invokedCommands.push({ command, args })
     if (command in mockResponses) {
-      const value = mockResponses[command];
-      return Promise.resolve(
-        typeof value === 'function' ? (value as (a?: unknown) => unknown)(args) : value,
-      );
+      const value = mockResponses[command]
+      return Promise.resolve(typeof value === 'function' ? (value as (a?: unknown) => unknown)(args) : value)
     }
-    return Promise.resolve(null);
+    return Promise.resolve(null)
   }) as MockInvoke,
   transformCallback: () => 0,
-};
+}
 
 describe('gn-ai-routing-ledger', () => {
   beforeEach(() => {
-    invokedCommands = [];
+    invokedCommands = []
     mockResponses = {
       get_ai_providers: [
         {
@@ -75,167 +73,185 @@ describe('gn-ai-routing-ledger', () => {
         totalEstimatedTokens: 120,
         localPercentage: 100,
       },
-    };
-  });
+    }
+  })
 
   it('renders 100% Local privacy badge and ledger entry when all calls are local', async () => {
-    const el = await fixture<GnAiRoutingLedger>(
-      html`<gn-ai-routing-ledger></gn-ai-routing-ledger>`,
-    );
-    await el.refreshAll();
-    await el.updateComplete;
+    const el = await fixture<GnAiRoutingLedger>(html`<gn-ai-routing-ledger></gn-ai-routing-ledger>`)
+    await el.refreshAll()
+    await el.updateComplete
 
-    const badge = el.shadowRoot!.querySelector('#privacy-guarantee-badge');
-    expect(badge).to.exist;
-    expect(badge!.textContent!.trim()).to.equal('100% Local');
+    const badge = el.shadowRoot!.querySelector('#privacy-guarantee-badge')
+    expect(badge).to.exist
+    expect(badge!.textContent!.trim()).to.equal('100% Local')
 
-    const rows = el.shadowRoot!.querySelectorAll('.ledger-row');
-    expect(rows.length).to.equal(1);
-    expect(rows[0].textContent).to.include('commit_message');
-    expect(rows[0].textContent).to.include('~120');
-  });
+    const rows = el.shadowRoot!.querySelectorAll('.ledger-row')
+    expect(rows.length).to.equal(1)
+    expect(rows[0].textContent).to.include('commit_message')
+    expect(rows[0].textContent).to.include('~120')
+  })
 
   it('updates task route when user selects a provider for a tier', async () => {
-    const el = await fixture<GnAiRoutingLedger>(
-      html`<gn-ai-routing-ledger></gn-ai-routing-ledger>`,
-    );
-    await el.refreshAll();
-    await el.updateComplete;
+    const el = await fixture<GnAiRoutingLedger>(html`<gn-ai-routing-ledger></gn-ai-routing-ledger>`)
+    await el.refreshAll()
+    await el.updateComplete
 
-    await el.handleTierProviderChange('reasoning_merge', 'anthropic');
-    await el.updateComplete;
+    await el.handleTierProviderChange('reasoning_merge', 'anthropic')
+    await el.updateComplete
 
-    const setRouteCall = invokedCommands.find((c) => c.command === 'set_ai_task_route');
-    expect(setRouteCall).to.exist;
+    const setRouteCall = invokedCommands.find(c => c.command === 'set_ai_task_route')
+    expect(setRouteCall).to.exist
     expect(setRouteCall!.args).to.deep.equal({
       tier: 'reasoning_merge',
       route: { provider: 'anthropic', model: null },
-    });
-  });
+    })
+  })
 
   it('clears the ledger when Clear Ledger button is clicked', async () => {
-    const el = await fixture<GnAiRoutingLedger>(
-      html`<gn-ai-routing-ledger></gn-ai-routing-ledger>`,
-    );
-    await el.refreshAll();
-    await el.updateComplete;
+    const el = await fixture<GnAiRoutingLedger>(html`<gn-ai-routing-ledger></gn-ai-routing-ledger>`)
+    await el.refreshAll()
+    await el.updateComplete
 
-    const clearBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('#clear-ledger-btn');
-    expect(clearBtn).to.exist;
-    await el.handleClearLedger();
-    await el.updateComplete;
+    const clearBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('#clear-ledger-btn')
+    expect(clearBtn).to.exist
+    await el.handleClearLedger()
+    await el.updateComplete
 
-    const clearCall = invokedCommands.find((c) => c.command === 'clear_ai_ledger');
-    expect(clearCall).to.exist;
-    expect(el.ledgerEntries.length).to.equal(0);
-  });
+    const clearCall = invokedCommands.find(c => c.command === 'clear_ai_ledger')
+    expect(clearCall).to.exist
+    expect(el.ledgerEntries.length).to.equal(0)
+  })
 
   it('renders clean tier select controls without horizontal overflow and supports override and reset', async () => {
     mockResponses.get_ai_providers = [
       { providerType: 'ollama', name: 'Ollama', available: true, probed: true, requiresApiKey: false, hasApiKey: false, endpoint: 'http://localhost:11434', models: [], selectedModel: null },
       { providerType: 'lm_studio', name: 'LM Studio', available: false, probed: true, requiresApiKey: false, hasApiKey: false, endpoint: 'http://localhost:1234', models: [], selectedModel: null },
       { providerType: 'open_ai', name: 'OpenAI', available: false, probed: true, requiresApiKey: true, hasApiKey: false, endpoint: 'https://api.openai.com', models: [], selectedModel: null },
-      { providerType: 'anthropic', name: 'Anthropic Claude', available: true, probed: true, requiresApiKey: true, hasApiKey: true, endpoint: 'https://api.anthropic.com', models: [], selectedModel: null },
-      { providerType: 'github_copilot', name: 'GitHub Copilot CLI', available: false, probed: true, requiresApiKey: false, hasApiKey: false, endpoint: 'https://api.githubcopilot.com', models: [], selectedModel: null },
-      { providerType: 'google_gemini', name: 'Google Gemini', available: false, probed: true, requiresApiKey: true, hasApiKey: false, endpoint: 'https://generativelanguage.googleapis.com', models: [], selectedModel: null },
-    ];
-    mockResponses.get_active_ai_provider = 'anthropic';
+      {
+        providerType: 'anthropic',
+        name: 'Anthropic Claude',
+        available: true,
+        probed: true,
+        requiresApiKey: true,
+        hasApiKey: true,
+        endpoint: 'https://api.anthropic.com',
+        models: [],
+        selectedModel: null,
+      },
+      {
+        providerType: 'github_copilot',
+        name: 'GitHub Copilot CLI',
+        available: false,
+        probed: true,
+        requiresApiKey: false,
+        hasApiKey: false,
+        endpoint: 'https://api.githubcopilot.com',
+        models: [],
+        selectedModel: null,
+      },
+      {
+        providerType: 'google_gemini',
+        name: 'Google Gemini',
+        available: false,
+        probed: true,
+        requiresApiKey: true,
+        hasApiKey: false,
+        endpoint: 'https://generativelanguage.googleapis.com',
+        models: [],
+        selectedModel: null,
+      },
+    ]
+    mockResponses.get_active_ai_provider = 'anthropic'
 
-    const wrapper = await fixture<HTMLDivElement>(
-      html`<div style="width: 560px;"><gn-ai-routing-ledger></gn-ai-routing-ledger></div>`,
-    );
-    const el = wrapper.querySelector('gn-ai-routing-ledger') as GnAiRoutingLedger;
-    await el.refreshAll();
-    await el.updateComplete;
+    const wrapper = await fixture<HTMLDivElement>(html`<div style="width: 560px;"><gn-ai-routing-ledger></gn-ai-routing-ledger></div>`)
+    const el = wrapper.querySelector('gn-ai-routing-ledger') as GnAiRoutingLedger
+    await el.refreshAll()
+    await el.updateComplete
 
-    const card = el.shadowRoot!.querySelector<HTMLElement>('#per-task-routing-card')!;
-    const cardRect = card.getBoundingClientRect();
-    const tierRows = Array.from(el.shadowRoot!.querySelectorAll<HTMLElement>('.tier-row'));
-    expect(tierRows.length).to.equal(3);
-    expect(card.querySelector('.routing-custom-count')).to.be.null;
-    expect(card.querySelector('#reset-all-routes-btn')).to.be.null;
+    const card = el.shadowRoot!.querySelector<HTMLElement>('#per-task-routing-card')!
+    const cardRect = card.getBoundingClientRect()
+    const tierRows = Array.from(el.shadowRoot!.querySelectorAll<HTMLElement>('.tier-row'))
+    expect(tierRows.length).to.equal(3)
+    expect(card.querySelector('.routing-custom-count')).to.be.null
+    expect(card.querySelector('#reset-all-routes-btn')).to.be.null
 
     for (const row of tierRows) {
-      const select = row.querySelector<HTMLSelectElement>('select.tier-provider-select')!;
-      expect(select).to.exist;
-      expect(select.options.length).to.equal(7);
-      expect(select.options[0].value).to.equal('');
-      expect(select.options[0].textContent!.trim()).to.equal('Default (Anthropic Claude)');
-      expect(select.options[1].textContent!.trim()).to.equal('Ollama');
-      expect(select.textContent).to.not.include('Local');
-      expect(select.textContent).to.not.include('Cloud');
+      const select = row.querySelector<HTMLSelectElement>('select.tier-provider-select')!
+      expect(select).to.exist
+      expect(select.options.length).to.equal(7)
+      expect(select.options[0].value).to.equal('')
+      expect(select.options[0].textContent!.trim()).to.equal('Default (Anthropic Claude)')
+      expect(select.options[1].textContent!.trim()).to.equal('Ollama')
+      expect(select.textContent).to.not.include('Local')
+      expect(select.textContent).to.not.include('Cloud')
 
-      const controlsRect = row.querySelector<HTMLElement>('.tier-controls')!.getBoundingClientRect();
-      expect(controlsRect.right).to.be.at.most(cardRect.right + 1);
-      expect(row.querySelector('.tier-model-input')).to.be.null;
+      const controlsRect = row.querySelector<HTMLElement>('.tier-controls')!.getBoundingClientRect()
+      expect(controlsRect.right).to.be.at.most(cardRect.right + 1)
+      expect(row.querySelector('.tier-model-input')).to.be.null
     }
 
-    const fastSelect = tierRows[0].querySelector<HTMLSelectElement>('select.tier-provider-select')!;
-    fastSelect.value = 'open_ai';
-    fastSelect.dispatchEvent(new Event('change', { bubbles: true }));
-    await waitUntil(() => el.taskRoutes.fast_text?.provider === 'open_ai');
-    await el.updateComplete;
+    const fastSelect = tierRows[0].querySelector<HTMLSelectElement>('select.tier-provider-select')!
+    fastSelect.value = 'open_ai'
+    fastSelect.dispatchEvent(new Event('change', { bubbles: true }))
+    await waitUntil(() => el.taskRoutes.fast_text?.provider === 'open_ai')
+    await el.updateComplete
 
-    expect(card.querySelector('.routing-custom-count')!.textContent!.trim()).to.equal('1 customized');
-    expect(card.querySelector('#reset-all-routes-btn')).to.exist;
+    expect(card.querySelector('.routing-custom-count')!.textContent!.trim()).to.equal('1 customized')
+    expect(card.querySelector('#reset-all-routes-btn')).to.exist
 
-    const modelInput = tierRows[0].querySelector<HTMLInputElement>('.tier-model-input')!;
-    expect(modelInput).to.exist;
-    expect(modelInput.getBoundingClientRect().right).to.be.at.most(cardRect.right + 1);
-    modelInput.value = 'gpt-4o-mini';
-    modelInput.dispatchEvent(new Event('change', { bubbles: true }));
-    await waitUntil(() => el.taskRoutes.fast_text?.model === 'gpt-4o-mini');
+    const modelInput = tierRows[0].querySelector<HTMLInputElement>('.tier-model-input')!
+    expect(modelInput).to.exist
+    expect(modelInput.getBoundingClientRect().right).to.be.at.most(cardRect.right + 1)
+    modelInput.value = 'gpt-4o-mini'
+    modelInput.dispatchEvent(new Event('change', { bubbles: true }))
+    await waitUntil(() => el.taskRoutes.fast_text?.model === 'gpt-4o-mini')
 
-    const rowResetBtn = tierRows[0].querySelector<HTMLButtonElement>('.tier-reset-btn')!;
-    expect(rowResetBtn).to.exist;
-    rowResetBtn.click();
-    await waitUntil(() => !el.taskRoutes.fast_text);
-    await el.updateComplete;
+    const rowResetBtn = tierRows[0].querySelector<HTMLButtonElement>('.tier-reset-btn')!
+    expect(rowResetBtn).to.exist
+    rowResetBtn.click()
+    await waitUntil(() => !el.taskRoutes.fast_text)
+    await el.updateComplete
 
-    expect(card.querySelector('.routing-custom-count')).to.be.null;
+    expect(card.querySelector('.routing-custom-count')).to.be.null
 
-    await el.handleTierProviderChange('code_review', 'google_gemini');
-    await el.updateComplete;
-    expect(card.querySelector('.routing-custom-count')!.textContent!.trim()).to.equal('1 customized');
+    await el.handleTierProviderChange('code_review', 'google_gemini')
+    await el.updateComplete
+    expect(card.querySelector('.routing-custom-count')!.textContent!.trim()).to.equal('1 customized')
 
-    card.querySelector<HTMLButtonElement>('#reset-all-routes-btn')!.click();
-    await waitUntil(() => !el.taskRoutes.code_review);
-    await el.updateComplete;
-    expect(card.querySelector('.routing-custom-count')).to.be.null;
-  });
+    card.querySelector<HTMLButtonElement>('#reset-all-routes-btn')!.click()
+    await waitUntil(() => !el.taskRoutes.code_review)
+    await el.updateComplete
+    expect(card.querySelector('.routing-custom-count')).to.be.null
+  })
 
   it('does not invoke get_ai_providers or get_active_ai_provider when managedByParent is true', async () => {
-    const el = await fixture<GnAiRoutingLedger>(
-      html`<gn-ai-routing-ledger .managedByParent=${true}></gn-ai-routing-ledger>`,
-    );
-    await el.refreshAll();
-    await el.updateComplete;
+    const el = await fixture<GnAiRoutingLedger>(html`<gn-ai-routing-ledger .managedByParent=${true}></gn-ai-routing-ledger>`)
+    await el.refreshAll()
+    await el.updateComplete
 
-    expect(invokedCommands.some((c) => c.command === 'get_ai_providers')).to.be.false;
-    expect(invokedCommands.some((c) => c.command === 'get_active_ai_provider')).to.be.false;
-    expect(invokedCommands.some((c) => c.command === 'get_ai_task_routes')).to.be.true;
-    expect(invokedCommands.some((c) => c.command === 'get_ai_ledger')).to.be.true;
-    expect(invokedCommands.some((c) => c.command === 'get_ai_privacy_summary')).to.be.true;
-  });
+    expect(invokedCommands.some(c => c.command === 'get_ai_providers')).to.be.false
+    expect(invokedCommands.some(c => c.command === 'get_active_ai_provider')).to.be.false
+    expect(invokedCommands.some(c => c.command === 'get_ai_task_routes')).to.be.true
+    expect(invokedCommands.some(c => c.command === 'get_ai_ledger')).to.be.true
+    expect(invokedCommands.some(c => c.command === 'get_ai_privacy_summary')).to.be.true
+  })
 
   it('shows Loading... instead of 100% Local on #privacy-guarantee-badge before routing data loads', async () => {
-    let resolveSummary!: (value: unknown) => void;
-    const pendingSummary = new Promise((resolve) => {
-      resolveSummary = resolve;
-    });
-    mockResponses.get_ai_privacy_summary = () => pendingSummary;
-    mockResponses.get_ai_ledger = [];
+    let resolveSummary!: (value: unknown) => void
+    const pendingSummary = new Promise(resolve => {
+      resolveSummary = resolve
+    })
+    mockResponses.get_ai_privacy_summary = () => pendingSummary
+    mockResponses.get_ai_ledger = []
 
-    const el = await fixture<GnAiRoutingLedger>(
-      html`<gn-ai-routing-ledger .managedByParent=${true}></gn-ai-routing-ledger>`,
-    );
-    await el.updateComplete;
+    const el = await fixture<GnAiRoutingLedger>(html`<gn-ai-routing-ledger .managedByParent=${true}></gn-ai-routing-ledger>`)
+    await el.updateComplete
 
-    const badge = el.shadowRoot!.querySelector('#privacy-guarantee-badge');
-    expect(badge).to.exist;
-    expect(badge!.textContent!.trim()).to.equal('Loading...');
-    expect(badge!.textContent).to.not.include('100% Local');
-    expect(badge!.classList.contains('local')).to.be.false;
+    const badge = el.shadowRoot!.querySelector('#privacy-guarantee-badge')
+    expect(badge).to.exist
+    expect(badge!.textContent!.trim()).to.equal('Loading...')
+    expect(badge!.textContent).to.not.include('100% Local')
+    expect(badge!.classList.contains('local')).to.be.false
 
     resolveSummary({
       totalCalls: 0,
@@ -243,17 +259,11 @@ describe('gn-ai-routing-ledger', () => {
       cloudCalls: 0,
       totalEstimatedTokens: 0,
       localPercentage: 100,
-    });
+    })
 
-    await waitUntil(
-      () =>
-        el.shadowRoot?.querySelector('#privacy-guarantee-badge')?.textContent?.trim() ===
-        '100% Local',
-      'privacy badge did not transition from Loading... once routing data loaded',
-    );
-    expect(el.shadowRoot!.querySelector('#privacy-guarantee-badge')!.classList.contains('local')).to
-      .be.true;
-  });
+    await waitUntil(() => el.shadowRoot?.querySelector('#privacy-guarantee-badge')?.textContent?.trim() === '100% Local', 'privacy badge did not transition from Loading... once routing data loaded')
+    expect(el.shadowRoot!.querySelector('#privacy-guarantee-badge')!.classList.contains('local')).to.be.true
+  })
 
   it('expands a ledger entry to inspect Prompt and Response tabs and failed error details', async () => {
     mockResponses.get_ai_ledger = [
@@ -293,44 +303,36 @@ describe('gn-ai-routing-ledger', () => {
         promptText: '=== System Prompt ===\nCheck diff',
         responseText: null,
       },
-    ];
+    ]
 
-    const el = await fixture<GnAiRoutingLedger>(
-      html`<gn-ai-routing-ledger .managedByParent=${true}></gn-ai-routing-ledger>`,
-    );
-    await el.refreshAll();
-    await el.updateComplete;
+    const el = await fixture<GnAiRoutingLedger>(html`<gn-ai-routing-ledger .managedByParent=${true}></gn-ai-routing-ledger>`)
+    await el.refreshAll()
+    await el.updateComplete
 
-    const inspectButtons = el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.toggle-preview-btn');
-    expect(inspectButtons.length).to.equal(2);
-    expect(inspectButtons[0].textContent!.trim()).to.equal('Inspect');
+    const inspectButtons = el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.toggle-preview-btn')
+    expect(inspectButtons.length).to.equal(2)
+    expect(inspectButtons[0].textContent!.trim()).to.equal('Inspect')
 
-    inspectButtons[0].click();
-    await el.updateComplete;
+    inspectButtons[0].click()
+    await el.updateComplete
 
-    const detailRow = el.shadowRoot!.querySelector<HTMLElement>('.ledger-detail-row[data-detail-entry-id="1"]');
-    expect(detailRow).to.exist;
-    expect(detailRow!.querySelector('.ledger-payload')!.textContent).to.equal(
-      'Full prompt with 14 staged files',
-    );
+    const detailRow = el.shadowRoot!.querySelector<HTMLElement>('.ledger-detail-row[data-detail-entry-id="1"]')
+    expect(detailRow).to.exist
+    expect(detailRow!.querySelector('.ledger-payload')!.textContent).to.equal('Full prompt with 14 staged files')
 
-    const responseTab = detailRow!.querySelector<HTMLButtonElement>('.ledger-tab-btn[data-tab="response"]')!;
-    responseTab.click();
-    await el.updateComplete;
+    const responseTab = detailRow!.querySelector<HTMLButtonElement>('.ledger-tab-btn[data-tab="response"]')!
+    responseTab.click()
+    await el.updateComplete
 
-    expect(detailRow!.querySelector('.ledger-payload')!.textContent).to.equal(
-      'feat(ai): inspect full prompt and response',
-    );
+    expect(detailRow!.querySelector('.ledger-payload')!.textContent).to.equal('feat(ai): inspect full prompt and response')
 
-    inspectButtons[1].click();
-    await el.updateComplete;
-    const failedRow = el.shadowRoot!.querySelector<HTMLElement>('.ledger-detail-row[data-detail-entry-id="2"]')!;
-    failedRow.querySelector<HTMLButtonElement>('.ledger-tab-btn[data-tab="response"]')!.click();
-    await el.updateComplete;
-    expect(failedRow.querySelector('.ledger-error-banner')!.textContent).to.equal(
-      'Empty response from AI',
-    );
-  });
+    inspectButtons[1].click()
+    await el.updateComplete
+    const failedRow = el.shadowRoot!.querySelector<HTMLElement>('.ledger-detail-row[data-detail-entry-id="2"]')!
+    failedRow.querySelector<HTMLButtonElement>('.ledger-tab-btn[data-tab="response"]')!.click()
+    await el.updateComplete
+    expect(failedRow.querySelector('.ledger-error-banner')!.textContent).to.equal('Empty response from AI')
+  })
 
   it('renders a model dropdown when the selected provider has models and updates task route on change', async () => {
     mockResponses.get_ai_providers = [
@@ -356,38 +358,32 @@ describe('gn-ai-routing-ledger', () => {
         models: [],
         selectedModel: null,
       },
-    ];
-    mockResponses.get_active_ai_provider = 'open_ai';
+    ]
+    mockResponses.get_active_ai_provider = 'open_ai'
 
-    const el = await fixture<GnAiRoutingLedger>(
-      html`<gn-ai-routing-ledger></gn-ai-routing-ledger>`,
-    );
-    await el.refreshAll();
-    await el.updateComplete;
+    const el = await fixture<GnAiRoutingLedger>(html`<gn-ai-routing-ledger></gn-ai-routing-ledger>`)
+    await el.refreshAll()
+    await el.updateComplete
 
-    await el.handleTierProviderChange('fast_text', 'github_copilot');
-    await el.updateComplete;
+    await el.handleTierProviderChange('fast_text', 'github_copilot')
+    await el.updateComplete
 
-    const fastRow = el.shadowRoot!.querySelector<HTMLElement>('.tier-row[data-tier="fast_text"]')!;
-    const modelSelect = fastRow.querySelector<HTMLSelectElement>('select.tier-model-select')!;
-    expect(modelSelect).to.exist;
-    expect(fastRow.querySelector('.tier-model-input')).to.be.null;
-    expect(Array.from(modelSelect.options).map((o) => o.textContent!.trim())).to.deep.equal([
-      'Default (gpt-4.1)',
-      'gpt-4.1',
-      'claude-sonnet-4',
-    ]);
+    const fastRow = el.shadowRoot!.querySelector<HTMLElement>('.tier-row[data-tier="fast_text"]')!
+    const modelSelect = fastRow.querySelector<HTMLSelectElement>('select.tier-model-select')!
+    expect(modelSelect).to.exist
+    expect(fastRow.querySelector('.tier-model-input')).to.be.null
+    expect(Array.from(modelSelect.options).map(o => o.textContent!.trim())).to.deep.equal(['Default (gpt-4.1)', 'gpt-4.1', 'claude-sonnet-4'])
 
-    invokedCommands = [];
-    modelSelect.value = 'claude-sonnet-4';
-    modelSelect.dispatchEvent(new Event('change', { bubbles: true }));
-    await waitUntil(() => el.taskRoutes.fast_text?.model === 'claude-sonnet-4');
+    invokedCommands = []
+    modelSelect.value = 'claude-sonnet-4'
+    modelSelect.dispatchEvent(new Event('change', { bubbles: true }))
+    await waitUntil(() => el.taskRoutes.fast_text?.model === 'claude-sonnet-4')
 
-    const setRouteCall = invokedCommands.find((c) => c.command === 'set_ai_task_route');
-    expect(setRouteCall).to.exist;
+    const setRouteCall = invokedCommands.find(c => c.command === 'set_ai_task_route')
+    expect(setRouteCall).to.exist
     expect(setRouteCall!.args).to.deep.equal({
       tier: 'fast_text',
       route: { provider: 'github_copilot', model: 'claude-sonnet-4' },
-    });
-  });
-});
+    })
+  })
+})

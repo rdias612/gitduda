@@ -12,11 +12,11 @@
  * Returns `null` when nothing meaningful is focused (i.e. focus is on `body`).
  */
 export function deepActiveElement(): Element | null {
-  let el: Element | null = document.activeElement;
+  let el: Element | null = document.activeElement
   while (el?.shadowRoot?.activeElement) {
-    el = el.shadowRoot.activeElement;
+    el = el.shadowRoot.activeElement
   }
-  return el && el !== document.body ? el : null;
+  return el && el !== document.body ? el : null
 }
 
 /**
@@ -25,13 +25,13 @@ export function deepActiveElement(): Element | null {
  * so it cannot yank the caret out of a field the user has already moved to.
  */
 export function containsDeepActiveElement(host: Element): boolean {
-  let node: Node | null = deepActiveElement();
+  let node: Node | null = deepActiveElement()
   while (node) {
     if (host.contains(node) || (host.shadowRoot?.contains(node) ?? false)) {
-      return true;
+      return true
     }
-    const root = node.getRootNode();
-    node = root instanceof ShadowRoot ? root.host : null;
+    const root = node.getRootNode()
+    node = root instanceof ShadowRoot ? root.host : null
   }
-  return false;
+  return false
 }

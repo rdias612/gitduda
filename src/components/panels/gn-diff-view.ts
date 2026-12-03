@@ -1,47 +1,36 @@
-import { localized } from '@lit/localize';
-import { getAppLocale } from '../../i18n/index.ts';
-import { LitElement, html, css, nothing, type TemplateResult } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import { codeStyles } from '../../styles/code-styles.ts';
-import * as gitService from '../../services/git.service.ts';
-import { showToast } from '../../services/notification.service.ts';
-import { showConfirm } from '../../services/dialog.service.ts';
-import { positionContextMenu } from '../../utils/context-menu-position.ts';
-import {
-  settingsStore,
-  clampDiffContextLines,
-  DIFF_WHITESPACE_MODES,
-  MIN_DIFF_CONTEXT_LINES,
-  MAX_DIFF_CONTEXT_LINES,
-} from '../../stores/settings.store.ts';
-import type { DiffWhitespaceMode } from '../../types/api.types.ts';
-import { CodeRenderMixin } from '../../mixins/code-render-mixin.ts';
-import type { DiffFile, DiffHunk, DiffLine, StatusEntry } from '../../types/git.types.ts';
-import {
-  findWhitespaceOnlyPairs,
-  computeInlineWhitespaceDiff,
-  isWhitespaceOnlyChange,
-  type InlineDiffSegment,
-} from '../../utils/diff-utils.ts';
-import './gn-image-diff.ts';
-import { DiffVirtualScrollManager, DIFF_LINE_HEIGHT, type VisibleRange } from './diff-virtual-scroll.ts';
+import { localized } from '@lit/localize'
+import { css, html, LitElement, nothing, type TemplateResult } from 'lit'
+import { customElement, property, state } from 'lit/decorators.js'
+import { getAppLocale } from '../../i18n/index.ts'
+import { CodeRenderMixin } from '../../mixins/code-render-mixin.ts'
+import { showConfirm } from '../../services/dialog.service.ts'
+import * as gitService from '../../services/git.service.ts'
+import { showToast } from '../../services/notification.service.ts'
+import { clampDiffContextLines, DIFF_WHITESPACE_MODES, MAX_DIFF_CONTEXT_LINES, MIN_DIFF_CONTEXT_LINES, settingsStore } from '../../stores/settings.store.ts'
+import { codeStyles } from '../../styles/code-styles.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import type { DiffWhitespaceMode } from '../../types/api.types.ts'
+import type { DiffFile, DiffHunk, DiffLine, StatusEntry } from '../../types/git.types.ts'
+import { positionContextMenu } from '../../utils/context-menu-position.ts'
+import { computeInlineWhitespaceDiff, findWhitespaceOnlyPairs, isWhitespaceOnlyChange, type InlineDiffSegment } from '../../utils/diff-utils.ts'
+import './gn-image-diff.ts'
+import { DIFF_LINE_HEIGHT, DiffVirtualScrollManager, type VisibleRange } from './diff-virtual-scroll.ts'
 
-type DiffViewMode = 'unified' | 'split';
+type DiffViewMode = 'unified' | 'split'
 
 // Default cap on the number of diff lines fetched from the backend. When a diff
 // exceeds this, the backend sets diff.truncated=true and we show a "Load full
 // diff" affordance that re-fetches with no limit.
-const DEFAULT_MAX_DIFF_LINES = 3000;
+const DEFAULT_MAX_DIFF_LINES = 3000
 
 interface DiffSegment {
-  text: string;
-  changed: boolean;
+  text: string
+  changed: boolean
 }
 
 interface WordDiffResult {
-  oldSegments: DiffSegment[];
-  newSegments: DiffSegment[];
+  oldSegments: DiffSegment[]
+  newSegments: DiffSegment[]
 }
 
 /**
@@ -51,121 +40,121 @@ interface WordDiffResult {
 function computeWordDiff(oldLine: string, newLine: string): WordDiffResult {
   const tokenize = (line: string): string[] => {
     // Split on word boundaries: whitespace sequences and punctuation are separate tokens
-    const tokens: string[] = [];
-    const regex = /(\s+|[^\s\w]|[\w]+)/g;
-    let match: RegExpExecArray | null;
+    const tokens: string[] = []
+    const regex = /(\s+|[^\s\w]|[\w]+)/g
+    let match: RegExpExecArray | null
     while ((match = regex.exec(line)) !== null) {
-      tokens.push(match[0]);
+      tokens.push(match[0])
     }
-    return tokens;
-  };
+    return tokens
+  }
 
-  const oldTokens = tokenize(oldLine);
-  const newTokens = tokenize(newLine);
+  const oldTokens = tokenize(oldLine)
+  const newTokens = tokenize(newLine)
 
   // Build LCS table
-  const m = oldTokens.length;
-  const n = newTokens.length;
+  const m = oldTokens.length
+  const n = newTokens.length
 
   // Optimization: if either side is empty, everything on the other side is changed
   if (m === 0) {
     return {
       oldSegments: [],
       newSegments: newTokens.length > 0 ? [{ text: newLine, changed: true }] : [],
-    };
+    }
   }
   if (n === 0) {
     return {
       oldSegments: oldTokens.length > 0 ? [{ text: oldLine, changed: true }] : [],
       newSegments: [],
-    };
+    }
   }
 
   // Use a 2D table for LCS (kept simple for typical line lengths)
-  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
+  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0))
 
   for (let i = 1; i <= m; i++) {
     for (let j = 1; j <= n; j++) {
       if (oldTokens[i - 1] === newTokens[j - 1]) {
-        dp[i][j] = dp[i - 1][j - 1] + 1;
+        dp[i][j] = dp[i - 1][j - 1] + 1
       } else {
-        dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
+        dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1])
       }
     }
   }
 
   // Backtrack to find which tokens are in the LCS
-  const oldInLCS = new Array<boolean>(m).fill(false);
-  const newInLCS = new Array<boolean>(n).fill(false);
-  let i = m;
-  let j = n;
+  const oldInLCS = new Array<boolean>(m).fill(false)
+  const newInLCS = new Array<boolean>(n).fill(false)
+  let i = m
+  let j = n
   while (i > 0 && j > 0) {
     if (oldTokens[i - 1] === newTokens[j - 1]) {
-      oldInLCS[i - 1] = true;
-      newInLCS[j - 1] = true;
-      i--;
-      j--;
+      oldInLCS[i - 1] = true
+      newInLCS[j - 1] = true
+      i--
+      j--
     } else if (dp[i - 1][j] >= dp[i][j - 1]) {
-      i--;
+      i--
     } else {
-      j--;
+      j--
     }
   }
 
   // Build segments by merging consecutive tokens with same changed status
   const buildSegments = (tokens: string[], inLCS: boolean[]): DiffSegment[] => {
-    const segments: DiffSegment[] = [];
+    const segments: DiffSegment[] = []
     for (let k = 0; k < tokens.length; k++) {
-      const changed = !inLCS[k];
+      const changed = !inLCS[k]
       if (segments.length > 0 && segments[segments.length - 1].changed === changed) {
-        segments[segments.length - 1].text += tokens[k];
+        segments[segments.length - 1].text += tokens[k]
       } else {
-        segments.push({ text: tokens[k], changed });
+        segments.push({ text: tokens[k], changed })
       }
     }
-    return segments;
-  };
+    return segments
+  }
 
   return {
     oldSegments: buildSegments(oldTokens, oldInLCS),
     newSegments: buildSegments(newTokens, newInLCS),
-  };
+  }
 }
 
 interface SplitLine {
-  left: DiffLine | null;
-  right: DiffLine | null;
-  isWhitespaceOnly?: boolean;
-  inlineSegments?: InlineDiffSegment[];
+  left: DiffLine | null
+  right: DiffLine | null
+  isWhitespaceOnly?: boolean
+  inlineSegments?: InlineDiffSegment[]
   /**
    * The hunk this row came from and each side's index into `hunk.lines`.
    * Split rows are addressed by the same (hunkIndex, lineIndex) keys as the
    * unified view, so both views select and stage through one code path.
    */
-  hunk: DiffHunk;
-  hunkIndex: number;
-  leftIndex: number | null;
-  rightIndex: number | null;
+  hunk: DiffHunk
+  hunkIndex: number
+  leftIndex: number | null
+  rightIndex: number | null
 }
 
 interface DiffContextMenuState {
-  visible: boolean;
-  x: number;
-  y: number;
-  line: DiffLine | null;
-  hunk: DiffHunk | null;
+  visible: boolean
+  x: number
+  y: number
+  line: DiffLine | null
+  hunk: DiffHunk | null
 }
 
 interface FlatDiffItem {
-  type: 'hunk-header' | 'line';
-  hunkIndex: number;
-  lineIndex?: number;
-  line?: DiffLine;
-  header?: string;
+  type: 'hunk-header' | 'line'
+  hunkIndex: number
+  lineIndex?: number
+  line?: DiffLine
+  header?: string
 }
 
 /** Unique key for a line within the diff */
-type LineKey = `${number}-${number}`;
+type LineKey = `${number}-${number}`
 
 /**
  * Diff view component
@@ -566,7 +555,6 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       .split-line.empty {
         background: var(--color-bg-tertiary);
       }
-
 
       .loading {
         display: flex;
@@ -1046,242 +1034,220 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
         font-size: 10px;
       }
     `,
-  ];
+  ]
 
-  @property({ type: String }) repositoryPath: string = '';
-  @property({ type: Object }) file: StatusEntry | null = null;
-  @property({ type: Object }) commitFile: { commitOid: string; filePath: string } | null = null;
-  @property({ type: Boolean }) hasPartialStaging = false;
+  @property({ type: String }) repositoryPath: string = ''
+  @property({ type: Object }) file: StatusEntry | null = null
+  @property({ type: Object }) commitFile: { commitOid: string; filePath: string } | null = null
+  @property({ type: Boolean }) hasPartialStaging = false
 
-  @state() private diff: DiffFile | null = null;
-  @state() private loading = false;
-  @state() private error: string | null = null;
-  @state() private viewMode: DiffViewMode = 'unified';
+  @state() private diff: DiffFile | null = null
+  @state() private loading = false
+  @state() private error: string | null = null
+  @state() private viewMode: DiffViewMode = 'unified'
   // Word wrap is an app setting (Settings > Diff); the toolbar button below is
   // the same preference, not a second one.
-  @state() private wordWrap: boolean = settingsStore.getState().wordWrap;
+  @state() private wordWrap: boolean = settingsStore.getState().wordWrap
   // Whitespace mode and context lines are app settings too (Settings > Diff);
   // the toolbar controls below write the same preferences, so a choice made in
   // either place survives a restart and applies to the very next diff.
-  @state() private ignoreWhitespace: DiffWhitespaceMode =
-    settingsStore.getState().diffIgnoreWhitespace;
-  @state() private contextLines: number = settingsStore.getState().diffContextLines;
-  @state() private editMode = false;
-  @state() private editContent = '';
-  @state() private originalContent = '';
+  @state() private ignoreWhitespace: DiffWhitespaceMode = settingsStore.getState().diffIgnoreWhitespace
+  @state() private contextLines: number = settingsStore.getState().diffContextLines
+  @state() private editMode = false
+  @state() private editContent = ''
+  @state() private originalContent = ''
   /**
    * The path the edit buffer was loaded from. The pane is a single reused
    * element, so `file` can be reassigned under an open editor; without this the
    * buffer and the Save target could name two different files.
    */
-  private editPath: string | null = null;
-  private editRepositoryPath: string | null = null;
-  private editRequestId = 0;
-  @state() private saving = false;
-  private saveContextChanged = false;
-  @state() private contextMenu: DiffContextMenuState = { visible: false, x: 0, y: 0, line: null, hunk: null };
-  @state() private selectedLines: Set<LineKey> = new Set();
-  @state() private lineSelectionMode = false;
-  @state() private currentHunkIndex = 0;
-  @state() private hasDiffTool = false;
-  @state() private launchingDiffTool = false;
+  private editPath: string | null = null
+  private editRepositoryPath: string | null = null
+  private editRequestId = 0
+  @state() private saving = false
+  private saveContextChanged = false
+  @state() private contextMenu: DiffContextMenuState = { visible: false, x: 0, y: 0, line: null, hunk: null }
+  @state() private selectedLines: Set<LineKey> = new Set()
+  @state() private lineSelectionMode = false
+  @state() private currentHunkIndex = 0
+  @state() private hasDiffTool = false
+  @state() private launchingDiffTool = false
   // When true, load the diff without a line cap (set by "Load full diff").
-  @state() private showFullDiff = false;
+  @state() private showFullDiff = false
 
-  private settingsUnsubscribe: (() => void) | null = null;
-  private virtualScrollManager = new DiffVirtualScrollManager();
-  private flatLines: FlatDiffItem[] = [];
-  private diffScrollTop = 0;
-  private diffRequestId = 0;
+  private settingsUnsubscribe: (() => void) | null = null
+  private virtualScrollManager = new DiffVirtualScrollManager()
+  private flatLines: FlatDiffItem[] = []
+  private diffScrollTop = 0
+  private diffRequestId = 0
   // Reactive: the stage/unstage buttons bind `?disabled` to it, so a second
   // click while a mutation is in flight is visibly refused rather than
   // silently dropped by the guards in the handlers below.
-  @state() private diffMutationInProgress = false;
+  @state() private diffMutationInProgress = false
   private loadedWorkingDiffContext: {
-    repositoryPath: string;
-    filePath: string;
-    isStaged: boolean;
-  } | null = null;
+    repositoryPath: string
+    filePath: string
+    isStaged: boolean
+  } | null = null
 
   private handleDocumentClick = (): void => {
     if (this.contextMenu.visible) {
-      this.contextMenu = { ...this.contextMenu, visible: false };
+      this.contextMenu = { ...this.contextMenu, visible: false }
     }
-  };
+  }
 
   private handleKeydown = (e: KeyboardEvent): void => {
     if (e.altKey && e.key === 'ArrowDown') {
-      e.preventDefault();
-      this.goToNextHunk();
+      e.preventDefault()
+      this.goToNextHunk()
     } else if (e.altKey && e.key === 'ArrowUp') {
-      e.preventDefault();
-      this.goToPrevHunk();
+      e.preventDefault()
+      this.goToPrevHunk()
     } else if (e.key === ']' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      const target = e.target as HTMLElement;
-      if (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT') return;
-      e.preventDefault();
-      this.goToNextHunk();
+      const target = e.target as HTMLElement
+      if (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT') return
+      e.preventDefault()
+      this.goToNextHunk()
     } else if (e.key === '[' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      const target = e.target as HTMLElement;
-      if (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT') return;
-      e.preventDefault();
-      this.goToPrevHunk();
+      const target = e.target as HTMLElement
+      if (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT') return
+      e.preventDefault()
+      this.goToPrevHunk()
     }
-  };
+  }
 
   connectedCallback(): void {
-    super.connectedCallback();
-    document.addEventListener('click', this.handleDocumentClick);
+    super.connectedCallback()
+    document.addEventListener('click', this.handleDocumentClick)
     // Word wrap comes from the shared setting, so the Settings dialog toggle and
     // the toolbar button below stay in step.
-    const initial = settingsStore.getState();
-    this.wordWrap = initial.wordWrap;
-    this.ignoreWhitespace = initial.diffIgnoreWhitespace;
-    this.contextLines = initial.diffContextLines;
-    this.settingsUnsubscribe = settingsStore.subscribe((state) => {
-      this.wordWrap = state.wordWrap;
+    const initial = settingsStore.getState()
+    this.wordWrap = initial.wordWrap
+    this.ignoreWhitespace = initial.diffIgnoreWhitespace
+    this.contextLines = initial.diffContextLines
+    this.settingsUnsubscribe = settingsStore.subscribe(state => {
+      this.wordWrap = state.wordWrap
       // Whitespace mode and context lines change what the backend renders, so
       // they need a re-fetch — but only when they actually changed, or every
       // unrelated settings write (theme, font size, ...) would reload the diff.
-      const diffOptionsChanged =
-        state.diffIgnoreWhitespace !== this.ignoreWhitespace ||
-        state.diffContextLines !== this.contextLines;
-      this.ignoreWhitespace = state.diffIgnoreWhitespace;
-      this.contextLines = state.diffContextLines;
-      if (diffOptionsChanged) void this.reloadDiff();
-    });
-    this.addEventListener('keydown', this.handleKeydown);
+      const diffOptionsChanged = state.diffIgnoreWhitespace !== this.ignoreWhitespace || state.diffContextLines !== this.contextLines
+      this.ignoreWhitespace = state.diffIgnoreWhitespace
+      this.contextLines = state.diffContextLines
+      if (diffOptionsChanged) void this.reloadDiff()
+    })
+    this.addEventListener('keydown', this.handleKeydown)
     // Make host focusable for keyboard shortcuts
     if (!this.hasAttribute('tabindex')) {
-      this.setAttribute('tabindex', '0');
+      this.setAttribute('tabindex', '0')
     }
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    document.removeEventListener('click', this.handleDocumentClick);
-    this.removeEventListener('keydown', this.handleKeydown);
-    this.settingsUnsubscribe?.();
-    this.settingsUnsubscribe = null;
+    super.disconnectedCallback()
+    document.removeEventListener('click', this.handleDocumentClick)
+    this.removeEventListener('keydown', this.handleKeydown)
+    this.settingsUnsubscribe?.()
+    this.settingsUnsubscribe = null
   }
 
   willUpdate(changedProperties: Map<string, unknown>): void {
     if (changedProperties.has('diff')) {
-      this.buildFlatLines();
-      this.diffScrollTop = 0;
+      this.buildFlatLines()
+      this.diffScrollTop = 0
     }
   }
 
   async updated(changedProperties: Map<string, unknown>): Promise<void> {
     if (changedProperties.has('contextMenu') && this.contextMenu.visible) {
-      const menu = this.renderRoot.querySelector<HTMLElement>('.context-menu');
-      if (menu) positionContextMenu(menu, this.contextMenu.x, this.contextMenu.y);
+      const menu = this.renderRoot.querySelector<HTMLElement>('.context-menu')
+      if (menu) positionContextMenu(menu, this.contextMenu.x, this.contextMenu.y)
     }
 
     // A <select>'s `.value` is applied before its <option> children exist, so
     // the property binding alone cannot select the stored mode on first render.
     // Push it in after the options are in the DOM.
-    const whitespaceSelect = this.shadowRoot?.querySelector<HTMLSelectElement>(
-      '#diff-ignore-whitespace'
-    );
+    const whitespaceSelect = this.shadowRoot?.querySelector<HTMLSelectElement>('#diff-ignore-whitespace')
     if (whitespaceSelect && whitespaceSelect.value !== this.ignoreWhitespace) {
-      whitespaceSelect.value = this.ignoreWhitespace;
+      whitespaceSelect.value = this.ignoreWhitespace
     }
 
     // A different file/commit resets the "show full diff" opt-in so large diffs
     // are re-truncated by default.
-    if (
-      changedProperties.has('file') ||
-      changedProperties.has('commitFile') ||
-      changedProperties.has('repositoryPath')
-    ) {
-      this.showFullDiff = false;
+    if (changedProperties.has('file') || changedProperties.has('commitFile') || changedProperties.has('repositoryPath')) {
+      this.showFullDiff = false
       // The editor does NOT follow the selection. This pane is one reused
       // element, so selecting another file while the editor was open left the
       // header naming the new file and the textarea still holding the old
       // one's text — and Save writes `editContent` to `this.file.path`, i.e.
       // the previous file's content over the newly selected file, destroying
       // its uncommitted changes with no git object and no reflog entry.
-      this.exitEditModeOnFileChange();
-      const previousFile = changedProperties.get('file') as StatusEntry | null | undefined;
-      const previousCommitFile = changedProperties.get('commitFile') as
-        | { commitOid: string; filePath: string }
-        | null
-        | undefined;
+      this.exitEditModeOnFileChange()
+      const previousFile = changedProperties.get('file') as StatusEntry | null | undefined
+      const previousCommitFile = changedProperties.get('commitFile') as { commitOid: string; filePath: string } | null | undefined
       const editContextChanged =
-        (changedProperties.has('repositoryPath') &&
-          changedProperties.get('repositoryPath') !== this.repositoryPath) ||
-        (changedProperties.has('file') &&
-          (previousFile?.path !== this.file?.path ||
-            previousFile?.isConflicted !== this.file?.isConflicted)) ||
-        (changedProperties.has('commitFile') &&
-          (previousCommitFile?.commitOid !== this.commitFile?.commitOid ||
-            previousCommitFile?.filePath !== this.commitFile?.filePath));
-      if (editContextChanged) this.editRequestId++;
+        (changedProperties.has('repositoryPath') && changedProperties.get('repositoryPath') !== this.repositoryPath) ||
+        (changedProperties.has('file') && (previousFile?.path !== this.file?.path || previousFile?.isConflicted !== this.file?.isConflicted)) ||
+        (changedProperties.has('commitFile') && (previousCommitFile?.commitOid !== this.commitFile?.commitOid || previousCommitFile?.filePath !== this.commitFile?.filePath))
+      if (editContextChanged) this.editRequestId++
 
       const replacedExistingContext =
         (changedProperties.has('file') && changedProperties.get('file') !== null) ||
         (changedProperties.has('commitFile') && changedProperties.get('commitFile') !== null) ||
-        (changedProperties.has('repositoryPath') && !!changedProperties.get('repositoryPath'));
+        (changedProperties.has('repositoryPath') && !!changedProperties.get('repositoryPath'))
       if (replacedExistingContext) {
-        this.selectedLines = new Set();
-        this.contextMenu = { ...this.contextMenu, visible: false, line: null, hunk: null };
-        this.currentHunkIndex = 0;
+        this.selectedLines = new Set()
+        this.contextMenu = { ...this.contextMenu, visible: false, line: null, hunk: null }
+        this.currentHunkIndex = 0
       }
 
       if (this.commitFile) {
-        await this.loadCommitDiff();
+        await this.loadCommitDiff()
       } else if (this.file) {
-        await this.loadWorkingDiff();
+        await this.loadWorkingDiff()
       } else {
-        this.diffRequestId++;
-        this.loadedWorkingDiffContext = null;
-        this.diff = null;
-        this.error = null;
-        this.loading = false;
+        this.diffRequestId++
+        this.loadedWorkingDiffContext = null
+        this.diff = null
+        this.error = null
+        this.loading = false
       }
     }
     if (changedProperties.has('repositoryPath') && this.repositoryPath) {
-      await this.checkDiffToolAvailability();
+      await this.checkDiffToolAvailability()
     }
   }
 
   private async checkDiffToolAvailability(): Promise<void> {
-    if (!this.repositoryPath) return;
-    const repoPath = this.repositoryPath;
+    if (!this.repositoryPath) return
+    const repoPath = this.repositoryPath
     try {
-      const result = await gitService.getDiffToolConfig(repoPath);
-      if (this.repositoryPath !== repoPath) return;
-      this.hasDiffTool = result.success && !!result.data?.tool;
+      const result = await gitService.getDiffToolConfig(repoPath)
+      if (this.repositoryPath !== repoPath) return
+      this.hasDiffTool = result.success && !!result.data?.tool
     } catch {
-      if (this.repositoryPath !== repoPath) return;
-      this.hasDiffTool = false;
+      if (this.repositoryPath !== repoPath) return
+      this.hasDiffTool = false
     }
   }
 
   private async handleOpenDiffTool(): Promise<void> {
-    if (!this.repositoryPath) return;
+    if (!this.repositoryPath) return
 
-    const filePath = this.commitFile?.filePath ?? this.file?.path;
-    if (!filePath) return;
+    const filePath = this.commitFile?.filePath ?? this.file?.path
+    if (!filePath) return
 
-    this.launchingDiffTool = true;
+    this.launchingDiffTool = true
     try {
-      const result = await gitService.launchDiffTool(
-        this.repositoryPath,
-        filePath,
-        this.file?.isStaged,
-        this.commitFile?.commitOid,
-      );
+      const result = await gitService.launchDiffTool(this.repositoryPath, filePath, this.file?.isStaged, this.commitFile?.commitOid)
       if (result.success && result.data?.success) {
-        showToast('Diff tool completed', 'success');
+        showToast('Diff tool completed', 'success')
       } else {
-        showToast(result.data?.message ?? result.error?.message ?? 'Diff tool failed', 'error');
+        showToast(result.data?.message ?? result.error?.message ?? 'Diff tool failed', 'error')
       }
     } catch {
-      showToast('Failed to launch diff tool', 'error');
+      showToast('Failed to launch diff tool', 'error')
     } finally {
-      this.launchingDiffTool = false;
+      this.launchingDiffTool = false
     }
   }
 
@@ -1300,17 +1266,8 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    * Re-running `loadWorkingDiff()` bumps `diffRequestId`, so the newer fetch
    * discards the superseded one.
    */
-  private isStillOnAppliedFile(context: {
-    repositoryPath: string;
-    filePath: string;
-    isStaged: boolean;
-  }): boolean {
-    return (
-      !this.commitFile &&
-      this.repositoryPath === context.repositoryPath &&
-      this.file?.path === context.filePath &&
-      this.file?.isStaged === context.isStaged
-    );
+  private isStillOnAppliedFile(context: { repositoryPath: string; filePath: string; isStaged: boolean }): boolean {
+    return !this.commitFile && this.repositoryPath === context.repositoryPath && this.file?.path === context.filePath && this.file?.isStaged === context.isStaged
   }
 
   /**
@@ -1329,20 +1286,18 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    * `isSameWorkingDiffContext` cannot be used for that: a "not found in diff"
    * reload leaves no loaded context, which is exactly the case handled here.
    */
-  private clearIfFullyApplied(context: {
-    repositoryPath: string;
-    filePath: string;
-    isStaged: boolean;
-  }): void {
-    if (!this.isStillOnAppliedFile(context)) return;
-    if (!this.error?.includes('not found in diff')) return;
-    this.error = null;
-    this.diff = null;
-    this.file = null;
-    this.dispatchEvent(new CustomEvent('file-cleared', {
-      bubbles: true,
-      composed: true,
-    }));
+  private clearIfFullyApplied(context: { repositoryPath: string; filePath: string; isStaged: boolean }): void {
+    if (!this.isStillOnAppliedFile(context)) return
+    if (!this.error?.includes('not found in diff')) return
+    this.error = null
+    this.diff = null
+    this.file = null
+    this.dispatchEvent(
+      new CustomEvent('file-cleared', {
+        bubbles: true,
+        composed: true,
+      }),
+    )
   }
 
   /**
@@ -1354,107 +1309,95 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     return {
       contextLines: this.contextLines,
       ignoreWhitespace: this.ignoreWhitespace,
-    };
+    }
   }
 
   /** Re-fetch the currently shown diff (used when a render option changes). */
   private async reloadDiff(): Promise<void> {
     if (this.commitFile) {
-      await this.loadCommitDiff();
+      await this.loadCommitDiff()
     } else if (this.file) {
-      await this.loadWorkingDiff();
+      await this.loadWorkingDiff()
     }
   }
 
   private async loadWorkingDiff(): Promise<void> {
-    if (!this.repositoryPath || !this.file) return;
-    const requestId = ++this.diffRequestId;
-    const repositoryPath = this.repositoryPath;
-    const filePath = this.file.path;
-    const isStaged = this.file.isStaged;
-    this.loadedWorkingDiffContext = null;
+    if (!this.repositoryPath || !this.file) return
+    const requestId = ++this.diffRequestId
+    const repositoryPath = this.repositoryPath
+    const filePath = this.file.path
+    const isStaged = this.file.isStaged
+    this.loadedWorkingDiffContext = null
     // Conflicted files render a redirect to the merge editor — don't load the
     // marker-laden diff at all.
     if (this.isConflicted) {
-      this.loading = false;
-      this.error = null;
-      this.diff = null;
-      return;
+      this.loading = false
+      this.error = null
+      this.diff = null
+      return
     }
 
-    this.loading = true;
-    this.error = null;
-    this.diff = null;
-    this.hunkLinePairsCache = new WeakMap();
-    this.wordDiffCache = new WeakMap();
+    this.loading = true
+    this.error = null
+    this.diff = null
+    this.hunkLinePairsCache = new WeakMap()
+    this.wordDiffCache = new WeakMap()
 
-    void this.initCodeLanguage(filePath);
+    void this.initCodeLanguage(filePath)
     try {
-      const result = await gitService.getFileDiff(
-        repositoryPath,
-        filePath,
-        isStaged,
-        this.showFullDiff ? undefined : DEFAULT_MAX_DIFF_LINES,
-        this.diffRenderOptions()
-      );
+      const result = await gitService.getFileDiff(repositoryPath, filePath, isStaged, this.showFullDiff ? undefined : DEFAULT_MAX_DIFF_LINES, this.diffRenderOptions())
 
-      if (requestId !== this.diffRequestId) return;
+      if (requestId !== this.diffRequestId) return
       if (result.success) {
-        this.diff = result.data!;
-        this.loadedWorkingDiffContext = { repositoryPath, filePath, isStaged };
+        this.diff = result.data!
+        this.loadedWorkingDiffContext = { repositoryPath, filePath, isStaged }
       } else {
-        this.error = result.error?.message ?? 'Failed to load diff';
+        this.error = result.error?.message ?? 'Failed to load diff'
       }
     } catch (err) {
-      if (requestId !== this.diffRequestId) return;
-      this.error = err instanceof Error ? err.message : 'Unknown error';
+      if (requestId !== this.diffRequestId) return
+      this.error = err instanceof Error ? err.message : 'Unknown error'
     } finally {
-      if (requestId === this.diffRequestId) this.loading = false;
+      if (requestId === this.diffRequestId) this.loading = false
     }
   }
 
   private async loadCommitDiff(): Promise<void> {
-    if (!this.repositoryPath || !this.commitFile) return;
-    const requestId = ++this.diffRequestId;
-    const repositoryPath = this.repositoryPath;
-    const commitOid = this.commitFile.commitOid;
-    const filePath = this.commitFile.filePath;
-    this.loadedWorkingDiffContext = null;
+    if (!this.repositoryPath || !this.commitFile) return
+    const requestId = ++this.diffRequestId
+    const repositoryPath = this.repositoryPath
+    const commitOid = this.commitFile.commitOid
+    const filePath = this.commitFile.filePath
+    this.loadedWorkingDiffContext = null
 
-    this.loading = true;
-    this.error = null;
-    this.diff = null;
-    this.hunkLinePairsCache = new WeakMap();
-    this.wordDiffCache = new WeakMap();
+    this.loading = true
+    this.error = null
+    this.diff = null
+    this.hunkLinePairsCache = new WeakMap()
+    this.wordDiffCache = new WeakMap()
 
-    void this.initCodeLanguage(filePath);
+    void this.initCodeLanguage(filePath)
     try {
-      const result = await gitService.getCommitFileDiff(
-        repositoryPath,
-        commitOid,
-        filePath,
-        this.showFullDiff ? undefined : DEFAULT_MAX_DIFF_LINES,
-        this.diffRenderOptions()
-      );
+      const result = await gitService.getCommitFileDiff(repositoryPath, commitOid, filePath, this.showFullDiff ? undefined : DEFAULT_MAX_DIFF_LINES, this.diffRenderOptions())
 
-      if (requestId !== this.diffRequestId) return;
+      if (requestId !== this.diffRequestId) return
       if (result.success) {
-        this.diff = result.data!;
+        this.diff = result.data!
       } else {
-        this.error = result.error?.message ?? 'Failed to load diff';
+        this.error = result.error?.message ?? 'Failed to load diff'
       }
     } catch (err) {
-      if (requestId !== this.diffRequestId) return;
-      this.error = err instanceof Error ? err.message : 'Unknown error';
+      if (requestId !== this.diffRequestId) return
+      this.error = err instanceof Error ? err.message : 'Unknown error'
     } finally {
-      if (requestId === this.diffRequestId) this.loading = false;
+      if (requestId === this.diffRequestId) this.loading = false
     }
   }
 
   private currentWorkingDiffContext(): {
-    repositoryPath: string;
-    filePath: string;
-    isStaged: boolean;
+    repositoryPath: string
+    filePath: string
+    isStaged: boolean
   } | null {
     if (
       this.commitFile ||
@@ -1463,48 +1406,40 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       this.loadedWorkingDiffContext.repositoryPath !== this.repositoryPath ||
       this.loadedWorkingDiffContext.filePath !== this.file.path ||
       this.loadedWorkingDiffContext.isStaged !== this.file.isStaged
-    ) return null;
-    return this.loadedWorkingDiffContext;
+    )
+      return null
+    return this.loadedWorkingDiffContext
   }
 
-  private isSameWorkingDiffContext(context: {
-    repositoryPath: string;
-    filePath: string;
-    isStaged: boolean;
-  }): boolean {
-    const current = this.currentWorkingDiffContext();
-    return !!(
-      current &&
-      current.repositoryPath === context.repositoryPath &&
-      current.filePath === context.filePath &&
-      current.isStaged === context.isStaged
-    );
+  private isSameWorkingDiffContext(context: { repositoryPath: string; filePath: string; isStaged: boolean }): boolean {
+    const current = this.currentWorkingDiffContext()
+    return !!(current && current.repositoryPath === context.repositoryPath && current.filePath === context.filePath && current.isStaged === context.isStaged)
   }
 
   private setViewMode(mode: DiffViewMode): void {
-    this.viewMode = mode;
+    this.viewMode = mode
   }
 
   private toggleWordWrap(): void {
     // Writing the shared setting keeps the Settings dialog toggle and this button
     // in step; the store subscription updates `this.wordWrap`.
-    settingsStore.getState().setWordWrap(!this.wordWrap);
+    settingsStore.getState().setWordWrap(!this.wordWrap)
   }
 
   private handleIgnoreWhitespaceChange(e: Event): void {
-    const select = e.target as HTMLSelectElement;
+    const select = e.target as HTMLSelectElement
     // The store subscription updates `this.ignoreWhitespace` and re-fetches, so
     // the Settings dialog row and this control never drift apart.
-    settingsStore.getState().setDiffIgnoreWhitespace(select.value as DiffWhitespaceMode);
+    settingsStore.getState().setDiffIgnoreWhitespace(select.value as DiffWhitespaceMode)
   }
 
   private handleContextLinesChange(e: Event): void {
-    const input = e.target as HTMLInputElement;
-    const clamped = clampDiffContextLines(parseInt(input.value, 10));
+    const input = e.target as HTMLInputElement
+    const clamped = clampDiffContextLines(parseInt(input.value, 10))
     // A number input accepts out-of-range text; write the clamped value back so
     // the field never shows a number the diff was not rendered with.
-    input.value = String(clamped);
-    settingsStore.getState().setDiffContextLines(clamped);
+    input.value = String(clamped)
+    settingsStore.getState().setDiffContextLines(clamped)
   }
 
   /**
@@ -1512,11 +1447,9 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    * misleading on its own — the file does differ, git is just not showing it.
    */
   private get emptyDiffMessage(): string {
-    if (this.ignoreWhitespace === 'none') return 'No changes in this file';
-    const label =
-      DIFF_WHITESPACE_MODES.find((m) => m.value === this.ignoreWhitespace)?.label ??
-      this.ignoreWhitespace;
-    return `No changes in this file with "${label}" applied`;
+    if (this.ignoreWhitespace === 'none') return 'No changes in this file'
+    const label = DIFF_WHITESPACE_MODES.find(m => m.value === this.ignoreWhitespace)?.label ?? this.ignoreWhitespace
+    return `No changes in this file with "${label}" applied`
   }
 
   /**
@@ -1525,29 +1458,23 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
   private get canEdit(): boolean {
     // Conflicted files must not be free-text edited here — their working-tree
     // content is git's conflict-marker text.
-    return (
-      !this.saving &&
-      this.file !== null &&
-      this.commitFile === null &&
-      !this.diff?.isBinary &&
-      !this.isConflicted
-    );
+    return !this.saving && this.file !== null && this.commitFile === null && !this.diff?.isBinary && !this.isConflicted
   }
 
   /**
    * Toggle edit mode
    */
   private async toggleEditMode(): Promise<void> {
-    if (this.saving) return;
-    if (!this.canEdit) return;
+    if (this.saving) return
+    if (!this.canEdit) return
 
     if (!this.editMode) {
       // Enter edit mode - load file content
-      await this.loadFileContent();
+      await this.loadFileContent()
     } else {
       // Same guard as Cancel: the header toggle is one click away from the
       // textarea and must not be the cheaper route to the same loss.
-      await this.cancelEdit();
+      await this.cancelEdit()
     }
   }
 
@@ -1555,31 +1482,26 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    * Load file content for editing
    */
   private async loadFileContent(): Promise<void> {
-    if (!this.repositoryPath || !this.file) return;
-    const requestId = ++this.editRequestId;
-    const repositoryPath = this.repositoryPath;
-    const filePath = this.file.path;
+    if (!this.repositoryPath || !this.file) return
+    const requestId = ++this.editRequestId
+    const repositoryPath = this.repositoryPath
+    const filePath = this.file.path
 
     const result = await gitService.readFileContent(
       repositoryPath,
       filePath,
-      false // Read from working directory
-    );
+      false, // Read from working directory
+    )
 
-    if (
-      requestId !== this.editRequestId ||
-      this.repositoryPath !== repositoryPath ||
-      this.file?.path !== filePath ||
-      this.commitFile
-    ) return;
+    if (requestId !== this.editRequestId || this.repositoryPath !== repositoryPath || this.file?.path !== filePath || this.commitFile) return
 
     if (result.success && result.data !== undefined) {
-      this.originalContent = result.data;
-      this.editContent = result.data;
-      this.editPath = filePath;
-      this.editRepositoryPath = repositoryPath;
-      this.editMode = true;
-      return;
+      this.originalContent = result.data
+      this.editContent = result.data
+      this.editPath = filePath
+      this.editRepositoryPath = repositoryPath
+      this.editMode = true
+      return
     }
 
     // Without this the Edit button was a no-op on two reachable failures: the
@@ -1589,20 +1511,15 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     // excluded from the Output panel by its `read_` prefix, so the failure was
     // not even recorded anywhere. The backend deliberately gives the two cases
     // separate codes because they are presented very differently.
-    showToast(
-      result.error?.code === 'FILE_NOT_FOUND'
-        ? `${filePath} is no longer on disk — refresh to see its current state`
-        : result.error?.message ?? 'Could not open this file for editing',
-      'error'
-    );
+    showToast(result.error?.code === 'FILE_NOT_FOUND' ? `${filePath} is no longer on disk — refresh to see its current state` : (result.error?.message ?? 'Could not open this file for editing'), 'error')
   }
 
   /**
    * Handle content change in editor
    */
   private handleEditorChange(e: Event): void {
-    const textarea = e.target as HTMLTextAreaElement;
-    this.editContent = textarea.value;
+    const textarea = e.target as HTMLTextAreaElement
+    this.editContent = textarea.value
   }
 
   /**
@@ -1610,20 +1527,20 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    */
   private handleEditorKeydown(e: KeyboardEvent): void {
     if (e.key === 'Tab') {
-      e.preventDefault();
-      const textarea = e.target as HTMLTextAreaElement;
-      const start = textarea.selectionStart;
-      const end = textarea.selectionEnd;
-      this.editContent = this.editContent.substring(0, start) + '  ' + this.editContent.substring(end);
+      e.preventDefault()
+      const textarea = e.target as HTMLTextAreaElement
+      const start = textarea.selectionStart
+      const end = textarea.selectionEnd
+      this.editContent = this.editContent.substring(0, start) + '  ' + this.editContent.substring(end)
       // Set cursor position after the inserted spaces
       requestAnimationFrame(() => {
-        textarea.selectionStart = textarea.selectionEnd = start + 2;
-      });
+        textarea.selectionStart = textarea.selectionEnd = start + 2
+      })
     } else if (e.key === 'Escape') {
-      void this.cancelEdit();
+      void this.cancelEdit()
     } else if (e.key === 's' && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      this.saveEdit();
+      e.preventDefault()
+      this.saveEdit()
     }
   }
 
@@ -1633,54 +1550,44 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
   private async saveEdit(): Promise<void> {
     // `editMode` first: once the editor has closed, `editContent` is empty, and
     // a save from a stale binding would truncate the file to nothing.
-    if (!this.editMode || !this.repositoryPath || !this.file || this.saving) return;
+    if (!this.editMode || !this.repositoryPath || !this.file || this.saving) return
     // Identity, not just existence: the buffer must belong to the file it is
     // about to be written to.
-    if (
-      (this.editPath && this.editPath !== this.file.path) ||
-      (this.editRepositoryPath && this.editRepositoryPath !== this.repositoryPath)
-    ) {
-      showToast('The editor no longer matches the selected file', 'error');
-      return;
+    if ((this.editPath && this.editPath !== this.file.path) || (this.editRepositoryPath && this.editRepositoryPath !== this.repositoryPath)) {
+      showToast('The editor no longer matches the selected file', 'error')
+      return
     }
 
-    const requestId = this.editRequestId;
-    const repositoryPath = this.repositoryPath;
-    const filePath = this.file.path;
-    const content = this.editContent;
-    this.saveContextChanged = false;
-    this.saving = true;
+    const requestId = this.editRequestId
+    const repositoryPath = this.repositoryPath
+    const filePath = this.file.path
+    const content = this.editContent
+    this.saveContextChanged = false
+    this.saving = true
 
     const result = await gitService.writeFileContent(
       repositoryPath,
       filePath,
       content,
-      false // Don't auto-stage
-    );
+      false, // Don't auto-stage
+    )
 
-    this.saving = false;
+    this.saving = false
 
     if (result.success) {
-      this.dispatchEvent(new CustomEvent('file-edited', {
-        bubbles: true,
-        composed: true,
-        detail: { path: filePath, repositoryPath }
-      }));
-      if (
-        requestId !== this.editRequestId ||
-        this.editRepositoryPath !== repositoryPath ||
-        this.editPath !== filePath
-      ) return;
-      this.discardEditBuffer();
+      this.dispatchEvent(
+        new CustomEvent('file-edited', {
+          bubbles: true,
+          composed: true,
+          detail: { path: filePath, repositoryPath },
+        }),
+      )
+      if (requestId !== this.editRequestId || this.editRepositoryPath !== repositoryPath || this.editPath !== filePath) return
+      this.discardEditBuffer()
       // Reload the diff to show updated changes
-      await this.loadWorkingDiff();
+      await this.loadWorkingDiff()
     } else {
-      showToast(
-        this.saveContextChanged
-          ? `Failed to save ${filePath}; its unsaved edits were discarded when the selection changed`
-          : `Failed to save file: ${result.error?.message ?? 'Unknown error'}`,
-        'error'
-      );
+      showToast(this.saveContextChanged ? `Failed to save ${filePath}; its unsaved edits were discarded when the selection changed` : `Failed to save file: ${result.error?.message ?? 'Unknown error'}`, 'error')
     }
   }
 
@@ -1698,21 +1605,21 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    * user their edits were discarded moments before they land.
    */
   public get hasUnsavedEdits(): boolean {
-    return this.editMode && this.hasChanges && !this.saving;
+    return this.editMode && this.hasChanges && !this.saving
   }
 
   /** The file the unsaved buffer belongs to, for a message naming it. */
   public get editingPath(): string | null {
-    return this.editPath;
+    return this.editPath
   }
 
   /** Leave edit mode without touching disk. */
   private discardEditBuffer(): void {
-    this.editMode = false;
-    this.editContent = '';
-    this.originalContent = '';
-    this.editPath = null;
-    this.editRepositoryPath = null;
+    this.editMode = false
+    this.editContent = ''
+    this.originalContent = ''
+    this.editPath = null
+    this.editRepositoryPath = null
   }
 
   /**
@@ -1729,19 +1636,13 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    * Save writing pre-conflict text over the resolution.
    */
   private exitEditModeOnFileChange(): void {
-    if (!this.editMode) return;
-    if (
-      !this.commitFile &&
-      !this.file?.isConflicted &&
-      this.editPath &&
-      this.file?.path === this.editPath &&
-      this.editRepositoryPath === this.repositoryPath
-    ) return;
-    if (this.saving) this.saveContextChanged = true;
-    const lost = this.hasChanges && !this.saving ? this.editPath : null;
-    this.discardEditBuffer();
+    if (!this.editMode) return
+    if (!this.commitFile && !this.file?.isConflicted && this.editPath && this.file?.path === this.editPath && this.editRepositoryPath === this.repositoryPath) return
+    if (this.saving) this.saveContextChanged = true
+    const lost = this.hasChanges && !this.saving ? this.editPath : null
+    this.discardEditBuffer()
     if (lost) {
-      showToast(`Unsaved edits to ${lost} were discarded`, 'warning');
+      showToast(`Unsaved edits to ${lost} were discarded`, 'warning')
     }
   }
 
@@ -1753,30 +1654,26 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    * bound app-wide to "close diff" — so it gets pressed reflexively.
    */
   private async cancelEdit(): Promise<void> {
-    if (this.saving) return;
+    if (this.saving) return
     if (this.hasChanges) {
-      const confirmed = await showConfirm(
-        'Discard edits?',
-        `This file has unsaved edits — closing the editor discards them.`,
-        'warning'
-      );
-      if (!confirmed) return;
+      const confirmed = await showConfirm('Discard edits?', `This file has unsaved edits — closing the editor discards them.`, 'warning')
+      if (!confirmed) return
     }
-    this.discardEditBuffer();
+    this.discardEditBuffer()
   }
 
   /**
    * Check if content has been modified
    */
   private get hasChanges(): boolean {
-    return this.editContent !== this.originalContent;
+    return this.editContent !== this.originalContent
   }
 
   /**
    * Check if this is a conflicted file
    */
   private get isConflicted(): boolean {
-    return this.file?.isConflicted ?? false;
+    return this.file?.isConflicted ?? false
   }
 
   /** Ask the app shell to open the structured conflict-resolution flow. */
@@ -1787,8 +1684,8 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
         detail: { filePath: this.file?.path },
         bubbles: true,
         composed: true,
-      })
-    );
+      }),
+    )
   }
 
   /**
@@ -1805,11 +1702,9 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
         </svg>
         <div class="conflict-redirect-title">${this.file?.path ?? ''} has merge conflicts</div>
         <div>Resolve them side by side in the merge editor.</div>
-        <button class="conflict-redirect-btn" @click=${this.handleOpenMergeEditor}>
-          Open Merge Editor
-        </button>
+        <button class="conflict-redirect-btn" @click=${this.handleOpenMergeEditor}>Open Merge Editor</button>
       </div>
-    `;
+    `
   }
 
   /**
@@ -1817,61 +1712,57 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    * The patch format requires diff headers and the hunk content
    */
   private buildHunkPatch(hunk: DiffHunk): string {
-    if (!this.diff || !this.file) return '';
+    if (!this.diff || !this.file) return ''
 
-    const filePath = this.file.path;
-    const fileStatus = this.diff.status;
-    const lines: string[] = [];
+    const filePath = this.file.path
+    const fileStatus = this.diff.status
+    const lines: string[] = []
 
     // Add diff header - use /dev/null for new/untracked files
     if (fileStatus === 'new' || fileStatus === 'untracked') {
-      lines.push('--- /dev/null');
+      lines.push('--- /dev/null')
     } else {
-      lines.push(`--- a/${filePath}`);
+      lines.push(`--- a/${filePath}`)
     }
 
     if (fileStatus === 'deleted') {
-      lines.push('+++ /dev/null');
+      lines.push('+++ /dev/null')
     } else {
-      lines.push(`+++ b/${filePath}`);
+      lines.push(`+++ b/${filePath}`)
     }
 
     // Add hunk header - trim whitespace and ensure clean format
-    const header = hunk.header.trim();
-    lines.push(header);
+    const header = hunk.header.trim()
+    lines.push(header)
 
     // Add hunk lines with proper prefixes
     for (const line of hunk.lines) {
       // Skip metadata lines that shouldn't be in the patch content
       if (line.origin === 'hunk-header' || line.origin === 'file-header' || line.origin === 'binary') {
-        continue;
+        continue
       }
 
       // Handle "no newline at end of file" markers
-      if (
-        line.origin === 'del-eofnl' ||
-        line.origin === 'add-eofnl' ||
-        line.origin === 'context-eofnl'
-      ) {
-        lines.push('\\ No newline at end of file');
-        continue;
+      if (line.origin === 'del-eofnl' || line.origin === 'add-eofnl' || line.origin === 'context-eofnl') {
+        lines.push('\\ No newline at end of file')
+        continue
       }
 
       // Determine prefix based on origin
-      let prefix = ' ';
-      if (line.origin === 'addition') prefix = '+';
-      else if (line.origin === 'deletion') prefix = '-';
+      let prefix = ' '
+      if (line.origin === 'addition') prefix = '+'
+      else if (line.origin === 'deletion') prefix = '-'
 
       // Strip only the trailing newline. A \r must be kept: in a CRLF file it
       // is part of the file's bytes, and the patch context has to byte-match
       // the index blob or `git apply --cached` rejects it.
-      const content = line.content.replace(/\n$/, '');
+      const content = line.content.replace(/\n$/, '')
 
-      lines.push(prefix + content);
+      lines.push(prefix + content)
     }
 
     // Ensure patch ends with newline
-    return lines.join('\n') + '\n';
+    return lines.join('\n') + '\n'
   }
 
   /**
@@ -1882,16 +1773,16 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    * This is used for tracking selected lines in the Set.
    */
   private getLineKey(hunkIndex: number, lineIndex: number): LineKey {
-    return `${hunkIndex}-${lineIndex}`;
+    return `${hunkIndex}-${lineIndex}`
   }
 
   /**
    * Toggle line selection mode
    */
   private toggleLineSelectionMode(): void {
-    this.lineSelectionMode = !this.lineSelectionMode;
+    this.lineSelectionMode = !this.lineSelectionMode
     if (!this.lineSelectionMode) {
-      this.selectedLines = new Set();
+      this.selectedLines = new Set()
     }
   }
 
@@ -1900,16 +1791,16 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    */
   private toggleLineSelection(hunkIndex: number, lineIndex: number, line: DiffLine): void {
     // Only allow selecting additions and deletions
-    if (line.origin !== 'addition' && line.origin !== 'deletion') return;
+    if (line.origin !== 'addition' && line.origin !== 'deletion') return
 
-    const key = this.getLineKey(hunkIndex, lineIndex);
-    const newSelected = new Set(this.selectedLines);
+    const key = this.getLineKey(hunkIndex, lineIndex)
+    const newSelected = new Set(this.selectedLines)
     if (newSelected.has(key)) {
-      newSelected.delete(key);
+      newSelected.delete(key)
     } else {
-      newSelected.add(key);
+      newSelected.add(key)
     }
-    this.selectedLines = newSelected;
+    this.selectedLines = newSelected
   }
 
   /**
@@ -1918,48 +1809,48 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    * rule renderWhitespaceOnlyLine applies in the unified view.
    */
   private toggleSplitRowSelection(keys: LineKey[]): void {
-    if (keys.length === 0) return;
-    const newSelected = new Set(this.selectedLines);
-    const isSelected = keys.some((k) => newSelected.has(k));
+    if (keys.length === 0) return
+    const newSelected = new Set(this.selectedLines)
+    const isSelected = keys.some(k => newSelected.has(k))
     for (const key of keys) {
       if (isSelected) {
-        newSelected.delete(key);
+        newSelected.delete(key)
       } else {
-        newSelected.add(key);
+        newSelected.add(key)
       }
     }
-    this.selectedLines = newSelected;
+    this.selectedLines = newSelected
   }
 
   /**
    * Check if a line is selected
    */
   private isLineSelected(hunkIndex: number, lineIndex: number): boolean {
-    return this.selectedLines.has(this.getLineKey(hunkIndex, lineIndex));
+    return this.selectedLines.has(this.getLineKey(hunkIndex, lineIndex))
   }
 
   /**
    * Clear all line selections
    */
   private clearLineSelection(): void {
-    this.selectedLines = new Set();
+    this.selectedLines = new Set()
   }
 
   /**
    * Select all lines in a hunk
    */
   private selectAllInHunk(hunkIndex: number): void {
-    if (!this.diff) return;
-    const hunk = this.diff.hunks[hunkIndex];
-    if (!hunk) return;
+    if (!this.diff) return
+    const hunk = this.diff.hunks[hunkIndex]
+    if (!hunk) return
 
-    const newSelected = new Set(this.selectedLines);
+    const newSelected = new Set(this.selectedLines)
     hunk.lines.forEach((line, lineIndex) => {
       if (line.origin === 'addition' || line.origin === 'deletion') {
-        newSelected.add(this.getLineKey(hunkIndex, lineIndex));
+        newSelected.add(this.getLineKey(hunkIndex, lineIndex))
       }
-    });
-    this.selectedLines = newSelected;
+    })
+    this.selectedLines = newSelected
   }
 
   /**
@@ -1991,122 +1882,118 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    * unselected addition broke contiguity against the index.
    */
   private buildSelectedLinesPatch(direction: 'stage' | 'unstage' = 'stage'): string {
-    if (!this.diff || !this.file || this.selectedLines.size === 0) return '';
+    if (!this.diff || !this.file || this.selectedLines.size === 0) return ''
 
-    const filePath = this.file.path;
-    const fileStatus = this.diff.status;
-    const patchLines: string[] = [];
+    const filePath = this.file.path
+    const fileStatus = this.diff.status
+    const patchLines: string[] = []
 
     // Add diff header
     if (fileStatus === 'new' || fileStatus === 'untracked') {
-      patchLines.push('--- /dev/null');
+      patchLines.push('--- /dev/null')
     } else {
-      patchLines.push(`--- a/${filePath}`);
+      patchLines.push(`--- a/${filePath}`)
     }
 
     if (fileStatus === 'deleted') {
-      patchLines.push('+++ /dev/null');
+      patchLines.push('+++ /dev/null')
     } else {
-      patchLines.push(`+++ b/${filePath}`);
+      patchLines.push(`+++ b/${filePath}`)
     }
 
     // Group selected lines by hunk
-    const selectedByHunk = new Map<number, Set<number>>();
+    const selectedByHunk = new Map<number, Set<number>>()
     for (const key of this.selectedLines) {
-      const [hunkIndex, lineIndex] = key.split('-').map(Number);
+      const [hunkIndex, lineIndex] = key.split('-').map(Number)
       if (!selectedByHunk.has(hunkIndex)) {
-        selectedByHunk.set(hunkIndex, new Set());
+        selectedByHunk.set(hunkIndex, new Set())
       }
-      selectedByHunk.get(hunkIndex)!.add(lineIndex);
+      selectedByHunk.get(hunkIndex)!.add(lineIndex)
     }
 
     // Process each hunk with selected lines
     for (const [hunkIndex, selectedLineIndices] of selectedByHunk) {
-      const hunk = this.diff.hunks[hunkIndex];
-      if (!hunk) continue;
+      const hunk = this.diff.hunks[hunkIndex]
+      if (!hunk) continue
 
       // Build the lines for this hunk patch
       // We need to include context lines and adjust for non-selected changes
-      const hunkPatchLines: string[] = [];
-      let oldLineCount = 0;
-      let newLineCount = 0;
-      const firstOldLine = hunk.oldStart;
-      const firstNewLine = hunk.newStart;
+      const hunkPatchLines: string[] = []
+      let oldLineCount = 0
+      let newLineCount = 0
+      const firstOldLine = hunk.oldStart
+      const firstNewLine = hunk.newStart
 
       // Tracks whether the content line most recently written into this patch
       // was actually emitted. A "\ No newline at end of file" marker annotates
       // the line immediately before it, so it must only be emitted when that
       // line made it into the patch (an unselected addition is skipped, so its
       // marker must be skipped too) — otherwise `git apply` rejects the patch.
-      let lastContentEmitted = false;
+      let lastContentEmitted = false
 
       for (let i = 0; i < hunk.lines.length; i++) {
-        const line = hunk.lines[i];
-        const isSelected = selectedLineIndices.has(i);
+        const line = hunk.lines[i]
+        const isSelected = selectedLineIndices.has(i)
 
         // Skip metadata lines
         if (line.origin === 'hunk-header' || line.origin === 'file-header' || line.origin === 'binary') {
-          continue;
+          continue
         }
 
         // Handle "no newline at end of file" markers
-        if (
-          line.origin === 'del-eofnl' ||
-          line.origin === 'add-eofnl' ||
-          line.origin === 'context-eofnl'
-        ) {
+        if (line.origin === 'del-eofnl' || line.origin === 'add-eofnl' || line.origin === 'context-eofnl') {
           if (lastContentEmitted) {
-            hunkPatchLines.push('\\ No newline at end of file');
+            hunkPatchLines.push('\\ No newline at end of file')
           }
-          continue;
+          continue
         }
 
         // Strip only the trailing newline; keep \r so CRLF content byte-matches
         // the index blob.
-        const content = line.content.replace(/\n$/, '');
+        const content = line.content.replace(/\n$/, '')
 
         if (line.origin === 'context') {
           // Always include context lines
-          hunkPatchLines.push(' ' + content);
-          oldLineCount++;
-          newLineCount++;
-          lastContentEmitted = true;
+          hunkPatchLines.push(' ' + content)
+          oldLineCount++
+          newLineCount++
+          lastContentEmitted = true
         } else if (line.origin === 'deletion') {
           if (isSelected) {
             // Include this deletion in the patch
-            hunkPatchLines.push('-' + content);
-            oldLineCount++;
-            lastContentEmitted = true;
+            hunkPatchLines.push('-' + content)
+            oldLineCount++
+            lastContentEmitted = true
           } else if (direction === 'stage') {
             // The line still exists in the index (its deletion is not being
             // staged), so it is context on both sides.
-            hunkPatchLines.push(' ' + content);
-            oldLineCount++;
-            newLineCount++;
-            lastContentEmitted = true;
+            hunkPatchLines.push(' ' + content)
+            oldLineCount++
+            newLineCount++
+            lastContentEmitted = true
           } else {
             // Unstaging: the deletion is already in the index, so this line is
             // absent from the index. Emitting it as context would claim a line
             // the index does not have and the reverse apply would reject the
             // whole patch.
-            lastContentEmitted = false;
+            lastContentEmitted = false
           }
         } else if (line.origin === 'addition') {
           if (isSelected) {
             // Include this addition
-            hunkPatchLines.push('+' + content);
-            newLineCount++;
-            lastContentEmitted = true;
+            hunkPatchLines.push('+' + content)
+            newLineCount++
+            lastContentEmitted = true
           } else if (direction === 'stage') {
             // Not in the index yet, so it must not appear in the patch at all.
-            lastContentEmitted = false;
+            lastContentEmitted = false
           } else {
             // Unstaging: the addition IS in the index and is staying there, so
             // it is context — present on both sides of the reverse apply.
-            hunkPatchLines.push(' ' + content);
-            oldLineCount++;
-            newLineCount++;
-            lastContentEmitted = true;
+            hunkPatchLines.push(' ' + content)
+            oldLineCount++
+            newLineCount++
+            lastContentEmitted = true
           }
         }
       }
@@ -2114,16 +2001,16 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       // Only add hunk if it has actual changes
       if (hunkPatchLines.some(l => l.startsWith('+') || l.startsWith('-'))) {
         // Create hunk header with adjusted counts
-        const hunkHeader = `@@ -${firstOldLine},${oldLineCount} +${firstNewLine},${newLineCount} @@`;
-        patchLines.push(hunkHeader);
-        patchLines.push(...hunkPatchLines);
+        const hunkHeader = `@@ -${firstOldLine},${oldLineCount} +${firstNewLine},${newLineCount} @@`
+        patchLines.push(hunkHeader)
+        patchLines.push(...hunkPatchLines)
       }
     }
 
     // Return empty if no actual hunks were added
-    if (patchLines.length <= 2) return '';
+    if (patchLines.length <= 2) return ''
 
-    return patchLines.join('\n') + '\n';
+    return patchLines.join('\n') + '\n'
   }
 
   /**
@@ -2134,36 +2021,38 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    * `${hunkIndex}-${lineIndex}` key a caller saved is stale after that.
    */
   private async stageSelectedLines(): Promise<boolean> {
-    const context = this.currentWorkingDiffContext();
-    if (!context || this.diffMutationInProgress || this.selectedLines.size === 0) return false;
+    const context = this.currentWorkingDiffContext()
+    if (!context || this.diffMutationInProgress || this.selectedLines.size === 0) return false
 
-    const patch = this.buildSelectedLinesPatch();
-    if (!patch) return false;
+    const patch = this.buildSelectedLinesPatch()
+    if (!patch) return false
 
-    this.diffMutationInProgress = true;
+    this.diffMutationInProgress = true
     try {
-      const result = await gitService.stageHunk(context.repositoryPath, patch);
+      const result = await gitService.stageHunk(context.repositoryPath, patch)
       if (result.success) {
-        this.dispatchEvent(new CustomEvent('status-changed', {
-          bubbles: true,
-          composed: true,
-        }));
+        this.dispatchEvent(
+          new CustomEvent('status-changed', {
+            bubbles: true,
+            composed: true,
+          }),
+        )
         if (this.isStillOnAppliedFile(context)) {
-          this.selectedLines = new Set();
-          await this.loadWorkingDiff();
-          this.clearIfFullyApplied(context);
+          this.selectedLines = new Set()
+          await this.loadWorkingDiff()
+          this.clearIfFullyApplied(context)
         }
-        return true;
+        return true
       }
-      console.error('Failed to stage selected lines:', result.error);
-      showToast(`Failed to stage lines: ${result.error?.message ?? 'Unknown error'}`, 'error');
+      console.error('Failed to stage selected lines:', result.error)
+      showToast(`Failed to stage lines: ${result.error?.message ?? 'Unknown error'}`, 'error')
     } catch (err) {
-      console.error('Failed to stage selected lines:', err);
-      showToast(`Failed to stage lines: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error');
+      console.error('Failed to stage selected lines:', err)
+      showToast(`Failed to stage lines: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error')
     } finally {
-      this.diffMutationInProgress = false;
+      this.diffMutationInProgress = false
     }
-    return false;
+    return false
   }
 
   /**
@@ -2174,73 +2063,77 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    * `${hunkIndex}-${lineIndex}` key a caller saved is stale after that.
    */
   private async unstageSelectedLines(): Promise<boolean> {
-    const context = this.currentWorkingDiffContext();
-    if (!context || this.diffMutationInProgress || this.selectedLines.size === 0) return false;
+    const context = this.currentWorkingDiffContext()
+    if (!context || this.diffMutationInProgress || this.selectedLines.size === 0) return false
 
-    const patch = this.buildSelectedLinesPatch('unstage');
-    if (!patch) return false;
+    const patch = this.buildSelectedLinesPatch('unstage')
+    if (!patch) return false
 
-    this.diffMutationInProgress = true;
+    this.diffMutationInProgress = true
     try {
-      const result = await gitService.unstageHunk(context.repositoryPath, patch);
+      const result = await gitService.unstageHunk(context.repositoryPath, patch)
       if (result.success) {
-        this.dispatchEvent(new CustomEvent('status-changed', {
-          bubbles: true,
-          composed: true,
-        }));
+        this.dispatchEvent(
+          new CustomEvent('status-changed', {
+            bubbles: true,
+            composed: true,
+          }),
+        )
         if (this.isStillOnAppliedFile(context)) {
-          this.selectedLines = new Set();
-          await this.loadWorkingDiff();
-          this.clearIfFullyApplied(context);
+          this.selectedLines = new Set()
+          await this.loadWorkingDiff()
+          this.clearIfFullyApplied(context)
         }
-        return true;
+        return true
       }
-      console.error('Failed to unstage selected lines:', result.error);
-      showToast(`Failed to unstage lines: ${result.error?.message ?? 'Unknown error'}`, 'error');
+      console.error('Failed to unstage selected lines:', result.error)
+      showToast(`Failed to unstage lines: ${result.error?.message ?? 'Unknown error'}`, 'error')
     } catch (err) {
-      console.error('Failed to unstage selected lines:', err);
-      showToast(`Failed to unstage lines: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error');
+      console.error('Failed to unstage selected lines:', err)
+      showToast(`Failed to unstage lines: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error')
     } finally {
-      this.diffMutationInProgress = false;
+      this.diffMutationInProgress = false
     }
-    return false;
+    return false
   }
 
   /**
    * Stage a specific hunk
    */
   private async handleStageHunk(hunk: DiffHunk, e: Event): Promise<void> {
-    e.stopPropagation();
-    const context = this.currentWorkingDiffContext();
-    if (!context || this.diffMutationInProgress) return;
+    e.stopPropagation()
+    const context = this.currentWorkingDiffContext()
+    if (!context || this.diffMutationInProgress) return
 
-    const patch = this.buildHunkPatch(hunk);
-    if (!patch) return;
+    const patch = this.buildHunkPatch(hunk)
+    if (!patch) return
 
-    this.diffMutationInProgress = true;
+    this.diffMutationInProgress = true
     try {
-      const result = await gitService.stageHunk(context.repositoryPath, patch);
+      const result = await gitService.stageHunk(context.repositoryPath, patch)
       if (result.success) {
         // Dispatch event to refresh status
-        this.dispatchEvent(new CustomEvent('status-changed', {
-          bubbles: true,
-          composed: true,
-        }));
+        this.dispatchEvent(
+          new CustomEvent('status-changed', {
+            bubbles: true,
+            composed: true,
+          }),
+        )
         // Reload diff - if file is fully staged, clear the view
         if (this.isStillOnAppliedFile(context)) {
-          this.selectedLines = new Set();
-          await this.loadWorkingDiff();
-          this.clearIfFullyApplied(context);
+          this.selectedLines = new Set()
+          await this.loadWorkingDiff()
+          this.clearIfFullyApplied(context)
         }
       } else {
-        console.error('Failed to stage hunk:', result.error);
-        showToast(`Failed to stage hunk: ${result.error?.message ?? 'Unknown error'}`, 'error');
+        console.error('Failed to stage hunk:', result.error)
+        showToast(`Failed to stage hunk: ${result.error?.message ?? 'Unknown error'}`, 'error')
       }
     } catch (err) {
-      console.error('Failed to stage hunk:', err);
-      showToast(`Failed to stage hunk: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error');
+      console.error('Failed to stage hunk:', err)
+      showToast(`Failed to stage hunk: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error')
     } finally {
-      this.diffMutationInProgress = false;
+      this.diffMutationInProgress = false
     }
   }
 
@@ -2248,136 +2141,137 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    * Unstage a specific hunk
    */
   private async handleUnstageHunk(hunk: DiffHunk, e: Event): Promise<void> {
-    e.stopPropagation();
-    const context = this.currentWorkingDiffContext();
-    if (!context || this.diffMutationInProgress) return;
+    e.stopPropagation()
+    const context = this.currentWorkingDiffContext()
+    if (!context || this.diffMutationInProgress) return
 
-    const patch = this.buildHunkPatch(hunk);
-    if (!patch) return;
+    const patch = this.buildHunkPatch(hunk)
+    if (!patch) return
 
-    this.diffMutationInProgress = true;
+    this.diffMutationInProgress = true
     try {
-      const result = await gitService.unstageHunk(context.repositoryPath, patch);
+      const result = await gitService.unstageHunk(context.repositoryPath, patch)
       if (result.success) {
         // Dispatch event to refresh status
-        this.dispatchEvent(new CustomEvent('status-changed', {
-          bubbles: true,
-          composed: true,
-        }));
+        this.dispatchEvent(
+          new CustomEvent('status-changed', {
+            bubbles: true,
+            composed: true,
+          }),
+        )
         // Reload diff - if nothing is left staged for this file, clear the view
         if (this.isStillOnAppliedFile(context)) {
-          this.selectedLines = new Set();
-          await this.loadWorkingDiff();
-          this.clearIfFullyApplied(context);
+          this.selectedLines = new Set()
+          await this.loadWorkingDiff()
+          this.clearIfFullyApplied(context)
         }
       } else {
-        console.error('Failed to unstage hunk:', result.error);
-        showToast(`Failed to unstage hunk: ${result.error?.message ?? 'Unknown error'}`, 'error');
+        console.error('Failed to unstage hunk:', result.error)
+        showToast(`Failed to unstage hunk: ${result.error?.message ?? 'Unknown error'}`, 'error')
       }
     } catch (err) {
-      console.error('Failed to unstage hunk:', err);
-      showToast(`Failed to unstage hunk: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error');
+      console.error('Failed to unstage hunk:', err)
+      showToast(`Failed to unstage hunk: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error')
     } finally {
-      this.diffMutationInProgress = false;
+      this.diffMutationInProgress = false
     }
   }
 
   private getLineClass(origin: string): string {
     switch (origin) {
       case 'addition':
-        return 'code-addition';
+        return 'code-addition'
       case 'deletion':
-        return 'code-deletion';
+        return 'code-deletion'
       default:
-        return 'context';
+        return 'context'
     }
   }
 
   private getOriginChar(origin: string): string {
     switch (origin) {
       case 'addition':
-        return '+';
+        return '+'
       case 'deletion':
-        return '-';
+        return '-'
       default:
-        return ' ';
+        return ' '
     }
   }
 
   private get totalHunks(): number {
-    return this.diff?.hunks.length ?? 0;
+    return this.diff?.hunks.length ?? 0
   }
 
   private goToNextHunk(): void {
-    if (this.totalHunks === 0) return;
-    this.currentHunkIndex = (this.currentHunkIndex + 1) % this.totalHunks;
-    this.scrollToHunk(this.currentHunkIndex);
+    if (this.totalHunks === 0) return
+    this.currentHunkIndex = (this.currentHunkIndex + 1) % this.totalHunks
+    this.scrollToHunk(this.currentHunkIndex)
   }
 
   private goToPrevHunk(): void {
-    if (this.totalHunks === 0) return;
-    this.currentHunkIndex = (this.currentHunkIndex - 1 + this.totalHunks) % this.totalHunks;
-    this.scrollToHunk(this.currentHunkIndex);
+    if (this.totalHunks === 0) return
+    this.currentHunkIndex = (this.currentHunkIndex - 1 + this.totalHunks) % this.totalHunks
+    this.scrollToHunk(this.currentHunkIndex)
   }
 
   private scrollToHunk(index: number): void {
-    const container = this.shadowRoot?.querySelector('.diff-content') ??
-      this.shadowRoot?.querySelector('.split-container');
-    if (!container) return;
+    const container = this.shadowRoot?.querySelector('.diff-content') ?? this.shadowRoot?.querySelector('.split-container')
+    if (!container) return
 
-    const hunks = container.querySelectorAll('.hunk');
-    const separators = container.querySelectorAll('.hunk-separator');
-    const target = hunks[index] ?? separators[index];
+    const hunks = container.querySelectorAll('.hunk')
+    const separators = container.querySelectorAll('.hunk-separator')
+    const target = hunks[index] ?? separators[index]
     if (target) {
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
   }
 
   // Context menu handlers
   private handleLineContextMenu(e: MouseEvent, line: DiffLine, hunk: DiffHunk): void {
-    e.preventDefault();
-    e.stopPropagation();
-    this.contextMenu = { visible: true, x: e.clientX, y: e.clientY, line, hunk };
+    e.preventDefault()
+    e.stopPropagation()
+    this.contextMenu = { visible: true, x: e.clientX, y: e.clientY, line, hunk }
   }
 
   private async handleContextCopyLine(): Promise<void> {
-    const line = this.contextMenu.line;
-    if (!line) return;
-    this.contextMenu = { ...this.contextMenu, visible: false };
+    const line = this.contextMenu.line
+    if (!line) return
+    this.contextMenu = { ...this.contextMenu, visible: false }
     try {
-      await navigator.clipboard.writeText(line.content);
+      await navigator.clipboard.writeText(line.content)
     } catch (err) {
-      console.error('Failed to copy line:', err);
-      showToast('Failed to copy line to clipboard', 'error');
+      console.error('Failed to copy line:', err)
+      showToast('Failed to copy line to clipboard', 'error')
     }
   }
 
   private async handleContextCopySelection(): Promise<void> {
-    this.contextMenu = { ...this.contextMenu, visible: false };
+    this.contextMenu = { ...this.contextMenu, visible: false }
     try {
-      const selection = window.getSelection()?.toString() ?? '';
+      const selection = window.getSelection()?.toString() ?? ''
       if (selection) {
-        await navigator.clipboard.writeText(selection);
+        await navigator.clipboard.writeText(selection)
       }
     } catch (err) {
-      console.error('Failed to copy selection:', err);
-      showToast('Failed to copy selection to clipboard', 'error');
+      console.error('Failed to copy selection:', err)
+      showToast('Failed to copy selection to clipboard', 'error')
     }
   }
 
   private async handleContextStageHunk(): Promise<void> {
-    const hunk = this.contextMenu.hunk;
-    if (!hunk) return;
-    this.contextMenu = { ...this.contextMenu, visible: false };
+    const hunk = this.contextMenu.hunk
+    if (!hunk) return
+    this.contextMenu = { ...this.contextMenu, visible: false }
     // Use the existing handleStageHunk method
-    await this.handleStageHunk(hunk, new Event('click'));
+    await this.handleStageHunk(hunk, new Event('click'))
   }
 
   private async handleContextUnstageHunk(): Promise<void> {
-    const hunk = this.contextMenu.hunk;
-    if (!hunk) return;
-    this.contextMenu = { ...this.contextMenu, visible: false };
-    await this.handleUnstageHunk(hunk, new Event('click'));
+    const hunk = this.contextMenu.hunk
+    if (!hunk) return
+    this.contextMenu = { ...this.contextMenu, visible: false }
+    await this.handleUnstageHunk(hunk, new Event('click'))
   }
 
   /**
@@ -2386,64 +2280,64 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    * Returns a Map from DiffLine to its paired DiffLine.
    */
   private buildLinePairs(hunk: DiffHunk): Map<DiffLine, DiffLine> {
-    const pairs = new Map<DiffLine, DiffLine>();
-    const lines = hunk.lines;
-    let i = 0;
+    const pairs = new Map<DiffLine, DiffLine>()
+    const lines = hunk.lines
+    let i = 0
 
     while (i < lines.length) {
       // Collect consecutive deletions
-      const deletions: DiffLine[] = [];
+      const deletions: DiffLine[] = []
       while (i < lines.length && lines[i].origin === 'deletion') {
-        deletions.push(lines[i]);
-        i++;
+        deletions.push(lines[i])
+        i++
       }
       // Collect consecutive additions
-      const additions: DiffLine[] = [];
+      const additions: DiffLine[] = []
       while (i < lines.length && lines[i].origin === 'addition') {
-        additions.push(lines[i]);
-        i++;
+        additions.push(lines[i])
+        i++
       }
       // Pair them up (min of both lengths)
-      const pairCount = Math.min(deletions.length, additions.length);
+      const pairCount = Math.min(deletions.length, additions.length)
       for (let p = 0; p < pairCount; p++) {
-        pairs.set(deletions[p], additions[p]);
-        pairs.set(additions[p], deletions[p]);
+        pairs.set(deletions[p], additions[p])
+        pairs.set(additions[p], deletions[p])
       }
       // If we didn't consume anything (context line), skip it
       if (deletions.length === 0 && additions.length === 0) {
-        i++;
+        i++
       }
     }
 
-    return pairs;
+    return pairs
   }
 
   /**
    * Cache of line pairs per hunk to avoid recomputation on every render.
    */
-  private hunkLinePairsCache = new WeakMap<DiffHunk, Map<DiffLine, DiffLine>>();
+  private hunkLinePairsCache = new WeakMap<DiffHunk, Map<DiffLine, DiffLine>>()
 
   private getLinePairs(hunk: DiffHunk): Map<DiffLine, DiffLine> {
-    let pairs = this.hunkLinePairsCache.get(hunk);
+    let pairs = this.hunkLinePairsCache.get(hunk)
     if (!pairs) {
-      pairs = this.buildLinePairs(hunk);
-      this.hunkLinePairsCache.set(hunk, pairs);
+      pairs = this.buildLinePairs(hunk)
+      this.hunkLinePairsCache.set(hunk, pairs)
     }
-    return pairs;
+    return pairs
   }
 
   /**
    * Word diff result cache to avoid recomputation for the same line pair.
    */
-  private wordDiffCache = new WeakMap<DiffLine, WordDiffResult>();
+  private wordDiffCache = new WeakMap<DiffLine, WordDiffResult>()
 
   private getWordDiff(delLine: DiffLine, addLine: DiffLine): WordDiffResult {
-    let result = this.wordDiffCache.get(delLine);
+    let result = this.wordDiffCache.get(delLine)
     if (!result) {
-      result = computeWordDiff(delLine.content, addLine.content);
-      this.wordDiffCache.set(delLine, result);
+      result = computeWordDiff(delLine.content, addLine.content)
+      this.wordDiffCache.set(delLine, result)
     }
-    return result;
+    return result
   }
 
   /**
@@ -2453,43 +2347,34 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
   private renderWordDiffContent(segments: DiffSegment[], cssClass: string): TemplateResult {
     // We cannot easily combine syntax highlighting with word diff spans,
     // so we use plain text with word-diff highlighting when a pair is available.
-    return html`${segments.map(
-      (seg) =>
-        seg.changed
-          ? html`<span class="${cssClass}">${seg.text}</span>`
-          : html`<span>${seg.text}</span>`
-    )}`;
+    return html`${segments.map(seg => (seg.changed ? html`<span class="${cssClass}">${seg.text}</span>` : html`<span>${seg.text}</span>`))}`
   }
 
   /**
    * Stage a single line from context menu
    */
   private async handleContextStageLine(): Promise<void> {
-    const line = this.contextMenu.line;
-    const hunk = this.contextMenu.hunk;
-    const context = this.currentWorkingDiffContext();
-    if (!line || !hunk || !this.diff || !context) return;
-    const requestId = this.diffRequestId;
+    const line = this.contextMenu.line
+    const hunk = this.contextMenu.hunk
+    const context = this.currentWorkingDiffContext()
+    if (!line || !hunk || !this.diff || !context) return
+    const requestId = this.diffRequestId
 
     // Find hunk and line indices
-    const hunkIndex = this.diff.hunks.indexOf(hunk);
-    const lineIndex = hunk.lines.indexOf(line);
-    if (hunkIndex === -1 || lineIndex === -1) return;
+    const hunkIndex = this.diff.hunks.indexOf(hunk)
+    const lineIndex = hunk.lines.indexOf(line)
+    if (hunkIndex === -1 || lineIndex === -1) return
 
-    this.contextMenu = { ...this.contextMenu, visible: false };
+    this.contextMenu = { ...this.contextMenu, visible: false }
 
     // Temporarily select just this line and stage it
-    const prevSelected = this.selectedLines;
-    this.selectedLines = new Set([this.getLineKey(hunkIndex, lineIndex)]);
+    const prevSelected = this.selectedLines
+    this.selectedLines = new Set([this.getLineKey(hunkIndex, lineIndex)])
     // A successful stage reloads the diff, which renumbers hunks and lines, so
     // the saved `${hunkIndex}-${lineIndex}` keys would point at different code.
     // Put the previous selection back only when nothing was applied.
-    if (
-      !(await this.stageSelectedLines()) &&
-      requestId === this.diffRequestId &&
-      this.isSameWorkingDiffContext(context)
-    ) {
-      this.selectedLines = prevSelected;
+    if (!(await this.stageSelectedLines()) && requestId === this.diffRequestId && this.isSameWorkingDiffContext(context)) {
+      this.selectedLines = prevSelected
     }
   }
 
@@ -2497,92 +2382,81 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    * Unstage a single line from context menu
    */
   private async handleContextUnstageLine(): Promise<void> {
-    const line = this.contextMenu.line;
-    const hunk = this.contextMenu.hunk;
-    const context = this.currentWorkingDiffContext();
-    if (!line || !hunk || !this.diff || !context) return;
-    const requestId = this.diffRequestId;
+    const line = this.contextMenu.line
+    const hunk = this.contextMenu.hunk
+    const context = this.currentWorkingDiffContext()
+    if (!line || !hunk || !this.diff || !context) return
+    const requestId = this.diffRequestId
 
     // Find hunk and line indices
-    const hunkIndex = this.diff.hunks.indexOf(hunk);
-    const lineIndex = hunk.lines.indexOf(line);
-    if (hunkIndex === -1 || lineIndex === -1) return;
+    const hunkIndex = this.diff.hunks.indexOf(hunk)
+    const lineIndex = hunk.lines.indexOf(line)
+    if (hunkIndex === -1 || lineIndex === -1) return
 
-    this.contextMenu = { ...this.contextMenu, visible: false };
+    this.contextMenu = { ...this.contextMenu, visible: false }
 
     // Temporarily select just this line and unstage it
-    const prevSelected = this.selectedLines;
-    this.selectedLines = new Set([this.getLineKey(hunkIndex, lineIndex)]);
+    const prevSelected = this.selectedLines
+    this.selectedLines = new Set([this.getLineKey(hunkIndex, lineIndex)])
     // A successful unstage reloads the diff, which renumbers hunks and lines,
     // so the saved `${hunkIndex}-${lineIndex}` keys would point at different
     // code. Put the previous selection back only when nothing was applied.
-    if (
-      !(await this.unstageSelectedLines()) &&
-      requestId === this.diffRequestId &&
-      this.isSameWorkingDiffContext(context)
-    ) {
-      this.selectedLines = prevSelected;
+    if (!(await this.unstageSelectedLines()) && requestId === this.diffRequestId && this.isSameWorkingDiffContext(context)) {
+      this.selectedLines = prevSelected
     }
   }
 
   private buildFlatLines(): void {
     if (!this.diff) {
-      this.flatLines = [];
-      return;
+      this.flatLines = []
+      return
     }
-    const items: FlatDiffItem[] = [];
+    const items: FlatDiffItem[] = []
     this.diff.hunks.forEach((hunk, hunkIndex) => {
-      items.push({ type: 'hunk-header', hunkIndex, header: hunk.header });
+      items.push({ type: 'hunk-header', hunkIndex, header: hunk.header })
       hunk.lines.forEach((line, lineIndex) => {
-        items.push({ type: 'line', hunkIndex, lineIndex, line });
-      });
-    });
-    this.flatLines = items;
-    this.virtualScrollManager.setTotalLines(items.length);
+        items.push({ type: 'line', hunkIndex, lineIndex, line })
+      })
+    })
+    this.flatLines = items
+    this.virtualScrollManager.setTotalLines(items.length)
   }
 
   private handleDiffScroll(e: Event): void {
-    const target = e.target as HTMLElement;
-    this.diffScrollTop = target.scrollTop;
-    this.requestUpdate();
+    const target = e.target as HTMLElement
+    this.diffScrollTop = target.scrollTop
+    this.requestUpdate()
   }
 
   private async handleLoadFullDiff(): Promise<void> {
     // Re-fetch the diff without the line cap, in place. Once loaded the diff is
     // no longer truncated, so the "Load full diff" banner disappears.
-    this.showFullDiff = true;
+    this.showFullDiff = true
     if (this.commitFile) {
-      await this.loadCommitDiff();
+      await this.loadCommitDiff()
     } else if (this.file) {
-      await this.loadWorkingDiff();
+      await this.loadWorkingDiff()
     }
   }
 
   private renderVirtualizedUnifiedView(): TemplateResult {
-    const contentHeight = this.virtualScrollManager.getContentHeight();
+    const contentHeight = this.virtualScrollManager.getContentHeight()
     const range: VisibleRange = this.virtualScrollManager.getVisibleRange({
       scrollTop: this.diffScrollTop,
       clientHeight: 600,
-    });
+    })
 
-    const visibleItems = this.flatLines.slice(range.startLine, range.endLine + 1);
-    const offsetY = range.startLine * DIFF_LINE_HEIGHT;
+    const visibleItems = this.flatLines.slice(range.startLine, range.endLine + 1)
+    const offsetY = range.startLine * DIFF_LINE_HEIGHT
 
     return html`
-      <div class="diff-virtualized-container ${this.lineSelectionMode ? 'line-selection-mode' : ''}"
-           @scroll=${this.handleDiffScroll}>
-        ${this.flatLines.length > 10000 ? html`
-          <div class="large-diff-info">
-            Large diff (${this.flatLines.length.toLocaleString(getAppLocale())} lines) -- virtualized for performance
-          </div>
-        ` : nothing}
+      <div class="diff-virtualized-container ${this.lineSelectionMode ? 'line-selection-mode' : ''}" @scroll=${this.handleDiffScroll}>
+        ${this.flatLines.length > 10000 ? html` <div class="large-diff-info">Large diff (${this.flatLines.length.toLocaleString(getAppLocale())} lines) -- virtualized for performance</div> ` : nothing}
         <div style="height: ${contentHeight}px; position: relative;">
-          <div style="position: absolute; top: ${offsetY}px; left: 0; right: 0;">
-            ${visibleItems.map((item) => this.renderVirtualizedItem(item))}
-          </div>
+          <div style="position: absolute; top: ${offsetY}px; left: 0; right: 0;">${visibleItems.map(item => this.renderVirtualizedItem(item))}</div>
         </div>
       </div>
-    `;
+    `
   }
 
   /**
@@ -2593,7 +2467,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    * DIFF_LINE_HEIGHT tall or the virtual scroll offsets drift.
    */
   private renderVirtualizedItem(item: FlatDiffItem): TemplateResult {
-    const hunk = this.diff?.hunks[item.hunkIndex];
+    const hunk = this.diff?.hunks[item.hunkIndex]
 
     if (item.type === 'hunk-header') {
       return html`
@@ -2604,46 +2478,48 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
           </div>
           <span class="line-origin"></span>
           <span class="line-content">${item.header}</span>
-          ${hunk
-            ? html`<div class="hunk-actions">${this.renderHunkActions(hunk, item.hunkIndex)}</div>`
-            : nothing}
+          ${hunk ? html`<div class="hunk-actions">${this.renderHunkActions(hunk, item.hunkIndex)}</div>` : nothing}
         </div>
-      `;
+      `
     }
 
-    const line = item.line!;
-    const lineIndex = item.lineIndex!;
-    const lineClass = this.getLineClass(line.origin);
-    const originChar = this.getOriginChar(line.origin);
-    const isSelectable = line.origin === 'addition' || line.origin === 'deletion';
-    const isSelected = this.isLineSelected(item.hunkIndex, lineIndex);
+    const line = item.line!
+    const lineIndex = item.lineIndex!
+    const lineClass = this.getLineClass(line.origin)
+    const originChar = this.getOriginChar(line.origin)
+    const isSelectable = line.origin === 'addition' || line.origin === 'deletion'
+    const isSelected = this.isLineSelected(item.hunkIndex, lineIndex)
 
     return html`
       <div
         class="line ${lineClass} ${isSelected ? 'selected' : ''}"
         style="min-height: ${DIFF_LINE_HEIGHT}px; line-height: ${DIFF_LINE_HEIGHT}px;"
         @contextmenu=${(e: MouseEvent) => {
-          if (hunk) this.handleLineContextMenu(e, line, hunk);
+          if (hunk) this.handleLineContextMenu(e, line, hunk)
         }}
         @click=${(e: MouseEvent) => {
           if (this.lineSelectionMode && isSelectable) {
-            e.preventDefault();
-            this.toggleLineSelection(item.hunkIndex, lineIndex, line);
+            e.preventDefault()
+            this.toggleLineSelection(item.hunkIndex, lineIndex, line)
           }
         }}
       >
-        ${this.lineSelectionMode && isSelectable ? html`
-          <input
-            type="checkbox"
-            class="line-checkbox"
-            .checked=${isSelected}
-            @change=${(e: Event) => {
-              e.stopPropagation();
-              this.toggleLineSelection(item.hunkIndex, lineIndex, line);
-            }}
-            @click=${(e: Event) => e.stopPropagation()}
-          />
-        ` : nothing}
+        ${
+          this.lineSelectionMode && isSelectable
+            ? html`
+                <input
+                  type="checkbox"
+                  class="line-checkbox"
+                  .checked=${isSelected}
+                  @change=${(e: Event) => {
+                    e.stopPropagation()
+                    this.toggleLineSelection(item.hunkIndex, lineIndex, line)
+                  }}
+                  @click=${(e: Event) => e.stopPropagation()}
+                />
+              `
+            : nothing
+        }
         <div class="line-numbers">
           <span class="line-no old">${line.oldLineNo ?? ''}</span>
           <span class="line-no new">${line.newLineNo ?? ''}</span>
@@ -2651,61 +2527,49 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
         <span class="line-origin">${originChar}</span>
         <span class="line-content">${this.renderHighlightedContent(line.content)}</span>
       </div>
-    `;
+    `
   }
 
   private renderLine(line: DiffLine, hunk: DiffHunk, hunkIndex: number, lineIndex: number) {
-    const lineClass = this.getLineClass(line.origin);
-    const originChar = this.getOriginChar(line.origin);
-    const isSelectable = line.origin === 'addition' || line.origin === 'deletion';
-    const isSelected = this.isLineSelected(hunkIndex, lineIndex);
+    const lineClass = this.getLineClass(line.origin)
+    const originChar = this.getOriginChar(line.origin)
+    const isSelectable = line.origin === 'addition' || line.origin === 'deletion'
+    const isSelected = this.isLineSelected(hunkIndex, lineIndex)
 
     const handleClick = (e: MouseEvent) => {
       if (this.lineSelectionMode && isSelectable) {
-        e.preventDefault();
-        this.toggleLineSelection(hunkIndex, lineIndex, line);
+        e.preventDefault()
+        this.toggleLineSelection(hunkIndex, lineIndex, line)
       }
-    };
+    }
 
     const handleCheckboxChange = (e: Event) => {
-      e.stopPropagation();
-      this.toggleLineSelection(hunkIndex, lineIndex, line);
-    };
+      e.stopPropagation()
+      this.toggleLineSelection(hunkIndex, lineIndex, line)
+    }
 
     // Check if this line has a word-diff pair
-    const pairs = this.getLinePairs(hunk);
-    const pairedLine = pairs.get(line);
-    let contentHtml: TemplateResult;
+    const pairs = this.getLinePairs(hunk)
+    const pairedLine = pairs.get(line)
+    let contentHtml: TemplateResult
 
     if (pairedLine && (line.origin === 'deletion' || line.origin === 'addition')) {
-      const delLine = line.origin === 'deletion' ? line : pairedLine;
-      const addLine = line.origin === 'addition' ? line : pairedLine;
-      const wordDiff = this.getWordDiff(delLine, addLine);
+      const delLine = line.origin === 'deletion' ? line : pairedLine
+      const addLine = line.origin === 'addition' ? line : pairedLine
+      const wordDiff = this.getWordDiff(delLine, addLine)
 
       if (line.origin === 'deletion') {
-        contentHtml = this.renderWordDiffContent(wordDiff.oldSegments, 'word-changed-del');
+        contentHtml = this.renderWordDiffContent(wordDiff.oldSegments, 'word-changed-del')
       } else {
-        contentHtml = this.renderWordDiffContent(wordDiff.newSegments, 'word-changed-add');
+        contentHtml = this.renderWordDiffContent(wordDiff.newSegments, 'word-changed-add')
       }
     } else {
-      contentHtml = this.renderHighlightedContent(line.content);
+      contentHtml = this.renderHighlightedContent(line.content)
     }
 
     return html`
-      <div
-        class="line ${lineClass} ${isSelected ? 'selected' : ''}"
-        @contextmenu=${(e: MouseEvent) => this.handleLineContextMenu(e, line, hunk)}
-        @click=${handleClick}
-      >
-        ${this.lineSelectionMode && isSelectable ? html`
-          <input
-            type="checkbox"
-            class="line-checkbox"
-            .checked=${isSelected}
-            @change=${handleCheckboxChange}
-            @click=${(e: Event) => e.stopPropagation()}
-          />
-        ` : nothing}
+      <div class="line ${lineClass} ${isSelected ? 'selected' : ''}" @contextmenu=${(e: MouseEvent) => this.handleLineContextMenu(e, line, hunk)} @click=${handleClick}>
+        ${this.lineSelectionMode && isSelectable ? html` <input type="checkbox" class="line-checkbox" .checked=${isSelected} @change=${handleCheckboxChange} @click=${(e: Event) => e.stopPropagation()} /> ` : nothing}
         <div class="line-numbers">
           <span class="line-no old">${line.oldLineNo ?? ''}</span>
           <span class="line-no new">${line.newLineNo ?? ''}</span>
@@ -2713,71 +2577,51 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
         <span class="line-origin">${originChar}</span>
         <span class="line-content">${contentHtml}</span>
       </div>
-    `;
+    `
   }
 
-  private renderWhitespaceOnlyLine(
-    delLine: DiffLine,
-    addLine: DiffLine,
-    hunk: DiffHunk,
-    hunkIndex: number,
-    delIndex: number,
-    addIndex: number,
-  ) {
-    const segments = computeInlineWhitespaceDiff(delLine.content, addLine.content);
-    const isDelSelected = this.isLineSelected(hunkIndex, delIndex);
-    const isAddSelected = this.isLineSelected(hunkIndex, addIndex);
-    const isSelected = isDelSelected || isAddSelected;
+  private renderWhitespaceOnlyLine(delLine: DiffLine, addLine: DiffLine, hunk: DiffHunk, hunkIndex: number, delIndex: number, addIndex: number) {
+    const segments = computeInlineWhitespaceDiff(delLine.content, addLine.content)
+    const isDelSelected = this.isLineSelected(hunkIndex, delIndex)
+    const isAddSelected = this.isLineSelected(hunkIndex, addIndex)
+    const isSelected = isDelSelected || isAddSelected
 
     const handleClick = (e: MouseEvent) => {
       if (this.lineSelectionMode) {
-        e.preventDefault();
+        e.preventDefault()
         // Toggle both underlying lines together
-        const newSelected = new Set(this.selectedLines);
-        const delKey = this.getLineKey(hunkIndex, delIndex);
-        const addKey = this.getLineKey(hunkIndex, addIndex);
+        const newSelected = new Set(this.selectedLines)
+        const delKey = this.getLineKey(hunkIndex, delIndex)
+        const addKey = this.getLineKey(hunkIndex, addIndex)
         if (isSelected) {
-          newSelected.delete(delKey);
-          newSelected.delete(addKey);
+          newSelected.delete(delKey)
+          newSelected.delete(addKey)
         } else {
-          newSelected.add(delKey);
-          newSelected.add(addKey);
+          newSelected.add(delKey)
+          newSelected.add(addKey)
         }
-        this.selectedLines = newSelected;
+        this.selectedLines = newSelected
       }
-    };
+    }
 
     const handleCheckboxChange = (e: Event) => {
-      e.stopPropagation();
-      const newSelected = new Set(this.selectedLines);
-      const delKey = this.getLineKey(hunkIndex, delIndex);
-      const addKey = this.getLineKey(hunkIndex, addIndex);
+      e.stopPropagation()
+      const newSelected = new Set(this.selectedLines)
+      const delKey = this.getLineKey(hunkIndex, delIndex)
+      const addKey = this.getLineKey(hunkIndex, addIndex)
       if (isSelected) {
-        newSelected.delete(delKey);
-        newSelected.delete(addKey);
+        newSelected.delete(delKey)
+        newSelected.delete(addKey)
       } else {
-        newSelected.add(delKey);
-        newSelected.add(addKey);
+        newSelected.add(delKey)
+        newSelected.add(addKey)
       }
-      this.selectedLines = newSelected;
-    };
+      this.selectedLines = newSelected
+    }
 
     return html`
-      <div
-        class="line code-ws-change ${isSelected ? 'selected' : ''}"
-        @contextmenu=${(e: MouseEvent) => this.handleLineContextMenu(e, addLine, hunk)}
-        @click=${handleClick}
-      >
-        ${this.lineSelectionMode ? html`
-          <input
-            type="checkbox"
-            class="line-checkbox"
-            style="display: inline-block"
-            .checked=${isSelected}
-            @change=${handleCheckboxChange}
-            @click=${(e: Event) => e.stopPropagation()}
-          />
-        ` : nothing}
+      <div class="line code-ws-change ${isSelected ? 'selected' : ''}" @contextmenu=${(e: MouseEvent) => this.handleLineContextMenu(e, addLine, hunk)} @click=${handleClick}>
+        ${this.lineSelectionMode ? html` <input type="checkbox" class="line-checkbox" style="display: inline-block" .checked=${isSelected} @change=${handleCheckboxChange} @click=${(e: Event) => e.stopPropagation()} /> ` : nothing}
         <div class="line-numbers">
           <span class="line-no old">${delLine.oldLineNo ?? ''}</span>
           <span class="line-no new">${addLine.newLineNo ?? ''}</span>
@@ -2785,7 +2629,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
         <span class="line-origin">~</span>
         <span class="line-content">${this.renderInlineWhitespaceContent(segments)}</span>
       </div>
-    `;
+    `
   }
 
   /**
@@ -2796,93 +2640,71 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    */
   private renderHunkActions(hunk: DiffHunk, hunkIndex: number) {
     // Only working-directory diffs can be staged (not commit diffs).
-    if (this.file === null || this.commitFile) return nothing;
-    const isStaged = this.file.isStaged;
+    if (this.file === null || this.commitFile) return nothing
+    const isStaged = this.file.isStaged
 
     return html`
-      ${this.lineSelectionMode ? html`
-        <button
-          class="stage-btn"
-          @click=${() => this.selectAllInHunk(hunkIndex)}
-          title="Select all lines in this hunk"
-        >
-          Select All
-        </button>
-      ` : nothing}
-      ${isStaged ? html`
-        <button
-          class="stage-btn unstage"
-          @click=${(e: Event) => this.handleUnstageHunk(hunk, e)}
-          ?disabled=${this.diffMutationInProgress}
-          title="Unstage this hunk"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="5" y1="12" x2="19" y2="12"></line>
-          </svg>
-          Unstage
-        </button>
-      ` : html`
-        <button
-          class="stage-btn stage"
-          @click=${(e: Event) => this.handleStageHunk(hunk, e)}
-          ?disabled=${this.diffMutationInProgress}
-          title="Stage this hunk"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="12" y1="5" x2="12" y2="19"></line>
-            <line x1="5" y1="12" x2="19" y2="12"></line>
-          </svg>
-          Stage
-        </button>
-      `}
-    `;
+      ${this.lineSelectionMode ? html` <button class="stage-btn" @click=${() => this.selectAllInHunk(hunkIndex)} title="Select all lines in this hunk">Select All</button> ` : nothing}
+      ${
+        isStaged
+          ? html`
+              <button class="stage-btn unstage" @click=${(e: Event) => this.handleUnstageHunk(hunk, e)} ?disabled=${this.diffMutationInProgress} title="Unstage this hunk">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+                Unstage
+              </button>
+            `
+          : html`
+              <button class="stage-btn stage" @click=${(e: Event) => this.handleStageHunk(hunk, e)} ?disabled=${this.diffMutationInProgress} title="Stage this hunk">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="12" y1="5" x2="12" y2="19"></line>
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+                Stage
+              </button>
+            `
+      }
+    `
   }
 
   private renderHunk(hunk: DiffHunk, hunkIndex: number) {
     // Only show stage/unstage button for working directory diffs (not commit diffs)
-    const showStageButton = this.file !== null && !this.commitFile;
-    const isActive = this.currentHunkIndex === hunkIndex;
+    const showStageButton = this.file !== null && !this.commitFile
+    const isActive = this.currentHunkIndex === hunkIndex
 
     // Find whitespace-only pairs for this hunk
-    const wsPairs = findWhitespaceOnlyPairs(hunk.lines);
-    const skipIndices = new Set(wsPairs.values());
+    const wsPairs = findWhitespaceOnlyPairs(hunk.lines)
+    const skipIndices = new Set(wsPairs.values())
 
     return html`
       <div class="hunk ${isActive ? 'active' : ''}">
-        ${hunkIndex > 0 ? html`
-          <div class="hunk-separator">
-            <div class="hunk-separator-line"></div>
-            ${showStageButton ? html`
-              <div class="hunk-separator-actions">
-                ${this.renderHunkActions(hunk, hunkIndex)}
-              </div>
-            ` : nothing}
-          </div>
-        ` : html`
-          ${showStageButton ? html`
-            <div class="hunk-separator" style="height: auto; padding: 2px var(--spacing-sm); justify-content: flex-end;">
-              ${this.renderHunkActions(hunk, hunkIndex)}
-            </div>
-          ` : nothing}
-        `}
+        ${
+          hunkIndex > 0
+            ? html`
+                <div class="hunk-separator">
+                  <div class="hunk-separator-line"></div>
+                  ${showStageButton ? html` <div class="hunk-separator-actions">${this.renderHunkActions(hunk, hunkIndex)}</div> ` : nothing}
+                </div>
+              `
+            : html` ${showStageButton ? html` <div class="hunk-separator" style="height: auto; padding: 2px var(--spacing-sm); justify-content: flex-end;">${this.renderHunkActions(hunk, hunkIndex)}</div> ` : nothing} `
+        }
         ${hunk.lines.map((line, lineIndex) => {
           // Skip addition lines that are part of a whitespace-only pair
-          if (skipIndices.has(lineIndex)) return nothing;
+          if (skipIndices.has(lineIndex)) return nothing
           // Render whitespace-only pairs as a merged line
           if (wsPairs.has(lineIndex)) {
-            const addIndex = wsPairs.get(lineIndex)!;
-            return this.renderWhitespaceOnlyLine(
-              line, hunk.lines[addIndex], hunk, hunkIndex, lineIndex, addIndex,
-            );
+            const addIndex = wsPairs.get(lineIndex)!
+            return this.renderWhitespaceOnlyLine(line, hunk.lines[addIndex], hunk, hunkIndex, lineIndex, addIndex)
           }
-          return this.renderLine(line, hunk, hunkIndex, lineIndex);
+          return this.renderLine(line, hunk, hunkIndex, lineIndex)
         })}
       </div>
-    `;
+    `
   }
 
   private convertToSplitLines(hunks: DiffHunk[]): SplitLine[] {
-    const splitLines: SplitLine[] = [];
+    const splitLines: SplitLine[] = []
 
     hunks.forEach((hunk, hunkIndex) => {
       // Add hunk separator as a special line
@@ -2893,19 +2715,19 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
         hunkIndex,
         leftIndex: null,
         rightIndex: null,
-      });
+      })
 
-      const deletions: Array<{ line: DiffLine; index: number }> = [];
-      const additions: Array<{ line: DiffLine; index: number }> = [];
+      const deletions: Array<{ line: DiffLine; index: number }> = []
+      const additions: Array<{ line: DiffLine; index: number }> = []
 
       const flushPending = () => {
         // Check for whitespace-only pairs while flushing
         while (deletions.length || additions.length) {
-          const del = deletions.shift() ?? null;
-          const add = additions.shift() ?? null;
+          const del = deletions.shift() ?? null
+          const add = additions.shift() ?? null
 
           if (del && add && isWhitespaceOnlyChange(del.line.content, add.line.content)) {
-            const segments = computeInlineWhitespaceDiff(del.line.content, add.line.content);
+            const segments = computeInlineWhitespaceDiff(del.line.content, add.line.content)
             splitLines.push({
               left: del.line,
               right: add.line,
@@ -2915,7 +2737,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
               hunkIndex,
               leftIndex: del.index,
               rightIndex: add.index,
-            });
+            })
           } else {
             splitLines.push({
               left: del?.line ?? null,
@@ -2924,19 +2746,19 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
               hunkIndex,
               leftIndex: del?.index ?? null,
               rightIndex: add?.index ?? null,
-            });
+            })
           }
         }
-      };
+      }
 
       hunk.lines.forEach((line, lineIndex) => {
         if (line.origin === 'deletion') {
-          deletions.push({ line, index: lineIndex });
+          deletions.push({ line, index: lineIndex })
         } else if (line.origin === 'addition') {
-          additions.push({ line, index: lineIndex });
+          additions.push({ line, index: lineIndex })
         } else {
           // Context line - flush any pending deletions/additions first
-          flushPending();
+          flushPending()
           // Add context line to both sides
           splitLines.push({
             left: line,
@@ -2945,15 +2767,15 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
             hunkIndex,
             leftIndex: lineIndex,
             rightIndex: lineIndex,
-          });
+          })
         }
-      });
+      })
 
       // Flush remaining deletions/additions
-      flushPending();
-    });
+      flushPending()
+    })
 
-    return splitLines;
+    return splitLines
   }
 
   /**
@@ -2963,21 +2785,19 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    */
   private renderSplitHunkSeparator(sl: SplitLine, side: 'left' | 'right') {
     // Only show stage/unstage button for working directory diffs (not commit diffs)
-    const showStageButton = this.file !== null && !this.commitFile;
+    const showStageButton = this.file !== null && !this.commitFile
 
     return html`
       <div class="hunk-separator-split">
         <div class="hunk-separator-line"></div>
-        ${side === 'right' && showStageButton
-          ? html`<div class="hunk-actions">${this.renderHunkActions(sl.hunk, sl.hunkIndex)}</div>`
-          : nothing}
+        ${side === 'right' && showStageButton ? html`<div class="hunk-actions">${this.renderHunkActions(sl.hunk, sl.hunkIndex)}</div>` : nothing}
       </div>
-    `;
+    `
   }
 
   private renderSplitLineCell(sl: SplitLine, side: 'left' | 'right') {
-    const line = side === 'left' ? sl.left : sl.right;
-    const lineIndex = side === 'left' ? sl.leftIndex : sl.rightIndex;
+    const line = side === 'left' ? sl.left : sl.right
+    const lineIndex = side === 'left' ? sl.leftIndex : sl.rightIndex
 
     if (!line) {
       return html`
@@ -2985,108 +2805,90 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
           <span class="split-line-no"></span>
           <span class="split-line-content"></span>
         </div>
-      `;
+      `
     }
 
     if (line.origin === 'hunk-header') {
-      return this.renderSplitHunkSeparator(sl, side);
+      return this.renderSplitHunkSeparator(sl, side)
     }
 
-    const lineNo = side === 'left' ? line.oldLineNo : line.newLineNo;
+    const lineNo = side === 'left' ? line.oldLineNo : line.newLineNo
 
     // A whitespace-only row is one change shown on both sides, so it selects
     // both of its underlying lines; every other row selects its own line.
-    const isSelectable = line.origin === 'addition' || line.origin === 'deletion';
+    const isSelectable = line.origin === 'addition' || line.origin === 'deletion'
     const keys: LineKey[] =
       sl.isWhitespaceOnly && sl.leftIndex !== null && sl.rightIndex !== null
         ? [this.getLineKey(sl.hunkIndex, sl.leftIndex), this.getLineKey(sl.hunkIndex, sl.rightIndex)]
         : isSelectable && lineIndex !== null
           ? [this.getLineKey(sl.hunkIndex, lineIndex)]
-          : [];
-    const isSelected = keys.some((k) => this.selectedLines.has(k));
+          : []
+    const isSelected = keys.some(k => this.selectedLines.has(k))
 
     const handleClick = (e: MouseEvent) => {
       if (this.lineSelectionMode && keys.length > 0) {
-        e.preventDefault();
-        this.toggleSplitRowSelection(keys);
+        e.preventDefault()
+        this.toggleSplitRowSelection(keys)
       }
-    };
+    }
 
     const handleCheckboxChange = (e: Event) => {
-      e.stopPropagation();
-      this.toggleSplitRowSelection(keys);
-    };
+      e.stopPropagation()
+      this.toggleSplitRowSelection(keys)
+    }
 
-    const checkbox = this.lineSelectionMode && keys.length > 0 ? html`
-      <input
-        type="checkbox"
-        class="line-checkbox"
-        style="display: inline-block"
-        .checked=${isSelected}
-        @change=${handleCheckboxChange}
-        @click=${(e: Event) => e.stopPropagation()}
-      />
-    ` : nothing;
+    const checkbox =
+      this.lineSelectionMode && keys.length > 0 ? html` <input type="checkbox" class="line-checkbox" style="display: inline-block" .checked=${isSelected} @change=${handleCheckboxChange} @click=${(e: Event) => e.stopPropagation()} /> ` : nothing
 
     if (sl.isWhitespaceOnly && sl.inlineSegments) {
       // Whitespace-only: show inline diff with yellow background
-      const filteredSegments = sl.inlineSegments.filter(s =>
-        side === 'left' ? s.type !== 'added' : s.type !== 'removed'
-      );
+      const filteredSegments = sl.inlineSegments.filter(s => (side === 'left' ? s.type !== 'added' : s.type !== 'removed'))
       return html`
-        <div
-          class="split-line code-ws-change ${isSelected ? 'selected' : ''}"
-          @contextmenu=${(e: MouseEvent) => this.handleLineContextMenu(e, line, sl.hunk)}
-          @click=${handleClick}
-        >
+        <div class="split-line code-ws-change ${isSelected ? 'selected' : ''}" @contextmenu=${(e: MouseEvent) => this.handleLineContextMenu(e, line, sl.hunk)} @click=${handleClick}>
           ${checkbox}
           <span class="split-line-no">${lineNo ?? ''}</span>
           <span class="split-line-content">${this.renderInlineWhitespaceContent(filteredSegments)}</span>
         </div>
-      `;
+      `
     }
 
-    let lineClass = '';
-    if (line.origin === 'deletion') lineClass = 'code-deletion';
-    else if (line.origin === 'addition') lineClass = 'code-addition';
+    let lineClass = ''
+    if (line.origin === 'deletion') lineClass = 'code-deletion'
+    else if (line.origin === 'addition') lineClass = 'code-addition'
 
     return html`
-      <div
-        class="split-line ${lineClass} ${isSelected ? 'selected' : ''}"
-        @contextmenu=${(e: MouseEvent) => this.handleLineContextMenu(e, line, sl.hunk)}
-        @click=${handleClick}
-      >
+      <div class="split-line ${lineClass} ${isSelected ? 'selected' : ''}" @contextmenu=${(e: MouseEvent) => this.handleLineContextMenu(e, line, sl.hunk)} @click=${handleClick}>
         ${checkbox}
         <span class="split-line-no">${lineNo ?? ''}</span>
         <span class="split-line-content">${this.renderHighlightedContent(line.content)}</span>
       </div>
-    `;
+    `
   }
 
   private renderSplitView() {
-    if (!this.diff) return nothing;
+    if (!this.diff) return nothing
 
     // Two blank panes are a dead end — say why there is nothing to compare.
     // Ignoring whitespace routinely empties a diff, so this is now reachable
     // from the toolbar, not just from a pure rename.
     if (this.diff.hunks.length === 0) {
-      return html`<div class="empty">${this.emptyDiffMessage}</div>`;
+      return html`<div class="empty">${this.emptyDiffMessage}</div>`
     }
 
-    const splitLines = this.convertToSplitLines(this.diff.hunks);
+    const splitLines = this.convertToSplitLines(this.diff.hunks)
 
     return html`
       <div class="split-container ${this.wordWrap ? 'word-wrap' : ''} ${this.lineSelectionMode ? 'line-selection-mode' : ''}">
         <div class="split-pane">
           <div class="split-pane-header">Original</div>
-          ${splitLines.map((sl) => this.renderSplitLineCell(sl, 'left'))}
+          ${splitLines.map(sl => this.renderSplitLineCell(sl, 'left'))}
         </div>
         <div class="split-pane">
           <div class="split-pane-header">Modified</div>
-          ${splitLines.map((sl) => this.renderSplitLineCell(sl, 'right'))}
+          ${splitLines.map(sl => this.renderSplitLineCell(sl, 'right'))}
         </div>
       </div>
-    `;
+    `
   }
 
   /**
@@ -3095,67 +2897,59 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    * unified, split and virtualized views alike.
    */
   private renderSelectionActions() {
-    if (!this.lineSelectionMode || this.selectedLines.size === 0) return nothing;
-    const isStaged = this.file?.isStaged ?? false;
+    if (!this.lineSelectionMode || this.selectedLines.size === 0) return nothing
+    const isStaged = this.file?.isStaged ?? false
 
     return html`
       <div class="selection-actions">
         <span class="selection-info">${this.selectedLines.size} line${this.selectedLines.size !== 1 ? 's' : ''} selected</span>
-        <button class="selection-btn" @click=${this.clearLineSelection}>
-          Clear
-        </button>
-        ${isStaged ? html`
-          <button
-            class="selection-btn primary"
-            @click=${this.unstageSelectedLines}
-            ?disabled=${this.diffMutationInProgress}
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="5" y1="12" x2="19" y2="12"></line>
-            </svg>
-            Unstage Selected
-          </button>
-        ` : html`
-          <button
-            class="selection-btn primary"
-            @click=${this.stageSelectedLines}
-            ?disabled=${this.diffMutationInProgress}
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="12" y1="5" x2="12" y2="19"></line>
-              <line x1="5" y1="12" x2="19" y2="12"></line>
-            </svg>
-            Stage Selected
-          </button>
-        `}
+        <button class="selection-btn" @click=${this.clearLineSelection}>Clear</button>
+        ${
+          isStaged
+            ? html`
+                <button class="selection-btn primary" @click=${this.unstageSelectedLines} ?disabled=${this.diffMutationInProgress}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                  </svg>
+                  Unstage Selected
+                </button>
+              `
+            : html`
+                <button class="selection-btn primary" @click=${this.stageSelectedLines} ?disabled=${this.diffMutationInProgress}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                  </svg>
+                  Stage Selected
+                </button>
+              `
+        }
       </div>
-    `;
+    `
   }
 
   private renderUnifiedView() {
-    if (!this.diff) return nothing;
+    if (!this.diff) return nothing
 
     // Use virtualized rendering for very large diffs
     if (this.virtualScrollManager.shouldVirtualize()) {
-      return this.renderVirtualizedUnifiedView();
+      return this.renderVirtualizedUnifiedView()
     }
 
     return html`
       <div class="diff-content ${this.wordWrap ? 'word-wrap' : ''} ${this.lineSelectionMode ? 'line-selection-mode' : ''}">
-        ${this.diff.hunks.length === 0
-          ? html`<div class="empty">${this.emptyDiffMessage}</div>`
-          : this.diff.hunks.map((hunk, i) => this.renderHunk(hunk, i))}
+        ${this.diff.hunks.length === 0 ? html`<div class="empty">${this.emptyDiffMessage}</div>` : this.diff.hunks.map((hunk, i) => this.renderHunk(hunk, i))}
       </div>
-    `;
+    `
   }
 
   private renderContextMenu() {
-    if (!this.contextMenu.visible) return nothing;
+    if (!this.contextMenu.visible) return nothing
 
-    const { x, y, line, hunk } = this.contextMenu;
-    const showStageButton = this.file !== null && !this.commitFile && hunk;
-    const isStaged = this.file?.isStaged ?? false;
-    const isChangeableLine = line && (line.origin === 'addition' || line.origin === 'deletion');
+    const { x, y, line, hunk } = this.contextMenu
+    const showStageButton = this.file !== null && !this.commitFile && hunk
+    const isStaged = this.file?.isStaged ?? false
+    const isChangeableLine = line && (line.origin === 'addition' || line.origin === 'deletion')
 
     return html`
       <div class="context-menu" style="left: ${x}px; top: ${y}px">
@@ -3173,105 +2967,97 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
           </svg>
           Copy line
         </button>
-        ${showStageButton && isChangeableLine ? html`
-          <div class="context-menu-divider"></div>
-          ${isStaged ? html`
-            <button
-              class="context-menu-item"
-              @click=${this.handleContextUnstageLine}
-              ?disabled=${this.diffMutationInProgress}
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <line x1="5" y1="12" x2="19" y2="12"></line>
-              </svg>
-              Unstage line
-            </button>
-          ` : html`
-            <button
-              class="context-menu-item"
-              @click=${this.handleContextStageLine}
-              ?disabled=${this.diffMutationInProgress}
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <line x1="12" y1="5" x2="12" y2="19"></line>
-                <line x1="5" y1="12" x2="19" y2="12"></line>
-              </svg>
-              Stage line
-            </button>
-          `}
-        ` : nothing}
-        ${showStageButton ? html`
-          <div class="context-menu-divider"></div>
-          ${isStaged ? html`
-            <button
-              class="context-menu-item"
-              @click=${this.handleContextUnstageHunk}
-              ?disabled=${this.diffMutationInProgress}
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <line x1="5" y1="12" x2="19" y2="12"></line>
-              </svg>
-              Unstage hunk
-            </button>
-          ` : html`
-            <button
-              class="context-menu-item"
-              @click=${this.handleContextStageHunk}
-              ?disabled=${this.diffMutationInProgress}
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <line x1="12" y1="5" x2="12" y2="19"></line>
-                <line x1="5" y1="12" x2="19" y2="12"></line>
-              </svg>
-              Stage hunk
-            </button>
-          `}
-        ` : nothing}
+        ${
+          showStageButton && isChangeableLine
+            ? html`
+                <div class="context-menu-divider"></div>
+                ${
+                  isStaged
+                    ? html`
+                        <button class="context-menu-item" @click=${this.handleContextUnstageLine} ?disabled=${this.diffMutationInProgress}>
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="5" y1="12" x2="19" y2="12"></line>
+                          </svg>
+                          Unstage line
+                        </button>
+                      `
+                    : html`
+                        <button class="context-menu-item" @click=${this.handleContextStageLine} ?disabled=${this.diffMutationInProgress}>
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="12" y1="5" x2="12" y2="19"></line>
+                            <line x1="5" y1="12" x2="19" y2="12"></line>
+                          </svg>
+                          Stage line
+                        </button>
+                      `
+                }
+              `
+            : nothing
+        }
+        ${
+          showStageButton
+            ? html`
+                <div class="context-menu-divider"></div>
+                ${
+                  isStaged
+                    ? html`
+                        <button class="context-menu-item" @click=${this.handleContextUnstageHunk} ?disabled=${this.diffMutationInProgress}>
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="5" y1="12" x2="19" y2="12"></line>
+                          </svg>
+                          Unstage hunk
+                        </button>
+                      `
+                    : html`
+                        <button class="context-menu-item" @click=${this.handleContextStageHunk} ?disabled=${this.diffMutationInProgress}>
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="12" y1="5" x2="12" y2="19"></line>
+                            <line x1="5" y1="12" x2="19" y2="12"></line>
+                          </svg>
+                          Stage hunk
+                        </button>
+                      `
+                }
+              `
+            : nothing
+        }
       </div>
-    `;
+    `
   }
 
   render() {
     if (!this.file && !this.commitFile) {
-      return html`<div class="empty">No file selected</div>`;
+      return html`<div class="empty">No file selected</div>`
     }
 
     // A conflicted file's working-tree content is git's marker text — never
     // show it as a diff or free-text edit. Route to the merge editor instead.
     if (this.isConflicted) {
-      return this.renderConflictedNotice();
+      return this.renderConflictedNotice()
     }
 
     if (this.loading) {
-      return html`<div class="loading">Loading diff...</div>`;
+      return html`<div class="loading">Loading diff...</div>`
     }
 
     if (this.error) {
-      return html`<div class="error">${this.error}</div>`;
+      return html`<div class="error">${this.error}</div>`
     }
 
     if (!this.diff) {
-      return html`<div class="empty">No changes to display</div>`;
+      return html`<div class="empty">No changes to display</div>`
     }
 
     if (this.diff.isBinary && !this.diff.isImage) {
-      return html`<div class="binary-notice">Binary file - cannot display diff</div>`;
+      return html`<div class="binary-notice">Binary file - cannot display diff</div>`
     }
 
     // Render image diff component for image files
     if (this.diff.isImage) {
-      const filePath = this.commitFile?.filePath ?? this.file?.path ?? '';
-      const staged = this.file?.isStaged ?? false;
-      const commitOid = this.commitFile?.commitOid;
-      return html`
-        <gn-image-diff
-          .repoPath=${this.repositoryPath}
-          .filePath=${filePath}
-          .status=${this.diff.status}
-          .staged=${staged}
-          .commitOid=${commitOid}
-        ></gn-image-diff>
-      `;
+      const filePath = this.commitFile?.filePath ?? this.file?.path ?? ''
+      const staged = this.file?.isStaged ?? false
+      const commitOid = this.commitFile?.commitOid
+      return html` <gn-image-diff .repoPath=${this.repositoryPath} .filePath=${filePath} .status=${this.diff.status} .staged=${staged} .commitOid=${commitOid}></gn-image-diff> `
     }
 
     // Render edit mode
@@ -3282,12 +3068,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
             <span class="file-status ${this.diff.status}">${this.diff.status}</span>
             <span class="file-path">${this.file?.path ?? ''}</span>
           </div>
-          <button
-            class="edit-btn active"
-            @click=${() => void this.toggleEditMode()}
-            ?disabled=${this.saving}
-            title="Exit edit mode"
-          >
+          <button class="edit-btn active" @click=${() => void this.toggleEditMode()} ?disabled=${this.saving} title="Exit edit mode">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
               <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
@@ -3295,36 +3076,15 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
             Editing
           </button>
         </div>
-        ${this.hasChanges
-          ? html`<div class="edit-indicator">Unsaved changes (Ctrl+S to save, Esc to cancel)</div>`
-          : nothing}
+        ${this.hasChanges ? html`<div class="edit-indicator">Unsaved changes (Ctrl+S to save, Esc to cancel)</div>` : nothing}
         <div class="editor-container">
           <div class="editor-toolbar">
-            <button
-              class="cancel-btn"
-              @click=${() => void this.cancelEdit()}
-              ?disabled=${this.saving}
-            >
-              Cancel
-            </button>
-            <button
-              class="save-btn"
-              @click=${this.saveEdit}
-              ?disabled=${!this.hasChanges || this.saving}
-            >
-              ${this.saving ? 'Saving...' : 'Save'}
-            </button>
+            <button class="cancel-btn" @click=${() => void this.cancelEdit()} ?disabled=${this.saving}>Cancel</button>
+            <button class="save-btn" @click=${this.saveEdit} ?disabled=${!this.hasChanges || this.saving}>${this.saving ? 'Saving...' : 'Save'}</button>
           </div>
-          <textarea
-            class="editor-textarea"
-            .value=${this.editContent}
-            @input=${this.handleEditorChange}
-            @keydown=${this.handleEditorKeydown}
-            ?disabled=${this.saving}
-            spellcheck="false"
-          ></textarea>
+          <textarea class="editor-textarea" .value=${this.editContent} @input=${this.handleEditorChange} @keydown=${this.handleEditorKeydown} ?disabled=${this.saving} spellcheck="false"></textarea>
         </div>
-      `;
+      `
     }
 
     return html`
@@ -3337,86 +3097,66 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
           </div>
         </div>
         <div class="view-controls">
-          ${this.hasDiffTool ? html`
-            <button
-              class="view-btn"
-              @click=${this.handleOpenDiffTool}
-              ?disabled=${this.launchingDiffTool}
-              title="Open in external diff tool"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-                <polyline points="15 3 21 3 21 9"></polyline>
-                <line x1="10" y1="14" x2="21" y2="3"></line>
-              </svg>
-            </button>
-          ` : nothing}
-          ${this.file && !this.commitFile ? html`
-            <button
-              class="view-btn ${this.lineSelectionMode ? 'active' : ''}"
-              @click=${this.toggleLineSelectionMode}
-              title="Toggle line selection mode for staging individual lines"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M9 11l3 3L22 4"></path>
-                <path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"></path>
-              </svg>
-            </button>
-          ` : nothing}
-          ${this.totalHunks > 1 ? html`
-            <div class="hunk-nav">
-              <button
-                class="view-btn"
-                @click=${this.goToPrevHunk}
-                title="Previous change (Alt+Up)"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="18 15 12 9 6 15"></polyline>
-                </svg>
-              </button>
-              <span class="hunk-counter">${this.currentHunkIndex + 1}/${this.totalHunks}</span>
-              <button
-                class="view-btn"
-                @click=${this.goToNextHunk}
-                title="Next change (Alt+Down)"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="6 9 12 15 18 9"></polyline>
-                </svg>
-              </button>
-            </div>
-          ` : nothing}
-          ${this.canEdit
-            ? html`
-                <button
-                  class="edit-btn"
-                  @click=${this.toggleEditMode}
-                  title="Edit file"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
-                    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-                  </svg>
-                  Edit
-                </button>
-              `
-            : nothing}
-          <div class="diff-option">
-            <select
-              id="diff-ignore-whitespace"
-              class="diff-whitespace-select"
-              aria-label="Whitespace handling"
-              title="How whitespace-only changes are treated in this diff"
-              .value=${this.ignoreWhitespace}
-              @change=${this.handleIgnoreWhitespaceChange}
-            >
-              ${DIFF_WHITESPACE_MODES.map(
-                (mode) => html`
-                  <option value=${mode.value} ?selected=${mode.value === this.ignoreWhitespace}>
-                    ${mode.label}
-                  </option>
+          ${
+            this.hasDiffTool
+              ? html`
+                  <button class="view-btn" @click=${this.handleOpenDiffTool} ?disabled=${this.launchingDiffTool} title="Open in external diff tool">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                      <polyline points="15 3 21 3 21 9"></polyline>
+                      <line x1="10" y1="14" x2="21" y2="3"></line>
+                    </svg>
+                  </button>
                 `
-              )}
+              : nothing
+          }
+          ${
+            this.file && !this.commitFile
+              ? html`
+                  <button class="view-btn ${this.lineSelectionMode ? 'active' : ''}" @click=${this.toggleLineSelectionMode} title="Toggle line selection mode for staging individual lines">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M9 11l3 3L22 4"></path>
+                      <path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"></path>
+                    </svg>
+                  </button>
+                `
+              : nothing
+          }
+          ${
+            this.totalHunks > 1
+              ? html`
+                  <div class="hunk-nav">
+                    <button class="view-btn" @click=${this.goToPrevHunk} title="Previous change (Alt+Up)">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polyline points="18 15 12 9 6 15"></polyline>
+                      </svg>
+                    </button>
+                    <span class="hunk-counter">${this.currentHunkIndex + 1}/${this.totalHunks}</span>
+                    <button class="view-btn" @click=${this.goToNextHunk} title="Next change (Alt+Down)">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                      </svg>
+                    </button>
+                  </div>
+                `
+              : nothing
+          }
+          ${
+            this.canEdit
+              ? html`
+                  <button class="edit-btn" @click=${this.toggleEditMode} title="Edit file">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                      <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                    </svg>
+                    Edit
+                  </button>
+                `
+              : nothing
+          }
+          <div class="diff-option">
+            <select id="diff-ignore-whitespace" class="diff-whitespace-select" aria-label="Whitespace handling" title="How whitespace-only changes are treated in this diff" .value=${this.ignoreWhitespace} @change=${this.handleIgnoreWhitespaceChange}>
+              ${DIFF_WHITESPACE_MODES.map(mode => html` <option value=${mode.value} ?selected=${mode.value === this.ignoreWhitespace}>${mode.label}</option> `)}
             </select>
           </div>
           <div class="diff-option">
@@ -3435,11 +3175,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
               @change=${this.handleContextLinesChange}
             />
           </div>
-          <button
-            class="view-btn ${this.wordWrap ? 'active' : ''}"
-            @click=${this.toggleWordWrap}
-            title="Toggle word wrap"
-          >
+          <button class="view-btn ${this.wordWrap ? 'active' : ''}" @click=${this.toggleWordWrap} title="Toggle word wrap">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="3" y1="6" x2="21" y2="6"></line>
               <line x1="3" y1="12" x2="15" y2="12"></line>
@@ -3447,22 +3183,14 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
               <polyline points="12 15 9 18 12 21"></polyline>
             </svg>
           </button>
-          <button
-            class="view-btn ${this.viewMode === 'unified' ? 'active' : ''}"
-            @click=${() => this.setViewMode('unified')}
-            title="Unified view"
-          >
+          <button class="view-btn ${this.viewMode === 'unified' ? 'active' : ''}" @click=${() => this.setViewMode('unified')} title="Unified view">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="3" y="3" width="18" height="18" rx="2"></rect>
               <line x1="3" y1="9" x2="21" y2="9"></line>
               <line x1="3" y1="15" x2="21" y2="15"></line>
             </svg>
           </button>
-          <button
-            class="view-btn ${this.viewMode === 'split' ? 'active' : ''}"
-            @click=${() => this.setViewMode('split')}
-            title="Split view"
-          >
+          <button class="view-btn ${this.viewMode === 'split' ? 'active' : ''}" @click=${() => this.setViewMode('split')} title="Split view">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="3" y="3" width="18" height="18" rx="2"></rect>
               <line x1="12" y1="3" x2="12" y2="21"></line>
@@ -3470,34 +3198,37 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
           </button>
         </div>
       </div>
-      ${this.hasPartialStaging && this.file && !this.file.isStaged
-        ? html`
-            <div class="partial-staging-info">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="10"></circle>
-                <line x1="12" y1="8" x2="12" y2="12"></line>
-                <line x1="12" y1="16" x2="12.01" y2="16"></line>
-              </svg>
-              This file has staged changes that will be included in the next commit.
-            </div>
-          `
-        : nothing}
-      ${this.diff?.truncated ? html`
-        <div class="large-diff-info">
-          Showing first ${this.diff.hunks.reduce((sum, h) => sum + h.lines.length, 0).toLocaleString(getAppLocale())} of ${this.diff.totalLines?.toLocaleString(getAppLocale()) ?? 'many'} lines
-          <button class="btn-link" @click=${this.handleLoadFullDiff}>Load full diff</button>
-        </div>
-      ` : nothing}
-      ${this.renderSelectionActions()}
-      ${this.viewMode === 'split' ? this.renderSplitView() : this.renderUnifiedView()}
-      ${this.renderContextMenu()}
-    `;
+      ${
+        this.hasPartialStaging && this.file && !this.file.isStaged
+          ? html`
+              <div class="partial-staging-info">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <line x1="12" y1="8" x2="12" y2="12"></line>
+                  <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                </svg>
+                This file has staged changes that will be included in the next commit.
+              </div>
+            `
+          : nothing
+      }
+      ${
+        this.diff?.truncated
+          ? html`
+              <div class="large-diff-info">
+                Showing first ${this.diff.hunks.reduce((sum, h) => sum + h.lines.length, 0).toLocaleString(getAppLocale())} of ${this.diff.totalLines?.toLocaleString(getAppLocale()) ?? 'many'} lines
+                <button class="btn-link" @click=${this.handleLoadFullDiff}>Load full diff</button>
+              </div>
+            `
+          : nothing
+      }
+      ${this.renderSelectionActions()} ${this.viewMode === 'split' ? this.renderSplitView() : this.renderUnifiedView()} ${this.renderContextMenu()}
+    `
   }
-
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-diff-view': GnDiffView;
+    'gn-diff-view': GnDiffView
   }
 }

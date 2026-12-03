@@ -24,49 +24,45 @@
  */
 
 /** Fewest lanes the column keeps visible, whatever the text columns need */
-export const MIN_VISIBLE_LANES = 3;
+export const MIN_VISIBLE_LANES = 3
 
 /** Few lanes kept visible by the automatic width for wide histories */
-export const DEFAULT_VISIBLE_LANES = 8;
+export const DEFAULT_VISIBLE_LANES = 8
 
 /** Adaptive default width for the lane column */
-export function computeAutoGraphColumnWidth(
-  _canvasWidth: number,
-  laneWidth: number,
-  maxLane: number
-): number {
-  const fullLaneWidth = (Math.max(0, maxLane) + 1) * laneWidth;
-  return Math.min(fullLaneWidth, DEFAULT_VISIBLE_LANES * laneWidth);
+export function computeAutoGraphColumnWidth(_canvasWidth: number, laneWidth: number, maxLane: number): number {
+  const fullLaneWidth = (Math.max(0, maxLane) + 1) * laneWidth
+  return Math.min(fullLaneWidth, DEFAULT_VISIBLE_LANES * laneWidth)
 }
 
 export interface GraphColumnParams {
   /** Highest lane number in the layout */
-  maxLane: number;
+  maxLane: number
   /** Width of one lane in pixels */
-  laneWidth: number;
+  laneWidth: number
   /** Screen x of the column's left edge */
-  left: number;
+  left: number
   /** Width the user (or the automatic default) asked for */
-  preferredWidth: number;
+  preferredWidth: number
   /**
    * Hard cap that keeps the text columns at their minimum widths. May be
    * smaller than `MIN_VISIBLE_LANES` lanes on tiny canvases; the lane
    * minimum wins then.
    */
-  maxWidth: number;
+  maxWidth: number
 }
 
 export interface GraphColumnLayout {
   /** Screen x of the column's left edge */
-  left: number;
+  left: number
   /** Screen x of the column's right edge (text columns start after this) */
-  right: number;
+  right: number
   /** On-screen width of the lane area */
-  width: number;
+  width: number
   /** Width of every lane laid side by side */
-  fullLaneWidth: number;
+  fullLaneWidth: number
   /** Largest valid `scrollLeft`; 0 when every lane fits */
-  maxScrollLeft: number;
+  maxScrollLeft: number
 }
 
 /**
@@ -74,11 +70,11 @@ export interface GraphColumnLayout {
  * narrow graphs look exactly as they did before the cap existed.
  */
 export function computeGraphColumnLayout(params: GraphColumnParams): GraphColumnLayout {
-  const { maxLane, laneWidth, left, preferredWidth, maxWidth } = params;
-  const fullLaneWidth = (Math.max(0, maxLane) + 1) * laneWidth;
-  const minWidth = Math.min(fullLaneWidth, MIN_VISIBLE_LANES * laneWidth);
-  const capped = Math.min(fullLaneWidth, preferredWidth, maxWidth);
-  const width = Math.max(minWidth, Math.floor(capped));
+  const { maxLane, laneWidth, left, preferredWidth, maxWidth } = params
+  const fullLaneWidth = (Math.max(0, maxLane) + 1) * laneWidth
+  const minWidth = Math.min(fullLaneWidth, MIN_VISIBLE_LANES * laneWidth)
+  const capped = Math.min(fullLaneWidth, preferredWidth, maxWidth)
+  const width = Math.max(minWidth, Math.floor(capped))
 
   return {
     left,
@@ -86,13 +82,13 @@ export function computeGraphColumnLayout(params: GraphColumnParams): GraphColumn
     width,
     fullLaneWidth,
     maxScrollLeft: Math.max(0, fullLaneWidth - width),
-  };
+  }
 }
 
 /** Clamp a scroll offset into the column's valid range */
 export function clampScrollLeft(layout: GraphColumnLayout, scrollLeft: number): number {
-  if (!Number.isFinite(scrollLeft)) return layout.maxScrollLeft;
-  return Math.max(0, Math.min(scrollLeft, layout.maxScrollLeft));
+  if (!Number.isFinite(scrollLeft)) return layout.maxScrollLeft
+  return Math.max(0, Math.min(scrollLeft, layout.maxScrollLeft))
 }
 
 /**
@@ -104,46 +100,31 @@ export function clampScrollLeft(layout: GraphColumnLayout, scrollLeft: number): 
  * @param previousMaxScrollLeft The old layout's `maxScrollLeft`
  * @param scaleX Ratio of new to old lane width (1 when unchanged)
  */
-export function reconcileScrollLeft(
-  layout: GraphColumnLayout,
-  scrollLeft: number,
-  previousMaxScrollLeft: number,
-  scaleX = 1
-): number {
-  const wasHome = scrollLeft >= previousMaxScrollLeft - 0.5;
-  if (wasHome) return layout.maxScrollLeft;
-  return clampScrollLeft(layout, scrollLeft * scaleX);
+export function reconcileScrollLeft(layout: GraphColumnLayout, scrollLeft: number, previousMaxScrollLeft: number, scaleX = 1): number {
+  const wasHome = scrollLeft >= previousMaxScrollLeft - 0.5
+  if (wasHome) return layout.maxScrollLeft
+  return clampScrollLeft(layout, scrollLeft * scaleX)
 }
 
 /** Screen x of a lane's centre for the given scroll offset */
-export function laneScreenX(
-  layout: GraphColumnLayout,
-  laneWidth: number,
-  maxLane: number,
-  lane: number,
-  scrollLeft: number
-): number {
-  return layout.left + (maxLane - lane) * laneWidth + laneWidth / 2 - scrollLeft;
+export function laneScreenX(layout: GraphColumnLayout, laneWidth: number, maxLane: number, lane: number, scrollLeft: number): number {
+  return layout.left + (maxLane - lane) * laneWidth + laneWidth / 2 - scrollLeft
 }
 
 /**
  * How many whole lanes are scrolled out of view on each side. Drives the
  * "N more" hints in the column header.
  */
-export function hiddenLaneCounts(
-  layout: GraphColumnLayout,
-  laneWidth: number,
-  scrollLeft: number
-): { left: number; right: number } {
-  if (layout.maxScrollLeft === 0 || laneWidth <= 0) return { left: 0, right: 0 };
-  const clamped = clampScrollLeft(layout, scrollLeft);
+export function hiddenLaneCounts(layout: GraphColumnLayout, laneWidth: number, scrollLeft: number): { left: number; right: number } {
+  if (layout.maxScrollLeft === 0 || laneWidth <= 0) return { left: 0, right: 0 }
+  const clamped = clampScrollLeft(layout, scrollLeft)
   return {
     left: Math.floor(clamped / laneWidth + 1e-6),
     right: Math.floor((layout.maxScrollLeft - clamped) / laneWidth + 1e-6),
-  };
+  }
 }
 
 /** Whether a screen x falls inside the column (where lanes are painted) */
 export function isInsideGraphColumn(layout: GraphColumnLayout, x: number): boolean {
-  return x >= layout.left && x <= layout.right;
+  return x >= layout.left && x <= layout.right
 }

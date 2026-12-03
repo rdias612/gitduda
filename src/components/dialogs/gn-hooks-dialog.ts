@@ -3,24 +3,15 @@
  * Manage git hooks: view, edit, create, delete, enable/disable
  */
 
-import { localized } from '@lit/localize';
-import { getAppLocale } from '../../i18n/index.ts';
-import { LitElement, html, css, nothing } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import {
-  getHooks,
-  getHook,
-  saveHook,
-  deleteHook,
-  toggleHook,
-  getHookExecutionLogs,
-  clearHookExecutionLogs,
-} from '../../services/git.service.ts';
-import type { GitHook, HookExecutionLog } from '../../services/git.service.ts';
-import { showToast } from '../../services/notification.service.ts';
-import { showConfirm } from '../../services/dialog.service.ts';
-import { pushOverlay, removeOverlay, isTopOverlay } from '../../utils/overlay-stack.ts';
+import { localized } from '@lit/localize'
+import { css, html, LitElement, nothing } from 'lit'
+import { customElement, property, state } from 'lit/decorators.js'
+import { getAppLocale } from '../../i18n/index.ts'
+import { showConfirm } from '../../services/dialog.service.ts'
+import { clearHookExecutionLogs, deleteHook, getHook, getHookExecutionLogs, getHooks, saveHook, toggleHook, type GitHook, type HookExecutionLog } from '../../services/git.service.ts'
+import { showToast } from '../../services/notification.service.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
 
 const HOOK_TEMPLATES: Record<string, string> = {
   'pre-commit': `#!/bin/sh
@@ -92,7 +83,7 @@ fi
 echo "All tests passed."
 exit 0
 `,
-};
+}
 
 @customElement('gn-hooks-dialog')
 @localized()
@@ -584,7 +575,8 @@ export class GnHooksDialog extends LitElement {
       }
 
       /* Loading / empty states */
-      .loading, .empty {
+      .loading,
+      .empty {
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -832,21 +824,21 @@ export class GnHooksDialog extends LitElement {
         overflow-y: auto;
       }
     `,
-  ];
+  ]
 
-  @property({ type: Boolean, reflect: true }) open = false;
-  @property({ type: String }) repoPath = '';
+  @property({ type: Boolean, reflect: true }) open = false
+  @property({ type: String }) repoPath = ''
 
-  @state() private hooks: GitHook[] = [];
-  @state() private executionLogs: HookExecutionLog[] = [];
-  @state() private collapsedLogIds = new Set<string>();
-  @state() private clearingLogs = false;
-  @state() private selectedHook: GitHook | null = null;
-  @state() private editContent = '';
-  @state() private loading = false;
-  @state() private saving = false;
-  @state() private hasUnsavedChanges = false;
-  @state() private confirmingDelete: string | null = null;
+  @state() private hooks: GitHook[] = []
+  @state() private executionLogs: HookExecutionLog[] = []
+  @state() private collapsedLogIds = new Set<string>()
+  @state() private clearingLogs = false
+  @state() private selectedHook: GitHook | null = null
+  @state() private editContent = ''
+  @state() private loading = false
+  @state() private saving = false
+  @state() private hasUnsavedChanges = false
+  @state() private confirmingDelete: string | null = null
 
   /**
    * Repo captured when the dialog opened. `repoPath` is live-bound to the
@@ -857,11 +849,11 @@ export class GnHooksDialog extends LitElement {
    * hooks in the other repository. `.git/hooks` is untracked: like the clean
    * dialog's untracked files, there is no trash and no recovery path.
    */
-  private pinnedRepoPath = '';
+  private pinnedRepoPath = ''
 
   /** The repo this dialog is pinned to while open, or null when closed. */
   public get pinnedRepositoryPathIfOpen(): string | null {
-    return this.open ? this.pinnedRepoPath : null;
+    return this.open ? this.pinnedRepoPath : null
   }
 
   /**
@@ -869,375 +861,363 @@ export class GnHooksDialog extends LitElement {
    * not report "hooks closed" over a write still landing on disk.
    */
   public get operationInFlight(): boolean {
-    return this.saving || this.clearingLogs;
+    return this.saving || this.clearingLogs
   }
 
   async updated(changedProps: Map<string, unknown>): Promise<void> {
     // Announce/withdraw overlay ownership of Escape.
     if (changedProps.has('open')) {
-      if (this.open) { pushOverlay(this); } else { removeOverlay(this); }
+      if (this.open) {
+        pushOverlay(this)
+      } else {
+        removeOverlay(this)
+      }
     }
     if (changedProps.has('open') && this.open) {
-      this.pinnedRepoPath = this.repoPath;
-      await this.loadHooks();
+      this.pinnedRepoPath = this.repoPath
+      await this.loadHooks()
     }
   }
 
   private async loadHooks(): Promise<void> {
-    if (!this.pinnedRepoPath) return;
-    const targetRepo = this.pinnedRepoPath;
+    if (!this.pinnedRepoPath) return
+    const targetRepo = this.pinnedRepoPath
 
-    this.loading = true;
-    this.hooks = [];
-    this.executionLogs = [];
-    this.collapsedLogIds = new Set();
-    this.selectedHook = null;
-    this.editContent = '';
-    this.hasUnsavedChanges = false;
-    this.confirmingDelete = null;
+    this.loading = true
+    this.hooks = []
+    this.executionLogs = []
+    this.collapsedLogIds = new Set()
+    this.selectedHook = null
+    this.editContent = ''
+    this.hasUnsavedChanges = false
+    this.confirmingDelete = null
 
     try {
-      const [logsResult, result] = await Promise.all([
-        getHookExecutionLogs(targetRepo),
-        getHooks(targetRepo),
-      ]);
+      const [logsResult, result] = await Promise.all([getHookExecutionLogs(targetRepo), getHooks(targetRepo)])
 
-      if (targetRepo !== this.pinnedRepoPath) return;
+      if (targetRepo !== this.pinnedRepoPath) return
 
       if (logsResult.success && Array.isArray(logsResult.data)) {
-        this.executionLogs = logsResult.data;
+        this.executionLogs = logsResult.data
       } else if (!logsResult.success) {
-        showToast(logsResult.error?.message || 'Failed to load hook execution logs', 'error');
+        showToast(logsResult.error?.message || 'Failed to load hook execution logs', 'error')
       }
 
       if (result.success && result.data) {
-        this.hooks = result.data;
+        this.hooks = result.data
       } else if (!result.success) {
-        showToast(result.error?.message || 'Failed to load hooks', 'error');
+        showToast(result.error?.message || 'Failed to load hooks', 'error')
       }
     } catch (err) {
       if (targetRepo === this.pinnedRepoPath) {
-        console.error('Failed to load hooks:', err);
-        showToast('Failed to load hooks', 'error');
+        console.error('Failed to load hooks:', err)
+        showToast('Failed to load hooks', 'error')
       }
     } finally {
       if (targetRepo === this.pinnedRepoPath) {
-        this.loading = false;
+        this.loading = false
       }
     }
   }
 
   private async loadExecutionLogs(): Promise<void> {
-    if (!this.pinnedRepoPath) return;
-    const targetRepo = this.pinnedRepoPath;
+    if (!this.pinnedRepoPath) return
+    const targetRepo = this.pinnedRepoPath
 
     try {
-      const result = await getHookExecutionLogs(targetRepo);
-      if (targetRepo !== this.pinnedRepoPath) return;
+      const result = await getHookExecutionLogs(targetRepo)
+      if (targetRepo !== this.pinnedRepoPath) return
       if (result.success && Array.isArray(result.data)) {
-        this.executionLogs = result.data;
+        this.executionLogs = result.data
       } else if (!result.success) {
-        showToast(result.error?.message || 'Failed to load hook execution logs', 'error');
+        showToast(result.error?.message || 'Failed to load hook execution logs', 'error')
       }
     } catch (err) {
       if (targetRepo === this.pinnedRepoPath) {
-        console.error('Failed to load hook execution logs:', err);
-        showToast('Failed to load hook execution logs', 'error');
+        console.error('Failed to load hook execution logs:', err)
+        showToast('Failed to load hook execution logs', 'error')
       }
     }
   }
 
   private async handleClearLogs(): Promise<void> {
-    if (!this.pinnedRepoPath || this.clearingLogs) return;
+    if (!this.pinnedRepoPath || this.clearingLogs) return
 
-    this.clearingLogs = true;
+    this.clearingLogs = true
     try {
-      const result = await clearHookExecutionLogs(this.pinnedRepoPath);
+      const result = await clearHookExecutionLogs(this.pinnedRepoPath)
       if (result.success) {
-        this.executionLogs = [];
-        this.collapsedLogIds = new Set();
-        await this.loadExecutionLogs();
-        showToast('Hook execution logs cleared', 'success');
+        this.executionLogs = []
+        this.collapsedLogIds = new Set()
+        await this.loadExecutionLogs()
+        showToast('Hook execution logs cleared', 'success')
       } else {
-        showToast(
-          `Failed to clear hook execution logs: ${result.error?.message ?? 'Unknown error'}`,
-          'error',
-        );
+        showToast(`Failed to clear hook execution logs: ${result.error?.message ?? 'Unknown error'}`, 'error')
       }
     } catch (err) {
-      console.error('Failed to clear hook execution logs:', err);
-      showToast('Failed to clear hook execution logs', 'error');
+      console.error('Failed to clear hook execution logs:', err)
+      showToast('Failed to clear hook execution logs', 'error')
     } finally {
-      this.clearingLogs = false;
+      this.clearingLogs = false
     }
   }
 
   private toggleLogExpanded(id: string): void {
-    const next = new Set(this.collapsedLogIds);
+    const next = new Set(this.collapsedLogIds)
     if (next.has(id)) {
-      next.delete(id);
+      next.delete(id)
     } else {
-      next.add(id);
+      next.add(id)
     }
-    this.collapsedLogIds = next;
+    this.collapsedLogIds = next
   }
 
   private formatLogTimestamp(timestamp: number): string {
-    const ms = timestamp < 1_000_000_000_000 ? timestamp * 1000 : timestamp;
-    const date = new Date(ms);
-    if (Number.isNaN(date.getTime())) return String(timestamp);
-    return date.toLocaleString(getAppLocale());
+    const ms = timestamp < 1_000_000_000_000 ? timestamp * 1000 : timestamp
+    const date = new Date(ms)
+    if (Number.isNaN(date.getTime())) return String(timestamp)
+    return date.toLocaleString(getAppLocale())
   }
 
   private async selectHook(hook: GitHook): Promise<void> {
     if (this.hasUnsavedChanges) {
-      const discard = await showConfirm('Unsaved Changes', 'You have unsaved changes. Discard them?', 'warning');
-      if (!discard) return;
+      const discard = await showConfirm('Unsaved Changes', 'You have unsaved changes. Discard them?', 'warning')
+      if (!discard) return
     }
 
     if (hook.exists) {
       try {
-        const result = await getHook(this.pinnedRepoPath, hook.name);
+        const result = await getHook(this.pinnedRepoPath, hook.name)
         if (result.success && result.data) {
-          this.selectedHook = result.data;
-          this.editContent = result.data.content ?? '';
+          this.selectedHook = result.data
+          this.editContent = result.data.content ?? ''
         } else {
-          this.selectedHook = hook;
-          this.editContent = hook.content ?? '';
+          this.selectedHook = hook
+          this.editContent = hook.content ?? ''
         }
       } catch {
-        this.selectedHook = hook;
-        this.editContent = hook.content ?? '';
+        this.selectedHook = hook
+        this.editContent = hook.content ?? ''
       }
     } else {
-      this.selectedHook = hook;
-      this.editContent = this.getDefaultHookContent(hook.name);
+      this.selectedHook = hook
+      this.editContent = this.getDefaultHookContent(hook.name)
     }
-    this.hasUnsavedChanges = false;
+    this.hasUnsavedChanges = false
   }
 
   private getDefaultHookContent(hookName: string): string {
-    return `#!/bin/sh\n#\n# ${hookName} hook\n#\n\n`;
+    return `#!/bin/sh\n#\n# ${hookName} hook\n#\n\n`
   }
 
   private handleContentChange(e: Event): void {
-    const textarea = e.target as HTMLTextAreaElement;
-    this.editContent = textarea.value;
+    const textarea = e.target as HTMLTextAreaElement
+    this.editContent = textarea.value
 
     if (this.selectedHook) {
-      const originalContent = this.selectedHook.exists
-        ? (this.selectedHook.content ?? '')
-        : this.getDefaultHookContent(this.selectedHook.name);
-      this.hasUnsavedChanges = this.editContent !== originalContent;
+      const originalContent = this.selectedHook.exists ? (this.selectedHook.content ?? '') : this.getDefaultHookContent(this.selectedHook.name)
+      this.hasUnsavedChanges = this.editContent !== originalContent
     }
   }
 
   private handleTabKey(e: KeyboardEvent): void {
     if (e.key === 'Tab') {
-      e.preventDefault();
-      const textarea = e.target as HTMLTextAreaElement;
-      const start = textarea.selectionStart;
-      const end = textarea.selectionEnd;
-      const value = textarea.value;
-      textarea.value = value.substring(0, start) + '\t' + value.substring(end);
-      textarea.selectionStart = textarea.selectionEnd = start + 1;
-      this.editContent = textarea.value;
-      this.hasUnsavedChanges = true;
+      e.preventDefault()
+      const textarea = e.target as HTMLTextAreaElement
+      const start = textarea.selectionStart
+      const end = textarea.selectionEnd
+      const value = textarea.value
+      textarea.value = value.substring(0, start) + '\t' + value.substring(end)
+      textarea.selectionStart = textarea.selectionEnd = start + 1
+      this.editContent = textarea.value
+      this.hasUnsavedChanges = true
     }
   }
 
   private async handleSave(): Promise<void> {
-    if (!this.selectedHook || !this.pinnedRepoPath) return;
+    if (!this.selectedHook || !this.pinnedRepoPath) return
 
-    this.saving = true;
+    this.saving = true
 
     try {
-      const result = await saveHook(this.pinnedRepoPath, this.selectedHook.name, this.editContent);
+      const result = await saveHook(this.pinnedRepoPath, this.selectedHook.name, this.editContent)
 
       if (result.success) {
-        showToast(`Hook "${this.selectedHook.name}" saved successfully`, 'success');
-        this.hasUnsavedChanges = false;
+        showToast(`Hook "${this.selectedHook.name}" saved successfully`, 'success')
+        this.hasUnsavedChanges = false
         // Reload hooks to update status
-        const hooksResult = await getHooks(this.pinnedRepoPath);
+        const hooksResult = await getHooks(this.pinnedRepoPath)
         if (hooksResult.success && hooksResult.data) {
-          this.hooks = hooksResult.data;
+          this.hooks = hooksResult.data
           // Update selected hook reference
-          const updated = this.hooks.find(h => h.name === this.selectedHook?.name);
+          const updated = this.hooks.find(h => h.name === this.selectedHook?.name)
           if (updated) {
-            this.selectedHook = { ...updated, content: this.editContent };
+            this.selectedHook = { ...updated, content: this.editContent }
           }
         }
       } else {
-        showToast(`Failed to save hook: ${result.error?.message ?? 'Unknown error'}`, 'error');
+        showToast(`Failed to save hook: ${result.error?.message ?? 'Unknown error'}`, 'error')
       }
     } catch (err) {
-      console.error('Failed to save hook:', err);
-      showToast('Failed to save hook', 'error');
+      console.error('Failed to save hook:', err)
+      showToast('Failed to save hook', 'error')
     } finally {
-      this.saving = false;
+      this.saving = false
     }
   }
 
   private async handleToggle(hook: GitHook): Promise<void> {
-    if (!this.pinnedRepoPath || !hook.exists) return;
+    if (!this.pinnedRepoPath || !hook.exists) return
 
     try {
-      const result = await toggleHook(this.pinnedRepoPath, hook.name, !hook.enabled);
+      const result = await toggleHook(this.pinnedRepoPath, hook.name, !hook.enabled)
 
       if (result.success) {
-        showToast(
-          `Hook "${hook.name}" ${!hook.enabled ? 'enabled' : 'disabled'}`,
-          'success'
-        );
+        showToast(`Hook "${hook.name}" ${!hook.enabled ? 'enabled' : 'disabled'}`, 'success')
         // Reload hooks
-        const hooksResult = await getHooks(this.pinnedRepoPath);
+        const hooksResult = await getHooks(this.pinnedRepoPath)
         if (hooksResult.success && hooksResult.data) {
-          this.hooks = hooksResult.data;
+          this.hooks = hooksResult.data
           if (this.selectedHook?.name === hook.name) {
-            const updated = this.hooks.find(h => h.name === hook.name);
+            const updated = this.hooks.find(h => h.name === hook.name)
             if (updated) {
-              this.selectedHook = { ...updated, content: this.editContent };
+              this.selectedHook = { ...updated, content: this.editContent }
             }
           }
         }
       } else {
-        showToast(`Failed to toggle hook: ${result.error?.message ?? 'Unknown error'}`, 'error');
+        showToast(`Failed to toggle hook: ${result.error?.message ?? 'Unknown error'}`, 'error')
       }
     } catch (err) {
-      console.error('Failed to toggle hook:', err);
-      showToast('Failed to toggle hook', 'error');
+      console.error('Failed to toggle hook:', err)
+      showToast('Failed to toggle hook', 'error')
     }
   }
 
   private requestDelete(hookName: string): void {
-    this.confirmingDelete = hookName;
+    this.confirmingDelete = hookName
   }
 
   private cancelDelete(): void {
-    this.confirmingDelete = null;
+    this.confirmingDelete = null
   }
 
   private async confirmDelete(): Promise<void> {
-    if (!this.confirmingDelete || !this.pinnedRepoPath) return;
+    if (!this.confirmingDelete || !this.pinnedRepoPath) return
 
-    const hookName = this.confirmingDelete;
-    this.confirmingDelete = null;
+    const hookName = this.confirmingDelete
+    this.confirmingDelete = null
 
     try {
-      const result = await deleteHook(this.pinnedRepoPath, hookName);
+      const result = await deleteHook(this.pinnedRepoPath, hookName)
 
       if (result.success) {
-        showToast(`Hook "${hookName}" deleted`, 'success');
+        showToast(`Hook "${hookName}" deleted`, 'success')
         // Clear editor if we deleted the selected hook
         if (this.selectedHook?.name === hookName) {
-          this.selectedHook = null;
-          this.editContent = '';
-          this.hasUnsavedChanges = false;
+          this.selectedHook = null
+          this.editContent = ''
+          this.hasUnsavedChanges = false
         }
         // Reload hooks
-        const hooksResult = await getHooks(this.pinnedRepoPath);
+        const hooksResult = await getHooks(this.pinnedRepoPath)
         if (hooksResult.success && hooksResult.data) {
-          this.hooks = hooksResult.data;
+          this.hooks = hooksResult.data
         }
       } else {
-        showToast(`Failed to delete hook: ${result.error?.message ?? 'Unknown error'}`, 'error');
+        showToast(`Failed to delete hook: ${result.error?.message ?? 'Unknown error'}`, 'error')
       }
     } catch (err) {
-      console.error('Failed to delete hook:', err);
-      showToast('Failed to delete hook', 'error');
+      console.error('Failed to delete hook:', err)
+      showToast('Failed to delete hook', 'error')
     }
   }
 
   private handleOverlayClick(e: MouseEvent): void {
     if (e.target === e.currentTarget) {
-      this.close();
+      this.close()
     }
   }
 
   private handleKeyDown = (e: KeyboardEvent): void => {
     // Only the topmost overlay owns Escape: every dialog listens on
     // `document`, so without this one keypress ran all of them.
-    if (!this.open || !isTopOverlay(this)) return;
+    if (!this.open || !isTopOverlay(this)) return
     if (e.key === 'Escape') {
       if (this.confirmingDelete) {
-        this.cancelDelete();
+        this.cancelDelete()
       } else {
-        this.close();
+        this.close()
       }
     }
-  };
+  }
 
   connectedCallback(): void {
-    super.connectedCallback();
-    document.addEventListener('keydown', this.handleKeyDown);
+    super.connectedCallback()
+    document.addEventListener('keydown', this.handleKeyDown)
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    removeOverlay(this);
-    document.removeEventListener('keydown', this.handleKeyDown);
+    super.disconnectedCallback()
+    removeOverlay(this)
+    document.removeEventListener('keydown', this.handleKeyDown)
   }
 
   public async close(): Promise<void> {
     if (this.hasUnsavedChanges) {
-      const discard = await showConfirm('Unsaved Changes', 'You have unsaved changes. Discard them?', 'warning');
-      if (!discard) return;
+      const discard = await showConfirm('Unsaved Changes', 'You have unsaved changes. Discard them?', 'warning')
+      if (!discard) return
     }
     // Cleared HERE: close() left them set, and the element stays mounted, so
     // one discarded session made EVERY later Escape anywhere in the app pop
     // the same native "Unsaved Changes" confirm out of nowhere.
-    this.hasUnsavedChanges = false;
-    this.confirmingDelete = null;
-    this.open = false;
-    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
+    this.hasUnsavedChanges = false
+    this.confirmingDelete = null
+    this.open = false
+    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }))
   }
 
   private getHookStatusClass(hook: GitHook): string {
-    if (!hook.exists) return 'not-exists';
-    return hook.enabled ? 'exists-enabled' : 'exists-disabled';
+    if (!hook.exists) return 'not-exists'
+    return hook.enabled ? 'exists-enabled' : 'exists-disabled'
   }
 
   private hasTemplate(hookName: string): boolean {
-    return hookName in HOOK_TEMPLATES;
+    return hookName in HOOK_TEMPLATES
   }
 
   private async handleUseTemplate(): Promise<void> {
-    if (!this.selectedHook) return;
+    if (!this.selectedHook) return
 
-    const template = HOOK_TEMPLATES[this.selectedHook.name];
-    if (!template) return;
+    const template = HOOK_TEMPLATES[this.selectedHook.name]
+    if (!template) return
 
     if (this.editContent.trim() && this.editContent !== this.getDefaultHookContent(this.selectedHook.name)) {
-      const replace = await showConfirm('Replace Content', 'Replace current content with template?');
-      if (!replace) return;
+      const replace = await showConfirm('Replace Content', 'Replace current content with template?')
+      if (!replace) return
     }
 
-    this.editContent = template;
-    this.hasUnsavedChanges = true;
+    this.editContent = template
+    this.hasUnsavedChanges = true
   }
 
   private getActiveHookCount(): number {
-    return this.hooks.filter(h => h.exists && h.enabled).length;
+    return this.hooks.filter(h => h.exists && h.enabled).length
   }
 
   private renderHookItem(hook: GitHook) {
-    const isActive = this.selectedHook?.name === hook.name;
+    const isActive = this.selectedHook?.name === hook.name
 
     return html`
-      <div
-        class="hook-item ${isActive ? 'active' : ''}"
-        @click=${() => this.selectHook(hook)}
-      >
-        <span class="hook-status-dot ${this.getHookStatusClass(hook)}"
-              title=${hook.exists ? (hook.enabled ? 'Enabled' : 'Disabled') : 'Not configured'}
-        ></span>
+      <div class="hook-item ${isActive ? 'active' : ''}" @click=${() => this.selectHook(hook)}>
+        <span class="hook-status-dot ${this.getHookStatusClass(hook)}" title=${hook.exists ? (hook.enabled ? 'Enabled' : 'Disabled') : 'Not configured'}></span>
         <div class="hook-item-info">
           <div class="hook-item-name">${hook.name}</div>
           <div class="hook-item-desc">${hook.description}</div>
         </div>
         ${isActive && this.hasUnsavedChanges ? html`<span class="unsaved-dot" title="Unsaved changes"></span>` : nothing}
       </div>
-    `;
+    `
   }
 
   private renderEditorPanel() {
@@ -1248,80 +1228,70 @@ export class GnHooksDialog extends LitElement {
             <path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"></path>
           </svg>
           <div class="editor-empty-text">Select a hook to view or edit</div>
-          <div class="editor-empty-hint">
-            Choose a hook from the list to configure it
-          </div>
+          <div class="editor-empty-hint">Choose a hook from the list to configure it</div>
         </div>
-      `;
+      `
     }
 
-    const hook = this.selectedHook;
-    const isExisting = hook.exists;
+    const hook = this.selectedHook
+    const isExisting = hook.exists
 
     return html`
       <div class="editor-header">
         <div class="editor-header-left">
           <span class="editor-hook-name">${hook.name}</span>
-          ${isExisting
-            ? html`<span class="editor-badge ${hook.enabled ? 'enabled' : 'disabled'}">
-                ${hook.enabled ? 'Enabled' : 'Disabled'}
-              </span>`
-            : html`<span class="editor-badge new-hook">New</span>`
-          }
+          ${isExisting ? html`<span class="editor-badge ${hook.enabled ? 'enabled' : 'disabled'}"> ${hook.enabled ? 'Enabled' : 'Disabled'} </span>` : html`<span class="editor-badge new-hook">New</span>`}
         </div>
         <div class="editor-header-right">
-          ${isExisting ? html`
-            <label class="toggle" title="${hook.enabled ? 'Disable hook' : 'Enable hook'}">
-              <input
-                class="toggle-input"
-                type="checkbox"
-                .checked=${hook.enabled}
-                @change=${(e: Event) => {
-                  e.stopPropagation();
-                  this.handleToggle(hook);
-                }}
-              />
-              <span class="toggle-track"></span>
-            </label>
-            <button
-              class="icon-btn danger"
-              title="Delete hook"
-              @click=${() => this.requestDelete(hook.name)}
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="3 6 5 6 21 6"></polyline>
-                <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"></path>
-              </svg>
-            </button>
-          ` : nothing}
+          ${
+            isExisting
+              ? html`
+                  <label class="toggle" title="${hook.enabled ? 'Disable hook' : 'Enable hook'}">
+                    <input
+                      class="toggle-input"
+                      type="checkbox"
+                      .checked=${hook.enabled}
+                      @change=${(e: Event) => {
+                        e.stopPropagation()
+                        this.handleToggle(hook)
+                      }}
+                    />
+                    <span class="toggle-track"></span>
+                  </label>
+                  <button class="icon-btn danger" title="Delete hook" @click=${() => this.requestDelete(hook.name)}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <polyline points="3 6 5 6 21 6"></polyline>
+                      <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"></path>
+                    </svg>
+                  </button>
+                `
+              : nothing
+          }
         </div>
       </div>
-      ${this.hasTemplate(hook.name) ? html`
-        <div class="template-bar">
-          <span>Template available for this hook</span>
-          <button class="template-btn" @click=${this.handleUseTemplate}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"></path>
-              <polyline points="14 2 14 8 20 8"></polyline>
-              <line x1="16" y1="13" x2="8" y2="13"></line>
-              <line x1="16" y1="17" x2="8" y2="17"></line>
-              <polyline points="10 9 9 9 8 9"></polyline>
-            </svg>
-            Use template
-          </button>
-        </div>
-      ` : nothing}
+      ${
+        this.hasTemplate(hook.name)
+          ? html`
+              <div class="template-bar">
+                <span>Template available for this hook</span>
+                <button class="template-btn" @click=${this.handleUseTemplate}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"></path>
+                    <polyline points="14 2 14 8 20 8"></polyline>
+                    <line x1="16" y1="13" x2="8" y2="13"></line>
+                    <line x1="16" y1="17" x2="8" y2="17"></line>
+                    <polyline points="10 9 9 9 8 9"></polyline>
+                  </svg>
+                  Use template
+                </button>
+              </div>
+            `
+          : nothing
+      }
       <div class="editor-content">
-        <textarea
-          class="editor-textarea"
-          .value=${this.editContent}
-          @input=${this.handleContentChange}
-          @keydown=${this.handleTabKey}
-          placeholder="Enter hook script content..."
-          spellcheck="false"
-        ></textarea>
+        <textarea class="editor-textarea" .value=${this.editContent} @input=${this.handleContentChange} @keydown=${this.handleTabKey} placeholder="Enter hook script content..." spellcheck="false"></textarea>
       </div>
-    `;
+    `
   }
 
   private renderExecutionLogsSection() {
@@ -1329,80 +1299,62 @@ export class GnHooksDialog extends LitElement {
       <div class="execution-logs-section">
         <div class="execution-logs-header">
           <span class="execution-logs-title">Recent Execution Logs</span>
-          <button
-            class="clear-logs-btn"
-            type="button"
-            ?disabled=${this.clearingLogs}
-            @click=${this.handleClearLogs}
-          >
-            Clear Logs
-          </button>
+          <button class="clear-logs-btn" type="button" ?disabled=${this.clearingLogs} @click=${this.handleClearLogs}>Clear Logs</button>
         </div>
-        ${this.executionLogs.length === 0
-          ? html`<div class="execution-logs-empty">No hook executions recorded yet</div>`
-          : html`
-              <div class="execution-logs-list">
-                ${this.executionLogs.map((log) => {
-                  const isExpanded = !this.collapsedLogIds.has(log.id);
-                  return html`
-                    <div class="execution-log-item">
-                      <div
-                        class="execution-log-row"
-                        @click=${() => this.toggleLogExpanded(log.id)}
-                      >
-                        <div class="execution-log-left">
-                          <span class="execution-log-hook-name">${log.hookName}</span>
-                          <span class="execution-log-badge ${log.success ? 'pass' : 'fail'}">
-                            ${log.success
-                              ? 'Pass'
-                              : log.exitCode !== null && log.exitCode !== undefined
-                                ? `Fail (exit ${log.exitCode})`
-                                : 'Fail'}
-                          </span>
+        ${
+          this.executionLogs.length === 0
+            ? html`<div class="execution-logs-empty">No hook executions recorded yet</div>`
+            : html`
+                <div class="execution-logs-list">
+                  ${this.executionLogs.map(log => {
+                    const isExpanded = !this.collapsedLogIds.has(log.id)
+                    return html`
+                      <div class="execution-log-item">
+                        <div class="execution-log-row" @click=${() => this.toggleLogExpanded(log.id)}>
+                          <div class="execution-log-left">
+                            <span class="execution-log-hook-name">${log.hookName}</span>
+                            <span class="execution-log-badge ${log.success ? 'pass' : 'fail'}"> ${log.success ? 'Pass' : log.exitCode !== null && log.exitCode !== undefined ? `Fail (exit ${log.exitCode})` : 'Fail'} </span>
+                          </div>
+                          <div class="execution-log-meta">
+                            <span class="execution-log-duration">${log.durationMs}ms</span>
+                            <span class="execution-log-timestamp"> ${this.formatLogTimestamp(log.timestamp)} </span>
+                          </div>
                         </div>
-                        <div class="execution-log-meta">
-                          <span class="execution-log-duration">${log.durationMs}ms</span>
-                          <span class="execution-log-timestamp">
-                            ${this.formatLogTimestamp(log.timestamp)}
-                          </span>
-                        </div>
+                        ${isExpanded && log.output ? html`<pre class="execution-log-output">${log.output}</pre>` : nothing}
                       </div>
-                      ${isExpanded && log.output
-                        ? html`<pre class="execution-log-output">${log.output}</pre>`
-                        : nothing}
-                    </div>
-                  `;
-                })}
-              </div>
-            `}
+                    `
+                  })}
+                </div>
+              `
+        }
       </div>
-    `;
+    `
   }
 
   private renderConfirmDelete() {
-    if (!this.confirmingDelete) return nothing;
+    if (!this.confirmingDelete) return nothing
 
     return html`
-      <div class="confirm-overlay" @click=${(e: MouseEvent) => {
-        if (e.target === e.currentTarget) this.cancelDelete();
-      }}>
+      <div
+        class="confirm-overlay"
+        @click=${(e: MouseEvent) => {
+          if (e.target === e.currentTarget) this.cancelDelete()
+        }}
+      >
         <div class="confirm-dialog">
           <div class="confirm-title">Delete Hook</div>
-          <div class="confirm-message">
-            Are you sure you want to delete the <strong>${this.confirmingDelete}</strong> hook?
-            This action cannot be undone.
-          </div>
+          <div class="confirm-message">Are you sure you want to delete the <strong>${this.confirmingDelete}</strong> hook? This action cannot be undone.</div>
           <div class="confirm-actions">
             <button class="btn btn-secondary" @click=${this.cancelDelete}>Cancel</button>
             <button class="btn btn-danger" @click=${this.confirmDelete}>Delete</button>
           </div>
         </div>
       </div>
-    `;
+    `
   }
 
   render() {
-    const activeCount = this.getActiveHookCount();
+    const activeCount = this.getActiveHookCount()
 
     return html`
       <div class="overlay" @click=${this.handleOverlayClick}></div>
@@ -1428,54 +1380,36 @@ export class GnHooksDialog extends LitElement {
               <span class="hook-list-title">Hooks</span>
               <span class="hook-count">${activeCount} active</span>
             </div>
-            <div class="hook-list">
-              ${this.loading
-                ? html`<div class="loading">Loading hooks...</div>`
-                : this.hooks.length === 0
-                  ? html`<div class="empty">No hooks found</div>`
-                  : this.hooks.map(hook => this.renderHookItem(hook))
-              }
-            </div>
+            <div class="hook-list">${this.loading ? html`<div class="loading">Loading hooks...</div>` : this.hooks.length === 0 ? html`<div class="empty">No hooks found</div>` : this.hooks.map(hook => this.renderHookItem(hook))}</div>
           </div>
 
-          <div class="editor-panel">
-            ${this.renderEditorPanel()}
-          </div>
+          <div class="editor-panel">${this.renderEditorPanel()}</div>
         </div>
 
         ${this.renderExecutionLogsSection()}
 
         <div class="footer">
           <div class="footer-left">
-            ${this.selectedHook && this.hasUnsavedChanges
-              ? html`Unsaved changes`
-              : this.selectedHook
-                ? html`${this.selectedHook.description}`
-                : html`${this.hooks.filter(h => h.exists).length} of ${this.hooks.length} hooks configured`
-            }
+            ${this.selectedHook && this.hasUnsavedChanges ? html`Unsaved changes` : this.selectedHook ? html`${this.selectedHook.description}` : html`${this.hooks.filter(h => h.exists).length} of ${this.hooks.length} hooks configured`}
           </div>
           <div class="footer-right">
             <button class="btn btn-secondary" @click=${this.close}>Close</button>
-            ${this.selectedHook ? html`
-              <button
-                class="btn btn-primary"
-                ?disabled=${!this.hasUnsavedChanges || this.saving}
-                @click=${this.handleSave}
-              >
-                ${this.saving ? 'Saving...' : this.selectedHook.exists ? 'Save Hook' : 'Create Hook'}
-              </button>
-            ` : nothing}
+            ${
+              this.selectedHook
+                ? html` <button class="btn btn-primary" ?disabled=${!this.hasUnsavedChanges || this.saving} @click=${this.handleSave}>${this.saving ? 'Saving...' : this.selectedHook.exists ? 'Save Hook' : 'Create Hook'}</button> `
+                : nothing
+            }
           </div>
         </div>
 
         ${this.renderConfirmDelete()}
       </div>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-hooks-dialog': GnHooksDialog;
+    'gn-hooks-dialog': GnHooksDialog
   }
 }

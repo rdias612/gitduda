@@ -15,11 +15,11 @@
  * `showAvatars` directly.
  */
 
-import { msg, str } from '@lit/localize';
-import { settingsStore, type SettingsState } from '../stores/settings.store.ts';
+import { msg, str } from '@lit/localize'
+import { settingsStore, type SettingsState } from '../stores/settings.store.ts'
 
 /** The host every avatar request goes to. */
-export const GRAVATAR_HOST = 'www.gravatar.com';
+export const GRAVATAR_HOST = 'www.gravatar.com'
 
 /** Why avatar fetching is off. `null` from the checks below means "allowed". */
 export type AvatarBlockReason =
@@ -28,13 +28,10 @@ export type AvatarBlockReason =
   /** Offline Mode is on — nothing may leave this machine. */
   | 'offline'
   /** An allowlist is configured and Gravatar is not on it. */
-  | 'allowlist';
+  | 'allowlist'
 
 /** The slice of settings the policy reads. */
-export type AvatarPolicyInput = Pick<
-  SettingsState,
-  'showAvatars' | 'offlineMode' | 'remoteAllowlist'
->;
+export type AvatarPolicyInput = Pick<SettingsState, 'showAvatars' | 'offlineMode' | 'remoteAllowlist'>
 
 /**
  * Reduce an allowlist entry to a bare host.
@@ -44,14 +41,12 @@ export type AvatarPolicyInput = Pick<
  * means), and a full URL is accepted and reduced to its host.
  */
 function allowlistEntryHost(entry: string): string {
-  const normalized = entry.trim().toLowerCase().replace(/^\*\./, '');
-  if (normalized === '') return '';
+  const normalized = entry.trim().toLowerCase().replace(/^\*\./, '')
+  if (normalized === '') return ''
   try {
-    return new URL(
-      normalized.includes('://') ? normalized : `https://${normalized}`
-    ).hostname.toLowerCase();
+    return new URL(normalized.includes('://') ? normalized : `https://${normalized}`).hostname.toLowerCase()
   } catch {
-    return normalized;
+    return normalized
   }
 }
 
@@ -67,13 +62,13 @@ function allowlistEntryHost(entry: string): string {
  * its subdomains, so allowlisting `gravatar.com` permits `www.gravatar.com`.
  */
 export function allowlistPermits(host: string, allowlist: readonly string[]): boolean {
-  if (allowlist.length === 0) return true;
-  const target = host.trim().toLowerCase();
-  if (target === '') return false;
-  return allowlist.some((entry) => {
-    const allowed = allowlistEntryHost(entry);
-    return allowed !== '' && (target === allowed || target.endsWith(`.${allowed}`));
-  });
+  if (allowlist.length === 0) return true
+  const target = host.trim().toLowerCase()
+  if (target === '') return false
+  return allowlist.some(entry => {
+    const allowed = allowlistEntryHost(entry)
+    return allowed !== '' && (target === allowed || target.endsWith(`.${allowed}`))
+  })
 }
 
 /**
@@ -83,10 +78,10 @@ export function allowlistPermits(host: string, allowlist: readonly string[]): bo
  * machine is offline, or Gravatar is not allowlisted.
  */
 export function avatarFetchBlockReason(settings: AvatarPolicyInput): AvatarBlockReason | null {
-  if (!settings.showAvatars) return 'disabled';
-  if (settings.offlineMode) return 'offline';
-  if (!allowlistPermits(GRAVATAR_HOST, settings.remoteAllowlist)) return 'allowlist';
-  return null;
+  if (!settings.showAvatars) return 'disabled'
+  if (settings.offlineMode) return 'offline'
+  if (!allowlistPermits(GRAVATAR_HOST, settings.remoteAllowlist)) return 'allowlist'
+  return null
 }
 
 /**
@@ -94,12 +89,12 @@ export function avatarFetchBlockReason(settings: AvatarPolicyInput): AvatarBlock
  * privacy settings permit the request.
  */
 export function shouldFetchAvatars(settings: AvatarPolicyInput): boolean {
-  return avatarFetchBlockReason(settings) === null;
+  return avatarFetchBlockReason(settings) === null
 }
 
 /** `shouldFetchAvatars` against the live settings store. */
 export function shouldFetchAvatarsNow(): boolean {
-  return shouldFetchAvatars(settingsStore.getState());
+  return shouldFetchAvatars(settingsStore.getState())
 }
 
 /**
@@ -107,13 +102,13 @@ export function shouldFetchAvatarsNow(): boolean {
  * the Settings row. `null` when nothing is blocking it.
  */
 export function avatarBlockedExplanation(settings: AvatarPolicyInput): string | null {
-  const settingsWithFeatureOn = { ...settings, showAvatars: true };
+  const settingsWithFeatureOn = { ...settings, showAvatars: true }
   switch (avatarFetchBlockReason(settingsWithFeatureOn)) {
     case 'offline':
-      return msg('Unavailable while Offline Mode is on — avatars are fetched from gravatar.com.');
+      return msg('Unavailable while Offline Mode is on — avatars are fetched from gravatar.com.')
     case 'allowlist':
-      return msg(str`Unavailable: your remote allowlist does not include ${GRAVATAR_HOST}.`);
+      return msg(str`Unavailable: your remote allowlist does not include ${GRAVATAR_HOST}.`)
     default:
-      return null;
+      return null
   }
 }

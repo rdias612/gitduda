@@ -33,11 +33,11 @@
  * `git.service`'s fetch/pull/push that is not the runner has to do the same.
  */
 
-import { msg, str } from '@lit/localize';
-import { showToast } from '../services/notification.service.ts';
-import { dialogs } from '../stores/dialog.store.ts';
-import { repositoryStore } from '../stores/repository.store.ts';
-import { uiStore, type ToastAction } from '../stores/ui.store.ts';
+import { msg, str } from '@lit/localize'
+import { showToast } from '../services/notification.service.ts'
+import { dialogs } from '../stores/dialog.store.ts'
+import { repositoryStore } from '../stores/repository.store.ts'
+import { uiStore, type ToastAction } from '../stores/ui.store.ts'
 
 /**
  * A repository as these buttons see it.
@@ -50,13 +50,13 @@ import { uiStore, type ToastAction } from '../stores/ui.store.ts';
  * `knownToHaveNoRemote`.
  */
 interface RemoteBearing {
-  remotes?: readonly unknown[] | null;
-  remotesLoaded?: boolean;
+  remotes?: readonly unknown[] | null
+  remotesLoaded?: boolean
 }
 
 /** True when the repository has at least one remote configured. */
 export function hasConfiguredRemote(repo?: RemoteBearing | null): boolean {
-  return (repo?.remotes ?? []).length > 0;
+  return (repo?.remotes ?? []).length > 0
 }
 
 /**
@@ -71,8 +71,8 @@ export function hasConfiguredRemote(repo?: RemoteBearing | null): boolean {
  * nothing there.
  */
 export function knownToHaveNoRemote(repo?: RemoteBearing | null): boolean {
-  if (!repo || repo.remotesLoaded !== true) return false;
-  return !hasConfiguredRemote(repo);
+  if (!repo || repo.remotesLoaded !== true) return false
+  return !hasConfiguredRemote(repo)
 }
 
 /**
@@ -81,13 +81,13 @@ export function knownToHaveNoRemote(repo?: RemoteBearing | null): boolean {
  * "Fetch", "Pull", "Push".
  */
 export function noRemoteButtonLabel(action: string): string {
-  return msg(str`${action} — this repository has no remote configured`);
+  return msg(str`${action} — this repository has no remote configured`)
 }
 
 /** Last path segment, so a message names the repository the user knows. */
 function repositoryLabel(path: string): string {
-  const segments = path.split(/[\\/]/).filter(Boolean);
-  return segments[segments.length - 1] ?? path;
+  const segments = path.split(/[\\/]/).filter(Boolean)
+  return segments[segments.length - 1] ?? path
 }
 
 /**
@@ -95,10 +95,8 @@ function repositoryLabel(path: string): string {
  * open, and its folder once it is not — a bare path in a toast is unreadable.
  */
 function repositoryName(repoPath: string): string {
-  const open = repositoryStore
-    .getState()
-    .openRepositories.find((r) => r.repository.path === repoPath);
-  return open?.repository.name ?? repositoryLabel(repoPath);
+  const open = repositoryStore.getState().openRepositories.find(r => r.repository.path === repoPath)
+  return open?.repository.name ?? repositoryLabel(repoPath)
 }
 
 /**
@@ -117,7 +115,7 @@ function repositoryName(repoPath: string): string {
  * user to guess which of the two "Add a remote…" buttons belonged to which.
  */
 export function noRemoteMessage(repoPath: string): string {
-  return `No remote configured for ${repositoryName(repoPath)} — add one first.`;
+  return `No remote configured for ${repositoryName(repoPath)} — add one first.`
 }
 
 /**
@@ -145,21 +143,16 @@ export function addRemoteToastAction(repoPath: string): ToastAction {
   return {
     label: 'Add a remote…',
     callback: () => {
-      const state = repositoryStore.getState();
+      const state = repositoryStore.getState()
       if (state.getActiveRepository()?.repository.path === repoPath) {
-        dialogs.open('remotes');
-        return;
+        dialogs.open('remotes')
+        return
       }
-      const stillOpen = state.openRepositories.some((r) => r.repository.path === repoPath);
-      const name = repositoryName(repoPath);
-      showToast(
-        stillOpen
-          ? `Switch to ${name} to add its remote.`
-          : `${name} is no longer open — reopen it to add a remote.`,
-        'warning',
-      );
+      const stillOpen = state.openRepositories.some(r => r.repository.path === repoPath)
+      const name = repositoryName(repoPath)
+      showToast(stillOpen ? `Switch to ${name} to add its remote.` : `${name} is no longer open — reopen it to add a remote.`, 'warning')
     },
-  };
+  }
 }
 
 /**
@@ -167,7 +160,7 @@ export function addRemoteToastAction(repoPath: string): ToastAction {
  * whether that toast carries the remedy. Pruned on every call against the
  * toasts the store still holds, so it can hold at most one entry per toast.
  */
-const refusalsOnScreen = new Map<string, { toastId: string; hasRemedy: boolean }>();
+const refusalsOnScreen = new Map<string, { toastId: string; hasRemedy: boolean }>()
 
 /**
  * Say the refusal, once per repository, with the remedy where it can be
@@ -208,28 +201,23 @@ export function showNoRemoteToast(repoPath: string): void {
   // Anything the toast container has since dismissed — by timeout or by the
   // user — is no longer a refusal on screen, and must not silence the next
   // gesture.
-  const live = new Set(uiStore.getState().toasts.map((t) => t.id));
+  const live = new Set(uiStore.getState().toasts.map(t => t.id))
   for (const [path, refusal] of refusalsOnScreen) {
-    if (!live.has(refusal.toastId)) refusalsOnScreen.delete(path);
+    if (!live.has(refusal.toastId)) refusalsOnScreen.delete(path)
   }
 
-  const isActive = repositoryStore.getState().getActiveRepository()?.repository.path === repoPath;
-  const standing = refusalsOnScreen.get(repoPath);
+  const isActive = repositoryStore.getState().getActiveRepository()?.repository.path === repoPath
+  const standing = refusalsOnScreen.get(repoPath)
   if (standing) {
-    if (standing.hasRemedy || !isActive) return;
-    uiStore.getState().removeToast(standing.toastId);
-    refusalsOnScreen.delete(repoPath);
+    if (standing.hasRemedy || !isActive) return
+    uiStore.getState().removeToast(standing.toastId)
+    refusalsOnScreen.delete(repoPath)
   }
 
-  showToast(
-    noRemoteMessage(repoPath),
-    'warning',
-    5000,
-    isActive ? addRemoteToastAction(repoPath) : undefined,
-  );
+  showToast(noRemoteMessage(repoPath), 'warning', 5000, isActive ? addRemoteToastAction(repoPath) : undefined)
   // `addToast` mints the id, so the toast just added is the one the store did
   // not have a moment ago — found by id rather than by position, so nothing
   // depends on where it lands in the list.
-  const added = uiStore.getState().toasts.find((t) => !live.has(t.id));
-  if (added) refusalsOnScreen.set(repoPath, { toastId: added.id, hasRemedy: isActive });
+  const added = uiStore.getState().toasts.find(t => !live.has(t.id))
+  if (added) refusalsOnScreen.set(repoPath, { toastId: added.id, hasRemedy: isActive })
 }

@@ -7,25 +7,17 @@
  * switching repository tabs keeps every shell (and its scrollback) alive.
  */
 
-import { LitElement, html, css, nothing, type PropertyValues } from 'lit';
-import { customElement, property, query, state } from 'lit/decorators.js';
-import { sharedStyles, buttonStyles } from '../../styles/shared-styles.ts';
-import { xtermStyles } from '../../styles/xterm-styles.ts';
-import * as gitService from '../../services/git.service.ts';
-import { showToast } from '../../services/notification.service.ts';
-import {
-  attachTerminalSession,
-  closeTerminalSession,
-  createTerminalSession,
-  fitTerminalSession,
-  getTerminalSessions,
-  subscribeTerminals,
-  type TerminalSession,
-} from '../../services/terminal.service.ts';
+import { css, html, LitElement, nothing, type PropertyValues } from 'lit'
+import { customElement, property, query, state } from 'lit/decorators.js'
+import * as gitService from '../../services/git.service.ts'
+import { showToast } from '../../services/notification.service.ts'
+import { attachTerminalSession, closeTerminalSession, createTerminalSession, fitTerminalSession, getTerminalSessions, subscribeTerminals, type TerminalSession } from '../../services/terminal.service.ts'
+import { buttonStyles, sharedStyles } from '../../styles/shared-styles.ts'
+import { xtermStyles } from '../../styles/xterm-styles.ts'
 
 interface WorktreeOption {
-  path: string;
-  label: string;
+  path: string
+  label: string
 }
 
 @customElement('gn-terminal-panel')
@@ -142,41 +134,41 @@ export class GnTerminalPanel extends LitElement {
         font-size: var(--font-size-sm);
       }
     `,
-  ];
+  ]
 
-  @property({ type: String }) repositoryPath = '';
+  @property({ type: String }) repositoryPath = ''
 
-  @state() private sessions: TerminalSession[] = [];
-  @state() private activeKey: string | null = null;
-  @state() private worktrees: WorktreeOption[] = [];
-  @state() private selectedCwd = '';
-  @state() private creating = false;
+  @state() private sessions: TerminalSession[] = []
+  @state() private activeKey: string | null = null
+  @state() private worktrees: WorktreeOption[] = []
+  @state() private selectedCwd = ''
+  @state() private creating = false
 
-  @query('.terminal-container') private container?: HTMLElement;
+  @query('.terminal-container') private container?: HTMLElement
 
-  private unsubscribe?: () => void;
-  private resizeObserver?: ResizeObserver;
+  private unsubscribe?: () => void
+  private resizeObserver?: ResizeObserver
   /** Repositories this panel has already opened a first terminal for. */
-  private autoStarted = new Set<string>();
-  private worktreeLoadGen = 0;
+  private autoStarted = new Set<string>()
+  private worktreeLoadGen = 0
 
   connectedCallback(): void {
-    super.connectedCallback();
-    this.unsubscribe = subscribeTerminals(() => this.syncSessions());
-    this.resizeObserver = new ResizeObserver(() => this.fitActive());
+    super.connectedCallback()
+    this.unsubscribe = subscribeTerminals(() => this.syncSessions())
+    this.resizeObserver = new ResizeObserver(() => this.fitActive())
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    this.unsubscribe?.();
-    this.resizeObserver?.disconnect();
+    super.disconnectedCallback()
+    this.unsubscribe?.()
+    this.resizeObserver?.disconnect()
   }
 
   protected willUpdate(changed: PropertyValues<this>): void {
     if (changed.has('repositoryPath')) {
-      this.syncSessions();
-      this.selectedCwd = this.repositoryPath;
-      void this.loadWorktrees();
+      this.syncSessions()
+      this.selectedCwd = this.repositoryPath
+      void this.loadWorktrees()
     }
   }
 
@@ -186,101 +178,101 @@ export class GnTerminalPanel extends LitElement {
       // editor's terminal pane does. Only once per repository: closing the
       // last tab must leave the empty state, not respawn a shell.
       if (this.sessions.length === 0 && !this.autoStarted.has(this.repositoryPath)) {
-        this.autoStarted.add(this.repositoryPath);
-        void this.newTerminal();
+        this.autoStarted.add(this.repositoryPath)
+        void this.newTerminal()
       }
     }
     if (this.container) {
-      this.resizeObserver?.observe(this.container);
-      const active = this.activeSession;
+      this.resizeObserver?.observe(this.container)
+      const active = this.activeSession
       if (active) {
-        attachTerminalSession(active, this.container);
+        attachTerminalSession(active, this.container)
       }
     }
   }
 
   private get activeSession(): TerminalSession | undefined {
-    return this.sessions.find((s) => s.key === this.activeKey);
+    return this.sessions.find(s => s.key === this.activeKey)
   }
 
   private syncSessions(): void {
-    const previous = new Set(this.sessions.map((s) => s.key));
-    const repoChanged = this.sessions.some((s) => s.repoPath !== this.repositoryPath);
-    this.sessions = getTerminalSessions(this.repositoryPath);
+    const previous = new Set(this.sessions.map(s => s.key))
+    const repoChanged = this.sessions.some(s => s.repoPath !== this.repositoryPath)
+    this.sessions = getTerminalSessions(this.repositoryPath)
     // A session that just appeared — from the + button, the palette, or an
     // agent started on a task — is the one the user wants to see.
-    const added = repoChanged ? undefined : this.sessions.filter((s) => !previous.has(s.key)).at(-1);
+    const added = repoChanged ? undefined : this.sessions.filter(s => !previous.has(s.key)).at(-1)
     if (added) {
-      this.activeKey = added.key;
-    } else if (!this.sessions.some((s) => s.key === this.activeKey)) {
-      this.activeKey = this.sessions.at(-1)?.key ?? null;
+      this.activeKey = added.key
+    } else if (!this.sessions.some(s => s.key === this.activeKey)) {
+      this.activeKey = this.sessions.at(-1)?.key ?? null
     }
-    this.requestUpdate();
+    this.requestUpdate()
   }
 
   private fitActive(): void {
-    const active = this.activeSession;
-    if (active) fitTerminalSession(active);
+    const active = this.activeSession
+    if (active) fitTerminalSession(active)
   }
 
   private async loadWorktrees(): Promise<void> {
-    const repoPath = this.repositoryPath;
-    const gen = ++this.worktreeLoadGen;
-    this.worktrees = [];
-    if (!repoPath) return;
-    const result = await gitService.getWorktrees(repoPath);
-    if (gen !== this.worktreeLoadGen) return;
+    const repoPath = this.repositoryPath
+    const gen = ++this.worktreeLoadGen
+    this.worktrees = []
+    if (!repoPath) return
+    const result = await gitService.getWorktrees(repoPath)
+    if (gen !== this.worktreeLoadGen) return
     // Worktrees only add a choice; failing to list them still leaves the
     // repository root, so this is not worth interrupting the user over.
-    if (!result.success || !result.data) return;
+    if (!result.success || !result.data) return
     this.worktrees = result.data
-      .filter((w) => !w.isBare && !w.isPrunable)
-      .map((w) => ({
+      .filter(w => !w.isBare && !w.isPrunable)
+      .map(w => ({
         path: w.path,
         label: w.branch ? `${w.branch} — ${w.path}` : w.path,
-      }));
+      }))
   }
 
   /** Start a new terminal in the selected directory. */
   async newTerminal(): Promise<void> {
-    if (!this.repositoryPath || this.creating) return;
-    this.creating = true;
-    const repoPath = this.repositoryPath;
+    if (!this.repositoryPath || this.creating) return
+    this.creating = true
+    const repoPath = this.repositoryPath
     try {
       const session = await createTerminalSession({
         repoPath,
         cwd: this.selectedCwd || repoPath,
-      });
+      })
       if (repoPath === this.repositoryPath) {
-        this.activeKey = session.key;
-        this.syncSessions();
+        this.activeKey = session.key
+        this.syncSessions()
       }
       if (session.status === 'failed') {
-        showToast(`Could not start terminal: ${session.error}`, 'error');
+        showToast(`Could not start terminal: ${session.error}`, 'error')
       }
     } finally {
-      this.creating = false;
+      this.creating = false
     }
   }
 
   private selectTab(key: string): void {
-    this.activeKey = key;
+    this.activeKey = key
     // Focus after the session has been attached by updated().
-    void this.updateComplete.then(() => this.activeSession?.term.focus());
+    void this.updateComplete.then(() => this.activeSession?.term.focus())
   }
 
   private async closeTab(e: Event, key: string): Promise<void> {
-    e.stopPropagation();
-    await closeTerminalSession(key);
+    e.stopPropagation()
+    await closeTerminalSession(key)
   }
 
   private handleClose(): void {
-    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
+    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }))
   }
 
   private renderCwdPicker() {
     // Only worth showing when there is more than one place to open a shell.
-    if (this.worktrees.length < 2) return nothing;
+    if (this.worktrees.length < 2) return nothing
     return html`
       <select
         class="cwd-select"
@@ -288,14 +280,12 @@ export class GnTerminalPanel extends LitElement {
         title="Directory for new terminal"
         .value=${this.selectedCwd}
         @change=${(e: Event) => {
-          this.selectedCwd = (e.target as HTMLSelectElement).value;
+          this.selectedCwd = (e.target as HTMLSelectElement).value
         }}
       >
-        ${this.worktrees.map(
-          (w) => html`<option value=${w.path} ?selected=${w.path === this.selectedCwd}>${w.label}</option>`,
-        )}
+        ${this.worktrees.map(w => html`<option value=${w.path} ?selected=${w.path === this.selectedCwd}>${w.label}</option>`)}
       </select>
-    `;
+    `
   }
 
   render() {
@@ -303,66 +293,46 @@ export class GnTerminalPanel extends LitElement {
       <div class="header">
         <div class="tabs" role="tablist" aria-label="Terminals">
           ${this.sessions.map(
-            (s) => html`
+            s => html`
               <div
                 class="tab ${s.key === this.activeKey ? 'active' : ''} ${s.status}"
                 role="tab"
                 tabindex="0"
                 aria-selected=${s.key === this.activeKey ? 'true' : 'false'}
-                title=${s.status === 'exited'
-                  ? `${s.cwd} (exited${s.exitCode !== null ? ` with code ${s.exitCode}` : ''})`
-                  : s.status === 'failed'
-                    ? `${s.cwd} (failed to start)`
-                    : s.cwd}
+                title=${s.status === 'exited' ? `${s.cwd} (exited${s.exitCode !== null ? ` with code ${s.exitCode}` : ''})` : s.status === 'failed' ? `${s.cwd} (failed to start)` : s.cwd}
                 @click=${() => this.selectTab(s.key)}
                 @keydown=${(e: KeyboardEvent) => {
-                  if (e.key === 'Enter' || e.key === ' ') this.selectTab(s.key);
+                  if (e.key === 'Enter' || e.key === ' ') this.selectTab(s.key)
                 }}
               >
                 <span class="tab-label">${s.label}</span>
-                <button
-                  class="tab-close"
-                  aria-label="Close terminal ${s.label}"
-                  title="Close terminal"
-                  @click=${(e: Event) => void this.closeTab(e, s.key)}
-                >×</button>
+                <button class="tab-close" aria-label="Close terminal ${s.label}" title="Close terminal" @click=${(e: Event) => void this.closeTab(e, s.key)}>×</button>
               </div>
             `,
           )}
         </div>
         ${this.renderCwdPicker()}
-        <button
-          class="icon-btn new-terminal-btn"
-          aria-label="New terminal"
-          title="New terminal"
-          ?disabled=${this.creating}
-          @click=${() => void this.newTerminal()}
-        >+</button>
-        <button
-          class="icon-btn close-panel-btn"
-          aria-label="Hide terminal panel"
-          title="Hide terminal panel (terminals keep running)"
-          @click=${this.handleClose}
-        >×</button>
+        <button class="icon-btn new-terminal-btn" aria-label="New terminal" title="New terminal" ?disabled=${this.creating} @click=${() => void this.newTerminal()}>+</button>
+        <button class="icon-btn close-panel-btn" aria-label="Hide terminal panel" title="Hide terminal panel (terminals keep running)" @click=${this.handleClose}>×</button>
       </div>
       <div class="body">
-        ${this.activeSession
-          ? html`<div class="terminal-container" role="tabpanel"></div>`
-          : html`
-              <div class="empty-state">
-                <span>No terminals open</span>
-                <button class="btn btn-sm" @click=${() => void this.newTerminal()}>
-                  New Terminal
-                </button>
-              </div>
-            `}
+        ${
+          this.activeSession
+            ? html`<div class="terminal-container" role="tabpanel"></div>`
+            : html`
+                <div class="empty-state">
+                  <span>No terminals open</span>
+                  <button class="btn btn-sm" @click=${() => void this.newTerminal()}>New Terminal</button>
+                </div>
+              `
+        }
       </div>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-terminal-panel': GnTerminalPanel;
+    'gn-terminal-panel': GnTerminalPanel
   }
 }

@@ -11,18 +11,17 @@
  * see docs/localisation.md for the migration workflow.
  */
 
-import { configureLocalization } from '@lit/localize';
-import type { LocaleModule } from '@lit/localize';
-import { allLocales, sourceLocale, targetLocales } from './generated/locale-codes.ts';
+import { configureLocalization, type LocaleModule } from '@lit/localize'
+import { allLocales, sourceLocale, targetLocales } from './generated/locale-codes.ts'
 
 /** Every locale the app ships, source locale included. */
-export type Locale = (typeof allLocales)[number];
+export type Locale = (typeof allLocales)[number]
 
 /** A locale as offered in Settings. */
 export interface LocaleOption {
-  code: Locale;
+  code: Locale
   /** Endonym — never translated, so the picker is readable in any locale. */
-  name: string;
+  name: string
 }
 
 /**
@@ -34,12 +33,12 @@ const localeNames: Record<Locale, string> = {
   es: 'Español',
   fr: 'Français',
   'pt-BR': 'Português (Brasil)',
-};
+}
 
-export const supportedLocales: readonly LocaleOption[] = allLocales.map((code) => ({
+export const supportedLocales: readonly LocaleOption[] = allLocales.map(code => ({
   code,
   name: localeNames[code],
-}));
+}))
 
 /**
  * Lazily loaded template modules, one per target locale. Written as a literal
@@ -50,33 +49,33 @@ const localeLoaders: Record<(typeof targetLocales)[number], () => Promise<Locale
   es: () => import('./generated/locales/es.ts'),
   fr: () => import('./generated/locales/fr.ts'),
   'pt-BR': () => import('./generated/locales/pt-BR.ts'),
-};
+}
 
 export const { getLocale, setLocale } = configureLocalization({
   sourceLocale,
   targetLocales,
   loadLocale: (locale: string) => {
     if (!isSupportedLocale(locale) || locale === sourceLocale) {
-      return Promise.reject(new Error(`No templates bundled for locale "${locale}"`));
+      return Promise.reject(new Error(`No templates bundled for locale "${locale}"`))
     }
-    return localeLoaders[locale]();
+    return localeLoaders[locale]()
   },
-});
+})
 
 export function isSupportedLocale(code: string): code is Locale {
-  return (allLocales as readonly string[]).includes(code);
+  return (allLocales as readonly string[]).includes(code)
 }
 
 function matchLocale(code: string): Locale | undefined {
-  let tag = code.toLowerCase();
+  let tag = code.toLowerCase()
   while (tag) {
-    const match = allLocales.find((locale) => locale.toLowerCase() === tag);
-    if (match) return match;
-    const separator = tag.lastIndexOf('-');
-    if (separator < 0) break;
-    tag = tag.slice(0, separator);
+    const match = allLocales.find(locale => locale.toLowerCase() === tag)
+    if (match) return match
+    const separator = tag.lastIndexOf('-')
+    if (separator < 0) break
+    tag = tag.slice(0, separator)
   }
-  return undefined;
+  return undefined
 }
 
 /**
@@ -85,24 +84,20 @@ function matchLocale(code: string): Locale | undefined {
  * French templates rather than English.
  */
 export function resolveLocale(code: string | null | undefined): Locale {
-  return matchLocale(code ?? '') ?? sourceLocale;
+  return matchLocale(code ?? '') ?? sourceLocale
 }
 
 /**
  * The locale to start from on a fresh install: the first of the OS/browser
  * preferred languages that we actually ship, English otherwise.
  */
-export function detectSystemLocale(
-  preferred: readonly string[] = typeof navigator === 'undefined'
-    ? []
-    : navigator.languages?.length ? navigator.languages : [navigator.language]
-): Locale {
+export function detectSystemLocale(preferred: readonly string[] = typeof navigator === 'undefined' ? [] : navigator.languages?.length ? navigator.languages : [navigator.language]): Locale {
   for (const tag of preferred) {
-    if (!tag) continue;
-    const locale = matchLocale(tag);
-    if (locale) return locale;
+    if (!tag) continue
+    const locale = matchLocale(tag)
+    if (locale) return locale
   }
-  return sourceLocale;
+  return sourceLocale
 }
 
 /**
@@ -113,18 +108,18 @@ export function detectSystemLocale(
  * Resolves with the locale that ended up active.
  */
 export async function setAppLocale(code: string): Promise<Locale> {
-  const target = resolveLocale(code);
+  const target = resolveLocale(code)
   try {
-    await setLocale(target);
-    document.documentElement.lang = getLocale();
-    return resolveLocale(getLocale());
+    await setLocale(target)
+    document.documentElement.lang = getLocale()
+    return resolveLocale(getLocale())
   } catch {
     // The templates could not be loaded. Stay on whatever is rendering now.
-    return resolveLocale(getLocale());
+    return resolveLocale(getLocale())
   }
 }
 
 /** The locale currently rendering. */
 export function getAppLocale(): Locale {
-  return resolveLocale(getLocale());
+  return resolveLocale(getLocale())
 }

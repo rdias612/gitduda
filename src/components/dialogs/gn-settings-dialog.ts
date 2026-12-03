@@ -1,42 +1,41 @@
-import { LitElement, html, css, nothing, type PropertyValues, type TemplateResult } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
-import { localized, msg, str } from '@lit/localize';
+import { localized, msg, str } from '@lit/localize'
+import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit'
+import { customElement, property, state } from 'lit/decorators.js'
+import { resolveLocale, supportedLocales, type Locale } from '../../i18n/index.ts'
+import * as aiService from '../../services/ai.service.ts'
+import { openCloneDestinationDialog, showConfirm } from '../../services/dialog.service.ts'
+import * as mcpService from '../../services/mcp.service.ts'
 import {
-  settingsStore,
-  getGraphColorSchemes,
-  clampDiffContextLines,
   clampCommitSubjectLimit,
+  clampDiffContextLines,
   getDiffWhitespaceModes,
-  MIN_DIFF_CONTEXT_LINES,
+  getGraphColorSchemes,
   MAX_DIFF_CONTEXT_LINES,
-  type Theme,
-  type FontSize,
+  MIN_DIFF_CONTEXT_LINES,
+  settingsStore,
   type Density,
-  type HistoryLayout,
+  type FontSize,
   type GraphColorScheme,
+  type HistoryLayout,
   type PushGuardrailMode,
   type PushGuardrailScope,
-} from '../../stores/settings.store.ts';
-import type { DiffWhitespaceMode } from '../../types/api.types.ts';
-import { supportedLocales, resolveLocale, type Locale } from '../../i18n/index.ts';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import { openCloneDestinationDialog, showConfirm } from '../../services/dialog.service.ts';
-import * as aiService from '../../services/ai.service.ts';
-import * as mcpService from '../../services/mcp.service.ts';
-import '../mcp/gn-mcp-write-settings.ts';
-import '../mcp/gn-mcp-clients.ts';
-import '../mcp/gn-mcp-external-servers.ts';
-import './gn-ai-routing-ledger.ts';
-import * as gitService from '../../services/git.service.ts';
-import type { MergeToolInfo, AvailableDiffTool, EditorInfo } from '../../services/git.service.ts';
-import { avatarBlockedExplanation, GRAVATAR_HOST } from '../../utils/avatar-policy.ts';
-import { showToast } from '../../services/notification.service.ts';
-import { repositoryStore } from '../../stores/repository.store.ts';
-import { providerNetworkBlockReason } from '../../services/ai.service.ts';
-import type { AiNetworkPolicy, AiProviderInfo, AiProviderType } from '../../services/ai.service.ts';
-import { emitSecuritySettings } from '../../services/security-sync.service.ts';
-import type { McpStatus } from '../../services/mcp.service.ts';
-import '../common/gn-toggle.ts';
+  type Theme,
+} from '../../stores/settings.store.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import type { DiffWhitespaceMode } from '../../types/api.types.ts'
+import '../mcp/gn-mcp-write-settings.ts'
+import '../mcp/gn-mcp-clients.ts'
+import '../mcp/gn-mcp-external-servers.ts'
+import './gn-ai-routing-ledger.ts'
+import { providerNetworkBlockReason, type AiNetworkPolicy, type AiProviderInfo, type AiProviderType } from '../../services/ai.service.ts'
+import * as gitService from '../../services/git.service.ts'
+import type { AvailableDiffTool, EditorInfo, MergeToolInfo } from '../../services/git.service.ts'
+import type { McpStatus } from '../../services/mcp.service.ts'
+import { showToast } from '../../services/notification.service.ts'
+import { emitSecuritySettings } from '../../services/security-sync.service.ts'
+import { repositoryStore } from '../../stores/repository.store.ts'
+import { avatarBlockedExplanation, GRAVATAR_HOST } from '../../utils/avatar-policy.ts'
+import '../common/gn-toggle.ts'
 
 const settingsSectionTitles = {
   appearance: () => msg('Appearance'),
@@ -51,10 +50,10 @@ const settingsSectionTitles = {
   behavior: () => msg('Behavior'),
   'ai-features': () => msg('AI Features'),
   'mcp-server': () => msg('MCP Server'),
-};
+}
 
-type SettingsSection = keyof typeof settingsSectionTitles;
-const settingsSections = Object.keys(settingsSectionTitles) as SettingsSection[];
+type SettingsSection = keyof typeof settingsSectionTitles
+const settingsSections = Object.keys(settingsSectionTitles) as SettingsSection[]
 
 /**
  * How a provider's state reads in the picker.
@@ -92,31 +91,28 @@ const settingsSections = Object.keys(settingsSectionTitles) as SettingsSection[]
  * naming a policy that is switched off would be the bug again, and calling it
  * "(Unavailable)" would tell the user their provider is broken.
  */
-export function providerStatusLabel(
-  provider: AiProviderInfo,
-  policy: AiNetworkPolicy = settingsStore.getState(),
-): string {
-  if (provider.requiresApiKey && !provider.hasApiKey) return msg('(API key required)');
+export function providerStatusLabel(provider: AiProviderInfo, policy: AiNetworkPolicy = settingsStore.getState()): string {
+  if (provider.requiresApiKey && !provider.hasApiKey) return msg('(API key required)')
   // Compared against `false` rather than truthiness so a payload without the
   // field (an older backend) keeps reading "(Unavailable)" instead of claiming
   // nothing was checked.
   if (provider.probed === false) {
     switch (providerNetworkBlockReason(provider.endpoint, policy)) {
       case 'offline':
-        return msg('(Not checked - offline)');
+        return msg('(Not checked - offline)')
       case 'allowlist':
-        return msg('(Not checked - not in your remote allowlist)');
+        return msg('(Not checked - not in your remote allowlist)')
       default:
-        return msg('(Not checked)');
+        return msg('(Not checked)')
     }
   }
-  if (provider.available) return msg('(Available)');
-  if (provider.requiresApiKey && !provider.hasApiKey) return msg('(API key required)');
-  if (provider.cliStatus?.state === 'not_installed') return msg('(Not installed)');
-  if (provider.cliStatus?.state === 'unchecked') return msg('(Not checked)');
-  if (provider.cliStatus?.state === 'needs_auth') return msg('(Login required)');
-  if (provider.cliStatus?.state === 'offline_blocked') return msg('(Blocked - offline)');
-  return msg('(Unavailable)');
+  if (provider.available) return msg('(Available)')
+  if (provider.requiresApiKey && !provider.hasApiKey) return msg('(API key required)')
+  if (provider.cliStatus?.state === 'not_installed') return msg('(Not installed)')
+  if (provider.cliStatus?.state === 'unchecked') return msg('(Not checked)')
+  if (provider.cliStatus?.state === 'needs_auth') return msg('(Login required)')
+  if (provider.cliStatus?.state === 'offline_blocked') return msg('(Blocked - offline)')
+  return msg('(Unavailable)')
 }
 
 @customElement('gn-settings-dialog')
@@ -234,7 +230,10 @@ export class GnSettingsDialog extends LitElement {
         color: var(--color-warning);
       }
 
-      select, input[type="text"], input[type="number"], textarea {
+      select,
+      input[type='text'],
+      input[type='number'],
+      textarea {
         padding: 6px 10px;
         border: 1px solid var(--border-color);
         border-radius: 4px;
@@ -244,7 +243,9 @@ export class GnSettingsDialog extends LitElement {
         min-width: 150px;
       }
 
-      select:focus, input:focus, textarea:focus {
+      select:focus,
+      input:focus,
+      textarea:focus {
         outline: none;
         border-color: var(--accent-color);
       }
@@ -270,7 +271,7 @@ export class GnSettingsDialog extends LitElement {
         gap: 8px;
       }
 
-      input[type="checkbox"] {
+      input[type='checkbox'] {
         width: 16px;
         height: 16px;
         accent-color: var(--accent-color);
@@ -479,7 +480,7 @@ export class GnSettingsDialog extends LitElement {
         align-items: center;
       }
 
-      .path-input-group input[type="text"] {
+      .path-input-group input[type='text'] {
         min-width: 220px;
       }
 
@@ -518,70 +519,70 @@ export class GnSettingsDialog extends LitElement {
           min-width: 0;
         }
 
-        .path-input-group input[type="text"] {
+        .path-input-group input[type='text'] {
           min-width: 0;
         }
       }
     `,
-  ];
+  ]
 
-  @state() private activeSection: SettingsSection = 'appearance';
-  @state() private language: Locale = 'en';
-  @state() private theme: Theme = 'dark';
-  @state() private resetting = false;
-  @state() private fontSize: FontSize = 'medium';
-  @state() private density: Density = 'comfortable';
-  @state() private historyLayout: HistoryLayout = 'stacked';
-  @state() private graphColorScheme: GraphColorScheme = 'default';
-  @state() private graphColorSchemeAuto = true;
-  @state() private systemHighContrast = false;
-  @state() private defaultBranchName = 'main';
-  @state() private defaultClonePath = '';
-  @state() private showAvatars = false;
-  @state() private showCommitSize = true;
-  @state() private showAuthorColumn = false;
-  @state() private showDateColumn = false;
-  @state() private showMinimap = true;
-  @state() private wordWrap = true;
-  @state() private diffIgnoreWhitespace: DiffWhitespaceMode = 'none';
-  @state() private diffContextLines = 3;
-  @state() private confirmBeforeDiscard = true;
-  @state() private openLastRepository = true;
-  @state() private offlineMode = false;
-  @state() private confirmNetworkOps = false;
-  @state() private remoteAllowlist: string[] = [];
-  @state() private autoStashOnCheckout = false;
-  @state() private alwaysSignOff = false;
-  @state() private commitSubjectLimit = 72;
-  @state() private staleBranchDays = 90;
-  @state() private pushGuardrail: PushGuardrailMode = 'warn';
-  @state() private pushGuardrailScope: PushGuardrailScope = 'agent';
-  @state() private agentBranchPattern = 'agent/*';
-  @state() private networkOperationTimeout = 300;
+  @state() private activeSection: SettingsSection = 'appearance'
+  @state() private language: Locale = 'en'
+  @state() private theme: Theme = 'dark'
+  @state() private resetting = false
+  @state() private fontSize: FontSize = 'medium'
+  @state() private density: Density = 'comfortable'
+  @state() private historyLayout: HistoryLayout = 'stacked'
+  @state() private graphColorScheme: GraphColorScheme = 'default'
+  @state() private graphColorSchemeAuto = true
+  @state() private systemHighContrast = false
+  @state() private defaultBranchName = 'main'
+  @state() private defaultClonePath = ''
+  @state() private showAvatars = false
+  @state() private showCommitSize = true
+  @state() private showAuthorColumn = false
+  @state() private showDateColumn = false
+  @state() private showMinimap = true
+  @state() private wordWrap = true
+  @state() private diffIgnoreWhitespace: DiffWhitespaceMode = 'none'
+  @state() private diffContextLines = 3
+  @state() private confirmBeforeDiscard = true
+  @state() private openLastRepository = true
+  @state() private offlineMode = false
+  @state() private confirmNetworkOps = false
+  @state() private remoteAllowlist: string[] = []
+  @state() private autoStashOnCheckout = false
+  @state() private alwaysSignOff = false
+  @state() private commitSubjectLimit = 72
+  @state() private staleBranchDays = 90
+  @state() private pushGuardrail: PushGuardrailMode = 'warn'
+  @state() private pushGuardrailScope: PushGuardrailScope = 'agent'
+  @state() private agentBranchPattern = 'agent/*'
+  @state() private networkOperationTimeout = 300
 
   // Network & sync settings
-  @state() private autoFetchInterval = 0;
-  @state() private fetchOnFocus = false;
+  @state() private autoFetchInterval = 0
+  @state() private fetchOnFocus = false
 
   // System tray settings
-  @state() private minimizeToTray = false;
-  @state() private showNativeNotifications = true;
+  @state() private minimizeToTray = false
+  @state() private showNativeNotifications = true
 
   // AI settings
-  @state() private aiProviders: AiProviderInfo[] = [];
-  @state() private activeProvider: AiProviderType | null = null;
-  @state() private aiError: string | null = null;
-  @state() private testingProvider: AiProviderType | null = null;
-  @state() private providerTestStatus: Record<string, 'untested' | 'success' | 'failed'> = {};
-  @state() private apiKeyInputs: Record<string, string> = {};
-  @state() private copilotExecutableInput = '';
-  @state() private commitPromptInput = '';
-  @state() private defaultCommitPrompt = '';
-  @state() private commitPromptIsCustom = false;
-  @state() private probingAiProviders = false;
-  private aiProvidersProbedOnce = false;
-  private activeProviderLoaded = false;
-  private commitPromptLoaded = false;
+  @state() private aiProviders: AiProviderInfo[] = []
+  @state() private activeProvider: AiProviderType | null = null
+  @state() private aiError: string | null = null
+  @state() private testingProvider: AiProviderType | null = null
+  @state() private providerTestStatus: Record<string, 'untested' | 'success' | 'failed'> = {}
+  @state() private apiKeyInputs: Record<string, string> = {}
+  @state() private copilotExecutableInput = ''
+  @state() private commitPromptInput = ''
+  @state() private defaultCommitPrompt = ''
+  @state() private commitPromptIsCustom = false
+  @state() private probingAiProviders = false
+  private aiProvidersProbedOnce = false
+  private activeProviderLoaded = false
+  private commitPromptLoaded = false
 
   // MCP settings
   @state() private mcpStatus: McpStatus = {
@@ -589,170 +590,169 @@ export class GnSettingsDialog extends LitElement {
     port: 3001,
     url: null,
     lastError: null,
-  };
-  @state() private mcpPort = 3001;
-  @state() private mcpEnabled = false;
-  @state() private mcpToggling = false;
-  @state() private mcpError: string | null = null;
+  }
+  @state() private mcpPort = 3001
+  @state() private mcpEnabled = false
+  @state() private mcpToggling = false
+  @state() private mcpError: string | null = null
   /** Bearer token required by every MCP request. Treated as a secret: masked unless revealed. */
-  @state() private mcpToken = '';
-  @state() private mcpTokenRevealed = false;
-  @state() private mcpRegenerating = false;
+  @state() private mcpToken = ''
+  @state() private mcpTokenRevealed = false
+  @state() private mcpRegenerating = false
   /**
    * Origins the backend enforces on the MCP request path. Carried through every
    * save so persisting the port or the enabled flag cannot wipe the list.
    */
-  @state() private mcpAllowedOrigins: string[] = [];
+  @state() private mcpAllowedOrigins: string[] = []
 
-  @property({ type: String }) focusSection: 'external-tools' | null = null;
+  @property({ type: String }) focusSection: 'external-tools' | null = null
 
   // External tools settings
-  @state() private availableEditors: EditorInfo[] = [];
-  @state() private editorSelectValue = '';
-  @state() private editorCustomCmd = '';
-  @state() private loadingEditor = false;
-  @state() private mergeToolName: string | null = null;
-  @state() private mergeToolCmd: string | null = null;
-  @state() private availableMergeTools: MergeToolInfo[] = [];
-  @state() private diffToolName: string | null = null;
-  @state() private diffToolCmd: string | null = null;
-  @state() private availableDiffTools: AvailableDiffTool[] = [];
-  @state() private loadingTools = false;
+  @state() private availableEditors: EditorInfo[] = []
+  @state() private editorSelectValue = ''
+  @state() private editorCustomCmd = ''
+  @state() private loadingEditor = false
+  @state() private mergeToolName: string | null = null
+  @state() private mergeToolCmd: string | null = null
+  @state() private availableMergeTools: MergeToolInfo[] = []
+  @state() private diffToolName: string | null = null
+  @state() private diffToolCmd: string | null = null
+  @state() private availableDiffTools: AvailableDiffTool[] = []
+  @state() private loadingTools = false
 
   // Monotonic write tokens. Only the newest write for a tool owns its controls,
   // so a slow failure can no longer roll the UI back over a newer save that
   // already landed.
-  private editorWriteToken = 0;
-  private mergeToolWriteToken = 0;
-  private diffToolWriteToken = 0;
-  private pendingEditorFocus = false;
+  private editorWriteToken = 0
+  private mergeToolWriteToken = 0
+  private diffToolWriteToken = 0
+  private pendingEditorFocus = false
 
   /** Same guard for the provider listing, which the security settings can now
    * re-request while an earlier request is still in flight. */
-  private aiProvidersLoadToken = 0;
+  private aiProvidersLoadToken = 0
 
-  private settingsUnsubscribe: (() => void) | null = null;
+  private settingsUnsubscribe: (() => void) | null = null
 
   connectedCallback(): void {
-    super.connectedCallback();
+    super.connectedCallback()
     if (this.focusSection === 'external-tools') {
-      this.activeSection = this.focusSection;
-      this.pendingEditorFocus = true;
+      this.activeSection = this.focusSection
+      this.pendingEditorFocus = true
     }
-    this.loadSettings();
+    this.loadSettings()
     // The graph colour scheme can change underneath an open dialog when the OS
     // high-contrast setting flips, so mirror it from the store.
-    this.settingsUnsubscribe = settingsStore.subscribe((state) => {
-      this.graphColorScheme = state.graphColorScheme;
-      this.graphColorSchemeAuto = state.graphColorSchemeAuto;
-      this.systemHighContrast = state.systemHighContrast;
-      this.showAuthorColumn = state.showAuthorColumn;
-      this.showDateColumn = state.showDateColumn;
-      this.showMinimap = state.showMinimap;
-    });
-    void this.loadAiProviders({ probe: false });
-    this.loadExternalToolsConfig();
-    this.loadMcpStatus();
+    this.settingsUnsubscribe = settingsStore.subscribe(state => {
+      this.graphColorScheme = state.graphColorScheme
+      this.graphColorSchemeAuto = state.graphColorSchemeAuto
+      this.systemHighContrast = state.systemHighContrast
+      this.showAuthorColumn = state.showAuthorColumn
+      this.showDateColumn = state.showDateColumn
+      this.showMinimap = state.showMinimap
+    })
+    void this.loadAiProviders({ probe: false })
+    this.loadExternalToolsConfig()
+    this.loadMcpStatus()
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    this.settingsUnsubscribe?.();
-    this.settingsUnsubscribe = null;
+    super.disconnectedCallback()
+    this.settingsUnsubscribe?.()
+    this.settingsUnsubscribe = null
   }
 
   protected willUpdate(changedProperties: PropertyValues): void {
     if (changedProperties.has('focusSection')) {
-      this.pendingEditorFocus = this.focusSection === 'external-tools';
+      this.pendingEditorFocus = this.focusSection === 'external-tools'
       if (this.focusSection) {
-        this.activeSection = this.focusSection;
+        this.activeSection = this.focusSection
       }
     }
   }
 
   protected updated(changedProperties: PropertyValues): void {
     if (changedProperties.has('activeSection')) {
-      this.renderRoot.querySelector('.settings-content')?.scrollTo(0, 0);
-      this.renderRoot.querySelector(`#${this.activeSection}-tab`)
-        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      this.renderRoot.querySelector('.settings-content')?.scrollTo(0, 0)
+      this.renderRoot.querySelector(`#${this.activeSection}-tab`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
     // A <select>'s `.value` binding commits before the <option>s rendered inside
     // it in the same Lit update, so a value whose option only appears in that
     // update is dropped and the select falls back to "None". Re-apply both tool
     // selects once their options exist.
-    this.syncSelectValue('#external-editor-select', this.editorSelectValue);
-    this.syncSelectValue('#merge-tool-select', this.mergeToolName);
-    this.syncSelectValue('#diff-tool-select', this.diffToolName);
+    this.syncSelectValue('#external-editor-select', this.editorSelectValue)
+    this.syncSelectValue('#merge-tool-select', this.mergeToolName)
+    this.syncSelectValue('#diff-tool-select', this.diffToolName)
     // Same hazard: the graph scheme select and its options render in one
     // update, and the automatic high-contrast scheme is a value that is only
     // ever set before the options exist.
-    this.syncSelectValue('#graph-scheme-select', this.graphColorScheme);
-    this.syncSelectValue('#diff-whitespace-select', this.diffIgnoreWhitespace);
+    this.syncSelectValue('#graph-scheme-select', this.graphColorScheme)
+    this.syncSelectValue('#diff-whitespace-select', this.diffIgnoreWhitespace)
     // Same hazard again: the language select and its options render in the same
     // update, so a non-default locale would fall back to the first option.
-    this.syncSelectValue('#language-select', this.language);
-    this.syncSelectValue('#history-layout-select', this.historyLayout);
-    this.syncSelectValue('#ai-provider-select', this.activeProvider);
-    const copilotProvider = this.aiProviders.find((p) => p.providerType === 'github_copilot');
-    this.syncSelectValue('#copilot-model-select', copilotProvider?.selectedModel ?? null);
+    this.syncSelectValue('#language-select', this.language)
+    this.syncSelectValue('#history-layout-select', this.historyLayout)
+    this.syncSelectValue('#ai-provider-select', this.activeProvider)
+    const copilotProvider = this.aiProviders.find(p => p.providerType === 'github_copilot')
+    this.syncSelectValue('#copilot-model-select', copilotProvider?.selectedModel ?? null)
 
     if (this.pendingEditorFocus && !this.loadingEditor) {
-      this.renderRoot.querySelector<HTMLSelectElement>('#external-editor-select:enabled')?.focus();
-      this.pendingEditorFocus = false;
+      this.renderRoot.querySelector<HTMLSelectElement>('#external-editor-select:enabled')?.focus()
+      this.pendingEditorFocus = false
     }
   }
 
   private syncSelectValue(selector: string, value: string | null): void {
-    const select = this.shadowRoot?.querySelector<HTMLSelectElement>(selector);
+    const select = this.shadowRoot?.querySelector<HTMLSelectElement>(selector)
     if (select && select.value !== (value ?? '')) {
-      select.value = value ?? '';
+      select.value = value ?? ''
     }
   }
 
   private async loadAiProviders(options?: { probe?: boolean }): Promise<void> {
-    const probe = options?.probe ?? false;
-    const token = ++this.aiProvidersLoadToken;
-    this.probingAiProviders = probe;
+    const probe = options?.probe ?? false
+    const token = ++this.aiProvidersLoadToken
+    this.probingAiProviders = probe
 
     try {
-      const shouldFetchActive = !probe || !this.activeProviderLoaded;
-      const shouldFetchCommitPrompt = !this.commitPromptLoaded;
+      const shouldFetchActive = !probe || !this.activeProviderLoaded
+      const shouldFetchCommitPrompt = !this.commitPromptLoaded
       const [providersResult, activeResult, commitPromptResult] = await Promise.all([
         aiService.getAiProviders({ probe }),
         shouldFetchActive ? aiService.getActiveAiProvider() : Promise.resolve(null),
         shouldFetchCommitPrompt ? aiService.getAiCommitPrompt() : Promise.resolve(null),
-      ]);
+      ])
 
       // A later load was started while this one was in flight — a second security
       // change, or the Refresh button — so that one's answer is the current one
       // and this reply is stale. Dropping it also covers a dialog that closed
       // mid-flight: a detached element must not keep rewriting its own state.
-      if (token !== this.aiProvidersLoadToken || !this.isConnected) return;
+      if (token !== this.aiProvidersLoadToken || !this.isConnected) return
 
       if (providersResult.success && providersResult.data) {
-        this.aiProviders = providersResult.data;
-        const keyError = providersResult.data.find(p => p.keyError)?.keyError;
-        if (keyError) this.aiError = keyError;
-        const copilot = providersResult.data.find(p => p.providerType === 'github_copilot');
+        this.aiProviders = providersResult.data
+        const keyError = providersResult.data.find(p => p.keyError)?.keyError
+        if (keyError) this.aiError = keyError
+        const copilot = providersResult.data.find(p => p.providerType === 'github_copilot')
         if (copilot && this.copilotExecutableInput === '') {
-          this.copilotExecutableInput = copilot.executablePath || '';
+          this.copilotExecutableInput = copilot.executablePath || ''
         }
       }
 
       if (activeResult?.success && activeResult.data !== undefined) {
-        this.activeProvider = activeResult.data;
-        this.activeProviderLoaded = true;
+        this.activeProvider = activeResult.data
+        this.activeProviderLoaded = true
       }
 
       if (commitPromptResult?.success && commitPromptResult.data) {
-        this.commitPromptInput = commitPromptResult.data.prompt;
-        this.defaultCommitPrompt = commitPromptResult.data.defaultPrompt;
-        this.commitPromptIsCustom = commitPromptResult.data.isCustom;
-        this.commitPromptLoaded = true;
+        this.commitPromptInput = commitPromptResult.data.prompt
+        this.defaultCommitPrompt = commitPromptResult.data.defaultPrompt
+        this.commitPromptIsCustom = commitPromptResult.data.isCustom
+        this.commitPromptLoaded = true
       }
     } finally {
       if (probe && token === this.aiProvidersLoadToken) {
-        this.probingAiProviders = false;
+        this.probingAiProviders = false
       }
     }
   }
@@ -780,183 +780,174 @@ export class GnSettingsDialog extends LitElement {
     await emitSecuritySettings({
       offlineMode: this.offlineMode,
       remoteAllowlist: this.remoteAllowlist,
-    });
-    await this.loadAiProviders({ probe: true });
+    })
+    await this.loadAiProviders({ probe: true })
   }
 
   private async handleProviderSelect(providerType: AiProviderType): Promise<void> {
-    this.aiError = null;
-    const result = await aiService.setAiProvider(providerType);
+    this.aiError = null
+    const result = await aiService.setAiProvider(providerType)
     if (result.success) {
-      this.activeProvider = providerType;
-      window.dispatchEvent(new CustomEvent('ai-settings-changed'));
+      this.activeProvider = providerType
+      window.dispatchEvent(new CustomEvent('ai-settings-changed'))
       if (providerType === 'github_copilot') {
-        const copilot = this.aiProviders.find((p) => p.providerType === 'github_copilot');
+        const copilot = this.aiProviders.find(p => p.providerType === 'github_copilot')
         const blocked =
           copilot &&
           providerNetworkBlockReason(copilot.endpoint, {
             offlineMode: this.offlineMode,
             remoteAllowlist: this.remoteAllowlist,
-          }) !== null;
+          }) !== null
         if (copilot && !copilot.probed && !blocked) {
-          void this.loadAiProviders({ probe: true });
+          void this.loadAiProviders({ probe: true })
         }
       }
     } else {
-      this.aiError = result.error?.message ?? msg('Failed to set provider');
+      this.aiError = result.error?.message ?? msg('Failed to set provider')
     }
   }
 
   private async handleApiKeyChange(providerType: AiProviderType, apiKey: string): Promise<void> {
-    this.apiKeyInputs = { ...this.apiKeyInputs, [providerType]: apiKey };
+    this.apiKeyInputs = { ...this.apiKeyInputs, [providerType]: apiKey }
   }
 
   private async handleSaveApiKey(providerType: AiProviderType): Promise<void> {
-    this.aiError = null;
-    const apiKey = this.apiKeyInputs[providerType] || '';
-    const result = await aiService.setAiApiKey(providerType, apiKey || null);
+    this.aiError = null
+    const apiKey = this.apiKeyInputs[providerType] || ''
+    const result = await aiService.setAiApiKey(providerType, apiKey || null)
     if (result.success) {
-      await this.loadAiProviders({ probe: false });
-      window.dispatchEvent(new CustomEvent('ai-settings-changed'));
+      await this.loadAiProviders({ probe: false })
+      window.dispatchEvent(new CustomEvent('ai-settings-changed'))
     } else {
-      this.aiError = result.error?.message ?? msg('Failed to save API key');
+      this.aiError = result.error?.message ?? msg('Failed to save API key')
     }
   }
 
   private async handleSaveCopilotExecutablePath(): Promise<void> {
-    this.aiError = null;
-    const result = await aiService.setAiExecutablePath(
-      'github_copilot',
-      this.copilotExecutableInput.trim() || null,
-    );
+    this.aiError = null
+    const result = await aiService.setAiExecutablePath('github_copilot', this.copilotExecutableInput.trim() || null)
     if (result.success) {
-      await this.loadAiProviders({ probe: false });
-      window.dispatchEvent(new CustomEvent('ai-settings-changed'));
+      await this.loadAiProviders({ probe: false })
+      window.dispatchEvent(new CustomEvent('ai-settings-changed'))
     } else {
-      this.aiError = result.error?.message ?? msg('Failed to save executable path');
+      this.aiError = result.error?.message ?? msg('Failed to save executable path')
     }
   }
 
   private async handleSaveCommitPrompt(): Promise<void> {
-    this.aiError = null;
-    const trimmed = this.commitPromptInput.trim();
-    const isDefault = !trimmed || trimmed === this.defaultCommitPrompt.trim();
-    const result = await aiService.setAiCommitPrompt(isDefault ? null : trimmed);
+    this.aiError = null
+    const trimmed = this.commitPromptInput.trim()
+    const isDefault = !trimmed || trimmed === this.defaultCommitPrompt.trim()
+    const result = await aiService.setAiCommitPrompt(isDefault ? null : trimmed)
     if (result.success) {
       if (isDefault) {
-        this.commitPromptInput = this.defaultCommitPrompt;
-        this.commitPromptIsCustom = false;
+        this.commitPromptInput = this.defaultCommitPrompt
+        this.commitPromptIsCustom = false
       } else {
-        this.commitPromptInput = trimmed;
-        this.commitPromptIsCustom = true;
+        this.commitPromptInput = trimmed
+        this.commitPromptIsCustom = true
       }
-      window.dispatchEvent(new CustomEvent('ai-settings-changed'));
+      window.dispatchEvent(new CustomEvent('ai-settings-changed'))
     } else {
-      this.aiError = result.error?.message ?? msg('Failed to save commit message prompt');
+      this.aiError = result.error?.message ?? msg('Failed to save commit message prompt')
     }
   }
 
   private async handleResetCommitPrompt(): Promise<void> {
-    this.aiError = null;
-    const result = await aiService.setAiCommitPrompt(null);
+    this.aiError = null
+    const result = await aiService.setAiCommitPrompt(null)
     if (result.success) {
-      this.commitPromptInput = this.defaultCommitPrompt;
-      this.commitPromptIsCustom = false;
-      window.dispatchEvent(new CustomEvent('ai-settings-changed'));
+      this.commitPromptInput = this.defaultCommitPrompt
+      this.commitPromptIsCustom = false
+      window.dispatchEvent(new CustomEvent('ai-settings-changed'))
     } else {
-      this.aiError = result.error?.message ?? msg('Failed to reset commit message prompt');
+      this.aiError = result.error?.message ?? msg('Failed to reset commit message prompt')
     }
   }
 
   private async handleModelChange(providerType: AiProviderType, model: string): Promise<void> {
-    this.aiError = null;
-    const result = await aiService.setAiModel(providerType, model || null);
+    this.aiError = null
+    const result = await aiService.setAiModel(providerType, model || null)
     if (result.success) {
-      await this.loadAiProviders({ probe: false });
-      window.dispatchEvent(new CustomEvent('ai-settings-changed'));
+      await this.loadAiProviders({ probe: false })
+      window.dispatchEvent(new CustomEvent('ai-settings-changed'))
     } else {
-      this.aiError = result.error?.message ?? msg('Failed to set model');
+      this.aiError = result.error?.message ?? msg('Failed to set model')
     }
   }
 
   private async handleTestProvider(providerType: AiProviderType): Promise<void> {
-    this.testingProvider = providerType;
-    this.aiError = null;
+    this.testingProvider = providerType
+    this.aiError = null
 
-    const result = await aiService.testAiProvider(providerType);
-    this.testingProvider = null;
-    await this.loadAiProviders({ probe: false });
+    const result = await aiService.testAiProvider(providerType)
+    this.testingProvider = null
+    await this.loadAiProviders({ probe: false })
 
     if (result.success && result.data) {
-      this.providerTestStatus = { ...this.providerTestStatus, [providerType]: 'success' };
+      this.providerTestStatus = { ...this.providerTestStatus, [providerType]: 'success' }
     } else {
-      this.providerTestStatus = { ...this.providerTestStatus, [providerType]: 'failed' };
-      const displayName = aiService.getProviderDisplayName(providerType);
+      this.providerTestStatus = { ...this.providerTestStatus, [providerType]: 'failed' }
+      const displayName = aiService.getProviderDisplayName(providerType)
       // A security-gate refusal names the setting that refused and how to undo
       // it. Overwriting that with "check your API key" sent the user to fix a
       // key that was never the problem.
       if (gitService.isNetworkGateRefusal(result.error)) {
-        this.aiError = result.error?.message ?? msg('Blocked by security settings');
+        this.aiError = result.error?.message ?? msg('Blocked by security settings')
       } else if (providerType === 'github_copilot') {
-        const cliStatus = this.aiProviders.find((p) => p.providerType === providerType)?.cliStatus;
+        const cliStatus = this.aiProviders.find(p => p.providerType === providerType)?.cliStatus
         if (cliStatus?.state === 'not_installed') {
-          this.aiError = msg(str`${displayName} is not installed. Install the CLI and try again.`);
+          this.aiError = msg(str`${displayName} is not installed. Install the CLI and try again.`)
         } else if (cliStatus?.state === 'needs_auth') {
-          this.aiError = msg(
-            str`${displayName} requires authentication. Run copilot login in a terminal.`,
-          );
+          this.aiError = msg(str`${displayName} requires authentication. Run copilot login in a terminal.`)
         } else if (cliStatus?.state === 'error' && cliStatus.message) {
-          this.aiError = msg(str`${displayName} failed: ${cliStatus.message}`);
+          this.aiError = msg(str`${displayName} failed: ${cliStatus.message}`)
         } else {
-          this.aiError = msg(
-            str`${displayName} is not available. Install the CLI or run copilot login.`,
-          );
+          this.aiError = msg(str`${displayName} is not available. Install the CLI or run copilot login.`)
         }
       } else {
-        this.aiError = msg(
-          str`${displayName} is not available. Check your API key and try again.`,
-        );
+        this.aiError = msg(str`${displayName} is not available. Check your API key and try again.`)
       }
     }
   }
 
   private loadSettings(): void {
-    const settings = settingsStore.getState();
-    this.language = settings.language;
-    this.theme = settings.theme;
-    this.fontSize = settings.fontSize;
-    this.density = settings.density;
-    this.historyLayout = settings.historyLayout;
-    this.graphColorScheme = settings.graphColorScheme;
-    this.graphColorSchemeAuto = settings.graphColorSchemeAuto;
-    this.systemHighContrast = settings.systemHighContrast;
-    this.defaultBranchName = settings.defaultBranchName;
-    this.defaultClonePath = settings.defaultClonePath;
-    this.showAvatars = settings.showAvatars;
-    this.showCommitSize = settings.showCommitSize;
-    this.showAuthorColumn = settings.showAuthorColumn;
-    this.showDateColumn = settings.showDateColumn;
-    this.showMinimap = settings.showMinimap;
-    this.wordWrap = settings.wordWrap;
-    this.diffIgnoreWhitespace = settings.diffIgnoreWhitespace;
-    this.diffContextLines = settings.diffContextLines;
-    this.confirmBeforeDiscard = settings.confirmBeforeDiscard;
-    this.openLastRepository = settings.openLastRepository;
-    this.offlineMode = settings.offlineMode;
-    this.confirmNetworkOps = settings.confirmNetworkOps;
-    this.remoteAllowlist = settings.remoteAllowlist;
-    this.autoStashOnCheckout = settings.autoStashOnCheckout;
-    this.alwaysSignOff = settings.alwaysSignOff;
-    this.commitSubjectLimit = clampCommitSubjectLimit(settings.commitSubjectLimit);
-    this.staleBranchDays = settings.staleBranchDays;
-    this.pushGuardrail = settings.pushGuardrail;
-    this.pushGuardrailScope = settings.pushGuardrailScope;
-    this.agentBranchPattern = settings.agentBranchPattern;
-    this.networkOperationTimeout = settings.networkOperationTimeout;
-    this.autoFetchInterval = settings.autoFetchInterval;
-    this.fetchOnFocus = settings.fetchOnFocus;
-    this.minimizeToTray = settings.minimizeToTray;
-    this.showNativeNotifications = settings.showNativeNotifications;
+    const settings = settingsStore.getState()
+    this.language = settings.language
+    this.theme = settings.theme
+    this.fontSize = settings.fontSize
+    this.density = settings.density
+    this.historyLayout = settings.historyLayout
+    this.graphColorScheme = settings.graphColorScheme
+    this.graphColorSchemeAuto = settings.graphColorSchemeAuto
+    this.systemHighContrast = settings.systemHighContrast
+    this.defaultBranchName = settings.defaultBranchName
+    this.defaultClonePath = settings.defaultClonePath
+    this.showAvatars = settings.showAvatars
+    this.showCommitSize = settings.showCommitSize
+    this.showAuthorColumn = settings.showAuthorColumn
+    this.showDateColumn = settings.showDateColumn
+    this.showMinimap = settings.showMinimap
+    this.wordWrap = settings.wordWrap
+    this.diffIgnoreWhitespace = settings.diffIgnoreWhitespace
+    this.diffContextLines = settings.diffContextLines
+    this.confirmBeforeDiscard = settings.confirmBeforeDiscard
+    this.openLastRepository = settings.openLastRepository
+    this.offlineMode = settings.offlineMode
+    this.confirmNetworkOps = settings.confirmNetworkOps
+    this.remoteAllowlist = settings.remoteAllowlist
+    this.autoStashOnCheckout = settings.autoStashOnCheckout
+    this.alwaysSignOff = settings.alwaysSignOff
+    this.commitSubjectLimit = clampCommitSubjectLimit(settings.commitSubjectLimit)
+    this.staleBranchDays = settings.staleBranchDays
+    this.pushGuardrail = settings.pushGuardrail
+    this.pushGuardrailScope = settings.pushGuardrailScope
+    this.agentBranchPattern = settings.agentBranchPattern
+    this.networkOperationTimeout = settings.networkOperationTimeout
+    this.autoFetchInterval = settings.autoFetchInterval
+    this.fetchOnFocus = settings.fetchOnFocus
+    this.minimizeToTray = settings.minimizeToTray
+    this.showNativeNotifications = settings.showNativeNotifications
   }
 
   /**
@@ -966,500 +957,440 @@ export class GnSettingsDialog extends LitElement {
    * keeps showing a language the app never switched to would be a lie.
    */
   private async handleLanguageChange(e: Event): Promise<void> {
-    const select = e.target as HTMLSelectElement;
-    const requested = resolveLocale(select.value);
-    const applied = await settingsStore.getState().setLanguage(requested);
-    this.language = applied;
+    const select = e.target as HTMLSelectElement
+    const requested = resolveLocale(select.value)
+    const applied = await settingsStore.getState().setLanguage(requested)
+    this.language = applied
     if (applied !== requested) {
-      select.value = applied;
-      showToast(msg('Could not load that language. Keeping the current one.'), 'error');
-      return;
+      select.value = applied
+      showToast(msg('Could not load that language. Keeping the current one.'), 'error')
+      return
     }
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private handleThemeChange(e: Event): void {
-    const select = e.target as HTMLSelectElement;
-    this.theme = select.value as Theme;
-    settingsStore.getState().setTheme(this.theme);
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    const select = e.target as HTMLSelectElement
+    this.theme = select.value as Theme
+    settingsStore.getState().setTheme(this.theme)
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private handleFontSizeChange(e: Event): void {
-    const select = e.target as HTMLSelectElement;
-    this.fontSize = select.value as FontSize;
-    settingsStore.getState().setFontSize(this.fontSize);
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    const select = e.target as HTMLSelectElement
+    this.fontSize = select.value as FontSize
+    settingsStore.getState().setFontSize(this.fontSize)
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private handleDensityChange(e: Event): void {
-    const select = e.target as HTMLSelectElement;
-    this.density = select.value as Density;
-    settingsStore.getState().setDensity(this.density);
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    const select = e.target as HTMLSelectElement
+    this.density = select.value as Density
+    settingsStore.getState().setDensity(this.density)
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private handleHistoryLayoutChange(e: Event): void {
-    this.historyLayout = (e.target as HTMLSelectElement).value as HistoryLayout;
-    settingsStore.getState().setHistoryLayout(this.historyLayout);
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    this.historyLayout = (e.target as HTMLSelectElement).value as HistoryLayout
+    settingsStore.getState().setHistoryLayout(this.historyLayout)
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private handleGraphColorSchemeChange(e: Event): void {
-    const select = e.target as HTMLSelectElement;
-    this.graphColorScheme = select.value as GraphColorScheme;
+    const select = e.target as HTMLSelectElement
+    this.graphColorScheme = select.value as GraphColorScheme
     // Picking a scheme by hand pins it — the OS high-contrast watcher stops
     // overriding it from here on.
-    settingsStore.getState().setGraphColorScheme(this.graphColorScheme);
-    this.graphColorSchemeAuto = settingsStore.getState().graphColorSchemeAuto;
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    settingsStore.getState().setGraphColorScheme(this.graphColorScheme)
+    this.graphColorSchemeAuto = settingsStore.getState().graphColorSchemeAuto
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private handleBranchNameChange(e: Event): void {
-    const input = e.target as HTMLInputElement;
-    this.defaultBranchName = input.value;
-    settingsStore.getState().setDefaultBranchName(this.defaultBranchName);
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    const input = e.target as HTMLInputElement
+    this.defaultBranchName = input.value
+    settingsStore.getState().setDefaultBranchName(this.defaultBranchName)
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private handleDefaultClonePathChange(e: Event): void {
-    const input = e.target as HTMLInputElement;
-    this.defaultClonePath = input.value;
-    settingsStore.getState().setDefaultClonePath(this.defaultClonePath);
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    const input = e.target as HTMLInputElement
+    this.defaultClonePath = input.value
+    settingsStore.getState().setDefaultClonePath(this.defaultClonePath)
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private async handleBrowseDefaultClonePath(): Promise<void> {
-    const path = await openCloneDestinationDialog(this.defaultClonePath || undefined);
+    const path = await openCloneDestinationDialog(this.defaultClonePath || undefined)
     if (path) {
-      this.defaultClonePath = path;
-      settingsStore.getState().setDefaultClonePath(path);
-      window.dispatchEvent(new CustomEvent('settings-changed'));
+      this.defaultClonePath = path
+      settingsStore.getState().setDefaultClonePath(path)
+      window.dispatchEvent(new CustomEvent('settings-changed'))
     }
   }
 
   private getDisplayedEditors(): EditorInfo[] {
-    const available = this.availableEditors.filter((editor) => editor.available);
-    return available.length > 0 ? available : this.availableEditors;
+    const available = this.availableEditors.filter(editor => editor.available)
+    return available.length > 0 ? available : this.availableEditors
   }
 
   private async loadExternalToolsConfig(): Promise<void> {
-    const repo = repositoryStore.getState().getActiveRepository();
+    const repo = repositoryStore.getState().getActiveRepository()
 
-    this.loadingEditor = true;
+    this.loadingEditor = true
     if (repo) {
-      this.loadingTools = true;
+      this.loadingTools = true
     }
 
     const editorPromise = (async () => {
       try {
-        const [editorConfig, editorsResult] = await Promise.all([
-          gitService.getEditorConfig(repo?.repository.path ?? '', true),
-          gitService.getAvailableEditors(),
-        ]);
-        if (!this.isConnected) return;
+        const [editorConfig, editorsResult] = await Promise.all([gitService.getEditorConfig(repo?.repository.path ?? '', true), gitService.getAvailableEditors()])
+        if (!this.isConnected) return
 
         if (editorsResult.success && Array.isArray(editorsResult.data)) {
-          this.availableEditors = editorsResult.data;
+          this.availableEditors = editorsResult.data
         }
         if (editorConfig.success && editorConfig.data) {
-          const configuredEditor = editorConfig.data.editor?.trim() ?? '';
+          const configuredEditor = editorConfig.data.editor?.trim() ?? ''
           if (!configuredEditor) {
-            this.editorSelectValue = '';
-            this.editorCustomCmd = '';
+            this.editorSelectValue = ''
+            this.editorCustomCmd = ''
           } else {
-            const matchesDisplayed = this.getDisplayedEditors().some(
-              (editor) => editor.command === configuredEditor,
-            );
+            const matchesDisplayed = this.getDisplayedEditors().some(editor => editor.command === configuredEditor)
             if (matchesDisplayed) {
-              this.editorSelectValue = configuredEditor;
-              this.editorCustomCmd = '';
+              this.editorSelectValue = configuredEditor
+              this.editorCustomCmd = ''
             } else {
-              this.editorSelectValue = '__custom__';
-              this.editorCustomCmd = configuredEditor;
+              this.editorSelectValue = '__custom__'
+              this.editorCustomCmd = configuredEditor
             }
           }
         }
       } catch (err) {
-        console.error('Failed to load editor config:', err);
-        showToast(
-          `Failed to load editor config: ${err instanceof Error ? err.message : 'Unknown error'}`,
-          'error',
-        );
+        console.error('Failed to load editor config:', err)
+        showToast(`Failed to load editor config: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error')
       } finally {
-        this.loadingEditor = false;
+        this.loadingEditor = false
       }
-    })();
+    })()
 
     if (!repo) {
-      await editorPromise;
-      return;
+      await editorPromise
+      return
     }
 
     try {
-      const path = repo.repository.path;
-      const [, mergeConfig, diffConfig, mergeTools, diffTools] = await Promise.all([
-        editorPromise,
-        gitService.getMergeToolConfig(path),
-        gitService.getDiffToolConfig(path),
-        gitService.getAvailableMergeTools(),
-        gitService.listDiffTools(path),
-      ]);
-      if (!this.isConnected) return;
+      const path = repo.repository.path
+      const [, mergeConfig, diffConfig, mergeTools, diffTools] = await Promise.all([editorPromise, gitService.getMergeToolConfig(path), gitService.getDiffToolConfig(path), gitService.getAvailableMergeTools(), gitService.listDiffTools(path)])
+      if (!this.isConnected) return
 
       if (mergeConfig.success && mergeConfig.data) {
-        this.mergeToolName = mergeConfig.data.toolName;
-        this.mergeToolCmd = mergeConfig.data.toolCmd;
+        this.mergeToolName = mergeConfig.data.toolName
+        this.mergeToolCmd = mergeConfig.data.toolCmd
       }
       if (diffConfig.success && diffConfig.data) {
-        this.diffToolName = diffConfig.data.tool;
-        this.diffToolCmd = diffConfig.data.cmd;
+        this.diffToolName = diffConfig.data.tool
+        this.diffToolCmd = diffConfig.data.cmd
       }
       if (mergeTools.success && mergeTools.data) {
-        this.availableMergeTools = mergeTools.data;
+        this.availableMergeTools = mergeTools.data
       }
       if (diffTools.success && diffTools.data) {
-        this.availableDiffTools = diffTools.data;
+        this.availableDiffTools = diffTools.data
       }
     } catch (err) {
-      console.error('Failed to load external tools config:', err);
-      showToast(
-        `Failed to load external tools config: ${err instanceof Error ? err.message : 'Unknown error'}`,
-        'error',
-      );
+      console.error('Failed to load external tools config:', err)
+      showToast(`Failed to load external tools config: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error')
     } finally {
-      this.loadingTools = false;
+      this.loadingTools = false
     }
   }
 
   private async handleEditorSelectChange(e: Event): Promise<void> {
-    const select = e.target as HTMLSelectElement;
-    const value = select.value;
-    if (!value) return;
+    const select = e.target as HTMLSelectElement
+    const value = select.value
+    if (!value) return
 
-    const token = ++this.editorWriteToken;
+    const token = ++this.editorWriteToken
 
     if (value === '__custom__') {
-      const hasPreviousCustomCmd =
-        this.editorSelectValue === '__custom__' && this.editorCustomCmd.trim() !== '';
-      this.editorSelectValue = '__custom__';
+      const hasPreviousCustomCmd = this.editorSelectValue === '__custom__' && this.editorCustomCmd.trim() !== ''
+      this.editorSelectValue = '__custom__'
       if (!hasPreviousCustomCmd) {
-        this.editorCustomCmd = '';
+        this.editorCustomCmd = ''
       }
-      await this.updateComplete;
-      this.shadowRoot?.querySelector<HTMLInputElement>('#external-editor-custom-input')?.focus();
-      return;
+      await this.updateComplete
+      this.shadowRoot?.querySelector<HTMLInputElement>('#external-editor-custom-input')?.focus()
+      return
     }
 
-    const previousSelectValue = this.editorSelectValue;
-    const previousCustomCmd = this.editorCustomCmd;
-    this.editorSelectValue = value;
-    this.editorCustomCmd = '';
+    const previousSelectValue = this.editorSelectValue
+    const previousCustomCmd = this.editorCustomCmd
+    this.editorSelectValue = value
+    this.editorCustomCmd = ''
 
-    const repo = repositoryStore.getState().getActiveRepository();
-    const result = await gitService.setEditorConfig(
-      repo?.repository.path ?? '',
-      value,
-      true,
-    );
+    const repo = repositoryStore.getState().getActiveRepository()
+    const result = await gitService.setEditorConfig(repo?.repository.path ?? '', value, true)
 
-    if (token !== this.editorWriteToken) return;
+    if (token !== this.editorWriteToken) return
 
     if (!result.success || !result.data?.success) {
-      this.editorSelectValue = previousSelectValue;
-      this.editorCustomCmd = previousCustomCmd;
-      select.value = previousSelectValue;
-      showToast(
-        `Failed to save editor: ${result.data?.message ?? result.error?.message ?? 'Unknown error'}`,
-        'error',
-      );
-      return;
+      this.editorSelectValue = previousSelectValue
+      this.editorCustomCmd = previousCustomCmd
+      select.value = previousSelectValue
+      showToast(`Failed to save editor: ${result.data?.message ?? result.error?.message ?? 'Unknown error'}`, 'error')
+      return
     }
 
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private async handleEditorCustomCmdChange(e: Event): Promise<void> {
-    const input = e.target as HTMLInputElement;
-    const trimmed = input.value.trim();
+    const input = e.target as HTMLInputElement
+    const trimmed = input.value.trim()
     if (!trimmed) {
-      input.value = this.editorCustomCmd;
-      return;
+      input.value = this.editorCustomCmd
+      return
     }
 
-    const token = ++this.editorWriteToken;
-    const previousCmd = this.editorCustomCmd;
-    this.editorCustomCmd = trimmed;
-    input.value = trimmed;
+    const token = ++this.editorWriteToken
+    const previousCmd = this.editorCustomCmd
+    this.editorCustomCmd = trimmed
+    input.value = trimmed
 
-    const repo = repositoryStore.getState().getActiveRepository();
-    const result = await gitService.setEditorConfig(
-      repo?.repository.path ?? '',
-      trimmed,
-      true,
-    );
+    const repo = repositoryStore.getState().getActiveRepository()
+    const result = await gitService.setEditorConfig(repo?.repository.path ?? '', trimmed, true)
 
-    if (token !== this.editorWriteToken) return;
+    if (token !== this.editorWriteToken) return
 
     if (!result.success || !result.data?.success) {
-      this.editorCustomCmd = previousCmd;
-      input.value = previousCmd;
-      showToast(
-        `Failed to save editor command: ${result.data?.message ?? result.error?.message ?? 'Unknown error'}`,
-        'error',
-      );
-      return;
+      this.editorCustomCmd = previousCmd
+      input.value = previousCmd
+      showToast(`Failed to save editor command: ${result.data?.message ?? result.error?.message ?? 'Unknown error'}`, 'error')
+      return
     }
 
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private async handleMergeToolChange(e: Event): Promise<void> {
-    const select = e.target as HTMLSelectElement;
-    const value = select.value;
-    const token = ++this.mergeToolWriteToken;
-    const repo = repositoryStore.getState().getActiveRepository();
-    if (!repo) return;
+    const select = e.target as HTMLSelectElement
+    const value = select.value
+    const token = ++this.mergeToolWriteToken
+    const repo = repositoryStore.getState().getActiveRepository()
+    if (!repo) return
 
     if (value === '') {
       // "None" must actually clear merge.tool in the repo config. Clearing only
       // local state leaves git (and launch_merge_tool) on the old tool, and the
       // next loadExternalToolsConfig() reads it back, undoing the user's choice.
-      const result = await gitService.unsetGitConfig(repo.repository.path, 'merge.tool');
+      const result = await gitService.unsetGitConfig(repo.repository.path, 'merge.tool')
       if (!result.success) {
         // A newer change already owns the control and reports its own outcome,
         // so this stale failure must not roll it back.
-        if (token !== this.mergeToolWriteToken) return;
+        if (token !== this.mergeToolWriteToken) return
         // Keep the select showing the tool that is still configured.
-        select.value = this.mergeToolName ?? '';
-        showToast(result.error?.message ?? msg('Failed to clear merge tool'), 'error');
-        return;
+        select.value = this.mergeToolName ?? ''
+        showToast(result.error?.message ?? msg('Failed to clear merge tool'), 'error')
+        return
       }
       // A newer change already owns the control and reports its own outcome,
       // so this stale response must not overwrite it.
-      if (token !== this.mergeToolWriteToken) return;
+      if (token !== this.mergeToolWriteToken) return
       // The unset only touches this repository's config, but the dialog shows —
       // and launch_merge_tool uses — the effective value. A merge.tool inherited
       // from the global/system config survives, so re-read before claiming it is
       // gone; otherwise the UI says "None" while git still launches the tool.
-      const remaining = await gitService.getMergeToolConfig(repo.repository.path);
-      if (token !== this.mergeToolWriteToken) return;
+      const remaining = await gitService.getMergeToolConfig(repo.repository.path)
+      if (token !== this.mergeToolWriteToken) return
       if (remaining.success && remaining.data?.toolName) {
-        this.mergeToolName = remaining.data.toolName;
-        this.mergeToolCmd = remaining.data.toolCmd;
-        select.value = remaining.data.toolName;
-        showToast(
-          `merge.tool is still set to "${remaining.data.toolName}" outside this repository ` +
-            `(global or system git config); clear it there to use no merge tool.`,
-          'error',
-        );
-        return;
+        this.mergeToolName = remaining.data.toolName
+        this.mergeToolCmd = remaining.data.toolCmd
+        select.value = remaining.data.toolName
+        showToast(`merge.tool is still set to "${remaining.data.toolName}" outside this repository ` + `(global or system git config); clear it there to use no merge tool.`, 'error')
+        return
       }
-      this.mergeToolName = null;
-      this.mergeToolCmd = null;
-      window.dispatchEvent(new CustomEvent('settings-changed'));
-      return;
+      this.mergeToolName = null
+      this.mergeToolCmd = null
+      window.dispatchEvent(new CustomEvent('settings-changed'))
+      return
     }
 
     if (value === '__custom__') {
-      this.mergeToolName = '__custom__';
-      this.mergeToolCmd = '';
-      return;
+      this.mergeToolName = '__custom__'
+      this.mergeToolCmd = ''
+      return
     }
 
-    const previousName = this.mergeToolName;
-    const previousCmd = this.mergeToolCmd;
-    this.mergeToolName = value;
-    this.mergeToolCmd = null;
-    const result = await gitService.setMergeToolConfig(repo.repository.path, value);
+    const previousName = this.mergeToolName
+    const previousCmd = this.mergeToolCmd
+    this.mergeToolName = value
+    this.mergeToolCmd = null
+    const result = await gitService.setMergeToolConfig(repo.repository.path, value)
     if (!result.success) {
       // A newer change already owns the control and reports its own outcome,
       // so this stale failure must not roll it back.
-      if (token !== this.mergeToolWriteToken) return;
+      if (token !== this.mergeToolWriteToken) return
       // The write never landed, so put the control back on what git still holds
       // instead of letting the choice silently snap back on the next open.
-      this.mergeToolName = previousName;
-      this.mergeToolCmd = previousCmd;
-      select.value = previousName ?? '';
-      showToast(
-        `Failed to save merge tool: ${result.error?.message ?? 'Unknown error'}`,
-        'error',
-      );
-      return;
+      this.mergeToolName = previousName
+      this.mergeToolCmd = previousCmd
+      select.value = previousName ?? ''
+      showToast(`Failed to save merge tool: ${result.error?.message ?? 'Unknown error'}`, 'error')
+      return
     }
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private async handleMergeToolCmdChange(e: Event): Promise<void> {
-    const input = e.target as HTMLInputElement;
-    const token = ++this.mergeToolWriteToken;
-    const previousCmd = this.mergeToolCmd;
-    this.mergeToolCmd = input.value;
-    const repo = repositoryStore.getState().getActiveRepository();
-    if (!repo || !this.mergeToolCmd) return;
+    const input = e.target as HTMLInputElement
+    const token = ++this.mergeToolWriteToken
+    const previousCmd = this.mergeToolCmd
+    this.mergeToolCmd = input.value
+    const repo = repositoryStore.getState().getActiveRepository()
+    if (!repo || !this.mergeToolCmd) return
 
-    const result = await gitService.setMergeToolConfig(
-      repo.repository.path,
-      'custom',
-      this.mergeToolCmd,
-    );
+    const result = await gitService.setMergeToolConfig(repo.repository.path, 'custom', this.mergeToolCmd)
     if (!result.success) {
       // A newer change already owns the control and reports its own outcome,
       // so this stale failure must not roll it back.
-      if (token !== this.mergeToolWriteToken) return;
+      if (token !== this.mergeToolWriteToken) return
       // Keep mergeToolName on '__custom__' so the command row stays on screen
       // and the user can retry rather than hitting a dead end.
-      this.mergeToolCmd = previousCmd;
-      input.value = previousCmd ?? '';
-      showToast(
-        `Failed to save merge tool command: ${result.error?.message ?? 'Unknown error'}`,
-        'error',
-      );
-      return;
+      this.mergeToolCmd = previousCmd
+      input.value = previousCmd ?? ''
+      showToast(`Failed to save merge tool command: ${result.error?.message ?? 'Unknown error'}`, 'error')
+      return
     }
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private async handleDiffToolChange(e: Event): Promise<void> {
-    const select = e.target as HTMLSelectElement;
-    const value = select.value;
-    const token = ++this.diffToolWriteToken;
-    const repo = repositoryStore.getState().getActiveRepository();
-    if (!repo) return;
+    const select = e.target as HTMLSelectElement
+    const value = select.value
+    const token = ++this.diffToolWriteToken
+    const repo = repositoryStore.getState().getActiveRepository()
+    if (!repo) return
 
     if (value === '') {
       // "None" must actually clear diff.tool in the repo config, otherwise git
       // (and launch_diff_tool) keeps using the old tool and reopening Settings
       // reloads it, silently reverting the user's choice.
-      const result = await gitService.unsetGitConfig(repo.repository.path, 'diff.tool');
+      const result = await gitService.unsetGitConfig(repo.repository.path, 'diff.tool')
       if (!result.success) {
         // A newer change already owns the control and reports its own outcome,
         // so this stale failure must not roll it back.
-        if (token !== this.diffToolWriteToken) return;
+        if (token !== this.diffToolWriteToken) return
         // Keep the select showing the tool that is still configured.
-        select.value = this.diffToolName ?? '';
-        showToast(result.error?.message ?? msg('Failed to clear diff tool'), 'error');
-        return;
+        select.value = this.diffToolName ?? ''
+        showToast(result.error?.message ?? msg('Failed to clear diff tool'), 'error')
+        return
       }
       // A newer change already owns the control and reports its own outcome,
       // so this stale response must not overwrite it.
-      if (token !== this.diffToolWriteToken) return;
+      if (token !== this.diffToolWriteToken) return
       // As above: the unset is repository-local while the dialog and
       // launch_diff_tool read the effective value, so a diff.tool inherited from
       // a wider scope survives and must be reported rather than shown as "None".
-      const remaining = await gitService.getDiffToolConfig(repo.repository.path);
-      if (token !== this.diffToolWriteToken) return;
+      const remaining = await gitService.getDiffToolConfig(repo.repository.path)
+      if (token !== this.diffToolWriteToken) return
       if (remaining.success && remaining.data?.tool) {
-        this.diffToolName = remaining.data.tool;
-        this.diffToolCmd = remaining.data.cmd;
-        select.value = remaining.data.tool;
-        showToast(
-          `diff.tool is still set to "${remaining.data.tool}" outside this repository ` +
-            `(global or system git config); clear it there to use no diff tool.`,
-          'error',
-        );
-        return;
+        this.diffToolName = remaining.data.tool
+        this.diffToolCmd = remaining.data.cmd
+        select.value = remaining.data.tool
+        showToast(`diff.tool is still set to "${remaining.data.tool}" outside this repository ` + `(global or system git config); clear it there to use no diff tool.`, 'error')
+        return
       }
-      this.diffToolName = null;
-      this.diffToolCmd = null;
-      window.dispatchEvent(new CustomEvent('settings-changed'));
-      return;
+      this.diffToolName = null
+      this.diffToolCmd = null
+      window.dispatchEvent(new CustomEvent('settings-changed'))
+      return
     }
 
     if (value === '__custom__') {
-      this.diffToolName = '__custom__';
-      this.diffToolCmd = '';
-      return;
+      this.diffToolName = '__custom__'
+      this.diffToolCmd = ''
+      return
     }
 
-    const previousName = this.diffToolName;
-    const previousCmd = this.diffToolCmd;
-    this.diffToolName = value;
-    this.diffToolCmd = null;
-    const result = await gitService.setDiffTool(repo.repository.path, value);
+    const previousName = this.diffToolName
+    const previousCmd = this.diffToolCmd
+    this.diffToolName = value
+    this.diffToolCmd = null
+    const result = await gitService.setDiffTool(repo.repository.path, value)
     if (!result.success) {
       // A newer change already owns the control and reports its own outcome,
       // so this stale failure must not roll it back.
-      if (token !== this.diffToolWriteToken) return;
+      if (token !== this.diffToolWriteToken) return
       // The write never landed, so put the control back on what git still holds
       // instead of letting the choice silently snap back on the next open.
-      this.diffToolName = previousName;
-      this.diffToolCmd = previousCmd;
-      select.value = previousName ?? '';
-      showToast(
-        `Failed to save diff tool: ${result.error?.message ?? 'Unknown error'}`,
-        'error',
-      );
-      return;
+      this.diffToolName = previousName
+      this.diffToolCmd = previousCmd
+      select.value = previousName ?? ''
+      showToast(`Failed to save diff tool: ${result.error?.message ?? 'Unknown error'}`, 'error')
+      return
     }
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private async handleDiffToolCmdChange(e: Event): Promise<void> {
-    const input = e.target as HTMLInputElement;
-    const token = ++this.diffToolWriteToken;
-    const previousCmd = this.diffToolCmd;
-    this.diffToolCmd = input.value;
-    const repo = repositoryStore.getState().getActiveRepository();
-    if (!repo || !this.diffToolCmd) return;
+    const input = e.target as HTMLInputElement
+    const token = ++this.diffToolWriteToken
+    const previousCmd = this.diffToolCmd
+    this.diffToolCmd = input.value
+    const repo = repositoryStore.getState().getActiveRepository()
+    if (!repo || !this.diffToolCmd) return
 
-    const result = await gitService.setDiffTool(
-      repo.repository.path,
-      'custom',
-      this.diffToolCmd,
-    );
+    const result = await gitService.setDiffTool(repo.repository.path, 'custom', this.diffToolCmd)
     if (!result.success) {
       // A newer change already owns the control and reports its own outcome,
       // so this stale failure must not roll it back.
-      if (token !== this.diffToolWriteToken) return;
+      if (token !== this.diffToolWriteToken) return
       // Keep diffToolName on '__custom__' so the command row stays on screen
       // and the user can retry rather than hitting a dead end.
-      this.diffToolCmd = previousCmd;
-      input.value = previousCmd ?? '';
-      showToast(
-        `Failed to save diff tool command: ${result.error?.message ?? 'Unknown error'}`,
-        'error',
-      );
-      return;
+      this.diffToolCmd = previousCmd
+      input.value = previousCmd ?? ''
+      showToast(`Failed to save diff tool command: ${result.error?.message ?? 'Unknown error'}`, 'error')
+      return
     }
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private handlePushGuardrailChange(e: Event): void {
-    this.pushGuardrail = (e.target as HTMLSelectElement).value as PushGuardrailMode;
-    settingsStore.getState().setPushGuardrail(this.pushGuardrail);
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    this.pushGuardrail = (e.target as HTMLSelectElement).value as PushGuardrailMode
+    settingsStore.getState().setPushGuardrail(this.pushGuardrail)
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private handlePushGuardrailScopeChange(e: Event): void {
-    this.pushGuardrailScope = (e.target as HTMLSelectElement).value as PushGuardrailScope;
-    settingsStore.getState().setPushGuardrailScope(this.pushGuardrailScope);
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    this.pushGuardrailScope = (e.target as HTMLSelectElement).value as PushGuardrailScope
+    settingsStore.getState().setPushGuardrailScope(this.pushGuardrailScope)
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private handleAgentBranchPatternChange(e: Event): void {
     // An emptied field falls back to the default rather than matching nothing,
     // which would silently turn the agent-only guardrail off.
-    const value = (e.target as HTMLInputElement).value.trim() || 'agent/*';
-    this.agentBranchPattern = value;
-    settingsStore.getState().setAgentBranchPattern(value);
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    const value = (e.target as HTMLInputElement).value.trim() || 'agent/*'
+    this.agentBranchPattern = value
+    settingsStore.getState().setAgentBranchPattern(value)
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private handleStaleBranchDaysChange(e: Event): void {
-    const input = e.target as HTMLInputElement;
-    const value = Math.max(0, parseInt(input.value, 10) || 0);
-    this.staleBranchDays = value;
-    settingsStore.getState().setStaleBranchDays(value);
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    const input = e.target as HTMLInputElement
+    const value = Math.max(0, parseInt(input.value, 10) || 0)
+    this.staleBranchDays = value
+    settingsStore.getState().setStaleBranchDays(value)
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private handleNetworkOperationTimeoutChange(e: Event): void {
-    const input = e.target as HTMLInputElement;
-    const value = Math.max(0, parseInt(input.value, 10) || 0);
-    this.networkOperationTimeout = value;
-    settingsStore.getState().setNetworkOperationTimeout(value);
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    const input = e.target as HTMLInputElement
+    const value = Math.max(0, parseInt(input.value, 10) || 0)
+    this.networkOperationTimeout = value
+    settingsStore.getState().setNetworkOperationTimeout(value)
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   /**
@@ -1468,135 +1399,135 @@ export class GnSettingsDialog extends LitElement {
    * immediately — there is no second copy of either preference.
    */
   private handleDiffIgnoreWhitespaceChange(e: Event): void {
-    const select = e.target as HTMLSelectElement;
-    const mode = select.value as DiffWhitespaceMode;
-    this.diffIgnoreWhitespace = mode;
-    settingsStore.getState().setDiffIgnoreWhitespace(mode);
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    const select = e.target as HTMLSelectElement
+    const mode = select.value as DiffWhitespaceMode
+    this.diffIgnoreWhitespace = mode
+    settingsStore.getState().setDiffIgnoreWhitespace(mode)
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private handleDiffContextLinesChange(e: Event): void {
-    const input = e.target as HTMLInputElement;
-    const value = clampDiffContextLines(parseInt(input.value, 10));
+    const input = e.target as HTMLInputElement
+    const value = clampDiffContextLines(parseInt(input.value, 10))
     // Write the clamped number back so an out-of-range entry does not sit in
     // the field claiming to be in effect.
-    input.value = String(value);
-    this.diffContextLines = value;
-    settingsStore.getState().setDiffContextLines(value);
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    input.value = String(value)
+    this.diffContextLines = value
+    settingsStore.getState().setDiffContextLines(value)
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private handleCommitSubjectLimitChange(e: Event): void {
-    const input = e.target as HTMLInputElement;
-    const value = clampCommitSubjectLimit(parseInt(input.value, 10));
-    input.value = String(value);
-    this.commitSubjectLimit = value;
-    settingsStore.getState().setCommitSubjectLimit(value);
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    const input = e.target as HTMLInputElement
+    const value = clampCommitSubjectLimit(parseInt(input.value, 10))
+    input.value = String(value)
+    this.commitSubjectLimit = value
+    settingsStore.getState().setCommitSubjectLimit(value)
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   private handleAutoFetchIntervalChange(e: Event): void {
-    const input = e.target as HTMLInputElement;
-    const value = Math.max(0, parseInt(input.value, 10) || 0);
-    this.autoFetchInterval = value;
-    settingsStore.getState().setAutoFetchInterval(value);
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    const input = e.target as HTMLInputElement
+    const value = Math.max(0, parseInt(input.value, 10) || 0)
+    this.autoFetchInterval = value
+    settingsStore.getState().setAutoFetchInterval(value)
+    window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
   /** Comma-separated in the UI, string[] in the store. Empty means "no
    * allowlist" — the gate only filters when the list is non-empty. */
   private handleRemoteAllowlistChange(e: Event): void {
-    const input = e.target as HTMLInputElement;
+    const input = e.target as HTMLInputElement
     const domains = input.value
       .split(',')
-      .map((d) => d.trim())
-      .filter((d) => d.length > 0);
-    this.remoteAllowlist = domains;
-    settingsStore.getState().setRemoteAllowlist(domains);
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+      .map(d => d.trim())
+      .filter(d => d.length > 0)
+    this.remoteAllowlist = domains
+    settingsStore.getState().setRemoteAllowlist(domains)
+    window.dispatchEvent(new CustomEvent('settings-changed'))
     // The allowlist decides whether a cloud AI provider may be reached, so the
     // surfaces that cache "is AI available" have to re-ask. They listen for
     // `ai-settings-changed`; nothing listens to `settings-changed` for this.
-    window.dispatchEvent(new CustomEvent('ai-settings-changed'));
+    window.dispatchEvent(new CustomEvent('ai-settings-changed'))
     // This screen caches the same answer, in `aiProviders[].probed`. Bound to
     // `@change`, not `@input`, so this runs once the field is committed — not
     // once per keystroke.
-    void this.refreshProvidersForSecurityChange();
+    void this.refreshProvidersForSecurityChange()
   }
 
   private handleToggle(setting: string, value: boolean): void {
-    const store = settingsStore.getState();
+    const store = settingsStore.getState()
 
     switch (setting) {
       case 'showAvatars':
-        this.showAvatars = value;
-        store.setShowAvatars(value);
-        break;
+        this.showAvatars = value
+        store.setShowAvatars(value)
+        break
       case 'showCommitSize':
-        this.showCommitSize = value;
-        store.setShowCommitSize(value);
-        break;
+        this.showCommitSize = value
+        store.setShowCommitSize(value)
+        break
       case 'showAuthorColumn':
-        this.showAuthorColumn = value;
-        store.setShowAuthorColumn(value);
-        break;
+        this.showAuthorColumn = value
+        store.setShowAuthorColumn(value)
+        break
       case 'showDateColumn':
-        this.showDateColumn = value;
-        store.setShowDateColumn(value);
-        break;
+        this.showDateColumn = value
+        store.setShowDateColumn(value)
+        break
       case 'showMinimap':
-        this.showMinimap = value;
-        store.setShowMinimap(value);
-        break;
+        this.showMinimap = value
+        store.setShowMinimap(value)
+        break
       case 'wordWrap':
-        this.wordWrap = value;
-        store.setWordWrap(value);
-        break;
+        this.wordWrap = value
+        store.setWordWrap(value)
+        break
       case 'confirmBeforeDiscard':
-        this.confirmBeforeDiscard = value;
-        store.setConfirmBeforeDiscard(value);
-        break;
+        this.confirmBeforeDiscard = value
+        store.setConfirmBeforeDiscard(value)
+        break
       case 'openLastRepository':
-        this.openLastRepository = value;
-        store.setOpenLastRepository(value);
-        break;
+        this.openLastRepository = value
+        store.setOpenLastRepository(value)
+        break
       case 'offlineMode':
-        this.offlineMode = value;
-        store.setOfflineMode(value);
-        break;
+        this.offlineMode = value
+        store.setOfflineMode(value)
+        break
       case 'confirmNetworkOps':
-        this.confirmNetworkOps = value;
-        store.setConfirmNetworkOps(value);
-        break;
+        this.confirmNetworkOps = value
+        store.setConfirmNetworkOps(value)
+        break
       case 'autoStashOnCheckout':
-        this.autoStashOnCheckout = value;
-        store.setAutoStashOnCheckout(value);
-        break;
+        this.autoStashOnCheckout = value
+        store.setAutoStashOnCheckout(value)
+        break
       case 'alwaysSignOff':
-        this.alwaysSignOff = value;
-        store.setAlwaysSignOff(value);
-        break;
+        this.alwaysSignOff = value
+        store.setAlwaysSignOff(value)
+        break
       case 'fetchOnFocus':
-        this.fetchOnFocus = value;
-        store.setFetchOnFocus(value);
-        break;
+        this.fetchOnFocus = value
+        store.setFetchOnFocus(value)
+        break
       case 'minimizeToTray':
-        this.minimizeToTray = value;
-        store.setMinimizeToTray(value);
-        break;
+        this.minimizeToTray = value
+        store.setMinimizeToTray(value)
+        break
       case 'showNativeNotifications':
-        this.showNativeNotifications = value;
-        store.setShowNativeNotifications(value);
-        break;
+        this.showNativeNotifications = value
+        store.setShowNativeNotifications(value)
+        break
     }
-    window.dispatchEvent(new CustomEvent('settings-changed'));
+    window.dispatchEvent(new CustomEvent('settings-changed'))
     // Offline mode decides whether a cloud AI provider may be reached, so the
     // Generate / Vibe Check / AI-resolve surfaces have to re-ask rather than
     // keep offering a button the gate is now guaranteed to refuse.
     if (setting === 'offlineMode') {
-      window.dispatchEvent(new CustomEvent('ai-settings-changed'));
+      window.dispatchEvent(new CustomEvent('ai-settings-changed'))
       // And this screen's own cached copy of that answer.
-      void this.refreshProvidersForSecurityChange();
+      void this.refreshProvidersForSecurityChange()
     }
   }
 
@@ -1605,30 +1536,27 @@ export class GnSettingsDialog extends LitElement {
   // =====================================================
 
   private async loadMcpStatus(): Promise<void> {
-    const [statusResult, configResult] = await Promise.all([
-      mcpService.getMcpStatus(),
-      mcpService.getMcpConfig(),
-    ]);
+    const [statusResult, configResult] = await Promise.all([mcpService.getMcpStatus(), mcpService.getMcpConfig()])
 
     if (statusResult.success && statusResult.data) {
-      this.mcpStatus = statusResult.data;
+      this.mcpStatus = statusResult.data
     }
     if (configResult.success && configResult.data) {
-      this.mcpPort = configResult.data.port;
-      this.mcpEnabled = configResult.data.enabled;
-      this.mcpToken = configResult.data.authToken ?? '';
-      this.mcpAllowedOrigins = configResult.data.allowedOrigins ?? [];
+      this.mcpPort = configResult.data.port
+      this.mcpEnabled = configResult.data.enabled
+      this.mcpToken = configResult.data.authToken ?? ''
+      this.mcpAllowedOrigins = configResult.data.allowedOrigins ?? []
     }
   }
 
   private async handleMcpToggle(): Promise<void> {
-    this.mcpToggling = true;
-    this.mcpError = null;
+    this.mcpToggling = true
+    this.mcpError = null
 
     if (this.mcpStatus.running) {
-      const result = await mcpService.stopMcpServer();
+      const result = await mcpService.stopMcpServer()
       if (!result.success) {
-        this.mcpError = result.error?.message ?? msg('Failed to stop MCP server');
+        this.mcpError = result.error?.message ?? msg('Failed to stop MCP server')
       }
     } else {
       // Persist the config first so the server comes back on the next launch
@@ -1636,21 +1564,21 @@ export class GnSettingsDialog extends LitElement {
         enabled: true,
         port: this.mcpPort,
         allowedOrigins: this.mcpAllowedOrigins,
-      });
+      })
       if (!saved.success) {
-        this.mcpError = saved.error?.message ?? msg('Failed to save MCP settings');
-        this.mcpToggling = false;
-        return;
+        this.mcpError = saved.error?.message ?? msg('Failed to save MCP settings')
+        this.mcpToggling = false
+        return
       }
-      this.mcpEnabled = true;
-      const result = await mcpService.startMcpServer();
+      this.mcpEnabled = true
+      const result = await mcpService.startMcpServer()
       if (!result.success) {
-        this.mcpError = result.error?.message ?? msg('Failed to start MCP server');
+        this.mcpError = result.error?.message ?? msg('Failed to start MCP server')
       }
     }
 
-    await this.loadMcpStatus();
-    this.mcpToggling = false;
+    await this.loadMcpStatus()
+    this.mcpToggling = false
   }
 
   /**
@@ -1659,25 +1587,25 @@ export class GnSettingsDialog extends LitElement {
    * is the only way out of a start that keeps failing on every launch.
    */
   private async handleMcpDisable(): Promise<void> {
-    this.mcpToggling = true;
-    this.mcpError = null;
+    this.mcpToggling = true
+    this.mcpError = null
 
     const result = await mcpService.setMcpConfig({
       enabled: false,
       port: this.mcpPort,
       allowedOrigins: this.mcpAllowedOrigins,
-    });
+    })
     if (!result.success) {
-      this.mcpError = result.error?.message ?? msg('Failed to disable the MCP server');
+      this.mcpError = result.error?.message ?? msg('Failed to disable the MCP server')
     }
 
-    await this.loadMcpStatus();
-    this.mcpToggling = false;
+    await this.loadMcpStatus()
+    this.mcpToggling = false
   }
 
   private async handleMcpPortChange(e: Event): Promise<void> {
-    const input = e.target as HTMLInputElement;
-    this.mcpPort = Math.max(1024, Math.min(65535, parseInt(input.value, 10) || 3001));
+    const input = e.target as HTMLInputElement
+    this.mcpPort = Math.max(1024, Math.min(65535, parseInt(input.value, 10) || 3001))
 
     // Persist the port so it survives a restart even while the server is stopped.
     // Keep the saved enabled flag: a server that failed to bind is still enabled,
@@ -1686,10 +1614,8 @@ export class GnSettingsDialog extends LitElement {
       enabled: this.mcpEnabled,
       port: this.mcpPort,
       allowedOrigins: this.mcpAllowedOrigins,
-    });
-    this.mcpError = result.success
-      ? null
-      : (result.error?.message ?? msg('Failed to save MCP port'));
+    })
+    this.mcpError = result.success ? null : (result.error?.message ?? msg('Failed to save MCP port'))
   }
 
   /**
@@ -1698,7 +1624,7 @@ export class GnSettingsDialog extends LitElement {
    * puts the real one on the clipboard.
    */
   private mcpClientConfigSnippet(reveal: boolean): string {
-    const token = reveal ? this.mcpToken : this.maskedMcpToken();
+    const token = reveal ? this.mcpToken : this.maskedMcpToken()
     return JSON.stringify(
       {
         mcpServers: {
@@ -1709,17 +1635,17 @@ export class GnSettingsDialog extends LitElement {
         },
       },
       null,
-      2
-    );
+      2,
+    )
   }
 
   /** The token as shown while it is hidden — never a partial of the real value */
   private maskedMcpToken(): string {
-    return this.mcpToken ? '•'.repeat(this.mcpToken.length) : '';
+    return this.mcpToken ? '•'.repeat(this.mcpToken.length) : ''
   }
 
   private handleMcpTokenReveal(): void {
-    this.mcpTokenRevealed = !this.mcpTokenRevealed;
+    this.mcpTokenRevealed = !this.mcpTokenRevealed
   }
 
   /**
@@ -1729,19 +1655,19 @@ export class GnSettingsDialog extends LitElement {
    */
   private async copyMcpValue(value: string, label: string): Promise<void> {
     try {
-      await navigator.clipboard.writeText(value);
-      showToast(msg(str`${label} copied to clipboard`), 'success');
+      await navigator.clipboard.writeText(value)
+      showToast(msg(str`${label} copied to clipboard`), 'success')
     } catch {
-      showToast(msg(str`Failed to copy ${label} to clipboard`), 'error');
+      showToast(msg(str`Failed to copy ${label} to clipboard`), 'error')
     }
   }
 
   private async handleMcpTokenCopy(): Promise<void> {
-    await this.copyMcpValue(this.mcpToken, msg('MCP access token'));
+    await this.copyMcpValue(this.mcpToken, msg('MCP access token'))
   }
 
   private async handleMcpSnippetCopy(): Promise<void> {
-    await this.copyMcpValue(this.mcpClientConfigSnippet(true), msg('MCP client configuration'));
+    await this.copyMcpValue(this.mcpClientConfigSnippet(true), msg('MCP client configuration'))
   }
 
   /**
@@ -1749,29 +1675,24 @@ export class GnSettingsDialog extends LitElement {
    * failing immediately, so the confirmation says so before anything changes.
    */
   private async handleMcpRegenerateToken(): Promise<void> {
-    if (this.mcpRegenerating) return;
-    this.mcpRegenerating = true;
+    if (this.mcpRegenerating) return
+    this.mcpRegenerating = true
 
     try {
-      const confirmed = await showConfirm(
-        'Regenerate MCP Token',
-        'Generate a new MCP access token? Every MCP client configured with the current token will stop working until you paste the new token into its configuration.',
-        'warning'
-      );
-      if (!confirmed) return;
+      const confirmed = await showConfirm('Regenerate MCP Token', 'Generate a new MCP access token? Every MCP client configured with the current token will stop working until you paste the new token into its configuration.', 'warning')
+      if (!confirmed) return
 
-      const result = await mcpService.regenerateMcpToken();
+      const result = await mcpService.regenerateMcpToken()
       if (result.success && result.data) {
-        this.mcpToken = result.data;
-        this.mcpError = null;
-        showToast(msg('MCP access token regenerated — update your MCP clients'), 'success');
+        this.mcpToken = result.data
+        this.mcpError = null
+        showToast(msg('MCP access token regenerated — update your MCP clients'), 'success')
       } else {
-        this.mcpError =
-          result.error?.message ?? msg('Failed to regenerate the MCP access token');
-        showToast(this.mcpError, 'error');
+        this.mcpError = result.error?.message ?? msg('Failed to regenerate the MCP access token')
+        showToast(this.mcpError, 'error')
       }
     } finally {
-      this.mcpRegenerating = false;
+      this.mcpRegenerating = false
     }
   }
 
@@ -1780,54 +1701,52 @@ export class GnSettingsDialog extends LitElement {
     // that runs before the native dialog takes focus, and this button stays on
     // screen for that whole window, so a flag claimed after the await lets a
     // double-click stack a second prompt for the same reset.
-    if (this.resetting) return;
-    this.resetting = true;
+    if (this.resetting) return
+    this.resetting = true
     try {
       // One click here wipes the remote allowlist, offline mode, the default
       // clone path and every other preference on this screen, with no undo —
       // the same bar as every other destructive action in the app.
-      const confirmed = await showConfirm(
-        'Reset Settings',
-        'Reset all settings to their defaults? This clears the remote allowlist, offline mode, the default clone path and every other preference on this screen.',
-        'warning'
-      );
-      if (!confirmed) return;
+      const confirmed = await showConfirm('Reset Settings', 'Reset all settings to their defaults? This clears the remote allowlist, offline mode, the default clone path and every other preference on this screen.', 'warning')
+      if (!confirmed) return
 
-      settingsStore.getState().resetToDefaults();
-      this.loadSettings();
+      settingsStore.getState().resetToDefaults()
+      this.loadSettings()
       // The same notification every other handler in this file performs.
       // app-shell re-renders avatars, commit size, graph colours and
       // stale-branch marking off this event, so without it the rest of the app
       // keeps painting the pre-reset settings until some other setting is
       // touched.
-      window.dispatchEvent(new CustomEvent('settings-changed'));
+      window.dispatchEvent(new CustomEvent('settings-changed'))
       // The reset clears offline mode and the remote allowlist, which is
       // exactly the state `handleToggle('offlineMode')` and
       // `handleRemoteAllowlistChange` announce with `ai-settings-changed`.
       // The commit panel's Generate / Vibe Check buttons listen ONLY to that
       // event, so without it they keep showing the pre-reset reason ("offline
       // mode is on") for a setting the reset has just turned off.
-      window.dispatchEvent(new CustomEvent('ai-settings-changed'));
+      window.dispatchEvent(new CustomEvent('ai-settings-changed'))
       // Same reason the two handlers that write those settings do it: the
       // provider labels on this very screen are the backend's answer under the
       // OLD policy until it is asked again.
-      void this.refreshProvidersForSecurityChange();
-      showToast('Settings reset to defaults', 'success');
+      void this.refreshProvidersForSecurityChange()
+      showToast('Settings reset to defaults', 'success')
     } finally {
-      this.resetting = false;
+      this.resetting = false
     }
   }
 
   private handleClose(): void {
-    this.dispatchEvent(new CustomEvent('close'));
+    this.dispatchEvent(new CustomEvent('close'))
   }
 
   private handleOpenProfileManager(): void {
-    this.dispatchEvent(new CustomEvent('open-profile-manager', {
-      bubbles: true,
-      composed: true,
-    }));
-    this.handleClose();
+    this.dispatchEvent(
+      new CustomEvent('open-profile-manager', {
+        bubbles: true,
+        composed: true,
+      }),
+    )
+    this.handleClose()
   }
 
   /**
@@ -1845,18 +1764,16 @@ export class GnSettingsDialog extends LitElement {
       showAvatars: this.showAvatars,
       offlineMode: this.offlineMode,
       remoteAllowlist: this.remoteAllowlist,
-    });
+    })
     const description = msg(
-      str`Display author avatars in commit nodes. Avatars are fetched from Gravatar (${GRAVATAR_HOST}), a third-party service: each request sends an MD5 hash of the commit author's email address and your IP address. Off by default; Offline Mode disables it.`
-    );
+      str`Display author avatars in commit nodes. Avatars are fetched from Gravatar (${GRAVATAR_HOST}), a third-party service: each request sends an MD5 hash of the commit author's email address and your IP address. Off by default; Offline Mode disables it.`,
+    )
     return html`
       <div class="setting-row ${reason ? 'setting-unavailable' : ''}">
         <div class="setting-label">
           <span class="setting-name">${msg('Show Avatars')}</span>
           <span class="setting-description">${description}</span>
-          ${reason
-            ? html`<span class="setting-unavailable-reason" role="note">${reason}</span>`
-            : nothing}
+          ${reason ? html`<span class="setting-unavailable-reason" role="note">${reason}</span>` : nothing}
         </div>
         <gn-toggle
           .label=${msg('Show Avatars')}
@@ -1864,11 +1781,10 @@ export class GnSettingsDialog extends LitElement {
           .checked=${this.showAvatars}
           ?disabled=${reason !== null}
           title=${reason ?? nothing}
-          @change=${(e: CustomEvent<{ checked: boolean }>) =>
-            this.handleToggle('showAvatars', e.detail.checked)}
+          @change=${(e: CustomEvent<{ checked: boolean }>) => this.handleToggle('showAvatars', e.detail.checked)}
         ></gn-toggle>
       </div>
-    `;
+    `
   }
 
   /**
@@ -1876,1091 +1792,777 @@ export class GnSettingsDialog extends LitElement {
    * switch's accessible name come from the same strings, so the switch can
    * never go unnamed the way the previous bare checkbox did.
    */
-  private renderToggleRow(
-    name: string,
-    description: string,
-    checked: boolean,
-    setting: string
-  ): unknown {
+  private renderToggleRow(name: string, description: string, checked: boolean, setting: string): unknown {
     return html`
       <div class="setting-row">
         <div class="setting-label">
           <span class="setting-name">${name}</span>
           <span class="setting-description">${description}</span>
         </div>
-        <gn-toggle
-          .label=${name}
-          .description=${description}
-          .checked=${checked}
-          @change=${(e: CustomEvent<{ checked: boolean }>) =>
-            this.handleToggle(setting, e.detail.checked)}
-        ></gn-toggle>
+        <gn-toggle .label=${name} .description=${description} .checked=${checked} @change=${(e: CustomEvent<{ checked: boolean }>) => this.handleToggle(setting, e.detail.checked)}></gn-toggle>
       </div>
-    `;
+    `
   }
 
   private selectSection(section: SettingsSection): void {
-    this.pendingEditorFocus = false;
-    this.activeSection = section;
+    this.pendingEditorFocus = false
+    this.activeSection = section
     if (section === 'ai-features' && !this.aiProvidersProbedOnce) {
-      this.aiProvidersProbedOnce = true;
-      void this.loadAiProviders({ probe: true });
+      this.aiProvidersProbedOnce = true
+      void this.loadAiProviders({ probe: true })
     }
   }
 
   private handleSectionKeyDown(event: KeyboardEvent): void {
-    const current = settingsSections.indexOf(this.activeSection);
-    const last = settingsSections.length - 1;
-    let next: number;
+    const current = settingsSections.indexOf(this.activeSection)
+    const last = settingsSections.length - 1
+    let next: number
 
     switch (event.key) {
       case 'ArrowUp':
-        next = current === 0 ? last : current - 1;
-        break;
+        next = current === 0 ? last : current - 1
+        break
       case 'ArrowDown':
-        next = current === last ? 0 : current + 1;
-        break;
+        next = current === last ? 0 : current + 1
+        break
       case 'Home':
-        next = 0;
-        break;
+        next = 0
+        break
       case 'End':
-        next = last;
-        break;
+        next = last
+        break
       default:
-        return;
+        return
     }
 
-    event.preventDefault();
-    const section = settingsSections[next];
-    this.selectSection(section);
-    this.renderRoot.querySelector<HTMLButtonElement>(`#${section}-tab`)?.focus();
+    event.preventDefault()
+    const section = settingsSections[next]
+    this.selectSection(section)
+    this.renderRoot.querySelector<HTMLButtonElement>(`#${section}-tab`)?.focus()
   }
 
   private renderSection(section: SettingsSection, content: TemplateResult): TemplateResult {
     // Keep the controls mounted so switching sections preserves their in-progress state.
     return html`
-      <section
-        class="settings-section"
-        id=${`${section}-section`}
-        role="tabpanel"
-        aria-labelledby=${`${section}-tab`}
-        tabindex="0"
-        ?hidden=${this.activeSection !== section}
-      >
+      <section class="settings-section" id=${`${section}-section`} role="tabpanel" aria-labelledby=${`${section}-tab`} tabindex="0" ?hidden=${this.activeSection !== section}>
         <h3 class="section-title">${settingsSectionTitles[section]()}</h3>
         ${content}
       </section>
-    `;
+    `
   }
 
   render() {
     return html`
       <div class="settings-layout">
-        <div
-          class="settings-sidebar"
-          role="tablist"
-          aria-label=${msg('Settings')}
-          aria-orientation="vertical"
-          @keydown=${this.handleSectionKeyDown}
-        >
-          ${settingsSections.map((section) => html`
-            <button
-              class="settings-tab"
-              type="button"
-              role="tab"
-              id=${`${section}-tab`}
-              aria-controls=${`${section}-section`}
-              aria-selected=${this.activeSection === section ? 'true' : 'false'}
-              tabindex=${this.activeSection === section ? 0 : -1}
-              @click=${() => this.selectSection(section)}
-            >
-              ${settingsSectionTitles[section]()}
-            </button>
-          `)}
+        <div class="settings-sidebar" role="tablist" aria-label=${msg('Settings')} aria-orientation="vertical" @keydown=${this.handleSectionKeyDown}>
+          ${settingsSections.map(
+            section => html`
+              <button
+                class="settings-tab"
+                type="button"
+                role="tab"
+                id=${`${section}-tab`}
+                aria-controls=${`${section}-section`}
+                aria-selected=${this.activeSection === section ? 'true' : 'false'}
+                tabindex=${this.activeSection === section ? 0 : -1}
+                @click=${() => this.selectSection(section)}
+              >
+                ${settingsSectionTitles[section]()}
+              </button>
+            `,
+          )}
         </div>
 
         <div class="settings-content">
-          ${this.renderSection('appearance', html`
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('Language')}</span>
-              <span class="setting-description">${msg('Language used across the app. Applies immediately — no restart needed.')}</span>
-            </div>
-            <select
-              id="language-select"
-              aria-label=${msg('Language')}
-              .value=${this.language}
-              @change=${this.handleLanguageChange}
-            >
-              ${supportedLocales.map(
-                (locale) => html`<option value=${locale.code}>${locale.name}</option>`
-              )}
-            </select>
-          </div>
-
-          <div class="setting-row">
-            <div class="setting-label">
-              <label class="setting-name" for="theme-select">${msg('Theme')}</label>
-              <span class="setting-description">${msg('Choose your preferred color scheme')}</span>
-            </div>
-            <select id="theme-select" .value=${this.theme} @change=${this.handleThemeChange}>
-              <option value="dark">${msg('Dark')}</option>
-              <option value="light">${msg('Light')}</option>
-              <option value="system">${msg('System')}</option>
-            </select>
-          </div>
-
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('Font Size')}</span>
-              <span class="setting-description">${msg('Adjust the base font size')}</span>
-            </div>
-            <select id="font-size-select" .value=${this.fontSize} @change=${this.handleFontSizeChange}>
-              <option value="small">${msg('Small')}</option>
-              <option value="medium">${msg('Medium')}</option>
-              <option value="large">${msg('Large')}</option>
-            </select>
-          </div>
-
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('UI Density')}</span>
-              <span class="setting-description">${msg('Adjust spacing and row heights')}</span>
-            </div>
-            <select id="density-select" .value=${this.density} @change=${this.handleDensityChange}>
-              <option value="compact">${msg('Compact')}</option>
-              <option value="comfortable">${msg('Comfortable')}</option>
-              <option value="spacious">${msg('Spacious')}</option>
-            </select>
-          </div>
-
-          <div class="setting-row">
-            <div class="setting-label">
-              <label class="setting-name" for="history-layout-select">${msg('History Layout')}</label>
-              <span class="setting-description" id="history-layout-description">
-                ${msg('Place the repository tabs below the commit graph or in the right sidebar.')}
-              </span>
-            </div>
-            <select id="history-layout-select" aria-describedby="history-layout-description"
-              @change=${this.handleHistoryLayoutChange}>
-              <option value="stacked">${msg('Below the graph (default)')}</option>
-              <option value="classic">${msg('Right sidebar (classic)')}</option>
-            </select>
-          </div>
-          `)}
-
-          ${this.renderSection('graph', html`
-          ${this.renderShowAvatarsRow()}
-
-          ${this.renderToggleRow(
-            msg('Show Commit Size'),
-            msg('Scale node size based on changes'),
-            this.showCommitSize,
-            'showCommitSize'
-          )}
-
-          ${this.renderToggleRow(
-            msg('Show Author Column'),
-            msg('Display the author column in the commit graph by default'),
-            this.showAuthorColumn,
-            'showAuthorColumn'
-          )}
-
-          ${this.renderToggleRow(
-            msg('Show Date Column'),
-            msg('Display the date column in the commit graph by default'),
-            this.showDateColumn,
-            'showDateColumn'
-          )}
-
-          ${this.renderToggleRow(
-            msg('Show Minimap'),
-            msg('Display the minimap overview strip in the commit graph'),
-            this.showMinimap,
-            'showMinimap'
-          )}
-
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('Graph Color Scheme')}</span>
-              <span class="setting-description">
-                ${this.graphColorSchemeAuto && this.systemHighContrast
-                  ? msg('Following your system high contrast setting — the graph is drawn on a canvas, so it cannot be recolored by the OS. Choose a scheme to override.')
-                  : msg('Color palette for branch lanes')}
-              </span>
-            </div>
-            <div class="setting-controls">
-              ${this.graphColorSchemeAuto && this.systemHighContrast
-                ? html`<span class="auto-scheme-note" data-testid="graph-scheme-auto-note">${msg('Auto (high contrast)')}</span>`
-                : ''}
-              <select
-                id="graph-scheme-select"
-                aria-label=${msg('Graph color scheme')}
-                .value=${this.graphColorScheme}
-                @change=${this.handleGraphColorSchemeChange}
-              >
-                ${getGraphColorSchemes().map(scheme => html`
-                  <option value=${scheme.id}>${scheme.name}</option>
-                `)}
-              </select>
-              <div class="color-scheme-preview">
-                ${getGraphColorSchemes().find(s => s.id === this.graphColorScheme)?.colors.slice(0, 6).map(color => html`
-                  <div class="color-swatch" style="background: ${color}"></div>
-                `)}
-              </div>
-            </div>
-          </div>
-          `)}
-
-          ${this.renderSection('profiles-accounts', html`
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('Manage profiles and accounts')}</span>
-              <span class="setting-description">
-                ${msg('Profiles set your git identity per repository. Accounts are shared logins (GitHub, GitLab, Bitbucket, Azure DevOps, OIDC) you assign to profiles.')}
-              </span>
-            </div>
-            <button
-              class="primary"
-              @click=${this.handleOpenProfileManager}
-            >
-              ${msg('Open Profiles & Accounts')}
-            </button>
-          </div>
-          `)}
-
-          ${this.renderSection('git-defaults', html`
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('Default Branch Name')}</span>
-              <span class="setting-description">${msg('Used when initializing new repositories')}</span>
-            </div>
-            <input
-              type="text"
-              .value=${this.defaultBranchName}
-              @change=${this.handleBranchNameChange}
-            />
-          </div>
-
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('Default Clone Folder')}</span>
-              <span class="setting-description">${msg('Prefilled as the destination when cloning a repository')}</span>
-            </div>
-            <div class="path-input-group">
-              <input
-                type="text"
-                placeholder=${msg('No default set')}
-                .value=${this.defaultClonePath}
-                @change=${this.handleDefaultClonePathChange}
-              />
-              <button
-                class="browse-button"
-                @click=${this.handleBrowseDefaultClonePath}
-              >
-                ${msg('Browse...')}
-              </button>
-            </div>
-          </div>
-          `)}
-
-          ${this.renderSection('diff', html`
-          ${this.renderToggleRow(
-            msg('Word Wrap'),
-            msg('Wrap long lines in diff view'),
-            this.wordWrap,
-            'wordWrap'
-          )}
-
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name" id="diff-whitespace-label">${msg('Whitespace')}</span>
-              <span class="setting-description">
-                ${msg('How whitespace-only changes are treated when rendering a diff')}
-              </span>
-            </div>
-            <select
-              id="diff-whitespace-select"
-              aria-labelledby="diff-whitespace-label"
-              .value=${this.diffIgnoreWhitespace}
-              @change=${this.handleDiffIgnoreWhitespaceChange}
-            >
-              ${getDiffWhitespaceModes().map(mode => html`
-                <option value=${mode.value} ?selected=${mode.value === this.diffIgnoreWhitespace}>
-                  ${mode.label}
-                </option>
-              `)}
-            </select>
-          </div>
-
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name" id="diff-context-label">${msg('Context Lines')}</span>
-              <span class="setting-description">
-                ${msg(
-                  str`Unchanged lines shown around each change (${MIN_DIFF_CONTEXT_LINES}-${MAX_DIFF_CONTEXT_LINES}, git's default is 3)`
-                )}
-              </span>
-            </div>
-            <input
-              id="diff-context-lines-input"
-              type="number"
-              min=${MIN_DIFF_CONTEXT_LINES}
-              max=${MAX_DIFF_CONTEXT_LINES}
-              step="1"
-              aria-labelledby="diff-context-label"
-              .value=${String(this.diffContextLines)}
-              @change=${this.handleDiffContextLinesChange}
-              style="width: 80px;"
-            />
-          </div>
-          `)}
-
-          ${this.renderSection('external-tools', html`
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('Editor')}</span>
-              <span class="setting-description">${msg('External editor for opening repositories and files')}</span>
-            </div>
-            <select
-              id="external-editor-select"
-              .value=${this.editorSelectValue}
-              @change=${this.handleEditorSelectChange}
-              ?disabled=${this.loadingEditor}
-            >
-              ${this.editorSelectValue === ''
-                ? html`<option value="" disabled>${msg('Select an editor...')}</option>`
-                : nothing}
-              ${this.getDisplayedEditors().map(editor => html`
-                <option value=${editor.command}>${editor.displayName} (${editor.command})</option>
-              `)}
-              <option value="__custom__">${msg('Custom...')}</option>
-            </select>
-          </div>
-
-          ${this.editorSelectValue === '__custom__' ? html`
-            <div class="setting-row">
-              <div class="setting-label">
-                <span class="setting-name">${msg('Editor Command')}</span>
-                <span class="setting-description">${msg('Custom command to launch editor')}</span>
-              </div>
-              <input
-                id="external-editor-custom-input"
-                type="text"
-                .value=${this.editorCustomCmd}
-                @change=${this.handleEditorCustomCmdChange}
-                placeholder=${msg('e.g., code --wait')}
-              />
-            </div>
-          ` : nothing}
-
-          ${repositoryStore.getState().getActiveRepository()
-            ? html`
+          ${this.renderSection(
+            'appearance',
+            html`
               <div class="setting-row">
                 <div class="setting-label">
-                  <span class="setting-name">${msg('Merge Tool')}</span>
-                  <span class="setting-description">${msg('External tool for resolving merge conflicts')}</span>
+                  <span class="setting-name">${msg('Language')}</span>
+                  <span class="setting-description">${msg('Language used across the app. Applies immediately — no restart needed.')}</span>
                 </div>
-                <select
-                  id="merge-tool-select"
-                  .value=${this.mergeToolName ?? ''}
-                  @change=${this.handleMergeToolChange}
-                  ?disabled=${this.loadingTools}
-                >
-                  <option value="">${msg('None')}</option>
-                  ${this.availableMergeTools.map(tool => html`
-                    <option value=${tool.name}>${tool.displayName}${tool.available ? msg(' (available)') : ''}</option>
-                  `)}
-                  <option value="__custom__">${msg('Custom...')}</option>
+                <select id="language-select" aria-label=${msg('Language')} .value=${this.language} @change=${this.handleLanguageChange}>
+                  ${supportedLocales.map(locale => html`<option value=${locale.code}>${locale.name}</option>`)}
                 </select>
               </div>
 
-              ${this.mergeToolName === '__custom__' ? html`
-                <div class="setting-row">
-                  <div class="setting-label">
-                    <span class="setting-name">${msg('Merge Tool Command')}</span>
-                    <span class="setting-description">${msg('Custom command to launch merge tool')}</span>
-                  </div>
-                  <input
-                    type="text"
-                    .value=${this.mergeToolCmd ?? ''}
-                    @change=${this.handleMergeToolCmdChange}
-                    placeholder=${msg('e.g., /usr/bin/meld $LOCAL $REMOTE $MERGED')}
-                  />
-                </div>
-              ` : nothing}
-
               <div class="setting-row">
                 <div class="setting-label">
-                  <span class="setting-name">${msg('Diff Tool')}</span>
-                  <span class="setting-description">${msg('External tool for viewing diffs')}</span>
+                  <label class="setting-name" for="theme-select">${msg('Theme')}</label>
+                  <span class="setting-description">${msg('Choose your preferred color scheme')}</span>
                 </div>
-                <select
-                  id="diff-tool-select"
-                  .value=${this.diffToolName ?? ''}
-                  @change=${this.handleDiffToolChange}
-                  ?disabled=${this.loadingTools}
-                >
-                  <option value="">${msg('None')}</option>
-                  ${this.availableDiffTools.map(tool => html`
-                    <option value=${tool.name}>
-                      ${tool.name}${tool.available ? msg(' (available)') : ''}
-                    </option>
-                  `)}
-                  <option value="__custom__">${msg('Custom...')}</option>
+                <select id="theme-select" .value=${this.theme} @change=${this.handleThemeChange}>
+                  <option value="dark">${msg('Dark')}</option>
+                  <option value="light">${msg('Light')}</option>
+                  <option value="system">${msg('System')}</option>
                 </select>
               </div>
 
-              ${this.diffToolName === '__custom__' ? html`
-                <div class="setting-row">
-                  <div class="setting-label">
-                    <span class="setting-name">${msg('Diff Tool Command')}</span>
-                    <span class="setting-description">${msg('Custom command to launch diff tool')}</span>
-                  </div>
-                  <input
-                    type="text"
-                    .value=${this.diffToolCmd ?? ''}
-                    @change=${this.handleDiffToolCmdChange}
-                    placeholder=${msg('e.g., /usr/bin/meld $LOCAL $REMOTE')}
-                  />
-                </div>
-              ` : nothing}
-            `
-            : html`
               <div class="setting-row">
                 <div class="setting-label">
-                  <span class="setting-description">${msg('Open a repository to configure merge and diff tools')}</span>
+                  <span class="setting-name">${msg('Font Size')}</span>
+                  <span class="setting-description">${msg('Adjust the base font size')}</span>
                 </div>
+                <select id="font-size-select" .value=${this.fontSize} @change=${this.handleFontSizeChange}>
+                  <option value="small">${msg('Small')}</option>
+                  <option value="medium">${msg('Medium')}</option>
+                  <option value="large">${msg('Large')}</option>
+                </select>
               </div>
-            `
-          }
-          `)}
 
-          ${this.renderSection('network-sync', html`
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('Auto-Fetch Interval')}</span>
-              <span class="setting-description">${msg('Minutes between automatic fetches (0 to disable)')}</span>
-            </div>
-            <input
-              type="number"
-              min="0"
-              .value=${String(this.autoFetchInterval)}
-              @change=${this.handleAutoFetchIntervalChange}
-              style="width: 80px;"
-            />
-          </div>
-
-          ${this.renderToggleRow(
-            msg('Fetch on Window Focus'),
-            msg('Automatically fetch when the app window regains focus'),
-            this.fetchOnFocus,
-            'fetchOnFocus'
-          )}
-          `)}
-
-          ${this.renderSection('agent-guardrails', html`
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('Scan Before Push')}</span>
-              <span class="setting-description">${msg('Scan the commits a push would publish for secrets (local scan, no AI). Warn asks before pushing; Block refuses the push.')}</span>
-            </div>
-            <select id="push-guardrail-select" .value=${this.pushGuardrail} @change=${this.handlePushGuardrailChange}>
-              <option value="off">${msg('Off')}</option>
-              <option value="warn">${msg('Warn')}</option>
-              <option value="block">${msg('Block')}</option>
-            </select>
-          </div>
-
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('Branches to Scan')}</span>
-              <span class="setting-description">${msg('Only agent branches (matching the pattern below), or every push')}</span>
-            </div>
-            <select
-              id="push-guardrail-scope-select"
-              .value=${this.pushGuardrailScope}
-              ?disabled=${this.pushGuardrail === 'off'}
-              @change=${this.handlePushGuardrailScopeChange}
-            >
-              <option value="agent">${msg('Agent branches')}</option>
-              <option value="all">${msg('All branches')}</option>
-            </select>
-          </div>
-
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('Agent Branch Pattern')}</span>
-              <span class="setting-description">${msg('Comma-separated patterns naming branches agents work on; * matches anything')}</span>
-            </div>
-            <input
-              id="agent-branch-pattern-input"
-              type="text"
-              .value=${this.agentBranchPattern}
-              ?disabled=${this.pushGuardrail === 'off' || this.pushGuardrailScope === 'all'}
-              @change=${this.handleAgentBranchPatternChange}
-              style="width: 160px;"
-            />
-          </div>
-          `)}
-
-          ${this.renderSection('security', html`
-          ${this.renderToggleRow(
-            msg('Offline Mode'),
-            msg(
-              'Block every operation that leaves this machine — fetch, pull, push, clone, tag push, remote prune, LFS, submodules, auto-fetch, provider APIs (pull requests, issues, releases, CI), and cloud AI providers (OpenAI, Anthropic, Google Gemini, GitHub Copilot CLI). Local AI — Ollama and LM Studio — keeps working.'
-            ),
-            this.offlineMode,
-            'offlineMode'
-          )}
-
-          ${this.renderToggleRow(
-            msg('Confirm Network Operations'),
-            msg('Ask before each git operation that contacts a remote. Background provider lookups are blocked or allowed silently — they are never prompted.'),
-            this.confirmNetworkOps,
-            'confirmNetworkOps'
-          )}
-
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('Remote Allowlist')}</span>
-              <span class="setting-description">${msg('Comma-separated domains. When set, remotes, provider APIs and cloud AI providers outside the list are blocked. Leave empty to allow all.')}</span>
-            </div>
-            <input
-              type="text"
-              .value=${this.remoteAllowlist.join(', ')}
-              @change=${this.handleRemoteAllowlistChange}
-              placeholder="github.com, gitlab.com"
-              style="width: 220px;"
-            />
-          </div>
-          `)}
-
-          ${this.renderSection('behavior', html`
-          ${this.renderToggleRow(
-            msg('Reopen Last Repositories'),
-            msg(
-              'Reopen the repository tabs from your last session when Gitduda starts. Turn this off to start on the welcome screen — the tabs are remembered, so turning it back on restores them.'
-            ),
-            this.openLastRepository,
-            'openLastRepository'
-          )}
-
-          ${this.renderToggleRow(
-            msg('Confirm Before Discard'),
-            msg('Ask for confirmation when discarding changes. Deleting untracked files always asks.'),
-            this.confirmBeforeDiscard,
-            'confirmBeforeDiscard'
-          )}
-
-          ${this.renderToggleRow(
-            msg('Auto-Stash on Checkout'),
-            msg('Automatically stash and re-apply changes when switching branches'),
-            this.autoStashOnCheckout,
-            'autoStashOnCheckout'
-          )}
-
-          ${this.renderToggleRow(
-            msg('Always Sign Off Commits'),
-            msg('Start each new commit message with Sign off enabled, adding a Signed-off-by trailer'),
-            this.alwaysSignOff,
-            'alwaysSignOff'
-          )}
-
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name" id="commit-subject-limit-label">${msg('Commit Subject Length')}</span>
-              <span class="setting-description">${msg('Recommended maximum characters for the commit subject line, including the conventional type(scope) prefix. Going over only shows a warning. A repository commit-rules file overrides this.')}</span>
-            </div>
-            <input
-              id="commit-subject-limit-input"
-              type="number"
-              min="50"
-              max="120"
-              step="1"
-              aria-labelledby="commit-subject-limit-label"
-              .value=${String(this.commitSubjectLimit)}
-              @change=${this.handleCommitSubjectLimitChange}
-              style="width: 80px;"
-            />
-          </div>
-
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('Stale Branch Threshold')}</span>
-              <span class="setting-description">${msg('Days without commits before a branch is marked stale (0 to disable)')}</span>
-            </div>
-            <input
-              type="number"
-              min="0"
-              .value=${String(this.staleBranchDays)}
-              @change=${this.handleStaleBranchDaysChange}
-              style="width: 80px;"
-            />
-          </div>
-
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('Network Operation Timeout')}</span>
-              <span class="setting-description">${msg('Seconds before fetch/pull/push operations time out (0 to disable)')}</span>
-            </div>
-            <input
-              type="number"
-              min="0"
-              .value=${String(this.networkOperationTimeout)}
-              @change=${this.handleNetworkOperationTimeoutChange}
-              style="width: 80px;"
-            />
-          </div>
-
-          ${this.renderToggleRow(
-            msg('Minimize to Tray'),
-            msg('Minimize to system tray instead of closing'),
-            this.minimizeToTray,
-            'minimizeToTray'
-          )}
-
-          ${this.renderToggleRow(
-            msg('Native Notifications'),
-            msg('Show system notifications for background events'),
-            this.showNativeNotifications,
-            'showNativeNotifications'
-          )}
-          `)}
-
-          ${this.renderSection('ai-features', html`
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('AI Provider')}</span>
-              <span class="setting-description">
-                ${msg('Select an AI provider for commit message generation')}
-              </span>
-            </div>
-            <select
-              id="ai-provider-select"
-              .value=${this.activeProvider || ''}
-              @change=${(e: Event) => {
-                const value = (e.target as HTMLSelectElement).value;
-                if (value) this.handleProviderSelect(value as AiProviderType);
-              }}
-            >
-              <option value="">${msg('Select provider...')}</option>
-              ${this.aiProviders.map(
-                (p) => html`
-                  <option value=${p.providerType} ?selected=${this.activeProvider === p.providerType}>
-                    ${p.name}
-                    ${
-                      // This component's own mirrors of the two security
-                      // settings, so a change in the Security section above
-                      // re-renders the list and both halves of the label come
-                      // from the same live policy — the same shape as
-                      // `renderShowAvatarsRow` handing
-                      // `avatarBlockedExplanation` one settings slice.
-                      providerStatusLabel(p, {
-                        offlineMode: this.offlineMode,
-                        remoteAllowlist: this.remoteAllowlist,
-                      })
-                    }
-                  </option>
-                `
-              )}
-            </select>
-          </div>
-
-          ${this.aiError ? html`
-            <div class="setting-row">
-              <span class="error-text">${this.aiError}</span>
-            </div>
-          ` : nothing}
-
-          ${this.aiProviders.filter(p => p.providerType === 'github_copilot').map(provider => {
-            const state = provider.cliStatus?.state;
-            const testStatus = this.providerTestStatus[provider.providerType];
-            const isTesting = this.testingProvider === provider.providerType;
-            const statusLabel =
-              state === 'authenticated'
-                ? provider.cliStatus?.accountLabel
-                  ? msg(str`Authenticated (${provider.cliStatus.accountLabel})`)
-                  : msg('Authenticated')
-                : state === 'unchecked'
-                  ? msg('Not checked')
-                  : state === 'needs_auth'
-                    ? msg('Login required')
-                    : state === 'not_installed'
-                      ? msg('Not installed')
-                      : state === 'offline_blocked'
-                        ? msg('Blocked (Offline)')
-                        : provider.available
-                          ? msg('Authenticated')
-                          : msg('Unavailable');
-            const statusClass =
-              state === 'authenticated' || provider.available
-                ? 'configured'
-                : state === 'offline_blocked'
-                  ? 'not-configured'
-                  : 'not-configured';
-            const copilotBlocked =
-              state === 'offline_blocked' ||
-              providerNetworkBlockReason(provider.endpoint, {
-                offlineMode: this.offlineMode,
-                remoteAllowlist: this.remoteAllowlist,
-              }) !== null;
-            const copilotModels: string[] = [];
-            for (const model of provider.models) {
-              const trimmed = model.trim();
-              if (trimmed && !copilotModels.includes(trimmed)) {
-                copilotModels.push(trimmed);
-              }
-            }
-            const selectedModel = provider.selectedModel?.trim() || '';
-            if (selectedModel && !copilotModels.includes(selectedModel)) {
-              copilotModels.push(selectedModel);
-            }
-
-            return html`
               <div class="setting-row">
                 <div class="setting-label">
-                  <span class="setting-name">${msg('GitHub Copilot CLI')}</span>
-                  <div class="provider-status-row">
-                    <span class="status-indicator ${statusClass}">
-                      <span class="status-dot"></span>
-                      ${statusLabel}
-                    </span>
-                    ${testStatus === 'success'
-                      ? html`<span class="status-indicator configured">${msg('✓ Working')}</span>`
-                      : testStatus === 'failed'
-                        ? html`<span class="status-indicator" style="color: var(--error-color); background: rgba(239, 68, 68, 0.1);">${msg('✗ Failed')}</span>`
-                        : nothing}
-                  </div>
-                  ${provider.cliStatus?.message
-                    ? html`<span class="setting-description">${provider.cliStatus.message}</span>`
-                    : state === 'not_installed'
-                      ? html`
-                          <span class="setting-description">
-                            ${msg('Install with winget install GitHub.Copilot or npm install -g @github/copilot')}
-                          </span>
-                        `
-                      : state === 'unchecked'
-                        ? html`
-                            <span class="setting-description">
-                              ${msg('Click Test to verify Copilot CLI authentication')}
-                            </span>
-                          `
-                        : state === 'needs_auth'
-                          ? html`
-                              <span class="setting-description">
-                                ${msg('Run copilot login in a terminal')}
-                              </span>
-                            `
-                          : nothing}
+                  <span class="setting-name">${msg('UI Density')}</span>
+                  <span class="setting-description">${msg('Adjust spacing and row heights')}</span>
                 </div>
-                <div class="setting-controls">
-                  <input
-                    type="text"
-                    placeholder=${msg('copilot (PATH)')}
-                    .value=${this.copilotExecutableInput}
-                    @input=${(e: Event) =>
-                      (this.copilotExecutableInput = (e.target as HTMLInputElement).value)}
-                    style="width: 180px;"
-                  />
-                  <button @click=${this.handleSaveCopilotExecutablePath}>
-                    ${msg('Save')}
-                  </button>
-                  <button
-                    @click=${() => this.handleTestProvider(provider.providerType)}
-                    ?disabled=${isTesting || copilotBlocked}
-                  >
-                    ${isTesting ? msg('Testing...') : msg('Test')}
-                  </button>
-                </div>
+                <select id="density-select" .value=${this.density} @change=${this.handleDensityChange}>
+                  <option value="compact">${msg('Compact')}</option>
+                  <option value="comfortable">${msg('Comfortable')}</option>
+                  <option value="spacious">${msg('Spacious')}</option>
+                </select>
               </div>
+
               <div class="setting-row">
                 <div class="setting-label">
-                  <span class="setting-name">${msg('Copilot CLI Model')}</span>
+                  <label class="setting-name" for="history-layout-select">${msg('History Layout')}</label>
+                  <span class="setting-description" id="history-layout-description"> ${msg('Place the repository tabs below the commit graph or in the right sidebar.')} </span>
+                </div>
+                <select id="history-layout-select" aria-describedby="history-layout-description" @change=${this.handleHistoryLayoutChange}>
+                  <option value="stacked">${msg('Below the graph (default)')}</option>
+                  <option value="classic">${msg('Right sidebar (classic)')}</option>
+                </select>
+              </div>
+            `,
+          )}
+          ${this.renderSection(
+            'graph',
+            html`
+              ${this.renderShowAvatarsRow()} ${this.renderToggleRow(msg('Show Commit Size'), msg('Scale node size based on changes'), this.showCommitSize, 'showCommitSize')}
+              ${this.renderToggleRow(msg('Show Author Column'), msg('Display the author column in the commit graph by default'), this.showAuthorColumn, 'showAuthorColumn')}
+              ${this.renderToggleRow(msg('Show Date Column'), msg('Display the date column in the commit graph by default'), this.showDateColumn, 'showDateColumn')}
+              ${this.renderToggleRow(msg('Show Minimap'), msg('Display the minimap overview strip in the commit graph'), this.showMinimap, 'showMinimap')}
+
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('Graph Color Scheme')}</span>
                   <span class="setting-description">
-                    ${provider.models.length > 0
-                      ? msg('Choose which LLM GitHub Copilot CLI uses for AI requests')
-                      : msg('Click Test to load available models from Copilot CLI, or leave on default')}
+                    ${
+                      this.graphColorSchemeAuto && this.systemHighContrast
+                        ? msg('Following your system high contrast setting — the graph is drawn on a canvas, so it cannot be recolored by the OS. Choose a scheme to override.')
+                        : msg('Color palette for branch lanes')
+                    }
                   </span>
                 </div>
+                <div class="setting-controls">
+                  ${this.graphColorSchemeAuto && this.systemHighContrast ? html`<span class="auto-scheme-note" data-testid="graph-scheme-auto-note">${msg('Auto (high contrast)')}</span>` : ''}
+                  <select id="graph-scheme-select" aria-label=${msg('Graph color scheme')} .value=${this.graphColorScheme} @change=${this.handleGraphColorSchemeChange}>
+                    ${getGraphColorSchemes().map(scheme => html` <option value=${scheme.id}>${scheme.name}</option> `)}
+                  </select>
+                  <div class="color-scheme-preview">
+                    ${getGraphColorSchemes()
+                      .find(s => s.id === this.graphColorScheme)
+                      ?.colors.slice(0, 6)
+                      .map(color => html` <div class="color-swatch" style="background: ${color}"></div> `)}
+                  </div>
+                </div>
+              </div>
+            `,
+          )}
+          ${this.renderSection(
+            'profiles-accounts',
+            html`
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('Manage profiles and accounts')}</span>
+                  <span class="setting-description"> ${msg('Profiles set your git identity per repository. Accounts are shared logins (GitHub, GitLab, Bitbucket, Azure DevOps, OIDC) you assign to profiles.')} </span>
+                </div>
+                <button class="primary" @click=${this.handleOpenProfileManager}>${msg('Open Profiles & Accounts')}</button>
+              </div>
+            `,
+          )}
+          ${this.renderSection(
+            'git-defaults',
+            html`
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('Default Branch Name')}</span>
+                  <span class="setting-description">${msg('Used when initializing new repositories')}</span>
+                </div>
+                <input type="text" .value=${this.defaultBranchName} @change=${this.handleBranchNameChange} />
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('Default Clone Folder')}</span>
+                  <span class="setting-description">${msg('Prefilled as the destination when cloning a repository')}</span>
+                </div>
+                <div class="path-input-group">
+                  <input type="text" placeholder=${msg('No default set')} .value=${this.defaultClonePath} @change=${this.handleDefaultClonePathChange} />
+                  <button class="browse-button" @click=${this.handleBrowseDefaultClonePath}>${msg('Browse...')}</button>
+                </div>
+              </div>
+            `,
+          )}
+          ${this.renderSection(
+            'diff',
+            html`
+              ${this.renderToggleRow(msg('Word Wrap'), msg('Wrap long lines in diff view'), this.wordWrap, 'wordWrap')}
+
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name" id="diff-whitespace-label">${msg('Whitespace')}</span>
+                  <span class="setting-description"> ${msg('How whitespace-only changes are treated when rendering a diff')} </span>
+                </div>
+                <select id="diff-whitespace-select" aria-labelledby="diff-whitespace-label" .value=${this.diffIgnoreWhitespace} @change=${this.handleDiffIgnoreWhitespaceChange}>
+                  ${getDiffWhitespaceModes().map(mode => html` <option value=${mode.value} ?selected=${mode.value === this.diffIgnoreWhitespace}>${mode.label}</option> `)}
+                </select>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name" id="diff-context-label">${msg('Context Lines')}</span>
+                  <span class="setting-description"> ${msg(str`Unchanged lines shown around each change (${MIN_DIFF_CONTEXT_LINES}-${MAX_DIFF_CONTEXT_LINES}, git's default is 3)`)} </span>
+                </div>
+                <input
+                  id="diff-context-lines-input"
+                  type="number"
+                  min=${MIN_DIFF_CONTEXT_LINES}
+                  max=${MAX_DIFF_CONTEXT_LINES}
+                  step="1"
+                  aria-labelledby="diff-context-label"
+                  .value=${String(this.diffContextLines)}
+                  @change=${this.handleDiffContextLinesChange}
+                  style="width: 80px;"
+                />
+              </div>
+            `,
+          )}
+          ${this.renderSection(
+            'external-tools',
+            html`
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('Editor')}</span>
+                  <span class="setting-description">${msg('External editor for opening repositories and files')}</span>
+                </div>
+                <select id="external-editor-select" .value=${this.editorSelectValue} @change=${this.handleEditorSelectChange} ?disabled=${this.loadingEditor}>
+                  ${this.editorSelectValue === '' ? html`<option value="" disabled>${msg('Select an editor...')}</option>` : nothing}
+                  ${this.getDisplayedEditors().map(editor => html` <option value=${editor.command}>${editor.displayName} (${editor.command})</option> `)}
+                  <option value="__custom__">${msg('Custom...')}</option>
+                </select>
+              </div>
+
+              ${
+                this.editorSelectValue === '__custom__'
+                  ? html`
+                      <div class="setting-row">
+                        <div class="setting-label">
+                          <span class="setting-name">${msg('Editor Command')}</span>
+                          <span class="setting-description">${msg('Custom command to launch editor')}</span>
+                        </div>
+                        <input id="external-editor-custom-input" type="text" .value=${this.editorCustomCmd} @change=${this.handleEditorCustomCmdChange} placeholder=${msg('e.g., code --wait')} />
+                      </div>
+                    `
+                  : nothing
+              }
+              ${
+                repositoryStore.getState().getActiveRepository()
+                  ? html`
+                      <div class="setting-row">
+                        <div class="setting-label">
+                          <span class="setting-name">${msg('Merge Tool')}</span>
+                          <span class="setting-description">${msg('External tool for resolving merge conflicts')}</span>
+                        </div>
+                        <select id="merge-tool-select" .value=${this.mergeToolName ?? ''} @change=${this.handleMergeToolChange} ?disabled=${this.loadingTools}>
+                          <option value="">${msg('None')}</option>
+                          ${this.availableMergeTools.map(tool => html` <option value=${tool.name}>${tool.displayName}${tool.available ? msg(' (available)') : ''}</option> `)}
+                          <option value="__custom__">${msg('Custom...')}</option>
+                        </select>
+                      </div>
+
+                      ${
+                        this.mergeToolName === '__custom__'
+                          ? html`
+                              <div class="setting-row">
+                                <div class="setting-label">
+                                  <span class="setting-name">${msg('Merge Tool Command')}</span>
+                                  <span class="setting-description">${msg('Custom command to launch merge tool')}</span>
+                                </div>
+                                <input type="text" .value=${this.mergeToolCmd ?? ''} @change=${this.handleMergeToolCmdChange} placeholder=${msg('e.g., /usr/bin/meld $LOCAL $REMOTE $MERGED')} />
+                              </div>
+                            `
+                          : nothing
+                      }
+
+                      <div class="setting-row">
+                        <div class="setting-label">
+                          <span class="setting-name">${msg('Diff Tool')}</span>
+                          <span class="setting-description">${msg('External tool for viewing diffs')}</span>
+                        </div>
+                        <select id="diff-tool-select" .value=${this.diffToolName ?? ''} @change=${this.handleDiffToolChange} ?disabled=${this.loadingTools}>
+                          <option value="">${msg('None')}</option>
+                          ${this.availableDiffTools.map(tool => html` <option value=${tool.name}>${tool.name}${tool.available ? msg(' (available)') : ''}</option> `)}
+                          <option value="__custom__">${msg('Custom...')}</option>
+                        </select>
+                      </div>
+
+                      ${
+                        this.diffToolName === '__custom__'
+                          ? html`
+                              <div class="setting-row">
+                                <div class="setting-label">
+                                  <span class="setting-name">${msg('Diff Tool Command')}</span>
+                                  <span class="setting-description">${msg('Custom command to launch diff tool')}</span>
+                                </div>
+                                <input type="text" .value=${this.diffToolCmd ?? ''} @change=${this.handleDiffToolCmdChange} placeholder=${msg('e.g., /usr/bin/meld $LOCAL $REMOTE')} />
+                              </div>
+                            `
+                          : nothing
+                      }
+                    `
+                  : html`
+                      <div class="setting-row">
+                        <div class="setting-label">
+                          <span class="setting-description">${msg('Open a repository to configure merge and diff tools')}</span>
+                        </div>
+                      </div>
+                    `
+              }
+            `,
+          )}
+          ${this.renderSection(
+            'network-sync',
+            html`
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('Auto-Fetch Interval')}</span>
+                  <span class="setting-description">${msg('Minutes between automatic fetches (0 to disable)')}</span>
+                </div>
+                <input type="number" min="0" .value=${String(this.autoFetchInterval)} @change=${this.handleAutoFetchIntervalChange} style="width: 80px;" />
+              </div>
+
+              ${this.renderToggleRow(msg('Fetch on Window Focus'), msg('Automatically fetch when the app window regains focus'), this.fetchOnFocus, 'fetchOnFocus')}
+            `,
+          )}
+          ${this.renderSection(
+            'agent-guardrails',
+            html`
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('Scan Before Push')}</span>
+                  <span class="setting-description">${msg('Scan the commits a push would publish for secrets (local scan, no AI). Warn asks before pushing; Block refuses the push.')}</span>
+                </div>
+                <select id="push-guardrail-select" .value=${this.pushGuardrail} @change=${this.handlePushGuardrailChange}>
+                  <option value="off">${msg('Off')}</option>
+                  <option value="warn">${msg('Warn')}</option>
+                  <option value="block">${msg('Block')}</option>
+                </select>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('Branches to Scan')}</span>
+                  <span class="setting-description">${msg('Only agent branches (matching the pattern below), or every push')}</span>
+                </div>
+                <select id="push-guardrail-scope-select" .value=${this.pushGuardrailScope} ?disabled=${this.pushGuardrail === 'off'} @change=${this.handlePushGuardrailScopeChange}>
+                  <option value="agent">${msg('Agent branches')}</option>
+                  <option value="all">${msg('All branches')}</option>
+                </select>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('Agent Branch Pattern')}</span>
+                  <span class="setting-description">${msg('Comma-separated patterns naming branches agents work on; * matches anything')}</span>
+                </div>
+                <input
+                  id="agent-branch-pattern-input"
+                  type="text"
+                  .value=${this.agentBranchPattern}
+                  ?disabled=${this.pushGuardrail === 'off' || this.pushGuardrailScope === 'all'}
+                  @change=${this.handleAgentBranchPatternChange}
+                  style="width: 160px;"
+                />
+              </div>
+            `,
+          )}
+          ${this.renderSection(
+            'security',
+            html`
+              ${this.renderToggleRow(
+                msg('Offline Mode'),
+                msg(
+                  'Block every operation that leaves this machine — fetch, pull, push, clone, tag push, remote prune, LFS, submodules, auto-fetch, provider APIs (pull requests, issues, releases, CI), and cloud AI providers (OpenAI, Anthropic, Google Gemini, GitHub Copilot CLI). Local AI — Ollama and LM Studio — keeps working.',
+                ),
+                this.offlineMode,
+                'offlineMode',
+              )}
+              ${this.renderToggleRow(
+                msg('Confirm Network Operations'),
+                msg('Ask before each git operation that contacts a remote. Background provider lookups are blocked or allowed silently — they are never prompted.'),
+                this.confirmNetworkOps,
+                'confirmNetworkOps',
+              )}
+
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('Remote Allowlist')}</span>
+                  <span class="setting-description">${msg('Comma-separated domains. When set, remotes, provider APIs and cloud AI providers outside the list are blocked. Leave empty to allow all.')}</span>
+                </div>
+                <input type="text" .value=${this.remoteAllowlist.join(', ')} @change=${this.handleRemoteAllowlistChange} placeholder="github.com, gitlab.com" style="width: 220px;" />
+              </div>
+            `,
+          )}
+          ${this.renderSection(
+            'behavior',
+            html`
+              ${this.renderToggleRow(
+                msg('Reopen Last Repositories'),
+                msg('Reopen the repository tabs from your last session when Gitduda starts. Turn this off to start on the welcome screen — the tabs are remembered, so turning it back on restores them.'),
+                this.openLastRepository,
+                'openLastRepository',
+              )}
+              ${this.renderToggleRow(msg('Confirm Before Discard'), msg('Ask for confirmation when discarding changes. Deleting untracked files always asks.'), this.confirmBeforeDiscard, 'confirmBeforeDiscard')}
+              ${this.renderToggleRow(msg('Auto-Stash on Checkout'), msg('Automatically stash and re-apply changes when switching branches'), this.autoStashOnCheckout, 'autoStashOnCheckout')}
+              ${this.renderToggleRow(msg('Always Sign Off Commits'), msg('Start each new commit message with Sign off enabled, adding a Signed-off-by trailer'), this.alwaysSignOff, 'alwaysSignOff')}
+
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name" id="commit-subject-limit-label">${msg('Commit Subject Length')}</span>
+                  <span class="setting-description"
+                    >${msg('Recommended maximum characters for the commit subject line, including the conventional type(scope) prefix. Going over only shows a warning. A repository commit-rules file overrides this.')}</span
+                  >
+                </div>
+                <input
+                  id="commit-subject-limit-input"
+                  type="number"
+                  min="50"
+                  max="120"
+                  step="1"
+                  aria-labelledby="commit-subject-limit-label"
+                  .value=${String(this.commitSubjectLimit)}
+                  @change=${this.handleCommitSubjectLimitChange}
+                  style="width: 80px;"
+                />
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('Stale Branch Threshold')}</span>
+                  <span class="setting-description">${msg('Days without commits before a branch is marked stale (0 to disable)')}</span>
+                </div>
+                <input type="number" min="0" .value=${String(this.staleBranchDays)} @change=${this.handleStaleBranchDaysChange} style="width: 80px;" />
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('Network Operation Timeout')}</span>
+                  <span class="setting-description">${msg('Seconds before fetch/pull/push operations time out (0 to disable)')}</span>
+                </div>
+                <input type="number" min="0" .value=${String(this.networkOperationTimeout)} @change=${this.handleNetworkOperationTimeoutChange} style="width: 80px;" />
+              </div>
+
+              ${this.renderToggleRow(msg('Minimize to Tray'), msg('Minimize to system tray instead of closing'), this.minimizeToTray, 'minimizeToTray')}
+              ${this.renderToggleRow(msg('Native Notifications'), msg('Show system notifications for background events'), this.showNativeNotifications, 'showNativeNotifications')}
+            `,
+          )}
+          ${this.renderSection(
+            'ai-features',
+            html`
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('AI Provider')}</span>
+                  <span class="setting-description"> ${msg('Select an AI provider for commit message generation')} </span>
+                </div>
                 <select
-                  id="copilot-model-select"
-                  aria-label=${msg('Copilot CLI Model')}
-                  .value=${selectedModel}
-                  @change=${(e: Event) =>
-                    this.handleModelChange('github_copilot', (e.target as HTMLSelectElement).value)}
+                  id="ai-provider-select"
+                  .value=${this.activeProvider || ''}
+                  @change=${(e: Event) => {
+                    const value = (e.target as HTMLSelectElement).value
+                    if (value) this.handleProviderSelect(value as AiProviderType)
+                  }}
                 >
-                  <option value="">${msg('Default (Copilot CLI)')}</option>
-                  ${copilotModels.map(
-                    (model) => html`
-                      <option value=${model} ?selected=${selectedModel === model}>
-                        ${model}
+                  <option value="">${msg('Select provider...')}</option>
+                  ${this.aiProviders.map(
+                    p => html`
+                      <option value=${p.providerType} ?selected=${this.activeProvider === p.providerType}>
+                        ${p.name}
+                        ${
+                          // This component's own mirrors of the two security
+                          // settings, so a change in the Security section above
+                          // re-renders the list and both halves of the label come
+                          // from the same live policy — the same shape as
+                          // `renderShowAvatarsRow` handing
+                          // `avatarBlockedExplanation` one settings slice.
+                          providerStatusLabel(p, {
+                            offlineMode: this.offlineMode,
+                            remoteAllowlist: this.remoteAllowlist,
+                          })
+                        }
                       </option>
                     `,
                   )}
                 </select>
               </div>
-            `;
-          })}
 
-          ${this.aiProviders.filter(p => p.requiresApiKey).map(provider => {
-            const testStatus = this.providerTestStatus[provider.providerType];
-            const isTesting = this.testingProvider === provider.providerType;
-            return html`
+              ${
+                this.aiError
+                  ? html`
+                      <div class="setting-row">
+                        <span class="error-text">${this.aiError}</span>
+                      </div>
+                    `
+                  : nothing
+              }
+              ${this.aiProviders
+                .filter(p => p.providerType === 'github_copilot')
+                .map(provider => {
+                  const state = provider.cliStatus?.state
+                  const testStatus = this.providerTestStatus[provider.providerType]
+                  const isTesting = this.testingProvider === provider.providerType
+                  const statusLabel =
+                    state === 'authenticated'
+                      ? provider.cliStatus?.accountLabel
+                        ? msg(str`Authenticated (${provider.cliStatus.accountLabel})`)
+                        : msg('Authenticated')
+                      : state === 'unchecked'
+                        ? msg('Not checked')
+                        : state === 'needs_auth'
+                          ? msg('Login required')
+                          : state === 'not_installed'
+                            ? msg('Not installed')
+                            : state === 'offline_blocked'
+                              ? msg('Blocked (Offline)')
+                              : provider.available
+                                ? msg('Authenticated')
+                                : msg('Unavailable')
+                  const statusClass = state === 'authenticated' || provider.available ? 'configured' : state === 'offline_blocked' ? 'not-configured' : 'not-configured'
+                  const copilotBlocked =
+                    state === 'offline_blocked' ||
+                    providerNetworkBlockReason(provider.endpoint, {
+                      offlineMode: this.offlineMode,
+                      remoteAllowlist: this.remoteAllowlist,
+                    }) !== null
+                  const copilotModels: string[] = []
+                  for (const model of provider.models) {
+                    const trimmed = model.trim()
+                    if (trimmed && !copilotModels.includes(trimmed)) {
+                      copilotModels.push(trimmed)
+                    }
+                  }
+                  const selectedModel = provider.selectedModel?.trim() || ''
+                  if (selectedModel && !copilotModels.includes(selectedModel)) {
+                    copilotModels.push(selectedModel)
+                  }
+
+                  return html`
+                    <div class="setting-row">
+                      <div class="setting-label">
+                        <span class="setting-name">${msg('GitHub Copilot CLI')}</span>
+                        <div class="provider-status-row">
+                          <span class="status-indicator ${statusClass}">
+                            <span class="status-dot"></span>
+                            ${statusLabel}
+                          </span>
+                          ${
+                            testStatus === 'success'
+                              ? html`<span class="status-indicator configured">${msg('✓ Working')}</span>`
+                              : testStatus === 'failed'
+                                ? html`<span class="status-indicator" style="color: var(--error-color); background: rgba(239, 68, 68, 0.1);">${msg('✗ Failed')}</span>`
+                                : nothing
+                          }
+                        </div>
+                        ${
+                          provider.cliStatus?.message
+                            ? html`<span class="setting-description">${provider.cliStatus.message}</span>`
+                            : state === 'not_installed'
+                              ? html` <span class="setting-description"> ${msg('Install with winget install GitHub.Copilot or npm install -g @github/copilot')} </span> `
+                              : state === 'unchecked'
+                                ? html` <span class="setting-description"> ${msg('Click Test to verify Copilot CLI authentication')} </span> `
+                                : state === 'needs_auth'
+                                  ? html` <span class="setting-description"> ${msg('Run copilot login in a terminal')} </span> `
+                                  : nothing
+                        }
+                      </div>
+                      <div class="setting-controls">
+                        <input type="text" placeholder=${msg('copilot (PATH)')} .value=${this.copilotExecutableInput} @input=${(e: Event) => (this.copilotExecutableInput = (e.target as HTMLInputElement).value)} style="width: 180px;" />
+                        <button @click=${this.handleSaveCopilotExecutablePath}>${msg('Save')}</button>
+                        <button @click=${() => this.handleTestProvider(provider.providerType)} ?disabled=${isTesting || copilotBlocked}>${isTesting ? msg('Testing...') : msg('Test')}</button>
+                      </div>
+                    </div>
+                    <div class="setting-row">
+                      <div class="setting-label">
+                        <span class="setting-name">${msg('Copilot CLI Model')}</span>
+                        <span class="setting-description"> ${provider.models.length > 0 ? msg('Choose which LLM GitHub Copilot CLI uses for AI requests') : msg('Click Test to load available models from Copilot CLI, or leave on default')} </span>
+                      </div>
+                      <select id="copilot-model-select" aria-label=${msg('Copilot CLI Model')} .value=${selectedModel} @change=${(e: Event) => this.handleModelChange('github_copilot', (e.target as HTMLSelectElement).value)}>
+                        <option value="">${msg('Default (Copilot CLI)')}</option>
+                        ${copilotModels.map(model => html` <option value=${model} ?selected=${selectedModel === model}>${model}</option> `)}
+                      </select>
+                    </div>
+                  `
+                })}
+              ${this.aiProviders
+                .filter(p => p.requiresApiKey)
+                .map(provider => {
+                  const testStatus = this.providerTestStatus[provider.providerType]
+                  const isTesting = this.testingProvider === provider.providerType
+                  return html`
+                    <div class="setting-row">
+                      <div class="setting-label">
+                        <span class="setting-name">${msg(str`${provider.name} API Key`)}</span>
+                        <div class="provider-status-row">
+                          ${
+                            provider.hasApiKey
+                              ? html`
+                                  <span class="status-indicator configured">
+                                    <span class="status-dot"></span>
+                                    ${msg('Configured')}
+                                  </span>
+                                `
+                              : html`
+                                  <span class="status-indicator not-configured">
+                                    <span class="status-dot"></span>
+                                    ${msg('Not configured')}
+                                  </span>
+                                `
+                          }
+                          ${
+                            testStatus === 'success'
+                              ? html` <span class="status-indicator configured"> ${msg('✓ Working')} </span> `
+                              : testStatus === 'failed'
+                                ? html` <span class="status-indicator" style="color: var(--error-color); background: rgba(239, 68, 68, 0.1);"> ${msg('✗ Failed')} </span> `
+                                : nothing
+                          }
+                        </div>
+                      </div>
+                      <div class="setting-controls">
+                        <input
+                          type="password"
+                          placeholder=${provider.hasApiKey ? '••••••••' : msg('Enter API key...')}
+                          .value=${this.apiKeyInputs[provider.providerType] || ''}
+                          @input=${(e: Event) => this.handleApiKeyChange(provider.providerType, (e.target as HTMLInputElement).value)}
+                          style="width: 180px;"
+                        />
+                        <button @click=${() => this.handleSaveApiKey(provider.providerType)} ?disabled=${!this.apiKeyInputs[provider.providerType]}>${msg('Save')}</button>
+                        <button @click=${() => this.handleTestProvider(provider.providerType)} ?disabled=${isTesting || !provider.hasApiKey}>${isTesting ? msg('Testing...') : msg('Test')}</button>
+                      </div>
+                    </div>
+                  `
+                })}
+
               <div class="setting-row">
                 <div class="setting-label">
-                  <span class="setting-name">${msg(str`${provider.name} API Key`)}</span>
-                  <div class="provider-status-row">
-                    ${provider.hasApiKey ? html`
-                      <span class="status-indicator configured">
-                        <span class="status-dot"></span>
-                        ${msg('Configured')}
-                      </span>
-                    ` : html`
-                      <span class="status-indicator not-configured">
-                        <span class="status-dot"></span>
-                        ${msg('Not configured')}
-                      </span>
-                    `}
-                    ${testStatus === 'success' ? html`
-                      <span class="status-indicator configured">
-                        ${msg('✓ Working')}
-                      </span>
-                    ` : testStatus === 'failed' ? html`
-                      <span class="status-indicator" style="color: var(--error-color); background: rgba(239, 68, 68, 0.1);">
-                        ${msg('✗ Failed')}
-                      </span>
-                    ` : nothing}
-                  </div>
+                  <span class="setting-name">${msg('Local Providers')}</span>
+                  <span class="setting-description"> ${msg('Ollama and LM Studio are auto-detected when running locally')} </span>
+                </div>
+                <button @click=${() => this.loadAiProviders({ probe: true })} ?disabled=${this.probingAiProviders}>${this.probingAiProviders ? msg('Checking...') : msg('Refresh')}</button>
+              </div>
+
+              <div class="setting-row-stacked">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('Commit Message Prompt')}</span>
+                  <span class="setting-description"> ${msg('Instructions sent to the AI when generating commit messages. Edit to customize format, detail level, or style.')} </span>
+                </div>
+                <textarea
+                  id="ai-commit-prompt-input"
+                  rows="7"
+                  aria-label=${msg('Commit Message Prompt')}
+                  .value=${this.commitPromptInput}
+                  @input=${(e: Event) => {
+                    this.commitPromptInput = (e.target as HTMLTextAreaElement).value
+                  }}
+                ></textarea>
+                <div class="setting-stacked-actions">
+                  <button id="ai-commit-prompt-reset" type="button" @click=${this.handleResetCommitPrompt} ?disabled=${!this.commitPromptIsCustom && this.commitPromptInput.trim() === this.defaultCommitPrompt.trim()}>
+                    ${msg('Reset to Default')}
+                  </button>
+                  <button id="ai-commit-prompt-save" type="button" @click=${this.handleSaveCommitPrompt}>${msg('Save')}</button>
+                </div>
+              </div>
+
+              <gn-ai-routing-ledger .providers=${this.aiProviders} .activeProvider=${this.activeProvider} .managedByParent=${true}></gn-ai-routing-ledger>
+            `,
+          )}
+          ${this.renderSection(
+            'mcp-server',
+            html`
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('Context Proxy')}</span>
+                  <span class="setting-description"> ${msg('Allow external tools (Cursor, VS Code) to query Git context via MCP. Restarts automatically on launch while enabled.')} </span>
                 </div>
                 <div class="setting-controls">
-                  <input
-                    type="password"
-                    placeholder=${provider.hasApiKey ? '••••••••' : msg('Enter API key...')}
-                    .value=${this.apiKeyInputs[provider.providerType] || ''}
-                    @input=${(e: Event) =>
-                      this.handleApiKeyChange(
-                        provider.providerType,
-                        (e.target as HTMLInputElement).value
-                      )}
-                    style="width: 180px;"
-                  />
-                  <button
-                    @click=${() => this.handleSaveApiKey(provider.providerType)}
-                    ?disabled=${!this.apiKeyInputs[provider.providerType]}
-                  >
-                    ${msg('Save')}
-                  </button>
-                  <button
-                    @click=${() => this.handleTestProvider(provider.providerType)}
-                    ?disabled=${isTesting || !provider.hasApiKey}
-                  >
-                    ${isTesting ? msg('Testing...') : msg('Test')}
-                  </button>
-                </div>
-              </div>
-            `;
-          })}
-
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('Local Providers')}</span>
-              <span class="setting-description">
-                ${msg('Ollama and LM Studio are auto-detected when running locally')}
-              </span>
-            </div>
-            <button
-              @click=${() => this.loadAiProviders({ probe: true })}
-              ?disabled=${this.probingAiProviders}
-            >
-              ${this.probingAiProviders ? msg('Checking...') : msg('Refresh')}
-            </button>
-          </div>
-
-          <div class="setting-row-stacked">
-            <div class="setting-label">
-              <span class="setting-name">${msg('Commit Message Prompt')}</span>
-              <span class="setting-description">
-                ${msg('Instructions sent to the AI when generating commit messages. Edit to customize format, detail level, or style.')}
-              </span>
-            </div>
-            <textarea
-              id="ai-commit-prompt-input"
-              rows="7"
-              aria-label=${msg('Commit Message Prompt')}
-              .value=${this.commitPromptInput}
-              @input=${(e: Event) => {
-                this.commitPromptInput = (e.target as HTMLTextAreaElement).value;
-              }}
-            ></textarea>
-            <div class="setting-stacked-actions">
-              <button
-                id="ai-commit-prompt-reset"
-                type="button"
-                @click=${this.handleResetCommitPrompt}
-                ?disabled=${!this.commitPromptIsCustom && this.commitPromptInput.trim() === this.defaultCommitPrompt.trim()}
-              >
-                ${msg('Reset to Default')}
-              </button>
-              <button
-                id="ai-commit-prompt-save"
-                type="button"
-                @click=${this.handleSaveCommitPrompt}
-              >
-                ${msg('Save')}
-              </button>
-            </div>
-          </div>
-
-          <gn-ai-routing-ledger
-            .providers=${this.aiProviders}
-            .activeProvider=${this.activeProvider}
-            .managedByParent=${true}
-          ></gn-ai-routing-ledger>
-          `)}
-
-          ${this.renderSection('mcp-server', html`
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('Context Proxy')}</span>
-              <span class="setting-description">
-                ${msg('Allow external tools (Cursor, VS Code) to query Git context via MCP. Restarts automatically on launch while enabled.')}
-              </span>
-            </div>
-            <div class="setting-controls">
-              <span class="status-indicator ${this.mcpStatus.running ? 'configured' : 'not-configured'}">
-                <span class="status-dot"></span>
-                ${this.mcpStatus.running ? msg('Running') : this.mcpEnabled ? msg('Stopped') : msg('Disabled')}
-              </span>
-              ${!this.mcpStatus.running && this.mcpEnabled ? html`
-                <button
-                  class="mcp-disable"
-                  @click=${this.handleMcpDisable}
-                  ?disabled=${this.mcpToggling}
-                >
-                  ${msg('Disable')}
-                </button>
-              ` : nothing}
-              <button
-                class="mcp-toggle"
-                @click=${this.handleMcpToggle}
-                ?disabled=${this.mcpToggling}
-              >
-                ${this.mcpToggling
-                  ? '...'
-                  : this.mcpStatus.running
-                    ? msg('Stop')
-                    : this.mcpEnabled
-                      ? msg('Retry')
-                      : msg('Start')}
-              </button>
-            </div>
-          </div>
-
-          ${this.mcpError ??
-          (!this.mcpStatus.running && this.mcpEnabled ? this.mcpStatus.lastError : null)
-            ? html`
-                <div class="setting-row">
-                  <span class="error-text">
-                    ${this.mcpError ?? this.mcpStatus.lastError}
+                  <span class="status-indicator ${this.mcpStatus.running ? 'configured' : 'not-configured'}">
+                    <span class="status-dot"></span>
+                    ${this.mcpStatus.running ? msg('Running') : this.mcpEnabled ? msg('Stopped') : msg('Disabled')}
                   </span>
+                  ${!this.mcpStatus.running && this.mcpEnabled ? html` <button class="mcp-disable" @click=${this.handleMcpDisable} ?disabled=${this.mcpToggling}>${msg('Disable')}</button> ` : nothing}
+                  <button class="mcp-toggle" @click=${this.handleMcpToggle} ?disabled=${this.mcpToggling}>${this.mcpToggling ? '...' : this.mcpStatus.running ? msg('Stop') : this.mcpEnabled ? msg('Retry') : msg('Start')}</button>
                 </div>
-              `
-            : nothing}
-
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('Port')}</span>
-              <span class="setting-description">
-                ${msg('Localhost port for the MCP server')}
-              </span>
-            </div>
-            <input
-              type="number"
-              min="1024"
-              max="65535"
-              .value=${String(this.mcpPort)}
-              @change=${this.handleMcpPortChange}
-              ?disabled=${this.mcpStatus.running}
-              style="width: 80px;"
-            />
-          </div>
-
-          ${this.mcpStatus.running && this.mcpStatus.url ? html`
-            <div class="setting-row">
-              <div class="setting-label">
-                <span class="setting-name">${msg('Connection URL')}</span>
-                <span class="setting-description" style="font-family: monospace;">
-                  ${this.mcpStatus.url}
-                </span>
               </div>
-            </div>
-          ` : nothing}
 
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('Access Token')}</span>
-              <span class="setting-description">
-                ${msg('Every MCP request must send this token. Keep it secret: anyone who has it can read the history and contents of your open repositories.')}
-              </span>
-            </div>
-            <div class="mcp-token-controls">
-              <code class="mcp-token-value">
-                ${this.mcpToken
-                  ? this.mcpTokenRevealed
-                    ? this.mcpToken
-                    : this.maskedMcpToken()
-                  : msg('Not generated yet')}
-              </code>
-              <button
-                class="mcp-token-reveal"
-                @click=${this.handleMcpTokenReveal}
-                ?disabled=${!this.mcpToken}
-              >
-                ${this.mcpTokenRevealed ? msg('Hide') : msg('Reveal')}
-              </button>
-              <button
-                class="mcp-token-copy"
-                @click=${this.handleMcpTokenCopy}
-                ?disabled=${!this.mcpToken}
-              >
-                ${msg('Copy')}
-              </button>
-              <button
-                class="mcp-token-regenerate"
-                @click=${this.handleMcpRegenerateToken}
-                ?disabled=${this.mcpRegenerating}
-              >
-                ${this.mcpRegenerating ? '...' : msg('Regenerate')}
-              </button>
-            </div>
-          </div>
+              ${
+                (this.mcpError ?? (!this.mcpStatus.running && this.mcpEnabled ? this.mcpStatus.lastError : null))
+                  ? html`
+                      <div class="setting-row">
+                        <span class="error-text"> ${this.mcpError ?? this.mcpStatus.lastError} </span>
+                      </div>
+                    `
+                  : nothing
+              }
 
-          <div class="setting-row">
-            <div class="setting-label">
-              <span class="setting-name">${msg('MCP Client Configuration')}</span>
-              <span class="setting-description">
-                ${msg('Paste this into your MCP client. A client set up before Gitduda required a token must add the Authorization header, or its requests are refused with 401.')}
-              </span>
-            </div>
-            <button
-              class="mcp-snippet-copy"
-              @click=${this.handleMcpSnippetCopy}
-              ?disabled=${!this.mcpToken}
-            >
-              ${msg('Copy')}
-            </button>
-          </div>
-          <pre class="mcp-client-config"><code>${this.mcpClientConfigSnippet(
-            this.mcpTokenRevealed
-          )}</code></pre>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('Port')}</span>
+                  <span class="setting-description"> ${msg('Localhost port for the MCP server')} </span>
+                </div>
+                <input type="number" min="1024" max="65535" .value=${String(this.mcpPort)} @change=${this.handleMcpPortChange} ?disabled=${this.mcpStatus.running} style="width: 80px;" />
+              </div>
 
-          <gn-mcp-clients .port=${this.mcpPort}></gn-mcp-clients>
+              ${
+                this.mcpStatus.running && this.mcpStatus.url
+                  ? html`
+                      <div class="setting-row">
+                        <div class="setting-label">
+                          <span class="setting-name">${msg('Connection URL')}</span>
+                          <span class="setting-description" style="font-family: monospace;"> ${this.mcpStatus.url} </span>
+                        </div>
+                      </div>
+                    `
+                  : nothing
+              }
 
-          <gn-mcp-write-settings></gn-mcp-write-settings>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('Access Token')}</span>
+                  <span class="setting-description"> ${msg('Every MCP request must send this token. Keep it secret: anyone who has it can read the history and contents of your open repositories.')} </span>
+                </div>
+                <div class="mcp-token-controls">
+                  <code class="mcp-token-value"> ${this.mcpToken ? (this.mcpTokenRevealed ? this.mcpToken : this.maskedMcpToken()) : msg('Not generated yet')} </code>
+                  <button class="mcp-token-reveal" @click=${this.handleMcpTokenReveal} ?disabled=${!this.mcpToken}>${this.mcpTokenRevealed ? msg('Hide') : msg('Reveal')}</button>
+                  <button class="mcp-token-copy" @click=${this.handleMcpTokenCopy} ?disabled=${!this.mcpToken}>${msg('Copy')}</button>
+                  <button class="mcp-token-regenerate" @click=${this.handleMcpRegenerateToken} ?disabled=${this.mcpRegenerating}>${this.mcpRegenerating ? '...' : msg('Regenerate')}</button>
+                </div>
+              </div>
 
-          <gn-mcp-external-servers></gn-mcp-external-servers>
-          `)}
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('MCP Client Configuration')}</span>
+                  <span class="setting-description"> ${msg('Paste this into your MCP client. A client set up before Gitduda required a token must add the Authorization header, or its requests are refused with 401.')} </span>
+                </div>
+                <button class="mcp-snippet-copy" @click=${this.handleMcpSnippetCopy} ?disabled=${!this.mcpToken}>${msg('Copy')}</button>
+              </div>
+              <pre class="mcp-client-config"><code>${this.mcpClientConfigSnippet(this.mcpTokenRevealed)}</code></pre>
+
+              <gn-mcp-clients .port=${this.mcpPort}></gn-mcp-clients>
+
+              <gn-mcp-write-settings></gn-mcp-write-settings>
+
+              <gn-mcp-external-servers></gn-mcp-external-servers>
+            `,
+          )}
         </div>
       </div>
 
@@ -2968,6 +2570,6 @@ export class GnSettingsDialog extends LitElement {
         <button class="danger" @click=${this.handleReset} ?disabled=${this.resetting}>${msg('Reset to Defaults')}</button>
         <button class="primary" @click=${this.handleClose}>${msg('Done')}</button>
       </div>
-    `;
+    `
   }
 }

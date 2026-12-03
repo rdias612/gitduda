@@ -1,6 +1,6 @@
-import { createStore } from 'zustand/vanilla';
-import type { GitflowFinishContext } from '../components/dialogs/gn-conflict-resolution-dialog.ts';
-import type { SearchDialogMode } from '../components/dialogs/gn-search-dialog.ts';
+import { createStore } from 'zustand/vanilla'
+import type { GitflowFinishContext } from '../components/dialogs/gn-conflict-resolution-dialog.ts'
+import type { SearchDialogMode } from '../components/dialogs/gn-search-dialog.ts'
 
 /**
  * Which overlay app-shell has on screen, and its open-time payload.
@@ -38,7 +38,7 @@ export interface DialogDescriptor {
    * `true` is the safe default, and the default a newly added dialog should
    * take unless it is genuinely usable with no repository open.
    */
-  repoScoped: boolean;
+  repoScoped: boolean
 }
 
 /**
@@ -112,9 +112,9 @@ export const DIALOG_REGISTRY = {
   hooks: { repoScoped: true },
   jira: { repoScoped: true },
   gitignore: { repoScoped: true },
-} as const satisfies Record<string, DialogDescriptor>;
+} as const satisfies Record<string, DialogDescriptor>
 
-export type DialogId = keyof typeof DIALOG_REGISTRY;
+export type DialogId = keyof typeof DIALOG_REGISTRY
 
 /**
  * The conflict dialog's inputs, SNAPSHOTTED at open time.
@@ -127,32 +127,32 @@ export type DialogId = keyof typeof DIALOG_REGISTRY;
  * abort/resolve/stage commands at the wrong repository.
  */
 export interface ConflictDialogContext {
-  repoPath: string;
-  operationType: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | 'stash';
-  initialFilePath: string | null;
-  stashSourceCertain: boolean;
-  stashIndex: number;
-  stashOid: string | null;
-  dropStashOnComplete: boolean;
-  squashMerge: boolean;
-  gitflowFinish: GitflowFinishContext | null;
+  repoPath: string
+  operationType: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | 'stash'
+  initialFilePath: string | null
+  stashSourceCertain: boolean
+  stashIndex: number
+  stashOid: string | null
+  dropStashOnComplete: boolean
+  squashMerge: boolean
+  gitflowFinish: GitflowFinishContext | null
 }
 
 export interface FileHistoryContext {
-  filePath: string;
+  filePath: string
 }
 
 export interface SearchDialogContext {
-  mode: SearchDialogMode;
+  mode: SearchDialogMode
 }
 
 export interface ProfileManagerContext {
   /** Which view the manager opens to. 'accounts' comes from "Manage Accounts". */
-  initialView: '' | 'accounts';
+  initialView: '' | 'accounts'
 }
 
 export interface SettingsDialogContext {
-  focusSection?: 'external-tools';
+  focusSection?: 'external-tools'
 }
 
 /**
@@ -164,107 +164,99 @@ export interface SettingsDialogContext {
  * time, so they are not open-time context.
  */
 export interface DialogContexts {
-  settings: SettingsDialogContext;
-  conflict: ConflictDialogContext;
-  fileHistory: FileHistoryContext;
-  search: SearchDialogContext;
-  profileManager: ProfileManagerContext;
+  settings: SettingsDialogContext
+  conflict: ConflictDialogContext
+  fileHistory: FileHistoryContext
+  search: SearchDialogContext
+  profileManager: ProfileManagerContext
 }
 
-export type DialogContextOf<Id extends DialogId> = Id extends keyof DialogContexts
-  ? DialogContexts[Id]
-  : never;
+export type DialogContextOf<Id extends DialogId> = Id extends keyof DialogContexts ? DialogContexts[Id] : never
 
 export interface DialogState {
   /** Open dialogs, by id. Absent key means closed. */
-  openDialogs: Readonly<Partial<Record<DialogId, true>>>;
+  openDialogs: Readonly<Partial<Record<DialogId, true>>>
   /** Open-time payloads, cleared with their dialog. */
-  contexts: Readonly<Partial<DialogContexts>>;
+  contexts: Readonly<Partial<DialogContexts>>
 
-  isOpen(id: DialogId): boolean;
+  isOpen(id: DialogId): boolean
   /** Open `id`, replacing any previous context with `context`. */
-  open<Id extends DialogId>(id: Id, context?: DialogContextOf<Id>): void;
+  open<Id extends DialogId>(id: Id, context?: DialogContextOf<Id>): void
   /** Close `id` and drop its context. Closing a closed dialog is a no-op. */
-  close(id: DialogId): void;
+  close(id: DialogId): void
   /** `open`/`close` chosen by a boolean — for the `open` flag of a toggle. */
-  setOpen(id: DialogId, open: boolean): void;
+  setOpen(id: DialogId, open: boolean): void
   /** Replace the context of an ALREADY OPEN (or about to open) dialog. */
-  setContext<Id extends keyof DialogContexts>(id: Id, context: DialogContexts[Id]): void;
-  context<Id extends DialogId>(id: Id): DialogContextOf<Id> | null;
+  setContext<Id extends keyof DialogContexts>(id: Id, context: DialogContexts[Id]): void
+  context<Id extends DialogId>(id: Id): DialogContextOf<Id> | null
   /**
    * Close every dialog declared `repoScoped`. The whole reason the registry
    * exists: this used to reflect over Lit's reactive properties and match
    * field names against `/^show[A-Z]/`.
    */
-  closeRepoScoped(): void;
+  closeRepoScoped(): void
   /** Close everything and drop every context. */
-  reset(): void;
+  reset(): void
 }
 
 export const dialogStore = createStore<DialogState>((set, get) => ({
   openDialogs: {},
   contexts: {},
 
-  isOpen: (id) => get().openDialogs[id] === true,
+  isOpen: id => get().openDialogs[id] === true,
 
   open: (id, context) => {
-    set((state) => ({
+    set(state => ({
       openDialogs: { ...state.openDialogs, [id]: true },
-      contexts:
-        context === undefined
-          ? state.contexts
-          : { ...state.contexts, [id]: context },
-    }));
+      contexts: context === undefined ? state.contexts : { ...state.contexts, [id]: context },
+    }))
   },
 
-  close: (id) => {
-    set((state) => {
-      if (state.openDialogs[id] !== true && !(id in state.contexts)) return state;
-      const openDialogs = { ...state.openDialogs };
-      delete openDialogs[id];
-      const contexts = { ...state.contexts } as Record<string, unknown>;
-      delete contexts[id];
-      return { openDialogs, contexts: contexts as Partial<DialogContexts> };
-    });
+  close: id => {
+    set(state => {
+      if (state.openDialogs[id] !== true && !(id in state.contexts)) return state
+      const openDialogs = { ...state.openDialogs }
+      delete openDialogs[id]
+      const contexts = { ...state.contexts } as Record<string, unknown>
+      delete contexts[id]
+      return { openDialogs, contexts: contexts as Partial<DialogContexts> }
+    })
   },
 
   setOpen: (id, open) => {
-    if (open) get().open(id);
-    else get().close(id);
+    if (open) get().open(id)
+    else get().close(id)
   },
 
   setContext: (id, context) => {
-    set((state) => ({ contexts: { ...state.contexts, [id]: context } }));
+    set(state => ({ contexts: { ...state.contexts, [id]: context } }))
   },
 
-  context: (id) =>
-    ((get().contexts as Record<string, unknown>)[id] ?? null) as
-      | DialogContextOf<typeof id>
-      | null,
+  context: id => ((get().contexts as Record<string, unknown>)[id] ?? null) as DialogContextOf<typeof id> | null,
 
   closeRepoScoped: () => {
-    set((state) => {
-      const openDialogs = { ...state.openDialogs };
-      const contexts = { ...state.contexts } as Record<string, unknown>;
-      let changed = false;
+    set(state => {
+      const openDialogs = { ...state.openDialogs }
+      const contexts = { ...state.contexts } as Record<string, unknown>
+      let changed = false
       for (const id of Object.keys(DIALOG_REGISTRY) as DialogId[]) {
-        if (!DIALOG_REGISTRY[id].repoScoped) continue;
+        if (!DIALOG_REGISTRY[id].repoScoped) continue
         if (openDialogs[id] === true) {
-          delete openDialogs[id];
-          changed = true;
+          delete openDialogs[id]
+          changed = true
         }
         if (id in contexts) {
-          delete contexts[id];
-          changed = true;
+          delete contexts[id]
+          changed = true
         }
       }
-      if (!changed) return state;
-      return { openDialogs, contexts: contexts as Partial<DialogContexts> };
-    });
+      if (!changed) return state
+      return { openDialogs, contexts: contexts as Partial<DialogContexts> }
+    })
   },
 
   reset: () => set({ openDialogs: {}, contexts: {} }),
-}));
+}))
 
 /**
  * Call-site facade.
@@ -275,14 +267,11 @@ export const dialogStore = createStore<DialogState>((set, get) => ({
  */
 export const dialogs = {
   isOpen: (id: DialogId): boolean => dialogStore.getState().isOpen(id),
-  open: <Id extends DialogId>(id: Id, context?: DialogContextOf<Id>): void =>
-    dialogStore.getState().open(id, context),
+  open: <Id extends DialogId>(id: Id, context?: DialogContextOf<Id>): void => dialogStore.getState().open(id, context),
   close: (id: DialogId): void => dialogStore.getState().close(id),
   setOpen: (id: DialogId, open: boolean): void => dialogStore.getState().setOpen(id, open),
-  setContext: <Id extends keyof DialogContexts>(id: Id, context: DialogContexts[Id]): void =>
-    dialogStore.getState().setContext(id, context),
-  context: <Id extends DialogId>(id: Id): DialogContextOf<Id> | null =>
-    dialogStore.getState().context(id),
+  setContext: <Id extends keyof DialogContexts>(id: Id, context: DialogContexts[Id]): void => dialogStore.getState().setContext(id, context),
+  context: <Id extends DialogId>(id: Id): DialogContextOf<Id> | null => dialogStore.getState().context(id),
   closeRepoScoped: (): void => dialogStore.getState().closeRepoScoped(),
   reset: (): void => dialogStore.getState().reset(),
-};
+}

@@ -11,35 +11,35 @@
  * rather than a dead end.
  */
 
-import { LitElement, html, css, nothing } from 'lit';
-import { customElement, property, state, query } from 'lit/decorators.js';
-import { buttonStyles, sharedStyles } from '../../styles/shared-styles.ts';
-import * as gitService from '../../services/git.service.ts';
-import type { BranchComparison, CompareCommit, ChangedFile } from '../../services/git.service.ts';
-import type { Branch } from '../../types/git.types.ts';
-import { containsDeepActiveElement } from '../../utils/focus.ts';
-import type { GnModal } from './gn-modal.ts';
-import './gn-modal.ts';
-import '../panels/gn-ai-explain-drawer.ts';
+import { css, html, LitElement, nothing } from 'lit'
+import { customElement, property, query, state } from 'lit/decorators.js'
+import * as gitService from '../../services/git.service.ts'
+import type { BranchComparison, ChangedFile, CompareCommit } from '../../services/git.service.ts'
+import { buttonStyles, sharedStyles } from '../../styles/shared-styles.ts'
+import type { Branch } from '../../types/git.types.ts'
+import { containsDeepActiveElement } from '../../utils/focus.ts'
+import type { GnModal } from './gn-modal.ts'
+import './gn-modal.ts'
+import '../panels/gn-ai-explain-drawer.ts'
 
 /** A ref the branch list does not contain, with the label to show for it. */
 export interface CompareExtraRef {
-  ref: string;
-  label: string;
+  ref: string
+  label: string
 }
 
 export interface CompareOpenOptions {
   /** Preselect the base (left) side. */
-  baseRef?: string;
+  baseRef?: string
   /** Preselect the compare (right) side. */
-  compareRef?: string;
+  compareRef?: string
   /**
    * Refs that are not branches — commit oids from the graph's multi-selection
    * — added to both pickers so this dialog can compare things the branch list
    * does not contain. `compare_branches` resolves whatever it is given with
    * `revparse_single`, so an oid is as valid a side as a branch name.
    */
-  extraRefs?: CompareExtraRef[];
+  extraRefs?: CompareExtraRef[]
 }
 
 @customElement('gn-compare-branches-dialog')
@@ -149,7 +149,9 @@ export class GnCompareBranchesDialog extends LitElement {
       }
 
       @keyframes spin {
-        to { transform: rotate(360deg); }
+        to {
+          transform: rotate(360deg);
+        }
       }
 
       .summary {
@@ -208,8 +210,12 @@ export class GnCompareBranchesDialog extends LitElement {
         font-family: var(--font-family-mono);
       }
 
-      .additions { color: var(--color-success); }
-      .deletions { color: var(--color-error); }
+      .additions {
+        color: var(--color-success);
+      }
+      .deletions {
+        color: var(--color-error);
+      }
 
       .section-title {
         font-size: var(--font-size-sm);
@@ -240,10 +246,16 @@ export class GnCompareBranchesDialog extends LitElement {
         text-align: left;
       }
 
-      .row:last-child { border-bottom: none; }
+      .row:last-child {
+        border-bottom: none;
+      }
 
-      button.row { cursor: pointer; }
-      button.row:hover { background: var(--color-bg-hover); }
+      button.row {
+        cursor: pointer;
+      }
+      button.row:hover {
+        background: var(--color-bg-hover);
+      }
 
       .oid {
         font-family: var(--font-family-mono);
@@ -273,13 +285,13 @@ export class GnCompareBranchesDialog extends LitElement {
         color: var(--color-text-secondary);
       }
     `,
-  ];
+  ]
 
   /** Live-bound to the active tab; pinned at open() so a tab switch mid-run
    * cannot retarget the comparison at another repository. */
-  @property({ type: String }) repositoryPath = '';
+  @property({ type: String }) repositoryPath = ''
 
-  private pinnedRepoPath = '';
+  private pinnedRepoPath = ''
 
   /**
    * Bumped on every open and every close. Each read captures it before its
@@ -287,22 +299,22 @@ export class GnCompareBranchesDialog extends LitElement {
    * repository the dialog was closed on cannot land in a dialog that has
    * since reopened against a different tab.
    */
-  private openGeneration = 0;
-  private isOpen = false;
+  private openGeneration = 0
+  private isOpen = false
 
-  @state() private branches: Branch[] = [];
+  @state() private branches: Branch[] = []
   /** Non-branch refs the caller asked to compare (commit oids from the graph). */
-  @state() private extraRefs: CompareExtraRef[] = [];
-  @state() private baseRef = '';
-  @state() private compareRef = '';
-  @state() private loadingBranches = false;
-  @state() private comparing = false;
-  @state() private error = '';
-  @state() private comparison: BranchComparison | null = null;
-  @state() private showAiExplain = false;
+  @state() private extraRefs: CompareExtraRef[] = []
+  @state() private baseRef = ''
+  @state() private compareRef = ''
+  @state() private loadingBranches = false
+  @state() private comparing = false
+  @state() private error = ''
+  @state() private comparison: BranchComparison | null = null
+  @state() private showAiExplain = false
 
-  @query('gn-modal') private modal!: GnModal;
-  @query('#compare-ref-select') private compareSelect?: HTMLSelectElement;
+  @query('gn-modal') private modal!: GnModal
+  @query('#compare-ref-select') private compareSelect?: HTMLSelectElement
 
   /**
    * Always false, and deliberately so.
@@ -316,13 +328,13 @@ export class GnCompareBranchesDialog extends LitElement {
    * the comparison "cannot be stopped".
    */
   public get operationInFlight(): boolean {
-    return false;
+    return false
   }
 
   /** The pinned repo while open, else null — lets the host close this dialog
    * when the tab it was opened against goes away. */
   public get pinnedRepositoryPathIfOpen(): string | null {
-    return this.isOpen ? this.pinnedRepoPath : null;
+    return this.isOpen ? this.pinnedRepoPath : null
   }
 
   /**
@@ -332,53 +344,52 @@ export class GnCompareBranchesDialog extends LitElement {
    * they need (the graph's "Compare these commits" hands over two oids).
    */
   public open(target?: string | CompareOpenOptions): void {
-    const opts: CompareOpenOptions =
-      typeof target === 'string' ? { compareRef: target } : (target ?? {});
+    const opts: CompareOpenOptions = typeof target === 'string' ? { compareRef: target } : (target ?? {})
 
     // Re-entry while already open must not wipe a selection the user made:
     // the command palette fires even while the dialog has focus. Re-aim only
     // if a new target was named.
     if (this.isOpen) {
       if (opts.compareRef || opts.baseRef) {
-        this.addExtraRefs(opts.extraRefs);
-        if (opts.baseRef) this.baseRef = opts.baseRef;
-        if (opts.compareRef) this.compareRef = opts.compareRef;
-        this.resolveBaseCollision();
-        this.comparison = null;
-        this.error = '';
+        this.addExtraRefs(opts.extraRefs)
+        if (opts.baseRef) this.baseRef = opts.baseRef
+        if (opts.compareRef) this.compareRef = opts.compareRef
+        this.resolveBaseCollision()
+        this.comparison = null
+        this.error = ''
       }
-      this.compareSelect?.focus();
-      return;
+      this.compareSelect?.focus()
+      return
     }
 
-    this.reset();
-    this.openGeneration++;
-    this.pinnedRepoPath = this.repositoryPath;
-    this.isOpen = true;
-    this.addExtraRefs(opts.extraRefs);
+    this.reset()
+    this.openGeneration++
+    this.pinnedRepoPath = this.repositoryPath
+    this.isOpen = true
+    this.addExtraRefs(opts.extraRefs)
     if (opts.baseRef) {
-      this.baseRef = opts.baseRef;
+      this.baseRef = opts.baseRef
     }
     if (opts.compareRef) {
-      this.compareRef = opts.compareRef;
+      this.compareRef = opts.compareRef
     }
 
     void this.updateComplete.then(() => {
-      if (!this.isOpen) return;
-      this.modal.open = true;
+      if (!this.isOpen) return
+      this.modal.open = true
       requestAnimationFrame(() => {
-        if (!this.isOpen) return;
-        if (containsDeepActiveElement(this)) return;
-        this.compareSelect?.focus();
-      });
-      void this.loadBranches();
-    });
+        if (!this.isOpen) return
+        if (containsDeepActiveElement(this)) return
+        this.compareSelect?.focus()
+      })
+      void this.loadBranches()
+    })
   }
 
   public close(): void {
-    this.isOpen = false;
-    this.openGeneration++;
-    if (this.modal) this.modal.open = false;
+    this.isOpen = false
+    this.openGeneration++
+    if (this.modal) this.modal.open = false
   }
 
   /**
@@ -389,24 +400,22 @@ export class GnCompareBranchesDialog extends LitElement {
    * one the caller actually asked for.
    */
   updated(): void {
-    const base = this.renderRoot.querySelector('#base-ref-select') as HTMLSelectElement | null;
-    if (base && base.value !== this.baseRef) base.value = this.baseRef;
-    const compare = this.renderRoot.querySelector(
-      '#compare-ref-select',
-    ) as HTMLSelectElement | null;
-    if (compare && compare.value !== this.compareRef) compare.value = this.compareRef;
+    const base = this.renderRoot.querySelector('#base-ref-select') as HTMLSelectElement | null
+    if (base && base.value !== this.baseRef) base.value = this.baseRef
+    const compare = this.renderRoot.querySelector('#compare-ref-select') as HTMLSelectElement | null
+    if (compare && compare.value !== this.compareRef) compare.value = this.compareRef
   }
 
   private reset(): void {
-    this.branches = [];
-    this.extraRefs = [];
-    this.baseRef = '';
-    this.compareRef = '';
-    this.loadingBranches = false;
-    this.comparing = false;
-    this.error = '';
-    this.comparison = null;
-    this.showAiExplain = false;
+    this.branches = []
+    this.extraRefs = []
+    this.baseRef = ''
+    this.compareRef = ''
+    this.loadingBranches = false
+    this.comparing = false
+    this.error = ''
+    this.comparison = null
+    this.showAiExplain = false
   }
 
   /**
@@ -418,19 +427,18 @@ export class GnCompareBranchesDialog extends LitElement {
    * permanently disabled with no explanation.
    */
   private resolveBaseCollision(): void {
-    if (this.baseRef !== this.compareRef) return;
-    this.baseRef =
-      this.selectableRefs.find((r) => r.value !== this.compareRef)?.value ?? this.baseRef;
+    if (this.baseRef !== this.compareRef) return
+    this.baseRef = this.selectableRefs.find(r => r.value !== this.compareRef)?.value ?? this.baseRef
   }
 
   /** Merge caller-supplied non-branch refs in, keeping them unique. */
   private addExtraRefs(extra?: CompareExtraRef[]): void {
-    if (!extra || extra.length === 0) return;
-    const merged = [...this.extraRefs];
+    if (!extra || extra.length === 0) return
+    const merged = [...this.extraRefs]
     for (const candidate of extra) {
-      if (!merged.some((r) => r.ref === candidate.ref)) merged.push(candidate);
+      if (!merged.some(r => r.ref === candidate.ref)) merged.push(candidate)
     }
-    this.extraRefs = merged;
+    this.extraRefs = merged
   }
 
   /**
@@ -443,12 +451,12 @@ export class GnCompareBranchesDialog extends LitElement {
    */
   private get selectableRefs(): Array<{ value: string; label: string }> {
     return [
-      ...this.extraRefs.map((r) => ({ value: r.ref, label: r.label })),
-      ...this.branches.map((b) => ({
+      ...this.extraRefs.map(r => ({ value: r.ref, label: r.label })),
+      ...this.branches.map(b => ({
         value: b.name,
         label: `${b.name}${b.isHead ? ' (current)' : ''}`,
       })),
-    ];
+    ]
   }
 
   /**
@@ -458,119 +466,112 @@ export class GnCompareBranchesDialog extends LitElement {
    * error in this component.
    */
   private async loadBranches(): Promise<void> {
-    const repoPath = this.pinnedRepoPath;
-    if (!repoPath) return;
+    const repoPath = this.pinnedRepoPath
+    if (!repoPath) return
 
-    const generation = this.openGeneration;
-    this.loadingBranches = true;
-    this.error = '';
+    const generation = this.openGeneration
+    this.loadingBranches = true
+    this.error = ''
 
     try {
-      const result = await gitService.getBranches(repoPath);
-      if (generation !== this.openGeneration) return;
+      const result = await gitService.getBranches(repoPath)
+      if (generation !== this.openGeneration) return
       if (result.success && result.data) {
-        this.branches = result.data;
-        const head = result.data.find((b) => b.isHead);
+        this.branches = result.data
+        const head = result.data.find(b => b.isHead)
         // Base defaults to the branch the user is on: "how does that branch
         // relate to mine" is the question the context-menu entry asks.
         if (!this.baseRef) {
-          this.baseRef = head?.name ?? result.data[0]?.name ?? '';
+          this.baseRef = head?.name ?? result.data[0]?.name ?? ''
         }
         if (!this.compareRef) {
-          this.compareRef =
-            result.data.find((b) => b.name !== this.baseRef)?.name ?? this.baseRef;
+          this.compareRef = result.data.find(b => b.name !== this.baseRef)?.name ?? this.baseRef
         } else if (this.compareRef === this.baseRef) {
           // The caller can hand us the branch that is ALSO the default base.
           // Two identical pickers over a permanently disabled Compare button
           // is a dead end, so move the base off it instead.
-          this.resolveBaseCollision();
+          this.resolveBaseCollision()
         }
       } else {
-        this.error = result.error?.message ?? 'Failed to load branches';
+        this.error = result.error?.message ?? 'Failed to load branches'
       }
     } catch (err) {
-      if (generation !== this.openGeneration) return;
-      this.error = err instanceof Error ? err.message : 'Failed to load branches';
+      if (generation !== this.openGeneration) return
+      this.error = err instanceof Error ? err.message : 'Failed to load branches'
     } finally {
-      if (generation === this.openGeneration) this.loadingBranches = false;
+      if (generation === this.openGeneration) this.loadingBranches = false
     }
   }
 
   private handleBaseChange(e: Event): void {
-    this.baseRef = (e.target as HTMLSelectElement).value;
+    this.baseRef = (e.target as HTMLSelectElement).value
     // The shown result belongs to the previous pair; leaving it up under new
     // selections reads as a comparison of refs that were never compared.
-    this.comparison = null;
-    this.showAiExplain = false;
-    this.error = '';
+    this.comparison = null
+    this.showAiExplain = false
+    this.error = ''
   }
 
   private handleCompareChange(e: Event): void {
-    this.compareRef = (e.target as HTMLSelectElement).value;
-    this.comparison = null;
-    this.showAiExplain = false;
-    this.error = '';
+    this.compareRef = (e.target as HTMLSelectElement).value
+    this.comparison = null
+    this.showAiExplain = false
+    this.error = ''
   }
 
   private handleSwap(): void {
-    if (this.comparing) return;
-    const base = this.baseRef;
-    this.baseRef = this.compareRef;
-    this.compareRef = base;
-    this.comparison = null;
-    this.showAiExplain = false;
-    this.error = '';
+    if (this.comparing) return
+    const base = this.baseRef
+    this.baseRef = this.compareRef
+    this.compareRef = base
+    this.comparison = null
+    this.showAiExplain = false
+    this.error = ''
   }
 
   private get canCompare(): boolean {
-    return (
-      !!this.baseRef &&
-      !!this.compareRef &&
-      this.baseRef !== this.compareRef &&
-      !this.comparing &&
-      !this.loadingBranches
-    );
+    return !!this.baseRef && !!this.compareRef && this.baseRef !== this.compareRef && !this.comparing && !this.loadingBranches
   }
 
   private async handleCompare(): Promise<void> {
-    if (this.comparing) return;
+    if (this.comparing) return
     if (!this.baseRef || !this.compareRef) {
-      this.error = 'Select two refs to compare';
-      return;
+      this.error = 'Select two refs to compare'
+      return
     }
     if (this.baseRef === this.compareRef) {
-      this.error = 'Select two different refs to compare';
-      return;
+      this.error = 'Select two different refs to compare'
+      return
     }
 
     // The repo the pickers were filled from, not the live property.
-    const repoPath = this.pinnedRepoPath;
+    const repoPath = this.pinnedRepoPath
     if (!repoPath) {
-      this.error = 'No repository is open';
-      return;
+      this.error = 'No repository is open'
+      return
     }
 
-    const generation = this.openGeneration;
-    this.comparing = true;
-    this.error = '';
-    this.comparison = null;
+    const generation = this.openGeneration
+    this.comparing = true
+    this.error = ''
+    this.comparison = null
 
     try {
       const result = await gitService.compareBranches(repoPath, this.baseRef, this.compareRef, {
         includeCommits: true,
         includeFiles: true,
-      });
-      if (generation !== this.openGeneration) return;
+      })
+      if (generation !== this.openGeneration) return
       if (result.success && result.data) {
-        this.comparison = result.data;
+        this.comparison = result.data
       } else {
-        this.error = result.error?.message ?? 'Failed to compare refs';
+        this.error = result.error?.message ?? 'Failed to compare refs'
       }
     } catch (err) {
-      if (generation !== this.openGeneration) return;
-      this.error = err instanceof Error ? err.message : 'Failed to compare refs';
+      if (generation !== this.openGeneration) return
+      this.error = err instanceof Error ? err.message : 'Failed to compare refs'
     } finally {
-      if (generation === this.openGeneration) this.comparing = false;
+      if (generation === this.openGeneration) this.comparing = false
     }
   }
 
@@ -584,57 +585,50 @@ export class GnCompareBranchesDialog extends LitElement {
         bubbles: true,
         composed: true,
       }),
-    );
+    )
     if (!this.pinnedRepoPath || !this.repositoryPath || this.pinnedRepoPath === this.repositoryPath) {
-      this.close();
+      this.close()
     }
   }
 
   private handleModalClose(): void {
     // A read cannot leave the repository half-changed, so unlike the mutating
     // dialogs there is nothing to block on; just let it go.
-    this.close();
-    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
+    this.close()
+    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }))
   }
 
   private renderCommitRow(commit: CompareCommit) {
     return html`
-      <button
-        class="row"
-        type="button"
-        title="Show ${commit.shortOid} in graph"
-        @click=${() => this.handleShowCommit(commit.oid)}
-      >
+      <button class="row" type="button" title="Show ${commit.shortOid} in graph" @click=${() => this.handleShowCommit(commit.oid)}>
         <span class="oid">${commit.shortOid}</span>
         <span class="row-text">${commit.message.split('\n')[0]}</span>
         <span class="row-meta">${commit.authorName}</span>
       </button>
-    `;
+    `
   }
 
   private renderFileRow(file: ChangedFile) {
     return html`
       <div class="row">
         <span class="file-status" title=${file.status}>${file.status.charAt(0).toUpperCase()}</span>
-        <span class="row-text" title=${file.path}>
-          ${file.oldPath && file.oldPath !== file.path ? `${file.oldPath} → ${file.path}` : file.path}
-        </span>
+        <span class="row-text" title=${file.path}> ${file.oldPath && file.oldPath !== file.path ? `${file.oldPath} → ${file.path}` : file.path} </span>
         <span class="row-meta additions">+${file.additions}</span>
         <span class="row-meta deletions">-${file.deletions}</span>
       </div>
-    `;
+    `
   }
 
   private renderResult() {
-    const c = this.comparison;
-    if (!c) return nothing;
+    const c = this.comparison
+    if (!c) return nothing
 
-    const commitsAhead = c.commitsAhead ?? [];
-    const commitsBehind = c.commitsBehind ?? [];
-    const files = c.filesChanged ?? [];
+    const commitsAhead = c.commitsAhead ?? []
+    const commitsBehind = c.commitsBehind ?? []
+    const files = c.filesChanged ?? []
     // ahead/behind are the authoritative counts; the lists are only present
     // because this dialog always asks for them.
-    const identical = c.ahead === 0 && c.behind === 0 && files.length === 0;
+    const identical = c.ahead === 0 && c.behind === 0 && files.length === 0
 
     return html`
       <div class="summary">
@@ -661,88 +655,76 @@ export class GnCompareBranchesDialog extends LitElement {
             <span class="deletions">-${c.totalDeletions}</span>
           </span>
         </div>
-        ${!identical
-          ? html`
-              <button
-                class="explain-compare-btn"
-                type="button"
-                data-testid="explain-comparison-btn"
-                title="Explain comparison with AI"
-                @click=${() => {
-                  this.showAiExplain = !this.showAiExplain;
-                }}
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path d="M12 3l1.9 5.8a2 2 0 001.3 1.3L21 12l-5.8 1.9a2 2 0 00-1.3 1.3L12 21l-1.9-5.8a2 2 0 00-1.3-1.3L3 12l5.8-1.9a2 2 0 001.3-1.3L12 3z"></path>
-                </svg>
-                ${this.showAiExplain ? 'Hide Explanation' : 'Explain Comparison'}
-              </button>
-            `
-          : nothing}
+        ${
+          !identical
+            ? html`
+                <button
+                  class="explain-compare-btn"
+                  type="button"
+                  data-testid="explain-comparison-btn"
+                  title="Explain comparison with AI"
+                  @click=${() => {
+                    this.showAiExplain = !this.showAiExplain
+                  }}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M12 3l1.9 5.8a2 2 0 001.3 1.3L21 12l-5.8 1.9a2 2 0 00-1.3 1.3L12 21l-1.9-5.8a2 2 0 00-1.3-1.3L3 12l5.8-1.9a2 2 0 001.3-1.3L12 3z"></path>
+                  </svg>
+                  ${this.showAiExplain ? 'Hide Explanation' : 'Explain Comparison'}
+                </button>
+              `
+            : nothing
+        }
       </div>
 
-      ${!identical
-        ? html`
-            <gn-ai-explain-drawer
-              .repositoryPath=${this.pinnedRepoPath}
-              .targetType=${'branch_compare'}
-              .baseRef=${c.baseRef}
-              .targetId=${c.compareRef}
-              .open=${this.showAiExplain}
-              @close=${() => {
-                this.showAiExplain = false;
-              }}
-            ></gn-ai-explain-drawer>
-          `
-        : nothing}
-
-      ${identical
-        ? html`<div class="status" data-testid="identical">
-            ${c.compareRef} and ${c.baseRef} point at the same content — nothing to compare.
-          </div>`
-        : nothing}
-
-      ${commitsAhead.length > 0
-        ? html`
-            <div class="section-title">
-              ${commitsAhead.length} commit${commitsAhead.length === 1 ? '' : 's'} only on
-              ${c.compareRef}
-            </div>
-            <div class="list" data-testid="commits-ahead">
-              ${commitsAhead.map((commit) => this.renderCommitRow(commit))}
-            </div>
-          `
-        : nothing}
-
-      ${commitsBehind.length > 0
-        ? html`
-            <div class="section-title">
-              ${commitsBehind.length} commit${commitsBehind.length === 1 ? '' : 's'} only on
-              ${c.baseRef}
-            </div>
-            <div class="list" data-testid="commits-behind">
-              ${commitsBehind.map((commit) => this.renderCommitRow(commit))}
-            </div>
-          `
-        : nothing}
-
-      ${files.length > 0
-        ? html`
-            <div class="section-title">Changed files</div>
-            <div class="list" data-testid="files-changed">
-              ${files.map((file) => this.renderFileRow(file))}
-            </div>
-          `
-        : nothing}
-    `;
+      ${
+        !identical
+          ? html`
+              <gn-ai-explain-drawer
+                .repositoryPath=${this.pinnedRepoPath}
+                .targetType=${'branch_compare'}
+                .baseRef=${c.baseRef}
+                .targetId=${c.compareRef}
+                .open=${this.showAiExplain}
+                @close=${() => {
+                  this.showAiExplain = false
+                }}
+              ></gn-ai-explain-drawer>
+            `
+          : nothing
+      }
+      ${identical ? html`<div class="status" data-testid="identical">${c.compareRef} and ${c.baseRef} point at the same content — nothing to compare.</div>` : nothing}
+      ${
+        commitsAhead.length > 0
+          ? html`
+              <div class="section-title">${commitsAhead.length} commit${commitsAhead.length === 1 ? '' : 's'} only on ${c.compareRef}</div>
+              <div class="list" data-testid="commits-ahead">${commitsAhead.map(commit => this.renderCommitRow(commit))}</div>
+            `
+          : nothing
+      }
+      ${
+        commitsBehind.length > 0
+          ? html`
+              <div class="section-title">${commitsBehind.length} commit${commitsBehind.length === 1 ? '' : 's'} only on ${c.baseRef}</div>
+              <div class="list" data-testid="commits-behind">${commitsBehind.map(commit => this.renderCommitRow(commit))}</div>
+            `
+          : nothing
+      }
+      ${
+        files.length > 0
+          ? html`
+              <div class="section-title">Changed files</div>
+              <div class="list" data-testid="files-changed">${files.map(file => this.renderFileRow(file))}</div>
+            `
+          : nothing
+      }
+    `
   }
 
   render() {
-    const selectable = this.selectableRefs;
-    const options = selectable.map(
-      (r) => html`<option value=${r.value}>${r.label}</option>`,
-    );
-    const tooFewRefs = selectable.length < 2;
+    const selectable = this.selectableRefs
+    const options = selectable.map(r => html`<option value=${r.value}>${r.label}</option>`)
+    const tooFewRefs = selectable.length < 2
 
     return html`
       <gn-modal modalTitle="Compare Branches" @close=${this.handleModalClose}>
@@ -750,23 +732,12 @@ export class GnCompareBranchesDialog extends LitElement {
           <div class="refs">
             <div class="field">
               <label for="base-ref-select">Base</label>
-              <select
-                id="base-ref-select"
-                @change=${this.handleBaseChange}
-                ?disabled=${this.loadingBranches || this.comparing || tooFewRefs}
-              >
+              <select id="base-ref-select" @change=${this.handleBaseChange} ?disabled=${this.loadingBranches || this.comparing || tooFewRefs}>
                 ${options}
               </select>
             </div>
 
-            <button
-              class="swap-btn"
-              type="button"
-              title="Swap base and compare"
-              aria-label="Swap base and compare"
-              ?disabled=${this.loadingBranches || this.comparing || tooFewRefs}
-              @click=${this.handleSwap}
-            >
+            <button class="swap-btn" type="button" title="Swap base and compare" aria-label="Swap base and compare" ?disabled=${this.loadingBranches || this.comparing || tooFewRefs} @click=${this.handleSwap}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <polyline points="17 1 21 5 17 9"></polyline>
                 <path d="M3 11V9a4 4 0 014-4h14"></path>
@@ -777,63 +748,33 @@ export class GnCompareBranchesDialog extends LitElement {
 
             <div class="field">
               <label for="compare-ref-select">Compare</label>
-              <select
-                id="compare-ref-select"
-                @change=${this.handleCompareChange}
-                ?disabled=${this.loadingBranches || this.comparing || tooFewRefs}
-              >
+              <select id="compare-ref-select" @change=${this.handleCompareChange} ?disabled=${this.loadingBranches || this.comparing || tooFewRefs}>
                 ${options}
               </select>
             </div>
           </div>
 
-          ${this.error ? html`<div class="error-message" role="alert">${this.error}</div>` : nothing}
-
-          ${this.loadingBranches
-            ? html`<div class="status"><span class="spinner"></span>Loading branches…</div>`
-            : nothing}
-
-          ${!this.loadingBranches && selectable.length === 0 && !this.error
-            ? html`<div class="status" data-testid="no-branches">
-                This repository has no branches to compare yet.
-              </div>`
-            : nothing}
-
-          ${!this.loadingBranches && selectable.length === 1 && !this.error
-            ? html`<div class="status" data-testid="single-branch">
-                ${this.branches.length === 1
-                  ? html`${this.branches[0].name} is the only branch here — there is nothing to
-                      compare it with yet.`
-                  : html`${selectable[0].label} is the only ref here — there is nothing to compare
-                      it with yet.`}
-              </div>`
-            : nothing}
-
-          ${this.comparing
-            ? html`<div class="status"><span class="spinner"></span>Comparing…</div>`
-            : nothing}
-
-          ${!this.comparing ? this.renderResult() : nothing}
+          ${this.error ? html`<div class="error-message" role="alert">${this.error}</div>` : nothing} ${this.loadingBranches ? html`<div class="status"><span class="spinner"></span>Loading branches…</div>` : nothing}
+          ${!this.loadingBranches && selectable.length === 0 && !this.error ? html`<div class="status" data-testid="no-branches">This repository has no branches to compare yet.</div>` : nothing}
+          ${
+            !this.loadingBranches && selectable.length === 1 && !this.error
+              ? html`<div class="status" data-testid="single-branch">
+                  ${this.branches.length === 1 ? html`${this.branches[0].name} is the only branch here — there is nothing to compare it with yet.` : html`${selectable[0].label} is the only ref here — there is nothing to compare it with yet.`}
+                </div>`
+              : nothing
+          }
+          ${this.comparing ? html`<div class="status"><span class="spinner"></span>Comparing…</div>` : nothing} ${!this.comparing ? this.renderResult() : nothing}
         </div>
 
-        <button slot="footer" class="btn btn-secondary" @click=${this.handleModalClose}>
-          Close
-        </button>
-        <button
-          slot="footer"
-          class="btn btn-primary"
-          ?disabled=${!this.canCompare}
-          @click=${this.handleCompare}
-        >
-          ${this.comparing ? 'Comparing…' : 'Compare'}
-        </button>
+        <button slot="footer" class="btn btn-secondary" @click=${this.handleModalClose}>Close</button>
+        <button slot="footer" class="btn btn-primary" ?disabled=${!this.canCompare} @click=${this.handleCompare}>${this.comparing ? 'Comparing…' : 'Compare'}</button>
       </gn-modal>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-compare-branches-dialog': GnCompareBranchesDialog;
+    'gn-compare-branches-dialog': GnCompareBranchesDialog
   }
 }

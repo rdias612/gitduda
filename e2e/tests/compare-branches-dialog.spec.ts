@@ -1,14 +1,7 @@
-import { test, expect } from '@playwright/test';
-import type { Page } from '@playwright/test';
-import { setupOpenRepository } from '../fixtures/tauri-mock';
-import { LeftPanelPage } from '../pages/panels.page';
-import {
-  startCommandCapture,
-  findCommand,
-  injectCommandError,
-  openViaCommandPalette,
-  waitForCommand,
-} from '../fixtures/test-helpers';
+import { expect, test, type Page } from '@playwright/test'
+import { setupOpenRepository } from '../fixtures/tauri-mock'
+import { findCommand, injectCommandError, openViaCommandPalette, startCommandCapture, waitForCommand } from '../fixtures/test-helpers'
+import { LeftPanelPage } from '../pages/panels.page'
 
 /**
  * E2E tests for the Compare Branches dialog.
@@ -18,106 +11,106 @@ import {
  * sees when the comparison succeeds, comes back empty, or fails.
  */
 
-const DIALOG = 'gn-compare-branches-dialog';
-const MODAL = `${DIALOG} gn-modal[open]`;
+const DIALOG = 'gn-compare-branches-dialog'
+const MODAL = `${DIALOG} gn-modal[open]`
 
 async function openFromContextMenu(page: Page, branch: string): Promise<void> {
-  const leftPanel = new LeftPanelPage(page);
-  await leftPanel.openBranchContextMenu(branch);
-  const item = page.locator('.context-menu-item', { hasText: 'Compare with current branch' });
-  await item.waitFor({ state: 'visible' });
-  await item.click();
-  await page.locator(MODAL).waitFor({ state: 'visible' });
+  const leftPanel = new LeftPanelPage(page)
+  await leftPanel.openBranchContextMenu(branch)
+  const item = page.locator('.context-menu-item', { hasText: 'Compare with current branch' })
+  await item.waitFor({ state: 'visible' })
+  await item.click()
+  await page.locator(MODAL).waitFor({ state: 'visible' })
 }
 
 test.describe('Compare Branches Dialog', () => {
   test.beforeEach(async ({ page }) => {
-    await setupOpenRepository(page);
-    await startCommandCapture(page);
-  });
+    await setupOpenRepository(page)
+    await startCommandCapture(page)
+  })
 
   test('opens from the branch context menu aimed at the right-clicked branch', async ({ page }) => {
-    await openFromContextMenu(page, 'feature/test');
+    await openFromContextMenu(page, 'feature/test')
 
-    await waitForCommand(page, 'get_branches');
-    await expect(page.locator(`${DIALOG} #compare-ref-select`)).toHaveValue('feature/test');
+    await waitForCommand(page, 'get_branches')
+    await expect(page.locator(`${DIALOG} #compare-ref-select`)).toHaveValue('feature/test')
     // Base defaults to the branch the user is on.
-    await expect(page.locator(`${DIALOG} #base-ref-select`)).toHaveValue('main');
-  });
+    await expect(page.locator(`${DIALOG} #base-ref-select`)).toHaveValue('main')
+  })
 
   test('the current branch offers no comparison against itself', async ({ page }) => {
-    const leftPanel = new LeftPanelPage(page);
-    await leftPanel.openBranchContextMenu('main');
-    await page.locator('.context-menu').waitFor({ state: 'visible' });
+    const leftPanel = new LeftPanelPage(page)
+    await leftPanel.openBranchContextMenu('main')
+    await page.locator('.context-menu').waitFor({ state: 'visible' })
 
-    await expect(
-      page.locator('.context-menu-item', { hasText: 'Compare with current branch' })
-    ).toHaveCount(0);
-  });
+    await expect(page.locator('.context-menu-item', { hasText: 'Compare with current branch' })).toHaveCount(0)
+  })
 
   test('opens from the command palette', async ({ page }) => {
-    await page.waitForLoadState('domcontentloaded');
-    await openViaCommandPalette(page, 'Compare branches');
+    await page.waitForLoadState('domcontentloaded')
+    await openViaCommandPalette(page, 'Compare branches')
 
-    await expect(page.locator(MODAL)).toBeVisible();
-    await expect(page.locator(`${DIALOG} #base-ref-select`)).toBeVisible();
-  });
+    await expect(page.locator(MODAL)).toBeVisible()
+    await expect(page.locator(`${DIALOG} #base-ref-select`)).toBeVisible()
+  })
 
   test('shows ahead/behind, commits and changed files for a comparison', async ({ page }) => {
-    await page.emulateMedia({ colorScheme: 'dark' });
-    await openViaCommandPalette(page, 'Compare branches');
-    await page.locator(`${DIALOG} #base-ref-select`).selectOption('origin/main');
-    await page.locator(`${DIALOG} #compare-ref-select`).selectOption('main');
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await openViaCommandPalette(page, 'Compare branches')
+    await page.locator(`${DIALOG} #base-ref-select`).selectOption('origin/main')
+    await page.locator(`${DIALOG} #compare-ref-select`).selectOption('main')
 
-    const compareButton = page.locator(MODAL).getByRole('button', { name: 'Compare', exact: true });
-    await expect(compareButton).toBeEnabled();
-    await expect(compareButton).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    await compareButton.click();
-    await waitForCommand(page, 'compare_branches');
+    const compareButton = page.locator(MODAL).getByRole('button', { name: 'Compare', exact: true })
+    await expect(compareButton).toBeEnabled()
+    await expect(compareButton).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await compareButton.click()
+    await waitForCommand(page, 'compare_branches')
 
-    const calls = await findCommand(page, 'compare_branches');
-    expect(calls.length).toBeGreaterThan(0);
+    const calls = await findCommand(page, 'compare_branches')
+    expect(calls.length).toBeGreaterThan(0)
     expect(calls[0].args).toMatchObject({
       base: 'origin/main',
       compare: 'main',
       includeCommits: true,
       includeFiles: true,
-    });
+    })
 
-    await expect(page.locator(`${DIALOG} [data-testid="commits-ahead"]`)).toBeVisible();
-    await expect(page.locator(`${DIALOG} [data-testid="files-changed"]`)).toBeVisible();
-    await expect(page.locator(`${DIALOG} [data-testid="files-changed"] .row`)).toHaveCount(1);
-    await expect(page.locator(`${DIALOG} .summary`)).toContainText('Merge base');
-    await expect(page.locator(`${DIALOG}`)).toContainText('src/feature.ts');
-  });
+    await expect(page.locator(`${DIALOG} [data-testid="commits-ahead"]`)).toBeVisible()
+    await expect(page.locator(`${DIALOG} [data-testid="files-changed"]`)).toBeVisible()
+    await expect(page.locator(`${DIALOG} [data-testid="files-changed"] .row`)).toHaveCount(1)
+    await expect(page.locator(`${DIALOG} .summary`)).toContainText('Merge base')
+    await expect(page.locator(`${DIALOG}`)).toContainText('src/feature.ts')
+  })
 
   test('swapping the refs re-aims the comparison and clears the old result', async ({ page }) => {
-    await openFromContextMenu(page, 'feature/test');
-    await page.locator(`${DIALOG} .btn-primary`).click();
-    await expect(page.locator(`${DIALOG} [data-testid="commits-ahead"]`)).toBeVisible();
+    await openFromContextMenu(page, 'feature/test')
+    await page.locator(`${DIALOG} .btn-primary`).click()
+    await expect(page.locator(`${DIALOG} [data-testid="commits-ahead"]`)).toBeVisible()
 
-    await page.locator(`${DIALOG} .swap-btn`).click();
-    await expect(page.locator(`${DIALOG} [data-testid="commits-ahead"]`)).toHaveCount(0);
-    await expect(page.locator(`${DIALOG} #base-ref-select`)).toHaveValue('feature/test');
-    await expect(page.locator(`${DIALOG} #compare-ref-select`)).toHaveValue('main');
+    await page.locator(`${DIALOG} .swap-btn`).click()
+    await expect(page.locator(`${DIALOG} [data-testid="commits-ahead"]`)).toHaveCount(0)
+    await expect(page.locator(`${DIALOG} #base-ref-select`)).toHaveValue('feature/test')
+    await expect(page.locator(`${DIALOG} #compare-ref-select`)).toHaveValue('main')
 
-    await page.locator(`${DIALOG} .btn-primary`).click();
-    await expect(page.locator(`${DIALOG} [data-testid="commits-ahead"]`)).toBeVisible();
+    await page.locator(`${DIALOG} .btn-primary`).click()
+    await expect(page.locator(`${DIALOG} [data-testid="commits-ahead"]`)).toBeVisible()
 
-    const calls = await findCommand(page, 'compare_branches');
+    const calls = await findCommand(page, 'compare_branches')
     expect(calls[calls.length - 1].args).toMatchObject({
       base: 'feature/test',
       compare: 'main',
-    });
-  });
+    })
+  })
 
   test('says so when the two refs are identical instead of showing an empty panel', async ({ page }) => {
-    await openFromContextMenu(page, 'feature/test');
+    await openFromContextMenu(page, 'feature/test')
     await page.evaluate(() => {
-      const internals = (window as unknown as {
-        __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> };
-      }).__TAURI_INTERNALS__;
-      const original = internals.invoke;
+      const internals = (
+        window as unknown as {
+          __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> }
+        }
+      ).__TAURI_INTERNALS__
+      const original = internals.invoke
       internals.invoke = (cmd: string, args?: unknown) => {
         if (cmd === 'compare_branches') {
           return Promise.resolve({
@@ -131,41 +124,41 @@ test.describe('Compare Branches Dialog', () => {
             filesChanged: [],
             totalAdditions: 0,
             totalDeletions: 0,
-          });
+          })
         }
-        return original(cmd, args);
-      };
-    });
+        return original(cmd, args)
+      }
+    })
 
-    await page.locator(`${DIALOG} .btn-primary`).click();
-    await expect(page.locator(`${DIALOG} [data-testid="identical"]`)).toBeVisible();
-    await expect(page.locator(`${DIALOG} [data-testid="commits-ahead"]`)).toHaveCount(0);
-  });
+    await page.locator(`${DIALOG} .btn-primary`).click()
+    await expect(page.locator(`${DIALOG} [data-testid="identical"]`)).toBeVisible()
+    await expect(page.locator(`${DIALOG} [data-testid="commits-ahead"]`)).toHaveCount(0)
+  })
 
   test('surfaces a failed comparison in the dialog rather than failing silently', async ({ page }) => {
-    await openFromContextMenu(page, 'feature/test');
-    await injectCommandError(page, 'compare_branches', 'No common ancestor found');
+    await openFromContextMenu(page, 'feature/test')
+    await injectCommandError(page, 'compare_branches', 'No common ancestor found')
 
-    await page.locator(`${DIALOG} .btn-primary`).click();
+    await page.locator(`${DIALOG} .btn-primary`).click()
 
-    const error = page.locator(`${DIALOG} .error-message`);
-    await expect(error).toBeVisible();
-    await expect(error).toContainText('No common ancestor found');
-    await expect(page.locator(`${DIALOG} [data-testid="commits-ahead"]`)).toHaveCount(0);
+    const error = page.locator(`${DIALOG} .error-message`)
+    await expect(error).toBeVisible()
+    await expect(error).toContainText('No common ancestor found')
+    await expect(page.locator(`${DIALOG} [data-testid="commits-ahead"]`)).toHaveCount(0)
     // The dialog stays open so the user can pick another pair and retry.
-    await expect(page.locator(MODAL)).toBeVisible();
-  });
+    await expect(page.locator(MODAL)).toBeVisible()
+  })
 
-  test('explains a single-branch repository instead of a Compare that never enables', async ({
-    page,
-  }) => {
+  test('explains a single-branch repository instead of a Compare that never enables', async ({ page }) => {
     // Only the branch the user is on, so there is no second ref to pick and
     // both pickers land on it.
     await page.evaluate(() => {
-      const internals = (window as unknown as {
-        __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> };
-      }).__TAURI_INTERNALS__;
-      const original = internals.invoke;
+      const internals = (
+        window as unknown as {
+          __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> }
+        }
+      ).__TAURI_INTERNALS__
+      const original = internals.invoke
       internals.invoke = (cmd: string, args?: unknown) => {
         if (cmd === 'get_branches') {
           return Promise.resolve([
@@ -178,29 +171,29 @@ test.describe('Compare Branches Dialog', () => {
               targetOid: 'oid-main',
               isStale: false,
             },
-          ]);
+          ])
         }
-        return original(cmd, args);
-      };
-    });
+        return original(cmd, args)
+      }
+    })
 
-    await openViaCommandPalette(page, 'Compare branches');
-    await expect(page.locator(MODAL)).toBeVisible();
+    await openViaCommandPalette(page, 'Compare branches')
+    await expect(page.locator(MODAL)).toBeVisible()
 
-    const explanation = page.locator(`${DIALOG} [data-testid="single-branch"]`);
-    await expect(explanation).toBeVisible();
-    await expect(explanation).toContainText('is the only branch here');
+    const explanation = page.locator(`${DIALOG} [data-testid="single-branch"]`)
+    await expect(explanation).toBeVisible()
+    await expect(explanation).toContainText('is the only branch here')
 
     // The dead end is explained, and every control that cannot help is inert.
-    await expect(page.locator(`${DIALOG} .btn-primary`)).toBeDisabled();
-    await expect(page.locator(`${DIALOG} #base-ref-select`)).toBeDisabled();
-    await expect(page.locator(`${DIALOG} #compare-ref-select`)).toBeDisabled();
-    await expect(page.locator(`${DIALOG} .swap-btn`)).toBeDisabled();
-  });
+    await expect(page.locator(`${DIALOG} .btn-primary`)).toBeDisabled()
+    await expect(page.locator(`${DIALOG} #base-ref-select`)).toBeDisabled()
+    await expect(page.locator(`${DIALOG} #compare-ref-select`)).toBeDisabled()
+    await expect(page.locator(`${DIALOG} .swap-btn`)).toBeDisabled()
+  })
 
   test('closes with Escape', async ({ page }) => {
-    await openFromContextMenu(page, 'feature/test');
-    await page.keyboard.press('Escape');
-    await expect(page.locator(MODAL)).not.toBeVisible();
-  });
-});
+    await openFromContextMenu(page, 'feature/test')
+    await page.keyboard.press('Escape')
+    await expect(page.locator(MODAL)).not.toBeVisible()
+  })
+})

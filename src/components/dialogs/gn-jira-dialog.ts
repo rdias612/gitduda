@@ -3,29 +3,16 @@
  * Manage Jira connection settings, browse issues, transition statuses, and create branches from issues.
  */
 
-import { LitElement, html, css, nothing } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import * as gitService from '../../services/git.service.ts';
-import {
-  getJiraConfig,
-  saveJiraConfig,
-  deleteJiraConfig,
-  testJiraConnection,
-  getJiraIssues,
-  getJiraTransitions,
-  transitionJiraIssue,
-  generateBranchFromIssue,
-} from '../../services/git.service.ts';
-import type {
-  JiraConfig,
-  JiraIssue,
-  JiraTransition,
-} from '../../services/git.service.ts';
-import { showToast } from '../../services/notification.service.ts';
-import { pushOverlay, removeOverlay, isTopOverlay } from '../../utils/overlay-stack.ts';
+import { css, html, LitElement, nothing } from 'lit'
+import { customElement, property, state } from 'lit/decorators.js'
+import * as gitService from '../../services/git.service.ts'
+import { deleteJiraConfig, generateBranchFromIssue, getJiraConfig, getJiraIssues, getJiraTransitions, saveJiraConfig, testJiraConnection, transitionJiraIssue } from '../../services/git.service.ts'
+import type { JiraConfig, JiraIssue, JiraTransition } from '../../services/git.service.ts'
+import { showToast } from '../../services/notification.service.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
 
-type JiraTab = 'issues' | 'settings';
+type JiraTab = 'issues' | 'settings'
 
 @customElement('gn-jira-dialog')
 export class GnJiraDialog extends LitElement {
@@ -299,118 +286,115 @@ export class GnJiraDialog extends LitElement {
         font-size: var(--font-size-sm);
       }
     `,
-  ];
+  ]
 
-  @property({ type: Boolean, reflect: true }) open = false;
-  @property({ type: String }) repositoryPath = '';
+  @property({ type: Boolean, reflect: true }) open = false
+  @property({ type: String }) repositoryPath = ''
 
-  @state() private activeTab: JiraTab = 'issues';
-  @state() private loading = false;
-  @state() private error: string | null = null;
-  @state() private success: string | null = null;
+  @state() private activeTab: JiraTab = 'issues'
+  @state() private loading = false
+  @state() private error: string | null = null
+  @state() private success: string | null = null
 
   // Settings form state
-  @state() private baseUrl = '';
-  @state() private email = '';
-  @state() private apiToken = '';
-  @state() private projectKey = '';
-  @state() private hasSavedConfig = false;
+  @state() private baseUrl = ''
+  @state() private email = ''
+  @state() private apiToken = ''
+  @state() private projectKey = ''
+  @state() private hasSavedConfig = false
 
   // Issues state
-  @state() private jqlFilter = '';
-  @state() private issues: JiraIssue[] = [];
-  @state() private issueTransitions: Record<string, JiraTransition[]> = {};
+  @state() private jqlFilter = ''
+  @state() private issues: JiraIssue[] = []
+  @state() private issueTransitions: Record<string, JiraTransition[]> = {}
 
   private handleKeyDown = (e: KeyboardEvent): void => {
-    if (!this.open || !isTopOverlay(this)) return;
+    if (!this.open || !isTopOverlay(this)) return
     if (e.key === 'Escape') {
-      e.preventDefault();
-      this.close();
+      e.preventDefault()
+      this.close()
     }
-  };
+  }
 
   connectedCallback(): void {
-    super.connectedCallback();
-    document.addEventListener('keydown', this.handleKeyDown);
+    super.connectedCallback()
+    document.addEventListener('keydown', this.handleKeyDown)
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    document.removeEventListener('keydown', this.handleKeyDown);
-    removeOverlay(this);
+    super.disconnectedCallback()
+    document.removeEventListener('keydown', this.handleKeyDown)
+    removeOverlay(this)
   }
 
   protected updated(changedProps: Map<string, unknown>): void {
     if (changedProps.has('open')) {
       if (this.open) {
-        pushOverlay(this);
-        this.error = null;
-        this.success = null;
-        void this.loadInitialData();
+        pushOverlay(this)
+        this.error = null
+        this.success = null
+        void this.loadInitialData()
       } else {
-        removeOverlay(this);
+        removeOverlay(this)
       }
     } else if (changedProps.has('repositoryPath') && this.open && this.repositoryPath) {
-      this.error = null;
-      this.success = null;
-      this.jqlFilter = '';
-      void this.loadInitialData();
+      this.error = null
+      this.success = null
+      this.jqlFilter = ''
+      void this.loadInitialData()
     }
   }
 
   private async loadInitialData(): Promise<void> {
-    if (!this.repositoryPath) return;
-    const targetRepo = this.repositoryPath;
-    this.loading = true;
-    this.issueTransitions = {};
+    if (!this.repositoryPath) return
+    const targetRepo = this.repositoryPath
+    this.loading = true
+    this.issueTransitions = {}
     try {
-      const configResult = await getJiraConfig(targetRepo);
-      if (this.repositoryPath !== targetRepo) return;
+      const configResult = await getJiraConfig(targetRepo)
+      if (this.repositoryPath !== targetRepo) return
       if (configResult.success && configResult.data) {
-        this.applyConfig(configResult.data);
+        this.applyConfig(configResult.data)
       } else {
-        this.baseUrl = '';
-        this.email = '';
-        this.apiToken = '';
-        this.projectKey = '';
-        this.hasSavedConfig = false;
+        this.baseUrl = ''
+        this.email = ''
+        this.apiToken = ''
+        this.projectKey = ''
+        this.hasSavedConfig = false
         if (!configResult.success) {
-          this.error = configResult.error?.message ?? 'Failed to load Jira configuration';
+          this.error = configResult.error?.message ?? 'Failed to load Jira configuration'
         }
       }
 
-      const issuesResult = await getJiraIssues(
-        targetRepo,
-        this.jqlFilter.trim() || undefined,
-      );
-      if (this.repositoryPath !== targetRepo) return;
+      const issuesResult = await getJiraIssues(targetRepo, this.jqlFilter.trim() || undefined)
+      if (this.repositoryPath !== targetRepo) return
       if (issuesResult.success && Array.isArray(issuesResult.data)) {
-        this.issues = issuesResult.data;
+        this.issues = issuesResult.data
       } else {
-        this.issues = [];
+        this.issues = []
         if (!issuesResult.success && this.hasSavedConfig && !this.error) {
-          this.error = issuesResult.error?.message ?? 'Failed to load Jira issues';
+          this.error = issuesResult.error?.message ?? 'Failed to load Jira issues'
         }
       }
     } catch (err) {
-      if (this.repositoryPath !== targetRepo) return;
-      this.issues = [];
+      if (this.repositoryPath !== targetRepo) return
+      this.issues = []
       if (!this.error) {
-        this.error = err instanceof Error ? err.message : 'Failed to load Jira data';
+        this.error = err instanceof Error ? err.message : 'Failed to load Jira data'
       }
     } finally {
       if (this.repositoryPath === targetRepo) {
-        this.loading = false;
+        this.loading = false
       }
     }
   }
 
   private applyConfig(config: JiraConfig): void {
-    this.baseUrl = config.baseUrl ?? '';
-    this.email = config.email ?? '';
-    this.apiToken = config.apiToken ?? '';
-    this.projectKey = config.projectKey ?? '';
-    this.hasSavedConfig = true;
+    this.baseUrl = config.baseUrl ?? ''
+    this.email = config.email ?? ''
+    this.apiToken = config.apiToken ?? ''
+    this.projectKey = config.projectKey ?? ''
+    this.hasSavedConfig = true
   }
 
   private buildConfigFromForm(): JiraConfig {
@@ -419,219 +403,209 @@ export class GnJiraDialog extends LitElement {
       email: this.email.trim(),
       apiToken: this.apiToken.trim(),
       projectKey: this.projectKey.trim() || null,
-    };
+    }
   }
 
   private async handleTestConnection(): Promise<void> {
-    this.error = null;
-    this.success = null;
-    this.loading = true;
+    this.error = null
+    this.success = null
+    this.loading = true
     try {
-      const config = this.buildConfigFromForm();
-      const result = await testJiraConnection(this.repositoryPath, config);
+      const config = this.buildConfigFromForm()
+      const result = await testJiraConnection(this.repositoryPath, config)
       if (result.success && result.data !== false) {
-        this.success = 'Successfully connected to Jira';
-        showToast(this.success, 'success');
+        this.success = 'Successfully connected to Jira'
+        showToast(this.success, 'success')
       } else {
-        this.error = result.error?.message ?? 'Failed to connect to Jira';
-        showToast(this.error, 'error');
+        this.error = result.error?.message ?? 'Failed to connect to Jira'
+        showToast(this.error, 'error')
       }
     } finally {
-      this.loading = false;
+      this.loading = false
     }
   }
 
   private async handleSaveConfig(): Promise<void> {
-    this.error = null;
-    this.success = null;
-    const config = this.buildConfigFromForm();
+    this.error = null
+    this.success = null
+    const config = this.buildConfigFromForm()
     if (!config.baseUrl || !config.email || !config.apiToken) {
-      this.error = 'Base URL, email, and API token are required';
-      showToast(this.error, 'error');
-      return;
+      this.error = 'Base URL, email, and API token are required'
+      showToast(this.error, 'error')
+      return
     }
 
-    this.loading = true;
+    this.loading = true
     try {
-      const result = await saveJiraConfig(this.repositoryPath, config);
+      const result = await saveJiraConfig(this.repositoryPath, config)
       if (result.success) {
-        this.hasSavedConfig = true;
-        this.success = 'Jira configuration saved';
-        showToast(this.success, 'success');
+        this.hasSavedConfig = true
+        this.success = 'Jira configuration saved'
+        showToast(this.success, 'success')
         this.dispatchEvent(
           new CustomEvent('jira-config-changed', {
             detail: { config },
             bubbles: true,
             composed: true,
           }),
-        );
+        )
       } else {
-        this.error = result.error?.message ?? 'Failed to save Jira configuration';
-        showToast(this.error, 'error');
+        this.error = result.error?.message ?? 'Failed to save Jira configuration'
+        showToast(this.error, 'error')
       }
     } finally {
-      this.loading = false;
+      this.loading = false
     }
   }
 
   private async handleDeleteConfig(): Promise<void> {
-    this.error = null;
-    this.success = null;
-    this.loading = true;
+    this.error = null
+    this.success = null
+    this.loading = true
     try {
-      const result = await deleteJiraConfig(this.repositoryPath);
+      const result = await deleteJiraConfig(this.repositoryPath)
       if (result.success) {
-        this.baseUrl = '';
-        this.email = '';
-        this.apiToken = '';
-        this.projectKey = '';
-        this.hasSavedConfig = false;
-        this.issues = [];
-        this.issueTransitions = {};
-        this.success = 'Jira configuration deleted';
-        showToast(this.success, 'success');
+        this.baseUrl = ''
+        this.email = ''
+        this.apiToken = ''
+        this.projectKey = ''
+        this.hasSavedConfig = false
+        this.issues = []
+        this.issueTransitions = {}
+        this.success = 'Jira configuration deleted'
+        showToast(this.success, 'success')
         this.dispatchEvent(
           new CustomEvent('jira-config-changed', {
             detail: { config: null },
             bubbles: true,
             composed: true,
           }),
-        );
+        )
       } else {
-        this.error = result.error?.message ?? 'Failed to delete Jira configuration';
-        showToast(this.error, 'error');
+        this.error = result.error?.message ?? 'Failed to delete Jira configuration'
+        showToast(this.error, 'error')
       }
     } finally {
-      this.loading = false;
+      this.loading = false
     }
   }
 
   private async handleRefreshIssues(): Promise<void> {
-    if (!this.repositoryPath) return;
-    const targetRepo = this.repositoryPath;
-    this.error = null;
-    this.success = null;
-    this.loading = true;
+    if (!this.repositoryPath) return
+    const targetRepo = this.repositoryPath
+    this.error = null
+    this.success = null
+    this.loading = true
     try {
-      const result = await getJiraIssues(
-        targetRepo,
-        this.jqlFilter.trim() || undefined,
-      );
-      if (this.repositoryPath !== targetRepo) return;
+      const result = await getJiraIssues(targetRepo, this.jqlFilter.trim() || undefined)
+      if (this.repositoryPath !== targetRepo) return
       if (result.success && result.data) {
-        this.issues = result.data;
-        this.issueTransitions = {};
+        this.issues = result.data
+        this.issueTransitions = {}
       } else {
-        this.issues = [];
-        this.issueTransitions = {};
-        this.error = result.error?.message ?? 'Failed to load Jira issues';
-        showToast(this.error, 'error');
+        this.issues = []
+        this.issueTransitions = {}
+        this.error = result.error?.message ?? 'Failed to load Jira issues'
+        showToast(this.error, 'error')
       }
     } catch (err) {
-      if (this.repositoryPath !== targetRepo) return;
-      this.issues = [];
-      this.issueTransitions = {};
-      this.error = err instanceof Error ? err.message : 'Failed to load Jira issues';
-      showToast(this.error, 'error');
+      if (this.repositoryPath !== targetRepo) return
+      this.issues = []
+      this.issueTransitions = {}
+      this.error = err instanceof Error ? err.message : 'Failed to load Jira issues'
+      showToast(this.error, 'error')
     } finally {
       if (this.repositoryPath === targetRepo) {
-        this.loading = false;
+        this.loading = false
       }
     }
   }
 
   private async handleCreateBranch(issue: JiraIssue): Promise<void> {
-    this.error = null;
-    this.success = null;
+    this.error = null
+    this.success = null
     const branchName = generateBranchFromIssue({
       issueKey: issue.key,
       summary: issue.summary,
       prefix: 'feature',
-    });
+    })
 
-    this.loading = true;
+    this.loading = true
     try {
       const result = await gitService.createBranch(this.repositoryPath, {
         name: branchName,
         checkout: true,
-      });
+      })
       if (result.success) {
-        this.success = `Created branch ${branchName}`;
-        showToast(this.success, 'success');
+        this.success = `Created branch ${branchName}`
+        showToast(this.success, 'success')
         this.dispatchEvent(
           new CustomEvent('branch-created', {
             detail: { name: branchName },
             bubbles: true,
             composed: true,
           }),
-        );
+        )
       } else {
-        this.error = result.error?.message ?? `Failed to create branch ${branchName}`;
-        showToast(this.error, 'error');
+        this.error = result.error?.message ?? `Failed to create branch ${branchName}`
+        showToast(this.error, 'error')
       }
     } finally {
-      this.loading = false;
+      this.loading = false
     }
   }
 
   private async handleLoadTransitions(issueKey: string): Promise<void> {
-    if (!this.repositoryPath) return;
-    const targetRepo = this.repositoryPath;
-    this.error = null;
-    this.loading = true;
+    if (!this.repositoryPath) return
+    const targetRepo = this.repositoryPath
+    this.error = null
+    this.loading = true
     try {
-      const result = await getJiraTransitions(targetRepo, issueKey);
-      if (this.repositoryPath !== targetRepo) return;
+      const result = await getJiraTransitions(targetRepo, issueKey)
+      if (this.repositoryPath !== targetRepo) return
       if (result.success && result.data) {
         this.issueTransitions = {
           ...this.issueTransitions,
           [issueKey]: result.data,
-        };
+        }
       } else {
-        this.error = result.error?.message ?? `Failed to load transitions for ${issueKey}`;
-        showToast(this.error, 'error');
+        this.error = result.error?.message ?? `Failed to load transitions for ${issueKey}`
+        showToast(this.error, 'error')
       }
     } catch (err) {
-      if (this.repositoryPath !== targetRepo) return;
-      this.error = err instanceof Error ? err.message : `Failed to load transitions for ${issueKey}`;
-      showToast(this.error, 'error');
+      if (this.repositoryPath !== targetRepo) return
+      this.error = err instanceof Error ? err.message : `Failed to load transitions for ${issueKey}`
+      showToast(this.error, 'error')
     } finally {
       if (this.repositoryPath === targetRepo) {
-        this.loading = false;
+        this.loading = false
       }
     }
   }
 
-  private async handleTransitionIssue(
-    issueKey: string,
-    transitionId: string,
-  ): Promise<void> {
-    if (!transitionId) return;
-    this.error = null;
-    this.success = null;
-    this.loading = true;
+  private async handleTransitionIssue(issueKey: string, transitionId: string): Promise<void> {
+    if (!transitionId) return
+    this.error = null
+    this.success = null
+    this.loading = true
     try {
-      const result = await transitionJiraIssue(
-        this.repositoryPath,
-        issueKey,
-        transitionId,
-      );
+      const result = await transitionJiraIssue(this.repositoryPath, issueKey, transitionId)
       if (result.success) {
-        this.success = `Transitioned ${issueKey}`;
-        showToast(this.success, 'success');
-        await this.handleRefreshIssues();
+        this.success = `Transitioned ${issueKey}`
+        showToast(this.success, 'success')
+        await this.handleRefreshIssues()
       } else {
-        this.error = result.error?.message ?? `Failed to transition ${issueKey}`;
-        showToast(this.error, 'error');
+        this.error = result.error?.message ?? `Failed to transition ${issueKey}`
+        showToast(this.error, 'error')
       }
     } finally {
-      this.loading = false;
+      this.loading = false
     }
   }
 
   public close(): void {
-    this.open = false;
-    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
+    this.open = false
+    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }))
   }
 
   private renderIssuesTab() {
@@ -643,96 +617,64 @@ export class GnJiraDialog extends LitElement {
           placeholder="Search JQL or project key..."
           .value=${this.jqlFilter}
           @input=${(e: Event) => {
-            this.jqlFilter = (e.target as HTMLInputElement).value;
+            this.jqlFilter = (e.target as HTMLInputElement).value
           }}
           @keydown=${(e: KeyboardEvent) => {
             if (e.key === 'Enter') {
-              void this.handleRefreshIssues();
+              void this.handleRefreshIssues()
             }
           }}
         />
-        <button
-          class="btn refresh-btn"
-          ?disabled=${this.loading}
-          @click=${() => void this.handleRefreshIssues()}
-        >
-          Refresh
-        </button>
+        <button class="btn refresh-btn" ?disabled=${this.loading} @click=${() => void this.handleRefreshIssues()}>Refresh</button>
       </div>
 
-      ${this.issues.length === 0
-        ? html`<div class="empty-state">No Jira issues found</div>`
-        : html`
-            <div class="issue-list">
-              ${this.issues.map((issue) => {
-                const transitions = this.issueTransitions[issue.key];
-                return html`
-                  <div class="issue-item" data-issue-key=${issue.key}>
-                    <div class="issue-header">
-                      <span class="issue-key">${issue.key}</span>
-                      <span class="badge issue-status">${issue.status}</span>
-                    </div>
-                    <div class="issue-summary">${issue.summary}</div>
-                    <div class="issue-meta">
-                      <span class="badge issue-type">${issue.issueType}</span>
-                      ${issue.priority
-                        ? html`<span class="badge issue-priority">${issue.priority}</span>`
-                        : nothing}
-                      ${issue.assignee
-                        ? html`<span class="issue-assignee">${issue.assignee}</span>`
-                        : nothing}
-                    </div>
-                    <div class="issue-actions">
-                      <button
-                        class="btn btn-primary create-branch-btn"
-                        ?disabled=${this.loading}
-                        @click=${() => void this.handleCreateBranch(issue)}
-                      >
-                        Create Branch
-                      </button>
-                      <button
-                        class="btn load-transitions-btn"
-                        ?disabled=${this.loading}
-                        @click=${() => void this.handleLoadTransitions(issue.key)}
-                      >
-                        Status Transitions
-                      </button>
-                      ${transitions
-                        ? html`
-                            <select
-                              class="transition-select"
-                              aria-label="Transition ${issue.key}"
-                              @change=${(e: Event) => {
-                                const val = (e.target as HTMLSelectElement).value;
-                                void this.handleTransitionIssue(issue.key, val);
-                              }}
-                            >
-                              <option value="">Select status...</option>
-                              ${transitions.map(
-                                (t) => html`<option value=${t.id}>${t.name}</option>`,
-                              )}
-                            </select>
-                            ${transitions.map(
-                              (t) => html`
-                                <button
-                                  class="btn transition-option-btn"
-                                  data-transition-id=${t.id}
-                                  ?disabled=${this.loading}
-                                  @click=${() => void this.handleTransitionIssue(issue.key, t.id)}
+      ${
+        this.issues.length === 0
+          ? html`<div class="empty-state">No Jira issues found</div>`
+          : html`
+              <div class="issue-list">
+                ${this.issues.map(issue => {
+                  const transitions = this.issueTransitions[issue.key]
+                  return html`
+                    <div class="issue-item" data-issue-key=${issue.key}>
+                      <div class="issue-header">
+                        <span class="issue-key">${issue.key}</span>
+                        <span class="badge issue-status">${issue.status}</span>
+                      </div>
+                      <div class="issue-summary">${issue.summary}</div>
+                      <div class="issue-meta">
+                        <span class="badge issue-type">${issue.issueType}</span>
+                        ${issue.priority ? html`<span class="badge issue-priority">${issue.priority}</span>` : nothing} ${issue.assignee ? html`<span class="issue-assignee">${issue.assignee}</span>` : nothing}
+                      </div>
+                      <div class="issue-actions">
+                        <button class="btn btn-primary create-branch-btn" ?disabled=${this.loading} @click=${() => void this.handleCreateBranch(issue)}>Create Branch</button>
+                        <button class="btn load-transitions-btn" ?disabled=${this.loading} @click=${() => void this.handleLoadTransitions(issue.key)}>Status Transitions</button>
+                        ${
+                          transitions
+                            ? html`
+                                <select
+                                  class="transition-select"
+                                  aria-label="Transition ${issue.key}"
+                                  @change=${(e: Event) => {
+                                    const val = (e.target as HTMLSelectElement).value
+                                    void this.handleTransitionIssue(issue.key, val)
+                                  }}
                                 >
-                                  ${t.name}
-                                </button>
-                              `,
-                            )}
-                          `
-                        : nothing}
+                                  <option value="">Select status...</option>
+                                  ${transitions.map(t => html`<option value=${t.id}>${t.name}</option>`)}
+                                </select>
+                                ${transitions.map(t => html` <button class="btn transition-option-btn" data-transition-id=${t.id} ?disabled=${this.loading} @click=${() => void this.handleTransitionIssue(issue.key, t.id)}>${t.name}</button> `)}
+                              `
+                            : nothing
+                        }
+                      </div>
                     </div>
-                  </div>
-                `;
-              })}
-            </div>
-          `}
-    `;
+                  `
+                })}
+              </div>
+            `
+      }
+    `
   }
 
   private renderSettingsTab() {
@@ -747,7 +689,7 @@ export class GnJiraDialog extends LitElement {
           placeholder="https://your-domain.atlassian.net"
           .value=${this.baseUrl}
           @input=${(e: Event) => {
-            this.baseUrl = (e.target as HTMLInputElement).value;
+            this.baseUrl = (e.target as HTMLInputElement).value
           }}
         />
       </div>
@@ -762,7 +704,7 @@ export class GnJiraDialog extends LitElement {
           placeholder="user@example.com"
           .value=${this.email}
           @input=${(e: Event) => {
-            this.email = (e.target as HTMLInputElement).value;
+            this.email = (e.target as HTMLInputElement).value
           }}
         />
       </div>
@@ -777,7 +719,7 @@ export class GnJiraDialog extends LitElement {
           placeholder="Enter Jira API token"
           .value=${this.apiToken}
           @input=${(e: Event) => {
-            this.apiToken = (e.target as HTMLInputElement).value;
+            this.apiToken = (e.target as HTMLInputElement).value
           }}
         />
       </div>
@@ -792,35 +734,17 @@ export class GnJiraDialog extends LitElement {
           placeholder="PROJ"
           .value=${this.projectKey}
           @input=${(e: Event) => {
-            this.projectKey = (e.target as HTMLInputElement).value;
+            this.projectKey = (e.target as HTMLInputElement).value
           }}
         />
       </div>
 
       <div class="form-actions">
-        <button
-          class="btn test-connection-btn"
-          ?disabled=${this.loading}
-          @click=${() => void this.handleTestConnection()}
-        >
-          Test Connection
-        </button>
-        <button
-          class="btn btn-danger delete-config-btn"
-          ?disabled=${this.loading}
-          @click=${() => void this.handleDeleteConfig()}
-        >
-          Delete
-        </button>
-        <button
-          class="btn btn-primary save-config-btn"
-          ?disabled=${this.loading}
-          @click=${() => void this.handleSaveConfig()}
-        >
-          Save
-        </button>
+        <button class="btn test-connection-btn" ?disabled=${this.loading} @click=${() => void this.handleTestConnection()}>Test Connection</button>
+        <button class="btn btn-danger delete-config-btn" ?disabled=${this.loading} @click=${() => void this.handleDeleteConfig()}>Delete</button>
+        <button class="btn btn-primary save-config-btn" ?disabled=${this.loading} @click=${() => void this.handleSaveConfig()}>Save</button>
       </div>
-    `;
+    `
   }
 
   render() {
@@ -829,9 +753,7 @@ export class GnJiraDialog extends LitElement {
       <div class="dialog" role="dialog" aria-label="Jira Integration">
         <div class="header">
           <span class="header-title">Jira Issues</span>
-          <button class="close-btn" @click=${() => this.close()} title="Close">
-            ✕
-          </button>
+          <button class="close-btn" @click=${() => this.close()} title="Close">✕</button>
         </div>
 
         <div class="tabs">
@@ -839,7 +761,7 @@ export class GnJiraDialog extends LitElement {
             class="tab-btn ${this.activeTab === 'issues' ? 'active' : ''}"
             data-tab="issues"
             @click=${() => {
-              this.activeTab = 'issues';
+              this.activeTab = 'issues'
             }}
           >
             Issues
@@ -848,7 +770,7 @@ export class GnJiraDialog extends LitElement {
             class="tab-btn ${this.activeTab === 'settings' ? 'active' : ''}"
             data-tab="settings"
             @click=${() => {
-              this.activeTab = 'settings';
+              this.activeTab = 'settings'
             }}
           >
             Settings
@@ -856,17 +778,16 @@ export class GnJiraDialog extends LitElement {
         </div>
 
         <div class="content">
-          ${this.error ? html`<div class="error-banner">${this.error}</div>` : nothing}
-          ${this.success ? html`<div class="success-banner">${this.success}</div>` : nothing}
+          ${this.error ? html`<div class="error-banner">${this.error}</div>` : nothing} ${this.success ? html`<div class="success-banner">${this.success}</div>` : nothing}
           ${this.activeTab === 'issues' ? this.renderIssuesTab() : this.renderSettingsTab()}
         </div>
       </div>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-jira-dialog': GnJiraDialog;
+    'gn-jira-dialog': GnJiraDialog
   }
 }

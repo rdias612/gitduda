@@ -1,5 +1,5 @@
-import type { ReactiveController, ReactiveControllerHost } from 'lit';
-import { showToast } from '../services/notification.service.ts';
+import type { ReactiveController, ReactiveControllerHost } from 'lit'
+import { showToast } from '../services/notification.service.ts'
 
 /**
  * The working-tree lock for ref operations, shared across every surface.
@@ -22,11 +22,11 @@ import { showToast } from '../services/notification.service.ts';
  * and it is keyed by repository path for the same reason: separate repos have
  * separate working trees and nothing to serialize against each other.
  */
-const refOpsInFlight = new Set<string>();
-const listeners = new Set<() => void>();
+const refOpsInFlight = new Set<string>()
+const listeners = new Set<() => void>()
 
 function notify(): void {
-  for (const cb of listeners) cb();
+  for (const cb of listeners) cb()
 }
 
 /**
@@ -39,32 +39,32 @@ function notify(): void {
  * of the other operation.
  */
 export function warnRepositoryBusy(): void {
-  void showToast('Another operation is already running in this repository.', 'warning');
+  void showToast('Another operation is already running in this repository.', 'warning')
 }
 
 /** Claim the slot and report the refusal, for callers with no disabled state. */
 export function tryAcquireRefOpOrWarn(repoPath: string): boolean {
-  if (tryAcquireRefOp(repoPath)) return true;
-  warnRepositoryBusy();
-  return false;
+  if (tryAcquireRefOp(repoPath)) return true
+  warnRepositoryBusy()
+  return false
 }
 
 /** Claim the ref-operation slot for a repo. False when one is already running. */
 export function tryAcquireRefOp(repoPath: string): boolean {
-  if (refOpsInFlight.has(repoPath)) return false;
-  refOpsInFlight.add(repoPath);
-  notify();
-  return true;
+  if (refOpsInFlight.has(repoPath)) return false
+  refOpsInFlight.add(repoPath)
+  notify()
+  return true
 }
 
 /** Release the slot. Safe to call for a repo that never held one. */
 export function releaseRefOp(repoPath: string): void {
-  if (refOpsInFlight.delete(repoPath)) notify();
+  if (refOpsInFlight.delete(repoPath)) notify()
 }
 
 /** True while a ref operation is running against `repoPath`. */
 export function isRefOpRunning(repoPath: string | undefined): boolean {
-  return repoPath !== undefined && refOpsInFlight.has(repoPath);
+  return repoPath !== undefined && refOpsInFlight.has(repoPath)
 }
 
 /**
@@ -75,8 +75,8 @@ export function isRefOpRunning(repoPath: string | undefined): boolean {
  * `disconnectedCallback`.
  */
 export function subscribeRefOps(cb: () => void): () => void {
-  listeners.add(cb);
-  return () => listeners.delete(cb);
+  listeners.add(cb)
+  return () => listeners.delete(cb)
 }
 
 /**
@@ -87,14 +87,14 @@ export function subscribeRefOps(cb: () => void): () => void {
  * transitions would otherwise never reach the components bound to them.
  */
 export function notifyRefOpListeners(): void {
-  notify();
+  notify()
 }
 
 /** Test seam: drop all claims and listeners. */
 export function resetRefOpLocks(): void {
-  refOpsInFlight.clear();
-  pushInFlight.clear();
-  listeners.clear();
+  refOpsInFlight.clear()
+  pushInFlight.clear()
+  listeners.clear()
 }
 
 /**
@@ -126,27 +126,27 @@ export function resetRefOpLocks(): void {
  * binding in a footer walked straight back into it.
  */
 export class RefLockController implements ReactiveController {
-  private unsubscribe?: () => void;
+  private unsubscribe?: () => void
 
   constructor(
     private readonly host: ReactiveControllerHost,
     private readonly repoPath: () => string | undefined,
   ) {
-    host.addController(this);
+    host.addController(this)
   }
 
   hostConnected(): void {
-    this.unsubscribe = subscribeRefOps(() => this.host.requestUpdate());
+    this.unsubscribe = subscribeRefOps(() => this.host.requestUpdate())
   }
 
   hostDisconnected(): void {
-    this.unsubscribe?.();
-    this.unsubscribe = undefined;
+    this.unsubscribe?.()
+    this.unsubscribe = undefined
   }
 
   /** True while any operation holds this repo's working tree. */
   get busy(): boolean {
-    return isRefOpRunning(this.repoPath());
+    return isRefOpRunning(this.repoPath())
   }
 }
 
@@ -163,7 +163,7 @@ export class RefLockController implements ReactiveController {
  * no sweep had reached — could not see. Hoisted here for the same reason the
  * working-tree lock was.
  */
-const pushInFlight = new Set<string>();
+const pushInFlight = new Set<string>()
 
 /**
  * The key for a TAG push, so Push Tag and Force Push Tag exclude each other.
@@ -177,23 +177,23 @@ const pushInFlight = new Set<string>();
  * key private to app-shell that neither of those two surfaces could see.
  */
 export function pushTagKey(repoPath: string, tagName: string): string {
-  return `${repoPath}\u0000tag:${tagName}`;
+  return `${repoPath}\u0000tag:${tagName}`
 }
 
 /** Claim the push slot for a key. False when a push already holds it. */
 export function tryAcquirePush(key: string): boolean {
-  if (pushInFlight.has(key)) return false;
-  pushInFlight.add(key);
-  notify();
-  return true;
+  if (pushInFlight.has(key)) return false
+  pushInFlight.add(key)
+  notify()
+  return true
 }
 
 /** Release the push slot. Safe for a key that never held one. */
 export function releasePush(key: string): void {
-  if (pushInFlight.delete(key)) notify();
+  if (pushInFlight.delete(key)) notify()
 }
 
 /** True while a push or force push holds `key` (a repo path, or a tag key). */
 export function isPushRunning(key: string | undefined): boolean {
-  return key !== undefined && pushInFlight.has(key);
+  return key !== undefined && pushInFlight.has(key)
 }

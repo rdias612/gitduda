@@ -7,42 +7,36 @@
  */
 export interface GitFlowConfig {
   /** Whether Git Flow is initialized */
-  initialized: boolean;
+  initialized: boolean
   /** Main branch name (e.g., "main" or "master") */
-  mainBranch: string;
+  mainBranch: string
   /** Development branch name (e.g., "develop") */
-  developBranch: string;
+  developBranch: string
   /** Feature branch prefix (e.g., "feature/") */
-  featurePrefix: string;
+  featurePrefix: string
   /** Release branch prefix (e.g., "release/") */
-  releasePrefix: string;
+  releasePrefix: string
   /** Hotfix branch prefix (e.g., "hotfix/") */
-  hotfixPrefix: string;
+  hotfixPrefix: string
   /** Version tag prefix (e.g., "v") */
-  versionTagPrefix: string;
+  versionTagPrefix: string
 }
 
 /**
  * Git Flow branch type
  */
-export type GitFlowBranchType =
-  | 'main'
-  | 'develop'
-  | 'feature'
-  | 'release'
-  | 'hotfix'
-  | 'other';
+export type GitFlowBranchType = 'main' | 'develop' | 'feature' | 'release' | 'hotfix' | 'other'
 
 /**
  * A step in a Git Flow operation
  */
 export interface GitFlowOperationStep {
   /** Description of the step */
-  description: string;
+  description: string
   /** Git command that will be executed */
-  command: string;
+  command: string
   /** Whether this step is optional */
-  optional: boolean;
+  optional: boolean
 }
 
 /**
@@ -50,30 +44,30 @@ export interface GitFlowOperationStep {
  */
 export interface GitFlowOperationPlan {
   /** Operation type (e.g., "start_feature", "finish_release") */
-  operation: string;
+  operation: string
   /** Branch name involved */
-  branchName: string;
+  branchName: string
   /** Steps that will be executed */
-  steps: GitFlowOperationStep[];
+  steps: GitFlowOperationStep[]
   /** Warnings about the operation */
-  warnings: string[];
+  warnings: string[]
 }
 
 /**
  * Branch age status for trunk-based development
  */
-export type BranchAgeStatus = 'ok' | 'warning' | 'critical';
+export type BranchAgeStatus = 'ok' | 'warning' | 'critical'
 
 /**
  * Branch age information for trunk-based development
  */
 export interface BranchAgeInfo {
   /** Branch name */
-  branchName: string;
+  branchName: string
   /** Age in hours since creation/last commit */
-  ageHours: number;
+  ageHours: number
   /** Status based on age */
-  status: BranchAgeStatus;
+  status: BranchAgeStatus
 }
 
 /**
@@ -87,4 +81,4 @@ export const DEFAULT_GITFLOW_CONFIG: GitFlowConfig = {
   releasePrefix: 'release/',
   hotfixPrefix: 'hotfix/',
   versionTagPrefix: 'v',
-};
+}

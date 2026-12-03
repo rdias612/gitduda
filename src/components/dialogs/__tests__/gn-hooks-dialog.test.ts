@@ -5,8 +5,12 @@
  * template functionality, save operations, and close events.
  */
 
-import { expect, fixture, html } from '@open-wc/testing';
-import type { GitHook } from '../../../services/git.service.ts';
+import { expect, fixture, html } from '@open-wc/testing'
+import type { GitHook } from '../../../services/git.service.ts'
+// Import the component AFTER setting up the mock
+import '../gn-hooks-dialog.ts'
+import { uiStore } from '../../../stores/ui.store.ts'
+import type { GnHooksDialog } from '../gn-hooks-dialog.ts'
 
 // Mock hooks data
 const mockHooks: GitHook[] = [
@@ -50,374 +54,331 @@ const mockHooks: GitHook[] = [
     content: null,
     description: 'Runs after a commit',
   },
-];
+]
 
-let lastInvokedCommand: string | null = null;
+let lastInvokedCommand: string | null = null
 /** When set, the mutating hook commands reject with this. */
-let failWith: { code?: string; message: string } | null = null;
+let failWith: { code?: string; message: string } | null = null
 let mockExecutionLogs: Array<{
-  id: string;
-  repoPath: string;
-  hookName: string;
-  timestamp: number;
-  durationMs: number;
-  success: boolean;
-  exitCode: number | null;
-  output: string;
-}> = [];
-const invokeCalls: Array<{ command: string; args?: unknown }> = [];
+  id: string
+  repoPath: string
+  hookName: string
+  timestamp: number
+  durationMs: number
+  success: boolean
+  exitCode: number | null
+  output: string
+}> = []
+const invokeCalls: Array<{ command: string; args?: unknown }> = []
 
-type MockInvoke = (command: string, args?: unknown) => Promise<unknown>;
+type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 
 const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
-  lastInvokedCommand = command;
-  invokeCalls.push({ command, args });
-  const params = args as Record<string, unknown> | undefined;
+  lastInvokedCommand = command
+  invokeCalls.push({ command, args })
+  const params = args as Record<string, unknown> | undefined
 
   switch (command) {
     case 'get_hooks':
-      return mockHooks;
+      return mockHooks
     case 'get_hook': {
-      const hookName = params?.hookName as string;
-      const hook = mockHooks.find((h) => h.name === hookName);
-      return hook ?? null;
+      const hookName = params?.hookName as string
+      const hook = mockHooks.find(h => h.name === hookName)
+      return hook ?? null
     }
     case 'get_hook_execution_logs':
-      if (failWith) throw failWith;
-      return mockExecutionLogs;
+      if (failWith) throw failWith
+      return mockExecutionLogs
     case 'clear_hook_execution_logs':
-      if (failWith) throw failWith;
-      mockExecutionLogs = [];
-      return null;
+      if (failWith) throw failWith
+      mockExecutionLogs = []
+      return null
     case 'save_hook':
-      return null;
+      return null
     case 'delete_hook':
-      if (failWith) throw failWith;
-      return null;
+      if (failWith) throw failWith
+      return null
     case 'toggle_hook':
-      if (failWith) throw failWith;
-      return null;
+      if (failWith) throw failWith
+      return null
     case 'plugin:notification|is_permission_granted':
-      return false;
+      return false
     default:
-      return null;
+      return null
   }
-};
+}
 
-(globalThis as unknown as { __TAURI_INTERNALS__: { invoke: MockInvoke } }).__TAURI_INTERNALS__ = {
+;(globalThis as unknown as { __TAURI_INTERNALS__: { invoke: MockInvoke } }).__TAURI_INTERNALS__ = {
   invoke: mockInvoke,
-};
-
-// Import the component AFTER setting up the mock
-import '../gn-hooks-dialog.ts';
-import type { GnHooksDialog } from '../gn-hooks-dialog.ts';
-import { uiStore } from '../../../stores/ui.store.ts';
+}
 
 describe('gn-hooks-dialog', () => {
   beforeEach(() => {
-    lastInvokedCommand = null;
-    failWith = null;
-    mockExecutionLogs = [];
-  });
+    lastInvokedCommand = null
+    failWith = null
+    mockExecutionLogs = []
+  })
 
   it('renders when open', async () => {
-    const el = await fixture<GnHooksDialog>(
-      html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`,
-    );
+    const el = await fixture<GnHooksDialog>(html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`)
 
-    const dialog = el.shadowRoot!.querySelector('.dialog');
-    expect(dialog).to.not.be.null;
+    const dialog = el.shadowRoot!.querySelector('.dialog')
+    expect(dialog).to.not.be.null
 
-    const title = el.shadowRoot!.querySelector('.title');
-    expect(title).to.not.be.null;
-    expect(title!.textContent).to.include('Git Hooks');
-  });
+    const title = el.shadowRoot!.querySelector('.title')
+    expect(title).to.not.be.null
+    expect(title!.textContent).to.include('Git Hooks')
+  })
 
   it('does not render content when closed', async () => {
-    const el = await fixture<GnHooksDialog>(
-      html`<gn-hooks-dialog ?open=${false} .repoPath=${'/test/repo'}></gn-hooks-dialog>`,
-    );
+    const el = await fixture<GnHooksDialog>(html`<gn-hooks-dialog ?open=${false} .repoPath=${'/test/repo'}></gn-hooks-dialog>`)
 
     // Host should be display:none when not open
-    const computedStyle = getComputedStyle(el);
-    expect(computedStyle.display).to.equal('none');
-  });
+    const computedStyle = getComputedStyle(el)
+    expect(computedStyle.display).to.equal('none')
+  })
 
   it('loads hooks on open', async () => {
-    await fixture<GnHooksDialog>(
-      html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`,
-    );
+    await fixture<GnHooksDialog>(html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`)
 
     // Wait for async loadHooks to complete
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise(r => setTimeout(r, 50))
 
-    expect(lastInvokedCommand).to.equal('get_hooks');
-  });
+    expect(lastInvokedCommand).to.equal('get_hooks')
+  })
 
   it('displays hook list items', async () => {
-    const el = await fixture<GnHooksDialog>(
-      html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`,
-    );
+    const el = await fixture<GnHooksDialog>(html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`)
 
-    await new Promise((r) => setTimeout(r, 50));
-    await el.updateComplete;
+    await new Promise(r => setTimeout(r, 50))
+    await el.updateComplete
 
-    const hookItems = el.shadowRoot!.querySelectorAll('.hook-item');
-    expect(hookItems.length).to.equal(mockHooks.length);
-  });
+    const hookItems = el.shadowRoot!.querySelectorAll('.hook-item')
+    expect(hookItems.length).to.equal(mockHooks.length)
+  })
 
   it('shows hook names in list', async () => {
-    const el = await fixture<GnHooksDialog>(
-      html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`,
-    );
+    const el = await fixture<GnHooksDialog>(html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`)
 
-    await new Promise((r) => setTimeout(r, 50));
-    await el.updateComplete;
+    await new Promise(r => setTimeout(r, 50))
+    await el.updateComplete
 
-    const hookNames = el.shadowRoot!.querySelectorAll('.hook-item-name');
-    expect(hookNames.length).to.be.greaterThan(0);
-    expect(hookNames[0].textContent).to.equal('pre-commit');
-  });
+    const hookNames = el.shadowRoot!.querySelectorAll('.hook-item-name')
+    expect(hookNames.length).to.be.greaterThan(0)
+    expect(hookNames[0].textContent).to.equal('pre-commit')
+  })
 
   it('shows status dots for hooks', async () => {
-    const el = await fixture<GnHooksDialog>(
-      html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`,
-    );
+    const el = await fixture<GnHooksDialog>(html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`)
 
-    await new Promise((r) => setTimeout(r, 50));
-    await el.updateComplete;
+    await new Promise(r => setTimeout(r, 50))
+    await el.updateComplete
 
-    const enabledDots = el.shadowRoot!.querySelectorAll('.hook-status-dot.exists-enabled');
-    const disabledDots = el.shadowRoot!.querySelectorAll('.hook-status-dot.exists-disabled');
-    const notExistsDots = el.shadowRoot!.querySelectorAll('.hook-status-dot.not-exists');
+    const enabledDots = el.shadowRoot!.querySelectorAll('.hook-status-dot.exists-enabled')
+    const disabledDots = el.shadowRoot!.querySelectorAll('.hook-status-dot.exists-disabled')
+    const notExistsDots = el.shadowRoot!.querySelectorAll('.hook-status-dot.not-exists')
 
-    expect(enabledDots.length).to.equal(1); // pre-commit
-    expect(disabledDots.length).to.equal(1); // pre-push
-    expect(notExistsDots.length).to.equal(3); // commit-msg, prepare-commit-msg, post-commit
-  });
+    expect(enabledDots.length).to.equal(1) // pre-commit
+    expect(disabledDots.length).to.equal(1) // pre-push
+    expect(notExistsDots.length).to.equal(3) // commit-msg, prepare-commit-msg, post-commit
+  })
 
   it('shows editor empty state when no hook is selected', async () => {
-    const el = await fixture<GnHooksDialog>(
-      html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`,
-    );
+    const el = await fixture<GnHooksDialog>(html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`)
 
-    await new Promise((r) => setTimeout(r, 50));
-    await el.updateComplete;
+    await new Promise(r => setTimeout(r, 50))
+    await el.updateComplete
 
-    const emptyState = el.shadowRoot!.querySelector('.editor-empty');
-    expect(emptyState).to.not.be.null;
-    expect(emptyState!.textContent).to.include('Select a hook');
-  });
+    const emptyState = el.shadowRoot!.querySelector('.editor-empty')
+    expect(emptyState).to.not.be.null
+    expect(emptyState!.textContent).to.include('Select a hook')
+  })
 
   it('shows template bar for hooks with templates', async () => {
-    const el = await fixture<GnHooksDialog>(
-      html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`,
-    );
+    const el = await fixture<GnHooksDialog>(html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`)
 
-    await new Promise((r) => setTimeout(r, 50));
-    await el.updateComplete;
+    await new Promise(r => setTimeout(r, 50))
+    await el.updateComplete
 
     // Click on pre-commit hook (has a template)
-    const hookItems = el.shadowRoot!.querySelectorAll('.hook-item');
-    (hookItems[0] as HTMLElement).click();
+    const hookItems = el.shadowRoot!.querySelectorAll('.hook-item')
+    ;(hookItems[0] as HTMLElement).click()
 
-    await new Promise((r) => setTimeout(r, 50));
-    await el.updateComplete;
+    await new Promise(r => setTimeout(r, 50))
+    await el.updateComplete
 
-    const templateBar = el.shadowRoot!.querySelector('.template-bar');
-    expect(templateBar).to.not.be.null;
+    const templateBar = el.shadowRoot!.querySelector('.template-bar')
+    expect(templateBar).to.not.be.null
 
-    const templateBtn = el.shadowRoot!.querySelector('.template-btn');
-    expect(templateBtn).to.not.be.null;
-    expect(templateBtn!.textContent).to.include('Use template');
-  });
+    const templateBtn = el.shadowRoot!.querySelector('.template-btn')
+    expect(templateBtn).to.not.be.null
+    expect(templateBtn!.textContent).to.include('Use template')
+  })
 
   it('does not show template bar for hooks without templates', async () => {
-    const el = await fixture<GnHooksDialog>(
-      html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`,
-    );
+    const el = await fixture<GnHooksDialog>(html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`)
 
-    await new Promise((r) => setTimeout(r, 50));
-    await el.updateComplete;
+    await new Promise(r => setTimeout(r, 50))
+    await el.updateComplete
 
     // Click on post-commit hook (no template)
-    const hookItems = el.shadowRoot!.querySelectorAll('.hook-item');
-    const postCommitItem = Array.from(hookItems).find(
-      (item) => item.querySelector('.hook-item-name')?.textContent === 'post-commit',
-    );
-    expect(postCommitItem).to.not.be.null;
-    (postCommitItem as HTMLElement).click();
+    const hookItems = el.shadowRoot!.querySelectorAll('.hook-item')
+    const postCommitItem = Array.from(hookItems).find(item => item.querySelector('.hook-item-name')?.textContent === 'post-commit')
+    expect(postCommitItem).to.not.be.null
+    ;(postCommitItem as HTMLElement).click()
 
-    await new Promise((r) => setTimeout(r, 50));
-    await el.updateComplete;
+    await new Promise(r => setTimeout(r, 50))
+    await el.updateComplete
 
-    const templateBar = el.shadowRoot!.querySelector('.template-bar');
-    expect(templateBar).to.be.null;
-  });
+    const templateBar = el.shadowRoot!.querySelector('.template-bar')
+    expect(templateBar).to.be.null
+  })
 
   it('shows close button and footer', async () => {
-    const el = await fixture<GnHooksDialog>(
-      html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`,
-    );
+    const el = await fixture<GnHooksDialog>(html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`)
 
-    const closeBtn = el.shadowRoot!.querySelector('.close-btn');
-    expect(closeBtn).to.not.be.null;
+    const closeBtn = el.shadowRoot!.querySelector('.close-btn')
+    expect(closeBtn).to.not.be.null
 
-    const footer = el.shadowRoot!.querySelector('.footer');
-    expect(footer).to.not.be.null;
-  });
+    const footer = el.shadowRoot!.querySelector('.footer')
+    expect(footer).to.not.be.null
+  })
 
   it('dispatches close event when close button is clicked', async () => {
-    const el = await fixture<GnHooksDialog>(
-      html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`,
-    );
+    const el = await fixture<GnHooksDialog>(html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`)
 
-    let closeDispatched = false;
+    let closeDispatched = false
     el.addEventListener('close', () => {
-      closeDispatched = true;
-    });
+      closeDispatched = true
+    })
 
-    const closeBtn = el.shadowRoot!.querySelector('.close-btn') as HTMLButtonElement;
-    closeBtn.click();
+    const closeBtn = el.shadowRoot!.querySelector('.close-btn') as HTMLButtonElement
+    closeBtn.click()
 
-    expect(closeDispatched).to.be.true;
-  });
+    expect(closeDispatched).to.be.true
+  })
 
   it('shows active hook count', async () => {
-    const el = await fixture<GnHooksDialog>(
-      html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`,
-    );
+    const el = await fixture<GnHooksDialog>(html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`)
 
-    await new Promise((r) => setTimeout(r, 50));
-    await el.updateComplete;
+    await new Promise(r => setTimeout(r, 50))
+    await el.updateComplete
 
-    const hookCount = el.shadowRoot!.querySelector('.hook-count');
-    expect(hookCount).to.not.be.null;
-    expect(hookCount!.textContent).to.include('1 active'); // only pre-commit is enabled
-  });
+    const hookCount = el.shadowRoot!.querySelector('.hook-count')
+    expect(hookCount).to.not.be.null
+    expect(hookCount!.textContent).to.include('1 active') // only pre-commit is enabled
+  })
 
   it('shows save button when hook is selected', async () => {
-    const el = await fixture<GnHooksDialog>(
-      html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`,
-    );
+    const el = await fixture<GnHooksDialog>(html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`)
 
-    await new Promise((r) => setTimeout(r, 50));
-    await el.updateComplete;
+    await new Promise(r => setTimeout(r, 50))
+    await el.updateComplete
 
     // Click first hook
-    const hookItems = el.shadowRoot!.querySelectorAll('.hook-item');
-    (hookItems[0] as HTMLElement).click();
+    const hookItems = el.shadowRoot!.querySelectorAll('.hook-item')
+    ;(hookItems[0] as HTMLElement).click()
 
-    await new Promise((r) => setTimeout(r, 50));
-    await el.updateComplete;
+    await new Promise(r => setTimeout(r, 50))
+    await el.updateComplete
 
-    const saveBtn = el.shadowRoot!.querySelector('.btn-primary');
-    expect(saveBtn).to.not.be.null;
-  });
+    const saveBtn = el.shadowRoot!.querySelector('.btn-primary')
+    expect(saveBtn).to.not.be.null
+  })
 
   // `repoPath` is live-bound to the ACTIVE repository and rebinds on a
   // Ctrl+Tab this dialog's overlay does not block. The hook list on screen
   // belongs to the repo active at open, so saving or deleting must target THAT
   // repo — .git/hooks is untracked, so a wrong-repo delete is unrecoverable.
   it('saves to the repository the hook list was read from, not the newly active one', async () => {
-    const el = await fixture<GnHooksDialog>(
-      html`<gn-hooks-dialog ?open=${true} .repoPath=${'/repo/a'}></gn-hooks-dialog>`,
-    );
-    await new Promise((r) => setTimeout(r, 50));
-    await el.updateComplete;
+    const el = await fixture<GnHooksDialog>(html`<gn-hooks-dialog ?open=${true} .repoPath=${'/repo/a'}></gn-hooks-dialog>`)
+    await new Promise(r => setTimeout(r, 50))
+    await el.updateComplete
 
-    (el.shadowRoot!.querySelectorAll('.hook-item')[0] as HTMLElement).click();
-    await new Promise((r) => setTimeout(r, 50));
-    await el.updateComplete;
+    ;(el.shadowRoot!.querySelectorAll('.hook-item')[0] as HTMLElement).click()
+    await new Promise(r => setTimeout(r, 50))
+    await el.updateComplete
 
     // The user Ctrl+Tabs; the dialog stays open showing repo A's hooks.
-    el.repoPath = '/repo/b';
-    await el.updateComplete;
+    el.repoPath = '/repo/b'
+    await el.updateComplete
 
-    invokeCalls.length = 0;
+    invokeCalls.length = 0
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (el as any).handleSave();
+    await (el as any).handleSave()
 
-    const save = invokeCalls.find((c) => c.command === 'save_hook');
-    expect(save, 'save_hook issued').to.not.be.undefined;
-    expect((save!.args as { path: string }).path).to.equal('/repo/a');
-  });
+    const save = invokeCalls.find(c => c.command === 'save_hook')
+    expect(save, 'save_hook issued').to.not.be.undefined
+    expect((save!.args as { path: string }).path).to.equal('/repo/a')
+  })
 
   it('deletes from the repository the hook list was read from', async () => {
-    const el = await fixture<GnHooksDialog>(
-      html`<gn-hooks-dialog ?open=${true} .repoPath=${'/repo/a'}></gn-hooks-dialog>`,
-    );
-    await new Promise((r) => setTimeout(r, 50));
-    await el.updateComplete;
+    const el = await fixture<GnHooksDialog>(html`<gn-hooks-dialog ?open=${true} .repoPath=${'/repo/a'}></gn-hooks-dialog>`)
+    await new Promise(r => setTimeout(r, 50))
+    await el.updateComplete
 
-    el.repoPath = '/repo/b';
-    await el.updateComplete;
+    el.repoPath = '/repo/b'
+    await el.updateComplete
 
-    invokeCalls.length = 0;
+    invokeCalls.length = 0
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (el as any).confirmingDelete = 'pre-commit';
+    ;(el as any).confirmingDelete = 'pre-commit'
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (el as any).confirmDelete();
+    await (el as any).confirmDelete()
 
-    const del = invokeCalls.find((c) => c.command === 'delete_hook');
-    expect(del, 'delete_hook issued').to.not.be.undefined;
-    expect((del!.args as { path: string }).path).to.equal('/repo/a');
-  });
+    const del = invokeCalls.find(c => c.command === 'delete_hook')
+    expect(del, 'delete_hook issued').to.not.be.undefined
+    expect((del!.args as { path: string }).path).to.equal('/repo/a')
+  })
 
   it('a failed delete reports the reason, not "[object Object]"', async () => {
     // result.error is a CommandError object, not a string. Interpolating it
     // straight into the template produced a toast reading literally
     // "Failed to delete hook: [object Object]" — for a real failure the user
     // could have acted on (read-only file, wrong owner, locked filesystem).
-    const el = await fixture<GnHooksDialog>(
-      html`<gn-hooks-dialog ?open=${true} .repoPath=${'/repo/a'}></gn-hooks-dialog>`,
-    );
-    await new Promise((r) => setTimeout(r, 50));
-    await el.updateComplete;
+    const el = await fixture<GnHooksDialog>(html`<gn-hooks-dialog ?open=${true} .repoPath=${'/repo/a'}></gn-hooks-dialog>`)
+    await new Promise(r => setTimeout(r, 50))
+    await el.updateComplete
 
-    failWith = { code: 'COMMAND_ERROR', message: 'Permission denied (os error 13)' };
-    uiStore.setState({ toasts: [] });
+    failWith = { code: 'COMMAND_ERROR', message: 'Permission denied (os error 13)' }
+    uiStore.setState({ toasts: [] })
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (el as any).confirmingDelete = 'pre-commit';
+    ;(el as any).confirmingDelete = 'pre-commit'
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (el as any).confirmDelete();
+    await (el as any).confirmDelete()
 
-    const errors = uiStore.getState().toasts.filter((t) => t.type === 'error');
-    expect(errors.length, 'the failure is reported').to.equal(1);
-    expect(errors[0].message).to.contain('Permission denied');
-    expect(errors[0].message).to.not.contain('[object Object]');
-  });
+    const errors = uiStore.getState().toasts.filter(t => t.type === 'error')
+    expect(errors.length, 'the failure is reported').to.equal(1)
+    expect(errors[0].message).to.contain('Permission denied')
+    expect(errors[0].message).to.not.contain('[object Object]')
+  })
 
   it('a failed toggle reports the reason too', async () => {
-    const el = await fixture<GnHooksDialog>(
-      html`<gn-hooks-dialog ?open=${true} .repoPath=${'/repo/a'}></gn-hooks-dialog>`,
-    );
-    await new Promise((r) => setTimeout(r, 50));
-    await el.updateComplete;
+    const el = await fixture<GnHooksDialog>(html`<gn-hooks-dialog ?open=${true} .repoPath=${'/repo/a'}></gn-hooks-dialog>`)
+    await new Promise(r => setTimeout(r, 50))
+    await el.updateComplete
 
-    failWith = { code: 'COMMAND_ERROR', message: 'Read-only file system' };
-    uiStore.setState({ toasts: [] });
+    failWith = { code: 'COMMAND_ERROR', message: 'Read-only file system' }
+    uiStore.setState({ toasts: [] })
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (el as any).handleToggle(mockHooks[0]);
+    await (el as any).handleToggle(mockHooks[0])
 
-    const errors = uiStore.getState().toasts.filter((t) => t.type === 'error');
-    expect(errors.length).to.equal(1);
-    expect(errors[0].message).to.contain('Read-only file system');
-  });
+    const errors = uiStore.getState().toasts.filter(t => t.type === 'error')
+    expect(errors.length).to.equal(1)
+    expect(errors[0].message).to.contain('Read-only file system')
+  })
 
   describe('execution logs', () => {
     it('renders empty state when no hook execution logs exist', async () => {
-      mockExecutionLogs = [];
-      const el = await fixture<GnHooksDialog>(
-        html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`,
-      );
-      await new Promise((r) => setTimeout(r, 50));
-      await el.updateComplete;
+      mockExecutionLogs = []
+      const el = await fixture<GnHooksDialog>(html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`)
+      await new Promise(r => setTimeout(r, 50))
+      await el.updateComplete
 
-      const empty = el.shadowRoot!.querySelector('.execution-logs-empty');
-      expect(empty).to.not.be.null;
-      expect(empty!.textContent).to.include('No hook executions recorded yet');
-    });
+      const empty = el.shadowRoot!.querySelector('.execution-logs-empty')
+      expect(empty).to.not.be.null
+      expect(empty!.textContent).to.include('No hook executions recorded yet')
+    })
 
     it('renders hook execution logs and clears them via Clear Logs button', async () => {
       mockExecutionLogs = [
@@ -441,56 +402,50 @@ describe('gn-hooks-dialog', () => {
           exitCode: 0,
           output: 'Lint passed',
         },
-      ];
+      ]
 
-      const el = await fixture<GnHooksDialog>(
-        html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`,
-      );
-      await new Promise((r) => setTimeout(r, 50));
-      await el.updateComplete;
+      const el = await fixture<GnHooksDialog>(html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`)
+      await new Promise(r => setTimeout(r, 50))
+      await el.updateComplete
 
-      const items = el.shadowRoot!.querySelectorAll('.execution-log-item');
-      expect(items.length).to.equal(2);
-      expect(items[0].textContent).to.include('pre-push');
-      expect(items[0].textContent).to.include('128ms');
-      expect(items[0].textContent).to.include('Tests failed on main');
-      expect(items[1].textContent).to.include('pre-commit');
-      expect(items[1].textContent).to.include('42ms');
-      expect(items[1].textContent).to.include('Lint passed');
+      const items = el.shadowRoot!.querySelectorAll('.execution-log-item')
+      expect(items.length).to.equal(2)
+      expect(items[0].textContent).to.include('pre-push')
+      expect(items[0].textContent).to.include('128ms')
+      expect(items[0].textContent).to.include('Tests failed on main')
+      expect(items[1].textContent).to.include('pre-commit')
+      expect(items[1].textContent).to.include('42ms')
+      expect(items[1].textContent).to.include('Lint passed')
 
-      uiStore.setState({ toasts: [] });
-      invokeCalls.length = 0;
+      uiStore.setState({ toasts: [] })
+      invokeCalls.length = 0
 
-      const clearBtn = el.shadowRoot!.querySelector('.clear-logs-btn') as HTMLButtonElement;
-      expect(clearBtn).to.not.be.null;
-      clearBtn.click();
+      const clearBtn = el.shadowRoot!.querySelector('.clear-logs-btn') as HTMLButtonElement
+      expect(clearBtn).to.not.be.null
+      clearBtn.click()
 
-      await new Promise((r) => setTimeout(r, 50));
-      await el.updateComplete;
+      await new Promise(r => setTimeout(r, 50))
+      await el.updateComplete
 
-      const clearCall = invokeCalls.find((c) => c.command === 'clear_hook_execution_logs');
-      expect(clearCall).to.not.be.undefined;
-      expect((clearCall!.args as { path: string }).path).to.equal('/test/repo');
+      const clearCall = invokeCalls.find(c => c.command === 'clear_hook_execution_logs')
+      expect(clearCall).to.not.be.undefined
+      expect((clearCall!.args as { path: string }).path).to.equal('/test/repo')
 
-      const emptyAfter = el.shadowRoot!.querySelector('.execution-logs-empty');
-      expect(emptyAfter).to.not.be.null;
-      expect(uiStore.getState().toasts.some((t) => t.type === 'success')).to.be.true;
-    });
+      const emptyAfter = el.shadowRoot!.querySelector('.execution-logs-empty')
+      expect(emptyAfter).to.not.be.null
+      expect(uiStore.getState().toasts.some(t => t.type === 'success')).to.be.true
+    })
 
     it('shows an error toast when loading execution logs fails', async () => {
-      uiStore.setState({ toasts: [] });
-      failWith = { code: 'COMMAND_ERROR', message: 'Database locked' };
+      uiStore.setState({ toasts: [] })
+      failWith = { code: 'COMMAND_ERROR', message: 'Database locked' }
 
-      const el = await fixture<GnHooksDialog>(
-        html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`,
-      );
-      await new Promise((r) => setTimeout(r, 50));
-      await el.updateComplete;
+      const el = await fixture<GnHooksDialog>(html`<gn-hooks-dialog ?open=${true} .repoPath=${'/test/repo'}></gn-hooks-dialog>`)
+      await new Promise(r => setTimeout(r, 50))
+      await el.updateComplete
 
-      expect(
-        uiStore.getState().toasts.some((t) => t.type === 'error' && t.message.includes('Database locked')),
-      ).to.be.true;
-      failWith = null;
-    });
-  });
-});
+      expect(uiStore.getState().toasts.some(t => t.type === 'error' && t.message.includes('Database locked'))).to.be.true
+      failWith = null
+    })
+  })
+})

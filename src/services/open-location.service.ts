@@ -14,21 +14,21 @@
  * the backend message as an error toast.
  */
 
-import * as gitService from './git.service.ts';
-import { showToast } from './notification.service.ts';
-import { dialogs } from '../stores/dialog.store.ts';
-import type { CommandResult } from '../types/api.types.ts';
-import type { OpenResult } from './git/ai-workspace.ts';
-import { loggers } from '../utils/logger.ts';
+import { dialogs } from '../stores/dialog.store.ts'
+import type { CommandResult } from '../types/api.types.ts'
+import { loggers } from '../utils/logger.ts'
+import * as gitService from './git.service.ts'
+import type { OpenResult } from './git/ai-workspace.ts'
+import { showToast } from './notification.service.ts'
 
-const log = loggers.git;
+const log = loggers.git
 
 /** Report a failed open with the backend's own message, never silently. */
 function reportFailure(fallback: string, message?: string): false {
-  const text = message && message.trim().length > 0 ? message : fallback;
-  log.error(fallback, text);
-  showToast(text, 'error');
-  return false;
+  const text = message && message.trim().length > 0 ? message : fallback
+  log.error(fallback, text)
+  showToast(text, 'error')
+  return false
 }
 
 /**
@@ -36,24 +36,21 @@ function reportFailure(fallback: string, message?: string): false {
  * When no editor is configured (`notConfigured === true`), shows a warning
  * toast with an action button to jump directly to Settings → External Tools.
  */
-export function handleOpenEditorFailure(
-  result: CommandResult<OpenResult>,
-  fallbackMessage: string,
-): false {
-  const message = result.data?.message ?? result.error?.message;
-  const text = message && message.trim().length > 0 ? message : fallbackMessage;
+export function handleOpenEditorFailure(result: CommandResult<OpenResult>, fallbackMessage: string): false {
+  const message = result.data?.message ?? result.error?.message
+  const text = message && message.trim().length > 0 ? message : fallbackMessage
 
   if (result.data?.notConfigured === true) {
     showToast(text, 'warning', 8000, {
       label: 'Configure Editor',
       callback: () => {
-        dialogs.open('settings', { focusSection: 'external-tools' });
+        dialogs.open('settings', { focusSection: 'external-tools' })
       },
-    });
-    return false;
+    })
+    return false
   }
 
-  return reportFailure(fallbackMessage, message);
+  return reportFailure(fallbackMessage, message)
 }
 
 /**
@@ -61,12 +58,12 @@ export function handleOpenEditorFailure(
  * @returns true when the backend reported success.
  */
 export async function openRepositoryInTerminal(repoPath: string): Promise<boolean> {
-  if (!repoPath) return reportFailure('Failed to open terminal', 'No repository path');
-  const result = await gitService.openTerminal(repoPath);
+  if (!repoPath) return reportFailure('Failed to open terminal', 'No repository path')
+  const result = await gitService.openTerminal(repoPath)
   if (!result.success) {
-    return reportFailure('Failed to open terminal', result.error?.message);
+    return reportFailure('Failed to open terminal', result.error?.message)
   }
-  return true;
+  return true
 }
 
 /**
@@ -74,12 +71,12 @@ export async function openRepositoryInTerminal(repoPath: string): Promise<boolea
  * @returns true when the backend reported success.
  */
 export async function openRepositoryInFileManager(repoPath: string): Promise<boolean> {
-  if (!repoPath) return reportFailure('Failed to open file manager', 'No repository path');
-  const result = await gitService.openFileManager(repoPath);
+  if (!repoPath) return reportFailure('Failed to open file manager', 'No repository path')
+  const result = await gitService.openFileManager(repoPath)
   if (!result.success) {
-    return reportFailure('Failed to open file manager', result.error?.message);
+    return reportFailure('Failed to open file manager', result.error?.message)
   }
-  return true;
+  return true
 }
 
 /**
@@ -93,13 +90,13 @@ export async function openRepositoryInFileManager(repoPath: string): Promise<boo
  * @returns true when the backend reported success.
  */
 export async function openRepositoryInEditor(repoPath: string): Promise<boolean> {
-  if (!repoPath) return reportFailure('Failed to open editor', 'No repository path');
-  const result = await gitService.openInConfiguredEditor(repoPath, repoPath);
+  if (!repoPath) return reportFailure('Failed to open editor', 'No repository path')
+  const result = await gitService.openInConfiguredEditor(repoPath, repoPath)
   // The command resolves with an OpenResult that carries its own success flag,
   // so a resolved call is not proof the editor opened.
   if (!result.success || !result.data?.success) {
-    return handleOpenEditorFailure(result, 'Failed to open editor');
+    return handleOpenEditorFailure(result, 'Failed to open editor')
   }
-  if (result.data.notice) showToast(result.data.notice, 'info');
-  return true;
+  if (result.data.notice) showToast(result.data.notice, 'info')
+  return true
 }

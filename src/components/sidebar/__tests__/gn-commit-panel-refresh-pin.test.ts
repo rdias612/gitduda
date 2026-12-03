@@ -1,3 +1,12 @@
+// ── Imports (after Tauri mock) ─────────────────────────────────────────────
+import { expect, fixture, html } from '@open-wc/testing'
+import '../gn-commit-panel.ts'
+import type { GnChangesPanel } from '../gn-changes-panel.ts'
+import '../gn-changes-panel.ts'
+import { repositoryStore } from '../../../stores/repository.store.ts'
+import { uiStore } from '../../../stores/ui.store.ts'
+import { resetRefOpLocks } from '../../../utils/ref-lock.ts'
+
 /**
  * A commit must refresh the repo it ran IN, not whichever tab is active when
  * it lands.
@@ -13,169 +22,154 @@
  */
 
 // ── Tauri mock (must be set before any imports) ────────────────────────────
-type MockInvoke = (command: string, args?: unknown) => Promise<unknown>;
+type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 
-let cbId = 0;
-const invoked: string[] = [];
+let cbId = 0
+const invoked: string[] = []
 
 interface Deferred {
-  promise: Promise<unknown>;
-  resolve: (value: unknown) => void;
+  promise: Promise<unknown>
+  resolve: (value: unknown) => void
 }
 
 /** When set, create_commit blocks on this until the test resolves it. */
-let pendingCommit: Deferred | null = null;
+let pendingCommit: Deferred | null = null
 /** When set, create_commit rejects with this (the Rust error shape). */
-let commitFailure: { code: string; message: string } | null = null;
+let commitFailure: { code: string; message: string } | null = null
 
-const COMMIT = { oid: 'abc0000000', shortId: 'abc123d', summary: 's' };
+const COMMIT = { oid: 'abc0000000', shortId: 'abc123d', summary: 's' }
 
 const mockInvoke: MockInvoke = async (command: string) => {
-  invoked.push(command);
-  if (command === 'plugin:notification|is_permission_granted') return false;
-  if (command === 'get_status') return { staged: [], unstaged: [], untracked: [] };
+  invoked.push(command)
+  if (command === 'plugin:notification|is_permission_granted') return false
+  if (command === 'get_status') return { staged: [], unstaged: [], untracked: [] }
   if (command === 'create_commit') {
-    if (pendingCommit) await pendingCommit.promise;
-    if (commitFailure) throw commitFailure;
-    return COMMIT;
+    if (pendingCommit) await pendingCommit.promise
+    if (commitFailure) throw commitFailure
+    return COMMIT
   }
-  return null;
-};
+  return null
+}
 
-(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
+;(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
   invoke: mockInvoke,
   transformCallback: () => cbId++,
-};
+}
 
-// ── Imports (after Tauri mock) ─────────────────────────────────────────────
-import { expect, fixture, html } from '@open-wc/testing';
-import '../gn-commit-panel.ts';
-import type { GnChangesPanel } from '../gn-changes-panel.ts';
-import '../gn-changes-panel.ts';
-import { resetRefOpLocks } from '../../../utils/ref-lock.ts';
-import { uiStore } from '../../../stores/ui.store.ts';
-import { repositoryStore } from '../../../stores/repository.store.ts';
-
-const REPO_A = '/test/repo-a';
-const REPO_B = '/test/repo-b';
+const REPO_A = '/test/repo-a'
+const REPO_B = '/test/repo-b'
 
 interface Panel extends HTMLElement {
-  repositoryPath: string;
-  updateComplete: Promise<unknown>;
+  repositoryPath: string
+  updateComplete: Promise<unknown>
 }
 
 /** The panel's own live state, which a mid-commit tab switch rebinds. */
 interface PanelState {
-  summary: string;
-  description: string;
-  amend: boolean;
-  success: string | null;
-  error: string | null;
+  summary: string
+  description: string
+  amend: boolean
+  success: string | null
+  error: string | null
 }
 
 function stateOf(el: Panel): PanelState {
-  return el as unknown as PanelState;
+  return el as unknown as PanelState
 }
 
 function toasts(): string[] {
-  return uiStore.getState().toasts.map((t) => `${t.type}:${t.message}`);
+  return uiStore.getState().toasts.map(t => `${t.type}:${t.message}`)
 }
 
-type RefreshDetail = { repoPath?: string; source?: string } | undefined;
+type RefreshDetail = { repoPath?: string; source?: string } | undefined
 
-let refreshes: RefreshDetail[] = [];
+let refreshes: RefreshDetail[] = []
 const collectRefresh = (e: Event): void => {
-  refreshes.push((e as CustomEvent).detail as RefreshDetail);
-};
+  refreshes.push((e as CustomEvent).detail as RefreshDetail)
+}
 
 async function renderPanel(): Promise<Panel> {
-  const el = await fixture<Panel>(html`
-    <gn-commit-panel .repositoryPath=${REPO_A} .stagedCount=${2}></gn-commit-panel>
-  `);
-  await el.updateComplete;
-  (el as unknown as { summary: string }).summary = 'feat: a commit message';
-  await el.updateComplete;
-  return el;
+  const el = await fixture<Panel>(html` <gn-commit-panel .repositoryPath=${REPO_A} .stagedCount=${2}></gn-commit-panel> `)
+  await el.updateComplete
+  ;(el as unknown as { summary: string }).summary = 'feat: a commit message'
+  await el.updateComplete
+  return el
 }
 
 function commitOf(el: Panel): Promise<void> {
-  return (el as unknown as { handleCommit: () => Promise<void> }).handleCommit();
+  return (el as unknown as { handleCommit: () => Promise<void> }).handleCommit()
 }
 
 function makeDeferred(): Deferred {
-  let resolve!: (value: unknown) => void;
-  const promise = new Promise<unknown>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
+  let resolve!: (value: unknown) => void
+  const promise = new Promise<unknown>(r => {
+    resolve = r
+  })
+  return { promise, resolve }
 }
 
 describe('gn-commit-panel pins its post-commit refresh to the committed repo', () => {
   beforeEach(() => {
-    resetRefOpLocks();
-    invoked.length = 0;
-    refreshes = [];
-    pendingCommit = null;
-    commitFailure = null;
-    window.addEventListener('repository-refresh', collectRefresh);
-  });
+    resetRefOpLocks()
+    invoked.length = 0
+    refreshes = []
+    pendingCommit = null
+    commitFailure = null
+    window.addEventListener('repository-refresh', collectRefresh)
+  })
 
   afterEach(() => {
-    window.removeEventListener('repository-refresh', collectRefresh);
-    resetRefOpLocks();
-    pendingCommit = null;
-    commitFailure = null;
-  });
+    window.removeEventListener('repository-refresh', collectRefresh)
+    resetRefOpLocks()
+    pendingCommit = null
+    commitFailure = null
+  })
 
   it('names the repo the commit ran in', async () => {
-    const el = await renderPanel();
+    const el = await renderPanel()
 
-    await commitOf(el);
+    await commitOf(el)
 
-    const pinned = refreshes.filter((d) => d?.source !== 'app-shell');
-    expect(pinned, 'the commit must ask for a refresh').to.have.length.greaterThan(0);
+    const pinned = refreshes.filter(d => d?.source !== 'app-shell')
+    expect(pinned, 'the commit must ask for a refresh').to.have.length.greaterThan(0)
     for (const detail of pinned) {
-      expect(detail?.repoPath, 'an unpinned refresh lands on whichever tab is active').to.equal(
-        REPO_A
-      );
+      expect(detail?.repoPath, 'an unpinned refresh lands on whichever tab is active').to.equal(REPO_A)
     }
-  });
+  })
 
   it('keeps the pin when the user switches tabs mid-commit', async () => {
-    const el = await renderPanel();
-    pendingCommit = makeDeferred();
+    const el = await renderPanel()
+    pendingCommit = makeDeferred()
 
-    const inFlight = commitOf(el);
+    const inFlight = commitOf(el)
 
     // The user Ctrl+Tabs to another repository while create_commit is still out.
-    el.repositoryPath = REPO_B;
-    await el.updateComplete;
+    el.repositoryPath = REPO_B
+    await el.updateComplete
 
-    pendingCommit.resolve(null);
-    await inFlight;
+    pendingCommit.resolve(null)
+    await inFlight
 
-    const pinned = refreshes.filter((d) => d?.source !== 'app-shell');
-    expect(pinned).to.have.length.greaterThan(0);
+    const pinned = refreshes.filter(d => d?.source !== 'app-shell')
+    expect(pinned).to.have.length.greaterThan(0)
     for (const detail of pinned) {
-      expect(detail?.repoPath, 'the refresh must follow the commit, not the active tab').to.equal(
-        REPO_A
-      );
-      expect(detail?.repoPath).to.not.equal(REPO_B);
+      expect(detail?.repoPath, 'the refresh must follow the commit, not the active tab').to.equal(REPO_A)
+      expect(detail?.repoPath).to.not.equal(REPO_B)
     }
-  });
+  })
 
   it('carries the originating repo on commit-created so forwarders stay pinned', async () => {
-    const el = await renderPanel();
-    const details: Array<{ repositoryPath?: string }> = [];
-    el.addEventListener('commit-created', (e) => {
-      details.push((e as CustomEvent).detail as { repositoryPath?: string });
-    });
+    const el = await renderPanel()
+    const details: Array<{ repositoryPath?: string }> = []
+    el.addEventListener('commit-created', e => {
+      details.push((e as CustomEvent).detail as { repositoryPath?: string })
+    })
 
-    await commitOf(el);
+    await commitOf(el)
 
-    expect(details, 'a successful commit must announce itself').to.have.length(1);
-    expect(details[0]?.repositoryPath).to.equal(REPO_A);
-  });
+    expect(details, 'a successful commit must announce itself').to.have.length(1)
+    expect(details[0]?.repositoryPath).to.equal(REPO_A)
+  })
 
   it('forwards that pin through the changes panel re-broadcast', async () => {
     repositoryStore.getState().addRepository({
@@ -189,42 +183,42 @@ describe('gn-commit-panel pins its post-commit refresh to the committed repo', (
       isShallow: false,
       isPartialClone: false,
       cloneFilter: null,
-    });
+    })
     try {
-      const el = await fixture<GnChangesPanel>(html`<gn-changes-panel></gn-changes-panel>`);
-      refreshes = [];
+      const el = await fixture<GnChangesPanel>(html`<gn-changes-panel></gn-changes-panel>`)
+      refreshes = []
 
       el.shadowRoot!.querySelector('gn-commit-panel')!.dispatchEvent(
         new CustomEvent('commit-created', {
           detail: { commit: COMMIT, repositoryPath: REPO_A },
           bubbles: true,
-        })
-      );
+        }),
+      )
 
-      const pinned = refreshes.filter((d) => d?.source !== 'app-shell');
-      expect(pinned, 'the changes panel re-broadcasts a refresh of its own').to.have.length(1);
-      expect(pinned[0]?.repoPath).to.equal(REPO_A);
+      const pinned = refreshes.filter(d => d?.source !== 'app-shell')
+      expect(pinned, 'the changes panel re-broadcasts a refresh of its own').to.have.length(1)
+      expect(pinned[0]?.repoPath).to.equal(REPO_A)
     } finally {
-      repositoryStore.getState().removeRepository(REPO_B);
+      repositoryStore.getState().removeRepository(REPO_B)
     }
-  });
+  })
 
   // Guard, not proof: this passes before and after the fix. It exists so the
   // pin cannot be implemented as an unconditional dispatch outside the
   // success branch.
   it('dispatches neither commit-created nor a refresh when the commit fails', async () => {
-    const el = await renderPanel();
-    commitFailure = { code: 'COMMAND_ERROR', message: 'pre-commit hook rejected' };
-    const created: Event[] = [];
-    el.addEventListener('commit-created', (e) => created.push(e));
+    const el = await renderPanel()
+    commitFailure = { code: 'COMMAND_ERROR', message: 'pre-commit hook rejected' }
+    const created: Event[] = []
+    el.addEventListener('commit-created', e => created.push(e))
 
-    await commitOf(el);
+    await commitOf(el)
 
-    expect(created, 'a failed commit created nothing to announce').to.have.length(0);
-    expect(refreshes.filter((d) => d?.source !== 'app-shell')).to.have.length(0);
-    expect((el as unknown as { error: string | null }).error).to.equal('pre-commit hook rejected');
-  });
-});
+    expect(created, 'a failed commit created nothing to announce').to.have.length(0)
+    expect(refreshes.filter(d => d?.source !== 'app-shell')).to.have.length(0)
+    expect((el as unknown as { error: string | null }).error).to.equal('pre-commit hook rejected')
+  })
+})
 
 /**
  * Pinning the refresh EVENT was only half of it. The commit panel outlives a
@@ -237,96 +231,91 @@ describe('gn-commit-panel pins its post-commit refresh to the committed repo', (
  */
 describe('gn-commit-panel pins its post-commit state to the committed repo', () => {
   beforeEach(() => {
-    resetRefOpLocks();
-    invoked.length = 0;
-    refreshes = [];
-    pendingCommit = null;
-    commitFailure = null;
-    uiStore.setState({ toasts: [] });
-  });
+    resetRefOpLocks()
+    invoked.length = 0
+    refreshes = []
+    pendingCommit = null
+    commitFailure = null
+    uiStore.setState({ toasts: [] })
+  })
 
   afterEach(() => {
-    resetRefOpLocks();
-    pendingCommit = null;
-    commitFailure = null;
-    uiStore.setState({ toasts: [] });
-  });
+    resetRefOpLocks()
+    pendingCommit = null
+    commitFailure = null
+    uiStore.setState({ toasts: [] })
+  })
 
   /** Commit in A, switch to B mid-flight and type a draft there, then land. */
   async function commitInAWhileViewingB(el: Panel, bDraft: string): Promise<void> {
-    pendingCommit = makeDeferred();
-    const inFlight = commitOf(el);
+    pendingCommit = makeDeferred()
+    const inFlight = commitOf(el)
 
-    el.repositoryPath = REPO_B;
-    await el.updateComplete;
-    stateOf(el).summary = bDraft;
-    await el.updateComplete;
+    el.repositoryPath = REPO_B
+    await el.updateComplete
+    stateOf(el).summary = bDraft
+    await el.updateComplete
 
-    pendingCommit.resolve(null);
-    await inFlight;
-    await el.updateComplete;
+    pendingCommit.resolve(null)
+    await inFlight
+    await el.updateComplete
   }
 
-  it("leaves the repo now on screen holding its own draft", async () => {
-    const el = await renderPanel();
+  it('leaves the repo now on screen holding its own draft', async () => {
+    const el = await renderPanel()
 
-    await commitInAWhileViewingB(el, 'wip: half-written repo-b message');
+    await commitInAWhileViewingB(el, 'wip: half-written repo-b message')
 
-    expect(stateOf(el).summary, "repo B's draft was never committed").to.equal(
-      'wip: half-written repo-b message'
-    );
-    expect(stateOf(el).success, 'no banner may claim repo B committed').to.equal(null);
+    expect(stateOf(el).summary, "repo B's draft was never committed").to.equal('wip: half-written repo-b message')
+    expect(stateOf(el).success, 'no banner may claim repo B committed').to.equal(null)
     expect(
-      toasts().some((t) => t.startsWith('success:') && t.includes('repo-a')),
-      `the result must name the repo it landed in: ${toasts().join(' | ')}`
-    ).to.equal(true);
-  });
+      toasts().some(t => t.startsWith('success:') && t.includes('repo-a')),
+      `the result must name the repo it landed in: ${toasts().join(' | ')}`,
+    ).to.equal(true)
+  })
 
   it('does not hand the committed message back as a draft on return', async () => {
-    const el = await renderPanel();
+    const el = await renderPanel()
 
-    await commitInAWhileViewingB(el, 'wip: half-written repo-b message');
+    await commitInAWhileViewingB(el, 'wip: half-written repo-b message')
 
-    el.repositoryPath = REPO_A;
-    await el.updateComplete;
+    el.repositoryPath = REPO_A
+    await el.updateComplete
 
-    expect(stateOf(el).summary, 'the committed message must not come back').to.equal('');
-  });
+    expect(stateOf(el).summary, 'the committed message must not come back').to.equal('')
+  })
 
   it('still clears its own fields when the committed repo is the one on screen', async () => {
-    const el = await renderPanel();
+    const el = await renderPanel()
 
-    await commitOf(el);
-    await el.updateComplete;
+    await commitOf(el)
+    await el.updateComplete
 
-    expect(stateOf(el).summary, 'the committed draft is spent').to.equal('');
-    expect(stateOf(el).amend).to.equal(false);
-    expect(stateOf(el).success).to.contain('abc123d');
+    expect(stateOf(el).summary, 'the committed draft is spent').to.equal('')
+    expect(stateOf(el).amend).to.equal(false)
+    expect(stateOf(el).success).to.contain('abc123d')
     expect(
-      toasts().filter((t) => t.startsWith('success:')),
-      'the banner already says it — a toast would double-report'
-    ).to.have.length(0);
-  });
+      toasts().filter(t => t.startsWith('success:')),
+      'the banner already says it — a toast would double-report',
+    ).to.have.length(0)
+  })
 
   it('blames the repo that failed, not the tab now on screen', async () => {
-    const el = await renderPanel();
-    commitFailure = { code: 'COMMAND_ERROR', message: 'pre-commit hook rejected' };
-    pendingCommit = makeDeferred();
+    const el = await renderPanel()
+    commitFailure = { code: 'COMMAND_ERROR', message: 'pre-commit hook rejected' }
+    pendingCommit = makeDeferred()
 
-    const inFlight = commitOf(el);
-    el.repositoryPath = REPO_B;
-    await el.updateComplete;
-    pendingCommit.resolve(null);
-    await inFlight;
-    await el.updateComplete;
+    const inFlight = commitOf(el)
+    el.repositoryPath = REPO_B
+    await el.updateComplete
+    pendingCommit.resolve(null)
+    await inFlight
+    await el.updateComplete
 
-    expect(stateOf(el).error, "repo B's panel must not show repo A's failure").to.equal(null);
+    expect(stateOf(el).error, "repo B's panel must not show repo A's failure").to.equal(null)
     expect(
-      toasts().some(
-        (t) =>
-          t.startsWith('error:') && t.includes('repo-a') && t.includes('pre-commit hook rejected')
-      ),
-      `the failure must name the repo it happened in: ${toasts().join(' | ')}`
-    ).to.equal(true);
-  });
-});
+      toasts().some(t => t.startsWith('error:') && t.includes('repo-a') && t.includes('pre-commit hook rejected')),
+      `the failure must name the repo it happened in: ${toasts().join(' | ')}`,
+    ).to.equal(true)
+  })
+})

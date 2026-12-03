@@ -1,12 +1,7 @@
-import { test, expect, type Page } from '@playwright/test';
-import { SettingsDialogPage } from '../pages/dialogs.page';
-import { setupOpenRepository } from '../fixtures/tauri-mock';
-import {
-  startCommandCaptureWithMocks,
-  findCommand,
-  waitForCommand,
-  injectCommandError,
-} from '../fixtures/test-helpers';
+import { expect, test, type Page } from '@playwright/test'
+import { setupOpenRepository } from '../fixtures/tauri-mock'
+import { findCommand, injectCommandError, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
+import { SettingsDialogPage } from '../pages/dialogs.page'
 
 /**
  * E2E tests for per-client MCP tokens and one-click setup (roadmap 4.2, #612).
@@ -17,18 +12,18 @@ const base = {
   get_mcp_config: { enabled: true, port: 3001, allowedOrigins: [], authToken: 'tok' },
   get_mcp_write_settings: { enabled: false, policies: [] },
   get_pending_mcp_consents: [],
-};
-
-async function openSettings(page: Page) {
-  await new SettingsDialogPage(page).openSection('MCP Server');
 }
 
-const clients = (page: Page) => page.locator('gn-mcp-clients');
+async function openSettings(page: Page) {
+  await new SettingsDialogPage(page).openSection('MCP Server')
+}
+
+const clients = (page: Page) => page.locator('gn-mcp-clients')
 
 test.describe('MCP client tokens', () => {
   test.beforeEach(async ({ page }) => {
-    await setupOpenRepository(page);
-  });
+    await setupOpenRepository(page)
+  })
 
   test('adding a client shows its token once with setup snippets', async ({ page }) => {
     await startCommandCaptureWithMocks(page, {
@@ -38,25 +33,23 @@ test.describe('MCP client tokens', () => {
         client: { id: 'c1', name: 'Claude Code', createdAt: 0, lastUsedAt: null },
         token: 'gnc_e2e_token',
       },
-    });
-    await openSettings(page);
+    })
+    await openSettings(page)
 
-    await clients(page).locator('.client-name-input').fill('Claude Code');
-    await clients(page).locator('.add-client-btn').click();
+    await clients(page).locator('.client-name-input').fill('Claude Code')
+    await clients(page).locator('.add-client-btn').click()
 
-    await expect(clients(page).locator('.snippet')).toContainText(
-      "claude mcp add gitduda -e 'GITDUDA_MCP_TOKEN=gnc_e2e_token' -- npx -y @gitduda/mcp-server",
-    );
-    expect((await findCommand(page, 'create_mcp_client'))[0].args).toEqual({ name: 'Claude Code' });
+    await expect(clients(page).locator('.snippet')).toContainText("claude mcp add gitduda -e 'GITDUDA_MCP_TOKEN=gnc_e2e_token' -- npx -y @gitduda/mcp-server")
+    expect((await findCommand(page, 'create_mcp_client'))[0].args).toEqual({ name: 'Claude Code' })
 
-    await clients(page).locator('.tab[data-kind="cursor"]').click();
-    await expect(clients(page).locator('.snippet')).toContainText('"GITDUDA_MCP_TOKEN": "gnc_e2e_token"');
-    await clients(page).locator('.tab[data-kind="http"]').click();
-    await expect(clients(page).locator('.snippet')).toContainText('"Authorization": "Bearer gnc_e2e_token"');
+    await clients(page).locator('.tab[data-kind="cursor"]').click()
+    await expect(clients(page).locator('.snippet')).toContainText('"GITDUDA_MCP_TOKEN": "gnc_e2e_token"')
+    await clients(page).locator('.tab[data-kind="http"]').click()
+    await expect(clients(page).locator('.snippet')).toContainText('"Authorization": "Bearer gnc_e2e_token"')
 
-    await clients(page).locator('.done-btn').click();
-    await expect(clients(page).locator('.new-token')).toHaveCount(0);
-  });
+    await clients(page).locator('.done-btn').click()
+    await expect(clients(page).locator('.new-token')).toHaveCount(0)
+  })
 
   test('a client can be revoked', async ({ page }) => {
     await startCommandCaptureWithMocks(page, {
@@ -64,26 +57,26 @@ test.describe('MCP client tokens', () => {
       list_mcp_clients: [{ id: 'c7', name: 'Cursor', createdAt: 0, lastUsedAt: null }],
       revoke_mcp_client: null,
       'plugin:dialog|message': 'Ok',
-    });
-    await openSettings(page);
-    await expect(clients(page).locator('.client')).toContainText('Cursor');
+    })
+    await openSettings(page)
+    await expect(clients(page).locator('.client')).toContainText('Cursor')
 
-    await clients(page).locator('.revoke-btn').click();
+    await clients(page).locator('.revoke-btn').click()
 
-    await waitForCommand(page, 'revoke_mcp_client');
-    expect((await findCommand(page, 'revoke_mcp_client'))[0].args).toEqual({ id: 'c7' });
-    await expect(page.locator('.toast.success')).toContainText('Revoked Cursor');
-  });
+    await waitForCommand(page, 'revoke_mcp_client')
+    expect((await findCommand(page, 'revoke_mcp_client'))[0].args).toEqual({ id: 'c7' })
+    await expect(page.locator('.toast.success')).toContainText('Revoked Cursor')
+  })
 
   test('a failure to add a client is reported', async ({ page }) => {
-    await startCommandCaptureWithMocks(page, { ...base, list_mcp_clients: [] });
-    await injectCommandError(page, 'create_mcp_client', 'Failed to save MCP clients: read-only file system');
-    await openSettings(page);
+    await startCommandCaptureWithMocks(page, { ...base, list_mcp_clients: [] })
+    await injectCommandError(page, 'create_mcp_client', 'Failed to save MCP clients: read-only file system')
+    await openSettings(page)
 
-    await clients(page).locator('.client-name-input').fill('VS Code');
-    await clients(page).locator('.add-client-btn').click();
+    await clients(page).locator('.client-name-input').fill('VS Code')
+    await clients(page).locator('.add-client-btn').click()
 
-    await expect(page.locator('.toast.error')).toContainText('read-only file system');
-    await expect(clients(page).locator('.new-token')).toHaveCount(0);
-  });
-});
+    await expect(page.locator('.toast.error')).toContainText('read-only file system')
+    await expect(clients(page).locator('.new-token')).toHaveCount(0)
+  })
+})

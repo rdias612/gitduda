@@ -1,7 +1,7 @@
-import { test, expect, type Page } from '@playwright/test';
-import { setupOpenRepository } from '../fixtures/tauri-mock';
-import { DialogsPage } from '../pages/dialogs.page';
-import { startCommandCaptureWithMocks, findCommand } from '../fixtures/test-helpers';
+import { expect, test, type Page } from '@playwright/test'
+import { setupOpenRepository } from '../fixtures/tauri-mock'
+import { findCommand, startCommandCaptureWithMocks } from '../fixtures/test-helpers'
+import { DialogsPage } from '../pages/dialogs.page'
 
 /**
  * Offline mode, applied to "Sign in with GitHub".
@@ -17,69 +17,64 @@ import { startCommandCaptureWithMocks, findCommand } from '../fixtures/test-help
 interface SettingsStoreWindow {
   __GITDUDA_STORES__?: {
     settingsStore?: {
-      getState: () => { setOfflineMode: (on: boolean) => void };
-    };
-  };
+      getState: () => { setOfflineMode: (on: boolean) => void }
+    }
+  }
 }
 
 async function setOffline(page: Page, on: boolean): Promise<void> {
-  await page.waitForFunction(
-    () =>
-      typeof (window as unknown as SettingsStoreWindow).__GITDUDA_STORES__?.settingsStore !==
-      'undefined',
-  );
-  await page.evaluate((enabled) => {
-    (window as unknown as SettingsStoreWindow)
-      .__GITDUDA_STORES__!.settingsStore!.getState()
-      .setOfflineMode(enabled);
-  }, on);
+  await page.waitForFunction(() => typeof (window as unknown as SettingsStoreWindow).__GITDUDA_STORES__?.settingsStore !== 'undefined')
+  await page.evaluate(enabled => {
+    ;(window as unknown as SettingsStoreWindow).__GITDUDA_STORES__!.settingsStore!.getState().setOfflineMode(enabled)
+  }, on)
 }
 
 async function openGitHubDialog(dialogs: DialogsPage): Promise<void> {
-  await dialogs.commandPalette.open();
-  await dialogs.commandPalette.search('GitHub Integration');
-  await dialogs.commandPalette.executeFirst();
-  await expect(dialogs.github.dialog).toBeVisible();
+  await dialogs.commandPalette.open()
+  await dialogs.commandPalette.search('GitHub Integration')
+  await dialogs.commandPalette.executeFirst()
+  await expect(dialogs.github.dialog).toBeVisible()
 }
 
 test.describe('offline mode refuses an OAuth sign-in before it starts', () => {
-  let dialogs: DialogsPage;
+  let dialogs: DialogsPage
 
   test.beforeEach(async ({ page }) => {
-    dialogs = new DialogsPage(page);
-    await setupOpenRepository(page);
+    dialogs = new DialogsPage(page)
+    await setupOpenRepository(page)
     await startCommandCaptureWithMocks(page, {
       oauth_start_github_device_flow: {
-        deviceCode: 'test-device', userCode: '1234-ABCD', expiresIn: 60, interval: 5,
+        deviceCode: 'test-device',
+        userCode: '1234-ABCD',
+        expiresIn: 60,
+        interval: 5,
       },
-    });
-  });
+    })
+  })
 
   test('the browser is never opened, and the dialog says why', async ({ page }) => {
-    await setOffline(page, true);
-    await openGitHubDialog(dialogs);
+    await setOffline(page, true)
+    await openGitHubDialog(dialogs)
 
-    await dialogs.github.oauthSignInButton.click();
+    await dialogs.github.oauthSignInButton.click()
 
     // The refusal names the setting and where to change it...
-    const message = page.locator('.toast.error, gn-github-dialog .error-message').first();
-    await expect(message).toContainText(/offline mode/i);
-    await expect(message).toContainText(/Settings > Security/i);
+    const message = page.locator('.toast.error, gn-github-dialog .error-message').first()
+    await expect(message).toContainText(/offline mode/i)
+    await expect(message).toContainText(/Settings > Security/i)
 
     // ...and no flow was ever started, so nothing reached the browser.
-    expect(await findCommand(page, 'oauth_start_github_device_flow')).toHaveLength(0);
-    expect(await findCommand(page, 'plugin:shell|open')).toHaveLength(0);
-  });
+    expect(await findCommand(page, 'oauth_start_github_device_flow')).toHaveLength(0)
+    expect(await findCommand(page, 'plugin:shell|open')).toHaveLength(0)
+  })
 
   test('with offline mode off the same button starts the flow', async ({ page }) => {
-    await setOffline(page, false);
-    await openGitHubDialog(dialogs);
+    await setOffline(page, false)
+    await openGitHubDialog(dialogs)
 
-    await dialogs.github.oauthSignInButton.click();
+    await dialogs.github.oauthSignInButton.click()
 
-    await expect
-      .poll(async () => (await findCommand(page, 'oauth_start_github_device_flow')).length)
-      .toBeGreaterThan(0);
-    await expect(page.locator('.toast.error')).toHaveCount(0);
-  });
-});
+    await expect.poll(async () => (await findCommand(page, 'oauth_start_github_device_flow')).length).toBeGreaterThan(0)
+    await expect(page.locator('.toast.error')).toHaveCount(0)
+  })
+})

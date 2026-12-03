@@ -1,8 +1,8 @@
-import { defineConfig, devices } from '@playwright/test';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import path from 'path'
+import { fileURLToPath } from 'url'
+import { defineConfig, devices } from '@playwright/test'
 
-const e2eDir = path.dirname(fileURLToPath(import.meta.url));
+const e2eDir = path.dirname(fileURLToPath(import.meta.url))
 
 export default defineConfig({
   testDir: path.join(e2eDir, 'tests'),
@@ -11,9 +11,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   workers: process.env.CI ? 4 : undefined,
-  reporter: process.env.CI
-    ? [['github'], ['html', { outputFolder: path.join(e2eDir, 'playwright-report'), open: 'never' }]]
-    : [['html', { outputFolder: path.join(e2eDir, 'playwright-report') }]],
+  reporter: process.env.CI ? [['github'], ['html', { outputFolder: path.join(e2eDir, 'playwright-report'), open: 'never' }]] : [['html', { outputFolder: path.join(e2eDir, 'playwright-report') }]],
   timeout: 30000,
 
   use: {
@@ -30,9 +28,7 @@ export default defineConfig({
         // Allow pointing at a preinstalled Chromium (e.g. in CI/sandbox
         // images where the bundled download is skipped) — mirrors the same
         // escape hatch in web-test-runner.config.mjs.
-        ...(process.env.PW_CHROMIUM_PATH
-          ? { launchOptions: { executablePath: process.env.PW_CHROMIUM_PATH } }
-          : {}),
+        ...(process.env.PW_CHROMIUM_PATH ? { launchOptions: { executablePath: process.env.PW_CHROMIUM_PATH } } : {}),
       },
     },
   ],
@@ -43,4 +39,4 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 120000,
   },
-});
+})

@@ -9,13 +9,13 @@
  * follow-up here means the two surfaces cannot drift apart again.
  */
 
-import { showTagDeleteDialog } from '../components/dialogs/gn-tag-delete-dialog.ts';
-import * as gitService from '../services/git.service.ts';
-import { showToast } from '../services/notification.service.ts';
-import { pushTagKey, tryAcquirePush, releasePush, warnRepositoryBusy } from './ref-lock.ts';
+import { showTagDeleteDialog } from '../components/dialogs/gn-tag-delete-dialog.ts'
+import * as gitService from '../services/git.service.ts'
+import { showToast } from '../services/notification.service.ts'
+import { pushTagKey, releasePush, tryAcquirePush, warnRepositoryBusy } from './ref-lock.ts'
 
 export function confirmDeleteTag(tagName: string): Promise<boolean> {
-  return showTagDeleteDialog(tagName);
+  return showTagDeleteDialog(tagName)
 }
 
 /**
@@ -31,16 +31,13 @@ export function confirmDeleteTag(tagName: string): Promise<boolean> {
  * the failure this follow-up exists to prevent. Warn instead.
  */
 export async function offerRemoteTagDelete(repoPath: string, tagName: string): Promise<void> {
-  const remotesResult = await gitService.getRemotes(repoPath);
+  const remotesResult = await gitService.getRemotes(repoPath)
   if (!remotesResult.success) {
-    showToast(
-      `Deleted tag ${tagName} locally, but the remote list could not be read — it may still exist on the remote`,
-      'warning'
-    );
-    return;
+    showToast(`Deleted tag ${tagName} locally, but the remote list could not be read — it may still exist on the remote`, 'warning')
+    return
   }
-  const remotes = remotesResult.data ?? [];
-  if (remotes.length === 0) return;
+  const remotes = remotesResult.data ?? []
+  if (remotes.length === 0) return
   // The remote push_tag targets by default, named so the confirm can say it.
   //
   // A failed resolve is NOT a dead end here: `resolve_push_remote` answers from
@@ -51,35 +48,29 @@ export async function offerRemoteTagDelete(repoPath: string, tagName: string): P
   // local pick this used before — dropping the follow-up would leave the user
   // with no surface at all for deleting the remote tag, and the next fetch
   // would restore it.
-  const remoteResult = await gitService.getPushRemote(repoPath);
-  const remote =
-    remoteResult.success && remoteResult.data
-      ? remoteResult.data
-      : (remotes.find((r) => r.name === 'origin') ?? remotes[0]).name;
+  const remoteResult = await gitService.getPushRemote(repoPath)
+  const remote = remoteResult.success && remoteResult.data ? remoteResult.data : (remotes.find(r => r.name === 'origin') ?? remotes[0]).name
 
   // The SHARED tag-push key: this pushes a refspec for the same ref Push Tag
   // and Force Push Tag push, and it is held across the confirm so neither can
   // move the remote tag out from under the deletion being authorised.
-  const tagKey = pushTagKey(repoPath, tagName);
+  const tagKey = pushTagKey(repoPath, tagName)
   if (!tryAcquirePush(tagKey)) {
-    warnRepositoryBusy();
-    return;
+    warnRepositoryBusy()
+    return
   }
 
   try {
-    const confirmed = await showTagDeleteDialog(tagName, remote);
-    if (!confirmed) return;
+    const confirmed = await showTagDeleteDialog(tagName, remote)
+    if (!confirmed) return
 
-    const result = await gitService.deleteRemoteTag({ path: repoPath, name: tagName, remote });
+    const result = await gitService.deleteRemoteTag({ path: repoPath, name: tagName, remote })
     if (result.success) {
-      showToast(`Deleted tag ${tagName} on ${remote}`, 'success');
+      showToast(`Deleted tag ${tagName} on ${remote}`, 'success')
     } else if (!gitService.isNetworkGateRefusal(result.error)) {
-      showToast(
-        `Failed to delete tag ${tagName} on ${remote}: ${result.error?.message ?? 'Unknown error'}`,
-        'error'
-      );
+      showToast(`Failed to delete tag ${tagName} on ${remote}: ${result.error?.message ?? 'Unknown error'}`, 'error')
     }
   } finally {
-    releasePush(tagKey);
+    releasePush(tagKey)
   }
 }

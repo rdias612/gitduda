@@ -1,73 +1,73 @@
-import type { Page, Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test'
 
 /**
  * Left Panel Page Object
  * Provides access to branches, stashes, and tags
  */
 export class LeftPanelPage {
-  readonly page: Page;
-  readonly panel: Locator;
+  readonly page: Page
+  readonly panel: Locator
 
   // Section headers (for expanding/collapsing)
-  readonly stashesHeader: Locator;
-  readonly tagsHeader: Locator;
+  readonly stashesHeader: Locator
+  readonly tagsHeader: Locator
 
   // Branch list
-  readonly branchList: Locator;
-  readonly localBranches: Locator;
-  readonly remoteBranches: Locator;
-  readonly currentBranch: Locator;
+  readonly branchList: Locator
+  readonly localBranches: Locator
+  readonly remoteBranches: Locator
+  readonly currentBranch: Locator
 
   // Stash list
-  readonly stashList: Locator;
-  readonly stashItems: Locator;
-  readonly stashDetails: Locator;
+  readonly stashList: Locator
+  readonly stashItems: Locator
+  readonly stashDetails: Locator
 
   // Tag list
-  readonly tagList: Locator;
-  readonly tagItems: Locator;
+  readonly tagList: Locator
+  readonly tagItems: Locator
 
   constructor(page: Page) {
-    this.page = page;
-    this.panel = page.locator('gn-left-panel');
+    this.page = page
+    this.panel = page.locator('gn-left-panel')
 
     // Section headers - used to expand/collapse sections
-    this.stashesHeader = page.getByText('Stashes').first();
-    this.tagsHeader = page.getByText('Tags').first();
+    this.stashesHeader = page.getByText('Stashes').first()
+    this.tagsHeader = page.getByText('Tags').first()
 
     // Branch list - use role-based selectors that work with shadow DOM
-    this.branchList = page.locator('gn-branch-list');
+    this.branchList = page.locator('gn-branch-list')
     // Local branches are branch-item elements inside .local-section
-    this.localBranches = this.branchList.locator('.local-section li.branch-item');
+    this.localBranches = this.branchList.locator('.local-section li.branch-item')
     // Remote branches are branch-item elements inside .group (remote groups)
-    this.remoteBranches = this.branchList.locator('.group li.branch-item');
-    this.currentBranch = this.branchList.locator('li.branch-item.active').first();
+    this.remoteBranches = this.branchList.locator('.group li.branch-item')
+    this.currentBranch = this.branchList.locator('li.branch-item.active').first()
 
     // Stash list - the component itself
-    this.stashList = page.locator('gn-stash-list');
+    this.stashList = page.locator('gn-stash-list')
     // Stash items are rendered with stash-item class
-    this.stashItems = this.stashList.locator('.stash-item');
+    this.stashItems = this.stashList.locator('.stash-item')
     // The inline `git stash show` preview, revealed by clicking a stash row
-    this.stashDetails = this.stashList.locator('.stash-details');
+    this.stashDetails = this.stashList.locator('.stash-details')
 
     // Tag list - the component itself
-    this.tagList = page.locator('gn-tag-list');
+    this.tagList = page.locator('gn-tag-list')
     // Tag items are rendered with tag-item class
-    this.tagItems = this.tagList.locator('.tag-item');
+    this.tagItems = this.tagList.locator('.tag-item')
   }
 
   /**
    * Expand the stashes section
    */
   async expandStashes(): Promise<void> {
-    await this.stashesHeader.click();
+    await this.stashesHeader.click()
   }
 
   /**
    * Expand the tags section
    */
   async expandTags(): Promise<void> {
-    await this.tagsHeader.click();
+    await this.tagsHeader.click()
   }
 
   /**
@@ -75,7 +75,7 @@ export class LeftPanelPage {
    */
   getBranch(name: string): Locator {
     // Search within the branch list component by title attribute (shorthand name)
-    return this.branchList.locator(`li.branch-item[title="${name}"]`);
+    return this.branchList.locator(`li.branch-item[title="${name}"]`)
   }
 
   /**
@@ -83,32 +83,32 @@ export class LeftPanelPage {
    */
   async expandRemote(remoteName: string): Promise<void> {
     // Wait for branch list to be visible
-    await this.branchList.waitFor({ state: 'visible' });
+    await this.branchList.waitFor({ state: 'visible' })
 
     // Wait for branches to be loaded by checking that the "Loading branches..." text is gone.
     // Use Playwright locators which auto-pierce shadow DOM.
-    const loadingIndicator = this.branchList.locator('.loading');
+    const loadingIndicator = this.branchList.locator('.loading')
     await loadingIndicator.waitFor({ state: 'hidden', timeout: 10000 }).catch(() => {
       // If loading indicator was never present (already loaded), that's fine
-    });
+    })
 
     // The component auto-expands remote groups in loadBranches().
     // Check if remote branch items are already visible using Playwright locators.
     // With shorthand names, remote branches have titles like "origin/feature-x"
-    const remoteBranchItems = this.branchList.locator(`li.branch-item[title^="${remoteName}/"]`);
-    const itemCount = await remoteBranchItems.count().catch(() => 0);
+    const remoteBranchItems = this.branchList.locator(`li.branch-item[title^="${remoteName}/"]`)
+    const itemCount = await remoteBranchItems.count().catch(() => 0)
 
     if (itemCount === 0) {
       // Try clicking the group header that contains the remote name
       // Group headers have class .group-name containing the remote name text
-      const groupHeader = this.branchList.locator('.group-header', { has: this.page.locator(`.group-name:text("${remoteName}")`) });
-      const headerCount = await groupHeader.count();
+      const groupHeader = this.branchList.locator('.group-header', { has: this.page.locator(`.group-name:text("${remoteName}")`) })
+      const headerCount = await groupHeader.count()
       if (headerCount > 0) {
-        await groupHeader.first().click();
+        await groupHeader.first().click()
       }
 
       // Wait for remote branch items to appear
-      await remoteBranchItems.first().waitFor({ state: 'visible', timeout: 10000 });
+      await remoteBranchItems.first().waitFor({ state: 'visible', timeout: 10000 })
     }
   }
 
@@ -120,63 +120,63 @@ export class LeftPanelPage {
   getRemoteBranch(remoteName: string, shorthand: string): Locator {
     // Remote branches are <li> elements with title="${remoteName}/${shorthand}"
     // The title attribute contains the shorthand branch name
-    return this.branchList.locator(`li.branch-item[title="${remoteName}/${shorthand}"]`);
+    return this.branchList.locator(`li.branch-item[title="${remoteName}/${shorthand}"]`)
   }
 
   /**
    * Click on a branch to checkout
    */
   async checkoutBranch(name: string): Promise<void> {
-    await this.getBranch(name).click();
+    await this.getBranch(name).click()
   }
 
   /**
    * Right-click a branch to open context menu
    */
   async openBranchContextMenu(name: string): Promise<void> {
-    await this.getBranch(name).click({ button: 'right' });
+    await this.getBranch(name).click({ button: 'right' })
   }
 
   /**
    * Get a stash item by index
    */
   getStash(index: number): Locator {
-    return this.stashItems.nth(index);
+    return this.stashItems.nth(index)
   }
 
   /**
    * Get a tag by name
    */
   getTag(name: string): Locator {
-    return this.tagItems.filter({ hasText: name });
+    return this.tagItems.filter({ hasText: name })
   }
 
   /**
    * Check if panel is visible
    */
   async isVisible(): Promise<boolean> {
-    return this.panel.isVisible();
+    return this.panel.isVisible()
   }
 
   /**
    * Count local branches
    */
   async getLocalBranchCount(): Promise<number> {
-    return this.localBranches.count();
+    return this.localBranches.count()
   }
 
   /**
    * Count stashes
    */
   async getStashCount(): Promise<number> {
-    return this.stashItems.count();
+    return this.stashItems.count()
   }
 
   /**
    * Count tags
    */
   async getTagCount(): Promise<number> {
-    return this.tagItems.count();
+    return this.tagItems.count()
   }
 }
 
@@ -185,102 +185,102 @@ export class LeftPanelPage {
  * Provides access to History, Changes, and their controls.
  */
 export class RightPanelPage {
-  readonly page: Page;
-  readonly panel: Locator;
+  readonly page: Page
+  readonly panel: Locator
 
   // Tabs
-  readonly changesTab: Locator;
-  readonly detailsTab: Locator;
-  readonly analyticsTab: Locator;
+  readonly changesTab: Locator
+  readonly detailsTab: Locator
+  readonly analyticsTab: Locator
 
   // Analytics panel
-  readonly analyticsPanel: Locator;
+  readonly analyticsPanel: Locator
 
   // File status (Changes tab)
-  readonly fileStatus: Locator;
-  readonly stagedSection: Locator;
-  readonly unstagedSection: Locator;
-  readonly stagedFiles: Locator;
-  readonly unstagedFiles: Locator;
+  readonly fileStatus: Locator
+  readonly stagedSection: Locator
+  readonly unstagedSection: Locator
+  readonly stagedFiles: Locator
+  readonly unstagedFiles: Locator
 
   // Stage/unstage buttons
-  readonly stageAllButton: Locator;
-  readonly unstageAllButton: Locator;
+  readonly stageAllButton: Locator
+  readonly unstageAllButton: Locator
 
   // Commit panel
-  readonly commitPanel: Locator;
-  readonly commitMessage: Locator;
-  readonly commitButton: Locator;
-  readonly aiGenerateButton: Locator;
-  readonly commitResizeHandle: Locator;
+  readonly commitPanel: Locator
+  readonly commitMessage: Locator
+  readonly commitButton: Locator
+  readonly aiGenerateButton: Locator
+  readonly commitResizeHandle: Locator
 
   // Commit details (Details tab)
-  readonly commitDetails: Locator;
-  readonly commitSha: Locator;
-  readonly commitAuthor: Locator;
-  readonly commitDate: Locator;
-  readonly commitFilesChanged: Locator;
+  readonly commitDetails: Locator
+  readonly commitSha: Locator
+  readonly commitAuthor: Locator
+  readonly commitDate: Locator
+  readonly commitFilesChanged: Locator
 
   constructor(page: Page) {
-    this.page = page;
-    this.panel = page.locator('gn-changes-panel');
+    this.page = page
+    this.panel = page.locator('gn-changes-panel')
 
-    this.changesTab = page.locator('#changes-tab');
-    this.detailsTab = page.locator('#history-tab');
-    this.analyticsTab = page.locator('#analytics-tab');
+    this.changesTab = page.locator('#changes-tab')
+    this.detailsTab = page.locator('#history-tab')
+    this.analyticsTab = page.locator('#analytics-tab')
 
     // Analytics panel
-    this.analyticsPanel = page.locator('gn-analytics-panel');
+    this.analyticsPanel = page.locator('gn-analytics-panel')
 
     // File status - use accessible selectors
-    this.fileStatus = page.locator('gn-file-status');
+    this.fileStatus = page.locator('gn-file-status')
     // Staged section - look for the section containing "Staged" text
-    this.stagedSection = page.locator('gn-file-status').filter({ hasText: 'Staged' });
+    this.stagedSection = page.locator('gn-file-status').filter({ hasText: 'Staged' })
     // Unstaged section contains "Changes" header (not to be confused with tab)
-    this.unstagedSection = page.locator('gn-file-status');
+    this.unstagedSection = page.locator('gn-file-status')
     // Files are listitem elements within gn-file-status (to avoid matching left panel branches)
-    this.stagedFiles = page.locator('gn-file-status').getByRole('listitem');
-    this.unstagedFiles = page.locator('gn-file-status').getByRole('listitem');
+    this.stagedFiles = page.locator('gn-file-status').getByRole('listitem')
+    this.unstagedFiles = page.locator('gn-file-status').getByRole('listitem')
 
     // Stage/unstage buttons - use accessible roles with exact match to avoid ambiguity
-    this.stageAllButton = page.getByRole('button', { name: 'Stage all files', exact: true });
-    this.unstageAllButton = page.getByRole('button', { name: 'Unstage all files', exact: true });
+    this.stageAllButton = page.getByRole('button', { name: 'Stage all files', exact: true })
+    this.unstageAllButton = page.getByRole('button', { name: 'Unstage all files', exact: true })
 
     // Commit panel - use getByRole for accessible elements
-    this.commitPanel = page.locator('gn-commit-panel');
-    this.commitMessage = page.getByRole('textbox', { name: /Summary/i });
-    this.commitButton = page.getByRole('button', { name: 'Commit', exact: true });
+    this.commitPanel = page.locator('gn-commit-panel')
+    this.commitMessage = page.getByRole('textbox', { name: /Summary/i })
+    this.commitButton = page.getByRole('button', { name: 'Commit', exact: true })
     // AI generate button - use class selector for reliability (text varies: "Generate with AI" or "Configure AI")
-    this.aiGenerateButton = page.locator('gn-commit-panel .generate-btn');
-    this.commitResizeHandle = this.panel.locator('.commit-resize-handle');
+    this.aiGenerateButton = page.locator('gn-commit-panel .generate-btn')
+    this.commitResizeHandle = this.panel.locator('.commit-resize-handle')
 
     // Commit details - gn-commit-details component
-    this.commitDetails = page.locator('gn-commit-details');
-    this.commitSha = this.commitDetails.locator('.commit-sha');
-    this.commitAuthor = this.commitDetails.locator('.commit-author');
-    this.commitDate = this.commitDetails.locator('.commit-date');
-    this.commitFilesChanged = this.commitDetails.locator('.file-item');
+    this.commitDetails = page.locator('gn-commit-details')
+    this.commitSha = this.commitDetails.locator('.commit-sha')
+    this.commitAuthor = this.commitDetails.locator('.commit-author')
+    this.commitDate = this.commitDetails.locator('.commit-date')
+    this.commitFilesChanged = this.commitDetails.locator('.file-item')
   }
 
   /**
    * Switch to Changes tab
    */
   async switchToChanges(): Promise<void> {
-    await this.changesTab.click();
+    await this.changesTab.click()
   }
 
   /**
    * Switch to Details tab
    */
   async switchToDetails(): Promise<void> {
-    await this.detailsTab.click();
+    await this.detailsTab.click()
   }
 
   /**
    * Switch to Analytics tab
    */
   async switchToAnalytics(): Promise<void> {
-    await this.analyticsTab.click();
+    await this.analyticsTab.click()
   }
 
   /**
@@ -288,7 +288,7 @@ export class RightPanelPage {
    */
   getUnstagedFile(path: string): Locator {
     // File items are <li> elements with title="<path>" within gn-file-status
-    return this.page.locator(`gn-file-status li.file-item[title="${path}"]`);
+    return this.page.locator(`gn-file-status li.file-item[title="${path}"]`)
   }
 
   /**
@@ -296,56 +296,56 @@ export class RightPanelPage {
    */
   getStagedFile(path: string): Locator {
     // File items are <li> elements with title="<path>" within gn-file-status
-    return this.page.locator(`gn-file-status li.file-item[title="${path}"]`);
+    return this.page.locator(`gn-file-status li.file-item[title="${path}"]`)
   }
 
   /**
    * Stage a specific file
    */
   async stageFile(path: string): Promise<void> {
-    const file = this.getUnstagedFile(path);
+    const file = this.getUnstagedFile(path)
     // Hover first to reveal the file action buttons (hidden until hover)
-    await file.hover();
-    await file.locator('.stage-btn, button[title="Stage"]').click();
+    await file.hover()
+    await file.locator('.stage-btn, button[title="Stage"]').click()
   }
 
   /**
    * Unstage a specific file
    */
   async unstageFile(path: string): Promise<void> {
-    const file = this.getStagedFile(path);
+    const file = this.getStagedFile(path)
     // Hover first to reveal the file action buttons (hidden until hover)
-    await file.hover();
-    await file.locator('.unstage-btn, button[title="Unstage"]').click();
+    await file.hover()
+    await file.locator('.unstage-btn, button[title="Unstage"]').click()
   }
 
   /**
    * Stage all files
    */
   async stageAll(): Promise<void> {
-    await this.stageAllButton.click();
+    await this.stageAllButton.click()
   }
 
   /**
    * Unstage all files
    */
   async unstageAll(): Promise<void> {
-    await this.unstageAllButton.click();
+    await this.unstageAllButton.click()
   }
 
   /**
    * Enter commit message and commit
    */
   async commit(message: string): Promise<void> {
-    await this.commitMessage.fill(message);
-    await this.commitButton.click();
+    await this.commitMessage.fill(message)
+    await this.commitButton.click()
   }
 
   /**
    * Click the AI generate button
    */
   async generateCommitMessage(): Promise<void> {
-    await this.aiGenerateButton.click();
+    await this.aiGenerateButton.click()
   }
 
   /**
@@ -361,11 +361,14 @@ export class RightPanelPage {
    * site at once instead of adding a wait to each of the ~57 of them.
    */
   private async waitForFileStatusSettled(): Promise<void> {
-    const panel = this.page.locator('gn-file-status');
-    if ((await panel.count()) === 0) return;
-    await panel.locator('.loading').waitFor({ state: 'detached', timeout: 10000 }).catch(() => {
-      // Never rendered a loading state at all — nothing to wait for.
-    });
+    const panel = this.page.locator('gn-file-status')
+    if ((await panel.count()) === 0) return
+    await panel
+      .locator('.loading')
+      .waitFor({ state: 'detached', timeout: 10000 })
+      .catch(() => {
+        // Never rendered a loading state at all — nothing to wait for.
+      })
   }
 
   /**
@@ -374,17 +377,17 @@ export class RightPanelPage {
   async getStagedCount(): Promise<number> {
     // The staged section has a .section-count showing the number of staged files
     // The section structure is: .section-header > .section-title "Staged" + .section-count "N"
-    await this.waitForFileStatusSettled();
+    await this.waitForFileStatusSettled()
     try {
-      const stagedSection = this.fileStatus.locator('.section-header[aria-label^="Staged changes,"]');
-      const isVisible = await stagedSection.isVisible({ timeout: 1000 });
-      if (!isVisible) return 0;
+      const stagedSection = this.fileStatus.locator('.section-header[aria-label^="Staged changes,"]')
+      const isVisible = await stagedSection.isVisible({ timeout: 1000 })
+      if (!isVisible) return 0
 
       // Get the count from the .section-count element
-      const countText = await stagedSection.locator('.section-count').textContent();
-      return parseInt(countText || '0', 10);
+      const countText = await stagedSection.locator('.section-count').textContent()
+      return parseInt(countText || '0', 10)
     } catch {
-      return 0;
+      return 0
     }
   }
 
@@ -394,16 +397,16 @@ export class RightPanelPage {
   async getUnstagedCount(): Promise<number> {
     // The unstaged section shows its total in .section-count.
     // When there are no files, the section might not exist
-    await this.waitForFileStatusSettled();
+    await this.waitForFileStatusSettled()
     try {
-      const changesSection = this.fileStatus.locator('.section-header[aria-label^="Unstaged changes,"]');
-      const isVisible = await changesSection.isVisible({ timeout: 1000 });
-      if (!isVisible) return 0;
+      const changesSection = this.fileStatus.locator('.section-header[aria-label^="Unstaged changes,"]')
+      const isVisible = await changesSection.isVisible({ timeout: 1000 })
+      if (!isVisible) return 0
 
-      const countText = await changesSection.locator('.section-count').textContent();
-      return parseInt(countText || '0', 10);
+      const countText = await changesSection.locator('.section-count').textContent()
+      return parseInt(countText || '0', 10)
     } catch {
-      return 0;
+      return 0
     }
   }
 
@@ -411,22 +414,22 @@ export class RightPanelPage {
    * Check if commit button is enabled
    */
   async isCommitEnabled(): Promise<boolean> {
-    return this.commitButton.isEnabled();
+    return this.commitButton.isEnabled()
   }
 
   /**
    * Click on a file to open diff view
    */
   async openFileDiff(path: string): Promise<void> {
-    const file = this.getUnstagedFile(path).or(this.getStagedFile(path));
-    await file.click();
+    const file = this.getUnstagedFile(path).or(this.getStagedFile(path))
+    await file.click()
   }
 
   /**
    * Check if panel is visible
    */
   async isVisible(): Promise<boolean> {
-    return this.panel.isVisible();
+    return this.panel.isVisible()
   }
 }
 
@@ -435,84 +438,84 @@ export class RightPanelPage {
  * Provides access to the commit graph canvas
  */
 export class GraphPanelPage {
-  readonly page: Page;
-  readonly canvas: Locator;
-  readonly diffOverlay: Locator;
-  readonly blameOverlay: Locator;
+  readonly page: Page
+  readonly canvas: Locator
+  readonly diffOverlay: Locator
+  readonly blameOverlay: Locator
 
   constructor(page: Page) {
-    this.page = page;
-    this.canvas = page.locator('gn-graph-canvas');
-    this.diffOverlay = page.locator('gn-diff-view:visible');
-    this.blameOverlay = page.locator('gn-blame-view');
+    this.page = page
+    this.canvas = page.locator('gn-graph-canvas')
+    this.diffOverlay = page.locator('gn-diff-view:visible')
+    this.blameOverlay = page.locator('gn-blame-view')
   }
 
   /**
    * Check if graph canvas is visible
    */
   async isVisible(): Promise<boolean> {
-    return this.canvas.isVisible();
+    return this.canvas.isVisible()
   }
 
   /**
    * Check if diff overlay is visible
    */
   async isDiffVisible(): Promise<boolean> {
-    return this.diffOverlay.isVisible();
+    return this.diffOverlay.isVisible()
   }
 
   /**
    * Close diff overlay
    */
   async closeDiff(): Promise<void> {
-    await this.page.keyboard.press('Escape');
-    await this.diffOverlay.waitFor({ state: 'hidden' });
+    await this.page.keyboard.press('Escape')
+    await this.diffOverlay.waitFor({ state: 'hidden' })
   }
 
   /**
    * Check if blame overlay is visible
    */
   async isBlameVisible(): Promise<boolean> {
-    return this.blameOverlay.isVisible();
+    return this.blameOverlay.isVisible()
   }
 
   /**
    * Close blame overlay
    */
   async closeBlame(): Promise<void> {
-    await this.page.keyboard.press('Escape');
-    await this.blameOverlay.waitFor({ state: 'hidden' });
+    await this.page.keyboard.press('Escape')
+    await this.blameOverlay.waitFor({ state: 'hidden' })
   }
 
   /**
    * Navigate commits with keyboard
    */
   async navigateDown(): Promise<void> {
-    await this.canvas.focus();
-    await this.page.keyboard.press('ArrowDown');
+    await this.canvas.focus()
+    await this.page.keyboard.press('ArrowDown')
   }
 
   /**
    * Navigate commits with keyboard
    */
   async navigateUp(): Promise<void> {
-    await this.canvas.focus();
-    await this.page.keyboard.press('ArrowUp');
+    await this.canvas.focus()
+    await this.page.keyboard.press('ArrowUp')
   }
 
   /**
    * Navigate to first commit
    */
   async navigateToFirst(): Promise<void> {
-    await this.canvas.focus();
-    await this.page.keyboard.press('Home');
+    await this.canvas.focus()
+    await this.page.keyboard.press('Home')
   }
 
   /**
    * Navigate to last commit
    */
   async navigateToLast(): Promise<void> {
-    await this.canvas.focus();
-    await this.page.keyboard.press('End');
+    await this.canvas.focus()
+    await this.page.keyboard.press('End')
   }
 }

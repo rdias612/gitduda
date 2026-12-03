@@ -3,17 +3,17 @@
  * Persisted user preferences and application settings
  */
 
-import { createStore } from 'zustand/vanilla';
-import { persist } from 'zustand/middleware';
-import type { DiffWhitespaceMode } from '../types/api.types.ts';
-import { msg } from '@lit/localize';
-import { detectSystemLocale, resolveLocale, setAppLocale, type Locale } from '../i18n/index.ts';
+import { msg } from '@lit/localize'
+import { persist } from 'zustand/middleware'
+import { createStore } from 'zustand/vanilla'
+import { detectSystemLocale, resolveLocale, setAppLocale, type Locale } from '../i18n/index.ts'
+import type { DiffWhitespaceMode } from '../types/api.types.ts'
 
-export type Theme = 'dark' | 'light' | 'system';
-export type FontSize = 'small' | 'medium' | 'large';
-export type Density = 'compact' | 'comfortable' | 'spacious';
-export type HistoryLayout = 'stacked' | 'classic';
-export type GraphColorScheme = 'default' | 'pastel' | 'vibrant' | 'monochrome' | 'high-contrast';
+export type Theme = 'dark' | 'light' | 'system'
+export type FontSize = 'small' | 'medium' | 'large'
+export type Density = 'compact' | 'comfortable' | 'spacious'
+export type HistoryLayout = 'stacked' | 'classic'
+export type GraphColorScheme = 'default' | 'pastel' | 'vibrant' | 'monochrome' | 'high-contrast'
 
 /**
  * Bounds for `diffContextLines`. git's own default is 3; 20 is plenty of
@@ -21,23 +21,23 @@ export type GraphColorScheme = 'default' | 'pastel' | 'vibrant' | 'monochrome' |
  * asking the backend to render most of the file. The backend has no
  * "whole file" context option, so neither does the UI.
  */
-export const MIN_DIFF_CONTEXT_LINES = 0;
-export const MAX_DIFF_CONTEXT_LINES = 20;
+export const MIN_DIFF_CONTEXT_LINES = 0
+export const MAX_DIFF_CONTEXT_LINES = 20
 
 /** Clamp any user- or storage-supplied context-line value into range. */
 export function clampDiffContextLines(value: number): number {
-  if (!Number.isFinite(value)) return 3;
-  return Math.min(MAX_DIFF_CONTEXT_LINES, Math.max(MIN_DIFF_CONTEXT_LINES, Math.trunc(value)));
+  if (!Number.isFinite(value)) return 3
+  return Math.min(MAX_DIFF_CONTEXT_LINES, Math.max(MIN_DIFF_CONTEXT_LINES, Math.trunc(value)))
 }
 
-export const MIN_COMMIT_SUBJECT_LIMIT = 50;
-export const MAX_COMMIT_SUBJECT_LIMIT = 120;
-export const DEFAULT_COMMIT_SUBJECT_LIMIT = 72;
+export const MIN_COMMIT_SUBJECT_LIMIT = 50
+export const MAX_COMMIT_SUBJECT_LIMIT = 120
+export const DEFAULT_COMMIT_SUBJECT_LIMIT = 72
 
 /** Clamp any user- or storage-supplied commit subject length limit into range. */
 export function clampCommitSubjectLimit(value: number): number {
-  if (!Number.isFinite(value)) return DEFAULT_COMMIT_SUBJECT_LIMIT;
-  return Math.min(MAX_COMMIT_SUBJECT_LIMIT, Math.max(MIN_COMMIT_SUBJECT_LIMIT, Math.trunc(value)));
+  if (!Number.isFinite(value)) return DEFAULT_COMMIT_SUBJECT_LIMIT
+  return Math.min(MAX_COMMIT_SUBJECT_LIMIT, Math.max(MIN_COMMIT_SUBJECT_LIMIT, Math.trunc(value)))
 }
 
 /**
@@ -53,7 +53,7 @@ export const DIFF_WHITESPACE_MODES: { value: DiffWhitespaceMode; label: string }
   { value: 'eol', label: 'Ignore trailing whitespace' },
   { value: 'change', label: 'Ignore whitespace changes' },
   { value: 'all', label: 'Ignore all whitespace' },
-];
+]
 
 /**
  * The whitespace modes with their labels in the ACTIVE locale.
@@ -69,80 +69,80 @@ export function getDiffWhitespaceModes(): { value: DiffWhitespaceMode; label: st
     { value: 'eol', label: msg('Ignore trailing whitespace') },
     { value: 'change', label: msg('Ignore whitespace changes') },
     { value: 'all', label: msg('Ignore all whitespace') },
-  ];
+  ]
 }
 
 /** What happens when a push would publish possible secrets. */
-export type PushGuardrailMode = 'off' | 'warn' | 'block';
+export type PushGuardrailMode = 'off' | 'warn' | 'block'
 /** Which pushes the guardrail scans. */
-export type PushGuardrailScope = 'agent' | 'all';
+export type PushGuardrailScope = 'agent' | 'all'
 
 export interface SettingsState {
   // Appearance
-  language: Locale;
-  theme: Theme;
-  fontSize: FontSize;
-  fontFamily: string;
-  density: Density;
-  historyLayout: HistoryLayout;
+  language: Locale
+  theme: Theme
+  fontSize: FontSize
+  fontFamily: string
+  density: Density
+  historyLayout: HistoryLayout
 
   // Git defaults
-  defaultBranchName: string;
-  defaultClonePath: string;
+  defaultBranchName: string
+  defaultClonePath: string
 
   // Graph settings
-  showAvatars: boolean;
-  showCommitSize: boolean;
-  showAuthorColumn: boolean;
-  showDateColumn: boolean;
-  showMinimap: boolean;
-  graphRowHeight: number;
-  graphColorScheme: GraphColorScheme;
+  showAvatars: boolean
+  showCommitSize: boolean
+  showAuthorColumn: boolean
+  showDateColumn: boolean
+  showMinimap: boolean
+  graphRowHeight: number
+  graphColorScheme: GraphColorScheme
   // False once the user picks a scheme themselves. While true the scheme
   // follows the OS: high contrast / forced colours select the high-contrast
   // palette, and turning them off puts it back to the default palette.
-  graphColorSchemeAuto: boolean;
+  graphColorSchemeAuto: boolean
   // Whether the OS currently reports forced colours or a preference for more
   // contrast. Derived from matchMedia at startup and on every change, never a
   // user setting.
-  systemHighContrast: boolean;
+  systemHighContrast: boolean
 
   // Diff settings
-  diffContextLines: number;
-  wordWrap: boolean;
+  diffContextLines: number
+  wordWrap: boolean
   /** Whitespace mode sent to the diff commands ('none' shows every change). */
-  diffIgnoreWhitespace: DiffWhitespaceMode;
+  diffIgnoreWhitespace: DiffWhitespaceMode
 
   // Behavior
-  autoFetchInterval: number; // 0 = disabled, in minutes
-  fetchOnFocus: boolean; // Fetch when window regains focus
-  confirmBeforeDiscard: boolean;
-  openLastRepository: boolean;
-  autoStashOnCheckout: boolean; // Automatically stash/pop when switching branches
-  alwaysSignOff: boolean; // Start every new commit message with Sign off enabled
-  commitSubjectLimit: number; // Soft recommended character limit for commit subject lines
+  autoFetchInterval: number // 0 = disabled, in minutes
+  fetchOnFocus: boolean // Fetch when window regains focus
+  confirmBeforeDiscard: boolean
+  openLastRepository: boolean
+  autoStashOnCheckout: boolean // Automatically stash/pop when switching branches
+  alwaysSignOff: boolean // Start every new commit message with Sign off enabled
+  commitSubjectLimit: number // Soft recommended character limit for commit subject lines
 
   // Branch settings
-  staleBranchDays: number; // Days without commits before a branch is considered stale (0 = disabled)
+  staleBranchDays: number // Days without commits before a branch is considered stale (0 = disabled)
 
   // Agent guardrails: scan what a push publishes for secrets first.
-  pushGuardrail: PushGuardrailMode;
+  pushGuardrail: PushGuardrailMode
   /** Which pushes are scanned: branches matching agentBranchPattern, or all. */
-  pushGuardrailScope: PushGuardrailScope;
+  pushGuardrailScope: PushGuardrailScope
   /** Comma-separated globs naming agent branches, e.g. "agent/*". */
-  agentBranchPattern: string;
+  agentBranchPattern: string
 
   // Network settings
-  networkOperationTimeout: number; // Seconds before network operations time out (0 = disabled)
+  networkOperationTimeout: number // Seconds before network operations time out (0 = disabled)
 
   // Security & Privacy
-  offlineMode: boolean;           // Block all network operations
-  confirmNetworkOps: boolean;     // Prompt before fetch/push/pull
-  remoteAllowlist: string[];      // If non-empty, only these domains are allowed
+  offlineMode: boolean // Block all network operations
+  confirmNetworkOps: boolean // Prompt before fetch/push/pull
+  remoteAllowlist: string[] // If non-empty, only these domains are allowed
 
   // System tray & notifications
-  minimizeToTray: boolean;
-  showNativeNotifications: boolean;
+  minimizeToTray: boolean
+  showNativeNotifications: boolean
 
   // Actions
   /**
@@ -150,43 +150,43 @@ export interface SettingsState {
    * demand; resolves with the locale that actually ended up rendering, which is
    * the previous one when the templates could not be loaded.
    */
-  setLanguage: (locale: string) => Promise<Locale>;
-  setTheme: (theme: Theme) => void;
-  setFontSize: (size: FontSize) => void;
-  setFontFamily: (family: string) => void;
-  setDensity: (density: Density) => void;
-  setHistoryLayout: (layout: HistoryLayout) => void;
-  setGraphColorScheme: (scheme: GraphColorScheme) => void;
-  applySystemContrast: (highContrast: boolean) => void;
-  setDefaultBranchName: (name: string) => void;
-  setDefaultClonePath: (path: string) => void;
-  setShowAvatars: (show: boolean) => void;
-  setShowCommitSize: (show: boolean) => void;
-  setShowAuthorColumn: (show: boolean) => void;
-  setShowDateColumn: (show: boolean) => void;
-  setShowMinimap: (show: boolean) => void;
-  setGraphRowHeight: (height: number) => void;
-  setDiffContextLines: (lines: number) => void;
-  setWordWrap: (wrap: boolean) => void;
-  setDiffIgnoreWhitespace: (mode: DiffWhitespaceMode) => void;
-  setAutoFetchInterval: (minutes: number) => void;
-  setFetchOnFocus: (enabled: boolean) => void;
-  setConfirmBeforeDiscard: (confirm: boolean) => void;
-  setOpenLastRepository: (open: boolean) => void;
-  setAutoStashOnCheckout: (enabled: boolean) => void;
-  setAlwaysSignOff: (enabled: boolean) => void;
-  setCommitSubjectLimit: (limit: number) => void;
-  setStaleBranchDays: (days: number) => void;
-  setPushGuardrail: (mode: PushGuardrailMode) => void;
-  setPushGuardrailScope: (scope: PushGuardrailScope) => void;
-  setAgentBranchPattern: (pattern: string) => void;
-  setNetworkOperationTimeout: (timeout: number) => void;
-  setOfflineMode: (enabled: boolean) => void;
-  setConfirmNetworkOps: (enabled: boolean) => void;
-  setRemoteAllowlist: (domains: string[]) => void;
-  setMinimizeToTray: (enabled: boolean) => void;
-  setShowNativeNotifications: (enabled: boolean) => void;
-  resetToDefaults: () => void;
+  setLanguage: (locale: string) => Promise<Locale>
+  setTheme: (theme: Theme) => void
+  setFontSize: (size: FontSize) => void
+  setFontFamily: (family: string) => void
+  setDensity: (density: Density) => void
+  setHistoryLayout: (layout: HistoryLayout) => void
+  setGraphColorScheme: (scheme: GraphColorScheme) => void
+  applySystemContrast: (highContrast: boolean) => void
+  setDefaultBranchName: (name: string) => void
+  setDefaultClonePath: (path: string) => void
+  setShowAvatars: (show: boolean) => void
+  setShowCommitSize: (show: boolean) => void
+  setShowAuthorColumn: (show: boolean) => void
+  setShowDateColumn: (show: boolean) => void
+  setShowMinimap: (show: boolean) => void
+  setGraphRowHeight: (height: number) => void
+  setDiffContextLines: (lines: number) => void
+  setWordWrap: (wrap: boolean) => void
+  setDiffIgnoreWhitespace: (mode: DiffWhitespaceMode) => void
+  setAutoFetchInterval: (minutes: number) => void
+  setFetchOnFocus: (enabled: boolean) => void
+  setConfirmBeforeDiscard: (confirm: boolean) => void
+  setOpenLastRepository: (open: boolean) => void
+  setAutoStashOnCheckout: (enabled: boolean) => void
+  setAlwaysSignOff: (enabled: boolean) => void
+  setCommitSubjectLimit: (limit: number) => void
+  setStaleBranchDays: (days: number) => void
+  setPushGuardrail: (mode: PushGuardrailMode) => void
+  setPushGuardrailScope: (scope: PushGuardrailScope) => void
+  setAgentBranchPattern: (pattern: string) => void
+  setNetworkOperationTimeout: (timeout: number) => void
+  setOfflineMode: (enabled: boolean) => void
+  setConfirmNetworkOps: (enabled: boolean) => void
+  setRemoteAllowlist: (domains: string[]) => void
+  setMinimizeToTray: (enabled: boolean) => void
+  setShowNativeNotifications: (enabled: boolean) => void
+  resetToDefaults: () => void
 }
 
 const defaultSettings = {
@@ -241,11 +241,11 @@ const defaultSettings = {
   remoteAllowlist: [] as string[],
   minimizeToTray: false,
   showNativeNotifications: true,
-};
+}
 
-const LEGACY_DIFF_WORD_WRAP_KEY = 'gitduda-diff-word-wrap';
-const LEGACY_GRAPH_OPTIONAL_COLUMNS_KEY = 'gitduda-graph-optional-columns';
-const LEGACY_GRAPH_MINIMAP_KEY = 'gitduda-graph-minimap';
+const LEGACY_DIFF_WORD_WRAP_KEY = 'gitduda-diff-word-wrap'
+const LEGACY_GRAPH_OPTIONAL_COLUMNS_KEY = 'gitduda-graph-optional-columns'
+const LEGACY_GRAPH_MINIMAP_KEY = 'gitduda-graph-minimap'
 
 /**
  * The diff view used to keep word wrap in its own localStorage key, and its
@@ -254,15 +254,15 @@ const LEGACY_GRAPH_MINIMAP_KEY = 'gitduda-graph-minimap';
  * so adopt it once, then drop it.
  */
 function adoptLegacyDiffWordWrap(state: SettingsState): void {
-  let legacy: string | null;
+  let legacy: string | null
   try {
-    legacy = localStorage.getItem(LEGACY_DIFF_WORD_WRAP_KEY);
-    if (legacy === null) return;
-    localStorage.removeItem(LEGACY_DIFF_WORD_WRAP_KEY);
+    legacy = localStorage.getItem(LEGACY_DIFF_WORD_WRAP_KEY)
+    if (legacy === null) return
+    localStorage.removeItem(LEGACY_DIFF_WORD_WRAP_KEY)
   } catch {
-    return; // Storage unavailable — nothing to carry over.
+    return // Storage unavailable — nothing to carry over.
   }
-  state.setWordWrap(legacy === 'true');
+  state.setWordWrap(legacy === 'true')
 }
 
 /**
@@ -272,27 +272,27 @@ function adoptLegacyDiffWordWrap(state: SettingsState): void {
  */
 function adoptLegacyGraphDisplaySettings(state: SettingsState): void {
   try {
-    const legacyColumns = localStorage.getItem(LEGACY_GRAPH_OPTIONAL_COLUMNS_KEY);
+    const legacyColumns = localStorage.getItem(LEGACY_GRAPH_OPTIONAL_COLUMNS_KEY)
     if (legacyColumns !== null) {
-      localStorage.removeItem(LEGACY_GRAPH_OPTIONAL_COLUMNS_KEY);
+      localStorage.removeItem(LEGACY_GRAPH_OPTIONAL_COLUMNS_KEY)
       try {
-        const parsed = JSON.parse(legacyColumns) as { author?: unknown; date?: unknown };
+        const parsed = JSON.parse(legacyColumns) as { author?: unknown; date?: unknown }
         if (typeof parsed?.author === 'boolean') {
-          state.setShowAuthorColumn(parsed.author);
+          state.setShowAuthorColumn(parsed.author)
         }
         if (typeof parsed?.date === 'boolean') {
-          state.setShowDateColumn(parsed.date);
+          state.setShowDateColumn(parsed.date)
         }
       } catch {
         // Malformed legacy value — drop it and keep defaults.
       }
     }
 
-    const legacyMinimap = localStorage.getItem(LEGACY_GRAPH_MINIMAP_KEY);
+    const legacyMinimap = localStorage.getItem(LEGACY_GRAPH_MINIMAP_KEY)
     if (legacyMinimap !== null) {
-      localStorage.removeItem(LEGACY_GRAPH_MINIMAP_KEY);
+      localStorage.removeItem(LEGACY_GRAPH_MINIMAP_KEY)
       if (legacyMinimap === 'true' || legacyMinimap === 'false') {
-        state.setShowMinimap(legacyMinimap === 'true');
+        state.setShowMinimap(legacyMinimap === 'true')
       }
     }
   } catch {
@@ -305,12 +305,12 @@ function adoptLegacyGraphDisplaySettings(state: SettingsState): void {
  * tested directly instead of through localStorage.
  */
 export function migrateSettings(persisted: unknown, fromVersion: number): SettingsState {
-  const state = { ...((persisted ?? {}) as Partial<SettingsState>) };
+  const state = { ...((persisted ?? {}) as Partial<SettingsState>) }
   if (fromVersion < 2) {
-    state.autoStashOnCheckout = true;
+    state.autoStashOnCheckout = true
   }
   if (fromVersion < 3) {
-    state.wordWrap = false;
+    state.wordWrap = false
   }
   if (fromVersion < 4) {
     // The whole settings object is persisted the moment anything at all
@@ -318,7 +318,7 @@ export function migrateSettings(persisted: unknown, fromVersion: number): Settin
     // the user chose it. A value other than the default is the only evidence of
     // a deliberate choice: pin those, and leave everyone else — including every
     // user who never touched the setting — on the new automatic behaviour.
-    state.graphColorSchemeAuto = (state.graphColorScheme ?? 'default') === 'default';
+    state.graphColorSchemeAuto = (state.graphColorScheme ?? 'default') === 'default'
   }
   if (fromVersion < 5 && state.showAvatars === undefined) {
     // v5 flips the `showAvatars` default to `false` so a fresh install never
@@ -327,15 +327,15 @@ export function migrateSettings(persisted: unknown, fromVersion: number): Settin
     // persisted value is a real user choice and the shallow merge rightly
     // preserves it. Only a pre-v5 state that predates the key needs the OLD
     // default filled in, so those users keep seeing what they saw before.
-    state.showAvatars = true;
+    state.showAvatars = true
   }
   if (fromVersion < 6) {
     // `showWhitespace` had the same story again: persisted, never read, so its
     // stored value was never a user choice. It is replaced by the four-mode
     // `diffIgnoreWhitespace`, which starts at the behaviour every diff has
     // always had.
-    delete (state as Record<string, unknown>).showWhitespace;
-    state.diffIgnoreWhitespace = 'none';
+    delete (state as Record<string, unknown>).showWhitespace
+    state.diffIgnoreWhitespace = 'none'
   }
   if (fromVersion < 7) {
     // `defaultRemoteName` was removed: nothing ever read it, and which remote
@@ -343,7 +343,7 @@ export function migrateSettings(persisted: unknown, fromVersion: number): Settin
     // upstream, branch.<name>.pushRemote, remote.pushDefault) rather than by an
     // app preference. Drop the stale key so it stops riding along in every
     // persisted blob.
-    delete (state as Record<string, unknown>).defaultRemoteName;
+    delete (state as Record<string, unknown>).defaultRemoteName
   }
   if (fromVersion < 8 && state.language === undefined) {
     // v8 adds `language`, whose fresh-install default is the OS language.
@@ -354,18 +354,18 @@ export function migrateSettings(persisted: unknown, fromVersion: number): Settin
     // Detecting the system locale is what a FIRST run does; an existing
     // install keeps the language it has always had until the user picks
     // another in Settings.
-    state.language = 'en';
+    state.language = 'en'
   }
   // A persisted context-line count predates any bound being enforced, and is
   // also the one setting a user could have hand-edited in storage. Applied on
   // every migration, not just one step, so no stored value escapes the bounds.
   if (state.diffContextLines !== undefined) {
-    state.diffContextLines = clampDiffContextLines(Number(state.diffContextLines));
+    state.diffContextLines = clampDiffContextLines(Number(state.diffContextLines))
   }
   if (state.commitSubjectLimit !== undefined) {
-    state.commitSubjectLimit = clampCommitSubjectLimit(Number(state.commitSubjectLimit));
+    state.commitSubjectLimit = clampCommitSubjectLimit(Number(state.commitSubjectLimit))
   }
-  return state as SettingsState;
+  return state as SettingsState
 }
 
 export const settingsStore = createStore<SettingsState>()(
@@ -376,122 +376,118 @@ export const settingsStore = createStore<SettingsState>()(
       // for it is irrelevant.
       systemHighContrast: false,
 
-      setLanguage: async (locale) => {
+      setLanguage: async locale => {
         // Persist only what actually rendered: a locale whose templates failed
         // to load must not come back on the next launch.
-        const applied = await setAppLocale(resolveLocale(locale));
-        set({ language: applied });
-        return applied;
+        const applied = await setAppLocale(resolveLocale(locale))
+        set({ language: applied })
+        return applied
       },
 
-      setTheme: (theme) => {
-        set({ theme });
-        applyTheme(theme);
+      setTheme: theme => {
+        set({ theme })
+        applyTheme(theme)
       },
 
-      setFontSize: (fontSize) => {
-        set({ fontSize });
-        applyFontSize(fontSize);
+      setFontSize: fontSize => {
+        set({ fontSize })
+        applyFontSize(fontSize)
       },
 
-      setFontFamily: (fontFamily) => set({ fontFamily }),
+      setFontFamily: fontFamily => set({ fontFamily }),
 
-      setDensity: (density) => {
-        set({ density });
-        applyDensity(density);
+      setDensity: density => {
+        set({ density })
+        applyDensity(density)
       },
 
-      setHistoryLayout: (historyLayout) => set({ historyLayout }),
+      setHistoryLayout: historyLayout => set({ historyLayout }),
 
       // Choosing a scheme in Settings pins it: the OS high-contrast watcher
       // must never overwrite a deliberate choice.
-      setGraphColorScheme: (graphColorScheme) => {
-        set({ graphColorScheme, graphColorSchemeAuto: false });
-        applyGraphColorScheme(graphColorScheme);
+      setGraphColorScheme: graphColorScheme => {
+        set({ graphColorScheme, graphColorSchemeAuto: false })
+        applyGraphColorScheme(graphColorScheme)
       },
 
-      applySystemContrast: (systemHighContrast) => {
-        set({ systemHighContrast });
-        const state = get();
-        if (!state.graphColorSchemeAuto) return;
-        const next: GraphColorScheme = systemHighContrast
-          ? 'high-contrast'
-          : defaultSettings.graphColorScheme;
+      applySystemContrast: systemHighContrast => {
+        set({ systemHighContrast })
+        const state = get()
+        if (!state.graphColorSchemeAuto) return
+        const next: GraphColorScheme = systemHighContrast ? 'high-contrast' : defaultSettings.graphColorScheme
         if (next !== state.graphColorScheme) {
-          set({ graphColorScheme: next });
+          set({ graphColorScheme: next })
         }
         // Applied even when the scheme is unchanged: this also runs at startup,
         // where the palette variables have not been written to the document yet.
-        applyGraphColorScheme(next);
+        applyGraphColorScheme(next)
       },
 
-      setDefaultBranchName: (defaultBranchName) => set({ defaultBranchName }),
+      setDefaultBranchName: defaultBranchName => set({ defaultBranchName }),
 
-      setDefaultClonePath: (defaultClonePath) => set({ defaultClonePath }),
+      setDefaultClonePath: defaultClonePath => set({ defaultClonePath }),
 
-      setShowAvatars: (showAvatars) => set({ showAvatars }),
+      setShowAvatars: showAvatars => set({ showAvatars }),
 
-      setShowCommitSize: (showCommitSize) => set({ showCommitSize }),
+      setShowCommitSize: showCommitSize => set({ showCommitSize }),
 
-      setShowAuthorColumn: (showAuthorColumn) => set({ showAuthorColumn }),
+      setShowAuthorColumn: showAuthorColumn => set({ showAuthorColumn }),
 
-      setShowDateColumn: (showDateColumn) => set({ showDateColumn }),
+      setShowDateColumn: showDateColumn => set({ showDateColumn }),
 
-      setShowMinimap: (showMinimap) => set({ showMinimap }),
+      setShowMinimap: showMinimap => set({ showMinimap }),
 
-      setGraphRowHeight: (graphRowHeight) => set({ graphRowHeight }),
+      setGraphRowHeight: graphRowHeight => set({ graphRowHeight }),
 
       // Clamped here rather than at each control, so a stepper, the Settings
       // dialog and a hand-edited persisted value can never disagree about what
       // is in range.
-      setDiffContextLines: (diffContextLines) =>
-        set({ diffContextLines: clampDiffContextLines(diffContextLines) }),
+      setDiffContextLines: diffContextLines => set({ diffContextLines: clampDiffContextLines(diffContextLines) }),
 
-      setWordWrap: (wordWrap) => set({ wordWrap }),
+      setWordWrap: wordWrap => set({ wordWrap }),
 
-      setDiffIgnoreWhitespace: (diffIgnoreWhitespace) => set({ diffIgnoreWhitespace }),
+      setDiffIgnoreWhitespace: diffIgnoreWhitespace => set({ diffIgnoreWhitespace }),
 
-      setAutoFetchInterval: (autoFetchInterval) => set({ autoFetchInterval }),
+      setAutoFetchInterval: autoFetchInterval => set({ autoFetchInterval }),
 
-      setFetchOnFocus: (fetchOnFocus) => set({ fetchOnFocus }),
+      setFetchOnFocus: fetchOnFocus => set({ fetchOnFocus }),
 
-      setConfirmBeforeDiscard: (confirmBeforeDiscard) => set({ confirmBeforeDiscard }),
+      setConfirmBeforeDiscard: confirmBeforeDiscard => set({ confirmBeforeDiscard }),
 
-      setOpenLastRepository: (openLastRepository) => set({ openLastRepository }),
+      setOpenLastRepository: openLastRepository => set({ openLastRepository }),
 
-      setAutoStashOnCheckout: (autoStashOnCheckout) => set({ autoStashOnCheckout }),
+      setAutoStashOnCheckout: autoStashOnCheckout => set({ autoStashOnCheckout }),
 
-      setAlwaysSignOff: (alwaysSignOff) => set({ alwaysSignOff }),
+      setAlwaysSignOff: alwaysSignOff => set({ alwaysSignOff }),
 
-      setCommitSubjectLimit: (commitSubjectLimit) =>
-        set({ commitSubjectLimit: clampCommitSubjectLimit(commitSubjectLimit) }),
+      setCommitSubjectLimit: commitSubjectLimit => set({ commitSubjectLimit: clampCommitSubjectLimit(commitSubjectLimit) }),
 
-      setStaleBranchDays: (staleBranchDays) => set({ staleBranchDays }),
-      setPushGuardrail: (pushGuardrail) => set({ pushGuardrail }),
-      setPushGuardrailScope: (pushGuardrailScope) => set({ pushGuardrailScope }),
-      setAgentBranchPattern: (agentBranchPattern) => set({ agentBranchPattern }),
+      setStaleBranchDays: staleBranchDays => set({ staleBranchDays }),
+      setPushGuardrail: pushGuardrail => set({ pushGuardrail }),
+      setPushGuardrailScope: pushGuardrailScope => set({ pushGuardrailScope }),
+      setAgentBranchPattern: agentBranchPattern => set({ agentBranchPattern }),
 
-      setNetworkOperationTimeout: (networkOperationTimeout) => set({ networkOperationTimeout }),
+      setNetworkOperationTimeout: networkOperationTimeout => set({ networkOperationTimeout }),
 
-      setOfflineMode: (offlineMode) => set({ offlineMode }),
-      setConfirmNetworkOps: (confirmNetworkOps) => set({ confirmNetworkOps }),
-      setRemoteAllowlist: (remoteAllowlist) => set({ remoteAllowlist }),
+      setOfflineMode: offlineMode => set({ offlineMode }),
+      setConfirmNetworkOps: confirmNetworkOps => set({ confirmNetworkOps }),
+      setRemoteAllowlist: remoteAllowlist => set({ remoteAllowlist }),
 
-      setMinimizeToTray: (minimizeToTray) => set({ minimizeToTray }),
+      setMinimizeToTray: minimizeToTray => set({ minimizeToTray }),
 
-      setShowNativeNotifications: (showNativeNotifications) => set({ showNativeNotifications }),
+      setShowNativeNotifications: showNativeNotifications => set({ showNativeNotifications }),
 
       resetToDefaults: () => {
         // The OS contrast reading is not a preference, so a reset re-reads it
         // rather than clearing it — and re-applies the auto scheme from it.
-        const { systemHighContrast } = get();
-        set({ ...defaultSettings, systemHighContrast });
-        void setAppLocale(defaultSettings.language);
-        applyTheme(defaultSettings.theme);
-        applyFontSize(defaultSettings.fontSize);
-        applyDensity(defaultSettings.density);
-        applyGraphColorScheme(defaultSettings.graphColorScheme);
-        get().applySystemContrast(systemHighContrast);
+        const { systemHighContrast } = get()
+        set({ ...defaultSettings, systemHighContrast })
+        void setAppLocale(defaultSettings.language)
+        applyTheme(defaultSettings.theme)
+        applyFontSize(defaultSettings.fontSize)
+        applyDensity(defaultSettings.density)
+        applyGraphColorScheme(defaultSettings.graphColorScheme)
+        get().applySystemContrast(systemHighContrast)
       },
     }),
     {
@@ -516,22 +512,22 @@ export const settingsStore = createStore<SettingsState>()(
       // has it, and its fresh-install default (the OS language) is exactly what
       // an upgrade must not apply — see the v8 rule in `migrateSettings`.
       migrate: migrateSettings,
-      onRehydrateStorage: () => (state) => {
+      onRehydrateStorage: () => state => {
         if (state) {
           // Goes through the action so a persisted locale we no longer ship is
           // sanitised back to English instead of throwing on every render.
-          void state.setLanguage(state.language);
-          applyTheme(state.theme);
-          applyFontSize(state.fontSize);
-          applyDensity(state.density);
-          applyGraphColorScheme(state.graphColorScheme);
-          adoptLegacyDiffWordWrap(state);
-          adoptLegacyGraphDisplaySettings(state);
+          void state.setLanguage(state.language)
+          applyTheme(state.theme)
+          applyFontSize(state.fontSize)
+          applyDensity(state.density)
+          applyGraphColorScheme(state.graphColorScheme)
+          adoptLegacyDiffWordWrap(state)
+          adoptLegacyGraphDisplaySettings(state)
         }
       },
-    }
-  )
-);
+    },
+  ),
+)
 
 /**
  * Apply the persisted language at startup.
@@ -546,20 +542,20 @@ export const settingsStore = createStore<SettingsState>()(
  * Resolves with the locale that ended up active.
  */
 export function applyPersistedLocale(): Promise<Locale> {
-  return settingsStore.getState().setLanguage(settingsStore.getState().language);
+  return settingsStore.getState().setLanguage(settingsStore.getState().language)
 }
 
 /**
  * Apply theme to document
  */
 function applyTheme(theme: Theme): void {
-  const root = document.documentElement;
+  const root = document.documentElement
 
   if (theme === 'system') {
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    root.setAttribute('data-theme', prefersDark ? 'dark' : 'light');
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+    root.setAttribute('data-theme', prefersDark ? 'dark' : 'light')
   } else {
-    root.setAttribute('data-theme', theme);
+    root.setAttribute('data-theme', theme)
   }
 }
 
@@ -567,20 +563,20 @@ function applyTheme(theme: Theme): void {
  * Apply font size to document
  */
 function applyFontSize(size: FontSize): void {
-  const root = document.documentElement;
+  const root = document.documentElement
   const sizes = {
     small: '12px',
     medium: '14px',
     large: '16px',
-  };
-  root.style.setProperty('--base-font-size', sizes[size]);
+  }
+  root.style.setProperty('--base-font-size', sizes[size])
 }
 
 /**
  * Apply density settings to document
  */
 function applyDensity(density: Density): void {
-  const root = document.documentElement;
+  const root = document.documentElement
   const settings = {
     compact: {
       rowHeight: '28px',
@@ -600,51 +596,36 @@ function applyDensity(density: Density): void {
       padding: '12px 16px',
       graphRowHeight: '44',
     },
-  };
-  const s = settings[density];
-  root.style.setProperty('--density-row-height', s.rowHeight);
-  root.style.setProperty('--density-spacing', s.spacing);
-  root.style.setProperty('--density-padding', s.padding);
-  root.style.setProperty('--density-graph-row-height', s.graphRowHeight);
-  root.setAttribute('data-density', density);
+  }
+  const s = settings[density]
+  root.style.setProperty('--density-row-height', s.rowHeight)
+  root.style.setProperty('--density-spacing', s.spacing)
+  root.style.setProperty('--density-padding', s.padding)
+  root.style.setProperty('--density-graph-row-height', s.graphRowHeight)
+  root.setAttribute('data-density', density)
 }
 
 /**
  * Graph color scheme presets
  */
 const graphColorSchemes: Record<GraphColorScheme, string[]> = {
-  default: [
-    '#4fc3f7', '#81c784', '#ef5350', '#ffb74d',
-    '#ce93d8', '#4dd0e1', '#ff8a65', '#aed581',
-  ],
-  pastel: [
-    '#b3e5fc', '#c8e6c9', '#ffcdd2', '#ffe0b2',
-    '#e1bee7', '#b2ebf2', '#ffccbc', '#dcedc8',
-  ],
-  vibrant: [
-    '#00bcd4', '#4caf50', '#f44336', '#ff9800',
-    '#9c27b0', '#00acc1', '#ff5722', '#8bc34a',
-  ],
-  monochrome: [
-    '#90caf9', '#a5d6a7', '#ef9a9a', '#ffe082',
-    '#ce93d8', '#80deea', '#ffab91', '#c5e1a5',
-  ],
-  'high-contrast': [
-    '#00e5ff', '#00e676', '#ff1744', '#ffea00',
-    '#d500f9', '#18ffff', '#ff3d00', '#76ff03',
-  ],
-};
+  default: ['#4fc3f7', '#81c784', '#ef5350', '#ffb74d', '#ce93d8', '#4dd0e1', '#ff8a65', '#aed581'],
+  pastel: ['#b3e5fc', '#c8e6c9', '#ffcdd2', '#ffe0b2', '#e1bee7', '#b2ebf2', '#ffccbc', '#dcedc8'],
+  vibrant: ['#00bcd4', '#4caf50', '#f44336', '#ff9800', '#9c27b0', '#00acc1', '#ff5722', '#8bc34a'],
+  monochrome: ['#90caf9', '#a5d6a7', '#ef9a9a', '#ffe082', '#ce93d8', '#80deea', '#ffab91', '#c5e1a5'],
+  'high-contrast': ['#00e5ff', '#00e676', '#ff1744', '#ffea00', '#d500f9', '#18ffff', '#ff3d00', '#76ff03'],
+}
 
 /**
  * Apply graph color scheme to CSS variables
  */
 function applyGraphColorScheme(scheme: GraphColorScheme): void {
-  const root = document.documentElement;
-  const colors = graphColorSchemes[scheme];
+  const root = document.documentElement
+  const colors = graphColorSchemes[scheme]
   colors.forEach((color, i) => {
-    root.style.setProperty(`--color-branch-${i + 1}`, color);
-  });
-  root.setAttribute('data-graph-scheme', scheme);
+    root.style.setProperty(`--color-branch-${i + 1}`, color)
+  })
+  root.setAttribute('data-graph-scheme', scheme)
 }
 
 /**
@@ -657,7 +638,7 @@ export function getGraphColorSchemes(): { id: GraphColorScheme; name: string; co
     { id: 'vibrant', name: msg('Vibrant'), colors: graphColorSchemes.vibrant },
     { id: 'monochrome', name: msg('Monochrome'), colors: graphColorSchemes.monochrome },
     { id: 'high-contrast', name: msg('High Contrast'), colors: graphColorSchemes['high-contrast'] },
-  ];
+  ]
 }
 
 /**
@@ -665,7 +646,7 @@ export function getGraphColorSchemes(): { id: GraphColorScheme; name: string; co
  * Windows High Contrast Mode; prefers-contrast covers the equivalent settings
  * on macOS/Linux and browser-level increased-contrast preferences.
  */
-const HIGH_CONTRAST_QUERIES = ['(forced-colors: active)', '(prefers-contrast: more)'];
+const HIGH_CONTRAST_QUERIES = ['(forced-colors: active)', '(prefers-contrast: more)']
 
 /**
  * Follow the OS contrast setting for the graph colour scheme.
@@ -679,24 +660,24 @@ const HIGH_CONTRAST_QUERIES = ['(forced-colors: active)', '(prefers-contrast: mo
  * Returns a disposer that removes the listeners.
  */
 export function watchSystemContrast(): () => void {
-  const queries = HIGH_CONTRAST_QUERIES.map((q) => window.matchMedia(q));
+  const queries = HIGH_CONTRAST_QUERIES.map(q => window.matchMedia(q))
   const update = (): void => {
-    settingsStore.getState().applySystemContrast(queries.some((q) => q.matches));
-  };
-  queries.forEach((q) => q.addEventListener('change', update));
-  update();
-  return () => queries.forEach((q) => q.removeEventListener('change', update));
+    settingsStore.getState().applySystemContrast(queries.some(q => q.matches))
+  }
+  queries.forEach(q => q.addEventListener('change', update))
+  update()
+  return () => queries.forEach(q => q.removeEventListener('change', update))
 }
 
 // Listen for system theme changes
 if (typeof window !== 'undefined') {
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-    const { theme } = settingsStore.getState();
+    const { theme } = settingsStore.getState()
     if (theme === 'system') {
-      applyTheme('system');
+      applyTheme('system')
     }
-  });
+  })
 
   // Listen for system contrast changes (Windows High Contrast Mode et al.)
-  watchSystemContrast();
+  watchSystemContrast()
 }

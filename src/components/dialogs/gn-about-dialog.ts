@@ -1,12 +1,8 @@
-import { LitElement, html, css, nothing } from 'lit';
-import { customElement, state } from 'lit/decorators.js';
-import { localized, msg, str } from '@lit/localize';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import {
-  getAppVersion,
-  checkForUpdate,
-  type UpdateCheckEvent,
-} from '../../services/update.service.ts';
+import { localized, msg, str } from '@lit/localize'
+import { css, html, LitElement, nothing } from 'lit'
+import { customElement, state } from 'lit/decorators.js'
+import { checkForUpdate, getAppVersion, type UpdateCheckEvent } from '../../services/update.service.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
 
 @localized()
 @customElement('gn-about-dialog')
@@ -111,55 +107,51 @@ export class GnAboutDialog extends LitElement {
         cursor: not-allowed;
       }
     `,
-  ];
+  ]
 
-  @state() private appVersion = '';
-  @state() private updateStatus: 'idle' | 'checking' | 'available' | 'up-to-date' | 'failed' =
-    'idle';
-  @state() private updateError: string | null = null;
-  @state() private latestVersion = '';
+  @state() private appVersion = ''
+  @state() private updateStatus: 'idle' | 'checking' | 'available' | 'up-to-date' | 'failed' = 'idle'
+  @state() private updateError: string | null = null
+  @state() private latestVersion = ''
 
   connectedCallback(): void {
-    super.connectedCallback();
-    void this.loadVersion();
+    super.connectedCallback()
+    void this.loadVersion()
   }
 
   private async loadVersion(): Promise<void> {
-    this.appVersion = await getAppVersion();
+    this.appVersion = await getAppVersion()
   }
 
   private async handleCheckForUpdate(): Promise<void> {
-    this.updateStatus = 'checking';
-    this.updateError = null;
-    const result = await checkForUpdate();
+    this.updateStatus = 'checking'
+    this.updateError = null
+    const result = await checkForUpdate()
     if (result.success && result.data) {
       if (result.data.updateAvailable) {
-        this.updateStatus = 'available';
-        this.latestVersion = result.data.latestVersion ?? '';
+        this.updateStatus = 'available'
+        this.latestVersion = result.data.latestVersion ?? ''
         this.dispatchEvent(
           new CustomEvent<UpdateCheckEvent>('update-found', {
             detail: result.data,
             bubbles: true,
             composed: true,
           }),
-        );
+        )
       } else {
-        this.updateStatus = 'up-to-date';
+        this.updateStatus = 'up-to-date'
       }
-      return;
+      return
     }
-    this.updateStatus = 'failed';
-    this.updateError =
-      result.error?.message ?? msg('Could not check for updates. Try again later.');
+    this.updateStatus = 'failed'
+    this.updateError = result.error?.message ?? msg('Could not check for updates. Try again later.')
   }
 
   render() {
     return html`
       <div class="about-header">
         <h3 class="app-name">Gitduda</h3>
-        <p class="app-description">
-          ${msg('A fully-featured, open-source, cross-platform Git GUI client.')}
-        </p>
+        <p class="app-description">${msg('A fully-featured, open-source, cross-platform Git GUI client.')}</p>
       </div>
 
       <div class="version-section">
@@ -169,33 +161,27 @@ export class GnAboutDialog extends LitElement {
               ${msg('Version:')}
               <span class="version-number">${this.appVersion || msg('Loading...')}</span>
             </span>
-            ${this.updateStatus === 'checking'
-              ? html`<span class="update-status">${msg('Checking for updates...')}</span>`
-              : this.updateStatus === 'available'
-                ? html`<span class="update-status available"
-                    >${msg(str`Update available: v${this.latestVersion}`)}</span
-                  >`
-                : this.updateStatus === 'up-to-date'
-                  ? html`<span class="update-status">${msg("You're up to date!")}</span>`
-                  : this.updateStatus === 'failed'
-                    ? html`<span class="error-text update-error">${this.updateError}</span>`
-                    : nothing}
+            ${
+              this.updateStatus === 'checking'
+                ? html`<span class="update-status">${msg('Checking for updates...')}</span>`
+                : this.updateStatus === 'available'
+                  ? html`<span class="update-status available">${msg(str`Update available: v${this.latestVersion}`)}</span>`
+                  : this.updateStatus === 'up-to-date'
+                    ? html`<span class="update-status">${msg("You're up to date!")}</span>`
+                    : this.updateStatus === 'failed'
+                      ? html`<span class="error-text update-error">${this.updateError}</span>`
+                      : nothing
+            }
           </div>
-          <button
-            class="check-update-btn"
-            @click=${this.handleCheckForUpdate}
-            ?disabled=${this.updateStatus === 'checking'}
-          >
-            ${this.updateStatus === 'checking' ? msg('Checking...') : msg('Check for Updates')}
-          </button>
+          <button class="check-update-btn" @click=${this.handleCheckForUpdate} ?disabled=${this.updateStatus === 'checking'}>${this.updateStatus === 'checking' ? msg('Checking...') : msg('Check for Updates')}</button>
         </div>
       </div>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-about-dialog': GnAboutDialog;
+    'gn-about-dialog': GnAboutDialog
   }
 }

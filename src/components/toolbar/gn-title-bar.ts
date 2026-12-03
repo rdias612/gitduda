@@ -1,21 +1,16 @@
-import { css, html, LitElement, nothing, svg } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
-import { localized, msg } from '@lit/localize';
-import { getCurrentWindow } from '@tauri-apps/api/window';
-import appIcon from '../../../src-tauri/icons/32x32.png';
-import { buildMenuUpdates } from '../../services/app-menu.service.ts';
-import { keyboardService } from '../../services/keyboard.service.ts';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import { loggers } from '../../utils/logger.ts';
-import {
-  isOverlayOpen,
-  isTopOverlay,
-  pushOverlay,
-  removeOverlay,
-} from '../../utils/overlay-stack.ts';
+import { localized, msg } from '@lit/localize'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { css, html, LitElement, nothing, svg } from 'lit'
+import { customElement, property, state } from 'lit/decorators.js'
+import appIcon from '../../../src-tauri/icons/32x32.png'
+import { buildMenuUpdates } from '../../services/app-menu.service.ts'
+import { keyboardService } from '../../services/keyboard.service.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import { loggers } from '../../utils/logger.ts'
+import { isOverlayOpen, isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
 
-type MenuEntry = [action: string, label: string] | null;
-type MenuSection = { label: string; entries: MenuEntry[] } | { label: string; action: () => void };
+type MenuEntry = [action: string, label: string] | null
+type MenuSection = { label: string; entries: MenuEntry[] } | { label: string; action: () => void }
 
 function menuSections(openSettings: () => void): MenuSection[] {
   return [
@@ -56,23 +51,11 @@ function menuSections(openSettings: () => void): MenuSection[] {
     },
     {
       label: msg('Branch'),
-      entries: [
-        ['create-branch', msg('New Branch')],
-        ['switch-branch', msg('Switch Branch')],
-        null,
-        ['compare-branches', msg('Compare Branches')],
-        ['branch-cleanup', msg('Clean Up Branches')],
-      ],
+      entries: [['create-branch', msg('New Branch')], ['switch-branch', msg('Switch Branch')], null, ['compare-branches', msg('Compare Branches')], ['branch-cleanup', msg('Clean Up Branches')]],
     },
     {
       label: msg('View'),
-      entries: [
-        ['toggle-left-panel', msg('Toggle Left Panel')],
-        ['toggle-right-panel', msg('Toggle Right Panel')],
-        ['toggle-output-panel', msg('Toggle Output Panel')],
-        null,
-        ['command-palette', msg('Command Palette')],
-      ],
+      entries: [['toggle-left-panel', msg('Toggle Left Panel')], ['toggle-right-panel', msg('Toggle Right Panel')], ['toggle-output-panel', msg('Toggle Output Panel')], null, ['command-palette', msg('Command Palette')]],
     },
     { label: msg('Settings'), action: openSettings },
     {
@@ -82,7 +65,7 @@ function menuSections(openSettings: () => void): MenuSection[] {
         ['about', msg('About Gitduda')],
       ],
     },
-  ];
+  ]
 }
 
 @localized()
@@ -211,166 +194,151 @@ export class GnTitleBar extends LitElement {
         font-size: var(--font-size-xs);
       }
     `,
-  ];
+  ]
 
-  @property({ type: Boolean }) hasRepository = false;
-  @state() private openMenu: number | null = null;
-  @state() private activeTrigger = 0;
-  @state() private maximized = false;
-  private stopWatchingShortcuts?: () => void;
+  @property({ type: Boolean }) hasRepository = false
+  @state() private openMenu: number | null = null
+  @state() private activeTrigger = 0
+  @state() private maximized = false
+  private stopWatchingShortcuts?: () => void
 
   connectedCallback(): void {
-    super.connectedCallback();
-    this.stopWatchingShortcuts = keyboardService.addSettingsChangeListener(() =>
-      this.requestUpdate(),
-    );
-    window.addEventListener('resize', this.refreshMaximized);
-    window.addEventListener('blur', this.dismiss);
-    document.addEventListener('pointerdown', this.handleOutsidePointer);
-    document.addEventListener('keydown', this.handleMenuShortcut);
-    this.refreshMaximized();
+    super.connectedCallback()
+    this.stopWatchingShortcuts = keyboardService.addSettingsChangeListener(() => this.requestUpdate())
+    window.addEventListener('resize', this.refreshMaximized)
+    window.addEventListener('blur', this.dismiss)
+    document.addEventListener('pointerdown', this.handleOutsidePointer)
+    document.addEventListener('keydown', this.handleMenuShortcut)
+    this.refreshMaximized()
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    this.stopWatchingShortcuts?.();
-    window.removeEventListener('resize', this.refreshMaximized);
-    window.removeEventListener('blur', this.dismiss);
-    document.removeEventListener('pointerdown', this.handleOutsidePointer);
-    document.removeEventListener('keydown', this.handleMenuShortcut);
-    this.dismiss();
+    super.disconnectedCallback()
+    this.stopWatchingShortcuts?.()
+    window.removeEventListener('resize', this.refreshMaximized)
+    window.removeEventListener('blur', this.dismiss)
+    document.removeEventListener('pointerdown', this.handleOutsidePointer)
+    document.removeEventListener('keydown', this.handleMenuShortcut)
+    this.dismiss()
   }
 
   private refreshMaximized = (): void => {
     void getCurrentWindow()
       .isMaximized()
-      .then((maximized) => {
-        this.maximized = maximized;
+      .then(maximized => {
+        this.maximized = maximized
       })
-      .catch((error: unknown) => loggers.ui.warn('Could not read the window state:', error));
-  };
+      .catch((error: unknown) => loggers.ui.warn('Could not read the window state:', error))
+  }
 
   private changeWindow = async (action: 'minimize' | 'toggleMaximize' | 'close'): Promise<void> => {
     try {
-      await getCurrentWindow()[action]();
-      if (action === 'toggleMaximize') this.refreshMaximized();
+      await getCurrentWindow()[action]()
+      if (action === 'toggleMaximize') this.refreshMaximized()
     } catch (error) {
-      loggers.ui.error('Could not change the window state:', error);
+      loggers.ui.error('Could not change the window state:', error)
     }
-  };
+  }
 
   private handleOutsidePointer = (event: PointerEvent): void => {
-    if (!event.composedPath().includes(this)) this.dismiss();
-  };
+    if (!event.composedPath().includes(this)) this.dismiss()
+  }
 
   private handleMenuShortcut = (event: KeyboardEvent): void => {
-    if (
-      event.key !== 'F10' ||
-      event.shiftKey ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      isOverlayOpen()
-    )
-      return;
-    event.preventDefault();
-    void this.showMenu(this.activeTrigger);
-  };
+    if (event.key !== 'F10' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || isOverlayOpen()) return
+    event.preventDefault()
+    void this.showMenu(this.activeTrigger)
+  }
 
   private get triggers(): HTMLButtonElement[] {
-    return [...this.renderRoot.querySelectorAll<HTMLButtonElement>('.trigger')];
+    return [...this.renderRoot.querySelectorAll<HTMLButtonElement>('.trigger')]
   }
 
   private get menuButtons(): HTMLButtonElement[] {
-    return [...this.renderRoot.querySelectorAll<HTMLButtonElement>('.menu button')];
+    return [...this.renderRoot.querySelectorAll<HTMLButtonElement>('.menu button')]
   }
 
   private dismiss = (): void => {
-    if (this.openMenu === null) return;
-    this.openMenu = null;
-    removeOverlay(this);
-  };
+    if (this.openMenu === null) return
+    this.openMenu = null
+    removeOverlay(this)
+  }
 
   private closeMenu(): void {
-    this.dismiss();
-    this.triggers[this.activeTrigger]?.focus();
+    this.dismiss()
+    this.triggers[this.activeTrigger]?.focus()
   }
 
   private async showMenu(index: number, lastItem = false): Promise<void> {
-    const trigger = this.triggers[index];
-    if (!trigger) return;
-    this.activeTrigger = index;
+    const trigger = this.triggers[index]
+    if (!trigger) return
+    this.activeTrigger = index
     if (!trigger.hasAttribute('aria-haspopup')) {
-      this.closeMenu();
-      return;
+      this.closeMenu()
+      return
     }
-    this.openMenu = index;
-    pushOverlay(this);
-    await this.updateComplete;
-    if (this.openMenu === index) this.menuButtons.at(lastItem ? -1 : 0)?.focus();
+    this.openMenu = index
+    pushOverlay(this)
+    await this.updateComplete
+    if (this.openMenu === index) this.menuButtons.at(lastItem ? -1 : 0)?.focus()
   }
 
   private handleFocusOut(event: FocusEvent): void {
-    const menubar = event.currentTarget as HTMLElement;
+    const menubar = event.currentTarget as HTMLElement
     if (event.relatedTarget instanceof Node && !menubar.contains(event.relatedTarget)) {
-      this.dismiss();
+      this.dismiss()
     }
   }
 
   private handleMenuKeydown(event: KeyboardEvent): void {
-    const target = event.target;
-    if (!(target instanceof HTMLButtonElement)) return;
-    const { key } = event;
-    const triggers = this.triggers;
+    const target = event.target
+    if (!(target instanceof HTMLButtonElement)) return
+    const { key } = event
+    const triggers = this.triggers
     if (key === 'Tab' && this.openMenu !== null) {
-      this.closeMenu();
-      return;
+      this.closeMenu()
+      return
     }
     if (key === 'Escape' && this.openMenu !== null) {
-      if (!isTopOverlay(this)) return;
-      this.closeMenu();
+      if (!isTopOverlay(this)) return
+      this.closeMenu()
     } else if (key === 'ArrowRight' || key === 'ArrowLeft') {
-      const direction = key === 'ArrowRight' ? 1 : -1;
-      const next = (this.activeTrigger + direction + triggers.length) % triggers.length;
+      const direction = key === 'ArrowRight' ? 1 : -1
+      const next = (this.activeTrigger + direction + triggers.length) % triggers.length
       if (this.openMenu === null) {
-        this.activeTrigger = next;
-        triggers[next]?.focus();
+        this.activeTrigger = next
+        triggers[next]?.focus()
       } else {
-        void this.showMenu(next);
+        void this.showMenu(next)
       }
     } else if (key === 'ArrowDown' || key === 'ArrowUp' || key === 'Home' || key === 'End') {
-      const atEnd = key === 'End' || key === 'ArrowUp';
+      const atEnd = key === 'End' || key === 'ArrowUp'
       if (target.classList.contains('trigger')) {
         if (key === 'Home' || key === 'End') {
-          this.activeTrigger = atEnd ? triggers.length - 1 : 0;
-          triggers[this.activeTrigger]?.focus();
+          this.activeTrigger = atEnd ? triggers.length - 1 : 0
+          triggers[this.activeTrigger]?.focus()
         } else {
-          void this.showMenu(this.activeTrigger, atEnd);
+          void this.showMenu(this.activeTrigger, atEnd)
         }
       } else {
-        const items = this.menuButtons;
-        const index = items.indexOf(target);
-        const next =
-          key === 'Home'
-            ? 0
-            : key === 'End'
-              ? items.length - 1
-              : (index + (atEnd ? -1 : 1) + items.length) % items.length;
-        items[next]?.focus();
+        const items = this.menuButtons
+        const index = items.indexOf(target)
+        const next = key === 'Home' ? 0 : key === 'End' ? items.length - 1 : (index + (atEnd ? -1 : 1) + items.length) % items.length
+        items[next]?.focus()
       }
     } else {
-      return;
+      return
     }
-    event.preventDefault();
-    event.stopPropagation();
+    event.preventDefault()
+    event.stopPropagation()
   }
 
   private selectAction(action: string, enabled: boolean): void {
-    if (!enabled) return;
-    this.closeMenu();
+    if (!enabled) return
+    this.closeMenu()
     if (action === 'close-window') {
-      void this.changeWindow('close');
-      return;
+      void this.changeWindow('close')
+      return
     }
     this.dispatchEvent(
       new CustomEvent('app-menu-select', {
@@ -378,59 +346,42 @@ export class GnTitleBar extends LitElement {
         bubbles: true,
         composed: true,
       }),
-    );
+    )
   }
 
   private openSettings = (): void => {
-    this.dismiss();
-    this.dispatchEvent(new CustomEvent('open-settings', { bubbles: true, composed: true }));
-  };
+    this.dismiss()
+    this.dispatchEvent(new CustomEvent('open-settings', { bubbles: true, composed: true }))
+  }
 
   private renderMenu(entries: MenuEntry[], index: number) {
-    if (index !== this.openMenu) return nothing;
-    const updates = new Map(buildMenuUpdates(this.hasRepository).map((item) => [item.id, item]));
+    if (index !== this.openMenu) return nothing
+    const updates = new Map(buildMenuUpdates(this.hasRepository).map(item => [item.id, item]))
     return html`
       <div class="menu" id="menu-${index}" role="menu" aria-labelledby="trigger-${index}">
-        ${entries.map((entry) => {
-          if (!entry) return html`<hr role="separator" />`;
-          const [action, label] = entry;
-          const update = updates.get(action);
-          const enabled = update?.enabled ?? action === 'close-window';
-          const shortcut = update?.accelerator?.replace('CmdOrCtrl', 'Ctrl');
-          return html`
-            <button
-              type="button"
-              role="menuitem"
-              tabindex="-1"
-              aria-disabled=${!enabled}
-              @click=${() => this.selectAction(action, enabled)}
-            >
-              <span>${label}</span>${shortcut ? html`<kbd>${shortcut}</kbd>` : nothing}
-            </button>
-          `;
+        ${entries.map(entry => {
+          if (!entry) return html`<hr role="separator" />`
+          const [action, label] = entry
+          const update = updates.get(action)
+          const enabled = update?.enabled ?? action === 'close-window'
+          const shortcut = update?.accelerator?.replace('CmdOrCtrl', 'Ctrl')
+          return html` <button type="button" role="menuitem" tabindex="-1" aria-disabled=${!enabled} @click=${() => this.selectAction(action, enabled)}><span>${label}</span>${shortcut ? html`<kbd>${shortcut}</kbd>` : nothing}</button> `
         })}
       </div>
-    `;
+    `
   }
 
   render() {
-    const sizeLabel = this.maximized ? msg('Restore Down') : msg('Maximize');
+    const sizeLabel = this.maximized ? msg('Restore Down') : msg('Maximize')
     return html`
       <header>
         <div class="brand" data-tauri-drag-region="deep">
           <img src=${appIcon} width="20" height="20" alt="" draggable="false" />
           Gitduda
         </div>
-        <div
-          class="menubar"
-          role="menubar"
-          aria-label=${msg('Application Menu')}
-          data-keyboard-nav
-          @keydown=${this.handleMenuKeydown}
-          @focusout=${this.handleFocusOut}
-        >
+        <div class="menubar" role="menubar" aria-label=${msg('Application Menu')} data-keyboard-nav @keydown=${this.handleMenuKeydown} @focusout=${this.handleFocusOut}>
           ${menuSections(this.openSettings).map((section, index) => {
-            const hasMenu = 'entries' in section;
+            const hasMenu = 'entries' in section
             return html`
               <div class="menu-anchor" role="none">
                 <button
@@ -442,61 +393,33 @@ export class GnTitleBar extends LitElement {
                   aria-haspopup=${hasMenu ? 'menu' : nothing}
                   aria-expanded=${hasMenu ? index === this.openMenu : nothing}
                   @focus=${() => {
-                    this.activeTrigger = index;
+                    this.activeTrigger = index
                   }}
                   @pointerenter=${() => {
-                    if (hasMenu && this.openMenu !== null && this.openMenu !== index)
-                      void this.showMenu(index);
+                    if (hasMenu && this.openMenu !== null && this.openMenu !== index) void this.showMenu(index)
                   }}
                   @click=${() => {
-                    if (!hasMenu) section.action();
-                    else if (this.openMenu === index) this.closeMenu();
-                    else void this.showMenu(index);
+                    if (!hasMenu) section.action()
+                    else if (this.openMenu === index) this.closeMenu()
+                    else void this.showMenu(index)
                   }}
                 >
                   ${section.label}
                 </button>
                 ${hasMenu ? this.renderMenu(section.entries, index) : nothing}
               </div>
-            `;
+            `
           })}
         </div>
-        <div
-          class="drag-area"
-          data-tauri-drag-region
-          aria-hidden="true"
-          @pointerdown=${this.dismiss}
-        ></div>
+        <div class="drag-area" data-tauri-drag-region aria-hidden="true" @pointerdown=${this.dismiss}></div>
         <div class="controls" role="group" aria-label=${msg('Window Controls')}>
-          <button
-            type="button"
-            title=${msg('Minimize')}
-            aria-label=${msg('Minimize')}
-            @click=${() => this.changeWindow('minimize')}
-          >
-            <svg
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.2"
-              aria-hidden="true"
-            >
+          <button type="button" title=${msg('Minimize')} aria-label=${msg('Minimize')} @click=${() => this.changeWindow('minimize')}>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true">
               <path d="M2 8h12" />
             </svg>
           </button>
-          <button
-            type="button"
-            title=${sizeLabel}
-            aria-label=${sizeLabel}
-            @click=${() => this.changeWindow('toggleMaximize')}
-          >
-            <svg
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.2"
-              aria-hidden="true"
-            >
+          <button type="button" title=${sizeLabel} aria-label=${sizeLabel} @click=${() => this.changeWindow('toggleMaximize')}>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true">
               ${
                 this.maximized
                   ? svg`<path d="M6 6V2.5h7.5V10H10" /><rect
@@ -509,32 +432,19 @@ export class GnTitleBar extends LitElement {
               }
             </svg>
           </button>
-          <button
-            class="close"
-            type="button"
-            title=${msg('Close Window')}
-            aria-label=${msg('Close Window')}
-            @click=${() => this.changeWindow('close')}
-          >
-            <svg
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.2"
-              stroke-linecap="round"
-              aria-hidden="true"
-            >
+          <button class="close" type="button" title=${msg('Close Window')} aria-label=${msg('Close Window')} @click=${() => this.changeWindow('close')}>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true">
               <path d="m3 3 10 10M13 3 3 13" />
             </svg>
           </button>
         </div>
       </header>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-title-bar': GnTitleBar;
+    'gn-title-bar': GnTitleBar
   }
 }

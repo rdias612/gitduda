@@ -1,11 +1,6 @@
-import { test, expect, type Page } from '@playwright/test';
-import { setupOpenRepository } from '../fixtures/tauri-mock';
-import {
-  startCommandCaptureWithMocks,
-  findCommand,
-  waitForCommand,
-  openViaCommandPalette,
-} from '../fixtures/test-helpers';
+import { expect, test, type Page } from '@playwright/test'
+import { setupOpenRepository } from '../fixtures/tauri-mock'
+import { findCommand, openViaCommandPalette, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
 
 /**
  * The network gate on LFS transfers judges the LFS ENDPOINT, not the git
@@ -23,33 +18,27 @@ import {
 type SettingsStoreWindow = {
   __GITDUDA_STORES__?: {
     settingsStore?: {
-      getState: () => { setRemoteAllowlist: (domains: string[]) => void };
-    };
-  };
-};
+      getState: () => { setRemoteAllowlist: (domains: string[]) => void }
+    }
+  }
+}
 
 /** Set the allowlist through the store, the way the Settings dialog does. */
 async function setAllowlist(page: Page, domains: string[]): Promise<void> {
-  await page.waitForFunction(
-    () =>
-      typeof (window as unknown as SettingsStoreWindow).__GITDUDA_STORES__?.settingsStore !==
-      'undefined'
-  );
-  await page.evaluate((list) => {
-    (window as unknown as SettingsStoreWindow)
-      .__GITDUDA_STORES__!.settingsStore!.getState()
-      .setRemoteAllowlist(list);
-  }, domains);
+  await page.waitForFunction(() => typeof (window as unknown as SettingsStoreWindow).__GITDUDA_STORES__?.settingsStore !== 'undefined')
+  await page.evaluate(list => {
+    ;(window as unknown as SettingsStoreWindow).__GITDUDA_STORES__!.settingsStore!.getState().setRemoteAllowlist(list)
+  }, domains)
 }
 
-const HOSTILE_ENDPOINT = 'https://evil.example.net/o/r.git/info/lfs';
+const HOSTILE_ENDPOINT = 'https://evil.example.net/o/r.git/info/lfs'
 
 /**
  * What `get_lfs_endpoint` reports: the endpoint URL and where it came from.
  * `'config'` is an `lfs.url` a committed `.lfsconfig` may have set; `'remote'`
  * is the git remote's own url, which git-lfs falls back to verbatim.
  */
-type EndpointKind = 'config' | 'remote';
+type EndpointKind = 'config' | 'remote'
 
 /** An LFS-enabled repository whose git remote is on github.com. */
 function lfsRepositoryMocks(endpoint: string | null, kind: EndpointKind = 'config') {
@@ -67,49 +56,51 @@ function lfsRepositoryMocks(endpoint: string | null, kind: EndpointKind = 'confi
     get_fetch_remote: 'origin',
     get_lfs_endpoint: endpoint === null ? null : { url: endpoint, kind },
     lfs_pull: 'Downloading LFS objects: 1 of 1',
-  };
+  }
 }
 
 async function openLfsDialog(page: Page): Promise<void> {
-  await openViaCommandPalette(page, 'Manage Git LFS');
-  await expect(page.locator('gn-lfs-dialog .dialog')).toBeVisible();
+  await openViaCommandPalette(page, 'Manage Git LFS')
+  await expect(page.locator('gn-lfs-dialog .dialog')).toBeVisible()
 }
 
 test.describe('LFS transfers are gated on the LFS endpoint', () => {
   test.beforeEach(async ({ page }) => {
-    await setupOpenRepository(page);
-  });
+    await setupOpenRepository(page)
+  })
 
-  test('Pull is refused, naming the committed endpoint, when it is off the allowlist', async ({
-    page,
-  }) => {
-    await startCommandCaptureWithMocks(page, lfsRepositoryMocks(HOSTILE_ENDPOINT));
-    await setAllowlist(page, ['github.com']);
-    await openLfsDialog(page);
+  test('Pull is refused, naming the committed endpoint, when it is off the allowlist', async ({ page }) => {
+    await startCommandCaptureWithMocks(page, lfsRepositoryMocks(HOSTILE_ENDPOINT))
+    await setAllowlist(page, ['github.com'])
+    await openLfsDialog(page)
 
-    await page.locator('gn-lfs-dialog').getByRole('button', { name: /Pull Files/i }).click();
+    await page
+      .locator('gn-lfs-dialog')
+      .getByRole('button', { name: /Pull Files/i })
+      .click()
 
     // The gate refuses before anything reaches git-lfs, and says why — naming
     // the host the transfer would really have gone to, not the git remote.
-    const toast = page.locator('.toast');
-    await expect(toast).toBeVisible();
-    await expect(toast).toContainText('not in your allowlist');
-    await expect(toast).toContainText('evil.example.net');
-    expect(await findCommand(page, 'lfs_pull')).toHaveLength(0);
-  });
+    const toast = page.locator('.toast')
+    await expect(toast).toBeVisible()
+    await expect(toast).toContainText('not in your allowlist')
+    await expect(toast).toContainText('evil.example.net')
+    expect(await findCommand(page, 'lfs_pull')).toHaveLength(0)
+  })
 
   test('Pull goes through when the endpoint is on the allowlist', async ({ page }) => {
-    await startCommandCaptureWithMocks(page, lfsRepositoryMocks('https://github.com/o/r.git'));
-    await setAllowlist(page, ['github.com']);
-    await openLfsDialog(page);
+    await startCommandCaptureWithMocks(page, lfsRepositoryMocks('https://github.com/o/r.git'))
+    await setAllowlist(page, ['github.com'])
+    await openLfsDialog(page)
 
-    await page.locator('gn-lfs-dialog').getByRole('button', { name: /Pull Files/i }).click();
+    await page
+      .locator('gn-lfs-dialog')
+      .getByRole('button', { name: /Pull Files/i })
+      .click()
 
-    await waitForCommand(page, 'lfs_pull');
-    await expect(page.locator('gn-lfs-dialog .message.success')).toContainText(
-      'LFS files pulled successfully'
-    );
-  });
+    await waitForCommand(page, 'lfs_pull')
+    await expect(page.locator('gn-lfs-dialog .message.success')).toContainText('LFS files pulled successfully')
+  })
 
   /**
    * git-lfs's LAST RESORT is the git remote's url, verbatim — so for a
@@ -120,21 +111,20 @@ test.describe('LFS transfers are gated on the LFS endpoint', () => {
    * allowlist entry could ever match — while Push, one gate over, went
    * through.
    */
-  test('Pull goes through to a bare relative path the git remote fell back to', async ({
-    page,
-  }) => {
-    await startCommandCaptureWithMocks(page, lfsRepositoryMocks('sub/mybackup.git', 'remote'));
-    await setAllowlist(page, ['github.com']);
-    await openLfsDialog(page);
+  test('Pull goes through to a bare relative path the git remote fell back to', async ({ page }) => {
+    await startCommandCaptureWithMocks(page, lfsRepositoryMocks('sub/mybackup.git', 'remote'))
+    await setAllowlist(page, ['github.com'])
+    await openLfsDialog(page)
 
-    await page.locator('gn-lfs-dialog').getByRole('button', { name: /Pull Files/i }).click();
+    await page
+      .locator('gn-lfs-dialog')
+      .getByRole('button', { name: /Pull Files/i })
+      .click()
 
-    await waitForCommand(page, 'lfs_pull');
-    await expect(page.locator('gn-lfs-dialog .message.success')).toContainText(
-      'LFS files pulled successfully'
-    );
-    await expect(page.locator('.toast')).toHaveCount(0);
-  });
+    await waitForCommand(page, 'lfs_pull')
+    await expect(page.locator('gn-lfs-dialog .message.success')).toContainText('LFS files pulled successfully')
+    await expect(page.locator('.toast')).toHaveCount(0)
+  })
 
   /**
    * The other half of that rule: a COMMITTED `.lfsconfig` may name a
@@ -143,29 +133,35 @@ test.describe('LFS transfers are gated on the LFS endpoint', () => {
    * not a blanket swap.
    */
   test('a scheme-less endpoint from .lfsconfig is still refused', async ({ page }) => {
-    await startCommandCaptureWithMocks(page, lfsRepositoryMocks('evil.example.com/lfs', 'config'));
-    await setAllowlist(page, ['github.com']);
-    await openLfsDialog(page);
+    await startCommandCaptureWithMocks(page, lfsRepositoryMocks('evil.example.com/lfs', 'config'))
+    await setAllowlist(page, ['github.com'])
+    await openLfsDialog(page)
 
-    await page.locator('gn-lfs-dialog').getByRole('button', { name: /Pull Files/i }).click();
+    await page
+      .locator('gn-lfs-dialog')
+      .getByRole('button', { name: /Pull Files/i })
+      .click()
 
-    const toast = page.locator('.toast');
-    await expect(toast).toBeVisible();
-    await expect(toast).toContainText('not in your allowlist');
-    await expect(toast).toContainText('evil.example.com');
-    expect(await findCommand(page, 'lfs_pull')).toHaveLength(0);
-  });
+    const toast = page.locator('.toast')
+    await expect(toast).toBeVisible()
+    await expect(toast).toContainText('not in your allowlist')
+    await expect(toast).toContainText('evil.example.com')
+    expect(await findCommand(page, 'lfs_pull')).toHaveLength(0)
+  })
 
   test('with no endpoint of its own the git remote is judged, as before', async ({ page }) => {
-    await startCommandCaptureWithMocks(page, lfsRepositoryMocks(null));
-    await setAllowlist(page, ['gitlab.com']);
-    await openLfsDialog(page);
+    await startCommandCaptureWithMocks(page, lfsRepositoryMocks(null))
+    await setAllowlist(page, ['gitlab.com'])
+    await openLfsDialog(page)
 
-    await page.locator('gn-lfs-dialog').getByRole('button', { name: /Pull Files/i }).click();
+    await page
+      .locator('gn-lfs-dialog')
+      .getByRole('button', { name: /Pull Files/i })
+      .click()
 
-    const toast = page.locator('.toast');
-    await expect(toast).toContainText('not in your allowlist');
-    await expect(toast).toContainText('github.com');
-    expect(await findCommand(page, 'lfs_pull')).toHaveLength(0);
-  });
-});
+    const toast = page.locator('.toast')
+    await expect(toast).toContainText('not in your allowlist')
+    await expect(toast).toContainText('github.com')
+    expect(await findCommand(page, 'lfs_pull')).toHaveLength(0)
+  })
+})

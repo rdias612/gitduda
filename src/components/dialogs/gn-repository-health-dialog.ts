@@ -3,47 +3,36 @@
  * Shows repository health information and provides maintenance actions
  */
 
-import { localized } from '@lit/localize';
-import { getAppLocale } from '../../i18n/index.ts';
-import { LitElement, html, css, type TemplateResult } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import * as gitService from '../../services/git.service.ts';
-import { showToast } from '../../services/notification.service.ts';
-import {
-  tryAcquireMaintenance,
-  tryAcquireMaintenanceReadOnly,
-  releaseMaintenance,
-  isMaintenanceBlocked,
-  isMaintenanceRunning,
-} from '../../utils/maintenance-confirms.ts';
-import {
-  confirmGarbageCollection,
-  confirmPrune,
-  summariseFsck,
-} from '../../utils/maintenance-confirms.ts';
-import { subscribeRefOps, warnRepositoryBusy } from '../../utils/ref-lock.ts';
+import { localized } from '@lit/localize'
+import { css, html, LitElement, type TemplateResult } from 'lit'
+import { customElement, property, state } from 'lit/decorators.js'
+import { getAppLocale } from '../../i18n/index.ts'
+import * as gitService from '../../services/git.service.ts'
+import { showToast } from '../../services/notification.service.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import { confirmGarbageCollection, confirmPrune, isMaintenanceBlocked, isMaintenanceRunning, releaseMaintenance, summariseFsck, tryAcquireMaintenance, tryAcquireMaintenanceReadOnly } from '../../utils/maintenance-confirms.ts'
+import { subscribeRefOps, warnRepositoryBusy } from '../../utils/ref-lock.ts'
 
 interface HealthStats {
-  objectCount: number;
-  packCount: number;
-  looseObjectCount: number;
-  sizeKb: number;
-  branchCount: number | null;
-  tagCount: number | null;
-  stashCount: number | null;
-  lastGcDate: string | null;
-  recommendations: string[];
+  objectCount: number
+  packCount: number
+  looseObjectCount: number
+  sizeKb: number
+  branchCount: number | null
+  tagCount: number | null
+  stashCount: number | null
+  lastGcDate: string | null
+  recommendations: string[]
   // Overview stats from getRepoStats
-  totalCommits: number | null;
-  totalContributors: number | null;
-  firstCommitDate: number | null;
-  latestCommitDate: number | null;
+  totalCommits: number | null
+  totalContributors: number | null
+  firstCommitDate: number | null
+  latestCommitDate: number | null
 }
 
 /** Same thresholds the recommendation engine uses to flag a stat. */
-const LOOSE_OBJECT_WARN_THRESHOLD = 500;
-const PACK_COUNT_WARN_THRESHOLD = 10;
+const LOOSE_OBJECT_WARN_THRESHOLD = 500
+const PACK_COUNT_WARN_THRESHOLD = 10
 
 const STAT_ICONS: Record<string, TemplateResult> = {
   commit: html`<circle cx="12" cy="12" r="3"></circle><line x1="3" y1="12" x2="9" y2="12"></line><line x1="15" y1="12" x2="21" y2="12"></line>`,
@@ -62,7 +51,7 @@ const STAT_ICONS: Record<string, TemplateResult> = {
   prune: html`<polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>`,
   refresh: html`<polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>`,
   'chevron-right': html`<polyline points="9 18 15 12 9 6"></polyline>`,
-};
+}
 
 /** Display names for the running banner; keyed by runningAction. */
 const ACTION_LABELS: Record<string, string> = {
@@ -70,10 +59,10 @@ const ACTION_LABELS: Record<string, string> = {
   'gc-aggressive': 'Aggressive GC',
   fsck: 'File System Check',
   prune: 'Prune',
-};
+}
 
 function icon(name: string, cls?: string): TemplateResult {
-  return html`<svg class=${cls ?? ''} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${STAT_ICONS[name]}</svg>`;
+  return html`<svg class=${cls ?? ''} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${STAT_ICONS[name]}</svg>`
 }
 
 @customElement('gn-repository-health-dialog')
@@ -134,9 +123,15 @@ export class GnRepositoryHealthDialog extends LitElement {
         align-self: center;
       }
 
-      .health-banner.healthy .health-banner-icon { color: var(--color-success); }
-      .health-banner.warning .health-banner-icon { color: var(--color-warning); }
-      .health-banner.running .health-banner-icon { color: var(--color-primary); }
+      .health-banner.healthy .health-banner-icon {
+        color: var(--color-success);
+      }
+      .health-banner.warning .health-banner-icon {
+        color: var(--color-warning);
+      }
+      .health-banner.running .health-banner-icon {
+        color: var(--color-primary);
+      }
 
       .health-banner-text {
         display: flex;
@@ -152,9 +147,15 @@ export class GnRepositoryHealthDialog extends LitElement {
         line-height: 1.4;
       }
 
-      .health-banner.healthy .health-banner-title { color: var(--color-success); }
-      .health-banner.warning .health-banner-title { color: var(--color-warning); }
-      .health-banner.running .health-banner-title { color: var(--color-primary); }
+      .health-banner.healthy .health-banner-title {
+        color: var(--color-success);
+      }
+      .health-banner.warning .health-banner-title {
+        color: var(--color-warning);
+      }
+      .health-banner.running .health-banner-title {
+        color: var(--color-primary);
+      }
 
       .health-banner-sub {
         font-size: var(--font-size-sm);
@@ -181,7 +182,7 @@ export class GnRepositoryHealthDialog extends LitElement {
       }
 
       .rec-list li::before {
-        content: "•";
+        content: '•';
         position: absolute;
         left: 0;
         color: var(--color-warning);
@@ -417,9 +418,19 @@ export class GnRepositoryHealthDialog extends LitElement {
         line-height: 1.35;
       }
 
-      .action-pill.rec { background: var(--color-warning-bg); color: var(--color-warning); }
-      .action-pill.safe { background: var(--color-bg-tertiary); color: var(--color-text-secondary); border: 1px solid var(--color-border); }
-      .action-pill.caution { background: var(--color-error-bg); color: var(--color-error); }
+      .action-pill.rec {
+        background: var(--color-warning-bg);
+        color: var(--color-warning);
+      }
+      .action-pill.safe {
+        background: var(--color-bg-tertiary);
+        color: var(--color-text-secondary);
+        border: 1px solid var(--color-border);
+      }
+      .action-pill.caution {
+        background: var(--color-error-bg);
+        color: var(--color-error);
+      }
 
       .action-desc {
         font-size: 11.5px;
@@ -435,7 +446,9 @@ export class GnRepositoryHealthDialog extends LitElement {
         height: 15px;
         color: var(--color-text-muted);
         flex-shrink: 0;
-        transition: transform var(--transition-fast), color var(--transition-fast);
+        transition:
+          transform var(--transition-fast),
+          color var(--transition-fast);
       }
 
       .action-btn:hover:not(:disabled) .action-chevron {
@@ -476,8 +489,12 @@ export class GnRepositoryHealthDialog extends LitElement {
         background: var(--color-success);
       }
 
-      .status-dot.warning { background: var(--color-warning); }
-      .status-dot.running { background: var(--color-primary); }
+      .status-dot.warning {
+        background: var(--color-warning);
+      }
+      .status-dot.running {
+        background: var(--color-primary);
+      }
 
       .footer-buttons {
         display: flex;
@@ -539,7 +556,9 @@ export class GnRepositoryHealthDialog extends LitElement {
       }
 
       @keyframes spin {
-        to { transform: rotate(360deg); }
+        to {
+          transform: rotate(360deg);
+        }
       }
 
       .spin {
@@ -556,13 +575,13 @@ export class GnRepositoryHealthDialog extends LitElement {
         }
       }
     `,
-  ];
+  ]
 
-  @property({ type: String }) repositoryPath = '';
+  @property({ type: String }) repositoryPath = ''
 
-  @state() private loading = false;
-  @state() private runningAction: string | null = null;
-  @state() private stats: HealthStats | null = null;
+  @state() private loading = false
+  @state() private runningAction: string | null = null
+  @state() private stats: HealthStats | null = null
 
   /**
    * Repo captured when the dialog opened. app-shell recreates this element on
@@ -574,11 +593,11 @@ export class GnRepositoryHealthDialog extends LitElement {
    * different repository than the one whose loose-object count justified it,
    * destroying unreachable objects the user never chose to expire.
    */
-  private pinnedRepoPath = '';
-  private unsubscribeRefOps?: () => void;
+  private pinnedRepoPath = ''
+  private unsubscribeRefOps?: () => void
   /** Bumped by the ref-lock subscription; read by `repositoryBusy` so Lit
    * re-renders when another surface claims or releases this repo. */
-  @state() private refOpsVersion = 0;
+  @state() private refOpsVersion = 0
 
   /**
    * True while a working-tree operation holds this repo.
@@ -597,8 +616,8 @@ export class GnRepositoryHealthDialog extends LitElement {
    * is how "grey out rather than refuse on click" quietly stops holding.
    */
   private get maintenanceBlocked(): boolean {
-    void this.refOpsVersion;
-    return isMaintenanceBlocked(this.pinnedRepoPath);
+    void this.refOpsVersion
+    return isMaintenanceBlocked(this.pinnedRepoPath)
   }
 
   /**
@@ -609,7 +628,7 @@ export class GnRepositoryHealthDialog extends LitElement {
    * null, re-enabling every button for a second concurrent gc on the same repo.
    */
   public get isRunning(): boolean {
-    return this.runningAction !== null;
+    return this.runningAction !== null
   }
 
   /**
@@ -621,21 +640,21 @@ export class GnRepositoryHealthDialog extends LitElement {
    * (`!pinnedRepoPath || runningAction`) happily allowed a second gc on it
    * once the first finished.
    */
-  @state() private closePending = false;
+  @state() private closePending = false
 
   public closeWhenIdle(): void {
     if (!this.runningAction) {
-      this.handleClose();
-      return;
+      this.handleClose()
+      return
     }
-    this.closePending = true;
+    this.closePending = true
   }
 
   /** Called from every action's finally: honour a deferred close. */
   private settleClosePending(): void {
     if (this.closePending && !this.runningAction) {
-      this.closePending = false;
-      this.handleClose();
+      this.closePending = false
+      this.handleClose()
     }
   }
 
@@ -653,13 +672,13 @@ export class GnRepositoryHealthDialog extends LitElement {
    * no-opping against the `closePending` guard.
    */
   private clearRunningAction(): void {
-    this.runningAction = null;
-    this.settleClosePending();
+    this.runningAction = null
+    this.settleClosePending()
   }
 
   /** The repo this dialog is pinned to, for the host's tab-close sweep. */
   public get pinnedRepositoryPathIfOpen(): string | null {
-    return this.pinnedRepoPath || null;
+    return this.pinnedRepoPath || null
   }
 
   /**
@@ -667,30 +686,30 @@ export class GnRepositoryHealthDialog extends LitElement {
    * this dialog participates in the one sweep rather than a bespoke arm.
    */
   public get operationInFlight(): boolean {
-    return this.isRunning;
+    return this.isRunning
   }
 
   async connectedCallback(): Promise<void> {
-    super.connectedCallback();
+    super.connectedCallback()
     this.unsubscribeRefOps = subscribeRefOps(() => {
-      this.refOpsVersion++;
-    });
-    this.pinnedRepoPath = this.repositoryPath;
-    await this.loadHealthStats();
+      this.refOpsVersion++
+    })
+    this.pinnedRepoPath = this.repositoryPath
+    await this.loadHealthStats()
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    this.unsubscribeRefOps?.();
-    this.unsubscribeRefOps = undefined;
+    super.disconnectedCallback()
+    this.unsubscribeRefOps?.()
+    this.unsubscribeRefOps = undefined
   }
 
   private async loadHealthStats(): Promise<void> {
-    if (!this.pinnedRepoPath) return;
-    const targetRepo = this.pinnedRepoPath;
+    if (!this.pinnedRepoPath) return
+    const targetRepo = this.pinnedRepoPath
 
-    this.loading = true;
-    this.stats = null;
+    this.loading = true
+    this.stats = null
 
     try {
       // Get repository statistics
@@ -701,82 +720,63 @@ export class GnRepositoryHealthDialog extends LitElement {
         gitService.getTags(targetRepo),
         gitService.getStashes(targetRepo),
         gitService.getRepoStats(targetRepo, 10000),
-      ]);
+      ])
 
-      if (targetRepo !== this.pinnedRepoPath) return;
+      if (targetRepo !== this.pinnedRepoPath) return
 
       if (!countResult.success || !packsResult.success) {
-        showToast(
-          countResult.error?.message ||
-            packsResult.error?.message ||
-            'Failed to load repository health information',
-          'error',
-        );
-        return;
+        showToast(countResult.error?.message || packsResult.error?.message || 'Failed to load repository health information', 'error')
+        return
       }
 
       // Calculate recommendations
-      const recommendations: string[] = [];
-      let looseObjectCount = 0;
-      let totalObjects = 0;
-      let sizeKb = 0;
-      let packCount = 0;
+      const recommendations: string[] = []
+      let looseObjectCount = 0
+      let totalObjects = 0
+      let sizeKb = 0
+      let packCount = 0
 
       if (countResult.success && countResult.data) {
-        totalObjects = countResult.data.count;
-        looseObjectCount = countResult.data.loose;
-        sizeKb = countResult.data.sizeKb;
+        totalObjects = countResult.data.count
+        looseObjectCount = countResult.data.loose
+        sizeKb = countResult.data.sizeKb
 
         // Recommend GC if too many loose objects
         if (looseObjectCount > LOOSE_OBJECT_WARN_THRESHOLD) {
-          recommendations.push('Many loose objects detected. Running garbage collection will improve performance.');
+          recommendations.push('Many loose objects detected. Running garbage collection will improve performance.')
         }
       }
 
       if (packsResult.success && packsResult.data) {
-        packCount = packsResult.data.packCount;
+        packCount = packsResult.data.packCount
 
         // Recommend repack if too many pack files
         if (packCount > PACK_COUNT_WARN_THRESHOLD) {
-          recommendations.push('Multiple pack files detected. Repacking will consolidate data and save space.');
+          recommendations.push('Multiple pack files detected. Repacking will consolidate data and save space.')
         }
       }
 
-      const branchCount = branchesResult.success && branchesResult.data
-        ? branchesResult.data.length
-        : null;
+      const branchCount = branchesResult.success && branchesResult.data ? branchesResult.data.length : null
 
       // Recommend cleanup if many branches
       if (branchCount != null && branchCount > 50) {
-        recommendations.push('Many branches detected. Consider cleaning up merged branches.');
+        recommendations.push('Many branches detected. Consider cleaning up merged branches.')
       }
 
-      const tagCount = tagsResult.success && tagsResult.data
-        ? tagsResult.data.length
-        : null;
+      const tagCount = tagsResult.success && tagsResult.data ? tagsResult.data.length : null
 
-      const stashCount = stashesResult.success && stashesResult.data
-        ? stashesResult.data.length
-        : null;
+      const stashCount = stashesResult.success && stashesResult.data ? stashesResult.data.length : null
 
       // Recommend stash cleanup if many stashes
       if (stashCount != null && stashCount > 10) {
-        recommendations.push('Many stashes detected. Consider cleaning up old stashes.');
+        recommendations.push('Many stashes detected. Consider cleaning up old stashes.')
       }
 
       // Extract overview stats
-      const totalCommits = repoStatsResult.success && repoStatsResult.data
-        ? repoStatsResult.data.totalCommits
-        : null;
-      const totalContributors = repoStatsResult.success && repoStatsResult.data
-        ? repoStatsResult.data.totalContributors
-        : null;
-      const firstCommitDate = repoStatsResult.success && repoStatsResult.data
-        ? repoStatsResult.data.firstCommitDate
-        : null;
-      const latestCommitDate = repoStatsResult.success && repoStatsResult.data
-        ? repoStatsResult.data.latestCommitDate
-        : null;
+      const totalCommits = repoStatsResult.success && repoStatsResult.data ? repoStatsResult.data.totalCommits : null
+      const totalContributors = repoStatsResult.success && repoStatsResult.data ? repoStatsResult.data.totalContributors : null
+      const firstCommitDate = repoStatsResult.success && repoStatsResult.data ? repoStatsResult.data.firstCommitDate : null
+      const latestCommitDate = repoStatsResult.success && repoStatsResult.data ? repoStatsResult.data.latestCommitDate : null
 
       this.stats = {
         objectCount: totalObjects,
@@ -792,34 +792,34 @@ export class GnRepositoryHealthDialog extends LitElement {
         totalContributors,
         firstCommitDate,
         latestCommitDate,
-      };
+      }
     } catch (error) {
       if (targetRepo === this.pinnedRepoPath) {
-        console.error('Failed to load health stats:', error);
-        showToast('Failed to load repository health information', 'error');
+        console.error('Failed to load health stats:', error)
+        showToast('Failed to load repository health information', 'error')
       }
     } finally {
       if (targetRepo === this.pinnedRepoPath) {
-        this.loading = false;
+        this.loading = false
       }
     }
   }
 
   private async runGc(aggressive: boolean): Promise<void> {
-    if (!this.pinnedRepoPath || this.runningAction || this.closePending) return;
+    if (!this.pinnedRepoPath || this.runningAction || this.closePending) return
 
     // Checked BEFORE the confirm. The claim below is what actually
     // serialises, but taking it only after the prompt meant the user read a
     // full "this permanently deletes unreachable objects" warning, clicked
     // through it, and only then got told the run was refused.
     if (isMaintenanceBlocked(this.pinnedRepoPath)) {
-      warnRepositoryBusy();
-      return;
+      warnRepositoryBusy()
+      return
     }
 
     // Pinned before the confirm await: this dialog is bound to the active
     // repository and rebinds live on a tab switch.
-    const repoPath = this.pinnedRepoPath;
+    const repoPath = this.pinnedRepoPath
 
     // Claimed BEFORE the confirm, not just checked. showConfirm is an IPC round
     // trip before the native dialog takes focus, and the button stays live
@@ -827,22 +827,22 @@ export class GnRepositoryHealthDialog extends LitElement {
     // deletes unreachable objects" warning twice for one gesture, the second
     // then refused by the cross-surface lock. Released on decline so a
     // declined run does not hold the slot.
-    this.runningAction = aggressive ? 'gc-aggressive' : 'gc';
+    this.runningAction = aggressive ? 'gc-aggressive' : 'gc'
 
     // Same gate as the command palette (shared helper) — this dialog reaches
     // the identical irreversible command and must not be the unguarded route.
     if (!(await confirmGarbageCollection(aggressive))) {
-      this.clearRunningAction();
-      return;
+      this.clearRunningAction()
+      return
     }
 
     // Shared with the command palette, which reaches these same three
     // commands: runningAction only ever covered THIS dialog, so a palette run
     // could start a second maintenance command against the same repo.
     if (!tryAcquireMaintenance(repoPath)) {
-      this.clearRunningAction();
-      warnRepositoryBusy();
-      return;
+      this.clearRunningAction()
+      warnRepositoryBusy()
+      return
     }
 
     try {
@@ -851,44 +851,44 @@ export class GnRepositoryHealthDialog extends LitElement {
         aggressive,
         // silent: the service toasts by default; this dialog owns the message.
         silent: true,
-      });
+      })
 
       if (result.success) {
-        showToast(aggressive ? 'Aggressive garbage collection completed' : 'Garbage collection completed', 'success');
-        await this.loadHealthStats();
+        showToast(aggressive ? 'Aggressive garbage collection completed' : 'Garbage collection completed', 'success')
+        await this.loadHealthStats()
       } else {
-        showToast(`Garbage collection failed: ${result.error?.message}`, 'error');
+        showToast(`Garbage collection failed: ${result.error?.message}`, 'error')
       }
     } finally {
-      releaseMaintenance(repoPath);
-      this.clearRunningAction();
+      releaseMaintenance(repoPath)
+      this.clearRunningAction()
     }
   }
 
   private async runFsck(): Promise<void> {
-    if (!this.pinnedRepoPath || this.runningAction || this.closePending) return;
+    if (!this.pinnedRepoPath || this.runningAction || this.closePending) return
 
     // Checked BEFORE the confirm. The claim below is what actually
     // serialises, but taking it only after the prompt meant the user read a
     // full "this permanently deletes unreachable objects" warning, clicked
     // through it, and only then got told the run was refused.
     if (isMaintenanceRunning(this.pinnedRepoPath)) {
-      warnRepositoryBusy();
-      return;
+      warnRepositoryBusy()
+      return
     }
 
-    const repoPath = this.pinnedRepoPath;
+    const repoPath = this.pinnedRepoPath
     // Shared with the command palette, which reaches these same three
     // commands: runningAction only ever covered THIS dialog, so a palette run
     // could start a second maintenance command against the same repo.
     // Read-only: fsck writes nothing, so it must not take the exclusive
     // working-tree lock — see tryAcquireMaintenanceReadOnly.
     if (!tryAcquireMaintenanceReadOnly(repoPath)) {
-      warnRepositoryBusy();
-      return;
+      warnRepositoryBusy()
+      return
     }
 
-    this.runningAction = 'fsck';
+    this.runningAction = 'fsck'
 
     try {
       const result = await gitService.runFsck({
@@ -896,51 +896,51 @@ export class GnRepositoryHealthDialog extends LitElement {
         full: true,
         // silent: the service toasts by default; this dialog owns the message.
         silent: true,
-      });
+      })
 
       if (result.success) {
         // `git fsck` exits 0 while reporting dangling/unreachable objects, so
         // show its actual output rather than asserting "no issues found" —
         // summarised, because that output can run to dozens of lines.
-        showToast(summariseFsck(result.data?.message), 'success');
+        showToast(summariseFsck(result.data?.message), 'success')
       } else {
-        showToast(`File system check failed: ${result.error?.message}`, 'error');
+        showToast(`File system check failed: ${result.error?.message}`, 'error')
       }
     } finally {
-      releaseMaintenance(repoPath);
-      this.clearRunningAction();
+      releaseMaintenance(repoPath)
+      this.clearRunningAction()
     }
   }
 
   private async runPrune(): Promise<void> {
-    if (!this.pinnedRepoPath || this.runningAction || this.closePending) return;
+    if (!this.pinnedRepoPath || this.runningAction || this.closePending) return
 
     // Checked BEFORE the confirm. The claim below is what actually
     // serialises, but taking it only after the prompt meant the user read a
     // full "this permanently deletes unreachable objects" warning, clicked
     // through it, and only then got told the run was refused.
     if (isMaintenanceBlocked(this.pinnedRepoPath)) {
-      warnRepositoryBusy();
-      return;
+      warnRepositoryBusy()
+      return
     }
 
-    const repoPath = this.pinnedRepoPath;
+    const repoPath = this.pinnedRepoPath
 
     // Claimed before the confirm — see runGc.
-    this.runningAction = 'prune';
+    this.runningAction = 'prune'
 
     if (!(await confirmPrune())) {
-      this.clearRunningAction();
-      return;
+      this.clearRunningAction()
+      return
     }
 
     // Shared with the command palette, which reaches these same three
     // commands: runningAction only ever covered THIS dialog, so a palette run
     // could start a second maintenance command against the same repo.
     if (!tryAcquireMaintenance(repoPath)) {
-      this.clearRunningAction();
-      warnRepositoryBusy();
-      return;
+      this.clearRunningAction()
+      warnRepositoryBusy()
+      return
     }
 
     try {
@@ -948,48 +948,48 @@ export class GnRepositoryHealthDialog extends LitElement {
         path: repoPath,
         // silent: the service toasts by default; this dialog owns the message.
         silent: true,
-      });
+      })
 
       if (result.success) {
-        showToast('Pruned unreachable objects', 'success');
-        await this.loadHealthStats();
+        showToast('Pruned unreachable objects', 'success')
+        await this.loadHealthStats()
       } else {
-        showToast(`Prune failed: ${result.error?.message}`, 'error');
+        showToast(`Prune failed: ${result.error?.message}`, 'error')
       }
     } finally {
-      releaseMaintenance(repoPath);
-      this.clearRunningAction();
+      releaseMaintenance(repoPath)
+      this.clearRunningAction()
     }
   }
 
   private handleClose(): void {
-    this.dispatchEvent(new CustomEvent('close'));
+    this.dispatchEvent(new CustomEvent('close'))
   }
 
   private formatSize(kb: number): string {
-    if (kb < 1024) return `${kb} KB`;
-    if (kb < 1024 * 1024) return `${(kb / 1024).toFixed(1)} MB`;
-    return `${(kb / (1024 * 1024)).toFixed(2)} GB`;
+    if (kb < 1024) return `${kb} KB`
+    if (kb < 1024 * 1024) return `${(kb / 1024).toFixed(1)} MB`
+    return `${(kb / (1024 * 1024)).toFixed(2)} GB`
   }
 
   /** Relative label for the banner's "latest commit" context. */
   private formatRelativeTime(ts: number | null): string | null {
-    if (!ts) return null;
+    if (!ts) return null
     // The backend reports commit times in seconds, not milliseconds.
-    const minutes = Math.round((Date.now() - ts * 1000) / 60000);
-    if (minutes < 1) return 'just now';
-    if (minutes < 60) return `${minutes}m ago`;
-    const hours = Math.round(minutes / 60);
-    if (hours < 24) return `${hours}h ago`;
-    return `${Math.round(hours / 24)}d ago`;
+    const minutes = Math.round((Date.now() - ts * 1000) / 60000)
+    if (minutes < 1) return 'just now'
+    if (minutes < 60) return `${minutes}m ago`
+    const hours = Math.round(minutes / 60)
+    if (hours < 24) return `${hours}h ago`
+    return `${Math.round(hours / 24)}d ago`
   }
 
   private renderBanner(): TemplateResult {
-    const stats = this.stats!;
-    const running = this.runningAction;
+    const stats = this.stats!
+    const running = this.runningAction
 
     if (running) {
-      const action = ACTION_LABELS[running] ?? running;
+      const action = ACTION_LABELS[running] ?? running
       return html`
         <div class="health-banner running" role="status">
           <div class="health-banner-main">
@@ -999,29 +999,27 @@ export class GnRepositoryHealthDialog extends LitElement {
             </div>
           </div>
         </div>
-      `;
+      `
     }
 
     if (stats.recommendations.length > 0) {
-      const count = stats.recommendations.length;
+      const count = stats.recommendations.length
       return html`
         <div class="health-banner warning" role="status">
           <div class="health-banner-main">
             ${icon('warn', 'health-banner-icon')}
             <div class="health-banner-text">
-              <span class="health-banner-title">
-                ${count} maintenance recommendation${count === 1 ? '' : 's'}
-              </span>
+              <span class="health-banner-title"> ${count} maintenance recommendation${count === 1 ? '' : 's'} </span>
               <ul class="rec-list">
                 ${stats.recommendations.map(rec => html`<li>${rec}</li>`)}
               </ul>
             </div>
           </div>
         </div>
-      `;
+      `
     }
 
-    const latest = this.formatRelativeTime(stats.latestCommitDate);
+    const latest = this.formatRelativeTime(stats.latestCommitDate)
     return html`
       <div class="health-banner healthy" role="status">
         <div class="health-banner-main">
@@ -1033,46 +1031,30 @@ export class GnRepositoryHealthDialog extends LitElement {
         </div>
         ${latest ? html`<span class="health-meta">Latest commit ${latest}</span>` : ''}
       </div>
-    `;
+    `
   }
 
-  private renderActionCard(
-    id: string,
-    title: string,
-    desc: string,
-    onRun: () => void,
-    opts: { readOnly?: boolean; destructive?: boolean } = {},
-  ): TemplateResult {
-    const running = this.runningAction === id;
+  private renderActionCard(id: string, title: string, desc: string, onRun: () => void, opts: { readOnly?: boolean; destructive?: boolean } = {}): TemplateResult {
+    const running = this.runningAction === id
     // fsck writes nothing, so it only waits on another maintenance run — the
     // same split the click handlers apply (tryAcquireMaintenanceReadOnly).
-    const blocked = id === 'fsck'
-      ? isMaintenanceRunning(this.pinnedRepoPath)
-      : this.maintenanceBlocked;
-    const disabled = !!this.runningAction || blocked;
+    const blocked = id === 'fsck' ? isMaintenanceRunning(this.pinnedRepoPath) : this.maintenanceBlocked
+    const disabled = !!this.runningAction || blocked
     // The recommendation engine flags loose objects for GC; surface that link.
-    const recommended = !this.runningAction
-      && id === 'gc'
-      && this.stats!.looseObjectCount > LOOSE_OBJECT_WARN_THRESHOLD;
+    const recommended = !this.runningAction && id === 'gc' && this.stats!.looseObjectCount > LOOSE_OBJECT_WARN_THRESHOLD
 
-    let pill: TemplateResult = html``;
+    let pill: TemplateResult = html``
     if (recommended) {
-      pill = html`<span class="action-pill rec">Recommended</span>`;
+      pill = html`<span class="action-pill rec">Recommended</span>`
     } else if (opts.readOnly) {
-      pill = html`<span class="action-pill safe">Read-only</span>`;
+      pill = html`<span class="action-pill safe">Read-only</span>`
     } else if (opts.destructive) {
-      pill = html`<span class="action-pill caution">Destructive</span>`;
+      pill = html`<span class="action-pill caution">Destructive</span>`
     }
 
     return html`
-      <button
-        class="action-btn ${recommended ? 'recommended' : ''} ${opts.destructive ? 'destructive' : ''} ${running ? 'running' : ''}"
-        @click=${onRun}
-        ?disabled=${disabled}
-      >
-        <span class="action-icon-wrap">
-          ${running ? icon('gc', 'spin') : icon(id)}
-        </span>
+      <button class="action-btn ${recommended ? 'recommended' : ''} ${opts.destructive ? 'destructive' : ''} ${running ? 'running' : ''}" @click=${onRun} ?disabled=${disabled}>
+        <span class="action-icon-wrap"> ${running ? icon('gc', 'spin') : icon(id)} </span>
         <span class="action-info">
           <span class="action-title-row">
             <span class="action-title">${running ? 'Running…' : title}</span>
@@ -1082,30 +1064,24 @@ export class GnRepositoryHealthDialog extends LitElement {
         </span>
         ${icon('chevron-right', 'action-chevron')}
       </button>
-    `;
+    `
   }
 
   private footerStatusClass(): string {
-    if (this.runningAction) return 'running';
-    if (this.stats?.recommendations.length) return 'warning';
-    return '';
+    if (this.runningAction) return 'running'
+    if (this.stats?.recommendations.length) return 'warning'
+    return ''
   }
 
   private footerStatusText(): string {
-    if (this.runningAction) return 'Maintenance in progress - Done is disabled until it completes';
-    const count = this.stats?.recommendations.length ?? 0;
-    if (count > 0) return `${count} recommendation${count === 1 ? '' : 's'} - see above`;
-    return 'All checks passed - no maintenance needed';
+    if (this.runningAction) return 'Maintenance in progress - Done is disabled until it completes'
+    const count = this.stats?.recommendations.length ?? 0
+    if (count > 0) return `${count} recommendation${count === 1 ? '' : 's'} - see above`
+    return 'All checks passed - no maintenance needed'
   }
 
-  private renderStatTile(
-    label: string,
-    value: string | number | null,
-    icon_: string,
-    warning = false,
-    warnThreshold: number | null = null,
-  ): TemplateResult {
-    const shown = value == null ? '—' : String(value);
+  private renderStatTile(label: string, value: string | number | null, icon_: string, warning = false, warnThreshold: number | null = null): TemplateResult {
+    const shown = value == null ? '—' : String(value)
     return html`
       <div class="stat-card ${warning ? 'has-warning' : ''}">
         <div class="stat-top">
@@ -1117,29 +1093,21 @@ export class GnRepositoryHealthDialog extends LitElement {
           ${warning && warnThreshold != null ? html`<span class="stat-tag">>${warnThreshold}</span>` : ''}
         </div>
       </div>
-    `;
+    `
   }
 
   render() {
     if (this.loading) {
-      return html`
-        <div class="loading">Loading repository health information...</div>
-      `;
+      return html` <div class="loading">Loading repository health information...</div> `
     }
 
     if (!this.stats) {
       return html`
         <div class="loading">
           <span>Failed to load health information</span>
-          <button
-            class="action-btn"
-            style="margin-left: var(--spacing-sm);"
-            @click=${() => this.loadHealthStats()}
-          >
-            Retry
-          </button>
+          <button class="action-btn" style="margin-left: var(--spacing-sm);" @click=${() => this.loadHealthStats()}>Retry</button>
         </div>
-      `;
+      `
     }
 
     return html`
@@ -1149,19 +1117,13 @@ export class GnRepositoryHealthDialog extends LitElement {
         <div class="section-block">
           <div class="section-header">
             <span class="section-title">Repository Statistics</span>
-            <span class="section-hint">
-              ${this.stats.stashCount != null && this.stats.stashCount > 0
-                ? html`${this.stats.stashCount} stash${this.stats.stashCount === 1 ? '' : 'es'} saved`
-                : 'Overview & object store'}
-            </span>
+            <span class="section-hint"> ${this.stats.stashCount != null && this.stats.stashCount > 0 ? html`${this.stats.stashCount} stash${this.stats.stashCount === 1 ? '' : 'es'} saved` : 'Overview & object store'} </span>
           </div>
           <div class="stats-grid">
             ${this.renderStatTile('Total Commits', this.stats.totalCommits != null ? this.stats.totalCommits.toLocaleString(getAppLocale()) : '—', 'commit')}
             ${this.renderStatTile('Contributors', this.stats.totalContributors != null ? this.stats.totalContributors.toLocaleString(getAppLocale()) : '—', 'users')}
-            ${this.renderStatTile('Branches', this.stats.branchCount != null ? this.stats.branchCount : '—', 'branch')}
-            ${this.renderStatTile('Tags', this.stats.tagCount != null ? this.stats.tagCount : '—', 'tag')}
-            ${this.renderStatTile('Repository Size', this.formatSize(this.stats.sizeKb), 'harddrive')}
-            ${this.renderStatTile('Total Objects', this.stats.objectCount.toLocaleString(getAppLocale()), 'box')}
+            ${this.renderStatTile('Branches', this.stats.branchCount != null ? this.stats.branchCount : '—', 'branch')} ${this.renderStatTile('Tags', this.stats.tagCount != null ? this.stats.tagCount : '—', 'tag')}
+            ${this.renderStatTile('Repository Size', this.formatSize(this.stats.sizeKb), 'harddrive')} ${this.renderStatTile('Total Objects', this.stats.objectCount.toLocaleString(getAppLocale()), 'box')}
             ${this.renderStatTile('Loose Objects', this.stats.looseObjectCount.toLocaleString(getAppLocale()), 'layers', this.stats.looseObjectCount > LOOSE_OBJECT_WARN_THRESHOLD, LOOSE_OBJECT_WARN_THRESHOLD)}
             ${this.renderStatTile('Pack Files', String(this.stats.packCount), 'archive', this.stats.packCount > PACK_COUNT_WARN_THRESHOLD, PACK_COUNT_WARN_THRESHOLD)}
           </div>
@@ -1193,27 +1155,16 @@ export class GnRepositoryHealthDialog extends LitElement {
           <span>${this.footerStatusText()}</span>
         </div>
         <div class="footer-buttons">
-          <button
-            class="secondary"
-            ?disabled=${!!this.runningAction || this.loading}
-            @click=${() => this.loadHealthStats()}
-          >
-            ${icon('refresh')}
-            Refresh
-          </button>
-          <button
-            class="primary"
-            ?disabled=${!!this.runningAction}
-            @click=${this.handleClose}
-          >Done</button>
+          <button class="secondary" ?disabled=${!!this.runningAction || this.loading} @click=${() => this.loadHealthStats()}>${icon('refresh')} Refresh</button>
+          <button class="primary" ?disabled=${!!this.runningAction} @click=${this.handleClose}>Done</button>
         </div>
       </div>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-repository-health-dialog': GnRepositoryHealthDialog;
+    'gn-repository-health-dialog': GnRepositoryHealthDialog
   }
 }

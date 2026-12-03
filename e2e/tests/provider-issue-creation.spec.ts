@@ -1,14 +1,8 @@
-import { test, expect, type Page } from '@playwright/test';
-import { setupProfilesAndAccounts } from '../fixtures/tauri-mock';
-import { AppPage } from '../pages/app.page';
-import { DialogsPage } from '../pages/dialogs.page';
-import {
-  findCommand,
-  injectCommandError,
-  injectCommandMock,
-  startCommandCapture,
-  waitForCommand,
-} from '../fixtures/test-helpers';
+import { expect, test, type Page } from '@playwright/test'
+import { setupProfilesAndAccounts } from '../fixtures/tauri-mock'
+import { findCommand, injectCommandError, injectCommandMock, startCommandCapture, waitForCommand } from '../fixtures/test-helpers'
+import { AppPage } from '../pages/app.page'
+import { DialogsPage } from '../pages/dialogs.page'
 
 /**
  * Wave 2 E2E: in-dialog creation for Bitbucket issues and Azure DevOps work items.
@@ -23,12 +17,12 @@ import {
 // ============================================================================
 
 test.describe('Bitbucket Dialog - Create Issue', () => {
-  let app: AppPage;
-  let dialogs: DialogsPage;
+  let app: AppPage
+  let dialogs: DialogsPage
 
   test.beforeEach(async ({ page }) => {
-    app = new AppPage(page);
-    dialogs = new DialogsPage(page);
+    app = new AppPage(page)
+    dialogs = new DialogsPage(page)
 
     await setupProfilesAndAccounts(
       page,
@@ -61,13 +55,11 @@ test.describe('Bitbucket Dialog - Create Issue', () => {
         connectedAccounts: ['bb-1'],
       },
       {
-        remotes: [
-          { name: 'origin', url: 'https://bitbucket.org/test-workspace/test-repo.git', pushUrl: null },
-        ],
+        remotes: [{ name: 'origin', url: 'https://bitbucket.org/test-workspace/test-repo.git', pushUrl: null }],
       },
-    );
+    )
 
-    await startCommandCapture(page);
+    await startCommandCapture(page)
 
     await injectCommandMock(page, {
       detect_bitbucket_repo: {
@@ -86,8 +78,8 @@ test.describe('Bitbucket Dialog - Create Issue', () => {
       list_bitbucket_issues: [],
       list_bitbucket_pull_requests: [],
       list_bitbucket_pipelines: [],
-    });
-  });
+    })
+  })
 
   test('creates an issue and returns to the issues list with a success toast', async ({ page }) => {
     await injectCommandMock(page, {
@@ -103,67 +95,65 @@ test.describe('Bitbucket Dialog - Create Issue', () => {
         createdOn: new Date().toISOString(),
         url: 'https://bitbucket.org/test-workspace/test-repo/issues/11',
       },
-    });
+    })
 
-    await app.executeCommand('Bitbucket');
-    await expect(dialogs.bitbucket.dialog).toBeVisible();
+    await app.executeCommand('Bitbucket')
+    await expect(dialogs.bitbucket.dialog).toBeVisible()
 
-    await dialogs.bitbucket.issuesTab.click();
-    await expect(dialogs.bitbucket.issuesTab).toHaveClass(/active/);
+    await dialogs.bitbucket.issuesTab.click()
+    await expect(dialogs.bitbucket.issuesTab).toHaveClass(/active/)
 
-    const newIssueBtn = page.locator('gn-bitbucket-dialog .btn', { hasText: 'New Issue' });
-    await newIssueBtn.click();
+    const newIssueBtn = page.locator('gn-bitbucket-dialog .btn', { hasText: 'New Issue' })
+    await newIssueBtn.click()
 
-    await page.locator('gn-bitbucket-dialog .token-form input[type="text"]').fill('New E2E bug');
-    await page.locator('gn-bitbucket-dialog .token-form textarea').fill('It is broken');
+    await page.locator('gn-bitbucket-dialog .token-form input[type="text"]').fill('New E2E bug')
+    await page.locator('gn-bitbucket-dialog .token-form textarea').fill('It is broken')
 
-    await page.locator('gn-bitbucket-dialog .btn-primary', { hasText: 'Create Issue' }).click();
+    await page.locator('gn-bitbucket-dialog .btn-primary', { hasText: 'Create Issue' }).click()
 
-    await waitForCommand(page, 'create_bitbucket_issue');
-    const cmds = await findCommand(page, 'create_bitbucket_issue');
-    expect(cmds.length).toBeGreaterThan(0);
-    const args = cmds[0].args as Record<string, unknown>;
-    expect(args.workspace).toBe('test-workspace');
-    expect(args.repoSlug).toBe('test-repo');
-    const input = args.input as Record<string, unknown>;
-    expect(input.title).toBe('New E2E bug');
-    expect(input.content).toBe('It is broken');
+    await waitForCommand(page, 'create_bitbucket_issue')
+    const cmds = await findCommand(page, 'create_bitbucket_issue')
+    expect(cmds.length).toBeGreaterThan(0)
+    const args = cmds[0].args as Record<string, unknown>
+    expect(args.workspace).toBe('test-workspace')
+    expect(args.repoSlug).toBe('test-repo')
+    const input = args.input as Record<string, unknown>
+    expect(input.title).toBe('New E2E bug')
+    expect(input.content).toBe('It is broken')
 
     // Returns to issues list and shows success toast
-    await expect(dialogs.bitbucket.issuesTab).toHaveClass(/active/);
-    await expect(page.locator('gn-toast-container .toast.success').first()).toBeVisible({ timeout: 5000 });
-  });
+    await expect(dialogs.bitbucket.issuesTab).toHaveClass(/active/)
+    await expect(page.locator('gn-toast-container .toast.success').first()).toBeVisible({ timeout: 5000 })
+  })
 
   test('shows an error (not silent) when issue creation fails', async ({ page }) => {
-    await app.executeCommand('Bitbucket');
-    await expect(dialogs.bitbucket.dialog).toBeVisible();
+    await app.executeCommand('Bitbucket')
+    await expect(dialogs.bitbucket.dialog).toBeVisible()
 
-    await dialogs.bitbucket.issuesTab.click();
-    await page.locator('gn-bitbucket-dialog .btn', { hasText: 'New Issue' }).click();
+    await dialogs.bitbucket.issuesTab.click()
+    await page.locator('gn-bitbucket-dialog .btn', { hasText: 'New Issue' }).click()
 
-    await injectCommandError(page, 'create_bitbucket_issue', 'Issue tracker disabled');
+    await injectCommandError(page, 'create_bitbucket_issue', 'Issue tracker disabled')
 
-    await page.locator('gn-bitbucket-dialog .token-form input[type="text"]').fill('Will fail');
-    await page.locator('gn-bitbucket-dialog .btn-primary', { hasText: 'Create Issue' }).click();
+    await page.locator('gn-bitbucket-dialog .token-form input[type="text"]').fill('Will fail')
+    await page.locator('gn-bitbucket-dialog .btn-primary', { hasText: 'Create Issue' }).click()
 
-    await expect(dialogs.bitbucket.dialog).toBeVisible();
-    await expect(
-      page.locator('gn-bitbucket-dialog .error, .toast.error').first()
-    ).toBeVisible({ timeout: 5000 });
-  });
-});
+    await expect(dialogs.bitbucket.dialog).toBeVisible()
+    await expect(page.locator('gn-bitbucket-dialog .error, .toast.error').first()).toBeVisible({ timeout: 5000 })
+  })
+})
 
 // ============================================================================
 // Azure DevOps - Create Work Item
 // ============================================================================
 
 test.describe('Azure DevOps Dialog - Create Work Item', () => {
-  let app: AppPage;
-  let dialogs: DialogsPage;
+  let app: AppPage
+  let dialogs: DialogsPage
 
   test.beforeEach(async ({ page }) => {
-    app = new AppPage(page);
-    dialogs = new DialogsPage(page);
+    app = new AppPage(page)
+    dialogs = new DialogsPage(page)
 
     await setupProfilesAndAccounts(
       page,
@@ -196,13 +186,11 @@ test.describe('Azure DevOps Dialog - Create Work Item', () => {
         connectedAccounts: ['ado-1'],
       },
       {
-        remotes: [
-          { name: 'origin', url: 'https://dev.azure.com/testorg/testproject/_git/testrepo', pushUrl: null },
-        ],
+        remotes: [{ name: 'origin', url: 'https://dev.azure.com/testorg/testproject/_git/testrepo', pushUrl: null }],
       },
-    );
+    )
 
-    await startCommandCapture(page);
+    await startCommandCapture(page)
 
     await injectCommandMock(page, {
       detect_ado_repo: {
@@ -224,8 +212,8 @@ test.describe('Azure DevOps Dialog - Create Work Item', () => {
       query_ado_work_items: [],
       list_ado_pull_requests: [],
       list_ado_pipeline_runs: [],
-    });
-  });
+    })
+  })
 
   test('creates a work item and returns to the work-items list with a success toast', async ({ page }) => {
     await injectCommandMock(page, {
@@ -238,68 +226,65 @@ test.describe('Azure DevOps Dialog - Create Work Item', () => {
         createdDate: new Date().toISOString(),
         url: 'https://dev.azure.com/testorg/testproject/_workitems/edit/999',
       },
-    });
+    })
 
-    await app.executeCommand('Azure DevOps');
-    await expect(dialogs.azureDevOps.dialog).toBeVisible();
+    await app.executeCommand('Azure DevOps')
+    await expect(dialogs.azureDevOps.dialog).toBeVisible()
 
-    await dialogs.azureDevOps.workItemsTab.click();
-    await expect(dialogs.azureDevOps.workItemsTab).toHaveClass(/active/);
+    await dialogs.azureDevOps.workItemsTab.click()
+    await expect(dialogs.azureDevOps.workItemsTab).toHaveClass(/active/)
 
-    const newBtn = page.locator('gn-azure-devops-dialog .btn', { hasText: 'New Work Item' });
-    await newBtn.click();
+    const newBtn = page.locator('gn-azure-devops-dialog .btn', { hasText: 'New Work Item' })
+    await newBtn.click()
 
-    await page.locator('gn-azure-devops-dialog .token-form input[type="text"]').fill('New E2E task');
-    await page.locator('gn-azure-devops-dialog .token-form textarea').fill('Do the work');
+    await page.locator('gn-azure-devops-dialog .token-form input[type="text"]').fill('New E2E task')
+    await page.locator('gn-azure-devops-dialog .token-form textarea').fill('Do the work')
 
-    await page.locator('gn-azure-devops-dialog .btn-primary', { hasText: 'Create Work Item' }).click();
+    await page.locator('gn-azure-devops-dialog .btn-primary', { hasText: 'Create Work Item' }).click()
 
-    await waitForCommand(page, 'create_azure_devops_work_item');
-    const cmds = await findCommand(page, 'create_azure_devops_work_item');
-    expect(cmds.length).toBeGreaterThan(0);
-    const args = cmds[0].args as Record<string, unknown>;
-    expect(args.organization).toBe('testorg');
-    expect(args.project).toBe('testproject');
-    const input = args.input as Record<string, unknown>;
-    expect(input.title).toBe('New E2E task');
-    expect(input.workItemType).toBe('Task');
-    expect(input.description).toBe('Do the work');
+    await waitForCommand(page, 'create_azure_devops_work_item')
+    const cmds = await findCommand(page, 'create_azure_devops_work_item')
+    expect(cmds.length).toBeGreaterThan(0)
+    const args = cmds[0].args as Record<string, unknown>
+    expect(args.organization).toBe('testorg')
+    expect(args.project).toBe('testproject')
+    const input = args.input as Record<string, unknown>
+    expect(input.title).toBe('New E2E task')
+    expect(input.workItemType).toBe('Task')
+    expect(input.description).toBe('Do the work')
 
-    await expect(dialogs.azureDevOps.workItemsTab).toHaveClass(/active/);
-    await expect(page.locator('gn-toast-container .toast.success').first()).toBeVisible({ timeout: 5000 });
-  });
+    await expect(dialogs.azureDevOps.workItemsTab).toHaveClass(/active/)
+    await expect(page.locator('gn-toast-container .toast.success').first()).toBeVisible({ timeout: 5000 })
+  })
 
   test('shows an error (not silent) when work-item creation fails', async ({ page }) => {
-    await app.executeCommand('Azure DevOps');
-    await expect(dialogs.azureDevOps.dialog).toBeVisible();
+    await app.executeCommand('Azure DevOps')
+    await expect(dialogs.azureDevOps.dialog).toBeVisible()
 
-    await dialogs.azureDevOps.workItemsTab.click();
-    await page.locator('gn-azure-devops-dialog .btn', { hasText: 'New Work Item' }).click();
+    await dialogs.azureDevOps.workItemsTab.click()
+    await page.locator('gn-azure-devops-dialog .btn', { hasText: 'New Work Item' }).click()
 
-    await injectCommandError(page, 'create_azure_devops_work_item', 'Permission denied');
+    await injectCommandError(page, 'create_azure_devops_work_item', 'Permission denied')
 
-    await page.locator('gn-azure-devops-dialog .token-form input[type="text"]').fill('Will fail');
-    await page.locator('gn-azure-devops-dialog .btn-primary', { hasText: 'Create Work Item' }).click();
+    await page.locator('gn-azure-devops-dialog .token-form input[type="text"]').fill('Will fail')
+    await page.locator('gn-azure-devops-dialog .btn-primary', { hasText: 'Create Work Item' }).click()
 
-    await expect(dialogs.azureDevOps.dialog).toBeVisible();
-    await expect(
-      page.locator('gn-azure-devops-dialog .error, .toast.error').first()
-    ).toBeVisible({ timeout: 5000 });
-  });
-});
-
+    await expect(dialogs.azureDevOps.dialog).toBeVisible()
+    await expect(page.locator('gn-azure-devops-dialog .error, .toast.error').first()).toBeVisible({ timeout: 5000 })
+  })
+})
 
 // ============================================================================
 // GitLab - Create Issue with labels
 // ============================================================================
 
 test.describe('GitLab Dialog - Create Issue with labels', () => {
-  let app: AppPage;
-  let dialogs: DialogsPage;
+  let app: AppPage
+  let dialogs: DialogsPage
 
   test.beforeEach(async ({ page }) => {
-    app = new AppPage(page);
-    dialogs = new DialogsPage(page);
+    app = new AppPage(page)
+    dialogs = new DialogsPage(page)
 
     await setupProfilesAndAccounts(
       page,
@@ -332,13 +317,11 @@ test.describe('GitLab Dialog - Create Issue with labels', () => {
         connectedAccounts: ['gl-1'],
       },
       {
-        remotes: [
-          { name: 'origin', url: 'https://gitlab.com/test-group/test-project.git', pushUrl: null },
-        ],
+        remotes: [{ name: 'origin', url: 'https://gitlab.com/test-group/test-project.git', pushUrl: null }],
       },
-    );
+    )
 
-    await startCommandCapture(page);
+    await startCommandCapture(page)
 
     await injectCommandMock(page, {
       detect_gitlab_repo: {
@@ -360,17 +343,17 @@ test.describe('GitLab Dialog - Create Issue with labels', () => {
       list_gitlab_issues: [],
       list_gitlab_pipelines: [],
       get_gitlab_labels: ['bug', 'enhancement'],
-    });
-  });
+    })
+  })
 
   async function openCreateIssueForm(page: Page): Promise<void> {
-    await app.executeCommand('GitLab');
-    await expect(dialogs.gitlab.dialog).toBeVisible();
+    await app.executeCommand('GitLab')
+    await expect(dialogs.gitlab.dialog).toBeVisible()
 
-    await dialogs.gitlab.issuesTab.click();
-    await expect(dialogs.gitlab.issuesTab).toHaveClass(/active/);
+    await dialogs.gitlab.issuesTab.click()
+    await expect(dialogs.gitlab.issuesTab).toHaveClass(/active/)
 
-    await page.locator('gn-gitlab-dialog .btn', { hasText: 'New Issue' }).click();
+    await page.locator('gn-gitlab-dialog .btn', { hasText: 'New Issue' }).click()
   }
 
   test('attaches the picked label to the created issue', async ({ page }) => {
@@ -386,52 +369,50 @@ test.describe('GitLab Dialog - Create Issue with labels', () => {
         createdAt: new Date().toISOString(),
         webUrl: 'https://gitlab.com/test-group/test-project/-/issues/77',
       },
-    });
+    })
 
-    await openCreateIssueForm(page);
+    await openCreateIssueForm(page)
 
-    await page.locator('gn-gitlab-dialog .token-form input[type="text"]').fill('E2E labelled issue');
+    await page.locator('gn-gitlab-dialog .token-form input[type="text"]').fill('E2E labelled issue')
 
-    await expect(dialogs.gitlab.labelChips).toHaveCount(2);
-    const bugChip = dialogs.gitlab.labelChips.filter({ hasText: 'bug' });
-    await bugChip.click();
-    await expect(bugChip).toHaveClass(/selected/);
+    await expect(dialogs.gitlab.labelChips).toHaveCount(2)
+    const bugChip = dialogs.gitlab.labelChips.filter({ hasText: 'bug' })
+    await bugChip.click()
+    await expect(bugChip).toHaveClass(/selected/)
 
-    await page.locator('gn-gitlab-dialog .btn-primary', { hasText: 'Create Issue' }).click();
+    await page.locator('gn-gitlab-dialog .btn-primary', { hasText: 'Create Issue' }).click()
 
-    await waitForCommand(page, 'create_gitlab_issue');
-    const cmds = await findCommand(page, 'create_gitlab_issue');
-    expect(cmds.length).toBeGreaterThan(0);
-    const args = cmds[0].args as Record<string, unknown>;
-    const input = args.input as Record<string, unknown>;
-    expect(input.title).toBe('E2E labelled issue');
-    expect(input.labels).toEqual(['bug']);
+    await waitForCommand(page, 'create_gitlab_issue')
+    const cmds = await findCommand(page, 'create_gitlab_issue')
+    expect(cmds.length).toBeGreaterThan(0)
+    const args = cmds[0].args as Record<string, unknown>
+    const input = args.input as Record<string, unknown>
+    expect(input.title).toBe('E2E labelled issue')
+    expect(input.labels).toEqual(['bug'])
 
     // Returns to the issues list and reports success.
-    await expect(dialogs.gitlab.issuesTab).toHaveClass(/active/);
-    await expect(page.locator('gn-toast-container .toast.success').first()).toBeVisible({ timeout: 5000 });
-  });
+    await expect(dialogs.gitlab.issuesTab).toHaveClass(/active/)
+    await expect(page.locator('gn-toast-container .toast.success').first()).toBeVisible({ timeout: 5000 })
+  })
 
   test('shows an error and keeps the picked label when creation fails', async ({ page }) => {
-    await openCreateIssueForm(page);
+    await openCreateIssueForm(page)
 
-    await page.locator('gn-gitlab-dialog .token-form input[type="text"]').fill('Will fail');
+    await page.locator('gn-gitlab-dialog .token-form input[type="text"]').fill('Will fail')
 
-    await expect(dialogs.gitlab.labelChips).toHaveCount(2);
-    const bugChip = dialogs.gitlab.labelChips.filter({ hasText: 'bug' });
-    await bugChip.click();
-    await expect(bugChip).toHaveClass(/selected/);
+    await expect(dialogs.gitlab.labelChips).toHaveCount(2)
+    const bugChip = dialogs.gitlab.labelChips.filter({ hasText: 'bug' })
+    await bugChip.click()
+    await expect(bugChip).toHaveClass(/selected/)
 
-    await injectCommandError(page, 'create_gitlab_issue', 'Labels not allowed');
+    await injectCommandError(page, 'create_gitlab_issue', 'Labels not allowed')
 
-    await page.locator('gn-gitlab-dialog .btn-primary', { hasText: 'Create Issue' }).click();
+    await page.locator('gn-gitlab-dialog .btn-primary', { hasText: 'Create Issue' }).click()
 
-    await expect(dialogs.gitlab.dialog).toBeVisible();
-    await expect(
-      page.locator('gn-gitlab-dialog .error, .toast.error').first()
-    ).toBeVisible({ timeout: 5000 });
+    await expect(dialogs.gitlab.dialog).toBeVisible()
+    await expect(page.locator('gn-gitlab-dialog .error, .toast.error').first()).toBeVisible({ timeout: 5000 })
 
     // The form (and the picked label) survives so the user can retry.
-    await expect(bugChip).toHaveClass(/selected/);
-  });
-});
+    await expect(bugChip).toHaveClass(/selected/)
+  })
+})

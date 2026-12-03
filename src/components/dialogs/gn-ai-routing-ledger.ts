@@ -1,22 +1,15 @@
-import { localized } from '@lit/localize';
-import { getAppLocale } from '../../i18n/index.ts';
-import { LitElement, html, css, nothing } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import * as aiService from '../../services/ai.service.ts';
-import type {
-  AiLedgerEntry,
-  AiPrivacySummary,
-  AiProviderInfo,
-  AiProviderType,
-  AiTaskRoute,
-  AiTaskTier,
-} from '../../services/ai.service.ts';
+import { localized } from '@lit/localize'
+import { css, html, LitElement, nothing } from 'lit'
+import { customElement, property, state } from 'lit/decorators.js'
+import { getAppLocale } from '../../i18n/index.ts'
+import * as aiService from '../../services/ai.service.ts'
+import type { AiLedgerEntry, AiPrivacySummary, AiProviderInfo, AiProviderType, AiTaskRoute, AiTaskTier } from '../../services/ai.service.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
 
 interface TierMetadata {
-  tier: AiTaskTier;
-  label: string;
-  description: string;
+  tier: AiTaskTier
+  label: string
+  description: string
 }
 
 const TASK_TIERS: readonly TierMetadata[] = [
@@ -35,7 +28,7 @@ const TASK_TIERS: readonly TierMetadata[] = [
     label: 'Conflict & History Recompose (Reasoning)',
     description: 'Three-way merge conflict resolution and multi-commit history recomposition',
   },
-];
+]
 
 @customElement('gn-ai-routing-ledger')
 @localized()
@@ -367,178 +360,169 @@ export class GnAiRoutingLedger extends LitElement {
         color: var(--color-text-primary);
       }
     `,
-  ];
+  ]
 
-  @property({ attribute: false }) public providers: AiProviderInfo[] = [];
-  @property({ attribute: false }) public activeProvider: AiProviderType | null = null;
-  @property({ type: Boolean }) public managedByParent = false;
-  @state() public taskRoutes: Partial<Record<AiTaskTier, AiTaskRoute>> = {};
-  @state() public ledgerEntries: AiLedgerEntry[] = [];
+  @property({ attribute: false }) public providers: AiProviderInfo[] = []
+  @property({ attribute: false }) public activeProvider: AiProviderType | null = null
+  @property({ type: Boolean }) public managedByParent = false
+  @state() public taskRoutes: Partial<Record<AiTaskTier, AiTaskRoute>> = {}
+  @state() public ledgerEntries: AiLedgerEntry[] = []
   @state() public privacySummary: AiPrivacySummary = {
     totalCalls: 0,
     localCalls: 0,
     cloudCalls: 0,
     totalEstimatedTokens: 0,
     localPercentage: 100,
-  };
-  @state() private expandedEntryIds: Set<number> = new Set();
-  @state() private entryTabs: Record<number, 'prompt' | 'response'> = {};
-  @state() private copiedEntryId: number | null = null;
-  @state() private routingLoaded = false;
+  }
+  @state() private expandedEntryIds: Set<number> = new Set()
+  @state() private entryTabs: Record<number, 'prompt' | 'response'> = {}
+  @state() private copiedEntryId: number | null = null
+  @state() private routingLoaded = false
 
   override connectedCallback(): void {
-    super.connectedCallback();
-    void this.refreshAll();
+    super.connectedCallback()
+    void this.refreshAll()
   }
 
   public async refreshAll(): Promise<void> {
     const providersPromise = this.managedByParent
       ? null
-      : aiService.getAiProviders({ probe: false }).then((providersRes) => {
+      : aiService.getAiProviders({ probe: false }).then(providersRes => {
           if (providersRes.success && providersRes.data) {
-            this.providers = providersRes.data;
+            this.providers = providersRes.data
           }
-        });
+        })
 
-    const [routesRes, ledgerRes, summaryRes, activeRes] = await Promise.all([
-      aiService.getAiTaskRoutes(),
-      aiService.getAiLedger(),
-      aiService.getAiPrivacySummary(),
-      this.managedByParent ? Promise.resolve(null) : aiService.getActiveAiProvider(),
-    ]);
+    const [routesRes, ledgerRes, summaryRes, activeRes] = await Promise.all([aiService.getAiTaskRoutes(), aiService.getAiLedger(), aiService.getAiPrivacySummary(), this.managedByParent ? Promise.resolve(null) : aiService.getActiveAiProvider()])
 
     if (routesRes.success && routesRes.data) {
-      this.taskRoutes = routesRes.data;
+      this.taskRoutes = routesRes.data
     }
     if (ledgerRes.success && ledgerRes.data) {
-      this.ledgerEntries = ledgerRes.data;
+      this.ledgerEntries = ledgerRes.data
     }
     if (summaryRes.success && summaryRes.data) {
-      this.privacySummary = summaryRes.data;
+      this.privacySummary = summaryRes.data
     }
     if (activeRes && activeRes.success) {
-      this.activeProvider = activeRes.data ?? null;
+      this.activeProvider = activeRes.data ?? null
     }
-    this.routingLoaded = true;
+    this.routingLoaded = true
 
     if (providersPromise) {
-      await providersPromise;
+      await providersPromise
     }
   }
 
   private isCompletelyLocal(): boolean {
     if (this.privacySummary.totalCalls > 0) {
-      return this.privacySummary.cloudCalls === 0;
+      return this.privacySummary.cloudCalls === 0
     }
-    const configuredProviders: AiProviderType[] = [];
+    const configuredProviders: AiProviderType[] = []
     if (this.activeProvider) {
-      configuredProviders.push(this.activeProvider);
+      configuredProviders.push(this.activeProvider)
     }
     for (const route of Object.values(this.taskRoutes)) {
-      if (route) configuredProviders.push(route.provider);
+      if (route) configuredProviders.push(route.provider)
     }
-    return configuredProviders.every((p) => aiService.isLocalProvider(p));
+    return configuredProviders.every(p => aiService.isLocalProvider(p))
   }
 
   public async handleTierProviderChange(tier: AiTaskTier, providerValue: string): Promise<void> {
-    const normalized = providerValue.startsWith('route:')
-      ? providerValue.slice('route:'.length)
-      : providerValue;
+    const normalized = providerValue.startsWith('route:') ? providerValue.slice('route:'.length) : providerValue
     if (!normalized) {
-      const res = await aiService.setAiTaskRoute(tier, null);
+      const res = await aiService.setAiTaskRoute(tier, null)
       if (res.success) {
-        const updated = { ...this.taskRoutes };
-        delete updated[tier];
-        this.taskRoutes = updated;
+        const updated = { ...this.taskRoutes }
+        delete updated[tier]
+        this.taskRoutes = updated
       }
-      return;
+      return
     }
 
-    const provider = normalized as AiProviderType;
-    const existingModel = this.taskRoutes[tier]?.model ?? null;
-    const route: AiTaskRoute = { provider, model: existingModel };
-    const res = await aiService.setAiTaskRoute(tier, route);
+    const provider = normalized as AiProviderType
+    const existingModel = this.taskRoutes[tier]?.model ?? null
+    const route: AiTaskRoute = { provider, model: existingModel }
+    const res = await aiService.setAiTaskRoute(tier, route)
     if (res.success) {
-      this.taskRoutes = { ...this.taskRoutes, [tier]: route };
+      this.taskRoutes = { ...this.taskRoutes, [tier]: route }
     }
   }
 
   public async handleTierModelChange(tier: AiTaskTier, modelValue: string): Promise<void> {
-    const current = this.taskRoutes[tier];
-    if (!current) return;
-    const trimmed = modelValue.trim();
+    const current = this.taskRoutes[tier]
+    if (!current) return
+    const trimmed = modelValue.trim()
     const route: AiTaskRoute = {
       provider: current.provider,
       model: trimmed.length > 0 ? trimmed : null,
-    };
-    const res = await aiService.setAiTaskRoute(tier, route);
+    }
+    const res = await aiService.setAiTaskRoute(tier, route)
     if (res.success) {
-      this.taskRoutes = { ...this.taskRoutes, [tier]: route };
+      this.taskRoutes = { ...this.taskRoutes, [tier]: route }
     }
   }
 
   public async handleResetAllRoutes(): Promise<void> {
-    const customizedTiers = TASK_TIERS
-      .map((meta) => meta.tier)
-      .filter((tier) => Boolean(this.taskRoutes[tier]?.provider));
+    const customizedTiers = TASK_TIERS.map(meta => meta.tier).filter(tier => Boolean(this.taskRoutes[tier]?.provider))
 
     for (const tier of customizedTiers) {
-      await this.handleTierProviderChange(tier, '');
+      await this.handleTierProviderChange(tier, '')
     }
   }
 
   public async handleClearLedger(): Promise<void> {
-    const res = await aiService.clearAiLedger();
+    const res = await aiService.clearAiLedger()
     if (res.success) {
-      this.ledgerEntries = [];
-      this.expandedEntryIds = new Set();
+      this.ledgerEntries = []
+      this.expandedEntryIds = new Set()
       this.privacySummary = {
         totalCalls: 0,
         localCalls: 0,
         cloudCalls: 0,
         totalEstimatedTokens: 0,
         localPercentage: 100,
-      };
+      }
     }
   }
 
   private togglePreview(id: number): void {
-    const next = new Set(this.expandedEntryIds);
+    const next = new Set(this.expandedEntryIds)
     if (next.has(id)) {
-      next.delete(id);
+      next.delete(id)
     } else {
-      next.add(id);
+      next.add(id)
     }
-    this.expandedEntryIds = next;
+    this.expandedEntryIds = next
   }
 
   private setEntryTab(id: number, tab: 'prompt' | 'response'): void {
-    this.entryTabs = { ...this.entryTabs, [id]: tab };
+    this.entryTabs = { ...this.entryTabs, [id]: tab }
   }
 
   private getEntryTabPayload(entry: AiLedgerEntry, tab: 'prompt' | 'response'): string {
     if (tab === 'prompt') {
-      return entry.promptText ?? entry.promptPreview;
+      return entry.promptText ?? entry.promptPreview
     }
     if (entry.responseText && entry.responseText.length > 0) {
-      return entry.responseText;
+      return entry.responseText
     }
     if (!entry.success && entry.errorMessage) {
-      return entry.errorMessage;
+      return entry.errorMessage
     }
-    return 'No response recorded.';
+    return 'No response recorded.'
   }
 
   private async copyEntryPayload(entry: AiLedgerEntry, tab: 'prompt' | 'response'): Promise<void> {
-    const text = this.getEntryTabPayload(entry, tab);
+    const text = this.getEntryTabPayload(entry, tab)
     try {
-      await navigator.clipboard?.writeText(text);
-      this.copiedEntryId = entry.id;
+      await navigator.clipboard?.writeText(text)
+      this.copiedEntryId = entry.id
       setTimeout(() => {
         if (this.copiedEntryId === entry.id) {
-          this.copiedEntryId = null;
+          this.copiedEntryId = null
         }
-      }, 1500);
+      }, 1500)
     } catch {
       // Clipboard API unavailable in headless or restricted context
     }
@@ -546,31 +530,25 @@ export class GnAiRoutingLedger extends LitElement {
 
   private formatTimestamp(unixSeconds: number): string {
     try {
-      return new Date(unixSeconds * 1000).toLocaleTimeString(getAppLocale());
+      return new Date(unixSeconds * 1000).toLocaleTimeString(getAppLocale())
     } catch {
-      return String(unixSeconds);
+      return String(unixSeconds)
     }
   }
 
   override render() {
-    const isPending = !this.routingLoaded && this.privacySummary.totalCalls === 0;
-    const isLocal = this.isCompletelyLocal();
-    const badgeClass = isPending
-      ? 'privacy-badge'
-      : `privacy-badge ${isLocal ? 'local' : 'cloud'}`;
-    const badgeLabel = isPending ? 'Loading...' : isLocal ? '100% Local' : 'Cloud Routing';
+    const isPending = !this.routingLoaded && this.privacySummary.totalCalls === 0
+    const isLocal = this.isCompletelyLocal()
+    const badgeClass = isPending ? 'privacy-badge' : `privacy-badge ${isLocal ? 'local' : 'cloud'}`
+    const badgeLabel = isPending ? 'Loading...' : isLocal ? '100% Local' : 'Cloud Routing'
 
     return html`
       <div class="panel-card" id="privacy-guarantee-card">
         <div class="card-header">
           <span class="card-title">Privacy Guarantee & Routing Summary</span>
-          <span class=${badgeClass} id="privacy-guarantee-badge">
-            ${badgeLabel}
-          </span>
+          <span class=${badgeClass} id="privacy-guarantee-badge"> ${badgeLabel} </span>
         </div>
-        <div class="card-subtitle">
-          Live breakdown of local vs. cloud AI execution in this session
-        </div>
+        <div class="card-subtitle">Live breakdown of local vs. cloud AI execution in this session</div>
         <div class="summary-stats">
           <div class="stat-box">
             <div class="stat-label">Total Calls</div>
@@ -593,57 +571,34 @@ export class GnAiRoutingLedger extends LitElement {
 
       <div class="panel-card" id="per-task-routing-card">
         ${(() => {
-          const customCount = TASK_TIERS.filter((meta) =>
-            Boolean(this.taskRoutes[meta.tier]?.provider),
-          ).length;
-          const activeProviderInfo = this.activeProvider
-            ? this.providers.find((p) => p.providerType === this.activeProvider)
-            : undefined;
-          const defaultOptionLabel = activeProviderInfo
-            ? `Default (${activeProviderInfo.name})`
-            : 'Default';
+          const customCount = TASK_TIERS.filter(meta => Boolean(this.taskRoutes[meta.tier]?.provider)).length
+          const activeProviderInfo = this.activeProvider ? this.providers.find(p => p.providerType === this.activeProvider) : undefined
+          const defaultOptionLabel = activeProviderInfo ? `Default (${activeProviderInfo.name})` : 'Default'
 
           return html`
             <div class="card-header">
               <div class="card-header-left">
                 <span class="card-title">Per-Task Model Routing</span>
-                ${customCount > 0
-                  ? html`<span class="routing-custom-count">${customCount} customized</span>`
-                  : nothing}
+                ${customCount > 0 ? html`<span class="routing-custom-count">${customCount} customized</span>` : nothing}
               </div>
-              ${customCount > 0
-                ? html`
-                    <button
-                      type="button"
-                      class="small-btn"
-                      id="reset-all-routes-btn"
-                      @click=${() => this.handleResetAllRoutes()}
-                    >
-                      Reset all
-                    </button>
-                  `
-                : nothing}
+              ${customCount > 0 ? html` <button type="button" class="small-btn" id="reset-all-routes-btn" @click=${() => this.handleResetAllRoutes()}>Reset all</button> ` : nothing}
             </div>
-            <div class="card-subtitle">
-              Route specific AI task tiers to local or cloud models, or leave on Default to use the active provider
-            </div>
-            ${TASK_TIERS.map((meta) => {
-              const route = this.taskRoutes[meta.tier];
-              const selectedProvider = route?.provider ?? '';
-              const selectedModel = route?.model ?? '';
-              const selectedProviderInfo = selectedProvider
-                ? this.providers.find((p) => p.providerType === selectedProvider)
-                : undefined;
-              const trimmedSelectedModel = selectedModel.trim();
-              const availableModels: string[] = [];
+            <div class="card-subtitle">Route specific AI task tiers to local or cloud models, or leave on Default to use the active provider</div>
+            ${TASK_TIERS.map(meta => {
+              const route = this.taskRoutes[meta.tier]
+              const selectedProvider = route?.provider ?? ''
+              const selectedModel = route?.model ?? ''
+              const selectedProviderInfo = selectedProvider ? this.providers.find(p => p.providerType === selectedProvider) : undefined
+              const trimmedSelectedModel = selectedModel.trim()
+              const availableModels: string[] = []
               for (const model of selectedProviderInfo?.models ?? []) {
-                const trimmed = model.trim();
+                const trimmed = model.trim()
                 if (trimmed && !availableModels.includes(trimmed)) {
-                  availableModels.push(trimmed);
+                  availableModels.push(trimmed)
                 }
               }
               if (trimmedSelectedModel && !availableModels.includes(trimmedSelectedModel)) {
-                availableModels.push(trimmedSelectedModel);
+                availableModels.push(trimmedSelectedModel)
               }
               return html`
                 <div class="tier-row" data-tier=${meta.tier}>
@@ -652,92 +607,47 @@ export class GnAiRoutingLedger extends LitElement {
                     <span class="tier-desc">${meta.description}</span>
                   </div>
                   <div class="tier-controls">
-                    <select
-                      class="tier-provider-select"
-                      data-tier=${meta.tier}
-                      aria-label="${meta.label} provider"
-                      .value=${selectedProvider}
-                      @change=${(e: Event) =>
-                        this.handleTierProviderChange(
-                          meta.tier,
-                          (e.target as HTMLSelectElement).value,
-                        )}
-                    >
+                    <select class="tier-provider-select" data-tier=${meta.tier} aria-label="${meta.label} provider" .value=${selectedProvider} @change=${(e: Event) => this.handleTierProviderChange(meta.tier, (e.target as HTMLSelectElement).value)}>
                       <option value="" ?selected=${!selectedProvider}>${defaultOptionLabel}</option>
-                      ${this.providers.map(
-                        (p) => html`
-                          <option
-                            value=${p.providerType}
-                            ?selected=${selectedProvider === p.providerType}
-                          >
-                            ${p.name}
-                          </option>
-                        `,
-                      )}
+                      ${this.providers.map(p => html` <option value=${p.providerType} ?selected=${selectedProvider === p.providerType}>${p.name}</option> `)}
                     </select>
-                    ${selectedProvider
-                      ? html`
-                          ${availableModels.length > 0
-                            ? html`
-                                <select
-                                  class="tier-model-select"
-                                  data-tier=${meta.tier}
-                                  aria-label="${meta.label} model"
-                                  .value=${selectedModel}
-                                  @change=${(e: Event) =>
-                                    this.handleTierModelChange(
-                                      meta.tier,
-                                      (e.target as HTMLSelectElement).value,
-                                    )}
-                                >
-                                  <option value="" ?selected=${!selectedModel}>
-                                    ${selectedProviderInfo?.selectedModel
-                                      ? `Default (${selectedProviderInfo.selectedModel})`
-                                      : 'Default model'}
-                                  </option>
-                                  ${availableModels.map(
-                                    (model) => html`
-                                      <option
-                                        value=${model}
-                                        ?selected=${selectedModel === model}
-                                      >
-                                        ${model}
-                                      </option>
-                                    `,
-                                  )}
-                                </select>
-                              `
-                            : html`
-                                <input
-                                  type="text"
-                                  class="tier-model-input"
-                                  data-tier=${meta.tier}
-                                  placeholder="Model override (optional)"
-                                  .value=${selectedModel}
-                                  @change=${(e: Event) =>
-                                    this.handleTierModelChange(
-                                      meta.tier,
-                                      (e.target as HTMLInputElement).value,
-                                    )}
-                                />
-                              `}
-                          <button
-                            type="button"
-                            class="small-btn tier-reset-btn"
-                            data-tier=${meta.tier}
-                            title="Reset to Default"
-                            aria-label="Reset ${meta.label} to Default"
-                            @click=${() => this.handleTierProviderChange(meta.tier, '')}
-                          >
-                            Reset
-                          </button>
-                        `
-                      : nothing}
+                    ${
+                      selectedProvider
+                        ? html`
+                            ${
+                              availableModels.length > 0
+                                ? html`
+                                    <select
+                                      class="tier-model-select"
+                                      data-tier=${meta.tier}
+                                      aria-label="${meta.label} model"
+                                      .value=${selectedModel}
+                                      @change=${(e: Event) => this.handleTierModelChange(meta.tier, (e.target as HTMLSelectElement).value)}
+                                    >
+                                      <option value="" ?selected=${!selectedModel}>${selectedProviderInfo?.selectedModel ? `Default (${selectedProviderInfo.selectedModel})` : 'Default model'}</option>
+                                      ${availableModels.map(model => html` <option value=${model} ?selected=${selectedModel === model}>${model}</option> `)}
+                                    </select>
+                                  `
+                                : html`
+                                    <input
+                                      type="text"
+                                      class="tier-model-input"
+                                      data-tier=${meta.tier}
+                                      placeholder="Model override (optional)"
+                                      .value=${selectedModel}
+                                      @change=${(e: Event) => this.handleTierModelChange(meta.tier, (e.target as HTMLInputElement).value)}
+                                    />
+                                  `
+                            }
+                            <button type="button" class="small-btn tier-reset-btn" data-tier=${meta.tier} title="Reset to Default" aria-label="Reset ${meta.label} to Default" @click=${() => this.handleTierProviderChange(meta.tier, '')}>Reset</button>
+                          `
+                        : nothing
+                    }
                   </div>
                 </div>
-              `;
+              `
             })}
-          `;
+          `
         })()}
       </div>
 
@@ -745,126 +655,100 @@ export class GnAiRoutingLedger extends LitElement {
         <div class="card-header">
           <span class="card-title">AI Privacy & Activity Ledger</span>
           <div class="ledger-actions">
-            <button
-              class="small-btn"
-              id="refresh-ledger-btn"
-              @click=${() => this.refreshAll()}
-            >
-              Refresh
-            </button>
-            <button
-              class="small-btn"
-              id="clear-ledger-btn"
-              ?disabled=${this.ledgerEntries.length === 0}
-              @click=${() => this.handleClearLedger()}
-            >
-              Clear Ledger
-            </button>
+            <button class="small-btn" id="refresh-ledger-btn" @click=${() => this.refreshAll()}>Refresh</button>
+            <button class="small-btn" id="clear-ledger-btn" ?disabled=${this.ledgerEntries.length === 0} @click=${() => this.handleClearLedger()}>Clear Ledger</button>
           </div>
         </div>
-        <div class="card-subtitle">
-          Every AI request is logged with its provider, route locality, token estimate, latency, and redacted prompt preview
-        </div>
-        ${this.ledgerEntries.length === 0
-          ? html`<div class="empty-ledger">No AI activity recorded in this session.</div>`
-          : html`
-              <table class="ledger-table">
-                <thead>
-                  <tr>
-                    <th>Time</th>
-                    <th>Feature</th>
-                    <th>Tier</th>
-                    <th>Provider</th>
-                    <th>Locality</th>
-                    <th>Tokens</th>
-                    <th>Latency</th>
-                    <th>Details</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${this.ledgerEntries.map((entry) => {
-                    const expanded = this.expandedEntryIds.has(entry.id);
-                    const activeTab = this.entryTabs[entry.id] ?? 'prompt';
-                    const payload = this.getEntryTabPayload(entry, activeTab);
-                    return html`
-                      <tr class="ledger-row" data-entry-id=${entry.id}>
-                        <td>${this.formatTimestamp(entry.timestamp)}</td>
-                        <td>${entry.feature}</td>
-                        <td>${entry.taskTier}</td>
-                        <td>${aiService.getProviderDisplayName(entry.providerType)} (${entry.model})</td>
-                        <td>
-                          <span class="route-pill ${entry.isLocal ? 'local' : 'cloud'}">
-                            ${entry.isLocal ? 'Local' : 'Cloud'}
-                          </span>
-                        </td>
-                        <td>~${entry.estimatedTokens}</td>
-                        <td>${entry.durationMs} ms</td>
-                        <td>
-                          <button
-                            class="small-btn toggle-preview-btn"
-                            @click=${() => this.togglePreview(entry.id)}
-                          >
-                            ${expanded ? 'Hide' : 'Inspect'}
-                          </button>
-                        </td>
-                      </tr>
-                      ${expanded
-                        ? html`
-                            <tr class="ledger-detail-row" data-detail-entry-id=${entry.id}>
-                              <td colspan="8">
-                                <div class="ledger-detail-panel">
-                                  <div class="ledger-detail-header">
-                                    <div class="ledger-detail-tabs" role="tablist">
-                                      <button
-                                        type="button"
-                                        role="tab"
-                                        aria-selected=${activeTab === 'prompt' ? 'true' : 'false'}
-                                        class="ledger-tab-btn ${activeTab === 'prompt' ? 'active' : ''}"
-                                        data-tab="prompt"
-                                        @click=${() => this.setEntryTab(entry.id, 'prompt')}
-                                      >
-                                        Prompt
-                                      </button>
-                                      <button
-                                        type="button"
-                                        role="tab"
-                                        aria-selected=${activeTab === 'response' ? 'true' : 'false'}
-                                        class="ledger-tab-btn ${activeTab === 'response' ? 'active' : ''}"
-                                        data-tab="response"
-                                        @click=${() => this.setEntryTab(entry.id, 'response')}
-                                      >
-                                        Response
-                                      </button>
+        <div class="card-subtitle">Every AI request is logged with its provider, route locality, token estimate, latency, and redacted prompt preview</div>
+        ${
+          this.ledgerEntries.length === 0
+            ? html`<div class="empty-ledger">No AI activity recorded in this session.</div>`
+            : html`
+                <table class="ledger-table">
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>Feature</th>
+                      <th>Tier</th>
+                      <th>Provider</th>
+                      <th>Locality</th>
+                      <th>Tokens</th>
+                      <th>Latency</th>
+                      <th>Details</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${this.ledgerEntries.map(entry => {
+                      const expanded = this.expandedEntryIds.has(entry.id)
+                      const activeTab = this.entryTabs[entry.id] ?? 'prompt'
+                      const payload = this.getEntryTabPayload(entry, activeTab)
+                      return html`
+                        <tr class="ledger-row" data-entry-id=${entry.id}>
+                          <td>${this.formatTimestamp(entry.timestamp)}</td>
+                          <td>${entry.feature}</td>
+                          <td>${entry.taskTier}</td>
+                          <td>${aiService.getProviderDisplayName(entry.providerType)} (${entry.model})</td>
+                          <td>
+                            <span class="route-pill ${entry.isLocal ? 'local' : 'cloud'}"> ${entry.isLocal ? 'Local' : 'Cloud'} </span>
+                          </td>
+                          <td>~${entry.estimatedTokens}</td>
+                          <td>${entry.durationMs} ms</td>
+                          <td>
+                            <button class="small-btn toggle-preview-btn" @click=${() => this.togglePreview(entry.id)}>${expanded ? 'Hide' : 'Inspect'}</button>
+                          </td>
+                        </tr>
+                        ${
+                          expanded
+                            ? html`
+                                <tr class="ledger-detail-row" data-detail-entry-id=${entry.id}>
+                                  <td colspan="8">
+                                    <div class="ledger-detail-panel">
+                                      <div class="ledger-detail-header">
+                                        <div class="ledger-detail-tabs" role="tablist">
+                                          <button
+                                            type="button"
+                                            role="tab"
+                                            aria-selected=${activeTab === 'prompt' ? 'true' : 'false'}
+                                            class="ledger-tab-btn ${activeTab === 'prompt' ? 'active' : ''}"
+                                            data-tab="prompt"
+                                            @click=${() => this.setEntryTab(entry.id, 'prompt')}
+                                          >
+                                            Prompt
+                                          </button>
+                                          <button
+                                            type="button"
+                                            role="tab"
+                                            aria-selected=${activeTab === 'response' ? 'true' : 'false'}
+                                            class="ledger-tab-btn ${activeTab === 'response' ? 'active' : ''}"
+                                            data-tab="response"
+                                            @click=${() => this.setEntryTab(entry.id, 'response')}
+                                          >
+                                            Response
+                                          </button>
+                                        </div>
+                                        <button type="button" class="small-btn copy-payload-btn" @click=${() => void this.copyEntryPayload(entry, activeTab)}>${this.copiedEntryId === entry.id ? 'Copied' : 'Copy'}</button>
+                                      </div>
+                                      ${activeTab === 'response' && !entry.success && entry.errorMessage ? html`<div class="ledger-error-banner">${entry.errorMessage}</div>` : nothing}
+                                      <pre class="ledger-payload">${payload}</pre>
                                     </div>
-                                    <button
-                                      type="button"
-                                      class="small-btn copy-payload-btn"
-                                      @click=${() => void this.copyEntryPayload(entry, activeTab)}
-                                    >
-                                      ${this.copiedEntryId === entry.id ? 'Copied' : 'Copy'}
-                                    </button>
-                                  </div>
-                                  ${activeTab === 'response' && !entry.success && entry.errorMessage
-                                    ? html`<div class="ledger-error-banner">${entry.errorMessage}</div>`
-                                    : nothing}
-                                  <pre class="ledger-payload">${payload}</pre>
-                                </div>
-                              </td>
-                            </tr>
-                          `
-                        : nothing}
-                    `;
-                  })}
-                </tbody>
-              </table>
-            `}
+                                  </td>
+                                </tr>
+                              `
+                            : nothing
+                        }
+                      `
+                    })}
+                  </tbody>
+                </table>
+              `
+        }
       </div>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-ai-routing-ledger': GnAiRoutingLedger;
+    'gn-ai-routing-ledger': GnAiRoutingLedger
   }
 }

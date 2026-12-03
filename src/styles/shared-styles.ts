@@ -1,4 +1,4 @@
-import { css } from 'lit';
+import { css } from 'lit'
 
 /**
  * Reduced-motion fragment.
@@ -35,7 +35,7 @@ export const reducedMotionStyles = css`
       scroll-behavior: auto !important;
     }
   }
-`;
+`
 
 /**
  * Keyboard focus ring fragment.
@@ -73,8 +73,7 @@ export const focusRingStyles = css`
   [role='menuitemradio']:focus-visible,
   [role='checkbox']:focus-visible,
   [role='switch']:focus-visible {
-    outline: var(--gn-focus-ring-width, 2px) solid
-      var(--gn-focus-ring-color, var(--color-primary, #1a73e8)) !important;
+    outline: var(--gn-focus-ring-width, 2px) solid var(--gn-focus-ring-color, var(--color-primary, #1a73e8)) !important;
     outline-offset: var(--gn-focus-ring-offset, 2px) !important;
   }
 
@@ -91,8 +90,7 @@ export const focusRingStyles = css`
      cannot be reached by the [tabindex] rule above from inside their own
      shadow root, so they get a matching inset ring here. */
   :host([tabindex]:not([tabindex='-1']):focus-visible) {
-    outline: var(--gn-focus-ring-width, 2px) solid
-      var(--gn-focus-ring-color, var(--color-primary, #1a73e8)) !important;
+    outline: var(--gn-focus-ring-width, 2px) solid var(--gn-focus-ring-color, var(--color-primary, #1a73e8)) !important;
     outline-offset: calc(-1 * var(--gn-focus-ring-width, 2px)) !important;
   }
 
@@ -100,7 +98,7 @@ export const focusRingStyles = css`
   :focus:not(:focus-visible) {
     outline: none;
   }
-`;
+`
 
 /**
  * Shared styles for Lit components
@@ -218,7 +216,7 @@ export const sharedStyles = css`
       border-color: GrayText;
     }
   }
-`;
+`
 
 /**
  * Button styles mixin
@@ -267,7 +265,7 @@ export const buttonStyles = css`
     padding: var(--spacing-xs);
     border-radius: var(--radius-md);
   }
-`;
+`
 
 /**
  * Input styles mixin
@@ -297,7 +295,7 @@ export const inputStyles = css`
     background: var(--color-bg-tertiary);
     cursor: not-allowed;
   }
-`;
+`
 
 /**
  * Animation styles mixin
@@ -305,12 +303,19 @@ export const inputStyles = css`
  */
 export const animationStyles = css`
   @keyframes pulse {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.4; }
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.4;
+    }
   }
 
   @keyframes spin {
-    to { transform: rotate(360deg); }
+    to {
+      transform: rotate(360deg);
+    }
   }
 
   @keyframes slideDown {
@@ -331,4 +336,4 @@ export const animationStyles = css`
   .animate-spin {
     animation: spin 1s linear infinite;
   }
-`;
+`

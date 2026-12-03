@@ -1,3 +1,11 @@
+// ── Imports (after Tauri mock) ─────────────────────────────────────────────
+import { expect, fixture, html } from '@open-wc/testing'
+import '../gn-repository-health-dialog.ts'
+import { uiStore } from '../../../stores/ui.store.ts'
+import { releaseMaintenance, resetMaintenanceLocks, tryAcquireMaintenance } from '../../../utils/maintenance-confirms.ts'
+import { releaseRefOp, tryAcquireRefOp } from '../../../utils/ref-lock.ts'
+import type { GnRepositoryHealthDialog } from '../gn-repository-health-dialog.ts'
+
 /**
  * Repository Health Dialog — destructive action gating.
  *
@@ -8,178 +16,167 @@
  */
 
 // ── Tauri mock (must be set before any imports) ────────────────────────────
-type MockInvoke = (command: string, args?: unknown) => Promise<unknown>;
+type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 
-let cbId = 0;
-const invokeHistory: Array<{ command: string; args?: unknown }> = [];
+let cbId = 0
+const invokeHistory: Array<{ command: string; args?: unknown }> = []
 /** plugin-dialog's confirm() resolves true only for the OK button label. */
-let confirmResult = true;
+let confirmResult = true
 
 const defaultMockInvoke: MockInvoke = async (command: string) => {
-  if (command === 'plugin:notification|is_permission_granted') return false;
-  if (
-    command === 'plugin:dialog|message' ||
-    command === 'plugin:dialog|confirm' ||
-    command === 'plugin:dialog|ask'
-  ) {
-    return confirmResult ? 'Ok' : 'Cancel';
+  if (command === 'plugin:notification|is_permission_granted') return false
+  if (command === 'plugin:dialog|message' || command === 'plugin:dialog|confirm' || command === 'plugin:dialog|ask') {
+    return confirmResult ? 'Ok' : 'Cancel'
   }
   if (command === 'get_repository_health') {
-    return { objectCount: 10, packCount: 1, looseObjectCount: 9, repositorySize: 1024, hasReflog: true };
+    return { objectCount: 10, packCount: 1, looseObjectCount: 9, repositorySize: 1024, hasReflog: true }
   }
-  return null;
-};
+  return null
+}
 
-let mockInvoke: MockInvoke = defaultMockInvoke;
+let mockInvoke: MockInvoke = defaultMockInvoke
 
-(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
+;(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
   invoke: (command: string, args?: unknown) => {
-    invokeHistory.push({ command, args });
-    return mockInvoke(command, args);
+    invokeHistory.push({ command, args })
+    return mockInvoke(command, args)
   },
   transformCallback: () => cbId++,
-};
+}
 
-// ── Imports (after Tauri mock) ─────────────────────────────────────────────
-import { expect, fixture, html } from '@open-wc/testing';
-import '../gn-repository-health-dialog.ts';
-import {
-  tryAcquireMaintenance,
-  releaseMaintenance,
-  resetMaintenanceLocks,
-} from '../../../utils/maintenance-confirms.ts';
-import { uiStore } from '../../../stores/ui.store.ts';
-import { tryAcquireRefOp, releaseRefOp } from '../../../utils/ref-lock.ts';
-import type { GnRepositoryHealthDialog } from '../gn-repository-health-dialog.ts';
-
-const REPO_PATH = '/test/repo';
+const REPO_PATH = '/test/repo'
 
 function findCommands(name: string): Array<{ command: string; args?: unknown }> {
-  return invokeHistory.filter((h) => h.command === name);
+  return invokeHistory.filter(h => h.command === name)
 }
 
 async function render(): Promise<GnRepositoryHealthDialog> {
-  const el = await fixture<GnRepositoryHealthDialog>(html`
-    <gn-repository-health-dialog .repositoryPath=${REPO_PATH} ?open=${true}></gn-repository-health-dialog>
-  `);
-  await el.updateComplete;
-  return el;
+  const el = await fixture<GnRepositoryHealthDialog>(html` <gn-repository-health-dialog .repositoryPath=${REPO_PATH} ?open=${true}></gn-repository-health-dialog> `)
+  await el.updateComplete
+  return el
 }
 
 interface Internal {
-  runGc: (aggressive: boolean) => Promise<void>;
-  runPrune: () => Promise<void>;
+  runGc: (aggressive: boolean) => Promise<void>
+  runPrune: () => Promise<void>
 }
 
 function internalOf(el: GnRepositoryHealthDialog): Internal {
-  return el as unknown as Internal;
+  return el as unknown as Internal
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-repository-health-dialog destructive actions', () => {
   beforeEach(() => {
-    invokeHistory.length = 0;
-    confirmResult = true;
-  });
+    invokeHistory.length = 0
+    confirmResult = true
+  })
 
   it('does not run GC when the confirm is declined', async () => {
-    confirmResult = false;
-    const el = await render();
-    invokeHistory.length = 0;
+    confirmResult = false
+    const el = await render()
+    invokeHistory.length = 0
 
-    await internalOf(el).runGc(false);
+    await internalOf(el).runGc(false)
 
-    expect(findCommands('run_gc')).to.have.length(0);
-  });
+    expect(findCommands('run_gc')).to.have.length(0)
+  })
 
   it('runs GC once confirmed', async () => {
-    const el = await render();
-    invokeHistory.length = 0;
+    const el = await render()
+    invokeHistory.length = 0
 
-    await internalOf(el).runGc(false);
+    await internalOf(el).runGc(false)
 
-    expect(findCommands('run_gc')).to.have.length(1);
-  });
+    expect(findCommands('run_gc')).to.have.length(1)
+  })
 
   it('does not run prune when the confirm is declined', async () => {
-    confirmResult = false;
-    const el = await render();
-    invokeHistory.length = 0;
+    confirmResult = false
+    const el = await render()
+    invokeHistory.length = 0
 
-    await internalOf(el).runPrune();
+    await internalOf(el).runPrune()
 
-    expect(findCommands('run_prune')).to.have.length(0);
-  });
+    expect(findCommands('run_prune')).to.have.length(0)
+  })
 
   it('runs prune once confirmed', async () => {
-    const el = await render();
-    invokeHistory.length = 0;
+    const el = await render()
+    invokeHistory.length = 0
 
-    await internalOf(el).runPrune();
+    await internalOf(el).runPrune()
 
-    expect(findCommands('run_prune')).to.have.length(1);
-  });
-});
+    expect(findCommands('run_prune')).to.have.length(1)
+  })
+})
 
 describe('gn-repository-health-dialog deferred close', () => {
   beforeEach(() => {
-    resetMaintenanceLocks();
-    invokeHistory.length = 0;
-    confirmResult = true;
-    mockInvoke = defaultMockInvoke;
-  });
+    resetMaintenanceLocks()
+    invokeHistory.length = 0
+    confirmResult = true
+    mockInvoke = defaultMockInvoke
+  })
 
   afterEach(() => {
-    resetMaintenanceLocks();
-    mockInvoke = defaultMockInvoke;
-  });
+    resetMaintenanceLocks()
+    mockInvoke = defaultMockInvoke
+  })
 
   // Closing this dialog DESTROYS the element, so the host refuses while gc is
   // in flight. Refusing alone left it open and pinned to a repo whose tab was
   // gone — and its own guard (!pinnedRepoPath || runningAction) then allowed a
   // SECOND gc against that repo once the first finished.
   it('closes immediately when idle', async () => {
-    const el = await render();
-    let closed = 0;
-    el.addEventListener('close', () => { closed++; });
+    const el = await render()
+    let closed = 0
+    el.addEventListener('close', () => {
+      closed++
+    })
 
-    el.closeWhenIdle();
+    el.closeWhenIdle()
 
-    expect(closed).to.equal(1);
-  });
+    expect(closed).to.equal(1)
+  })
 
   it('defers the close until the running action lands, and blocks new ones', async () => {
-    let resolveGc!: (v: unknown) => void;
+    let resolveGc!: (v: unknown) => void
     mockInvoke = async (command: string) => {
-      if (command === 'run_gc') return new Promise((r) => { resolveGc = r; });
-      if (command === 'plugin:dialog|message') return 'Ok';
-      return null;
-    };
+      if (command === 'run_gc')
+        return new Promise(r => {
+          resolveGc = r
+        })
+      if (command === 'plugin:dialog|message') return 'Ok'
+      return null
+    }
 
-    const el = await render();
-    let closed = 0;
-    el.addEventListener('close', () => { closed++; });
+    const el = await render()
+    let closed = 0
+    el.addEventListener('close', () => {
+      closed++
+    })
 
-    const gc = internalOf(el).runGc(true);
-    await el.updateComplete;
-    await new Promise((r) => setTimeout(r, 0));
-    expect(el.isRunning, 'gc in flight').to.be.true;
+    const gc = internalOf(el).runGc(true)
+    await el.updateComplete
+    await new Promise(r => setTimeout(r, 0))
+    expect(el.isRunning, 'gc in flight').to.be.true
 
-    el.closeWhenIdle();
-    await el.updateComplete;
-    expect(closed, 'not closed while gc runs').to.equal(0);
+    el.closeWhenIdle()
+    await el.updateComplete
+    expect(closed, 'not closed while gc runs').to.equal(0)
 
     // A second action must be refused while the close is pending.
-    invokeHistory.length = 0;
-    await internalOf(el).runPrune();
-    expect(findCommands('run_prune'), 'no new action once closing').to.have.length(0);
+    invokeHistory.length = 0
+    await internalOf(el).runPrune()
+    expect(findCommands('run_prune'), 'no new action once closing').to.have.length(0)
 
-    resolveGc(null);
-    await gc;
-    await el.updateComplete;
+    resolveGc(null)
+    await gc
+    await el.updateComplete
 
-    expect(closed, 'closed once the gc landed').to.equal(1);
-  });
+    expect(closed, 'closed once the gc landed').to.equal(1)
+  })
 
   // gc and prune claim `runningAction` BEFORE the confirm, so a double-click
   // cannot stack two "permanently deletes unreachable objects" warnings. That
@@ -189,293 +186,299 @@ describe('gn-repository-health-dialog deferred close', () => {
   // nothing running: the dialog stayed open pinned to a repo with no tab,
   // having just promised in a toast that it would close.
   it('closes when the confirm that was up during the tab close is declined', async () => {
-    let answerConfirm!: (v: unknown) => void;
+    let answerConfirm!: (v: unknown) => void
     mockInvoke = async (command: string) => {
       if (command === 'plugin:dialog|message') {
-        return new Promise((r) => { answerConfirm = r; });
+        return new Promise(r => {
+          answerConfirm = r
+        })
       }
-      return null;
-    };
+      return null
+    }
 
-    const el = await render();
-    let closed = 0;
-    el.addEventListener('close', () => { closed++; });
+    const el = await render()
+    let closed = 0
+    el.addEventListener('close', () => {
+      closed++
+    })
 
-    const gc = internalOf(el).runGc(false);
-    await new Promise((r) => setTimeout(r, 0));
-    expect(el.isRunning, 'claimed before the confirm').to.be.true;
+    const gc = internalOf(el).runGc(false)
+    await new Promise(r => setTimeout(r, 0))
+    expect(el.isRunning, 'claimed before the confirm').to.be.true
 
     // The pinned repo's tab closes while the confirm is still up.
-    el.closeWhenIdle();
-    await el.updateComplete;
-    expect(closed, 'cannot close with an action claimed').to.equal(0);
+    el.closeWhenIdle()
+    await el.updateComplete
+    expect(closed, 'cannot close with an action claimed').to.equal(0)
 
-    answerConfirm('Cancel');
-    await gc;
-    await el.updateComplete;
+    answerConfirm('Cancel')
+    await gc
+    await el.updateComplete
 
-    expect(findCommands('run_gc'), 'declined, so nothing ran').to.have.length(0);
-    expect(closed, 'the deferred close must still be honoured').to.equal(1);
-  });
+    expect(findCommands('run_gc'), 'declined, so nothing ran').to.have.length(0)
+    expect(closed, 'the deferred close must still be honoured').to.equal(1)
+  })
 
   it('closes when prune loses the maintenance claim after the tab closed', async () => {
-    let answerConfirm!: (v: unknown) => void;
+    let answerConfirm!: (v: unknown) => void
     mockInvoke = async (command: string) => {
       if (command === 'plugin:dialog|message') {
-        return new Promise((r) => { answerConfirm = r; });
+        return new Promise(r => {
+          answerConfirm = r
+        })
       }
-      return null;
-    };
+      return null
+    }
 
-    const el = await render();
-    let closed = 0;
-    el.addEventListener('close', () => { closed++; });
+    const el = await render()
+    let closed = 0
+    el.addEventListener('close', () => {
+      closed++
+    })
 
-    const prune = internalOf(el).runPrune();
-    await new Promise((r) => setTimeout(r, 0));
+    const prune = internalOf(el).runPrune()
+    await new Promise(r => setTimeout(r, 0))
 
-    el.closeWhenIdle();
-    await el.updateComplete;
-    expect(closed, 'cannot close with an action claimed').to.equal(0);
+    el.closeWhenIdle()
+    await el.updateComplete
+    expect(closed, 'cannot close with an action claimed').to.equal(0)
 
     // Another surface takes the maintenance slot while the confirm is up.
-    expect(tryAcquireMaintenance(REPO_PATH), 'other surface wins the slot').to.be.true;
+    expect(tryAcquireMaintenance(REPO_PATH), 'other surface wins the slot').to.be.true
 
-    answerConfirm('Ok');
-    await prune;
-    await el.updateComplete;
+    answerConfirm('Ok')
+    await prune
+    await el.updateComplete
 
-    expect(findCommands('run_prune'), 'refused, so nothing ran').to.have.length(0);
-    expect(closed, 'the deferred close must still be honoured').to.equal(1);
+    expect(findCommands('run_prune'), 'refused, so nothing ran').to.have.length(0)
+    expect(closed, 'the deferred close must still be honoured').to.equal(1)
 
-    releaseMaintenance(REPO_PATH);
-  });
-});
+    releaseMaintenance(REPO_PATH)
+  })
+})
 
 describe('gn-repository-health-dialog maintenance lock', () => {
   beforeEach(() => {
-    resetMaintenanceLocks();
+    resetMaintenanceLocks()
     // An earlier suite swaps in a hanging gc mock; restore the default so
     // these tests are not left waiting on it.
-    mockInvoke = defaultMockInvoke;
-  });
+    mockInvoke = defaultMockInvoke
+  })
 
   // gc/prune/fsck have two implementations — this dialog and the command
   // palette — and only this one tracked concurrency, so a palette run could
   // start a second maintenance command against the same repo. git's pid lock
   // catches gc-vs-gc with a raw error; it does not serialise gc-vs-prune.
   it('refuses to start when the palette already holds the repo', async () => {
-    const el = await render();
-    invokeHistory.length = 0;
+    const el = await render()
+    invokeHistory.length = 0
 
     // The palette claims the slot first.
-    expect(tryAcquireMaintenance(REPO_PATH)).to.be.true;
+    expect(tryAcquireMaintenance(REPO_PATH)).to.be.true
 
-    await internalOf(el).runGc(true);
+    await internalOf(el).runGc(true)
 
-    expect(findCommands('run_gc'), 'no second gc while one is running').to.have.length(0);
-  });
+    expect(findCommands('run_gc'), 'no second gc while one is running').to.have.length(0)
+  })
 
   it('releases the slot so the next run is allowed', async () => {
-    const el = await render();
-    invokeHistory.length = 0;
+    const el = await render()
+    invokeHistory.length = 0
 
-    await internalOf(el).runGc(false);
-    expect(findCommands('run_gc')).to.have.length(1);
+    await internalOf(el).runGc(false)
+    expect(findCommands('run_gc')).to.have.length(1)
 
     // Slot released in the finally, so the palette can claim it afterwards.
-    expect(tryAcquireMaintenance(REPO_PATH), 'slot free after the run').to.be.true;
-    releaseMaintenance(REPO_PATH);
-  });
+    expect(tryAcquireMaintenance(REPO_PATH), 'slot free after the run').to.be.true
+    releaseMaintenance(REPO_PATH)
+  })
 
   it('renders error state instead of fabricated healthy stats when loading stats fails', async () => {
-    uiStore.setState({ toasts: [] });
+    uiStore.setState({ toasts: [] })
     mockInvoke = async (command: string) => {
       if (command === 'get_repository_stats' || command === 'get_pack_info') {
-        throw { code: 'COMMAND_ERROR', message: 'Corrupt git repository' };
+        throw { code: 'COMMAND_ERROR', message: 'Corrupt git repository' }
       }
-      return null;
-    };
+      return null
+    }
 
-    const el = await render();
-    await new Promise((r) => setTimeout(r, 20));
-    await el.updateComplete;
+    const el = await render()
+    await new Promise(r => setTimeout(r, 20))
+    await el.updateComplete
 
-    expect(el.shadowRoot!.textContent).to.include('Failed to load health information');
-    expect(el.shadowRoot!.textContent).to.not.include('Repository is healthy');
-    expect(uiStore.getState().toasts.some((t) => t.type === 'error')).to.be.true;
-  });
-});
+    expect(el.shadowRoot!.textContent).to.include('Failed to load health information')
+    expect(el.shadowRoot!.textContent).to.not.include('Repository is healthy')
+    expect(uiStore.getState().toasts.some(t => t.type === 'error')).to.be.true
+  })
+})
 
 describe('gn-repository-health-dialog compact layout', () => {
   beforeEach(() => {
-    resetMaintenanceLocks();
-    mockInvoke = defaultMockInvoke;
-    invokeHistory.length = 0;
-  });
+    resetMaintenanceLocks()
+    mockInvoke = defaultMockInvoke
+    invokeHistory.length = 0
+  })
 
   afterEach(() => {
-    resetMaintenanceLocks();
-    mockInvoke = defaultMockInvoke;
-  });
+    resetMaintenanceLocks()
+    mockInvoke = defaultMockInvoke
+  })
 
   /** Stats mock that yields `recs` recommendations and warned tiles. */
   function statsMock(opts: { loose: number; packs: number }): MockInvoke {
     return async (command: string) => {
-      if (command === 'plugin:notification|is_permission_granted') return false;
-      if (command === 'get_repository_stats') return { count: 1000, loose: opts.loose, sizeKb: 2048 };
-      if (command === 'get_pack_info') return { packCount: opts.packs, packSizeKb: 1024 };
-      if (command === 'get_branches' || command === 'get_tags' || command === 'get_stashes') return [];
+      if (command === 'plugin:notification|is_permission_granted') return false
+      if (command === 'get_repository_stats') return { count: 1000, loose: opts.loose, sizeKb: 2048 }
+      if (command === 'get_pack_info') return { packCount: opts.packs, packSizeKb: 1024 }
+      if (command === 'get_branches' || command === 'get_tags' || command === 'get_stashes') return []
       if (command === 'get_repo_stats') {
         // Commit times arrive from the backend in seconds.
-        return { totalCommits: 42, totalContributors: 3, firstCommitDate: 0, latestCommitDate: Math.floor(Date.now() / 1000) - 3_600 };
+        return { totalCommits: 42, totalContributors: 3, firstCommitDate: 0, latestCommitDate: Math.floor(Date.now() / 1000) - 3_600 }
       }
-      return null;
-    };
+      return null
+    }
   }
 
   async function settle(el: GnRepositoryHealthDialog): Promise<void> {
-    await new Promise((r) => setTimeout(r, 20));
-    await el.updateComplete;
+    await new Promise(r => setTimeout(r, 20))
+    await el.updateComplete
   }
 
   it('lays statistics out as eight tiles in a single grid', async () => {
-    mockInvoke = statsMock({ loose: 10, packs: 1 });
-    const el = await render();
-    await settle(el);
+    mockInvoke = statsMock({ loose: 10, packs: 1 })
+    const el = await render()
+    await settle(el)
 
-    const tiles = el.shadowRoot!.querySelectorAll('.stats-grid .stat-card');
-    expect(tiles.length, 'eight metrics, four per row').to.equal(8);
-    expect(el.shadowRoot!.querySelector('.stat-card.has-warning'), 'nothing above threshold').to.be.null;
-  });
+    const tiles = el.shadowRoot!.querySelectorAll('.stats-grid .stat-card')
+    expect(tiles.length, 'eight metrics, four per row').to.equal(8)
+    expect(el.shadowRoot!.querySelector('.stat-card.has-warning'), 'nothing above threshold').to.be.null
+  })
 
   it('flags loose objects and pack files above their thresholds', async () => {
-    mockInvoke = statsMock({ loose: 800, packs: 14 });
-    const el = await render();
-    await settle(el);
+    mockInvoke = statsMock({ loose: 800, packs: 14 })
+    const el = await render()
+    await settle(el)
 
-    const warned = el.shadowRoot!.querySelectorAll('.stat-card.has-warning');
-    expect(warned.length).to.equal(2);
-    expect(el.shadowRoot!.textContent).to.include('>500');
-    expect(el.shadowRoot!.textContent).to.include('>10');
-  });
+    const warned = el.shadowRoot!.querySelectorAll('.stat-card.has-warning')
+    expect(warned.length).to.equal(2)
+    expect(el.shadowRoot!.textContent).to.include('>500')
+    expect(el.shadowRoot!.textContent).to.include('>10')
+  })
 
   it('puts the diagnosis in a banner above the statistics', async () => {
-    mockInvoke = statsMock({ loose: 800, packs: 1 });
-    const el = await render();
-    await settle(el);
+    mockInvoke = statsMock({ loose: 800, packs: 1 })
+    const el = await render()
+    await settle(el)
 
-    const banner = el.shadowRoot!.querySelector('.health-banner.warning');
-    expect(banner, 'a recommendation renders the warning banner').to.not.be.null;
-    expect(banner!.querySelectorAll('.rec-list li').length).to.equal(1);
+    const banner = el.shadowRoot!.querySelector('.health-banner.warning')
+    expect(banner, 'a recommendation renders the warning banner').to.not.be.null
+    expect(banner!.querySelectorAll('.rec-list li').length).to.equal(1)
 
     // The banner leads: it precedes the stats grid in document order.
-    const content = el.shadowRoot!.querySelector('.content')!;
-    expect(content.firstElementChild).to.equal(banner);
-  });
+    const content = el.shadowRoot!.querySelector('.content')!
+    expect(content.firstElementChild).to.equal(banner)
+  })
 
   it('renders the healthy banner when nothing is recommended', async () => {
-    mockInvoke = statsMock({ loose: 10, packs: 1 });
-    const el = await render();
-    await settle(el);
+    mockInvoke = statsMock({ loose: 10, packs: 1 })
+    const el = await render()
+    await settle(el)
 
-    const banner = el.shadowRoot!.querySelector('.health-banner.healthy');
-    expect(banner, 'healthy banner').to.not.be.null;
-    expect(banner!.textContent).to.include('Repository is healthy');
-    expect(el.shadowRoot!.querySelector('.health-meta')?.textContent).to.include('Latest commit 1h ago');
-    expect(el.shadowRoot!.querySelector('.health-banner-text')?.textContent).to.include('no maintenance needed');
-  });
+    const banner = el.shadowRoot!.querySelector('.health-banner.healthy')
+    expect(banner, 'healthy banner').to.not.be.null
+    expect(banner!.textContent).to.include('Repository is healthy')
+    expect(el.shadowRoot!.querySelector('.health-meta')?.textContent).to.include('Latest commit 1h ago')
+    expect(el.shadowRoot!.querySelector('.health-banner-text')?.textContent).to.include('no maintenance needed')
+  })
 
   it('labels GC as recommended when loose objects exceed the threshold', async () => {
-    mockInvoke = statsMock({ loose: 800, packs: 1 });
-    const el = await render();
-    await settle(el);
+    mockInvoke = statsMock({ loose: 800, packs: 1 })
+    const el = await render()
+    await settle(el)
 
-    const gc = Array.from(el.shadowRoot!.querySelectorAll('.action-btn'))
-      .find((b) => /Garbage Collection/.test(b.textContent ?? ''))!;
-    expect(gc.classList.contains('recommended')).to.be.true;
-    expect(gc.querySelector('.action-pill.rec')?.textContent).to.include('Recommended');
-  });
+    const gc = Array.from(el.shadowRoot!.querySelectorAll('.action-btn')).find(b => /Garbage Collection/.test(b.textContent ?? ''))!
+    expect(gc.classList.contains('recommended')).to.be.true
+    expect(gc.querySelector('.action-pill.rec')?.textContent).to.include('Recommended')
+  })
 
   it('marks fsck read-only and prune destructive', async () => {
-    mockInvoke = statsMock({ loose: 10, packs: 1 });
-    const el = await render();
-    await settle(el);
+    mockInvoke = statsMock({ loose: 10, packs: 1 })
+    const el = await render()
+    await settle(el)
 
-    const card = (title: RegExp): Element => Array.from(el.shadowRoot!.querySelectorAll('.action-btn'))
-      .find((b) => title.test(b.textContent ?? ''))!;
+    const card = (title: RegExp): Element => Array.from(el.shadowRoot!.querySelectorAll('.action-btn')).find(b => title.test(b.textContent ?? ''))!
 
-    expect(card(/File System Check/).querySelector('.action-pill.safe')?.textContent).to.include('Read-only');
-    expect(card(/Prune/).classList.contains('destructive')).to.be.true;
-    expect(card(/Prune/).querySelector('.action-pill.caution')?.textContent).to.include('Destructive');
-  });
+    expect(card(/File System Check/).querySelector('.action-pill.safe')?.textContent).to.include('Read-only')
+    expect(card(/Prune/).classList.contains('destructive')).to.be.true
+    expect(card(/Prune/).querySelector('.action-pill.caution')?.textContent).to.include('Destructive')
+  })
 
   it('Refresh reloads the stats and keeps the dialog open', async () => {
-    mockInvoke = statsMock({ loose: 10, packs: 1 });
-    const el = await render();
-    await settle(el);
-    invokeHistory.length = 0;
+    mockInvoke = statsMock({ loose: 10, packs: 1 })
+    const el = await render()
+    await settle(el)
+    invokeHistory.length = 0
 
-    const refresh = Array.from(el.shadowRoot!.querySelectorAll('button.secondary'))
-      .find((b) => /Refresh/.test(b.textContent ?? '')) as HTMLButtonElement;
-    refresh.click();
-    await settle(el);
+    const refresh = Array.from(el.shadowRoot!.querySelectorAll('button.secondary')).find(b => /Refresh/.test(b.textContent ?? '')) as HTMLButtonElement
+    refresh.click()
+    await settle(el)
 
-    expect(findCommands('get_repository_stats').length).to.be.greaterThan(0);
-    expect(el.isRunning, 'a reload is not a maintenance run').to.equal(false);
-  });
+    expect(findCommands('get_repository_stats').length).to.be.greaterThan(0)
+    expect(el.isRunning, 'a reload is not a maintenance run').to.equal(false)
+  })
 
   it('disables Refresh and Done while an action runs', async () => {
-    let resolveGc!: (v: unknown) => void;
+    let resolveGc!: (v: unknown) => void
     mockInvoke = async (command: string) => {
-      if (command === 'run_gc') return new Promise((r) => { resolveGc = r; });
-      if (command === 'plugin:dialog|message') return 'Ok';
-      if (command === 'get_repository_stats') return { count: 1000, loose: 10, sizeKb: 2048 };
-      if (command === 'get_pack_info') return { packCount: 1, packSizeKb: 1024 };
-      return null;
-    };
+      if (command === 'run_gc')
+        return new Promise(r => {
+          resolveGc = r
+        })
+      if (command === 'plugin:dialog|message') return 'Ok'
+      if (command === 'get_repository_stats') return { count: 1000, loose: 10, sizeKb: 2048 }
+      if (command === 'get_pack_info') return { packCount: 1, packSizeKb: 1024 }
+      return null
+    }
 
-    const el = await render();
-    await settle(el);
+    const el = await render()
+    await settle(el)
 
-    const gc = internalOf(el).runGc(false);
-    await settle(el);
-    expect(el.isRunning).to.be.true;
+    const gc = internalOf(el).runGc(false)
+    await settle(el)
+    expect(el.isRunning).to.be.true
 
-    const refresh = Array.from(el.shadowRoot!.querySelectorAll('button.secondary'))
-      .find((b) => /Refresh/.test(b.textContent ?? '')) as HTMLButtonElement;
-    const done = el.shadowRoot!.querySelector('button.primary') as HTMLButtonElement;
-    expect(refresh.disabled).to.be.true;
-    expect(done.disabled).to.be.true;
-    expect(el.shadowRoot!.querySelector('.health-banner.running'), 'running banner').to.not.be.null;
+    const refresh = Array.from(el.shadowRoot!.querySelectorAll('button.secondary')).find(b => /Refresh/.test(b.textContent ?? '')) as HTMLButtonElement
+    const done = el.shadowRoot!.querySelector('button.primary') as HTMLButtonElement
+    expect(refresh.disabled).to.be.true
+    expect(done.disabled).to.be.true
+    expect(el.shadowRoot!.querySelector('.health-banner.running'), 'running banner').to.not.be.null
 
-    resolveGc(null);
-    await gc;
+    resolveGc(null)
+    await gc
     // runGc reloads the stats on success. That reload flips `loading`, which
     // swaps the whole template through the loading branch and BACK — so the
     // footer is re-created and a button captured earlier is a detached node.
-    await settle(el);
-    const doneAfter = el.shadowRoot!.querySelector('button.primary') as HTMLButtonElement;
-    expect(doneAfter.disabled, 'Done revives once the run lands').to.equal(false);
-  });
+    await settle(el)
+    const doneAfter = el.shadowRoot!.querySelector('button.primary') as HTMLButtonElement
+    expect(doneAfter.disabled, 'Done revives once the run lands').to.equal(false)
+  })
 
   it('keeps fsck clickable while only the working tree is locked', async () => {
-    mockInvoke = statsMock({ loose: 10, packs: 1 });
-    const el = await render();
-    await settle(el);
+    mockInvoke = statsMock({ loose: 10, packs: 1 })
+    const el = await render()
+    await settle(el)
 
-    expect(tryAcquireRefOp(REPO_PATH)).to.be.true;
-    await el.updateComplete;
+    expect(tryAcquireRefOp(REPO_PATH)).to.be.true
+    await el.updateComplete
 
-    const card = (title: RegExp): HTMLButtonElement => Array.from(el.shadowRoot!.querySelectorAll('.action-btn'))
-      .find((b) => title.test(b.textContent ?? '')) as HTMLButtonElement;
+    const card = (title: RegExp): HTMLButtonElement => Array.from(el.shadowRoot!.querySelectorAll('.action-btn')).find(b => title.test(b.textContent ?? '')) as HTMLButtonElement
 
-    expect(card(/Garbage Collection/).disabled).to.be.true;
-    expect(card(/Prune/).disabled).to.be.true;
-    expect(card(/File System Check/).disabled, 'fsck writes nothing').to.equal(false);
+    expect(card(/Garbage Collection/).disabled).to.be.true
+    expect(card(/Prune/).disabled).to.be.true
+    expect(card(/File System Check/).disabled, 'fsck writes nothing').to.equal(false)
 
-    releaseRefOp(REPO_PATH);
-    await el.updateComplete;
-    expect(card(/Garbage Collection/).disabled).to.equal(false);
-  });
-});
+    releaseRefOp(REPO_PATH)
+    await el.updateComplete
+    expect(card(/Garbage Collection/).disabled).to.equal(false)
+  })
+})

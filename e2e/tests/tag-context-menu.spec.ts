@@ -1,29 +1,21 @@
-import { test, expect, type Page } from '@playwright/test';
-import { setupOpenRepository } from '../fixtures/tauri-mock';
-import { LeftPanelPage } from '../pages/panels.page';
-import {
-  startCommandCaptureWithMocks,
-  startCommandCapture,
-  findCommand,
-  waitForCommand,
-  injectCommandError,
-  injectCommandMock,
-  autoConfirmDialogs,
-} from '../fixtures/test-helpers';
+import { expect, test, type Page } from '@playwright/test'
+import { setupOpenRepository } from '../fixtures/tauri-mock'
+import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, startCommandCapture, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
+import { LeftPanelPage } from '../pages/panels.page'
 
 function tagDeleteDialog(page: Page) {
-  return page.locator('gn-tag-delete-dialog');
+  return page.locator('gn-tag-delete-dialog')
 }
 
 async function confirmLocalTagDelete(page: Page): Promise<void> {
-  await tagDeleteDialog(page).getByRole('button', { name: 'Delete Locally' }).click();
+  await tagDeleteDialog(page).getByRole('button', { name: 'Delete Locally' }).click()
 }
 
 test.describe('Tag List Context Menu', () => {
-  let leftPanel: LeftPanelPage;
+  let leftPanel: LeftPanelPage
 
   test.beforeEach(async ({ page }) => {
-    leftPanel = new LeftPanelPage(page);
+    leftPanel = new LeftPanelPage(page)
 
     // Use tags all within v1.x so they fall into a single group (no group headers)
     await setupOpenRepository(page, {
@@ -50,236 +42,236 @@ test.describe('Tag List Context Menu', () => {
           isAnnotated: false,
         },
       ],
-    });
+    })
 
     await startCommandCaptureWithMocks(page, {
       'plugin:dialog|confirm': true,
       'plugin:dialog|ask': true,
       checkout_with_autostash: { success: true, message: 'Switched to tag' },
-    });
-  });
+    })
+  })
 
   test('should display tags after expanding section', async () => {
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
-    const tagCount = await leftPanel.getTagCount();
-    expect(tagCount).toBe(3);
-  });
+    const tagCount = await leftPanel.getTagCount()
+    expect(tagCount).toBe(3)
+  })
 
   test('should open context menu on right-click', async ({ page }) => {
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const contextMenu = page.locator('.context-menu, .tag-context-menu');
-    await expect(contextMenu).toBeVisible();
-  });
+    const contextMenu = page.locator('.context-menu, .tag-context-menu')
+    await expect(contextMenu).toBeVisible()
+  })
 
   test('should show Checkout option in context menu', async ({ page }) => {
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const checkoutOption = page.locator('.context-menu-item, .menu-item', { hasText: /checkout/i });
-    await expect(checkoutOption).toBeVisible();
-  });
+    const checkoutOption = page.locator('.context-menu-item, .menu-item', { hasText: /checkout/i })
+    await expect(checkoutOption).toBeVisible()
+  })
 
   test('should show Delete option in context menu', async ({ page }) => {
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const deleteOption = page.locator('.context-menu-item, .menu-item', { hasText: /delete/i });
-    await expect(deleteOption).toBeVisible();
-  });
+    const deleteOption = page.locator('.context-menu-item, .menu-item', { hasText: /delete/i })
+    await expect(deleteOption).toBeVisible()
+  })
 
   test('should show Push option in context menu', async ({ page }) => {
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const pushOption = page.locator('.context-menu-item, .menu-item', { hasText: /push/i });
-    await expect(pushOption).toBeVisible();
-  });
+    const pushOption = page.locator('.context-menu-item, .menu-item', { hasText: /push/i })
+    await expect(pushOption).toBeVisible()
+  })
 
   test('push menu item names the destination remote', async ({ page }) => {
     // "Push to Remote" named no destination and always meant origin. With a
     // single remote the item says where the tag actually goes.
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
     // hasText regex matches raw textContent (the button wraps an svg), so no anchors.
-    const pushOption = page.locator('.context-menu-item', { hasText: /Push to origin/ });
-    await expect(pushOption).toBeVisible();
-  });
+    const pushOption = page.locator('.context-menu-item', { hasText: /Push to origin/ })
+    await expect(pushOption).toBeVisible()
+  })
 
   test('should close context menu after clicking Checkout', async ({ page }) => {
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const checkoutOption = page.locator('.context-menu-item, .menu-item', { hasText: /checkout/i });
-    await expect(checkoutOption).toBeVisible();
-    await checkoutOption.click();
+    const checkoutOption = page.locator('.context-menu-item, .menu-item', { hasText: /checkout/i })
+    await expect(checkoutOption).toBeVisible()
+    await checkoutOption.click()
 
-    const contextMenu = page.locator('.context-menu, .tag-context-menu');
-    await expect(contextMenu).not.toBeVisible();
-  });
+    const contextMenu = page.locator('.context-menu, .tag-context-menu')
+    await expect(contextMenu).not.toBeVisible()
+  })
 
   test('should invoke checkout command for tag', async ({ page }) => {
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const checkoutOption = page.locator('.context-menu-item, .menu-item', { hasText: /checkout/i });
-    await expect(checkoutOption).toBeVisible();
-    await checkoutOption.click();
+    const checkoutOption = page.locator('.context-menu-item, .menu-item', { hasText: /checkout/i })
+    await expect(checkoutOption).toBeVisible()
+    await checkoutOption.click()
 
-    const checkoutCommands = await findCommand(page, 'checkout_with_autostash');
-    expect(checkoutCommands.length).toBeGreaterThan(0);
-  });
+    const checkoutCommands = await findCommand(page, 'checkout_with_autostash')
+    expect(checkoutCommands.length).toBeGreaterThan(0)
+  })
 
   test('should close context menu after clicking Delete', async ({ page }) => {
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const deleteOption = page.locator('.context-menu-item, .menu-item', { hasText: /delete/i });
-    await expect(deleteOption).toBeVisible();
-    await deleteOption.click();
+    const deleteOption = page.locator('.context-menu-item, .menu-item', { hasText: /delete/i })
+    await expect(deleteOption).toBeVisible()
+    await deleteOption.click()
 
-    const contextMenu = page.locator('.context-menu, .tag-context-menu');
-    await expect(contextMenu).not.toBeVisible();
-  });
+    const contextMenu = page.locator('.context-menu, .tag-context-menu')
+    await expect(contextMenu).not.toBeVisible()
+  })
 
   test('should invoke delete_tag command', async ({ page }) => {
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const deleteOption = page.locator('.context-menu-item, .menu-item', { hasText: /delete/i });
-    await expect(deleteOption).toBeVisible();
-    await deleteOption.click();
-    await confirmLocalTagDelete(page);
-    await waitForCommand(page, 'delete_tag');
+    const deleteOption = page.locator('.context-menu-item, .menu-item', { hasText: /delete/i })
+    await expect(deleteOption).toBeVisible()
+    await deleteOption.click()
+    await confirmLocalTagDelete(page)
+    await waitForCommand(page, 'delete_tag')
 
-    const deleteCommands = await findCommand(page, 'delete_tag');
-    expect(deleteCommands.length).toBeGreaterThan(0);
+    const deleteCommands = await findCommand(page, 'delete_tag')
+    expect(deleteCommands.length).toBeGreaterThan(0)
 
-    await expect(leftPanel.tagItems).toHaveCount(2);
-  });
+    await expect(leftPanel.tagItems).toHaveCount(2)
+  })
 
   test('should close context menu after clicking Push', async ({ page }) => {
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const pushOption = page.locator('.context-menu-item, .menu-item', { hasText: /push/i });
-    await expect(pushOption).toBeVisible();
-    await pushOption.click();
+    const pushOption = page.locator('.context-menu-item, .menu-item', { hasText: /push/i })
+    await expect(pushOption).toBeVisible()
+    await pushOption.click()
 
-    const contextMenu = page.locator('.context-menu, .tag-context-menu');
-    await expect(contextMenu).not.toBeVisible();
-  });
+    const contextMenu = page.locator('.context-menu, .tag-context-menu')
+    await expect(contextMenu).not.toBeVisible()
+  })
 
   test('should invoke push_tag command', async ({ page }) => {
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const pushOption = page.locator('.context-menu-item, .menu-item', { hasText: /push/i });
-    await expect(pushOption).toBeVisible();
-    await pushOption.click();
+    const pushOption = page.locator('.context-menu-item, .menu-item', { hasText: /push/i })
+    await expect(pushOption).toBeVisible()
+    await pushOption.click()
 
-    await waitForCommand(page, 'push_tag');
-    const pushCommands = await findCommand(page, 'push_tag');
-    expect(pushCommands.length).toBeGreaterThan(0);
-  });
+    await waitForCommand(page, 'push_tag')
+    const pushCommands = await findCommand(page, 'push_tag')
+    expect(pushCommands.length).toBeGreaterThan(0)
+  })
 
   test('should show Create Tag Here option', async ({ page }) => {
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const contextMenu = page.locator('.context-menu, .tag-context-menu');
-    await expect(contextMenu).toBeVisible();
+    const contextMenu = page.locator('.context-menu, .tag-context-menu')
+    await expect(contextMenu).toBeVisible()
 
-    const createTagOption = page.locator('.context-menu-item, .menu-item', { hasText: /create tag here/i });
-    await expect(createTagOption.first()).toBeVisible();
-  });
+    const createTagOption = page.locator('.context-menu-item, .menu-item', { hasText: /create tag here/i })
+    await expect(createTagOption.first()).toBeVisible()
+  })
 
   test('context menu should close when clicking elsewhere', async ({ page }) => {
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const contextMenu = page.locator('.context-menu, .tag-context-menu');
-    await expect(contextMenu).toBeVisible();
+    const contextMenu = page.locator('.context-menu, .tag-context-menu')
+    await expect(contextMenu).toBeVisible()
 
-    await page.locator('.status-repo-path').click();
+    await page.locator('.status-repo-path').click()
 
-    await expect(contextMenu).not.toBeVisible();
-  });
+    await expect(contextMenu).not.toBeVisible()
+  })
 
   test('context menu should close and reopen when right-clicking a different tag', async ({ page }) => {
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
     // Right-click first tag to open the context menu
-    const tag1 = leftPanel.getTag('v1.0.0');
-    await tag1.click({ button: 'right' });
+    const tag1 = leftPanel.getTag('v1.0.0')
+    await tag1.click({ button: 'right' })
 
-    const contextMenu = page.locator('.context-menu, .tag-context-menu');
-    await expect(contextMenu).toBeVisible();
+    const contextMenu = page.locator('.context-menu, .tag-context-menu')
+    await expect(contextMenu).toBeVisible()
 
     // Close the context menu first by clicking elsewhere
-    await page.locator('.status-repo-path').click();
-    await expect(contextMenu).not.toBeVisible();
+    await page.locator('.status-repo-path').click()
+    await expect(contextMenu).not.toBeVisible()
 
     // Right-click a different tag - a new context menu should appear
-    const tag2 = leftPanel.getTag('v1.1.0');
-    await tag2.click({ button: 'right' });
+    const tag2 = leftPanel.getTag('v1.1.0')
+    await tag2.click({ button: 'right' })
 
-    await expect(contextMenu).toBeVisible();
-  });
+    await expect(contextMenu).toBeVisible()
+  })
 
   test('should pass correct tag name to delete command', async ({ page }) => {
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
-    const tag = leftPanel.getTag('v1.2.0-beta');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.2.0-beta')
+    await tag.click({ button: 'right' })
 
-    const deleteOption = page.locator('.context-menu-item, .menu-item', { hasText: /delete/i });
-    await expect(deleteOption).toBeVisible();
-    await deleteOption.click();
-    await confirmLocalTagDelete(page);
-    await waitForCommand(page, 'delete_tag');
+    const deleteOption = page.locator('.context-menu-item, .menu-item', { hasText: /delete/i })
+    await expect(deleteOption).toBeVisible()
+    await deleteOption.click()
+    await confirmLocalTagDelete(page)
+    await waitForCommand(page, 'delete_tag')
 
-    const deleteCommands = await findCommand(page, 'delete_tag');
-    expect(deleteCommands.length).toBeGreaterThan(0);
-    const args = deleteCommands[0].args as { name?: string; tagName?: string };
-    expect(args?.name || args?.tagName).toContain('v1.2.0-beta');
-  });
-});
+    const deleteCommands = await findCommand(page, 'delete_tag')
+    expect(deleteCommands.length).toBeGreaterThan(0)
+    const args = deleteCommands[0].args as { name?: string; tagName?: string }
+    expect(args?.name || args?.tagName).toContain('v1.2.0-beta')
+  })
+})
 
 test.describe('Tag Context Menu - Event Propagation', () => {
-  let leftPanel: LeftPanelPage;
+  let leftPanel: LeftPanelPage
 
   test.beforeEach(async ({ page }) => {
-    leftPanel = new LeftPanelPage(page);
+    leftPanel = new LeftPanelPage(page)
 
     await setupOpenRepository(page, {
       tags: [
@@ -291,255 +283,247 @@ test.describe('Tag Context Menu - Event Propagation', () => {
           isAnnotated: true,
         },
       ],
-    });
+    })
 
     await injectCommandMock(page, {
       'plugin:dialog|confirm': true,
       'plugin:dialog|ask': true,
       checkout_with_autostash: { success: true, message: 'Switched to tag' },
-    });
-  });
+    })
+  })
 
   test('should dispatch tag-checkout event after tag checkout', async ({ page }) => {
     // Listen for tag-checkout event (the component dispatches this, not repository-changed)
     const eventPromise = page.evaluate(() => {
-      return new Promise<boolean>((resolve) => {
-        document.addEventListener('tag-checkout', () => resolve(true), { once: true });
-        setTimeout(() => resolve(false), 3000);
-      });
-    });
+      return new Promise<boolean>(resolve => {
+        document.addEventListener('tag-checkout', () => resolve(true), { once: true })
+        setTimeout(() => resolve(false), 3000)
+      })
+    })
 
-    await leftPanel.expandTags();
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    await leftPanel.expandTags()
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const checkoutOption = page.locator('.context-menu-item, .menu-item', { hasText: /checkout/i });
-    await expect(checkoutOption).toBeVisible();
-    await checkoutOption.click();
+    const checkoutOption = page.locator('.context-menu-item, .menu-item', { hasText: /checkout/i })
+    await expect(checkoutOption).toBeVisible()
+    await checkoutOption.click()
 
-    const eventReceived = await eventPromise;
-    expect(eventReceived).toBe(true);
-  });
+    const eventReceived = await eventPromise
+    expect(eventReceived).toBe(true)
+  })
 
   test('should successfully delete tag and update UI', async ({ page }) => {
-    await startCommandCapture(page);
+    await startCommandCapture(page)
 
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
     // Verify tag is present before deletion
-    const tagCount = await leftPanel.getTagCount();
-    expect(tagCount).toBe(1);
+    const tagCount = await leftPanel.getTagCount()
+    expect(tagCount).toBe(1)
 
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const deleteOption = page.locator('.context-menu-item, .menu-item', { hasText: /delete/i });
-    await expect(deleteOption).toBeVisible();
-    await deleteOption.click();
-    await confirmLocalTagDelete(page);
-    await waitForCommand(page, 'delete_tag');
+    const deleteOption = page.locator('.context-menu-item, .menu-item', { hasText: /delete/i })
+    await expect(deleteOption).toBeVisible()
+    await deleteOption.click()
+    await confirmLocalTagDelete(page)
+    await waitForCommand(page, 'delete_tag')
 
     // Verify the delete_tag command was invoked
-    const deleteCommands = await findCommand(page, 'delete_tag');
-    expect(deleteCommands.length).toBeGreaterThan(0);
-    const args = deleteCommands[0].args as { name?: string; tagName?: string };
-    expect(args?.name || args?.tagName).toBe('v1.0.0');
+    const deleteCommands = await findCommand(page, 'delete_tag')
+    expect(deleteCommands.length).toBeGreaterThan(0)
+    const args = deleteCommands[0].args as { name?: string; tagName?: string }
+    expect(args?.name || args?.tagName).toBe('v1.0.0')
 
     // Verify the tag was removed from the UI
     // After deletion with 0 tags remaining, the tag list section collapses
-    await expect(leftPanel.tagItems).toHaveCount(0);
-  });
+    await expect(leftPanel.tagItems).toHaveCount(0)
+  })
 
   test('deleting a pushed tag also offers to delete it on the remote', async ({ page }) => {
     // delete_tag only removes the local ref, and the tag fetch refspec
     // (refs/tags/*:refs/tags/*) copies the remote's copy straight back — so
     // without the follow-up the "deleted" tag returns on the next fetch.
-    await startCommandCapture(page);
+    await startCommandCapture(page)
 
-    await leftPanel.expandTags();
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    await leftPanel.expandTags()
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const deleteOption = page.locator('.context-menu-item, .menu-item', { hasText: /delete/i });
-    await expect(deleteOption).toBeVisible();
-    await deleteOption.click();
-    await confirmLocalTagDelete(page);
-    await tagDeleteDialog(page).getByRole('button', { name: 'Delete on Remote' }).click();
+    const deleteOption = page.locator('.context-menu-item, .menu-item', { hasText: /delete/i })
+    await expect(deleteOption).toBeVisible()
+    await deleteOption.click()
+    await confirmLocalTagDelete(page)
+    await tagDeleteDialog(page).getByRole('button', { name: 'Delete on Remote' }).click()
 
-    await waitForCommand(page, 'delete_remote_tag');
-    const remoteDeletes = await findCommand(page, 'delete_remote_tag');
-    expect(remoteDeletes.length).toBeGreaterThan(0);
-    const args = remoteDeletes[0].args as { name?: string; remote?: string };
-    expect(args?.name).toBe('v1.0.0');
-    expect(args?.remote).toBe('origin');
+    await waitForCommand(page, 'delete_remote_tag')
+    const remoteDeletes = await findCommand(page, 'delete_remote_tag')
+    expect(remoteDeletes.length).toBeGreaterThan(0)
+    const args = remoteDeletes[0].args as { name?: string; remote?: string }
+    expect(args?.name).toBe('v1.0.0')
+    expect(args?.remote).toBe('origin')
 
-    await expect(page.locator('.toast', { hasText: 'Deleted tag v1.0.0 on origin' })).toBeVisible();
-  });
-});
+    await expect(page.locator('.toast', { hasText: 'Deleted tag v1.0.0 on origin' })).toBeVisible()
+  })
+})
 
 test.describe('Tag Context Menu - Last tag in a short window', () => {
-  test.use({ viewport: { width: 1024, height: 600 } });
+  test.use({ viewport: { width: 1024, height: 600 } })
 
-  const tagName = 'v1.0.3';
-  const tags = ['v1.0.1', 'v1.0.2', tagName].map((name) => ({
+  const tagName = 'v1.0.3'
+  const tags = ['v1.0.1', 'v1.0.2', tagName].map(name => ({
     name,
     targetOid: 'abc123',
     message: null,
     tagger: null,
     isAnnotated: false,
-  }));
-  const remotes = ['origin', 'upstream'].map((name) => ({
+  }))
+  const remotes = ['origin', 'upstream'].map(name => ({
     name,
     url: `https://github.com/test/${name}.git`,
     pushUrl: null,
-  }));
+  }))
 
   async function openLastTagMenu(page: Page) {
-    const leftPanel = new LeftPanelPage(page);
-    await leftPanel.expandTags();
-    const tag = leftPanel.tagItems.last();
-    await expect(tag).toContainText(tagName);
-    await tag.scrollIntoViewIfNeeded();
-    const tagBounds = (await tag.boundingBox())!;
-    await tag.click({ button: 'right' });
+    const leftPanel = new LeftPanelPage(page)
+    await leftPanel.expandTags()
+    const tag = leftPanel.tagItems.last()
+    await expect(tag).toContainText(tagName)
+    await tag.scrollIntoViewIfNeeded()
+    const tagBounds = (await tag.boundingBox())!
+    await tag.click({ button: 'right' })
 
-    const menu = leftPanel.tagList.getByRole('menu', { name: 'Tag actions' });
-    await expect(menu).toBeInViewport({ ratio: 1 });
-    const menuBounds = (await menu.boundingBox())!;
-    expect(menuBounds.y + menuBounds.height).toBeLessThanOrEqual(
-      Math.ceil(tagBounds.y + tagBounds.height / 2)
-    );
+    const menu = leftPanel.tagList.getByRole('menu', { name: 'Tag actions' })
+    await expect(menu).toBeInViewport({ ratio: 1 })
+    const menuBounds = (await menu.boundingBox())!
+    expect(menuBounds.y + menuBounds.height).toBeLessThanOrEqual(Math.ceil(tagBounds.y + tagBounds.height / 2))
 
-    return { leftPanel, menu, deleteItem: menu.getByRole('menuitem', { name: 'Delete' }) };
+    return { leftPanel, menu, deleteItem: menu.getByRole('menuitem', { name: 'Delete' }) }
   }
 
   const outcomes = [
     { name: 'declines remote deletion', keepRemote: true },
     { name: 'confirms remote deletion', keepRemote: false },
     { name: 'reports a remote deletion error', keepRemote: false, remoteError: 'Tag is protected' },
-  ];
+  ]
 
   for (const { name, keepRemote, remoteError } of outcomes) {
     test(`deletes the local tag and ${name}`, async ({ page }) => {
-      await setupOpenRepository(page, { tags, remotes });
-      await startCommandCapture(page);
-      await injectCommandMock(page, { get_push_remote: 'upstream' });
-      if (remoteError) await injectCommandError(page, 'delete_remote_tag', remoteError);
+      await setupOpenRepository(page, { tags, remotes })
+      await startCommandCapture(page)
+      await injectCommandMock(page, { get_push_remote: 'upstream' })
+      if (remoteError) await injectCommandError(page, 'delete_remote_tag', remoteError)
 
-      const { leftPanel, menu, deleteItem } = await openLastTagMenu(page);
-      await expect(deleteItem).toBeInViewport({ ratio: 1 });
-      await deleteItem.click();
-      await expect(menu).toBeHidden();
-      const dialog = tagDeleteDialog(page);
-      const localModal = dialog.getByRole('dialog', { name: 'Delete Local Tag' });
-      const remoteModal = dialog.getByRole('dialog', { name: 'Delete Tag on Remote' });
-      await expect(localModal).toBeVisible();
-      await expect(dialog.getByText(`Delete tag "${tagName}" from this repository?`)).toBeVisible();
-      await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
-      expect(await findCommand(page, 'delete_tag')).toHaveLength(0);
+      const { leftPanel, menu, deleteItem } = await openLastTagMenu(page)
+      await expect(deleteItem).toBeInViewport({ ratio: 1 })
+      await deleteItem.click()
+      await expect(menu).toBeHidden()
+      const dialog = tagDeleteDialog(page)
+      const localModal = dialog.getByRole('dialog', { name: 'Delete Local Tag' })
+      const remoteModal = dialog.getByRole('dialog', { name: 'Delete Tag on Remote' })
+      await expect(localModal).toBeVisible()
+      await expect(dialog.getByText(`Delete tag "${tagName}" from this repository?`)).toBeVisible()
+      await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+      expect(await findCommand(page, 'delete_tag')).toHaveLength(0)
 
-      await confirmLocalTagDelete(page);
-      await expect(remoteModal).toBeVisible();
-      await expect(localModal).toBeHidden();
-      await expect(leftPanel.getTag(tagName)).toHaveCount(0);
-      await expect(dialog.getByText(`Tag "${tagName}" was deleted locally. Delete it from "upstream" too?`))
-        .toBeVisible();
-      await expect(dialog.getByRole('button', { name: 'Keep on Remote' })).toBeFocused();
-      expect(await findCommand(page, 'delete_tag')).toEqual([
-        { command: 'delete_tag', args: expect.objectContaining({ name: tagName }) },
-      ]);
-      expect(await findCommand(page, 'delete_remote_tag')).toHaveLength(0);
+      await confirmLocalTagDelete(page)
+      await expect(remoteModal).toBeVisible()
+      await expect(localModal).toBeHidden()
+      await expect(leftPanel.getTag(tagName)).toHaveCount(0)
+      await expect(dialog.getByText(`Tag "${tagName}" was deleted locally. Delete it from "upstream" too?`)).toBeVisible()
+      await expect(dialog.getByRole('button', { name: 'Keep on Remote' })).toBeFocused()
+      expect(await findCommand(page, 'delete_tag')).toEqual([{ command: 'delete_tag', args: expect.objectContaining({ name: tagName }) }])
+      expect(await findCommand(page, 'delete_remote_tag')).toHaveLength(0)
 
-      await dialog.getByRole('button', { name: keepRemote ? 'Keep on Remote' : 'Delete on Remote' }).click();
-      await expect(dialog).toHaveCount(0);
-      expect(await findCommand(page, 'plugin:dialog|message')).toHaveLength(0);
+      await dialog.getByRole('button', { name: keepRemote ? 'Keep on Remote' : 'Delete on Remote' }).click()
+      await expect(dialog).toHaveCount(0)
+      expect(await findCommand(page, 'plugin:dialog|message')).toHaveLength(0)
 
       if (keepRemote) {
-        await leftPanel.tagItems.last().click({ button: 'right' });
-        await expect(deleteItem).toBeEnabled();
-        expect(await findCommand(page, 'delete_remote_tag')).toHaveLength(0);
+        await leftPanel.tagItems.last().click({ button: 'right' })
+        await expect(deleteItem).toBeEnabled()
+        expect(await findCommand(page, 'delete_remote_tag')).toHaveLength(0)
       } else {
-        const feedback = remoteError
-          ? `Failed to delete tag ${tagName} on upstream: ${remoteError}`
-          : `Deleted tag ${tagName} on upstream`;
-        await expect(page.locator('gn-toast-container .toast', { hasText: feedback })).toBeVisible();
+        const feedback = remoteError ? `Failed to delete tag ${tagName} on upstream: ${remoteError}` : `Deleted tag ${tagName} on upstream`
+        await expect(page.locator('gn-toast-container .toast', { hasText: feedback })).toBeVisible()
         expect(await findCommand(page, 'delete_remote_tag')).toEqual([
           {
             command: 'delete_remote_tag',
             args: expect.objectContaining({ name: tagName, remote: 'upstream' }),
           },
-        ]);
+        ])
       }
-    });
+    })
   }
 
   test('stops after local deletion when there are no remotes', async ({ page }) => {
-    await setupOpenRepository(page, { tags, remotes: [] });
-    await startCommandCapture(page);
+    await setupOpenRepository(page, { tags, remotes: [] })
+    await startCommandCapture(page)
 
-    const { leftPanel, deleteItem } = await openLastTagMenu(page);
-    await deleteItem.click();
-    await confirmLocalTagDelete(page);
-    await expect(leftPanel.getTag(tagName)).toHaveCount(0);
-    await leftPanel.tagItems.last().click({ button: 'right' });
-    await expect(deleteItem).toBeEnabled();
+    const { leftPanel, deleteItem } = await openLastTagMenu(page)
+    await deleteItem.click()
+    await confirmLocalTagDelete(page)
+    await expect(leftPanel.getTag(tagName)).toHaveCount(0)
+    await leftPanel.tagItems.last().click({ button: 'right' })
+    await expect(deleteItem).toBeEnabled()
 
-    await expect(tagDeleteDialog(page)).toHaveCount(0);
-    expect(await findCommand(page, 'delete_remote_tag')).toHaveLength(0);
-  });
+    await expect(tagDeleteDialog(page)).toHaveCount(0)
+    expect(await findCommand(page, 'delete_remote_tag')).toHaveLength(0)
+  })
 
   test('scrolls to Delete when the expanded menu is taller than the window', async ({ page }) => {
     await setupOpenRepository(page, {
       tags,
       remotes: Array.from({ length: 40 }, (_, i) => ({ ...remotes[0], name: `remote-${i}` })),
-    });
-    await startCommandCapture(page);
+    })
+    await startCommandCapture(page)
 
-    const { menu, deleteItem } = await openLastTagMenu(page);
-    await page.setViewportSize({ width: 1024, height: 480 });
-    await expect(menu).toBeInViewport({ ratio: 1 });
-    await menu.getByRole('menuitem', { name: 'Push to Remote' }).click();
-    await expect(menu.getByRole('menuitem', { name: 'remote-39' })).toBeAttached();
-    await expect(menu).toBeInViewport({ ratio: 1 });
-    await expect(deleteItem).not.toBeInViewport();
+    const { menu, deleteItem } = await openLastTagMenu(page)
+    await page.setViewportSize({ width: 1024, height: 480 })
+    await expect(menu).toBeInViewport({ ratio: 1 })
+    await menu.getByRole('menuitem', { name: 'Push to Remote' }).click()
+    await expect(menu.getByRole('menuitem', { name: 'remote-39' })).toBeAttached()
+    await expect(menu).toBeInViewport({ ratio: 1 })
+    await expect(deleteItem).not.toBeInViewport()
 
-    await menu.hover();
-    await page.mouse.wheel(0, 2000);
-    await expect(deleteItem).toBeInViewport({ ratio: 1 });
-    await deleteItem.click();
-    const dialog = tagDeleteDialog(page);
-    await expect(dialog.getByRole('dialog', { name: 'Delete Local Tag' })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(dialog).toHaveCount(0);
-    expect(await findCommand(page, 'delete_tag')).toHaveLength(0);
-    expect(await findCommand(page, 'delete_remote_tag')).toHaveLength(0);
-  });
+    await menu.hover()
+    await page.mouse.wheel(0, 2000)
+    await expect(deleteItem).toBeInViewport({ ratio: 1 })
+    await deleteItem.click()
+    const dialog = tagDeleteDialog(page)
+    await expect(dialog.getByRole('dialog', { name: 'Delete Local Tag' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    expect(await findCommand(page, 'delete_tag')).toHaveLength(0)
+    expect(await findCommand(page, 'delete_remote_tag')).toHaveLength(0)
+  })
 
   test.describe('Brazilian Portuguese', () => {
-    test.use({ locale: 'pt-BR' });
+    test.use({ locale: 'pt-BR' })
 
     test('shows the tag and remote in the translated confirmation', async ({ page }) => {
-      await setupOpenRepository(page, { tags, remotes });
-      const { deleteItem } = await openLastTagMenu(page);
-      await deleteItem.click();
+      await setupOpenRepository(page, { tags, remotes })
+      const { deleteItem } = await openLastTagMenu(page)
+      await deleteItem.click()
 
-      const dialog = tagDeleteDialog(page);
-      await expect(dialog.getByRole('dialog', { name: 'Excluir tag local' })).toBeVisible();
-      await dialog.getByRole('button', { name: 'Excluir localmente' }).click();
-      await expect(dialog.getByRole('dialog', { name: 'Excluir tag no remoto' })).toBeVisible();
-      await expect(dialog.getByText(`A tag "${tagName}" foi excluída localmente. Deseja excluí-la também de "origin"?`))
-        .toBeVisible();
-      await dialog.getByRole('button', { name: 'Manter no remoto' }).click();
-      await expect(dialog).toHaveCount(0);
-    });
-  });
-});
+      const dialog = tagDeleteDialog(page)
+      await expect(dialog.getByRole('dialog', { name: 'Excluir tag local' })).toBeVisible()
+      await dialog.getByRole('button', { name: 'Excluir localmente' }).click()
+      await expect(dialog.getByRole('dialog', { name: 'Excluir tag no remoto' })).toBeVisible()
+      await expect(dialog.getByText(`A tag "${tagName}" foi excluída localmente. Deseja excluí-la também de "origin"?`)).toBeVisible()
+      await dialog.getByRole('button', { name: 'Manter no remoto' }).click()
+      await expect(dialog).toHaveCount(0)
+    })
+  })
+})
 
 test.describe('Tag Context Menu - Error Handling', () => {
-  let leftPanel: LeftPanelPage;
+  let leftPanel: LeftPanelPage
 
   test.beforeEach(async ({ page }) => {
-    leftPanel = new LeftPanelPage(page);
+    leftPanel = new LeftPanelPage(page)
 
     // Use only v1.x tags for single group (no group headers, compact layout)
     await setupOpenRepository(page, {
@@ -559,107 +543,107 @@ test.describe('Tag Context Menu - Error Handling', () => {
           isAnnotated: true,
         },
       ],
-    });
-  });
+    })
+  })
 
   test('should show error toast when push_tag fails', async ({ page }) => {
-    await injectCommandError(page, 'push_tag', 'Push failed: remote rejected');
+    await injectCommandError(page, 'push_tag', 'Push failed: remote rejected')
 
-    await leftPanel.expandTags();
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    await leftPanel.expandTags()
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const pushOption = page.locator('.context-menu-item, .menu-item', { hasText: /push/i });
-    await expect(pushOption).toBeVisible();
-    await pushOption.click();
+    const pushOption = page.locator('.context-menu-item, .menu-item', { hasText: /push/i })
+    await expect(pushOption).toBeVisible()
+    await pushOption.click()
 
     // Push-tag failures now route through the suggestion service, like every
     // other push surface: the server's own words are shown (or a recovery
     // suggestion when one matches), rather than a "Failed to push tag:" prefix.
-    const toast = page.locator('gn-toast-container .toast');
-    await expect(toast.first()).toBeVisible();
-    await expect(toast.first()).toContainText('remote rejected');
-  });
+    const toast = page.locator('gn-toast-container .toast')
+    await expect(toast.first()).toBeVisible()
+    await expect(toast.first()).toContainText('remote rejected')
+  })
 
   test('should show error toast when delete_tag fails', async ({ page }) => {
-    await injectCommandError(page, 'delete_tag', 'Delete failed: tag is protected');
+    await injectCommandError(page, 'delete_tag', 'Delete failed: tag is protected')
 
-    await leftPanel.expandTags();
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    await leftPanel.expandTags()
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const deleteOption = page.locator('.context-menu-item, .menu-item', { hasText: /delete/i });
-    await expect(deleteOption).toBeVisible();
-    await deleteOption.click();
-    await confirmLocalTagDelete(page);
+    const deleteOption = page.locator('.context-menu-item, .menu-item', { hasText: /delete/i })
+    await expect(deleteOption).toBeVisible()
+    await deleteOption.click()
+    await confirmLocalTagDelete(page)
 
     // The component calls showToast which adds to the UI store, rendered by gn-toast-container
-    const toast = page.locator('gn-toast-container .toast');
-    await expect(toast.first()).toBeVisible();
-    await expect(toast.first()).toContainText('delete tag');
-  });
+    const toast = page.locator('gn-toast-container .toast')
+    await expect(toast.first()).toBeVisible()
+    await expect(toast.first()).toContainText('delete tag')
+  })
 
   test('should keep tag list unchanged after push failure', async ({ page }) => {
-    await injectCommandError(page, 'push_tag', 'Push failed: no remote');
+    await injectCommandError(page, 'push_tag', 'Push failed: no remote')
 
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const pushOption = page.locator('.context-menu-item, .menu-item', { hasText: /push/i });
-    await expect(pushOption).toBeVisible();
-    await pushOption.click();
+    const pushOption = page.locator('.context-menu-item, .menu-item', { hasText: /push/i })
+    await expect(pushOption).toBeVisible()
+    await pushOption.click()
 
-    const tagCount = await leftPanel.getTagCount();
-    expect(tagCount).toBe(2);
-  });
+    const tagCount = await leftPanel.getTagCount()
+    expect(tagCount).toBe(2)
+  })
 
   test('should dispatch tag-pushed event after successful push', async ({ page }) => {
     // Listen for tag-pushed event (the component dispatches this, not repository-changed)
     const eventPromise = page.evaluate(() => {
-      return new Promise<boolean>((resolve) => {
-        document.addEventListener('tags-changed', () => resolve(true), { once: true });
-        setTimeout(() => resolve(false), 3000);
-      });
-    });
+      return new Promise<boolean>(resolve => {
+        document.addEventListener('tags-changed', () => resolve(true), { once: true })
+        setTimeout(() => resolve(false), 3000)
+      })
+    })
 
-    await leftPanel.expandTags();
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    await leftPanel.expandTags()
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const pushOption = page.locator('.context-menu-item, .menu-item', { hasText: /push/i });
-    await expect(pushOption).toBeVisible();
-    await pushOption.click();
+    const pushOption = page.locator('.context-menu-item, .menu-item', { hasText: /push/i })
+    await expect(pushOption).toBeVisible()
+    await pushOption.click()
 
-    const eventReceived = await eventPromise;
-    expect(eventReceived).toBe(true);
-  });
+    const eventReceived = await eventPromise
+    expect(eventReceived).toBe(true)
+  })
 
   test('should invoke push_tag with correct tag name', async ({ page }) => {
-    await startCommandCapture(page);
+    await startCommandCapture(page)
 
-    await leftPanel.expandTags();
-    const tag = leftPanel.getTag('v1.1.0');
-    await tag.click({ button: 'right' });
+    await leftPanel.expandTags()
+    const tag = leftPanel.getTag('v1.1.0')
+    await tag.click({ button: 'right' })
 
-    const pushOption = page.locator('.context-menu-item, .menu-item', { hasText: /push/i });
-    await expect(pushOption).toBeVisible();
-    await pushOption.click();
+    const pushOption = page.locator('.context-menu-item, .menu-item', { hasText: /push/i })
+    await expect(pushOption).toBeVisible()
+    await pushOption.click()
 
-    await waitForCommand(page, 'push_tag');
-    const pushCommands = await findCommand(page, 'push_tag');
-    expect(pushCommands.length).toBeGreaterThan(0);
-    const args = pushCommands[0].args as { name?: string; tagName?: string };
-    expect(args?.name || args?.tagName).toContain('v1.1.0');
-  });
-});
+    await waitForCommand(page, 'push_tag')
+    const pushCommands = await findCommand(page, 'push_tag')
+    expect(pushCommands.length).toBeGreaterThan(0)
+    const args = pushCommands[0].args as { name?: string; tagName?: string }
+    expect(args?.name || args?.tagName).toContain('v1.1.0')
+  })
+})
 
 test.describe('Tag Context Menu - UI Outcome Verification', () => {
-  let leftPanel: LeftPanelPage;
+  let leftPanel: LeftPanelPage
 
   test('checkout tag: verify current branch indicator changes to detached HEAD', async ({ page }) => {
-    leftPanel = new LeftPanelPage(page);
+    leftPanel = new LeftPanelPage(page)
 
     await setupOpenRepository(page, {
       tags: [
@@ -671,36 +655,36 @@ test.describe('Tag Context Menu - UI Outcome Verification', () => {
           isAnnotated: true,
         },
       ],
-    });
+    })
 
     await startCommandCaptureWithMocks(page, {
       'plugin:dialog|confirm': true,
       'plugin:dialog|ask': true,
       checkout_with_autostash: { success: true, stashed: false, stashApplied: false, stashConflict: false, message: 'Switched to tag' },
-    });
+    })
 
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const checkoutOption = page.locator('.context-menu-item, .menu-item', { hasText: /checkout/i });
-    await expect(checkoutOption).toBeVisible();
-    await checkoutOption.click();
+    const checkoutOption = page.locator('.context-menu-item, .menu-item', { hasText: /checkout/i })
+    await expect(checkoutOption).toBeVisible()
+    await checkoutOption.click()
 
     // Verify the checkout_with_autostash command was invoked
-    const checkoutCommands = await findCommand(page, 'checkout_with_autostash');
-    expect(checkoutCommands.length).toBeGreaterThan(0);
+    const checkoutCommands = await findCommand(page, 'checkout_with_autostash')
+    expect(checkoutCommands.length).toBeGreaterThan(0)
 
     // After checking out a tag, the branch list should reflect the change.
     // The tag-checkout event fires, triggering a UI refresh.
     // Verify the context menu is closed (operation completed).
-    const contextMenu = page.locator('.context-menu, .tag-context-menu');
-    await expect(contextMenu).not.toBeVisible();
-  });
+    const contextMenu = page.locator('.context-menu, .tag-context-menu')
+    await expect(contextMenu).not.toBeVisible()
+  })
 
   test('error toast: verify specific error message text on push_tag failure', async ({ page }) => {
-    leftPanel = new LeftPanelPage(page);
+    leftPanel = new LeftPanelPage(page)
 
     await setupOpenRepository(page, {
       tags: [
@@ -712,33 +696,33 @@ test.describe('Tag Context Menu - UI Outcome Verification', () => {
           isAnnotated: true,
         },
       ],
-    });
+    })
 
     // Inject a specific error message for push_tag
-    await injectCommandError(page, 'push_tag', 'Authentication failed: invalid credentials for remote origin');
+    await injectCommandError(page, 'push_tag', 'Authentication failed: invalid credentials for remote origin')
 
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const pushOption = page.locator('.context-menu-item, .menu-item', { hasText: /push/i });
-    await expect(pushOption).toBeVisible();
-    await pushOption.click();
+    const pushOption = page.locator('.context-menu-item, .menu-item', { hasText: /push/i })
+    await expect(pushOption).toBeVisible()
+    await pushOption.click()
 
     // An auth failure matches a suggestion, so the user gets the actionable
     // wording plus an Open Settings button instead of the raw string.
-    const toast = page.locator('gn-toast-container .toast');
-    await expect(toast.first()).toBeVisible();
-    await expect(toast.first()).toContainText(/authentication failed/i);
+    const toast = page.locator('gn-toast-container .toast')
+    await expect(toast.first()).toBeVisible()
+    await expect(toast.first()).toContainText(/authentication failed/i)
 
     // The tag list should remain unchanged after the failed operation
-    const tagCount = await leftPanel.getTagCount();
-    expect(tagCount).toBe(1);
-  });
+    const tagCount = await leftPanel.getTagCount()
+    expect(tagCount).toBe(1)
+  })
 
   test('error toast: verify specific error message text on delete_tag failure', async ({ page }) => {
-    leftPanel = new LeftPanelPage(page);
+    leftPanel = new LeftPanelPage(page)
 
     await setupOpenRepository(page, {
       tags: [
@@ -750,36 +734,36 @@ test.describe('Tag Context Menu - UI Outcome Verification', () => {
           isAnnotated: true,
         },
       ],
-    });
+    })
 
-    await injectCommandError(page, 'delete_tag', 'Tag is protected and cannot be deleted');
+    await injectCommandError(page, 'delete_tag', 'Tag is protected and cannot be deleted')
 
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const deleteOption = page.locator('.context-menu-item, .menu-item', { hasText: /delete/i });
-    await expect(deleteOption).toBeVisible();
-    await deleteOption.click();
-    await confirmLocalTagDelete(page);
+    const deleteOption = page.locator('.context-menu-item, .menu-item', { hasText: /delete/i })
+    await expect(deleteOption).toBeVisible()
+    await deleteOption.click()
+    await confirmLocalTagDelete(page)
 
     // Verify the error toast appears
-    const toast = page.locator('gn-toast-container .toast');
-    await expect(toast.first()).toBeVisible();
-    await expect(toast.first()).toContainText('delete tag');
+    const toast = page.locator('gn-toast-container .toast')
+    await expect(toast.first()).toBeVisible()
+    await expect(toast.first()).toContainText('delete tag')
 
     // Tag should still be present since the operation failed
-    const tagCount = await leftPanel.getTagCount();
-    expect(tagCount).toBe(1);
-  });
-});
+    const tagCount = await leftPanel.getTagCount()
+    expect(tagCount).toBe(1)
+  })
+})
 
 test.describe('Tag Context Menu - Push destination', () => {
-  let leftPanel: LeftPanelPage;
+  let leftPanel: LeftPanelPage
 
   test.beforeEach(async ({ page }) => {
-    leftPanel = new LeftPanelPage(page);
+    leftPanel = new LeftPanelPage(page)
 
     await setupOpenRepository(page, {
       tags: [
@@ -795,68 +779,62 @@ test.describe('Tag Context Menu - Push destination', () => {
         { name: 'origin', url: 'https://github.com/test/repo.git', pushUrl: null },
         { name: 'upstream', url: 'https://github.com/upstream/repo.git', pushUrl: null },
       ],
-    });
+    })
 
-    await startCommandCapture(page);
-  });
+    await startCommandCapture(page)
+  })
 
   test('a fork checkout is asked which remote the tag goes to', async ({ page }) => {
     // origin + upstream: silently picking origin is how a fork's tag ends up
     // on the canonical repo, so the menu asks instead.
-    await leftPanel.expandTags();
+    await leftPanel.expandTags()
 
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    const pushOption = page.locator('.context-menu-item', { hasText: /Push to Remote/ });
-    await expect(pushOption).toBeVisible();
-    await pushOption.click();
+    const pushOption = page.locator('.context-menu-item', { hasText: /Push to Remote/ })
+    await expect(pushOption).toBeVisible()
+    await pushOption.click()
 
-    const upstreamChoice = page.locator('.push-remote-item', { hasText: /^\s*upstream\s*$/ });
-    await expect(upstreamChoice).toBeVisible();
-    await upstreamChoice.click();
+    const upstreamChoice = page.locator('.push-remote-item', { hasText: /^\s*upstream\s*$/ })
+    await expect(upstreamChoice).toBeVisible()
+    await upstreamChoice.click()
 
-    await waitForCommand(page, 'push_tag');
-    const pushCommands = await findCommand(page, 'push_tag');
-    expect(pushCommands.length).toBe(1);
-    const args = pushCommands[0].args as { name?: string; remote?: string };
-    expect(args.name).toBe('v1.0.0');
-    expect(args.remote).toBe('upstream');
+    await waitForCommand(page, 'push_tag')
+    const pushCommands = await findCommand(page, 'push_tag')
+    expect(pushCommands.length).toBe(1)
+    const args = pushCommands[0].args as { name?: string; remote?: string }
+    expect(args.name).toBe('v1.0.0')
+    expect(args.remote).toBe('upstream')
 
-    const toast = page.locator('gn-toast-container .toast');
-    await expect(toast.first()).toContainText('Pushed tag v1.0.0 to upstream');
-  });
+    const toast = page.locator('gn-toast-container .toast')
+    await expect(toast.first()).toContainText('Pushed tag v1.0.0 to upstream')
+  })
 
-  test('the force retry goes back to the remote the rejected push was aimed at', async ({
-    page,
-  }) => {
+  test('the force retry goes back to the remote the rejected push was aimed at', async ({ page }) => {
     // The rejected push was aimed at upstream. A retry that re-resolved the
     // destination would force-move the tag on origin — a destructive write to
     // the canonical repo — and report it as success.
-    await autoConfirmDialogs(page);
-    await injectCommandError(page, 'push_tag', 'cannot push non-fastforwardable reference');
-    await leftPanel.expandTags();
+    await autoConfirmDialogs(page)
+    await injectCommandError(page, 'push_tag', 'cannot push non-fastforwardable reference')
+    await leftPanel.expandTags()
 
-    const tag = leftPanel.getTag('v1.0.0');
-    await tag.click({ button: 'right' });
+    const tag = leftPanel.getTag('v1.0.0')
+    await tag.click({ button: 'right' })
 
-    await page.locator('.context-menu-item', { hasText: /Push to Remote/ }).click();
-    await page.locator('.push-remote-item', { hasText: /^\s*upstream\s*$/ }).click();
+    await page.locator('.context-menu-item', { hasText: /Push to Remote/ }).click()
+    await page.locator('.push-remote-item', { hasText: /^\s*upstream\s*$/ }).click()
 
     const forceAction = page.locator('gn-toast-container .toast button', {
       hasText: /Force Push Tag/,
-    });
-    await expect(forceAction).toBeVisible();
-    await forceAction.click();
+    })
+    await expect(forceAction).toBeVisible()
+    await forceAction.click()
 
-    await page.waitForFunction(
-      () =>
-        ((window as unknown as { __INVOKED_COMMANDS__?: { command: string }[] })
-          .__INVOKED_COMMANDS__ ?? []).filter((c) => c.command === 'push_tag').length === 2
-    );
-    const pushCommands = await findCommand(page, 'push_tag');
-    const retry = pushCommands[1].args as { remote?: string; force?: boolean };
-    expect(retry.force).toBe(true);
-    expect(retry.remote).toBe('upstream');
-  });
-});
+    await page.waitForFunction(() => ((window as unknown as { __INVOKED_COMMANDS__?: { command: string }[] }).__INVOKED_COMMANDS__ ?? []).filter(c => c.command === 'push_tag').length === 2)
+    const pushCommands = await findCommand(page, 'push_tag')
+    const retry = pushCommands[1].args as { remote?: string; force?: boolean }
+    expect(retry.force).toBe(true)
+    expect(retry.remote).toBe('upstream')
+  })
+})

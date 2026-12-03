@@ -1,11 +1,6 @@
-import { test, expect, type Page } from '@playwright/test';
-import { setupOpenRepository } from '../fixtures/tauri-mock';
-import {
-  emitBackendEvent,
-  startCommandCaptureWithMocks,
-  findCommand,
-  injectCommandError,
-} from '../fixtures/test-helpers';
+import { expect, test, type Page } from '@playwright/test'
+import { setupOpenRepository } from '../fixtures/tauri-mock'
+import { emitBackendEvent, findCommand, injectCommandError, startCommandCaptureWithMocks } from '../fixtures/test-helpers'
 
 /**
  * Offline Mode and the remote allowlist, applied to the auto-updater.
@@ -29,235 +24,205 @@ const updateMocks = {
     latestVersion: '0.9.0',
     changes: ['#9 — Confirm before installing updates', 'Improve startup performance'],
   },
-};
+}
 
 interface SettingsStoreWindow {
   __GITDUDA_STORES__?: {
     settingsStore?: {
       getState: () => {
-        setOfflineMode: (on: boolean) => void;
-        setRemoteAllowlist: (list: string[]) => void;
-      };
-    };
-  };
+        setOfflineMode: (on: boolean) => void
+        setRemoteAllowlist: (list: string[]) => void
+      }
+    }
+  }
 }
 
 /** Set the security settings through the store, the way the app itself does. */
-async function setSecurity(
-  page: Page,
-  security: { offlineMode?: boolean; remoteAllowlist?: string[] },
-): Promise<void> {
-  await page.waitForFunction(
-    () =>
-      typeof (window as unknown as SettingsStoreWindow).__GITDUDA_STORES__?.settingsStore !==
-      'undefined',
-  );
-  await page.evaluate((s) => {
-    const store = (
-      window as unknown as SettingsStoreWindow
-    ).__GITDUDA_STORES__!.settingsStore!.getState();
-    if (s.offlineMode !== undefined) store.setOfflineMode(s.offlineMode);
-    if (s.remoteAllowlist !== undefined) store.setRemoteAllowlist(s.remoteAllowlist);
-  }, security);
+async function setSecurity(page: Page, security: { offlineMode?: boolean; remoteAllowlist?: string[] }): Promise<void> {
+  await page.waitForFunction(() => typeof (window as unknown as SettingsStoreWindow).__GITDUDA_STORES__?.settingsStore !== 'undefined')
+  await page.evaluate(s => {
+    const store = (window as unknown as SettingsStoreWindow).__GITDUDA_STORES__!.settingsStore!.getState()
+    if (s.offlineMode !== undefined) store.setOfflineMode(s.offlineMode)
+    if (s.remoteAllowlist !== undefined) store.setRemoteAllowlist(s.remoteAllowlist)
+  }, security)
 }
 
 async function openSettings(page: Page) {
-  await emitBackendEvent(page, 'app-menu-action', 'about');
-  await expect(page.locator('gn-about-dialog')).toBeVisible();
+  await emitBackendEvent(page, 'app-menu-action', 'about')
+  await expect(page.locator('gn-about-dialog')).toBeVisible()
 }
 
 function checkButton(page: Page) {
-  return page.locator('gn-about-dialog .check-update-btn');
+  return page.locator('gn-about-dialog .check-update-btn')
 }
 
 function updateError(page: Page) {
-  return page.locator('gn-about-dialog .update-error');
+  return page.locator('gn-about-dialog .update-error')
 }
 
 test.describe('Settings Dialog — the updater respects the network gate', () => {
   test.beforeEach(async ({ page }) => {
-    await setupOpenRepository(page);
-  });
+    await setupOpenRepository(page)
+  })
 
   test('Offline Mode refuses the update check and says why', async ({ page }) => {
-    await startCommandCaptureWithMocks(page, updateMocks);
-    await setSecurity(page, { offlineMode: true });
-    await openSettings(page);
+    await startCommandCaptureWithMocks(page, updateMocks)
+    await setSecurity(page, { offlineMode: true })
+    await openSettings(page)
 
-    await checkButton(page).click();
+    await checkButton(page).click()
 
-    await expect(updateError(page)).toBeVisible();
-    await expect(updateError(page)).toContainText('offline mode');
-    await expect(updateError(page)).toContainText('Settings > Security');
+    await expect(updateError(page)).toBeVisible()
+    await expect(updateError(page)).toContainText('offline mode')
+    await expect(updateError(page)).toContainText('Settings > Security')
 
     // Refused before the request is ever made — the point of the gate.
-    expect(await findCommand(page, 'check_for_update')).toHaveLength(0);
+    expect(await findCommand(page, 'check_for_update')).toHaveLength(0)
     // And the button comes back, rather than being stuck on "Checking...".
-    await expect(checkButton(page)).toBeEnabled();
-  });
+    await expect(checkButton(page)).toBeEnabled()
+  })
 
   test('an allowlist without github.com refuses the update check', async ({ page }) => {
-    await startCommandCaptureWithMocks(page, updateMocks);
-    await setSecurity(page, { remoteAllowlist: ['gitlab.com'] });
-    await openSettings(page);
+    await startCommandCaptureWithMocks(page, updateMocks)
+    await setSecurity(page, { remoteAllowlist: ['gitlab.com'] })
+    await openSettings(page)
 
-    await checkButton(page).click();
+    await checkButton(page).click()
 
-    await expect(updateError(page)).toBeVisible();
-    await expect(updateError(page)).toContainText('github.com');
-    await expect(updateError(page)).toContainText('allowlist');
+    await expect(updateError(page)).toBeVisible()
+    await expect(updateError(page)).toContainText('github.com')
+    await expect(updateError(page)).toContainText('allowlist')
 
-    expect(await findCommand(page, 'check_for_update')).toHaveLength(0);
-  });
+    expect(await findCommand(page, 'check_for_update')).toHaveLength(0)
+  })
 
   test('an allowlist that names github.com lets the check through', async ({ page }) => {
-    await startCommandCaptureWithMocks(page, updateMocks);
-    await setSecurity(page, { remoteAllowlist: ['github.com'] });
-    await openSettings(page);
+    await startCommandCaptureWithMocks(page, updateMocks)
+    await setSecurity(page, { remoteAllowlist: ['github.com'] })
+    await openSettings(page)
 
-    await checkButton(page).click();
+    await checkButton(page).click()
 
-    await expect
-      .poll(async () => (await findCommand(page, 'check_for_update')).length)
-      .toBeGreaterThan(0);
-    await expect(page.locator('gn-about-dialog .update-status.available')).toContainText('0.9.0');
-    await expect(updateError(page)).toHaveCount(0);
-  });
+    await expect.poll(async () => (await findCommand(page, 'check_for_update')).length).toBeGreaterThan(0)
+    await expect(page.locator('gn-about-dialog .update-status.available')).toContainText('0.9.0')
+    await expect(updateError(page)).toHaveCount(0)
+  })
 
   test('with no policy in force the check runs as before', async ({ page }) => {
-    await startCommandCaptureWithMocks(page, updateMocks);
-    await openSettings(page);
+    await startCommandCaptureWithMocks(page, updateMocks)
+    await openSettings(page)
 
-    await checkButton(page).click();
+    await checkButton(page).click()
 
-    await expect
-      .poll(async () => (await findCommand(page, 'check_for_update')).length)
-      .toBeGreaterThan(0);
-    await expect(page.locator('gn-about-dialog .update-status.available')).toContainText('0.9.0');
-    await expect(updateError(page)).toHaveCount(0);
-  });
+    await expect.poll(async () => (await findCommand(page, 'check_for_update')).length).toBeGreaterThan(0)
+    await expect(page.locator('gn-about-dialog .update-status.available')).toContainText('0.9.0')
+    await expect(updateError(page)).toHaveCount(0)
+  })
 
   test('turning Offline Mode back off lets the very next check through', async ({ page }) => {
     // The gate is read per call, not captured once: the same guarantee that
     // lets the backend's 24-hour loop resume without a restart.
-    await startCommandCaptureWithMocks(page, updateMocks);
-    await setSecurity(page, { offlineMode: true });
-    await openSettings(page);
+    await startCommandCaptureWithMocks(page, updateMocks)
+    await setSecurity(page, { offlineMode: true })
+    await openSettings(page)
 
-    await checkButton(page).click();
-    await expect(updateError(page)).toBeVisible();
+    await checkButton(page).click()
+    await expect(updateError(page)).toBeVisible()
 
-    await setSecurity(page, { offlineMode: false });
-    await checkButton(page).click();
+    await setSecurity(page, { offlineMode: false })
+    await checkButton(page).click()
 
-    await expect
-      .poll(async () => (await findCommand(page, 'check_for_update')).length)
-      .toBeGreaterThan(0);
-    await expect(updateError(page)).toHaveCount(0);
-  });
+    await expect.poll(async () => (await findCommand(page, 'check_for_update')).length).toBeGreaterThan(0)
+    await expect(updateError(page)).toHaveCount(0)
+  })
 
-  test('a binary the manifest puts on an unlisted host is refused by the check itself', async ({
-    page,
-  }) => {
+  test('a binary the manifest puts on an unlisted host is refused by the check itself', async ({ page }) => {
     // The manifest host is on the allowlist, so the frontend gate lets the
     // check through — but `latest.json` names the BINARY's host, and only the
     // backend can see that. Its refusal has to come back from the check: the
     // manual check used to announce the update and leave the install path to
     // refuse it silently, so Settings said "Update available" forever.
-    await startCommandCaptureWithMocks(page, updateMocks);
-    await injectCommandError(
-      page,
-      'check_for_update',
-      'Remote "https://cdn.example.net/Gitduda.AppImage" is not in your allowlist',
-      'BLOCKED',
-    );
-    await setSecurity(page, { remoteAllowlist: ['github.com'] });
-    await openSettings(page);
+    await startCommandCaptureWithMocks(page, updateMocks)
+    await injectCommandError(page, 'check_for_update', 'Remote "https://cdn.example.net/Gitduda.AppImage" is not in your allowlist', 'BLOCKED')
+    await setSecurity(page, { remoteAllowlist: ['github.com'] })
+    await openSettings(page)
 
-    await checkButton(page).click();
+    await checkButton(page).click()
 
-    await expect(updateError(page)).toBeVisible();
-    await expect(updateError(page)).toContainText('cdn.example.net');
-    await expect(page.locator('gn-about-dialog .update-status.available')).toHaveCount(0);
-    await expect(checkButton(page)).toBeEnabled();
-  });
+    await expect(updateError(page)).toBeVisible()
+    await expect(updateError(page)).toContainText('cdn.example.net')
+    await expect(page.locator('gn-about-dialog .update-status.available')).toHaveCount(0)
+    await expect(checkButton(page)).toBeEnabled()
+  })
 
   test('a failed check reports the backend error instead of showing nothing', async ({ page }) => {
-    await startCommandCaptureWithMocks(page, updateMocks);
-    await injectCommandError(page, 'check_for_update', 'Update check failed: connection reset');
-    await openSettings(page);
+    await startCommandCaptureWithMocks(page, updateMocks)
+    await injectCommandError(page, 'check_for_update', 'Update check failed: connection reset')
+    await openSettings(page)
 
-    await checkButton(page).click();
+    await checkButton(page).click()
 
-    await expect(updateError(page)).toBeVisible();
-    await expect(updateError(page)).toContainText('connection reset');
-  });
-});
+    await expect(updateError(page)).toBeVisible()
+    await expect(updateError(page)).toContainText('connection reset')
+  })
+})
 
 test.describe('Update confirmation', () => {
   test.beforeEach(async ({ page }) => {
-    await setupOpenRepository(page);
-  });
+    await setupOpenRepository(page)
+  })
 
-  test('a manual check shows the versions and changes and can be repeated after dismissal', async ({
-    page,
-  }) => {
-    await startCommandCaptureWithMocks(page, updateMocks);
-    await openSettings(page);
-    const dialog = page.locator('gn-modal.update-modal');
+  test('a manual check shows the versions and changes and can be repeated after dismissal', async ({ page }) => {
+    await startCommandCaptureWithMocks(page, updateMocks)
+    await openSettings(page)
+    const dialog = page.locator('gn-modal.update-modal')
 
-    await checkButton(page).click();
-    await expect(dialog.getByRole('dialog', { name: 'Update available' })).toBeVisible();
-    await expect(dialog.locator('.update-versions')).toHaveText(
-      /Installed version\s+0\.8\.0\s+Available version\s+0\.9\.0/,
-    );
-    await expect(dialog.getByRole('listitem')).toHaveText(updateMocks.check_for_update.changes);
-    expect(await findCommand(page, 'download_and_install_update')).toHaveLength(0);
+    await checkButton(page).click()
+    await expect(dialog.getByRole('dialog', { name: 'Update available' })).toBeVisible()
+    await expect(dialog.locator('.update-versions')).toHaveText(/Installed version\s+0\.8\.0\s+Available version\s+0\.9\.0/)
+    await expect(dialog.getByRole('listitem')).toHaveText(updateMocks.check_for_update.changes)
+    expect(await findCommand(page, 'download_and_install_update')).toHaveLength(0)
 
-    await dialog.getByRole('button', { name: 'Not now' }).click();
-    await expect(dialog).toBeHidden();
-    await expect(checkButton(page)).toBeEnabled();
-    expect(await findCommand(page, 'download_and_install_update')).toHaveLength(0);
+    await dialog.getByRole('button', { name: 'Not now' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(checkButton(page)).toBeEnabled()
+    expect(await findCommand(page, 'download_and_install_update')).toHaveLength(0)
 
-    await checkButton(page).click();
-    await expect(dialog).toBeVisible();
-    await dialog.getByRole('button', { name: 'Close' }).click();
-    await expect(dialog).toBeHidden();
-    await expect(page.locator('gn-about-dialog')).toBeVisible();
-    expect(await findCommand(page, 'download_and_install_update')).toHaveLength(0);
+    await checkButton(page).click()
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(page.locator('gn-about-dialog')).toBeVisible()
+    expect(await findCommand(page, 'download_and_install_update')).toHaveLength(0)
 
-    await checkButton(page).click();
-    await dialog.getByRole('button', { name: 'Update now' }).click();
-    await expect.poll(() => findCommand(page, 'download_and_install_update')).toEqual([
-      { command: 'download_and_install_update', args: { expectedVersion: '0.9.0' } },
-    ]);
-  });
+    await checkButton(page).click()
+    await dialog.getByRole('button', { name: 'Update now' }).click()
+    await expect.poll(() => findCommand(page, 'download_and_install_update')).toEqual([{ command: 'download_and_install_update', args: { expectedVersion: '0.9.0' } }])
+  })
 
   test('a scheduled update without notes can still be installed after confirmation', async ({ page }) => {
-    await startCommandCaptureWithMocks(page, updateMocks);
-    await emitBackendEvent(page, 'update-available', { ...updateMocks.check_for_update, changes: [] });
-    const dialog = page.locator('gn-modal.update-modal');
+    await startCommandCaptureWithMocks(page, updateMocks)
+    await emitBackendEvent(page, 'update-available', { ...updateMocks.check_for_update, changes: [] })
+    const dialog = page.locator('gn-modal.update-modal')
 
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByText('The list of changes is unavailable.')).toBeVisible();
-    expect(await findCommand(page, 'download_and_install_update')).toHaveLength(0);
-    await dialog.getByRole('button', { name: 'Update now' }).click();
-    await expect.poll(() => findCommand(page, 'download_and_install_update')).toEqual([
-      { command: 'download_and_install_update', args: { expectedVersion: '0.9.0' } },
-    ]);
-  });
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByText('The list of changes is unavailable.')).toBeVisible()
+    expect(await findCommand(page, 'download_and_install_update')).toHaveLength(0)
+    await dialog.getByRole('button', { name: 'Update now' }).click()
+    await expect.poll(() => findCommand(page, 'download_and_install_update')).toEqual([{ command: 'download_and_install_update', args: { expectedVersion: '0.9.0' } }])
+  })
 
   test('an up-to-date app keeps the confirmation closed', async ({ page }) => {
-    const result = { updateAvailable: false, currentVersion: '0.8.0', changes: [] };
-    await startCommandCaptureWithMocks(page, { check_for_update: result });
-    const dialog = page.locator('gn-modal.update-modal');
+    const result = { updateAvailable: false, currentVersion: '0.8.0', changes: [] }
+    await startCommandCaptureWithMocks(page, { check_for_update: result })
+    const dialog = page.locator('gn-modal.update-modal')
 
-    await emitBackendEvent(page, 'update-checked', result);
-    await expect(dialog).toBeHidden();
-    await openSettings(page);
-    await checkButton(page).click();
-    await expect(page.locator('gn-about-dialog .update-status')).toHaveText("You're up to date!");
-    await expect(dialog).toBeHidden();
-    expect(await findCommand(page, 'download_and_install_update')).toHaveLength(0);
-  });
-});
+    await emitBackendEvent(page, 'update-checked', result)
+    await expect(dialog).toBeHidden()
+    await openSettings(page)
+    await checkButton(page).click()
+    await expect(page.locator('gn-about-dialog .update-status')).toHaveText("You're up to date!")
+    await expect(dialog).toBeHidden()
+    expect(await findCommand(page, 'download_and_install_update')).toHaveLength(0)
+  })
+})

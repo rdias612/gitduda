@@ -7,28 +7,16 @@
  * prompt. The agent works in isolation; your checkout is untouched.
  */
 
-import { html, css, nothing } from 'lit';
-import { customElement, state } from 'lit/decorators.js';
-import { sharedStyles, buttonStyles } from '../../styles/shared-styles.ts';
-import * as gitService from '../../services/git.service.ts';
-import { showToast } from '../../services/notification.service.ts';
-import { dialogs } from '../../stores/dialog.store.ts';
-import {
-  createTerminalSession,
-  writeToTerminal,
-} from '../../services/terminal.service.ts';
-import {
-  AGENT_CLIS,
-  TASK_PROMPT_ENV,
-  agentCommandLine,
-  branchNameProblem,
-  buildTaskPrompt,
-  defaultWorktreePath,
-  shellKind,
-  suggestBranchName,
-} from '../../services/agent-task.service.ts';
-import { GnRepoScopedDialogBase } from './gn-repo-scoped-dialog-base.ts';
-import './gn-modal.ts';
+import { css, html, nothing } from 'lit'
+import { customElement, state } from 'lit/decorators.js'
+import { AGENT_CLIS, agentCommandLine, branchNameProblem, buildTaskPrompt, defaultWorktreePath, shellKind, suggestBranchName, TASK_PROMPT_ENV } from '../../services/agent-task.service.ts'
+import * as gitService from '../../services/git.service.ts'
+import { showToast } from '../../services/notification.service.ts'
+import { createTerminalSession, writeToTerminal } from '../../services/terminal.service.ts'
+import { dialogs } from '../../stores/dialog.store.ts'
+import { buttonStyles, sharedStyles } from '../../styles/shared-styles.ts'
+import { GnRepoScopedDialogBase } from './gn-repo-scoped-dialog-base.ts'
+import './gn-modal.ts'
 
 @customElement('gn-start-agent-dialog')
 export class GnStartAgentDialog extends GnRepoScopedDialogBase {
@@ -99,101 +87,95 @@ export class GnStartAgentDialog extends GnRepoScopedDialogBase {
         gap: var(--spacing-sm);
       }
     `,
-  ];
+  ]
 
-  @state() private agentId = AGENT_CLIS[0].id;
-  @state() private task = '';
-  @state() private issueRef = '';
-  @state() private branch = '';
-  @state() private branchEdited = false;
-  @state() private baseRef = '';
-  @state() private worktreePath = '';
-  @state() private pathEdited = false;
-  @state() private busy = false;
-  @state() private error: string | null = null;
+  @state() private agentId = AGENT_CLIS[0].id
+  @state() private task = ''
+  @state() private issueRef = ''
+  @state() private branch = ''
+  @state() private branchEdited = false
+  @state() private baseRef = ''
+  @state() private worktreePath = ''
+  @state() private pathEdited = false
+  @state() private busy = false
+  @state() private error: string | null = null
 
-  private pinnedRepoPath = '';
+  private pinnedRepoPath = ''
 
   public get pinnedRepositoryPathIfOpen(): string | null {
-    return this.open ? this.pinnedRepoPath : null;
+    return this.open ? this.pinnedRepoPath : null
   }
 
   public get operationInFlight(): boolean {
-    return this.busy;
+    return this.busy
   }
 
   /** Branch to start from when the dialog opens (the current branch). */
-  defaultBaseRef = '';
+  defaultBaseRef = ''
 
   override updated(changed: Map<string, unknown>): void {
-    super.updated(changed);
+    super.updated(changed)
     if (changed.has('open') && this.open) {
-      this.pinnedRepoPath = this.repositoryPath;
-      this.agentId = AGENT_CLIS[0].id;
-      this.task = '';
-      this.issueRef = '';
-      this.branch = '';
-      this.branchEdited = false;
-      this.baseRef = this.defaultBaseRef || 'HEAD';
-      this.worktreePath = '';
-      this.pathEdited = false;
-      this.error = null;
-      this.busy = false;
+      this.pinnedRepoPath = this.repositoryPath
+      this.agentId = AGENT_CLIS[0].id
+      this.task = ''
+      this.issueRef = ''
+      this.branch = ''
+      this.branchEdited = false
+      this.baseRef = this.defaultBaseRef || 'HEAD'
+      this.worktreePath = ''
+      this.pathEdited = false
+      this.error = null
+      this.busy = false
     }
   }
 
   close(): void {
-    if (this.busy) return;
-    this.open = false;
-    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
+    if (this.busy) return
+    this.open = false
+    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }))
   }
 
   /** Keep the derived branch and path in step until the user edits them. */
   private syncDerived(): void {
     if (!this.branchEdited) {
-      this.branch = this.task.trim() || this.issueRef.trim() ? suggestBranchName(this.task, this.issueRef) : '';
+      this.branch = this.task.trim() || this.issueRef.trim() ? suggestBranchName(this.task, this.issueRef) : ''
     }
     if (!this.pathEdited) {
-      this.worktreePath = this.branch ? defaultWorktreePath(this.pinnedRepoPath, this.branch) : '';
+      this.worktreePath = this.branch ? defaultWorktreePath(this.pinnedRepoPath, this.branch) : ''
     }
   }
 
   private get branchProblem(): string | null {
-    return this.branch ? branchNameProblem(this.branch) : null;
+    return this.branch ? branchNameProblem(this.branch) : null
   }
 
   private get canStart(): boolean {
-    return (
-      !this.busy &&
-      this.task.trim().length > 0 &&
-      this.branch.trim().length > 0 &&
-      this.branchProblem === null &&
-      this.worktreePath.trim().length > 0
-    );
+    return !this.busy && this.task.trim().length > 0 && this.branch.trim().length > 0 && this.branchProblem === null && this.worktreePath.trim().length > 0
   }
 
   private async handleStart(e?: Event): Promise<void> {
-    e?.preventDefault();
-    if (!this.canStart) return;
-    const agent = AGENT_CLIS.find((a) => a.id === this.agentId) ?? AGENT_CLIS[0];
-    const repoPath = this.pinnedRepoPath;
-    const branch = this.branch.trim();
-    const worktreePath = this.worktreePath.trim();
-    const prompt = buildTaskPrompt(this.task, this.issueRef);
+    e?.preventDefault()
+    if (!this.canStart) return
+    const agent = AGENT_CLIS.find(a => a.id === this.agentId) ?? AGENT_CLIS[0]
+    const repoPath = this.pinnedRepoPath
+    const branch = this.branch.trim()
+    const worktreePath = this.worktreePath.trim()
+    const prompt = buildTaskPrompt(this.task, this.issueRef)
 
-    this.busy = true;
-    this.error = null;
+    this.busy = true
+    this.error = null
     try {
       const added = await gitService.addWorktree(repoPath, worktreePath, {
         newBranch: branch,
         commit: this.baseRef.trim() || undefined,
-      });
+      })
       if (!added.success) {
-        this.error = `Could not create the worktree: ${added.error?.message ?? 'Unknown error'}`;
-        return;
+        this.error = `Could not create the worktree: ${added.error?.message ?? 'Unknown error'}`
+        return
       }
       // The branch list and worktree list changed.
-      this.dispatchRepoEvent('worktrees-changed', repoPath);
+      this.dispatchRepoEvent('worktrees-changed', repoPath)
 
       // Create the session BEFORE showing the pane: a pane that opens with no
       // session for this repository starts a plain shell of its own, which
@@ -203,35 +185,29 @@ export class GnStartAgentDialog extends GnRepoScopedDialogBase {
         cwd: worktreePath,
         label: `${agent.label} · ${branch}`,
         env: { [TASK_PROMPT_ENV]: prompt },
-      });
-      dialogs.open('terminalPanel');
+      })
+      dialogs.open('terminalPanel')
       if (session.status === 'failed') {
-        showToast(
-          `Worktree "${branch}" was created, but the terminal could not start: ${session.error}`,
-          'error',
-        );
-        this.busy = false;
-        this.close();
-        return;
+        showToast(`Worktree "${branch}" was created, but the terminal could not start: ${session.error}`, 'error')
+        this.busy = false
+        this.close()
+        return
       }
-      const typed = await writeToTerminal(session, `${agentCommandLine(agent, shellKind(session.program))}\r`);
+      const typed = await writeToTerminal(session, `${agentCommandLine(agent, shellKind(session.program))}\r`)
       if (!typed) {
-        showToast(
-          `Worktree "${branch}" is ready, but ${agent.label} could not be started in the terminal`,
-          'error',
-        );
+        showToast(`Worktree "${branch}" is ready, but ${agent.label} could not be started in the terminal`, 'error')
       } else {
-        showToast(`${agent.label} started on "${branch}" in a new worktree`, 'success');
+        showToast(`${agent.label} started on "${branch}" in a new worktree`, 'success')
       }
-      this.busy = false;
-      this.close();
+      this.busy = false
+      this.close()
     } finally {
-      this.busy = false;
+      this.busy = false
     }
   }
 
   render() {
-    const agent = AGENT_CLIS.find((a) => a.id === this.agentId) ?? AGENT_CLIS[0];
+    const agent = AGENT_CLIS.find(a => a.id === this.agentId) ?? AGENT_CLIS[0]
     return html`
       <gn-modal .open=${this.open} modalTitle="Start Agent on a Task" @close=${() => this.close()}>
         <form @submit=${(e: Event) => void this.handleStart(e)}>
@@ -241,12 +217,10 @@ export class GnStartAgentDialog extends GnRepoScopedDialogBase {
               class="agent-select"
               .value=${this.agentId}
               @change=${(e: Event) => {
-                this.agentId = (e.target as HTMLSelectElement).value;
+                this.agentId = (e.target as HTMLSelectElement).value
               }}
             >
-              ${AGENT_CLIS.map(
-                (a) => html`<option value=${a.id} ?selected=${a.id === this.agentId}>${a.label}</option>`,
-              )}
+              ${AGENT_CLIS.map(a => html`<option value=${a.id} ?selected=${a.id === this.agentId}>${a.label}</option>`)}
             </select>
             <span class="hint">Runs <code>${agent.bin}</code> from your shell. Not installed? <code>${agent.install}</code></span>
           </label>
@@ -258,8 +232,8 @@ export class GnStartAgentDialog extends GnRepoScopedDialogBase {
               placeholder="What should the agent do?"
               .value=${this.task}
               @input=${(e: Event) => {
-                this.task = (e.target as HTMLTextAreaElement).value;
-                this.syncDerived();
+                this.task = (e.target as HTMLTextAreaElement).value
+                this.syncDerived()
               }}
             ></textarea>
           </label>
@@ -272,8 +246,8 @@ export class GnStartAgentDialog extends GnRepoScopedDialogBase {
               placeholder="e.g. PROJ-123 or https://github.com/org/repo/issues/42"
               .value=${this.issueRef}
               @input=${(e: Event) => {
-                this.issueRef = (e.target as HTMLInputElement).value;
-                this.syncDerived();
+                this.issueRef = (e.target as HTMLInputElement).value
+                this.syncDerived()
               }}
             />
             <span class="hint">Included at the top of the agent's prompt.</span>
@@ -287,14 +261,12 @@ export class GnStartAgentDialog extends GnRepoScopedDialogBase {
                 class="branch-input"
                 .value=${this.branch}
                 @input=${(e: Event) => {
-                  this.branch = (e.target as HTMLInputElement).value;
-                  this.branchEdited = true;
-                  this.syncDerived();
+                  this.branch = (e.target as HTMLInputElement).value
+                  this.branchEdited = true
+                  this.syncDerived()
                 }}
               />
-              ${this.branchProblem
-                ? html`<span class="field-error">${this.branchProblem}</span>`
-                : nothing}
+              ${this.branchProblem ? html`<span class="field-error">${this.branchProblem}</span>` : nothing}
             </label>
             <label>
               Start from
@@ -303,7 +275,7 @@ export class GnStartAgentDialog extends GnRepoScopedDialogBase {
                 class="base-input"
                 .value=${this.baseRef}
                 @input=${(e: Event) => {
-                  this.baseRef = (e.target as HTMLInputElement).value;
+                  this.baseRef = (e.target as HTMLInputElement).value
                 }}
               />
             </label>
@@ -316,8 +288,8 @@ export class GnStartAgentDialog extends GnRepoScopedDialogBase {
               class="path-input"
               .value=${this.worktreePath}
               @input=${(e: Event) => {
-                this.worktreePath = (e.target as HTMLInputElement).value;
-                this.pathEdited = true;
+                this.worktreePath = (e.target as HTMLInputElement).value
+                this.pathEdited = true
               }}
             />
             <span class="hint">The agent works here, so your current checkout is never touched.</span>
@@ -326,21 +298,17 @@ export class GnStartAgentDialog extends GnRepoScopedDialogBase {
           ${this.error ? html`<div class="error" role="alert">${this.error}</div>` : nothing}
 
           <div class="footer">
-            <button type="button" class="btn btn-secondary" ?disabled=${this.busy} @click=${() => this.close()}>
-              Cancel
-            </button>
-            <button type="submit" class="btn btn-primary start-btn" ?disabled=${!this.canStart}>
-              ${this.busy ? 'Starting…' : 'Start Agent'}
-            </button>
+            <button type="button" class="btn btn-secondary" ?disabled=${this.busy} @click=${() => this.close()}>Cancel</button>
+            <button type="submit" class="btn btn-primary start-btn" ?disabled=${!this.canStart}>${this.busy ? 'Starting…' : 'Start Agent'}</button>
           </div>
         </form>
       </gn-modal>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-start-agent-dialog': GnStartAgentDialog;
+    'gn-start-agent-dialog': GnStartAgentDialog
   }
 }

@@ -1,3 +1,9 @@
+import { expect, fixture, html } from '@open-wc/testing'
+import '../gn-settings-dialog.ts'
+import { settingsStore } from '../../../stores/settings.store.ts'
+import type { GnToggle } from '../../common/gn-toggle.ts'
+import type { GnSettingsDialog } from '../gn-settings-dialog.ts'
+
 /**
  * The startup ("Reopen Last Repositories") control in Settings.
  *
@@ -7,131 +13,120 @@
  * way to ask for it. These tests hold the control in place.
  */
 
-type MockInvoke = (command: string, args?: unknown) => Promise<unknown>;
+type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 
 const mockInvoke: MockInvoke = async (command: string) => {
   switch (command) {
     case 'plugin:notification|is_permission_granted':
-      return false;
+      return false
     case 'get_ai_providers':
     case 'get_available_diff_tools':
     case 'get_graph_color_schemes':
-      return [];
+      return []
     case 'get_app_version':
-      return '0.1.0';
+      return '0.1.0'
     case 'get_settings':
-      return {};
+      return {}
     case 'get_mcp_status':
-      return { servers: [], totalTools: 0 };
+      return { servers: [], totalTools: 0 }
     case 'get_merge_tool_config':
-      return { toolName: null, toolCmd: null };
+      return { toolName: null, toolCmd: null }
     case 'get_diff_tool':
-      return { tool: null, cmd: null, prompt: false };
+      return { tool: null, cmd: null, prompt: false }
     case 'get_available_merge_tools':
-      return [{ name: 'meld', displayName: 'Meld' }];
+      return [{ name: 'meld', displayName: 'Meld' }]
     case 'list_diff_tools':
-      return [{ name: 'meld', command: 'meld', available: true }];
+      return [{ name: 'meld', command: 'meld', available: true }]
     default:
-      return null;
+      return null
   }
-};
+}
 
-(globalThis as unknown as { __TAURI_INTERNALS__: { invoke: MockInvoke } }).__TAURI_INTERNALS__ = {
+;(globalThis as unknown as { __TAURI_INTERNALS__: { invoke: MockInvoke } }).__TAURI_INTERNALS__ = {
   invoke: mockInvoke,
-};
-
-import { expect, fixture, html } from '@open-wc/testing';
-import '../gn-settings-dialog.ts';
-import type { GnSettingsDialog } from '../gn-settings-dialog.ts';
-import type { GnToggle } from '../../common/gn-toggle.ts';
-import { settingsStore } from '../../../stores/settings.store.ts';
+}
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-const ROW_NAME = 'Reopen Last Repositories';
+const ROW_NAME = 'Reopen Last Repositories'
 
 /** The `.setting-row` whose name matches, or null. */
 function settingRow(el: GnSettingsDialog, name: string): HTMLElement | null {
-  return (
-    Array.from(el.shadowRoot!.querySelectorAll('.setting-row')).find(
-      (row) => row.querySelector('.setting-name')?.textContent?.trim() === name
-    ) as HTMLElement | undefined) ?? null;
+  return (Array.from(el.shadowRoot!.querySelectorAll('.setting-row')).find(row => row.querySelector('.setting-name')?.textContent?.trim() === name) as HTMLElement | undefined) ?? null
 }
 
 /** The `<gn-toggle>` switch in that row. */
 function rowToggle(el: GnSettingsDialog, name: string): GnToggle | null {
-  return settingRow(el, name)?.querySelector<GnToggle>('gn-toggle') ?? null;
+  return settingRow(el, name)?.querySelector<GnToggle>('gn-toggle') ?? null
 }
 
 /** Activate a switch the way a user does — through its inner `role="switch"`. */
 function clickToggle(toggle: GnToggle): void {
-  toggle.shadowRoot!.querySelector<HTMLButtonElement>('button[role="switch"]')!.click();
+  toggle.shadowRoot!.querySelector<HTMLButtonElement>('button[role="switch"]')!.click()
 }
 
 describe('gn-settings-dialog startup section', () => {
-  let el: GnSettingsDialog;
+  let el: GnSettingsDialog
 
   beforeEach(async () => {
-    settingsStore.setState({ openLastRepository: true });
-    el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`);
-    await el.updateComplete;
-  });
+    settingsStore.setState({ openLastRepository: true })
+    el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+    await el.updateComplete
+  })
 
   afterEach(() => {
-    settingsStore.setState({ openLastRepository: true });
-  });
+    settingsStore.setState({ openLastRepository: true })
+  })
 
   it('renders the row with a description of what turning it off does', () => {
-    const row = settingRow(el, ROW_NAME);
-    expect(row, 'the startup row is rendered').to.not.be.null;
-    const description = row!.querySelector('.setting-description')?.textContent ?? '';
-    expect(description).to.contain('welcome screen');
-    expect(description, 'says the tabs are not forgotten').to.match(/remember/i);
-  });
+    const row = settingRow(el, ROW_NAME)
+    expect(row, 'the startup row is rendered').to.not.be.null
+    const description = row!.querySelector('.setting-description')?.textContent ?? ''
+    expect(description).to.contain('welcome screen')
+    expect(description, 'says the tabs are not forgotten').to.match(/remember/i)
+  })
 
   it('reflects the persisted value when the dialog opens', async () => {
-    settingsStore.setState({ openLastRepository: false });
+    settingsStore.setState({ openLastRepository: false })
 
-    const reopened = await fixture<GnSettingsDialog>(
-      html`<gn-settings-dialog></gn-settings-dialog>`
-    );
-    await reopened.updateComplete;
+    const reopened = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+    await reopened.updateComplete
 
-    expect((reopened as any).openLastRepository).to.equal(false);
-    expect(rowToggle(reopened, ROW_NAME)!.checked).to.equal(false);
-  });
+    expect((reopened as any).openLastRepository).to.equal(false)
+    expect(rowToggle(reopened, ROW_NAME)!.checked).to.equal(false)
+  })
 
   it('names the switch and describes it for assistive technology', () => {
-    const toggle = rowToggle(el, ROW_NAME)!;
-    expect(toggle.label, 'the switch carries the visible name').to.equal(ROW_NAME);
-    expect(toggle.description).to.contain('welcome screen');
-  });
+    const toggle = rowToggle(el, ROW_NAME)!
+    expect(toggle.label, 'the switch carries the visible name').to.equal(ROW_NAME)
+    expect(toggle.description).to.contain('welcome screen')
+  })
 
   it('clicking the toggle writes both directions to the store', async () => {
-    expect(rowToggle(el, ROW_NAME)!.checked, 'starts on — restoring is the default').to.equal(true);
+    expect(rowToggle(el, ROW_NAME)!.checked, 'starts on — restoring is the default').to.equal(true)
 
-    clickToggle(rowToggle(el, ROW_NAME)!);
-    await el.updateComplete;
-    expect(settingsStore.getState().openLastRepository).to.equal(false);
-    expect(rowToggle(el, ROW_NAME)!.checked, 'the switch follows the store').to.equal(false);
+    clickToggle(rowToggle(el, ROW_NAME)!)
+    await el.updateComplete
+    expect(settingsStore.getState().openLastRepository).to.equal(false)
+    expect(rowToggle(el, ROW_NAME)!.checked, 'the switch follows the store').to.equal(false)
 
-    clickToggle(rowToggle(el, ROW_NAME)!);
-    await el.updateComplete;
-    expect(settingsStore.getState().openLastRepository).to.equal(true);
-    expect(rowToggle(el, ROW_NAME)!.checked).to.equal(true);
-  });
+    clickToggle(rowToggle(el, ROW_NAME)!)
+    await el.updateComplete
+    expect(settingsStore.getState().openLastRepository).to.equal(true)
+    expect(rowToggle(el, ROW_NAME)!.checked).to.equal(true)
+  })
 
   it('dispatches settings-changed so the rest of the app can react', () => {
-    let fired = 0;
+    let fired = 0
     const onChange = (): void => {
-      fired++;
-    };
-    window.addEventListener('settings-changed', onChange);
-    try {
-      clickToggle(rowToggle(el, ROW_NAME)!);
-    } finally {
-      window.removeEventListener('settings-changed', onChange);
+      fired++
     }
-    expect(fired).to.equal(1);
-  });
-});
+    window.addEventListener('settings-changed', onChange)
+    try {
+      clickToggle(rowToggle(el, ROW_NAME)!)
+    } finally {
+      window.removeEventListener('settings-changed', onChange)
+    }
+    expect(fired).to.equal(1)
+  })
+})

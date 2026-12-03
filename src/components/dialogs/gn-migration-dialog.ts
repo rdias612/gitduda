@@ -3,22 +3,16 @@
  * Guides users through migrating from separate profiles/accounts to unified profiles
  */
 
-import { LitElement, html, css, nothing } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import * as unifiedProfileService from '../../services/unified-profile.service.ts';
-import { unifiedProfileStore } from '../../stores/unified-profile.store.ts';
-import { showToast } from '../../services/notification.service.ts';
-import type {
-  MigrationPreview,
-  MigrationPreviewProfile,
-  UnmatchedAccount,
-  UnifiedMigrationResult,
-} from '../../types/unified-profile.types.ts';
-import { INTEGRATION_TYPE_NAMES } from '../../types/unified-profile.types.ts';
-import { pushOverlay, removeOverlay, isTopOverlay } from '../../utils/overlay-stack.ts';
+import { css, html, LitElement, nothing } from 'lit'
+import { customElement, property, state } from 'lit/decorators.js'
+import { showToast } from '../../services/notification.service.ts'
+import * as unifiedProfileService from '../../services/unified-profile.service.ts'
+import { unifiedProfileStore } from '../../stores/unified-profile.store.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import { INTEGRATION_TYPE_NAMES, type MigrationPreview, type MigrationPreviewProfile, type UnifiedMigrationResult, type UnmatchedAccount } from '../../types/unified-profile.types.ts'
+import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
 
-type ViewMode = 'intro' | 'preview' | 'migrating' | 'complete';
+type ViewMode = 'intro' | 'preview' | 'migrating' | 'complete'
 
 @customElement('gn-migration-dialog')
 export class GnMigrationDialog extends LitElement {
@@ -422,35 +416,40 @@ export class GnMigrationDialog extends LitElement {
         color: var(--color-text-secondary);
       }
     `,
-  ];
+  ]
 
-  @property({ type: Boolean }) open = false;
+  @property({ type: Boolean }) open = false
 
-  @state() private viewMode: ViewMode = 'intro';
-  @state() private isLoading = false;
-  @state() private preview: MigrationPreview | null = null;
-  @state() private accountAssignments: Record<string, string> = {}; // accountId -> profileId
-  @state() private migrationResult: UnifiedMigrationResult | null = null;
+  @state() private viewMode: ViewMode = 'intro'
+  @state() private isLoading = false
+  @state() private preview: MigrationPreview | null = null
+  @state() private accountAssignments: Record<string, string> = {} // accountId -> profileId
+  @state() private migrationResult: UnifiedMigrationResult | null = null
 
-  private previewGeneration = 0;
+  private previewGeneration = 0
 
   updated(changedProperties: Map<string, unknown>): void {
     // Announce/withdraw overlay ownership of Escape.
     if (changedProperties.has('open')) {
-      if (this.open) { pushOverlay(this); } else { removeOverlay(this); this.previewGeneration++; }
+      if (this.open) {
+        pushOverlay(this)
+      } else {
+        removeOverlay(this)
+        this.previewGeneration++
+      }
     }
     if (changedProperties.has('open') && this.open) {
-      this.resetState();
+      this.resetState()
     }
   }
 
   private resetState(): void {
-    this.previewGeneration++;
-    this.viewMode = 'intro';
-    this.preview = null;
-    this.accountAssignments = {};
-    this.migrationResult = null;
-    this.isLoading = false;
+    this.previewGeneration++
+    this.viewMode = 'intro'
+    this.preview = null
+    this.accountAssignments = {}
+    this.migrationResult = null
+    this.isLoading = false
   }
 
   /**
@@ -462,96 +461,88 @@ export class GnMigrationDialog extends LitElement {
   private handleKeyDown = (e: KeyboardEvent): void => {
     // Only the topmost overlay owns Escape: every dialog listens on
     // `document`, so without this one keypress ran all of them.
-    if (!this.open || !isTopOverlay(this)) return;
+    if (!this.open || !isTopOverlay(this)) return
     if (e.key === 'Escape') {
-      this.handleClose();
+      this.handleClose()
     }
-  };
+  }
 
   connectedCallback(): void {
-    super.connectedCallback();
-    document.addEventListener('keydown', this.handleKeyDown);
+    super.connectedCallback()
+    document.addEventListener('keydown', this.handleKeyDown)
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    removeOverlay(this);
-    document.removeEventListener('keydown', this.handleKeyDown);
+    super.disconnectedCallback()
+    removeOverlay(this)
+    document.removeEventListener('keydown', this.handleKeyDown)
   }
 
   private handleClose(): void {
-    if (this.viewMode === 'migrating') return; // Don't allow closing during migration
-    this.previewGeneration++;
-    this.open = false;
-    this.dispatchEvent(new CustomEvent('close'));
+    if (this.viewMode === 'migrating') return // Don't allow closing during migration
+    this.previewGeneration++
+    this.open = false
+    this.dispatchEvent(new CustomEvent('close'))
   }
 
   private async handleContinue(): Promise<void> {
     if (this.viewMode === 'intro') {
-      await this.loadPreview();
+      await this.loadPreview()
     } else if (this.viewMode === 'preview') {
-      await this.executeMigration();
+      await this.executeMigration()
     } else if (this.viewMode === 'complete') {
-      this.handleClose();
+      this.handleClose()
     }
   }
 
   private async loadPreview(): Promise<void> {
-    const gen = ++this.previewGeneration;
-    this.isLoading = true;
+    const gen = ++this.previewGeneration
+    this.isLoading = true
 
     try {
-      const preview = await unifiedProfileService.previewUnifiedProfilesMigration();
-      if (gen !== this.previewGeneration || !this.open) return;
-      this.preview = preview;
+      const preview = await unifiedProfileService.previewUnifiedProfilesMigration()
+      if (gen !== this.previewGeneration || !this.open) return
+      this.preview = preview
 
       // Initialize assignments for unmatched accounts
-      this.accountAssignments = {};
+      this.accountAssignments = {}
       for (const account of preview.unmatchedAccounts) {
         if (account.suggestedProfileId) {
-          this.accountAssignments[account.accountId] = account.suggestedProfileId;
+          this.accountAssignments[account.accountId] = account.suggestedProfileId
         } else if (preview.profiles.length > 0) {
-          this.accountAssignments[account.accountId] = preview.profiles[0].profileId;
+          this.accountAssignments[account.accountId] = preview.profiles[0].profileId
         }
       }
 
-      this.viewMode = 'preview';
+      this.viewMode = 'preview'
     } catch (error) {
-      if (gen !== this.previewGeneration || !this.open) return;
-      showToast(
-        `Failed to load migration preview: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        'error'
-      );
+      if (gen !== this.previewGeneration || !this.open) return
+      showToast(`Failed to load migration preview: ${error instanceof Error ? error.message : 'Unknown error'}`, 'error')
     } finally {
       if (gen === this.previewGeneration) {
-        this.isLoading = false;
+        this.isLoading = false
       }
     }
   }
 
   private async executeMigration(): Promise<void> {
-    this.viewMode = 'migrating';
-    unifiedProfileStore.getState().setMigrating(true);
+    this.viewMode = 'migrating'
+    unifiedProfileStore.getState().setMigrating(true)
 
     try {
-      const result = await unifiedProfileService.executeUnifiedProfilesMigration(
-        this.accountAssignments
-      );
-      this.migrationResult = result;
-      this.viewMode = 'complete';
+      const result = await unifiedProfileService.executeUnifiedProfilesMigration(this.accountAssignments)
+      this.migrationResult = result
+      this.viewMode = 'complete'
 
       if (result.success) {
-        unifiedProfileStore.getState().setNeedsMigration(false);
-        showToast('Migration completed successfully', 'success');
+        unifiedProfileStore.getState().setNeedsMigration(false)
+        showToast('Migration completed successfully', 'success')
       }
     } catch (error) {
-      showToast(
-        `Migration failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        'error'
-      );
-      this.viewMode = 'preview'; // Go back to preview on error
+      showToast(`Migration failed: ${error instanceof Error ? error.message : 'Unknown error'}`, 'error')
+      this.viewMode = 'preview' // Go back to preview on error
     } finally {
-      unifiedProfileStore.getState().setMigrating(false);
+      unifiedProfileStore.getState().setMigrating(false)
     }
   }
 
@@ -559,12 +550,12 @@ export class GnMigrationDialog extends LitElement {
     this.accountAssignments = {
       ...this.accountAssignments,
       [accountId]: profileId,
-    };
+    }
   }
 
   private handleSkip(): void {
     // User chose to skip migration - just close and they can do it later
-    this.handleClose();
+    this.handleClose()
   }
 
   private handleOpenProfileManager(): void {
@@ -573,16 +564,16 @@ export class GnMigrationDialog extends LitElement {
       new CustomEvent('open-profile-manager', {
         bubbles: true,
         composed: true,
-      })
-    );
+      }),
+    )
     // D6: Close this dialog so it isn't left stacked behind the profile manager.
     // Dispatch first, then close, so the parent can open the manager as this one
     // closes (avoiding a flicker), mirroring the restore-backup ordering (D4).
-    this.handleClose();
+    this.handleClose()
   }
 
   render() {
-    if (!this.open) return nothing;
+    if (!this.open) return nothing
 
     return html`
       <div class="dialog-overlay">
@@ -601,32 +592,32 @@ export class GnMigrationDialog extends LitElement {
           <div class="dialog-footer">${this.renderFooter()}</div>
         </div>
       </div>
-    `;
+    `
   }
 
   private getTitle(): string {
     switch (this.viewMode) {
       case 'intro':
-        return 'Upgrade to Unified Profiles';
+        return 'Upgrade to Unified Profiles'
       case 'preview':
-        return 'Review Migration';
+        return 'Review Migration'
       case 'migrating':
-        return 'Migrating...';
+        return 'Migrating...'
       case 'complete':
-        return 'Migration Complete';
+        return 'Migration Complete'
     }
   }
 
   private renderContent() {
     switch (this.viewMode) {
       case 'intro':
-        return this.renderIntro();
+        return this.renderIntro()
       case 'preview':
-        return this.renderPreview();
+        return this.renderPreview()
       case 'migrating':
-        return this.renderMigrating();
+        return this.renderMigrating()
       case 'complete':
-        return this.renderComplete();
+        return this.renderComplete()
     }
   }
 
@@ -639,10 +630,7 @@ export class GnMigrationDialog extends LitElement {
           <path d="M16 11l2 2 4-4"></path>
         </svg>
         <div class="intro-title">Unified Profiles Are Here!</div>
-        <div class="intro-description">
-          We've improved how profiles and integration accounts work together.
-          Now, switching profiles automatically switches your platform accounts too.
-        </div>
+        <div class="intro-description">We've improved how profiles and integration accounts work together. Now, switching profiles automatically switches your platform accounts too.</div>
 
         <div class="feature-list">
           <div class="feature-item">
@@ -665,7 +653,7 @@ export class GnMigrationDialog extends LitElement {
           </div>
         </div>
       </div>
-    `;
+    `
   }
 
   private renderPreview() {
@@ -675,32 +663,26 @@ export class GnMigrationDialog extends LitElement {
           <div class="spinner"></div>
           <div>Loading preview...</div>
         </div>
-      `;
+      `
     }
 
     if (!this.preview) {
-      return html`<div class="empty-preview">No migration data available</div>`;
+      return html`<div class="empty-preview">No migration data available</div>`
     }
 
-    const { profiles, unmatchedAccounts } = this.preview;
+    const { profiles, unmatchedAccounts } = this.preview
 
     if (profiles.length === 0 && unmatchedAccounts.length === 0) {
       return html`
         <div class="empty-preview">
           <p>No profiles or accounts to migrate.</p>
-          <p style="font-size: var(--font-size-sm); margin-top: var(--spacing-sm);">
-            You can create profiles from the profile manager first, then come back here.
-          </p>
+          <p style="font-size: var(--font-size-sm); margin-top: var(--spacing-sm);">You can create profiles from the profile manager first, then come back here.</p>
           <div style="margin-top: var(--spacing-md); display: flex; gap: var(--spacing-sm); justify-content: center;">
-            <button class="btn" @click=${this.handleOpenProfileManager}>
-              Open Profile Manager
-            </button>
-            <button class="btn" @click=${this.loadPreview}>
-              Refresh
-            </button>
+            <button class="btn" @click=${this.handleOpenProfileManager}>Open Profile Manager</button>
+            <button class="btn" @click=${this.loadPreview}>Refresh</button>
           </div>
         </div>
-      `;
+      `
     }
 
     return html`
@@ -712,58 +694,44 @@ export class GnMigrationDialog extends LitElement {
           </svg>
           Your Profiles
         </div>
-        <div class="section-description">
-          Each profile will include its matched integration accounts.
-        </div>
+        <div class="section-description">Each profile will include its matched integration accounts.</div>
 
-        ${profiles.map((profile) => this.renderProfilePreview(profile))}
-
-        ${profiles.length === 0
-          ? html`<div class="empty-preview" style="padding: var(--spacing-md);">No existing profiles found</div>`
-          : nothing}
+        ${profiles.map(profile => this.renderProfilePreview(profile))} ${profiles.length === 0 ? html`<div class="empty-preview" style="padding: var(--spacing-md);">No existing profiles found</div>` : nothing}
       </div>
 
-      ${unmatchedAccounts.length > 0
-        ? html`
-            <div class="preview-section">
-              <div class="unmatched-section">
-                <div class="unmatched-header">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <circle cx="12" cy="12" r="10"></circle>
-                    <line x1="12" y1="8" x2="12" y2="12"></line>
-                    <line x1="12" y1="16" x2="12.01" y2="16"></line>
-                  </svg>
-                  Accounts Needing Assignment
+      ${
+        unmatchedAccounts.length > 0
+          ? html`
+              <div class="preview-section">
+                <div class="unmatched-section">
+                  <div class="unmatched-header">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <circle cx="12" cy="12" r="10"></circle>
+                      <line x1="12" y1="8" x2="12" y2="12"></line>
+                      <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                    </svg>
+                    Accounts Needing Assignment
+                  </div>
+                  ${
+                    profiles.length === 0
+                      ? html`
+                          <div class="section-description" style="color: var(--color-text-secondary); margin-bottom: var(--spacing-sm);">These accounts will be migrated as shared global accounts. Create a profile afterwards to set a default.</div>
+                          ${unmatchedAccounts.map(account => this.renderUnmatchedAccount(account, profiles))}
+                          <div style="margin-top: var(--spacing-sm);">
+                            <button class="btn" @click=${this.handleOpenProfileManager}>Open Profile Manager</button>
+                          </div>
+                        `
+                      : html`
+                          <div class="section-description" style="color: var(--color-text-secondary); margin-bottom: var(--spacing-sm);">These accounts couldn't be auto-matched. Choose which profile each should belong to.</div>
+                          ${unmatchedAccounts.map(account => this.renderUnmatchedAccount(account, profiles))}
+                        `
+                  }
                 </div>
-                ${profiles.length === 0
-                  ? html`
-                      <div class="section-description" style="color: var(--color-text-secondary); margin-bottom: var(--spacing-sm);">
-                        These accounts will be migrated as shared global accounts. Create a
-                        profile afterwards to set a default.
-                      </div>
-                      ${unmatchedAccounts.map((account) =>
-                        this.renderUnmatchedAccount(account, profiles)
-                      )}
-                      <div style="margin-top: var(--spacing-sm);">
-                        <button class="btn" @click=${this.handleOpenProfileManager}>
-                          Open Profile Manager
-                        </button>
-                      </div>
-                    `
-                  : html`
-                      <div class="section-description" style="color: var(--color-text-secondary); margin-bottom: var(--spacing-sm);">
-                        These accounts couldn't be auto-matched. Choose which profile each should
-                        belong to.
-                      </div>
-                      ${unmatchedAccounts.map((account) =>
-                        this.renderUnmatchedAccount(account, profiles)
-                      )}
-                    `}
               </div>
-            </div>
-          `
-        : nothing}
-    `;
+            `
+          : nothing
+      }
+    `
   }
 
   private renderProfilePreview(profile: MigrationPreviewProfile) {
@@ -778,26 +746,25 @@ export class GnMigrationDialog extends LitElement {
         </div>
         <div class="matched-accounts">
           <div class="matched-accounts-title">Matched Accounts</div>
-          ${profile.matchedAccounts.length > 0
-            ? profile.matchedAccounts.map(
-                (account) => html`
-                  <span class="account-tag">
-                    ${account.accountName}
-                    <span class="type">${INTEGRATION_TYPE_NAMES[account.integrationType]}</span>
-                  </span>
-                `
-              )
-            : html`<div class="no-accounts">No accounts matched to this profile</div>`}
+          ${
+            profile.matchedAccounts.length > 0
+              ? profile.matchedAccounts.map(
+                  account => html`
+                    <span class="account-tag">
+                      ${account.accountName}
+                      <span class="type">${INTEGRATION_TYPE_NAMES[account.integrationType]}</span>
+                    </span>
+                  `,
+                )
+              : html`<div class="no-accounts">No accounts matched to this profile</div>`
+          }
         </div>
       </div>
-    `;
+    `
   }
 
-  private renderUnmatchedAccount(
-    account: UnmatchedAccount,
-    profiles: MigrationPreviewProfile[]
-  ) {
-    const selectedProfileId = this.accountAssignments[account.accountId] || '';
+  private renderUnmatchedAccount(account: UnmatchedAccount, profiles: MigrationPreviewProfile[]) {
+    const selectedProfileId = this.accountAssignments[account.accountId] || ''
     return html`
       <div class="unmatched-item">
         <div class="unmatched-account-info">
@@ -806,29 +773,17 @@ export class GnMigrationDialog extends LitElement {
             <div class="unmatched-account-type">${INTEGRATION_TYPE_NAMES[account.integrationType]}</div>
           </div>
         </div>
-        ${profiles.length === 0
-          ? html`<span class="account-tag">Shared global account</span>`
-          : html`
-              <select
-                class="profile-select"
-                @change=${(e: Event) =>
-                  this.handleAssignmentChange(
-                    account.accountId,
-                    (e.target as HTMLSelectElement).value
-                  )}
-              >
-                ${profiles.map(
-                  (profile) => html`
-                    <option
-                      value=${profile.profileId}
-                      ?selected=${profile.profileId === selectedProfileId}
-                    >${profile.profileName}</option>
-                  `
-                )}
-              </select>
-            `}
+        ${
+          profiles.length === 0
+            ? html`<span class="account-tag">Shared global account</span>`
+            : html`
+                <select class="profile-select" @change=${(e: Event) => this.handleAssignmentChange(account.accountId, (e.target as HTMLSelectElement).value)}>
+                  ${profiles.map(profile => html` <option value=${profile.profileId} ?selected=${profile.profileId === selectedProfileId}>${profile.profileName}</option> `)}
+                </select>
+              `
+        }
       </div>
-    `;
+    `
   }
 
   private renderMigrating() {
@@ -836,21 +791,19 @@ export class GnMigrationDialog extends LitElement {
       <div class="migrating-content">
         <div class="spinner"></div>
         <div class="intro-title">Migrating Your Data</div>
-        <div class="intro-description">
-          Please wait while we upgrade your profiles and accounts...
-        </div>
+        <div class="intro-description">Please wait while we upgrade your profiles and accounts...</div>
       </div>
-    `;
+    `
   }
 
   private renderComplete() {
-    const result = this.migrationResult;
+    const result = this.migrationResult
 
     // Branch on the real success flag. A migration can complete with errors —
     // some items were skipped — and we must surface that instead of always
     // claiming success (which previously hid skipped items from the user).
     if (result && !result.success) {
-      return this.renderCompleteWithErrors(result);
+      return this.renderCompleteWithErrors(result)
     }
 
     return html`
@@ -860,27 +813,26 @@ export class GnMigrationDialog extends LitElement {
           <polyline points="22 4 12 14.01 9 11.01"></polyline>
         </svg>
         <div class="intro-title">All Done!</div>
-        <div class="intro-description">
-          Your profiles and accounts have been unified. You can now manage everything
-          from the profile manager.
-        </div>
+        <div class="intro-description">Your profiles and accounts have been unified. You can now manage everything from the profile manager.</div>
 
-        ${result
-          ? html`
-              <div class="stats">
-                <div class="stat">
-                  <div class="stat-value">${result.profilesMigrated}</div>
-                  <div class="stat-label">Profiles</div>
+        ${
+          result
+            ? html`
+                <div class="stats">
+                  <div class="stat">
+                    <div class="stat-value">${result.profilesMigrated}</div>
+                    <div class="stat-label">Profiles</div>
+                  </div>
+                  <div class="stat">
+                    <div class="stat-value">${result.accountsMigrated}</div>
+                    <div class="stat-label">Accounts</div>
+                  </div>
                 </div>
-                <div class="stat">
-                  <div class="stat-value">${result.accountsMigrated}</div>
-                  <div class="stat-label">Accounts</div>
-                </div>
-              </div>
-            `
-          : nothing}
+              `
+            : nothing
+        }
       </div>
-    `;
+    `
   }
 
   private renderCompleteWithErrors(result: UnifiedMigrationResult) {
@@ -893,22 +845,18 @@ export class GnMigrationDialog extends LitElement {
         </svg>
         <div class="intro-title">Migration Completed With Issues</div>
         <div class="intro-description">
-          We migrated ${result.profilesMigrated}
-          ${result.profilesMigrated === 1 ? 'profile' : 'profiles'} and
-          ${result.accountsMigrated}
-          ${result.accountsMigrated === 1 ? 'account' : 'accounts'}, but
-          ${result.errors.length} ${result.errors.length === 1 ? 'item' : 'items'}
-          could not be migrated and ${result.errors.length === 1 ? 'was' : 'were'} skipped.
+          We migrated ${result.profilesMigrated} ${result.profilesMigrated === 1 ? 'profile' : 'profiles'} and ${result.accountsMigrated} ${result.accountsMigrated === 1 ? 'account' : 'accounts'}, but
+          ${`${result.errors.length} ${result.errors.length === 1 ? 'item' : 'items'}`} could not be migrated and ${result.errors.length === 1 ? 'was' : 'were'} skipped.
         </div>
 
         <div class="error-section">
           <div class="error-section-title">Skipped items</div>
           <ul class="error-list">
-            ${result.errors.map((err) => html`<li class="error-item">${err}</li>`)}
+            ${result.errors.map(err => html`<li class="error-item">${err}</li>`)}
           </ul>
         </div>
       </div>
-    `;
+    `
   }
 
   private renderFooter() {
@@ -917,42 +865,32 @@ export class GnMigrationDialog extends LitElement {
         return html`
           <button class="btn btn-text" @click=${this.handleSkip}>Skip for now</button>
           <div class="footer-right">
-            <button class="btn btn-primary" @click=${this.handleContinue} ?disabled=${this.isLoading}>
-              ${this.isLoading ? 'Loading...' : 'Continue'}
-            </button>
+            <button class="btn btn-primary" @click=${this.handleContinue} ?disabled=${this.isLoading}>${this.isLoading ? 'Loading...' : 'Continue'}</button>
           </div>
-        `;
+        `
       case 'preview':
         return html`
           <button class="btn btn-text" @click=${this.handleSkip}>Cancel</button>
           <div class="footer-right">
-            <button class="btn btn-primary" @click=${this.handleContinue}>
-              Start Migration
-            </button>
+            <button class="btn btn-primary" @click=${this.handleContinue}>Start Migration</button>
           </div>
-        `;
+        `
       case 'migrating':
         return html`
           <div></div>
           <div class="footer-right">
             <button class="btn btn-primary" disabled>Migrating...</button>
           </div>
-        `;
+        `
       case 'complete': {
-        const hadErrors = this.migrationResult ? !this.migrationResult.success : false;
+        const hadErrors = this.migrationResult ? !this.migrationResult.success : false
         return html`
           <div></div>
           <div class="footer-right">
-            ${hadErrors
-              ? html`
-                  <button class="btn" @click=${this.handleOpenProfileManager}>
-                    Review in Profile Manager
-                  </button>
-                `
-              : nothing}
+            ${hadErrors ? html` <button class="btn" @click=${this.handleOpenProfileManager}>Review in Profile Manager</button> ` : nothing}
             <button class="btn btn-primary" @click=${this.handleContinue}>Done</button>
           </div>
-        `;
+        `
       }
     }
   }
@@ -960,6 +898,6 @@ export class GnMigrationDialog extends LitElement {
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-migration-dialog': GnMigrationDialog;
+    'gn-migration-dialog': GnMigrationDialog
   }
 }

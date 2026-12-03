@@ -5,35 +5,30 @@
  * Provides line-by-line tokenization for integration with Lit templates.
  */
 
-import {
-  createHighlighter,
-  type Highlighter,
-  type BundledLanguage,
-  bundledLanguages,
-} from 'shiki';
+import { bundledLanguages, createHighlighter, type BundledLanguage, type Highlighter } from 'shiki'
 
 // Singleton highlighter instance
-let highlighterInstance: Highlighter | null = null;
-let initPromise: Promise<Highlighter> | null = null;
+let highlighterInstance: Highlighter | null = null
+let initPromise: Promise<Highlighter> | null = null
 
 // Themes for light and dark modes
-const THEME_DARK = 'github-dark';
-const THEME_LIGHT = 'github-light';
+const THEME_DARK = 'github-dark'
+const THEME_LIGHT = 'github-light'
 
 /**
  * Detect if the current theme is light mode.
  * Checks data-theme attribute first (user preference), then falls back to system preference.
  */
 function isLightMode(): boolean {
-  if (typeof document === 'undefined') return false;
+  if (typeof document === 'undefined') return false
 
   // Check manual theme override first
-  const dataTheme = document.documentElement.getAttribute('data-theme');
-  if (dataTheme === 'light') return true;
-  if (dataTheme === 'dark') return false;
+  const dataTheme = document.documentElement.getAttribute('data-theme')
+  if (dataTheme === 'light') return true
+  if (dataTheme === 'dark') return false
 
   // Fall back to system preference
-  return window.matchMedia('(prefers-color-scheme: light)').matches;
+  return window.matchMedia('(prefers-color-scheme: light)').matches
 }
 
 /**
@@ -41,27 +36,11 @@ function isLightMode(): boolean {
  * Respects both manual theme selection and system preference.
  */
 export function getCurrentTheme(): 'github-dark' | 'github-light' {
-  return isLightMode() ? THEME_LIGHT : THEME_DARK;
+  return isLightMode() ? THEME_LIGHT : THEME_DARK
 }
 
 // Common languages to load initially (others loaded on demand)
-const PRELOAD_LANGUAGES: BundledLanguage[] = [
-  'javascript',
-  'typescript',
-  'json',
-  'html',
-  'css',
-  'python',
-  'rust',
-  'go',
-  'xml',
-  'yaml',
-  'markdown',
-  'sql',
-  'bash',
-  'csharp',
-  'java',
-];
+const PRELOAD_LANGUAGES: BundledLanguage[] = ['javascript', 'typescript', 'json', 'html', 'css', 'python', 'rust', 'go', 'xml', 'yaml', 'markdown', 'sql', 'bash', 'csharp', 'java']
 
 /**
  * File extension to Shiki language mapping
@@ -240,22 +219,22 @@ const EXT_TO_LANG: Record<string, BundledLanguage> = {
   '.lock': 'toml', // Cargo.lock, etc.
   'package-lock.json': 'json',
   'yarn.lock': 'yaml',
-};
+}
 
 // Special filename mappings (for files without extensions)
 const FILENAME_TO_LANG: Record<string, BundledLanguage> = {
-  'dockerfile': 'dockerfile',
-  'Dockerfile': 'dockerfile',
-  'makefile': 'makefile',
-  'Makefile': 'makefile',
-  'GNUmakefile': 'makefile',
+  dockerfile: 'dockerfile',
+  Dockerfile: 'dockerfile',
+  makefile: 'makefile',
+  Makefile: 'makefile',
+  GNUmakefile: 'makefile',
   'CMakeLists.txt': 'cmake',
-  'Jenkinsfile': 'groovy',
-  'Vagrantfile': 'ruby',
-  'Gemfile': 'ruby',
-  'Rakefile': 'ruby',
-  'Podfile': 'ruby',
-  'Fastfile': 'ruby',
+  Jenkinsfile: 'groovy',
+  Vagrantfile: 'ruby',
+  Gemfile: 'ruby',
+  Rakefile: 'ruby',
+  Podfile: 'ruby',
+  Fastfile: 'ruby',
   '.gitignore': 'ini',
   '.gitattributes': 'ini',
   '.editorconfig': 'ini',
@@ -268,61 +247,61 @@ const FILENAME_TO_LANG: Record<string, BundledLanguage> = {
   '.env.local': 'dotenv',
   '.env.development': 'dotenv',
   '.env.production': 'dotenv',
-};
+}
 
 /**
  * Initialize the highlighter (lazy, singleton)
  */
 export async function initHighlighter(): Promise<Highlighter> {
   if (highlighterInstance) {
-    return highlighterInstance;
+    return highlighterInstance
   }
 
   if (initPromise) {
-    return initPromise;
+    return initPromise
   }
 
   initPromise = createHighlighter({
     themes: [THEME_DARK, THEME_LIGHT],
     langs: PRELOAD_LANGUAGES,
-  });
+  })
 
-  highlighterInstance = await initPromise;
-  return highlighterInstance;
+  highlighterInstance = await initPromise
+  return highlighterInstance
 }
 
 /**
  * Get the highlighter instance (returns null if not initialized)
  */
 export function getHighlighter(): Highlighter | null {
-  return highlighterInstance;
+  return highlighterInstance
 }
 
 /**
  * Detect language from file path
  */
 export function detectLanguage(filePath: string): BundledLanguage | null {
-  if (!filePath) return null;
+  if (!filePath) return null
 
   // Check filename first (for special files like Dockerfile, Makefile)
-  const filename = filePath.split('/').pop() || '';
+  const filename = filePath.split('/').pop() || ''
   if (FILENAME_TO_LANG[filename]) {
-    return FILENAME_TO_LANG[filename];
+    return FILENAME_TO_LANG[filename]
   }
 
   // Check extension
-  const ext = filePath.substring(filePath.lastIndexOf('.'));
+  const ext = filePath.substring(filePath.lastIndexOf('.'))
   if (ext && EXT_TO_LANG[ext.toLowerCase()]) {
-    return EXT_TO_LANG[ext.toLowerCase()];
+    return EXT_TO_LANG[ext.toLowerCase()]
   }
 
   // Check if Shiki has this language bundled
-  const langFromExt = ext.slice(1).toLowerCase();
+  const langFromExt = ext.slice(1).toLowerCase()
   if (langFromExt in bundledLanguages) {
-    return langFromExt as BundledLanguage;
+    return langFromExt as BundledLanguage
   }
 
-  return null;
+  return null
 }
 
 /**
@@ -330,20 +309,20 @@ export function detectLanguage(filePath: string): BundledLanguage | null {
  */
 async function ensureLanguageLoaded(lang: BundledLanguage): Promise<boolean> {
   try {
-    const highlighter = await initHighlighter();
+    const highlighter = await initHighlighter()
     if (highlighter.getLoadedLanguages().includes(lang)) {
-      return true;
+      return true
     }
 
     if (!(lang in bundledLanguages)) {
-      return false;
+      return false
     }
 
-    await highlighter.loadLanguage(lang);
-    return true;
+    await highlighter.loadLanguage(lang)
+    return true
   } catch (e) {
-    console.warn(`Failed to load language: ${lang}`, e);
-    return false;
+    console.warn(`Failed to load language: ${lang}`, e)
+    return false
   }
 }
 
@@ -351,83 +330,77 @@ async function ensureLanguageLoaded(lang: BundledLanguage): Promise<boolean> {
  * Token from Shiki with color information
  */
 export interface HighlightToken {
-  content: string;
-  color: string;
+  content: string
+  color: string
 }
 
 /**
  * Highlight a single line of code and return tokens
  */
-export async function highlightLine(
-  line: string,
-  language: BundledLanguage | null
-): Promise<HighlightToken[]> {
+export async function highlightLine(line: string, language: BundledLanguage | null): Promise<HighlightToken[]> {
   if (!language) {
-    return [{ content: line, color: 'inherit' }];
+    return [{ content: line, color: 'inherit' }]
   }
 
   try {
-    const loaded = await ensureLanguageLoaded(language);
+    const loaded = await ensureLanguageLoaded(language)
     if (!loaded) {
-      return [{ content: line, color: 'inherit' }];
+      return [{ content: line, color: 'inherit' }]
     }
 
-    const highlighter = await initHighlighter();
+    const highlighter = await initHighlighter()
     const result = highlighter.codeToTokens(line, {
       lang: language,
       theme: getCurrentTheme(),
-    });
+    })
 
     // Flatten tokens from all lines (should be just one line)
-    const tokens: HighlightToken[] = [];
+    const tokens: HighlightToken[] = []
     for (const tokenLine of result.tokens) {
       for (const token of tokenLine) {
         tokens.push({
           content: token.content,
           color: token.color || 'inherit',
-        });
+        })
       }
     }
 
-    return tokens;
+    return tokens
   } catch (e) {
-    console.warn(`Failed to highlight line:`, e);
-    return [{ content: line, color: 'inherit' }];
+    console.warn(`Failed to highlight line:`, e)
+    return [{ content: line, color: 'inherit' }]
   }
 }
 
 /**
  * Highlight multiple lines of code (more efficient for full files)
  */
-export async function highlightCode(
-  code: string,
-  language: BundledLanguage | null
-): Promise<HighlightToken[][]> {
+export async function highlightCode(code: string, language: BundledLanguage | null): Promise<HighlightToken[][]> {
   if (!language) {
-    return code.split('\n').map(line => [{ content: line, color: 'inherit' }]);
+    return code.split('\n').map(line => [{ content: line, color: 'inherit' }])
   }
 
   try {
-    const loaded = await ensureLanguageLoaded(language);
+    const loaded = await ensureLanguageLoaded(language)
     if (!loaded) {
-      return code.split('\n').map(line => [{ content: line, color: 'inherit' }]);
+      return code.split('\n').map(line => [{ content: line, color: 'inherit' }])
     }
 
-    const highlighter = await initHighlighter();
+    const highlighter = await initHighlighter()
     const result = highlighter.codeToTokens(code, {
       lang: language,
       theme: getCurrentTheme(),
-    });
+    })
 
     return result.tokens.map(tokenLine =>
       tokenLine.map(token => ({
         content: token.content,
         color: token.color || 'inherit',
-      }))
-    );
+      })),
+    )
   } catch (e) {
-    console.warn(`Failed to highlight code:`, e);
-    return code.split('\n').map(line => [{ content: line, color: 'inherit' }]);
+    console.warn(`Failed to highlight code:`, e)
+    return code.split('\n').map(line => [{ content: line, color: 'inherit' }])
   }
 }
 
@@ -435,41 +408,38 @@ export async function highlightCode(
  * Synchronous highlight using cached highlighter (for use in render methods)
  * Falls back to plain text if highlighter not ready
  */
-export function highlightLineSync(
-  line: string,
-  language: BundledLanguage | null
-): HighlightToken[] {
+export function highlightLineSync(line: string, language: BundledLanguage | null): HighlightToken[] {
   if (!language || !highlighterInstance) {
-    return [{ content: line, color: 'inherit' }];
+    return [{ content: line, color: 'inherit' }]
   }
 
   try {
     // Check if language is loaded
-    const loadedLangs = highlighterInstance.getLoadedLanguages();
+    const loadedLangs = highlighterInstance.getLoadedLanguages()
     if (!loadedLangs.includes(language)) {
       // Trigger async load for next time
-      ensureLanguageLoaded(language);
-      return [{ content: line, color: 'inherit' }];
+      ensureLanguageLoaded(language)
+      return [{ content: line, color: 'inherit' }]
     }
 
     const result = highlighterInstance.codeToTokens(line, {
       lang: language,
       theme: getCurrentTheme(),
-    });
+    })
 
-    const tokens: HighlightToken[] = [];
+    const tokens: HighlightToken[] = []
     for (const tokenLine of result.tokens) {
       for (const token of tokenLine) {
         tokens.push({
           content: token.content,
           color: token.color || 'inherit',
-        });
+        })
       }
     }
 
-    return tokens;
+    return tokens
   } catch {
-    return [{ content: line, color: 'inherit' }];
+    return [{ content: line, color: 'inherit' }]
   }
 }
 
@@ -477,12 +447,12 @@ export function highlightLineSync(
  * Preload a language for future use
  */
 export function preloadLanguage(language: BundledLanguage): Promise<boolean> {
-  return ensureLanguageLoaded(language);
+  return ensureLanguageLoaded(language)
 }
 
 /**
  * Get list of all supported languages
  */
 export function getSupportedLanguages(): string[] {
-  return Object.keys(bundledLanguages);
+  return Object.keys(bundledLanguages)
 }

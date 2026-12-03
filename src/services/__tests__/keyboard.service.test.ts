@@ -1,16 +1,15 @@
-import { expect } from '@open-wc/testing';
-import type { Shortcut } from '../keyboard.service.ts';
-import { keyboardService, registerDefaultShortcuts } from '../keyboard.service.ts';
-import { pushOverlay, removeOverlay, resetOverlayStack } from '../../utils/overlay-stack.ts';
+import { expect } from '@open-wc/testing'
+import { pushOverlay, removeOverlay, resetOverlayStack } from '../../utils/overlay-stack.ts'
+import { keyboardService, registerDefaultShortcuts, type Shortcut } from '../keyboard.service.ts'
 
 // Clear localStorage before tests
-const STORAGE_KEY = 'gitduda-keyboard-settings';
+const STORAGE_KEY = 'gitduda-keyboard-settings'
 
 describe('keyboard.service', () => {
   beforeEach(() => {
     // Clear keyboard settings before each test
-    localStorage.removeItem(STORAGE_KEY);
-  });
+    localStorage.removeItem(STORAGE_KEY)
+  })
 
   // Helper to create a mock shortcut
   function createShortcut(overrides: Partial<Shortcut> = {}): Shortcut {
@@ -20,7 +19,7 @@ describe('keyboard.service', () => {
       description: 'Test shortcut',
       category: 'Test',
       ...overrides,
-    };
+    }
   }
 
   describe('formatShortcut', () => {
@@ -28,184 +27,193 @@ describe('keyboard.service', () => {
     // Since formatShortcut is a method on the service, we'll test the behavior
 
     it('formats simple key shortcuts', async () => {
-      const { keyboardService } = await import('../keyboard.service.ts');
-      const shortcut = createShortcut({ key: 'a' });
-      const formatted = keyboardService.formatShortcut(shortcut);
-      expect(formatted).to.equal('A');
-    });
+      const { keyboardService } = await import('../keyboard.service.ts')
+      const shortcut = createShortcut({ key: 'a' })
+      const formatted = keyboardService.formatShortcut(shortcut)
+      expect(formatted).to.equal('A')
+    })
 
     it('formats ctrl+key shortcuts', async () => {
-      const { keyboardService } = await import('../keyboard.service.ts');
-      const shortcut = createShortcut({ key: 'a', ctrl: true });
-      const formatted = keyboardService.formatShortcut(shortcut);
+      const { keyboardService } = await import('../keyboard.service.ts')
+      const shortcut = createShortcut({ key: 'a', ctrl: true })
+      const formatted = keyboardService.formatShortcut(shortcut)
       // Result depends on platform
-      expect(formatted).to.match(/A$/);
-    });
+      expect(formatted).to.match(/A$/)
+    })
 
     it('formats shift+key shortcuts', async () => {
-      const { keyboardService } = await import('../keyboard.service.ts');
-      const shortcut = createShortcut({ key: 'a', shift: true });
-      const formatted = keyboardService.formatShortcut(shortcut);
-      expect(formatted).to.include('A');
-    });
+      const { keyboardService } = await import('../keyboard.service.ts')
+      const shortcut = createShortcut({ key: 'a', shift: true })
+      const formatted = keyboardService.formatShortcut(shortcut)
+      expect(formatted).to.include('A')
+    })
 
     it('formats arrow keys', async () => {
-      const { keyboardService } = await import('../keyboard.service.ts');
-      expect(keyboardService.formatShortcut(createShortcut({ key: 'ArrowUp' }))).to.equal('↑');
-      expect(keyboardService.formatShortcut(createShortcut({ key: 'ArrowDown' }))).to.equal('↓');
-      expect(keyboardService.formatShortcut(createShortcut({ key: 'ArrowLeft' }))).to.equal('←');
-      expect(keyboardService.formatShortcut(createShortcut({ key: 'ArrowRight' }))).to.equal('→');
-    });
+      const { keyboardService } = await import('../keyboard.service.ts')
+      expect(keyboardService.formatShortcut(createShortcut({ key: 'ArrowUp' }))).to.equal('↑')
+      expect(keyboardService.formatShortcut(createShortcut({ key: 'ArrowDown' }))).to.equal('↓')
+      expect(keyboardService.formatShortcut(createShortcut({ key: 'ArrowLeft' }))).to.equal('←')
+      expect(keyboardService.formatShortcut(createShortcut({ key: 'ArrowRight' }))).to.equal('→')
+    })
 
     it('formats special keys', async () => {
-      const { keyboardService } = await import('../keyboard.service.ts');
-      expect(keyboardService.formatShortcut(createShortcut({ key: 'Enter' }))).to.equal('↵');
-      expect(keyboardService.formatShortcut(createShortcut({ key: 'Escape' }))).to.equal('Esc');
-      expect(keyboardService.formatShortcut(createShortcut({ key: ' ' }))).to.equal('Space');
-    });
+      const { keyboardService } = await import('../keyboard.service.ts')
+      expect(keyboardService.formatShortcut(createShortcut({ key: 'Enter' }))).to.equal('↵')
+      expect(keyboardService.formatShortcut(createShortcut({ key: 'Escape' }))).to.equal('Esc')
+      expect(keyboardService.formatShortcut(createShortcut({ key: ' ' }))).to.equal('Space')
+    })
 
     it('formats complex shortcuts with multiple modifiers', async () => {
-      const { keyboardService } = await import('../keyboard.service.ts');
-      const shortcut = createShortcut({ key: 's', ctrl: true, shift: true });
-      const formatted = keyboardService.formatShortcut(shortcut);
-      expect(formatted).to.include('S');
-    });
-  });
+      const { keyboardService } = await import('../keyboard.service.ts')
+      const shortcut = createShortcut({ key: 's', ctrl: true, shift: true })
+      const formatted = keyboardService.formatShortcut(shortcut)
+      expect(formatted).to.include('S')
+    })
+  })
 
   describe('register and unregister', () => {
     it('can register a shortcut', async () => {
-      const { keyboardService } = await import('../keyboard.service.ts');
-      const initialCount = keyboardService.getAllShortcuts().length;
+      const { keyboardService } = await import('../keyboard.service.ts')
+      const initialCount = keyboardService.getAllShortcuts().length
 
-      keyboardService.register('test-shortcut', createShortcut({ key: 'x', description: 'Test X' }));
+      keyboardService.register('test-shortcut', createShortcut({ key: 'x', description: 'Test X' }))
 
-      const shortcuts = keyboardService.getAllShortcuts();
-      expect(shortcuts.length).to.be.greaterThan(initialCount);
-    });
+      const shortcuts = keyboardService.getAllShortcuts()
+      expect(shortcuts.length).to.be.greaterThan(initialCount)
+    })
 
     it('can unregister a shortcut', async () => {
-      const { keyboardService } = await import('../keyboard.service.ts');
-      keyboardService.register('unregister-test', createShortcut({ key: 'y', description: 'unregister-test' }));
-      const countBefore = keyboardService.getAllShortcuts().length;
+      const { keyboardService } = await import('../keyboard.service.ts')
+      keyboardService.register('unregister-test', createShortcut({ key: 'y', description: 'unregister-test' }))
+      const countBefore = keyboardService.getAllShortcuts().length
 
-      keyboardService.unregister('unregister-test');
+      keyboardService.unregister('unregister-test')
 
-      const countAfter = keyboardService.getAllShortcuts().length;
-      expect(countAfter).to.equal(countBefore - 1);
-    });
-  });
+      const countAfter = keyboardService.getAllShortcuts().length
+      expect(countAfter).to.equal(countBefore - 1)
+    })
+  })
 
   describe('getAllShortcuts', () => {
     it('returns array of shortcuts', async () => {
-      const { keyboardService } = await import('../keyboard.service.ts');
-      const shortcuts = keyboardService.getAllShortcuts();
-      expect(Array.isArray(shortcuts)).to.be.true;
-    });
-  });
+      const { keyboardService } = await import('../keyboard.service.ts')
+      const shortcuts = keyboardService.getAllShortcuts()
+      expect(Array.isArray(shortcuts)).to.be.true
+    })
+  })
 
   describe('getShortcutsByCategory', () => {
     it('returns map of categories', async () => {
-      const { keyboardService } = await import('../keyboard.service.ts');
-      const byCategory = keyboardService.getShortcutsByCategory();
-      expect(byCategory instanceof Map).to.be.true;
-    });
+      const { keyboardService } = await import('../keyboard.service.ts')
+      const byCategory = keyboardService.getShortcutsByCategory()
+      expect(byCategory instanceof Map).to.be.true
+    })
 
     it('groups shortcuts by category', async () => {
-      const { keyboardService } = await import('../keyboard.service.ts');
-      keyboardService.register('cat-test-1', createShortcut({ key: '1', category: 'TestCategory' }));
-      keyboardService.register('cat-test-2', createShortcut({ key: '2', category: 'TestCategory' }));
+      const { keyboardService } = await import('../keyboard.service.ts')
+      keyboardService.register('cat-test-1', createShortcut({ key: '1', category: 'TestCategory' }))
+      keyboardService.register('cat-test-2', createShortcut({ key: '2', category: 'TestCategory' }))
 
-      const byCategory = keyboardService.getShortcutsByCategory();
-      const testCat = byCategory.get('TestCategory');
-      expect(testCat).to.exist;
-      expect(testCat!.length).to.be.greaterThanOrEqual(2);
-    });
-  });
+      const byCategory = keyboardService.getShortcutsByCategory()
+      const testCat = byCategory.get('TestCategory')
+      expect(testCat).to.exist
+      expect(testCat!.length).to.be.greaterThanOrEqual(2)
+    })
+  })
 
   describe('vim mode', () => {
     it('can enable vim mode', async () => {
-      const { keyboardService } = await import('../keyboard.service.ts');
-      keyboardService.setVimMode(true);
-      expect(keyboardService.isVimMode()).to.be.true;
-    });
+      const { keyboardService } = await import('../keyboard.service.ts')
+      keyboardService.setVimMode(true)
+      expect(keyboardService.isVimMode()).to.be.true
+    })
 
     it('can disable vim mode', async () => {
-      const { keyboardService } = await import('../keyboard.service.ts');
-      keyboardService.setVimMode(false);
-      expect(keyboardService.isVimMode()).to.be.false;
-    });
+      const { keyboardService } = await import('../keyboard.service.ts')
+      keyboardService.setVimMode(false)
+      expect(keyboardService.isVimMode()).to.be.false
+    })
 
     it('persists vim mode setting', async () => {
-      const { keyboardService } = await import('../keyboard.service.ts');
-      keyboardService.setVimMode(true);
+      const { keyboardService } = await import('../keyboard.service.ts')
+      keyboardService.setVimMode(true)
 
       // Check localStorage was updated
-      const stored = localStorage.getItem('gitduda-keyboard-settings');
-      expect(stored).to.exist;
-      const settings = JSON.parse(stored!);
-      expect(settings.vimMode).to.be.true;
-    });
+      const stored = localStorage.getItem('gitduda-keyboard-settings')
+      expect(stored).to.exist
+      const settings = JSON.parse(stored!)
+      expect(settings.vimMode).to.be.true
+    })
 
     it('can set vim actions', async () => {
-      const { keyboardService } = await import('../keyboard.service.ts');
-      let upCalled = false;
-      let downCalled = false;
+      const { keyboardService } = await import('../keyboard.service.ts')
+      let upCalled = false
+      let downCalled = false
 
       keyboardService.setVimActions({
-        navigateUp: () => { upCalled = true; },
-        navigateDown: () => { downCalled = true; },
-      });
+        navigateUp: () => {
+          upCalled = true
+        },
+        navigateDown: () => {
+          downCalled = true
+        },
+      })
 
       // Actions are set but not called until key events
-      expect(upCalled).to.be.false;
-      expect(downCalled).to.be.false;
-    });
-  });
+      expect(upCalled).to.be.false
+      expect(downCalled).to.be.false
+    })
+  })
 
   describe('setEnabled', () => {
     it('can disable keyboard shortcuts', async () => {
-      const { keyboardService } = await import('../keyboard.service.ts');
+      const { keyboardService } = await import('../keyboard.service.ts')
 
-      let fired = 0;
+      let fired = 0
       keyboardService.register('test-disabled', {
-        key: 'y', action: () => { fired++; }, description: 'disabled probe', category: 'Test',
-      });
+        key: 'y',
+        action: () => {
+          fired++
+        },
+        description: 'disabled probe',
+        category: 'Test',
+      })
 
       try {
-        keyboardService.setEnabled(false);
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'y' }));
-        expect(fired, 'disabled shortcuts must not fire').to.equal(0);
+        keyboardService.setEnabled(false)
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'y' }))
+        expect(fired, 'disabled shortcuts must not fire').to.equal(0)
 
         // Re-enabled in the same test, and asserted. This used to be
         // `expect(() => setEnabled(true)).to.not.throw` — a property access,
         // never invoked — so the service was left DISABLED for every later
         // test in this file, silently neutering any that dispatch a key.
-        keyboardService.setEnabled(true);
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'y' }));
-        expect(fired, 'shortcuts fire again once re-enabled').to.equal(1);
+        keyboardService.setEnabled(true)
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'y' }))
+        expect(fired, 'shortcuts fire again once re-enabled').to.equal(1)
       } finally {
-        keyboardService.setEnabled(true);
-        keyboardService.unregister('test-disabled');
+        keyboardService.setEnabled(true)
+        keyboardService.unregister('test-disabled')
       }
-    });
-  });
+    })
+  })
 
   describe('addListener', () => {
     it('returns unsubscribe function', async () => {
-      const { keyboardService } = await import('../keyboard.service.ts');
-      const listener = () => {};
-      const unsubscribe = keyboardService.addListener(listener);
-      expect(typeof unsubscribe).to.equal('function');
+      const { keyboardService } = await import('../keyboard.service.ts')
+      const listener = () => {}
+      const unsubscribe = keyboardService.addListener(listener)
+      expect(typeof unsubscribe).to.equal('function')
 
       // Clean up
-      unsubscribe();
-    });
-  });
-});
+      unsubscribe()
+    })
+  })
+})
 
 describe('registerDefaultShortcuts', () => {
   it('registers navigation shortcuts', async () => {
-    const { keyboardService, registerDefaultShortcuts } = await import('../keyboard.service.ts');
+    const { keyboardService, registerDefaultShortcuts } = await import('../keyboard.service.ts')
 
     const mockActions = {
       navigateUp: () => {},
@@ -219,29 +227,33 @@ describe('registerDefaultShortcuts', () => {
       openSettings: () => {},
       toggleLeftPanel: () => {},
       toggleRightPanel: () => {},
-    };
+    }
 
-    registerDefaultShortcuts(mockActions);
+    registerDefaultShortcuts(mockActions)
 
-    const shortcuts = keyboardService.getAllShortcuts();
-    const categories = shortcuts.map(s => s.category);
+    const shortcuts = keyboardService.getAllShortcuts()
+    const categories = shortcuts.map(s => s.category)
 
-    expect(categories).to.include('Navigation');
-    expect(categories).to.include('Staging');
-    expect(categories).to.include('Commit');
-    expect(categories).to.include('General');
-    expect(categories).to.include('View');
-  });
+    expect(categories).to.include('Navigation')
+    expect(categories).to.include('Staging')
+    expect(categories).to.include('Commit')
+    expect(categories).to.include('General')
+    expect(categories).to.include('View')
+  })
 
   it('sets vim navigation actions', async () => {
-    const { keyboardService, registerDefaultShortcuts } = await import('../keyboard.service.ts');
+    const { keyboardService, registerDefaultShortcuts } = await import('../keyboard.service.ts')
 
-    let upCalled = false;
-    let downCalled = false;
+    let upCalled = false
+    let downCalled = false
 
     const mockActions = {
-      navigateUp: () => { upCalled = true; },
-      navigateDown: () => { downCalled = true; },
+      navigateUp: () => {
+        upCalled = true
+      },
+      navigateDown: () => {
+        downCalled = true
+      },
       selectCommit: () => {},
       stageAll: () => {},
       unstageAll: () => {},
@@ -251,19 +263,19 @@ describe('registerDefaultShortcuts', () => {
       openSettings: () => {},
       toggleLeftPanel: () => {},
       toggleRightPanel: () => {},
-    };
+    }
 
-    registerDefaultShortcuts(mockActions);
+    registerDefaultShortcuts(mockActions)
 
     // Vim actions are set
-    keyboardService.setVimMode(true);
+    keyboardService.setVimMode(true)
     // Actions would be called on key events
-    expect(upCalled).to.be.false; // Not called until key event
-    expect(downCalled).to.be.false;
-  });
+    expect(upCalled).to.be.false // Not called until key event
+    expect(downCalled).to.be.false
+  })
 
   it('registers optional shortcuts when provided', async () => {
-    const { keyboardService, registerDefaultShortcuts } = await import('../keyboard.service.ts');
+    const { keyboardService, registerDefaultShortcuts } = await import('../keyboard.service.ts')
 
     const mockActions = {
       navigateUp: () => {},
@@ -283,20 +295,20 @@ describe('registerDefaultShortcuts', () => {
       createBranch: () => {},
       createStash: () => {},
       openInEditor: () => {},
-    };
+    }
 
-    registerDefaultShortcuts(mockActions);
+    registerDefaultShortcuts(mockActions)
 
-    const shortcuts = keyboardService.getAllShortcuts();
-    const descriptions = shortcuts.map(s => s.description);
+    const shortcuts = keyboardService.getAllShortcuts()
+    const descriptions = shortcuts.map(s => s.description)
 
-    expect(descriptions).to.include('Fetch from remote');
-    expect(descriptions).to.include('Pull from remote');
-    expect(descriptions).to.include('Push to remote');
-    expect(descriptions).to.include('Create new branch');
-    expect(descriptions).to.include('Create stash');
-    expect(descriptions).to.include('Open repository in configured editor');
-  });
+    expect(descriptions).to.include('Fetch from remote')
+    expect(descriptions).to.include('Pull from remote')
+    expect(descriptions).to.include('Push to remote')
+    expect(descriptions).to.include('Create new branch')
+    expect(descriptions).to.include('Create stash')
+    expect(descriptions).to.include('Open repository in configured editor')
+  })
 
   describe('open-in-editor shortcut (Ctrl+Shift+A / Cmd+Shift+A)', () => {
     function baseActions(openInEditor: () => void) {
@@ -313,47 +325,55 @@ describe('registerDefaultShortcuts', () => {
         toggleLeftPanel: () => {},
         toggleRightPanel: () => {},
         openInEditor,
-      };
+      }
     }
 
     beforeEach(() => {
-      keyboardService.setEnabled(true);
-      localStorage.removeItem(STORAGE_KEY);
-    });
+      keyboardService.setEnabled(true)
+      localStorage.removeItem(STORAGE_KEY)
+    })
 
     afterEach(() => {
-      keyboardService.unregister('open-in-editor');
-      localStorage.removeItem(STORAGE_KEY);
-    });
+      keyboardService.unregister('open-in-editor')
+      localStorage.removeItem(STORAGE_KEY)
+    })
 
     it('registers open-in-editor in General on Ctrl+Shift+A and fires on Ctrl/Cmd+Shift+A', () => {
-      let fired = 0;
-      registerDefaultShortcuts(baseActions(() => { fired++; }));
+      let fired = 0
+      registerDefaultShortcuts(
+        baseActions(() => {
+          fired++
+        }),
+      )
 
-      const binding = keyboardService.getBinding('open-in-editor');
+      const binding = keyboardService.getBinding('open-in-editor')
       expect(binding).to.deep.equal({
         key: 'a',
         ctrl: true,
         shift: true,
         alt: undefined,
         meta: undefined,
-      });
+      })
 
-      const general = keyboardService.getShortcutsByCategory().get('General') ?? [];
-      const registered = general.find((s) => s.description === 'Open repository in configured editor');
-      expect(registered).to.exist;
-      expect(registered?.noRepeat).to.be.true;
+      const general = keyboardService.getShortcutsByCategory().get('General') ?? []
+      const registered = general.find(s => s.description === 'Open repository in configured editor')
+      expect(registered).to.exist
+      expect(registered?.noRepeat).to.be.true
 
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'A', ctrlKey: true, shiftKey: true }));
-      expect(fired, 'Ctrl+Shift+A fires').to.equal(1);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'A', ctrlKey: true, shiftKey: true }))
+      expect(fired, 'Ctrl+Shift+A fires').to.equal(1)
 
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'A', metaKey: true, shiftKey: true }));
-      expect(fired, 'Cmd+Shift+A fires').to.equal(2);
-    });
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'A', metaKey: true, shiftKey: true }))
+      expect(fired, 'Cmd+Shift+A fires').to.equal(2)
+    })
 
     it('ignores repeated keydown events (e.repeat === true) before and after rebind', () => {
-      let fired = 0;
-      registerDefaultShortcuts(baseActions(() => { fired++; }));
+      let fired = 0
+      registerDefaultShortcuts(
+        baseActions(() => {
+          fired++
+        }),
+      )
 
       const initialRepeat = new KeyboardEvent('keydown', {
         key: 'A',
@@ -361,33 +381,37 @@ describe('registerDefaultShortcuts', () => {
         shiftKey: true,
         repeat: true,
         cancelable: true,
-      });
-      document.dispatchEvent(initialRepeat);
-      expect(fired, 'repeat event must not fire action').to.equal(0);
-      expect(initialRepeat.defaultPrevented, 'shortcut still handles the key event').to.be.true;
+      })
+      document.dispatchEvent(initialRepeat)
+      expect(fired, 'repeat event must not fire action').to.equal(0)
+      expect(initialRepeat.defaultPrevented, 'shortcut still handles the key event').to.be.true
 
-      expect(keyboardService.rebind('open-in-editor', { key: 'e', ctrl: true, shift: true })).to.be.true;
+      expect(keyboardService.rebind('open-in-editor', { key: 'e', ctrl: true, shift: true })).to.be.true
 
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'E', ctrlKey: true, shiftKey: true, repeat: true }));
-      expect(fired, 'repeat event after rebind must still be ignored').to.equal(0);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'E', ctrlKey: true, shiftKey: true, repeat: true }))
+      expect(fired, 'repeat event after rebind must still be ignored').to.equal(0)
 
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'E', ctrlKey: true, shiftKey: true, repeat: false }));
-      expect(fired, 'non-repeat event after rebind fires once').to.equal(1);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'E', ctrlKey: true, shiftKey: true, repeat: false }))
+      expect(fired, 'non-repeat event after rebind fires once').to.equal(1)
 
-      keyboardService.resetBinding('open-in-editor');
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'A', ctrlKey: true, shiftKey: true, repeat: true }));
-      expect(fired, 'repeat event after resetBinding must still be ignored').to.equal(1);
-    });
+      keyboardService.resetBinding('open-in-editor')
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'A', ctrlKey: true, shiftKey: true, repeat: true }))
+      expect(fired, 'repeat event after resetBinding must still be ignored').to.equal(1)
+    })
 
     it('fires when focus is inside an input because mod+shift+a does not collide with mod+a', () => {
-      let fired = 0;
-      registerDefaultShortcuts(baseActions(() => { fired++; }));
+      let fired = 0
+      registerDefaultShortcuts(
+        baseActions(() => {
+          fired++
+        }),
+      )
 
-      const input = document.createElement('input');
-      document.body.appendChild(input);
+      const input = document.createElement('input')
+      document.body.appendChild(input)
 
       try {
-        input.focus();
+        input.focus()
         const ev = new KeyboardEvent('keydown', {
           key: 'A',
           ctrlKey: true,
@@ -395,23 +419,27 @@ describe('registerDefaultShortcuts', () => {
           bubbles: true,
           composed: true,
           cancelable: true,
-        });
-        input.dispatchEvent(ev);
-        expect(fired).to.equal(1);
-        expect(ev.defaultPrevented).to.be.true;
+        })
+        input.dispatchEvent(ev)
+        expect(fired).to.equal(1)
+        expect(ev.defaultPrevented).to.be.true
       } finally {
-        input.remove();
+        input.remove()
       }
-    });
+    })
 
     it('respects the gn-terminal-panel guard for Ctrl+Shift+A while allowing Cmd+Shift+A', () => {
-      let fired = 0;
-      registerDefaultShortcuts(baseActions(() => { fired++; }));
+      let fired = 0
+      registerDefaultShortcuts(
+        baseActions(() => {
+          fired++
+        }),
+      )
 
-      const terminal = document.createElement('gn-terminal-panel');
-      const inner = document.createElement('div');
-      terminal.appendChild(inner);
-      document.body.appendChild(terminal);
+      const terminal = document.createElement('gn-terminal-panel')
+      const inner = document.createElement('div')
+      terminal.appendChild(inner)
+      document.body.appendChild(terminal)
 
       try {
         const ctrlEv = new KeyboardEvent('keydown', {
@@ -421,9 +449,9 @@ describe('registerDefaultShortcuts', () => {
           bubbles: true,
           composed: true,
           cancelable: true,
-        });
-        inner.dispatchEvent(ctrlEv);
-        expect(fired, 'Ctrl+Shift+A inside gn-terminal-panel belongs to the terminal').to.equal(0);
+        })
+        inner.dispatchEvent(ctrlEv)
+        expect(fired, 'Ctrl+Shift+A inside gn-terminal-panel belongs to the terminal').to.equal(0)
 
         const metaEv = new KeyboardEvent('keydown', {
           key: 'A',
@@ -432,115 +460,144 @@ describe('registerDefaultShortcuts', () => {
           bubbles: true,
           composed: true,
           cancelable: true,
-        });
-        inner.dispatchEvent(metaEv);
-        expect(fired, 'Cmd+Shift+A bypasses terminal guard').to.equal(1);
+        })
+        inner.dispatchEvent(metaEv)
+        expect(fired, 'Cmd+Shift+A bypasses terminal guard').to.equal(1)
       } finally {
-        terminal.remove();
+        terminal.remove()
       }
-    });
-  });
+    })
+  })
 
   describe('shifted punctuation shortcuts', () => {
     beforeEach(() => {
-      keyboardService.setEnabled(true);
-    });
+      keyboardService.setEnabled(true)
+    })
 
     // "?" cannot be typed without a modifier, and which modifier depends on the
     // layout. Hashing the shift state into the binding made the shortcut match
     // only when the event happened to carry shiftKey — so a keypress that
     // produced the character still missed the binding.
     it('fires a "?" shortcut whether or not the event carries shiftKey', () => {
-      let fired = 0;
+      let fired = 0
       keyboardService.register('test-question', {
         key: '?',
         shift: true,
-        action: () => { fired++; },
+        action: () => {
+          fired++
+        },
         description: 'Test question mark',
         category: 'Test',
-      });
+      })
 
       try {
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: '?', shiftKey: true }));
-        expect(fired, 'with shiftKey').to.equal(1);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: '?', shiftKey: true }))
+        expect(fired, 'with shiftKey').to.equal(1)
 
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: '?', shiftKey: false }));
-        expect(fired, 'without shiftKey').to.equal(2);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: '?', shiftKey: false }))
+        expect(fired, 'without shiftKey').to.equal(2)
       } finally {
-        keyboardService.unregister('test-question');
+        keyboardService.unregister('test-question')
       }
-    });
+    })
 
     // Space reports ' ' shifted or not, so shift is NOT redundant there — the
     // first version of this rule collapsed them and made Shift+Space unbindable.
     it('keeps shift significant for Space', () => {
-      let plain = 0;
-      let shifted = 0;
+      let plain = 0
+      let shifted = 0
       keyboardService.register('test-space', {
-        key: ' ', action: () => { plain++; }, description: 'space', category: 'Test',
-      });
+        key: ' ',
+        action: () => {
+          plain++
+        },
+        description: 'space',
+        category: 'Test',
+      })
       keyboardService.register('test-shift-space', {
-        key: ' ', shift: true, action: () => { shifted++; }, description: 'shift space', category: 'Test',
-      });
+        key: ' ',
+        shift: true,
+        action: () => {
+          shifted++
+        },
+        description: 'shift space',
+        category: 'Test',
+      })
 
       try {
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', shiftKey: false }));
-        expect(plain, 'Space').to.equal(1);
-        expect(shifted, 'Shift+Space must not fire on plain Space').to.equal(0);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', shiftKey: false }))
+        expect(plain, 'Space').to.equal(1)
+        expect(shifted, 'Shift+Space must not fire on plain Space').to.equal(0)
 
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', shiftKey: true }));
-        expect(shifted, 'Shift+Space').to.equal(1);
-        expect(plain, 'Space must not fire again').to.equal(1);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', shiftKey: true }))
+        expect(shifted, 'Shift+Space').to.equal(1)
+        expect(plain, 'Space must not fire again').to.equal(1)
       } finally {
-        keyboardService.unregister('test-space');
-        keyboardService.unregister('test-shift-space');
+        keyboardService.unregister('test-space')
+        keyboardService.unregister('test-shift-space')
       }
-    });
+    })
 
     // Accented and non-Latin letters have case, so shift stays significant.
     it('keeps shift significant for non-ASCII letters', () => {
-      let plain = 0;
+      let plain = 0
       keyboardService.register('test-umlaut', {
-        key: 'ü', action: () => { plain++; }, description: 'umlaut', category: 'Test',
-      });
+        key: 'ü',
+        action: () => {
+          plain++
+        },
+        description: 'umlaut',
+        category: 'Test',
+      })
 
       try {
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ü', shiftKey: true }));
-        expect(plain, 'Shift+ü must not fire the plain ü binding').to.equal(0);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ü', shiftKey: true }))
+        expect(plain, 'Shift+ü must not fire the plain ü binding').to.equal(0)
 
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ü', shiftKey: false }));
-        expect(plain, 'plain ü').to.equal(1);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ü', shiftKey: false }))
+        expect(plain, 'plain ü').to.equal(1)
       } finally {
-        keyboardService.unregister('test-umlaut');
+        keyboardService.unregister('test-umlaut')
       }
-    });
+    })
 
     // Letters must keep the distinction: shift+a and a are different bindings.
     it('keeps shift significant for letter shortcuts', () => {
-      let plain = 0;
-      let shifted = 0;
+      let plain = 0
+      let shifted = 0
       keyboardService.register('test-plain', {
-        key: 'q', action: () => { plain++; }, description: 'plain', category: 'Test',
-      });
+        key: 'q',
+        action: () => {
+          plain++
+        },
+        description: 'plain',
+        category: 'Test',
+      })
       keyboardService.register('test-shifted', {
-        key: 'q', shift: true, action: () => { shifted++; }, description: 'shifted', category: 'Test',
-      });
+        key: 'q',
+        shift: true,
+        action: () => {
+          shifted++
+        },
+        description: 'shifted',
+        category: 'Test',
+      })
 
       try {
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'q', shiftKey: false }));
-        expect(plain, 'plain q').to.equal(1);
-        expect(shifted, 'shifted must not fire').to.equal(0);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'q', shiftKey: false }))
+        expect(plain, 'plain q').to.equal(1)
+        expect(shifted, 'shifted must not fire').to.equal(0)
 
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'q', shiftKey: true }));
-        expect(shifted, 'shift+q').to.equal(1);
-        expect(plain, 'plain must not fire again').to.equal(1);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'q', shiftKey: true }))
+        expect(shifted, 'shift+q').to.equal(1)
+        expect(plain, 'plain must not fire again').to.equal(1)
       } finally {
-        keyboardService.unregister('test-plain');
-        keyboardService.unregister('test-shifted');
+        keyboardService.unregister('test-plain')
+        keyboardService.unregister('test-shifted')
       }
-    });
-  });
-});
+    })
+  })
+})
 describe('keyboard shortcuts must not hijack a <select>', () => {
   // A <select>'s native keyboard interaction IS arrow keys and type-ahead
   // letters, and this handler preventDefault()s the ones it matches — so every
@@ -549,281 +606,276 @@ describe('keyboard shortcuts must not hijack a <select>', () => {
   // the destructive control: pressing `s` for "squash" left the value on
   // `pick` and silently ran stage-all behind the modal.
   it('ignores keys originating in a select', async () => {
-    const select = document.createElement('select');
+    const select = document.createElement('select')
     for (const v of ['pick', 'squash']) {
-      const o = document.createElement('option');
-      o.value = v;
-      o.textContent = v;
-      select.appendChild(o);
+      const o = document.createElement('option')
+      o.value = v
+      o.textContent = v
+      select.appendChild(o)
     }
-    document.body.appendChild(select);
+    document.body.appendChild(select)
 
-    let fired = 0;
+    let fired = 0
     keyboardService.register('test-select-guard', {
       key: 's',
       description: 'test',
       category: 'General',
       action: () => {
-        fired++;
+        fired++
       },
-    });
+    })
 
     try {
-      select.focus();
+      select.focus()
       const ev = new KeyboardEvent('keydown', {
         key: 's',
         bubbles: true,
         composed: true,
         cancelable: true,
-      });
-      select.dispatchEvent(ev);
+      })
+      select.dispatchEvent(ev)
 
-      expect(fired, 'a shortcut must not fire from inside a select').to.equal(0);
-      expect(ev.defaultPrevented, 'and the native type-ahead must not be cancelled').to.be
-        .false;
+      expect(fired, 'a shortcut must not fire from inside a select').to.equal(0)
+      expect(ev.defaultPrevented, 'and the native type-ahead must not be cancelled').to.be.false
     } finally {
-      keyboardService.unregister('test-select-guard');
-      select.remove();
+      keyboardService.unregister('test-select-guard')
+      select.remove()
     }
-  });
-});
-
+  })
+})
 
 describe('shortcut customization has a single source of truth', () => {
-  const STORAGE_KEY = 'gitduda-keyboard-settings';
+  const STORAGE_KEY = 'gitduda-keyboard-settings'
 
   function storedSettings(): { vimMode?: boolean; customBindings?: Record<string, unknown> } {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : {};
+    const raw = localStorage.getItem(STORAGE_KEY)
+    return raw ? JSON.parse(raw) : {}
   }
 
   beforeEach(() => {
-    localStorage.removeItem(STORAGE_KEY);
-  });
+    localStorage.removeItem(STORAGE_KEY)
+  })
 
   it('exposes no backend keyboard-shortcut IPC wrappers', async () => {
     // Shortcut customization is owned entirely by keyboardService and its
     // localStorage store. A second store reachable over IPC would carry its own
     // table of action IDs, which drifts from what registerDefaultShortcuts
     // registers with nothing able to reconcile the two.
-    const gitService = await import('../git.service.ts');
-    const shortcutIpc = Object.keys(gitService).filter((k) => /shortcut/i.test(k));
-    expect(
-      shortcutIpc,
-      'git.service.ts must not expose a parallel keyboard-shortcut store',
-    ).to.deep.equal([]);
-  });
+    const gitService = await import('../git.service.ts')
+    const shortcutIpc = Object.keys(gitService).filter(k => /shortcut/i.test(k))
+    expect(shortcutIpc, 'git.service.ts must not expose a parallel keyboard-shortcut store').to.deep.equal([])
+  })
 
   it('persists a rebind into the keyboard settings store', async () => {
-    const { keyboardService } = await import('../keyboard.service.ts');
+    const { keyboardService } = await import('../keyboard.service.ts')
     keyboardService.register('test-persist', {
       key: 'a',
       action: () => {},
       description: 'Persist test',
       category: 'Test',
-    });
+    })
 
     try {
-      expect(keyboardService.rebind('test-persist', { key: 'q', ctrl: true })).to.be.true;
+      expect(keyboardService.rebind('test-persist', { key: 'q', ctrl: true })).to.be.true
 
       expect(storedSettings().customBindings?.['test-persist']).to.deep.equal({
         key: 'q',
         ctrl: true,
-      });
-      expect(keyboardService.isCustomized('test-persist')).to.be.true;
+      })
+      expect(keyboardService.isCustomized('test-persist')).to.be.true
     } finally {
-      keyboardService.unregister('test-persist');
+      keyboardService.unregister('test-persist')
     }
-  });
+  })
 
   it('refuses a rebind onto a combo another shortcut owns and stores nothing', async () => {
-    const { keyboardService } = await import('../keyboard.service.ts');
+    const { keyboardService } = await import('../keyboard.service.ts')
     keyboardService.register('test-conflict-a', {
       key: 'q',
       ctrl: true,
       action: () => {},
       description: 'Conflict owner',
       category: 'Test',
-    });
+    })
     keyboardService.register('test-conflict-b', {
       key: 'a',
       action: () => {},
       description: 'Conflict challenger',
       category: 'Test',
-    });
+    })
 
     try {
-      expect(keyboardService.rebind('test-conflict-b', { key: 'q', ctrl: true })).to.be.false;
+      expect(keyboardService.rebind('test-conflict-b', { key: 'q', ctrl: true })).to.be.false
 
-      expect(storedSettings().customBindings ?? {}).to.not.have.property('test-conflict-b');
-      expect(keyboardService.isCustomized('test-conflict-b')).to.be.false;
-      expect(keyboardService.getBinding('test-conflict-b')?.key).to.equal('a');
+      expect(storedSettings().customBindings ?? {}).to.not.have.property('test-conflict-b')
+      expect(keyboardService.isCustomized('test-conflict-b')).to.be.false
+      expect(keyboardService.getBinding('test-conflict-b')?.key).to.equal('a')
     } finally {
-      keyboardService.unregister('test-conflict-a');
-      keyboardService.unregister('test-conflict-b');
+      keyboardService.unregister('test-conflict-a')
+      keyboardService.unregister('test-conflict-b')
     }
-  });
+  })
 
   it('removes the custom binding from the store on reset', async () => {
-    const { keyboardService } = await import('../keyboard.service.ts');
+    const { keyboardService } = await import('../keyboard.service.ts')
     keyboardService.register('test-reset', {
       key: 'a',
       action: () => {},
       description: 'Reset test',
       category: 'Test',
-    });
+    })
 
     try {
-      expect(keyboardService.rebind('test-reset', { key: 'q', ctrl: true })).to.be.true;
-      keyboardService.resetBinding('test-reset');
+      expect(keyboardService.rebind('test-reset', { key: 'q', ctrl: true })).to.be.true
+      keyboardService.resetBinding('test-reset')
 
-      expect(storedSettings().customBindings ?? {}).to.not.have.property('test-reset');
-      expect(keyboardService.isCustomized('test-reset')).to.be.false;
-      expect(keyboardService.getBinding('test-reset')?.key).to.equal('a');
+      expect(storedSettings().customBindings ?? {}).to.not.have.property('test-reset')
+      expect(keyboardService.isCustomized('test-reset')).to.be.false
+      expect(keyboardService.getBinding('test-reset')?.key).to.equal('a')
     } finally {
-      keyboardService.unregister('test-reset');
+      keyboardService.unregister('test-reset')
     }
-  });
+  })
 
   it('clears every custom binding on reset-all while keeping other settings', async () => {
-    const { keyboardService } = await import('../keyboard.service.ts');
+    const { keyboardService } = await import('../keyboard.service.ts')
     keyboardService.register('test-reset-all-a', {
       key: 'a',
       action: () => {},
       description: 'Reset all A',
       category: 'Test',
-    });
+    })
     keyboardService.register('test-reset-all-b', {
       key: 'b',
       action: () => {},
       description: 'Reset all B',
       category: 'Test',
-    });
-    const previousVimMode = keyboardService.isVimMode();
+    })
+    const previousVimMode = keyboardService.isVimMode()
 
     try {
-      keyboardService.setVimMode(true);
-      expect(keyboardService.rebind('test-reset-all-a', { key: 'q', ctrl: true })).to.be.true;
-      expect(keyboardService.rebind('test-reset-all-b', { key: 'w', ctrl: true })).to.be.true;
+      keyboardService.setVimMode(true)
+      expect(keyboardService.rebind('test-reset-all-a', { key: 'q', ctrl: true })).to.be.true
+      expect(keyboardService.rebind('test-reset-all-b', { key: 'w', ctrl: true })).to.be.true
 
-      keyboardService.resetAllBindings();
+      keyboardService.resetAllBindings()
 
-      expect(storedSettings().customBindings).to.deep.equal({});
-      expect(storedSettings().vimMode).to.be.true;
-      expect(keyboardService.isCustomized('test-reset-all-a')).to.be.false;
-      expect(keyboardService.isCustomized('test-reset-all-b')).to.be.false;
+      expect(storedSettings().customBindings).to.deep.equal({})
+      expect(storedSettings().vimMode).to.be.true
+      expect(keyboardService.isCustomized('test-reset-all-a')).to.be.false
+      expect(keyboardService.isCustomized('test-reset-all-b')).to.be.false
     } finally {
-      keyboardService.setVimMode(previousVimMode);
-      keyboardService.unregister('test-reset-all-a');
-      keyboardService.unregister('test-reset-all-b');
+      keyboardService.setVimMode(previousVimMode)
+      keyboardService.unregister('test-reset-all-a')
+      keyboardService.unregister('test-reset-all-b')
     }
-  });
-});
+  })
+})
 
 describe('modal overlays own the keyboard', () => {
   // Every shortcut lives on `document`, so a plain `s` behind an open dialog
   // staged the whole working tree and `u` unstaged it — with the file-status
   // panel hidden behind the overlay, so nothing visibly happened.
   afterEach(() => {
-    resetOverlayStack();
-    keyboardService.setEnabled(true);
-  });
+    resetOverlayStack()
+    keyboardService.setEnabled(true)
+  })
 
   it('does not run a plain-key shortcut while a dialog covers the app, and restores it on close', () => {
-    let fired = 0;
+    let fired = 0
     keyboardService.register('test-overlay-plain', {
       key: 'y',
       description: 'destructive probe',
       category: 'Test',
       action: () => {
-        fired++;
+        fired++
       },
-    });
+    })
 
-    const dialog = {};
+    const dialog = {}
     try {
-      pushOverlay(dialog);
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'y' }));
-      expect(fired, 'no shortcut may run behind an overlay').to.equal(0);
+      pushOverlay(dialog)
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'y' }))
+      expect(fired, 'no shortcut may run behind an overlay').to.equal(0)
 
-      removeOverlay(dialog);
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'y' }));
-      expect(fired, 'and it works again once the dialog closes').to.equal(1);
+      removeOverlay(dialog)
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'y' }))
+      expect(fired, 'and it works again once the dialog closes').to.equal(1)
     } finally {
-      keyboardService.unregister('test-overlay-plain');
+      keyboardService.unregister('test-overlay-plain')
     }
-  });
+  })
 
   it('keeps blocking while a dialog remains under the one that closed', () => {
-    let fired = 0;
+    let fired = 0
     keyboardService.register('test-overlay-nested', {
       key: 'y',
       description: 'destructive probe',
       category: 'Test',
       action: () => {
-        fired++;
+        fired++
       },
-    });
+    })
 
-    const dialog = {};
-    const palette = {};
+    const dialog = {}
+    const palette = {}
     try {
-      pushOverlay(dialog);
-      pushOverlay(palette);
-      removeOverlay(palette);
+      pushOverlay(dialog)
+      pushOverlay(palette)
+      removeOverlay(palette)
 
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'y' }));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'y' }))
 
-      expect(fired, 'the dialog underneath still covers the app').to.equal(0);
+      expect(fired, 'the dialog underneath still covers the app').to.equal(0)
     } finally {
-      keyboardService.unregister('test-overlay-nested');
+      keyboardService.unregister('test-overlay-nested')
     }
-  });
+  })
 
   it('does not drive vim navigation behind a dialog', () => {
-    let down = 0;
-    keyboardService.setVimMode(true);
+    let down = 0
+    keyboardService.setVimMode(true)
     keyboardService.setVimActions({
       navigateDown: () => {
-        down++;
+        down++
       },
-    });
+    })
 
-    const dialog = {};
+    const dialog = {}
     try {
-      pushOverlay(dialog);
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
-      expect(down, 'j must not move the graph behind a modal').to.equal(0);
+      pushOverlay(dialog)
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }))
+      expect(down, 'j must not move the graph behind a modal').to.equal(0)
 
-      removeOverlay(dialog);
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
-      expect(down, 'and it moves again once the dialog closes').to.equal(1);
+      removeOverlay(dialog)
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }))
+      expect(down, 'and it moves again once the dialog closes').to.equal(1)
     } finally {
-      keyboardService.setVimMode(false);
-      keyboardService.setVimActions({});
+      keyboardService.setVimMode(false)
+      keyboardService.setVimActions({})
     }
-  });
+  })
 
   it('still runs Ctrl/Cmd combos while a dialog covers the app', () => {
     // The guard must not kill Cmd+P, Cmd+, or Ctrl+Enter from inside a dialog:
     // those are deliberate and unambiguous.
-    let fired = 0;
+    let fired = 0
     keyboardService.register('test-overlay-mod', {
       key: 'r',
       ctrl: true,
       description: 'mod probe',
       category: 'Test',
       action: () => {
-        fired++;
+        fired++
       },
-    });
+    })
 
     try {
-      pushOverlay({});
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', ctrlKey: true }));
-      expect(fired, 'modifier combos stay live behind an overlay').to.equal(1);
+      pushOverlay({})
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', ctrlKey: true }))
+      expect(fired, 'modifier combos stay live behind an overlay').to.equal(1)
     } finally {
-      keyboardService.unregister('test-overlay-mod');
+      keyboardService.unregister('test-overlay-mod')
     }
-  });
-});
+  })
+})

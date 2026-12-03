@@ -8,7 +8,7 @@
 /**
  * Integration service type
  */
-export type IntegrationType = 'github' | 'gitlab' | 'azure-devops' | 'bitbucket' | 'oidc';
+export type IntegrationType = 'github' | 'gitlab' | 'azure-devops' | 'bitbucket' | 'oidc'
 
 /**
  * Explicit navigation context attached to an `open-<provider>` event so a
@@ -23,45 +23,40 @@ export type IntegrationType = 'github' | 'gitlab' | 'azure-devops' | 'bitbucket'
  */
 export interface IntegrationOpenContext {
   /** The origin the Back arrow returns to. Currently only the profile manager. */
-  returnTo: 'profile-manager';
+  returnTo: 'profile-manager'
   /** Provider being connected (drives attach-after-connect for that type). */
-  integrationType: IntegrationType;
+  integrationType: IntegrationType
   /**
    * Id of the profile being edited when the connect flow started. Empty string
    * for an unsaved (create-mode) profile. Used to target attach-after-connect.
    */
-  profileId: string;
+  profileId: string
   /** Display name of the target profile, for the "Adding to <name>" breadcrumb. */
-  profileName: string;
+  profileName: string
   /**
    * When true, attach the just-connected account to the target profile on
    * return. False for a plain "manage accounts" connect with no attach intent.
    */
-  attach: boolean;
+  attach: boolean
 }
 
 /**
  * Integration-specific configuration
  */
-export type IntegrationConfig =
-  | { type: 'github' }
-  | { type: 'gitlab'; instanceUrl: string }
-  | { type: 'azure-devops'; organization: string }
-  | { type: 'bitbucket'; workspace: string }
-  | { type: 'oidc'; issuerUrl: string; clientId: string };
+export type IntegrationConfig = { type: 'github' } | { type: 'gitlab'; instanceUrl: string } | { type: 'azure-devops'; organization: string } | { type: 'bitbucket'; workspace: string } | { type: 'oidc'; issuerUrl: string; clientId: string }
 
 /**
  * Cached user information for quick display without API calls
  */
 export interface CachedUser {
   /** Username or login */
-  username: string;
+  username: string
   /** Display name (may be different from username) */
-  displayName: string | null;
+  displayName: string | null
   /** Avatar URL for display */
-  avatarUrl: string | null;
+  avatarUrl: string | null
   /** Email address */
-  email: string | null;
+  email: string | null
 }
 
 /**
@@ -69,21 +64,21 @@ export interface CachedUser {
  */
 export interface IntegrationAccount {
   /** Unique identifier (UUID) */
-  id: string;
+  id: string
   /** Display name (e.g., "Work GitHub", "Personal GitLab") */
-  name: string;
+  name: string
   /** Integration type */
-  integrationType: IntegrationType;
+  integrationType: IntegrationType
   /** URL patterns for auto-detection (e.g., "github.com/mycompany/*") */
-  urlPatterns: string[];
+  urlPatterns: string[]
   /** Whether this is the default account for this integration type */
-  isDefault: boolean;
+  isDefault: boolean
   /** Optional color for UI display */
-  color: string | null;
+  color: string | null
   /** Integration-specific configuration */
-  config: IntegrationConfig;
+  config: IntegrationConfig
   /** Cached user info (updated on connection check) */
-  cachedUser: CachedUser | null;
+  cachedUser: CachedUser | null
 }
 
 /**
@@ -91,9 +86,9 @@ export interface IntegrationAccount {
  */
 export interface IntegrationAccountsConfig {
   /** All saved accounts */
-  accounts: IntegrationAccount[];
+  accounts: IntegrationAccount[]
   /** Repository to account assignments (repo path -> account id) */
-  repositoryAssignments: Record<string, string>;
+  repositoryAssignments: Record<string, string>
 }
 
 /**
@@ -101,11 +96,11 @@ export interface IntegrationAccountsConfig {
  */
 export interface MigrationResult {
   /** Number of accounts migrated */
-  migratedCount: number;
+  migratedCount: number
   /** Account IDs that were created */
-  createdAccounts: string[];
+  createdAccounts: string[]
   /** Any errors that occurred */
-  errors: string[];
+  errors: string[]
 }
 
 /**
@@ -120,7 +115,7 @@ export const ACCOUNT_COLORS = [
   '#ec4899', // pink
   '#06b6d4', // cyan
   '#f97316', // orange
-] as const;
+] as const
 
 /**
  * Integration type display names
@@ -131,7 +126,7 @@ export const INTEGRATION_TYPE_NAMES: Record<IntegrationType, string> = {
   'azure-devops': 'Azure DevOps',
   bitbucket: 'Bitbucket',
   oidc: 'Enterprise SSO (OIDC)',
-};
+}
 
 /**
  * Create an empty GitHub account
@@ -145,15 +140,13 @@ export function createEmptyGitHubAccount(): Omit<IntegrationAccount, 'id'> {
     color: null,
     config: { type: 'github' },
     cachedUser: null,
-  };
+  }
 }
 
 /**
  * Create an empty GitLab account
  */
-export function createEmptyGitLabAccount(
-  instanceUrl: string = 'https://gitlab.com'
-): Omit<IntegrationAccount, 'id'> {
+export function createEmptyGitLabAccount(instanceUrl: string = 'https://gitlab.com'): Omit<IntegrationAccount, 'id'> {
   return {
     name: '',
     integrationType: 'gitlab',
@@ -162,15 +155,13 @@ export function createEmptyGitLabAccount(
     color: null,
     config: { type: 'gitlab', instanceUrl },
     cachedUser: null,
-  };
+  }
 }
 
 /**
  * Create an empty Azure DevOps account
  */
-export function createEmptyAzureDevOpsAccount(
-  organization: string = ''
-): Omit<IntegrationAccount, 'id'> {
+export function createEmptyAzureDevOpsAccount(organization: string = ''): Omit<IntegrationAccount, 'id'> {
   return {
     name: '',
     integrationType: 'azure-devops',
@@ -179,15 +170,13 @@ export function createEmptyAzureDevOpsAccount(
     color: null,
     config: { type: 'azure-devops', organization },
     cachedUser: null,
-  };
+  }
 }
 
 /**
  * Create an empty Bitbucket account
  */
-export function createEmptyBitbucketAccount(
-  workspace: string = ''
-): Omit<IntegrationAccount, 'id'> {
+export function createEmptyBitbucketAccount(workspace: string = ''): Omit<IntegrationAccount, 'id'> {
   return {
     name: '',
     integrationType: 'bitbucket',
@@ -196,16 +185,13 @@ export function createEmptyBitbucketAccount(
     color: null,
     config: { type: 'bitbucket', workspace },
     cachedUser: null,
-  };
+  }
 }
 
 /**
  * Create an empty OIDC (Enterprise SSO) account
  */
-export function createEmptyOidcAccount(
-  issuerUrl: string = '',
-  clientId: string = ''
-): Omit<IntegrationAccount, 'id'> {
+export function createEmptyOidcAccount(issuerUrl: string = '', clientId: string = ''): Omit<IntegrationAccount, 'id'> {
   return {
     name: '',
     integrationType: 'oidc',
@@ -214,7 +200,7 @@ export function createEmptyOidcAccount(
     color: null,
     config: { type: 'oidc', issuerUrl, clientId },
     cachedUser: null,
-  };
+  }
 }
 
 /**
@@ -222,9 +208,9 @@ export function createEmptyOidcAccount(
  */
 export function getInstanceUrl(account: IntegrationAccount): string | null {
   if (account.config.type === 'gitlab') {
-    return account.config.instanceUrl;
+    return account.config.instanceUrl
   }
-  return null;
+  return null
 }
 
 /**
@@ -232,38 +218,38 @@ export function getInstanceUrl(account: IntegrationAccount): string | null {
  */
 export function getOrganization(account: IntegrationAccount): string | null {
   if (account.config.type === 'azure-devops') {
-    return account.config.organization;
+    return account.config.organization
   }
-  return null;
+  return null
 }
 
 /**
  * Get display label for an account (name + context info)
  */
 export function getAccountDisplayLabel(account: Pick<IntegrationAccount, 'name' | 'config'>): string {
-  const parts = [account.name];
+  const parts = [account.name]
 
   if (account.config.type === 'gitlab' && account.config.instanceUrl) {
     try {
-      const url = new URL(account.config.instanceUrl);
+      const url = new URL(account.config.instanceUrl)
       if (url.hostname !== 'gitlab.com') {
-        parts.push(`(${url.hostname})`);
+        parts.push(`(${url.hostname})`)
       }
     } catch {
       // Invalid URL, ignore
     }
   } else if (account.config.type === 'azure-devops' && account.config.organization) {
-    parts.push(`(${account.config.organization})`);
+    parts.push(`(${account.config.organization})`)
   }
 
-  return parts.join(' ');
+  return parts.join(' ')
 }
 
 /**
  * Generate a UUID v4 for account IDs
  */
 export function generateAccountId(): string {
-  return crypto.randomUUID();
+  return crypto.randomUUID()
 }
 
 /**
@@ -279,16 +265,13 @@ export function createGitHubAccount(name: string = ''): IntegrationAccount {
     color: null,
     config: { type: 'github' },
     cachedUser: null,
-  };
+  }
 }
 
 /**
  * Create a new GitLab account with a generated ID
  */
-export function createGitLabAccount(
-  name: string = '',
-  instanceUrl: string = 'https://gitlab.com'
-): IntegrationAccount {
+export function createGitLabAccount(name: string = '', instanceUrl: string = 'https://gitlab.com'): IntegrationAccount {
   return {
     id: generateAccountId(),
     name,
@@ -298,16 +281,13 @@ export function createGitLabAccount(
     color: null,
     config: { type: 'gitlab', instanceUrl },
     cachedUser: null,
-  };
+  }
 }
 
 /**
  * Create a new Azure DevOps account with a generated ID
  */
-export function createAzureDevOpsAccount(
-  name: string = '',
-  organization: string = ''
-): IntegrationAccount {
+export function createAzureDevOpsAccount(name: string = '', organization: string = ''): IntegrationAccount {
   return {
     id: generateAccountId(),
     name,
@@ -317,16 +297,13 @@ export function createAzureDevOpsAccount(
     color: null,
     config: { type: 'azure-devops', organization },
     cachedUser: null,
-  };
+  }
 }
 
 /**
  * Create a new Bitbucket account with a generated ID
  */
-export function createBitbucketAccount(
-  name: string = '',
-  workspace: string = ''
-): IntegrationAccount {
+export function createBitbucketAccount(name: string = '', workspace: string = ''): IntegrationAccount {
   return {
     id: generateAccountId(),
     name,
@@ -336,17 +313,13 @@ export function createBitbucketAccount(
     color: null,
     config: { type: 'bitbucket', workspace },
     cachedUser: null,
-  };
+  }
 }
 
 /**
  * Create a new OIDC (Enterprise SSO) account with a generated ID
  */
-export function createOidcAccount(
-  name: string = '',
-  issuerUrl: string = '',
-  clientId: string = ''
-): IntegrationAccount {
+export function createOidcAccount(name: string = '', issuerUrl: string = '', clientId: string = ''): IntegrationAccount {
   return {
     id: generateAccountId(),
     name,
@@ -356,41 +329,35 @@ export function createOidcAccount(
     color: null,
     config: { type: 'oidc', issuerUrl, clientId },
     cachedUser: null,
-  };
+  }
 }
 
 /**
  * Type guard for GitLab config
  */
-export function isGitLabConfig(
-  config: IntegrationConfig
-): config is { type: 'gitlab'; instanceUrl: string } {
-  return config.type === 'gitlab';
+export function isGitLabConfig(config: IntegrationConfig): config is { type: 'gitlab'; instanceUrl: string } {
+  return config.type === 'gitlab'
 }
 
 /**
  * Type guard for Azure DevOps config
  */
-export function isAzureDevOpsConfig(
-  config: IntegrationConfig
-): config is { type: 'azure-devops'; organization: string } {
-  return config.type === 'azure-devops';
+export function isAzureDevOpsConfig(config: IntegrationConfig): config is { type: 'azure-devops'; organization: string } {
+  return config.type === 'azure-devops'
 }
 
 /**
  * Type guard for Bitbucket config
  */
-export function isBitbucketConfig(
-  config: IntegrationConfig
-): config is { type: 'bitbucket'; workspace: string } {
-  return config.type === 'bitbucket';
+export function isBitbucketConfig(config: IntegrationConfig): config is { type: 'bitbucket'; workspace: string } {
+  return config.type === 'bitbucket'
 }
 
 /**
  * Safely get instance URL from account config
  */
 export function safeGetInstanceUrl(account: IntegrationAccount): string | null {
-  return isGitLabConfig(account.config) ? account.config.instanceUrl : null;
+  return isGitLabConfig(account.config) ? account.config.instanceUrl : null
 }
 
 /**
@@ -398,7 +365,7 @@ export function safeGetInstanceUrl(account: IntegrationAccount): string | null {
  */
 export function safeSetInstanceUrl(account: IntegrationAccount, instanceUrl: string): void {
   if (isGitLabConfig(account.config)) {
-    account.config.instanceUrl = instanceUrl;
+    account.config.instanceUrl = instanceUrl
   }
 }
 
@@ -406,7 +373,7 @@ export function safeSetInstanceUrl(account: IntegrationAccount, instanceUrl: str
  * Safely get organization from account config
  */
 export function safeGetOrganization(account: IntegrationAccount): string | null {
-  return isAzureDevOpsConfig(account.config) ? account.config.organization : null;
+  return isAzureDevOpsConfig(account.config) ? account.config.organization : null
 }
 
 /**
@@ -414,7 +381,7 @@ export function safeGetOrganization(account: IntegrationAccount): string | null 
  */
 export function safeSetOrganization(account: IntegrationAccount, organization: string): void {
   if (isAzureDevOpsConfig(account.config)) {
-    account.config.organization = organization;
+    account.config.organization = organization
   }
 }
 
@@ -422,7 +389,7 @@ export function safeSetOrganization(account: IntegrationAccount, organization: s
  * Safely get workspace from account config
  */
 export function safeGetWorkspace(account: IntegrationAccount): string | null {
-  return isBitbucketConfig(account.config) ? account.config.workspace : null;
+  return isBitbucketConfig(account.config) ? account.config.workspace : null
 }
 
 /**
@@ -430,6 +397,6 @@ export function safeGetWorkspace(account: IntegrationAccount): string | null {
  */
 export function safeSetWorkspace(account: IntegrationAccount, workspace: string): void {
   if (isBitbucketConfig(account.config)) {
-    account.config.workspace = workspace;
+    account.config.workspace = workspace
   }
 }

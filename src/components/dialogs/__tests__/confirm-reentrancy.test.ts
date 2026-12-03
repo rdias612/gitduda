@@ -1,3 +1,12 @@
+import { expect, fixture, html } from '@open-wc/testing'
+import '../gn-worktree-dialog.ts'
+import '../gn-submodule-dialog.ts'
+import '../gn-lfs-dialog.ts'
+import '../gn-remote-dialog.ts'
+import '../gn-workspace-manager-dialog.ts'
+import '../gn-reflog-dialog.ts'
+import '../../sidebar/gn-file-status.ts'
+
 /**
  * Every destructive button must claim its in-flight flag BEFORE its confirm.
  *
@@ -14,45 +23,36 @@
  * of the handler, so the item cannot be clicked a second time.
  */
 
-const invoked: string[] = [];
-let confirmCount = 0;
+const invoked: string[] = []
+let confirmCount = 0
 /** Resolves the pending confirm; while set, confirms hang. */
-let releaseConfirm: (() => void) | null = null;
-let statusEntries: unknown[] = [];
+let releaseConfirm: (() => void) | null = null
+let statusEntries: unknown[] = []
 
-(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
+;(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
   invoke: async (command: string) => {
-    invoked.push(command);
+    invoked.push(command)
     if (command === 'plugin:dialog|message') {
-      confirmCount++;
+      confirmCount++
       if (releaseConfirm) {
-        await new Promise<void>((resolve) => {
-          releaseConfirm = resolve;
-        });
+        await new Promise<void>(resolve => {
+          releaseConfirm = resolve
+        })
       }
-      return 'Ok';
+      return 'Ok'
     }
-    if (command === 'get_status') return statusEntries;
-    if (command === 'get_worktrees') return [];
-    if (command === 'get_submodules') return [];
-    if (command === 'get_remotes') return [];
-    if (command === 'get_workspaces') return [];
+    if (command === 'get_status') return statusEntries
+    if (command === 'get_worktrees') return []
+    if (command === 'get_submodules') return []
+    if (command === 'get_remotes') return []
+    if (command === 'get_workspaces') return []
     if (command === 'get_lfs_status') {
-      return { installed: true, version: '3.0.0', enabled: true, patterns: [] };
+      return { installed: true, version: '3.0.0', enabled: true, patterns: [] }
     }
-    return null;
+    return null
   },
   transformCallback: () => 0,
-};
-
-import { expect, fixture, html } from '@open-wc/testing';
-import '../gn-worktree-dialog.ts';
-import '../gn-submodule-dialog.ts';
-import '../gn-lfs-dialog.ts';
-import '../gn-remote-dialog.ts';
-import '../gn-workspace-manager-dialog.ts';
-import '../gn-reflog-dialog.ts';
-import '../../sidebar/gn-file-status.ts';
+}
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -61,94 +61,84 @@ import '../../sidebar/gn-file-status.ts';
  * Returns how many confirm prompts were raised.
  */
 async function doubleClick(call: () => Promise<void>): Promise<number> {
-  confirmCount = 0;
-  releaseConfirm = () => {};
-  const first = call();
-  await new Promise((r) => setTimeout(r, 10));
-  const second = call();
-  await new Promise((r) => setTimeout(r, 10));
-  const release = releaseConfirm;
-  releaseConfirm = null;
-  release?.();
-  await Promise.all([first, second]);
-  return confirmCount;
+  confirmCount = 0
+  releaseConfirm = () => {}
+  const first = call()
+  await new Promise(r => setTimeout(r, 10))
+  const second = call()
+  await new Promise(r => setTimeout(r, 10))
+  const release = releaseConfirm
+  releaseConfirm = null
+  release?.()
+  await Promise.all([first, second])
+  return confirmCount
 }
 
 describe('destructive buttons claim their guard before the confirm', () => {
   beforeEach(() => {
-    invoked.length = 0;
-    confirmCount = 0;
-    releaseConfirm = null;
-    statusEntries = [];
-  });
+    invoked.length = 0
+    confirmCount = 0
+    releaseConfirm = null
+    statusEntries = []
+  })
 
   it('worktree removal', async () => {
-    const el = await fixture<any>(
-      html`<gn-worktree-dialog ?open=${true} .repositoryPath=${'/repo/a'}></gn-worktree-dialog>`,
-    );
-    await el.updateComplete;
-    const wt = { path: '/repo/a/wt', branch: 'feature', isMain: false, isLocked: false };
+    const el = await fixture<any>(html`<gn-worktree-dialog ?open=${true} .repositoryPath=${'/repo/a'}></gn-worktree-dialog>`)
+    await el.updateComplete
+    const wt = { path: '/repo/a/wt', branch: 'feature', isMain: false, isLocked: false }
 
-    const prompts = await doubleClick(() => el.handleRemove(wt));
+    const prompts = await doubleClick(() => el.handleRemove(wt))
 
-    expect(prompts, 'one prompt for one gesture').to.equal(1);
-    expect(invoked.filter((c) => c === 'remove_worktree').length).to.equal(1);
-  });
+    expect(prompts, 'one prompt for one gesture').to.equal(1)
+    expect(invoked.filter(c => c === 'remove_worktree').length).to.equal(1)
+  })
 
   it('submodule removal', async () => {
-    const el = await fixture<any>(
-      html`<gn-submodule-dialog ?open=${true} .repositoryPath=${'/repo/a'}></gn-submodule-dialog>`,
-    );
-    await el.updateComplete;
-    const sm = { name: 'lib', path: 'lib', url: 'u', status: 'current', headOid: 'a', branch: null, initialized: true };
+    const el = await fixture<any>(html`<gn-submodule-dialog ?open=${true} .repositoryPath=${'/repo/a'}></gn-submodule-dialog>`)
+    await el.updateComplete
+    const sm = { name: 'lib', path: 'lib', url: 'u', status: 'current', headOid: 'a', branch: null, initialized: true }
 
-    const prompts = await doubleClick(() => el.handleRemove(sm));
+    const prompts = await doubleClick(() => el.handleRemove(sm))
 
-    expect(prompts).to.equal(1);
-    expect(invoked.filter((c) => c === 'remove_submodule').length).to.equal(1);
-  });
+    expect(prompts).to.equal(1)
+    expect(invoked.filter(c => c === 'remove_submodule').length).to.equal(1)
+  })
 
   it('LFS prune', async () => {
-    const el = await fixture<any>(
-      html`<gn-lfs-dialog ?open=${true} .repositoryPath=${'/repo/a'}></gn-lfs-dialog>`,
-    );
-    await el.updateComplete;
+    const el = await fixture<any>(html`<gn-lfs-dialog ?open=${true} .repositoryPath=${'/repo/a'}></gn-lfs-dialog>`)
+    await el.updateComplete
 
-    const prompts = await doubleClick(() => el.handlePrune());
+    const prompts = await doubleClick(() => el.handlePrune())
 
     // The warning names an irreversible deletion — showing it twice for one
     // gesture is its own defect, even though the second prune is a no-op.
-    expect(prompts).to.equal(1);
-    expect(invoked.filter((c) => c === 'lfs_prune').length).to.equal(1);
-  });
+    expect(prompts).to.equal(1)
+    expect(invoked.filter(c => c === 'lfs_prune').length).to.equal(1)
+  })
 
   it('remote removal', async () => {
-    const el = await fixture<any>(
-      html`<gn-remote-dialog ?open=${true} .repositoryPath=${'/repo/a'}></gn-remote-dialog>`,
-    );
-    await el.updateComplete;
-    const remote = { name: 'origin', url: 'https://example.com/r.git', pushUrl: null };
+    const el = await fixture<any>(html`<gn-remote-dialog ?open=${true} .repositoryPath=${'/repo/a'}></gn-remote-dialog>`)
+    await el.updateComplete
+    const remote = { name: 'origin', url: 'https://example.com/r.git', pushUrl: null }
 
-    const prompts = await doubleClick(() => el.handleRemove(remote));
+    const prompts = await doubleClick(() => el.handleRemove(remote))
 
-    expect(prompts).to.equal(1);
-    expect(invoked.filter((c) => c === 'remove_remote').length).to.equal(1);
-  });
+    expect(prompts).to.equal(1)
+    expect(invoked.filter(c => c === 'remove_remote').length).to.equal(1)
+  })
 
   it('workspace deletion', async () => {
-    const el = await fixture<any>(
-      html`<gn-workspace-manager-dialog ?open=${true}></gn-workspace-manager-dialog>`,
-    );
-    await el.updateComplete;
-    el.workspaces = [{ id: 'ws1', name: 'Team', repositories: [], color: null, description: '' }];
-    el.selectedWorkspaceId = 'ws1';
-    await el.updateComplete;
+    const el = await fixture<any>(html`<gn-workspace-manager-dialog ?open=${true}></gn-workspace-manager-dialog>`)
+    await el.updateComplete
+    el.workspaces = [{ id: 'ws1', name: 'Team', repositories: [], color: null, description: '' }]
+    el.selectedWorkspaceId = 'ws1'
+    await el.updateComplete
 
-    const prompts = await doubleClick(() => el.handleDelete());
+    const prompts = await doubleClick(() => el.handleDelete())
 
-    expect(prompts).to.equal(1);
-    expect(invoked.filter((c) => c === 'delete_workspace').length).to.equal(1);
-  });
+    expect(prompts).to.equal(1)
+    expect(invoked.filter(c => c === 'delete_workspace').length).to.equal(1)
+  })
 
   it('the file-status discard controls', async () => {
     // The row × and the "Discard" toolbar button stay on screen through the
@@ -157,35 +147,31 @@ describe('destructive buttons claim their guard before the confirm', () => {
     statusEntries = [
       { path: 'untracked.txt', status: 'untracked', isStaged: false, isConflicted: false },
       { path: 'other.txt', status: 'untracked', isStaged: false, isConflicted: false },
-    ];
-    const el = await fixture<any>(
-      html`<gn-file-status .repositoryPath=${'/repo/a'}></gn-file-status>`,
-    );
-    await el.updateComplete;
-    await new Promise((r) => setTimeout(r, 50));
-    el.unstagedFiles = statusEntries;
-    el.selectedFiles = new Set(['untracked.txt', 'other.txt']);
-    await el.updateComplete;
+    ]
+    const el = await fixture<any>(html`<gn-file-status .repositoryPath=${'/repo/a'}></gn-file-status>`)
+    await el.updateComplete
+    await new Promise(r => setTimeout(r, 50))
+    el.unstagedFiles = statusEntries
+    el.selectedFiles = new Set(['untracked.txt', 'other.txt'])
+    await el.updateComplete
 
-    const prompts = await doubleClick(() => el.handleDiscardSelected());
+    const prompts = await doubleClick(() => el.handleDiscardSelected())
 
-    expect(prompts, 'one "permanently delete" prompt, not two').to.equal(1);
-    expect(invoked.filter((c) => c === 'discard_changes').length).to.equal(1);
-  });
+    expect(prompts, 'one "permanently delete" prompt, not two').to.equal(1)
+    expect(invoked.filter(c => c === 'discard_changes').length).to.equal(1)
+  })
 
   it('reflog hard reset', async () => {
     // The one non-context-menu reset surface: its rows stay on screen through
     // the confirm, and a hard reset run twice discards uncommitted work against
     // a branch that has already moved.
-    const el = await fixture<any>(
-      html`<gn-reflog-dialog ?open=${true} .repositoryPath=${'/repo/a'}></gn-reflog-dialog>`,
-    );
-    await el.updateComplete;
-    const entry = { index: 0, oid: 'abc123', shortId: 'abc123', message: 'commit', time: 0 };
+    const el = await fixture<any>(html`<gn-reflog-dialog ?open=${true} .repositoryPath=${'/repo/a'}></gn-reflog-dialog>`)
+    await el.updateComplete
+    const entry = { index: 0, oid: 'abc123', shortId: 'abc123', message: 'commit', time: 0 }
 
-    const prompts = await doubleClick(() => el.handleReset(entry, 'hard'));
+    const prompts = await doubleClick(() => el.handleReset(entry, 'hard'))
 
-    expect(prompts).to.equal(1);
-    expect(invoked.filter((c) => c === 'reset_to_reflog').length).to.equal(1);
-  });
-});
+    expect(prompts).to.equal(1)
+    expect(invoked.filter(c => c === 'reset_to_reflog').length).to.equal(1)
+  })
+})

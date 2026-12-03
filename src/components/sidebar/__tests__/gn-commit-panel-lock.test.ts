@@ -1,3 +1,8 @@
+// ── Imports (after Tauri mock) ─────────────────────────────────────────────
+import { expect, fixture, html } from '@open-wc/testing'
+import '../gn-commit-panel.ts'
+import { releaseRefOp, resetRefOpLocks, tryAcquireRefOp } from '../../../utils/ref-lock.ts'
+
 /**
  * Commit and Amend must wait on the shared working-tree lock.
  *
@@ -11,78 +16,71 @@
  */
 
 // ── Tauri mock (must be set before any imports) ────────────────────────────
-type MockInvoke = (command: string, args?: unknown) => Promise<unknown>;
+type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 
-let cbId = 0;
-const invoked: string[] = [];
+let cbId = 0
+const invoked: string[] = []
 const mockInvoke: MockInvoke = async (command: string) => {
-  invoked.push(command);
-  if (command === 'plugin:notification|is_permission_granted') return false;
-  if (command === 'get_status') return { staged: [], unstaged: [], untracked: [] };
-  return null;
-};
+  invoked.push(command)
+  if (command === 'plugin:notification|is_permission_granted') return false
+  if (command === 'get_status') return { staged: [], unstaged: [], untracked: [] }
+  return null
+}
 
-(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
+;(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
   invoke: mockInvoke,
   transformCallback: () => cbId++,
-};
+}
 
-// ── Imports (after Tauri mock) ─────────────────────────────────────────────
-import { expect, fixture, html } from '@open-wc/testing';
-import '../gn-commit-panel.ts';
-import { tryAcquireRefOp, releaseRefOp, resetRefOpLocks } from '../../../utils/ref-lock.ts';
-
-const REPO_PATH = '/test/repo';
+const REPO_PATH = '/test/repo'
 
 interface Panel extends HTMLElement {
-  updateComplete: Promise<unknown>;
+  updateComplete: Promise<unknown>
 }
 
 async function render(): Promise<Panel> {
-  const el = await fixture<Panel>(html`
-    <gn-commit-panel .repositoryPath=${REPO_PATH} .stagedCount=${2}></gn-commit-panel>
-  `);
-  await el.updateComplete;
-  (el as unknown as { summary: string }).summary = 'a commit message';
-  await el.updateComplete;
-  return el;
+  const el = await fixture<Panel>(html` <gn-commit-panel .repositoryPath=${REPO_PATH} .stagedCount=${2}></gn-commit-panel> `)
+  await el.updateComplete
+  ;(el as unknown as { summary: string }).summary = 'a commit message'
+  await el.updateComplete
+  return el
 }
 
 describe('gn-commit-panel waits on the shared working-tree lock', () => {
   beforeEach(() => {
-    resetRefOpLocks();
-    invoked.length = 0;
-  });
+    resetRefOpLocks()
+    invoked.length = 0
+  })
 
   afterEach(() => {
-    resetRefOpLocks();
-  });
+    resetRefOpLocks()
+  })
 
   it('disables Commit while another surface holds the tree', async () => {
-    const el = await render();
-    const internal = el as unknown as { canCommit: boolean };
+    const el = await render()
+    const internal = el as unknown as { canCommit: boolean }
 
-    expect(internal.canCommit, 'committable while the repo is idle').to.be.true;
+    expect(internal.canCommit, 'committable while the repo is idle').to.be.true
 
-    tryAcquireRefOp(REPO_PATH);
-    await el.updateComplete;
-    expect(internal.canCommit, 'a rebase or reset elsewhere must block a commit').to.be.false;
+    tryAcquireRefOp(REPO_PATH)
+    await el.updateComplete
+    expect(internal.canCommit, 'a rebase or reset elsewhere must block a commit').to.be.false
 
-    releaseRefOp(REPO_PATH);
-    await el.updateComplete;
-    expect(internal.canCommit, 'and the release must revive it').to.be.true;
-  });
+    releaseRefOp(REPO_PATH)
+    await el.updateComplete
+    expect(internal.canCommit, 'and the release must revive it').to.be.true
+  })
 
   it('refuses to commit even if the gate is bypassed', async () => {
-    const el = await render();
-    tryAcquireRefOp(REPO_PATH);
+    const el = await render()
+    tryAcquireRefOp(REPO_PATH)
 
-    invoked.length = 0;
-    await (el as unknown as { handleCommit: () => Promise<void> }).handleCommit();
+    invoked.length = 0
+    await (el as unknown as { handleCommit: () => Promise<void> }).handleCommit()
 
     expect(
-      invoked.filter((c) => c === 'create_commit'),
-      'no commit may run against a tree another operation is rewriting'
-    ).to.have.length(0);
-  });
-});
+      invoked.filter(c => c === 'create_commit'),
+      'no commit may run against a tree another operation is rewriting',
+    ).to.have.length(0)
+  })
+})

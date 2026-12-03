@@ -44,15 +44,15 @@
  *     lives in some other module reaches the crate unseen.
  */
 
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { dirname, join, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const CRATE_SRC = join(REPO_ROOT, 'src-tauri/src');
+export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+export const CRATE_SRC = join(REPO_ROOT, 'src-tauri/src')
 
 /** The module that owns the policy; the gate set is derived from it. */
-export const SECURITY_FILE = 'src-tauri/src/services/security.rs';
+export const SECURITY_FILE = 'src-tauri/src/services/security.rs'
 
 /**
  * The bottom of the gate: the policy readers every other gate is built on.
@@ -60,27 +60,27 @@ export const SECURITY_FILE = 'src-tauri/src/services/security.rs';
  * the judgement itself. Anything in `security.rs` that reaches one of these
  * is a gate, and that is worked out from the source — see `deriveGateNames`.
  */
-export const GATE_ROOTS = ['global', 'check', 'check_remote'];
+export const GATE_ROOTS = ['global', 'check', 'check_remote']
 
 /**
  * What holding the lock looks like in a test body. `TestRepo` takes the reader
  * guard in its constructor; the `test_support` guards are the reader
  * (`no_policy`) and the writers (`offline`, `allowlist`, `with`).
  */
-export const LOCK_PATTERN = /\b(?:test_support::\w+|no_policy|TestRepo::\w+)\s*\(/;
+export const LOCK_PATTERN = /\b(?:test_support::\w+|no_policy|TestRepo::\w+)\s*\(/
 
 /** Every `.rs` file under `src-tauri/src`, repo-relative, sorted. */
 export function listRustFiles(dir = CRATE_SRC) {
-  const out = [];
-  const walk = (d) => {
+  const out = []
+  const walk = d => {
     for (const entry of readdirSync(d).sort()) {
-      const full = join(d, entry);
-      if (statSync(full).isDirectory()) walk(full);
-      else if (entry.endsWith('.rs')) out.push(relative(REPO_ROOT, full).split(sep).join('/'));
+      const full = join(d, entry)
+      if (statSync(full).isDirectory()) walk(full)
+      else if (entry.endsWith('.rs')) out.push(relative(REPO_ROOT, full).split(sep).join('/'))
     }
-  };
-  walk(dir);
-  return out;
+  }
+  walk(dir)
+  return out
 }
 
 /**
@@ -89,60 +89,60 @@ export function listRustFiles(dir = CRATE_SRC) {
  * newlines), so offsets and line numbers stay valid.
  */
 export function stripNonCode(source) {
-  let out = '';
-  let i = 0;
-  const n = source.length;
-  const blank = (s) => s.replace(/[^\n]/g, ' ');
+  let out = ''
+  let i = 0
+  const n = source.length
+  const blank = s => s.replace(/[^\n]/g, ' ')
   while (i < n) {
-    const c = source[i];
-    const next = source[i + 1];
+    const c = source[i]
+    const next = source[i + 1]
     if (c === '/' && next === '/') {
-      const end = source.indexOf('\n', i);
-      const stop = end === -1 ? n : end;
-      out += blank(source.slice(i, stop));
-      i = stop;
+      const end = source.indexOf('\n', i)
+      const stop = end === -1 ? n : end
+      out += blank(source.slice(i, stop))
+      i = stop
     } else if (c === '/' && next === '*') {
       // Rust block comments nest.
-      let depth = 0;
-      let j = i;
+      let depth = 0
+      let j = i
       do {
         if (source.startsWith('/*', j)) {
-          depth += 1;
-          j += 2;
+          depth += 1
+          j += 2
         } else if (source.startsWith('*/', j)) {
-          depth -= 1;
-          j += 2;
+          depth -= 1
+          j += 2
         } else {
-          j += 1;
+          j += 1
         }
-      } while (depth > 0 && j < n);
-      out += blank(source.slice(i, j));
-      i = j;
+      } while (depth > 0 && j < n)
+      out += blank(source.slice(i, j))
+      i = j
     } else if (c === 'r' && /^r#*"/.test(source.slice(i, i + 8))) {
-      const hashes = source.slice(i + 1).match(/^#*/)[0];
-      const open = i + 1 + hashes.length;
-      const close = source.indexOf(`"${hashes}`, open + 1);
-      const stop = close === -1 ? n : close + 1 + hashes.length;
-      out += blank(source.slice(i, stop));
-      i = stop;
+      const hashes = source.slice(i + 1).match(/^#*/)[0]
+      const open = i + 1 + hashes.length
+      const close = source.indexOf(`"${hashes}`, open + 1)
+      const stop = close === -1 ? n : close + 1 + hashes.length
+      out += blank(source.slice(i, stop))
+      i = stop
     } else if (c === 'b' && next === '"') {
-      i += 1;
+      i += 1
     } else if (c === '"') {
-      let j = i + 1;
-      while (j < n && source[j] !== '"') j += source[j] === '\\' ? 2 : 1;
-      out += blank(source.slice(i, j + 1));
-      i = j + 1;
+      let j = i + 1
+      while (j < n && source[j] !== '"') j += source[j] === '\\' ? 2 : 1
+      out += blank(source.slice(i, j + 1))
+      i = j + 1
     } else if (c === "'" && (source[i + 2] === "'" || (next === '\\' && /^'\\(?:.|u\{[0-9a-fA-F]+\})'/.test(source.slice(i, i + 14))))) {
-      const m = source.slice(i).match(/^'(?:[^'\\]|\\(?:.|u\{[0-9a-fA-F]+\}))'/);
-      const len = m ? m[0].length : 3;
-      out += blank(source.slice(i, i + len));
-      i += len;
+      const m = source.slice(i).match(/^'(?:[^'\\]|\\(?:.|u\{[0-9a-fA-F]+\}))'/)
+      const len = m ? m[0].length : 3
+      out += blank(source.slice(i, i + len))
+      i += len
     } else {
-      out += c;
-      i += 1;
+      out += c
+      i += 1
     }
   }
-  return out;
+  return out
 }
 
 /**
@@ -150,44 +150,44 @@ export function stripNonCode(source) {
  * attributes written immediately above it.
  */
 export function extractFunctions(source, file) {
-  const code = stripNonCode(source);
-  const implRanges = blockRanges(code, /\bimpl\b/g);
-  const fns = [];
-  const header = /(?:^|[^\w])(?:pub(?:\([^)]*\))?\s+)?(?:const\s+|async\s+|unsafe\s+|extern\s+"[^"]*"\s+)*fn\s+([A-Za-z_]\w*)/g;
-  let match;
+  const code = stripNonCode(source)
+  const implRanges = blockRanges(code, /\bimpl\b/g)
+  const fns = []
+  const header = /(?:^|[^\w])(?:pub(?:\([^)]*\))?\s+)?(?:const\s+|async\s+|unsafe\s+|extern\s+"[^"]*"\s+)*fn\s+([A-Za-z_]\w*)/g
+  let match
   while ((match = header.exec(code)) !== null) {
-    const name = match[1];
-    const start = match.index + match[0].indexOf('fn ');
+    const name = match[1]
+    const start = match.index + match[0].indexOf('fn ')
     // Where `pub`/`async`/... begin: the attributes sit directly above that.
-    const headerStart = match.index + (/^\w/.test(match[0]) ? 0 : 1);
+    const headerStart = match.index + (/^\w/.test(match[0]) ? 0 : 1)
     // The body opens at the first `{` after the signature. `where` clauses
     // and return types never contain a bare `{`.
-    let open = code.indexOf('{', header.lastIndex);
-    const semicolon = code.indexOf(';', header.lastIndex);
-    if (open === -1 || (semicolon !== -1 && semicolon < open)) continue; // a trait method declaration
-    let depth = 0;
-    let j = open;
+    let open = code.indexOf('{', header.lastIndex)
+    const semicolon = code.indexOf(';', header.lastIndex)
+    if (open === -1 || (semicolon !== -1 && semicolon < open)) continue // a trait method declaration
+    let depth = 0
+    let j = open
     for (; j < code.length; j += 1) {
-      if (code[j] === '{') depth += 1;
+      if (code[j] === '{') depth += 1
       else if (code[j] === '}') {
-        depth -= 1;
-        if (depth === 0) break;
+        depth -= 1
+        if (depth === 0) break
       }
     }
-    const body = code.slice(open, j + 1);
+    const body = code.slice(open, j + 1)
     // Attributes: contiguous `#[...]` lines directly above the header.
-    const before = code.slice(0, headerStart);
-    const attrs = [];
-    const attrPattern = /#\[[^\]]*\]\s*$/;
-    let tail = before;
+    const before = code.slice(0, headerStart)
+    const attrs = []
+    const attrPattern = /#\[[^\]]*\]\s*$/
+    let tail = before
     for (;;) {
-      const a = tail.match(attrPattern);
-      if (!a) break;
-      attrs.unshift(a[0].trim());
-      tail = tail.slice(0, a.index);
+      const a = tail.match(attrPattern)
+      if (!a) break
+      attrs.unshift(a[0].trim())
+      tail = tail.slice(0, a.index)
     }
-    const line = code.slice(0, start).split('\n').length;
-    const isMethod = implRanges.some(([from, to]) => start > from && start < to);
+    const line = code.slice(0, start).split('\n').length
+    const isMethod = implRanges.some(([from, to]) => start > from && start < to)
     fns.push({
       name,
       file,
@@ -197,55 +197,55 @@ export function extractFunctions(source, file) {
       attrs,
       isMethod,
       isPub: /\bpub\b/.test(match[0]),
-      isTest: attrs.some((a) => /^#\[(?:tokio::)?test\b/.test(a)),
-    });
-    header.lastIndex = open;
+      isTest: attrs.some(a => /^#\[(?:tokio::)?test\b/.test(a)),
+    })
+    header.lastIndex = open
   }
-  return fns;
+  return fns
 }
 
 /** `[open, close]` offsets of the brace block that follows each match of `keyword`. */
 function blockRanges(code, keyword) {
-  const ranges = [];
-  let m;
+  const ranges = []
+  let m
   while ((m = keyword.exec(code)) !== null) {
-    const open = code.indexOf('{', m.index);
-    if (open === -1) break;
-    let depth = 0;
-    let j = open;
+    const open = code.indexOf('{', m.index)
+    if (open === -1) break
+    let depth = 0
+    let j = open
     for (; j < code.length; j += 1) {
-      if (code[j] === '{') depth += 1;
+      if (code[j] === '{') depth += 1
       else if (code[j] === '}') {
-        depth -= 1;
-        if (depth === 0) break;
+        depth -= 1
+        if (depth === 0) break
       }
     }
-    ranges.push([open, j]);
-    keyword.lastIndex = open;
+    ranges.push([open, j])
+    keyword.lastIndex = open
   }
-  return ranges;
+  return ranges
 }
 
 /** `[open, close]` offsets of every `#[cfg(test)] mod ... { ... }` block. */
 function cfgTestRanges(code) {
-  const ranges = [];
-  const re = /#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{/g;
-  let m;
+  const ranges = []
+  const re = /#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{/g
+  let m
   while ((m = re.exec(code)) !== null) {
-    const open = m.index + m[0].length - 1;
-    let depth = 0;
-    let j = open;
+    const open = m.index + m[0].length - 1
+    let depth = 0
+    let j = open
     for (; j < code.length; j += 1) {
-      if (code[j] === '{') depth += 1;
+      if (code[j] === '{') depth += 1
       else if (code[j] === '}') {
-        depth -= 1;
-        if (depth === 0) break;
+        depth -= 1
+        if (depth === 0) break
       }
     }
-    ranges.push([open, j]);
-    re.lastIndex = open;
+    ranges.push([open, j])
+    re.lastIndex = open
   }
-  return ranges;
+  return ranges
 }
 
 /**
@@ -263,41 +263,39 @@ function cfgTestRanges(code) {
  * holding the lock looks like, not what reaching the gate looks like.
  */
 export function deriveGateNames(source, file = SECURITY_FILE) {
-  const code = stripNonCode(source);
-  const testRanges = cfgTestRanges(code);
-  const inTest = (offset) => testRanges.some(([from, to]) => offset > from && offset < to);
-  const fns = extractFunctions(source, file).filter((fn) => !inTest(fn.start));
-  const reached = new Set(GATE_ROOTS.filter((root) => fns.some((fn) => fn.name === root)));
-  let changed = true;
+  const code = stripNonCode(source)
+  const testRanges = cfgTestRanges(code)
+  const inTest = offset => testRanges.some(([from, to]) => offset > from && offset < to)
+  const fns = extractFunctions(source, file).filter(fn => !inTest(fn.start))
+  const reached = new Set(GATE_ROOTS.filter(root => fns.some(fn => fn.name === root)))
+  let changed = true
   while (changed) {
-    changed = false;
+    changed = false
     for (const fn of fns) {
-      if (reached.has(fn.name)) continue;
-      const calls = /(\.)?(?:[A-Za-z_]\w*::)?([A-Za-z_]\w*)\s*(?:::<[^>]*>\s*)?\(/g;
-      let m;
+      if (reached.has(fn.name)) continue
+      const calls = /(\.)?(?:[A-Za-z_]\w*::)?([A-Za-z_]\w*)\s*(?:::<[^>]*>\s*)?\(/g
+      let m
       while ((m = calls.exec(fn.body)) !== null) {
-        if (m[1] === '.') continue; // a method call is never one of these free fns
-        if (!reached.has(m[2])) continue;
-        reached.add(fn.name);
-        changed = true;
-        break;
+        if (m[1] === '.') continue // a method call is never one of these free fns
+        if (!reached.has(m[2])) continue
+        reached.add(fn.name)
+        changed = true
+        break
       }
     }
   }
-  return new Set(
-    fns.filter((fn) => fn.isPub && !fn.isMethod && reached.has(fn.name)).map((fn) => fn.name)
-  );
+  return new Set(fns.filter(fn => fn.isPub && !fn.isMethod && reached.has(fn.name)).map(fn => fn.name))
 }
 
 /**
  * The gate itself: every reader of the global policy exported by
  * `security.rs`, derived from that file.
  */
-export const GATE_NAMES = deriveGateNames(readFileSync(join(REPO_ROOT, SECURITY_FILE), 'utf8'));
+export const GATE_NAMES = deriveGateNames(readFileSync(join(REPO_ROOT, SECURITY_FILE), 'utf8'))
 
 /** The gate named through its module (`security::guard_url(`) or an alias of it. */
 export function gatePattern(names = GATE_NAMES, modules = ['security']) {
-  return new RegExp(`\\b(?:${[...modules].join('|')})::(?:${[...names].join('|')})\\s*\\(`);
+  return new RegExp(`\\b(?:${[...modules].join('|')})::(?:${[...names].join('|')})\\s*\\(`)
 }
 
 /**
@@ -305,23 +303,23 @@ export function gatePattern(names = GATE_NAMES, modules = ['security']) {
  * for callers with no file context; [`gatePatternFor`] also sees the names a
  * file's `use` statements let it call unqualified.
  */
-export const GATE_PATTERN = gatePattern();
+export const GATE_PATTERN = gatePattern()
 
 /** Split a `use` brace group on its top-level commas. */
 function splitUseGroup(group) {
-  const items = [];
-  let depth = 0;
-  let current = '';
+  const items = []
+  let depth = 0
+  let current = ''
   for (const c of group) {
-    if (c === '{') depth += 1;
-    else if (c === '}') depth -= 1;
+    if (c === '{') depth += 1
+    else if (c === '}') depth -= 1
     if (c === ',' && depth === 0) {
-      items.push(current);
-      current = '';
-    } else current = `${current}${c}`;
+      items.push(current)
+      current = ''
+    } else current = `${current}${c}`
   }
-  items.push(current);
-  return items;
+  items.push(current)
+  return items
 }
 
 /**
@@ -333,36 +331,36 @@ function splitUseGroup(group) {
  * A glob (`use ...::security::*`) names nothing and is a declared blind spot.
  */
 export function importedGateNames(source, names = GATE_NAMES) {
-  const code = stripNonCode(source);
-  const direct = new Set();
-  const modules = new Set(['security']);
-  const useStatements = /\buse\s+([^;{]*(?:\{[^;]*\})?[^;]*);/g;
-  let m;
+  const code = stripNonCode(source)
+  const direct = new Set()
+  const modules = new Set(['security'])
+  const useStatements = /\buse\s+([^;{]*(?:\{[^;]*\})?[^;]*);/g
+  let m
   while ((m = useStatements.exec(code)) !== null) {
-    const body = m[1].replace(/\s+/g, ' ').trim();
-    const alias = body.match(/(?:^|::)security as (\w+)$/);
+    const body = m[1].replace(/\s+/g, ' ').trim()
+    const alias = body.match(/(?:^|::)security as (\w+)$/)
     if (alias) {
-      modules.add(alias[1]);
-      continue;
+      modules.add(alias[1])
+      continue
     }
-    const braced = body.match(/(?:^|::)security::\{(.*)\}$/);
-    const single = body.match(/(?:^|::)security::(\w+(?: as \w+)?)$/);
-    if (!braced && !single) continue;
+    const braced = body.match(/(?:^|::)security::\{(.*)\}$/)
+    const single = body.match(/(?:^|::)security::(\w+(?: as \w+)?)$/)
+    if (!braced && !single) continue
     for (const raw of braced ? splitUseGroup(braced[1]) : [single[1]]) {
-      const item = raw.trim().match(/^(\w+)(?: as (\w+))?$/);
-      if (item && names.has(item[1])) direct.add(item[2] ?? item[1]);
+      const item = raw.trim().match(/^(\w+)(?: as (\w+))?$/)
+      if (item && names.has(item[1])) direct.add(item[2] ?? item[1])
     }
   }
-  return { direct, modules };
+  return { direct, modules }
 }
 
 /** Everything `file` can spell the gate as, as one pattern. */
 export function gatePatternFor(source, names = GATE_NAMES) {
-  const { direct, modules } = importedGateNames(source, names);
-  const alternatives = [gatePattern(names, modules).source];
+  const { direct, modules } = importedGateNames(source, names)
+  const alternatives = [gatePattern(names, modules).source]
   // Not after `.` or `::`: a method or another module's same-named function.
-  if (direct.size > 0) alternatives.push(`(?:^|[^\\w:.])(?:${[...direct].join('|')})\\s*\\(`);
-  return new RegExp(alternatives.join('|'));
+  if (direct.size > 0) alternatives.push(`(?:^|[^\\w:.])(?:${[...direct].join('|')})\\s*\\(`)
+  return new RegExp(alternatives.join('|'))
 }
 
 /**
@@ -377,38 +375,38 @@ export function gatePatternFor(source, names = GATE_NAMES) {
  * read; without it only module-qualified calls to the gate are seen.
  */
 export function gatedFunctions(fnsByFile, sourcesByFile = new Map()) {
-  const all = [...fnsByFile.values()].flat();
-  const gateIn = new Map();
+  const all = [...fnsByFile.values()].flat()
+  const gateIn = new Map()
   for (const file of fnsByFile.keys()) {
-    const source = sourcesByFile.get(file);
-    gateIn.set(file, source === undefined ? GATE_PATTERN : gatePatternFor(source));
+    const source = sourcesByFile.get(file)
+    gateIn.set(file, source === undefined ? GATE_PATTERN : gatePatternFor(source))
   }
-  const byName = new Map();
+  const byName = new Map()
   for (const fn of all) {
-    if (!byName.has(fn.name)) byName.set(fn.name, []);
-    byName.get(fn.name).push(fn);
+    if (!byName.has(fn.name)) byName.set(fn.name, [])
+    byName.get(fn.name).push(fn)
   }
-  const key = (fn) => `${fn.file}::${fn.name}`;
-  const gated = new Map();
+  const key = fn => `${fn.file}::${fn.name}`
+  const gated = new Map()
   for (const fn of all) {
     if ((gateIn.get(fn.file) ?? GATE_PATTERN).test(fn.body)) {
-      gated.set(key(fn), { fn, via: 'the gate itself' });
+      gated.set(key(fn), { fn, via: 'the gate itself' })
     }
   }
 
-  let changed = true;
+  let changed = true
   while (changed) {
-    changed = false;
+    changed = false
     for (const fn of all) {
-      if (gated.has(key(fn))) continue;
-      const callee = callsAnyGated(fn, byName, gated);
+      if (gated.has(key(fn))) continue
+      const callee = callsAnyGated(fn, byName, gated)
       if (callee) {
-        gated.set(key(fn), { fn, via: callee });
-        changed = true;
+        gated.set(key(fn), { fn, via: callee })
+        changed = true
       }
     }
   }
-  return gated;
+  return gated
 }
 
 /**
@@ -418,42 +416,69 @@ export function gatedFunctions(fnsByFile, sourcesByFile = new Map()) {
  * a `Type::name(` call, never through `.name(`.
  */
 export const AMBIGUOUS_METHOD_NAMES = new Set([
-  'output', 'status', 'spawn', 'push', 'get', 'set', 'new', 'default', 'run', 'send', 'wait',
-  'start', 'stop', 'close', 'open', 'read', 'write', 'load', 'save', 'init', 'call', 'next',
-  'clone', 'insert', 'remove', 'update', 'check', 'fetch', 'pull', 'clear', 'reset', 'refresh',
-]);
+  'output',
+  'status',
+  'spawn',
+  'push',
+  'get',
+  'set',
+  'new',
+  'default',
+  'run',
+  'send',
+  'wait',
+  'start',
+  'stop',
+  'close',
+  'open',
+  'read',
+  'write',
+  'load',
+  'save',
+  'init',
+  'call',
+  'next',
+  'clone',
+  'insert',
+  'remove',
+  'update',
+  'check',
+  'fetch',
+  'pull',
+  'clear',
+  'reset',
+  'refresh',
+])
 
 /** The name of a gated function `fn` calls, with how, or null. */
 function callsAnyGated(fn, byName, gated) {
-  const callPattern = /(\.)?(?:([A-Za-z_]\w*)::)?([A-Za-z_]\w*)\s*(?:::<[^>]*>\s*)?\(/g;
-  let m;
+  const callPattern = /(\.)?(?:([A-Za-z_]\w*)::)?([A-Za-z_]\w*)\s*(?:::<[^>]*>\s*)?\(/g
+  let m
   while ((m = callPattern.exec(fn.body)) !== null) {
-    const [, dot, qualifier, name] = m;
-    const candidates = byName.get(name);
-    if (!candidates) continue;
-    const module = (f) => f.file.replace(/\.rs$/, '').split('/').pop();
+    const [, dot, qualifier, name] = m
+    const candidates = byName.get(name)
+    if (!candidates) continue
+    const module = f => f.file.replace(/\.rs$/, '').split('/').pop()
     for (const candidate of candidates) {
-      if (!gated.has(`${candidate.file}::${candidate.name}`)) continue;
-      const unique = candidates.length === 1;
-      const sameFile = candidate.file === fn.file;
-      const qualified = qualifier !== undefined && qualifier === module(candidate);
-      const methodCall = dot === '.';
-      let followed;
+      if (!gated.has(`${candidate.file}::${candidate.name}`)) continue
+      const unique = candidates.length === 1
+      const sameFile = candidate.file === fn.file
+      const qualified = qualifier !== undefined && qualifier === module(candidate)
+      const methodCall = dot === '.'
+      let followed
       if (candidate.isMethod) {
         // `service.name(` for a name only this crate's impls define, or any
         // `.name(` in the file that defines it — unless std defines it too,
         // in which case only a `Type::name(` call is followed.
-        followed = methodCall
-          ? !AMBIGUOUS_METHOD_NAMES.has(name) && (unique || sameFile)
-          : unique || sameFile || qualified;
+        followed = methodCall ? !AMBIGUOUS_METHOD_NAMES.has(name) && (unique || sameFile) : unique || sameFile || qualified
       } else {
         // A free function is never called with `.name(`.
-        followed = !methodCall && (unique || sameFile || qualified);
+        followed = !methodCall && (unique || sameFile || qualified)
       }
-      if (followed) return `${candidate.name} (${candidate.file}:${candidate.line})`;
+      if (followed) return `${candidate.name} (${candidate.file}:${candidate.line})`
     }
   }
-  return null;
+  return null
 }
 
 /**
@@ -462,17 +487,17 @@ function callsAnyGated(fn, byName, gated) {
  * mentions one of the lock-taking calls.
  */
 export function holdsLock(fn, fnsInFile, seen = new Set(), lockPattern = LOCK_PATTERN) {
-  if (lockPattern.test(fn.body)) return true;
-  seen.add(fn.name);
-  const callPattern = /(?:^|[^\w:])([A-Za-z_]\w*)\s*\(/g;
-  let m;
+  if (lockPattern.test(fn.body)) return true
+  seen.add(fn.name)
+  const callPattern = /(?:^|[^\w:])([A-Za-z_]\w*)\s*\(/g
+  let m
   while ((m = callPattern.exec(fn.body)) !== null) {
-    const callee = fnsInFile.find((f) => f.name === m[1]);
+    const callee = fnsInFile.find(f => f.name === m[1])
     if (callee && !seen.has(callee.name) && holdsLock(callee, fnsInFile, seen, lockPattern)) {
-      return true;
+      return true
     }
   }
-  return false;
+  return false
 }
 
 /**
@@ -480,52 +505,52 @@ export function holdsLock(fn, fnsInFile, seen = new Set(), lockPattern = LOCK_PA
  * Each entry names the test, where it is, and the call that reaches the gate.
  */
 export function findUnlockedTests(files = listRustFiles(), lockPattern = LOCK_PATTERN) {
-  const fnsByFile = new Map();
-  const sourcesByFile = new Map();
+  const fnsByFile = new Map()
+  const sourcesByFile = new Map()
   for (const file of files) {
-    const source = readFileSync(join(REPO_ROOT, file), 'utf8');
-    sourcesByFile.set(file, source);
-    fnsByFile.set(file, extractFunctions(source, file));
+    const source = readFileSync(join(REPO_ROOT, file), 'utf8')
+    sourcesByFile.set(file, source)
+    fnsByFile.set(file, extractFunctions(source, file))
   }
-  const gated = gatedFunctions(fnsByFile, sourcesByFile);
-  const byName = new Map();
+  const gated = gatedFunctions(fnsByFile, sourcesByFile)
+  const byName = new Map()
   for (const fn of [...fnsByFile.values()].flat()) {
-    if (!byName.has(fn.name)) byName.set(fn.name, []);
-    byName.get(fn.name).push(fn);
+    if (!byName.has(fn.name)) byName.set(fn.name, [])
+    byName.get(fn.name).push(fn)
   }
-  const unlocked = [];
-  const exposed = [];
+  const unlocked = []
+  const exposed = []
   for (const [file, fns] of fnsByFile) {
     for (const fn of fns) {
-      if (!fn.isTest) continue;
-      const via = gated.has(`${file}::${fn.name}`) ? gated.get(`${file}::${fn.name}`).via : null;
-      if (!via) continue;
-      const entry = { file, line: fn.line, name: fn.name, via };
-      exposed.push(entry);
-      if (!holdsLock(fn, fns, new Set(), lockPattern)) unlocked.push(entry);
+      if (!fn.isTest) continue
+      const via = gated.has(`${file}::${fn.name}`) ? gated.get(`${file}::${fn.name}`).via : null
+      if (!via) continue
+      const entry = { file, line: fn.line, name: fn.name, via }
+      exposed.push(entry)
+      if (!holdsLock(fn, fns, new Set(), lockPattern)) unlocked.push(entry)
     }
   }
-  return { exposed, unlocked, gated };
+  return { exposed, unlocked, gated }
 }
 
 export function formatUnlocked(unlocked) {
-  return unlocked.map((t) => `  ${t.file}:${t.line} ${t.name}  (reaches the gate via ${t.via})`).join('\n');
+  return unlocked.map(t => `  ${t.file}:${t.line} ${t.name}  (reaches the gate via ${t.via})`).join('\n')
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { exposed, unlocked } = findUnlockedTests();
-  const perFile = new Map();
+  const { exposed, unlocked } = findUnlockedTests()
+  const perFile = new Map()
   for (const t of exposed) {
-    const row = perFile.get(t.file) ?? { exposed: 0, unlocked: 0 };
-    row.exposed += 1;
-    perFile.set(t.file, row);
+    const row = perFile.get(t.file) ?? { exposed: 0, unlocked: 0 }
+    row.exposed += 1
+    perFile.set(t.file, row)
   }
-  for (const t of unlocked) perFile.get(t.file).unlocked += 1;
+  for (const t of unlocked) perFile.get(t.file).unlocked += 1
   for (const [file, row] of [...perFile].sort()) {
-    console.log(`${file}: ${row.exposed} tests reach the gate, ${row.unlocked} without the lock`);
+    console.log(`${file}: ${row.exposed} tests reach the gate, ${row.unlocked} without the lock`)
   }
   if (unlocked.length > 0) {
-    console.log(`\nUnlocked:\n${formatUnlocked(unlocked)}`);
-    process.exitCode = 1;
+    console.log(`\nUnlocked:\n${formatUnlocked(unlocked)}`)
+    process.exitCode = 1
   }
 }

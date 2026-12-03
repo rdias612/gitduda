@@ -3,22 +3,18 @@
  * Provides UI for git bisect binary search to find bug-introducing commits
  */
 
-import { html, css } from 'lit';
-import { customElement, state } from 'lit/decorators.js';
-import { sharedStyles } from '../../styles/shared-styles.ts';
-import * as gitService from '../../services/git.service.ts';
-import type { BisectStatus, CulpritCommit } from '../../services/git.service.ts';
-import type { Commit } from '../../types/git.types.ts';
-import { pushOverlay, removeOverlay, isTopOverlay } from '../../utils/overlay-stack.ts';
-import { showConfirm } from '../../services/dialog.service.ts';
-import {
-  tryAcquireRefOp,
-  releaseRefOp,
-  RefLockController,
-} from '../../utils/ref-lock.ts';
-import { GnRepoScopedDialogBase } from './gn-repo-scoped-dialog-base.ts';
+import { css, html } from 'lit'
+import { customElement, state } from 'lit/decorators.js'
+import { showConfirm } from '../../services/dialog.service.ts'
+import * as gitService from '../../services/git.service.ts'
+import type { BisectStatus, CulpritCommit } from '../../services/git.service.ts'
+import { sharedStyles } from '../../styles/shared-styles.ts'
+import type { Commit } from '../../types/git.types.ts'
+import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
+import { RefLockController, releaseRefOp, tryAcquireRefOp } from '../../utils/ref-lock.ts'
+import { GnRepoScopedDialogBase } from './gn-repo-scoped-dialog-base.ts'
 
-type BisectStep = 'setup' | 'in-progress' | 'complete';
+type BisectStep = 'setup' | 'in-progress' | 'complete'
 
 @customElement('gn-bisect-dialog')
 export class GnBisectDialog extends GnRepoScopedDialogBase {
@@ -426,7 +422,7 @@ export class GnBisectDialog extends GnRepoScopedDialogBase {
         color: var(--color-text-secondary);
       }
     `,
-  ];
+  ]
 
   /**
    * Observe the shared working-tree lock, not just claim it.
@@ -436,17 +432,17 @@ export class GnBisectDialog extends GnRepoScopedDialogBase {
    * checkout, reset or gc ran elsewhere they stayed lit and did nothing except
    * raise a refusal toast.
    */
-  private lock = new RefLockController(this, () => this.repositoryPath);
+  private lock = new RefLockController(this, () => this.repositoryPath)
 
-  @state() private step: BisectStep = 'setup';
-  @state() private status: BisectStatus | null = null;
-  @state() private culprit: CulpritCommit | null = null;
-  @state() private badCommitInput = '';
-  @state() private goodCommitInput = '';
-  @state() private loading = false;
-  @state() private error = '';
-  @state() private message = '';
-  @state() private currentCommitInfo: Commit | null = null;
+  @state() private step: BisectStep = 'setup'
+  @state() private status: BisectStatus | null = null
+  @state() private culprit: CulpritCommit | null = null
+  @state() private badCommitInput = ''
+  @state() private goodCommitInput = ''
+  @state() private loading = false
+  @state() private error = ''
+  @state() private message = ''
+  @state() private currentCommitInfo: Commit | null = null
 
   /**
    * This dialog renders its own overlay rather than using gn-modal, so it got
@@ -457,31 +453,35 @@ export class GnBisectDialog extends GnRepoScopedDialogBase {
   private handleKeyDown = (e: KeyboardEvent): void => {
     // Only the topmost overlay owns Escape: every dialog listens on
     // `document`, so without this one keypress ran all of them.
-    if (!this.open || !isTopOverlay(this)) return;
+    if (!this.open || !isTopOverlay(this)) return
     if (e.key === 'Escape' && !this.loading) {
-      this.handleClose();
+      this.handleClose()
     }
-  };
+  }
 
   async connectedCallback(): Promise<void> {
-    super.connectedCallback();
-    document.addEventListener('keydown', this.handleKeyDown);
+    super.connectedCallback()
+    document.addEventListener('keydown', this.handleKeyDown)
     if (this.open) {
-      await this.checkBisectStatus();
+      await this.checkBisectStatus()
     }
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    removeOverlay(this);
-    document.removeEventListener('keydown', this.handleKeyDown);
+    super.disconnectedCallback()
+    removeOverlay(this)
+    document.removeEventListener('keydown', this.handleKeyDown)
   }
 
   override async updated(changedProperties: Map<string, unknown>): Promise<void> {
-    super.updated(changedProperties);
+    super.updated(changedProperties)
     // Announce/withdraw overlay ownership of Escape.
     if (changedProperties.has('open')) {
-      if (this.open) { pushOverlay(this); } else { removeOverlay(this); }
+      if (this.open) {
+        pushOverlay(this)
+      } else {
+        removeOverlay(this)
+      }
     }
     // `repositoryPath` is live-bound to the ACTIVE repository, and repo
     // switching (Ctrl+Tab / Ctrl+1-9) is a document-level shortcut that fires
@@ -491,45 +491,45 @@ export class GnBisectDialog extends GnRepoScopedDialogBase {
     // the user is not looking at.
     if (this.open && (changedProperties.has('open') || changedProperties.has('repositoryPath'))) {
       if (changedProperties.has('repositoryPath')) {
-        this.resetSessionState();
+        this.resetSessionState()
       }
-      await this.checkBisectStatus();
+      await this.checkBisectStatus()
     }
   }
 
   /** Drop every field describing the previous repository's session. */
   private resetSessionState(): void {
-    this.step = 'setup';
-    this.status = null;
-    this.culprit = null;
-    this.currentCommitInfo = null;
-    this.badCommitInput = '';
-    this.goodCommitInput = '';
-    this.message = '';
-    this.error = '';
+    this.step = 'setup'
+    this.status = null
+    this.culprit = null
+    this.currentCommitInfo = null
+    this.badCommitInput = ''
+    this.goodCommitInput = ''
+    this.message = ''
+    this.error = ''
   }
 
   private async checkBisectStatus(): Promise<void> {
-    const loadedPath = this.repositoryPath;
-    const gen = this.nextLoadGeneration();
-    this.loading = true;
-    this.error = '';
+    const loadedPath = this.repositoryPath
+    const gen = this.nextLoadGeneration()
+    this.loading = true
+    this.error = ''
     // The step messages ("Marked as good", "Bisect session started") describe
     // the action that produced them, and handleClose leaves component state
     // alone. Without clearing it here the previous session's last step is
     // still on screen when the dialog is reopened — or when the repo switches
     // — captioning a status that was just recomputed from scratch.
-    this.message = '';
+    this.message = ''
 
     try {
-      const result = await gitService.getBisectStatus(loadedPath);
+      const result = await gitService.getBisectStatus(loadedPath)
 
       // The tab may have switched while the fetch was in flight; a stale result
       // must not be painted over the now-active repository's session.
-      if (!this.isCurrentRepoLoad(gen, loadedPath)) return;
+      if (!this.isCurrentRepoLoad(gen, loadedPath)) return
 
       if (result.success && result.data) {
-        this.status = result.data;
+        this.status = result.data
         if (result.data.active) {
           // The session stays active in git until Finish runs `bisect reset`, so
           // a dialog closed at the result screen (X, Escape, overlay click) must
@@ -538,108 +538,104 @@ export class GnBisectDialog extends GnRepoScopedDialogBase {
           // Only when a culprit is actually recorded, though: renderComplete
           // shows nothing but the log without one.
           if (result.data.culprit) {
-            this.culprit = result.data.culprit;
-            this.currentCommitInfo = null;
-            this.step = 'complete';
+            this.culprit = result.data.culprit
+            this.currentCommitInfo = null
+            this.step = 'complete'
           } else {
-            this.culprit = null;
-            this.step = 'in-progress';
+            this.culprit = null
+            this.step = 'in-progress'
             // Fetch current commit info
             if (result.data.currentCommit) {
-              await this.fetchCurrentCommitInfo(result.data.currentCommit);
+              await this.fetchCurrentCommitInfo(result.data.currentCommit)
             }
           }
         } else {
-          this.step = 'setup';
-          this.culprit = null;
-          this.currentCommitInfo = null;
+          this.step = 'setup'
+          this.culprit = null
+          this.currentCommitInfo = null
         }
       } else {
-        this.status = null;
-        this.culprit = null;
-        this.currentCommitInfo = null;
-        this.step = 'setup';
-        this.error = result.error?.message || 'Failed to get bisect status';
+        this.status = null
+        this.culprit = null
+        this.currentCommitInfo = null
+        this.step = 'setup'
+        this.error = result.error?.message || 'Failed to get bisect status'
       }
     } catch (err) {
-      if (this.repositoryPath !== loadedPath) return;
-      this.status = null;
-      this.culprit = null;
-      this.currentCommitInfo = null;
-      this.step = 'setup';
-      this.error = err instanceof Error ? err.message : 'Failed to get bisect status';
+      if (this.repositoryPath !== loadedPath) return
+      this.status = null
+      this.culprit = null
+      this.currentCommitInfo = null
+      this.step = 'setup'
+      this.error = err instanceof Error ? err.message : 'Failed to get bisect status'
     } finally {
       if (this.repositoryPath === loadedPath) {
-        this.loading = false;
+        this.loading = false
       }
     }
   }
 
   private async fetchCurrentCommitInfo(oid: string): Promise<void> {
-    const loadedPath = this.repositoryPath;
-    const result = await gitService.getCommit(loadedPath, oid);
-    if (this.repositoryPath !== loadedPath) return;
+    const loadedPath = this.repositoryPath
+    const result = await gitService.getCommit(loadedPath, oid)
+    if (this.repositoryPath !== loadedPath) return
     if (result.success && result.data) {
-      this.currentCommitInfo = result.data;
+      this.currentCommitInfo = result.data
     } else {
       // Leave a visible fallback instead of an eternal "Loading..." message
-      this.currentCommitInfo = null;
-      this.error = result.error?.message || 'Failed to load current commit details';
+      this.currentCommitInfo = null
+      this.error = result.error?.message || 'Failed to load current commit details'
     }
   }
 
   private async handleStart(): Promise<void> {
     if (!this.badCommitInput || !this.goodCommitInput) {
-      this.error = 'Please provide both bad and good commit references';
-      return;
+      this.error = 'Please provide both bad and good commit references'
+      return
     }
 
-    const repoPath = this.repositoryPath;
+    const repoPath = this.repositoryPath
     // Every bisect step moves HEAD and rewrites the working tree. `loading`
     // only guards THIS dialog; the sidebar lists and the graph menu gate on
     // the shared working-tree lock, so without claiming it a checkout stayed
     // clickable while bisect was mid-step.
     if (!tryAcquireRefOp(repoPath)) {
-      this.error = 'Another operation is already running in this repository.';
-      return;
+      this.error = 'Another operation is already running in this repository.'
+      return
     }
-    this.loading = true;
-    this.error = '';
+    this.loading = true
+    this.error = ''
 
-    const result = await gitService.bisectStart(
-      repoPath,
-      this.badCommitInput,
-      this.goodCommitInput
-    );
+    const result = await gitService.bisectStart(repoPath, this.badCommitInput, this.goodCommitInput)
 
-    releaseRefOp(repoPath);
+    releaseRefOp(repoPath)
 
     if (this.repositoryPath === repoPath) {
       if (result.success && result.data) {
-        this.status = result.data.status;
-        this.message = result.data.message;
+        this.status = result.data.status
+        this.message = result.data.message
 
         // A range with a single candidate converges inside `git bisect start`
         // itself, and the session stays active until reset — so the answer can
         // already be recorded here. Reading only `active` put that result on a
         // Good/Bad/Skip screen asking for a verdict git no longer needs.
         // Same two sources as the step handlers — see handleBad.
-        const culprit = result.data.culprit ?? result.data.status.culprit;
+        const culprit = result.data.culprit ?? result.data.status.culprit
         if (culprit) {
-          this.culprit = culprit;
-          this.step = 'complete';
+          this.culprit = culprit
+          this.step = 'complete'
         } else if (result.data.status.active) {
-          this.step = 'in-progress';
+          this.step = 'in-progress'
           if (result.data.status.currentCommit) {
-            await this.fetchCurrentCommitInfo(result.data.status.currentCommit);
+            await this.fetchCurrentCommitInfo(result.data.status.currentCommit)
           }
         }
       } else {
-        this.error = result.error?.message || 'Failed to start bisect';
+        this.error = result.error?.message || 'Failed to start bisect'
       }
 
       if (this.repositoryPath === repoPath) {
-        this.loading = false;
+        this.loading = false
       }
     }
 
@@ -651,137 +647,137 @@ export class GnBisectDialog extends GnRepoScopedDialogBase {
     // partway through having already moved HEAD, and the handler only triggers
     // an idempotent refresh. (bisect-complete is different — it also CLOSES
     // the dialog, so it stays gated on success or the error is never read.)
-    this.dispatchRepoEvent('bisect-step', repoPath);
+    this.dispatchRepoEvent('bisect-step', repoPath)
   }
 
   private async handleBad(): Promise<void> {
-    const repoPath = this.repositoryPath;
+    const repoPath = this.repositoryPath
     // Shared working-tree lock — see handleStart.
     if (!tryAcquireRefOp(repoPath)) {
-      this.error = 'Another operation is already running in this repository.';
-      return;
+      this.error = 'Another operation is already running in this repository.'
+      return
     }
-    this.loading = true;
-    this.error = '';
+    this.loading = true
+    this.error = ''
 
-    const result = await gitService.bisectBad(repoPath);
+    const result = await gitService.bisectBad(repoPath)
 
-    releaseRefOp(repoPath);
+    releaseRefOp(repoPath)
 
     if (this.repositoryPath === repoPath) {
       if (result.success && result.data) {
-        this.status = result.data.status;
-        this.message = result.data.message;
+        this.status = result.data.status
+        this.message = result.data.message
 
         // Either source: the parsed step output, or git's own record of the
         // result on the refreshed status. Reading only the output meant a
         // format git changed left the live step disagreeing with what a reopen
         // would show.
-        const culprit = result.data.culprit ?? result.data.status.culprit;
+        const culprit = result.data.culprit ?? result.data.status.culprit
         if (culprit) {
-          this.culprit = culprit;
-          this.step = 'complete';
+          this.culprit = culprit
+          this.step = 'complete'
         } else if (result.data.status.currentCommit) {
-          await this.fetchCurrentCommitInfo(result.data.status.currentCommit);
+          await this.fetchCurrentCommitInfo(result.data.status.currentCommit)
         }
       } else {
-        this.error = result.error?.message || 'Failed to mark as bad';
+        this.error = result.error?.message || 'Failed to mark as bad'
       }
 
       if (this.repositoryPath === repoPath) {
-        this.loading = false;
+        this.loading = false
       }
     }
 
-    this.dispatchRepoEvent('bisect-step', repoPath);
+    this.dispatchRepoEvent('bisect-step', repoPath)
   }
 
   private async handleGood(): Promise<void> {
-    const repoPath = this.repositoryPath;
+    const repoPath = this.repositoryPath
     // Shared working-tree lock — see handleStart.
     if (!tryAcquireRefOp(repoPath)) {
-      this.error = 'Another operation is already running in this repository.';
-      return;
+      this.error = 'Another operation is already running in this repository.'
+      return
     }
-    this.loading = true;
-    this.error = '';
+    this.loading = true
+    this.error = ''
 
-    const result = await gitService.bisectGood(repoPath);
+    const result = await gitService.bisectGood(repoPath)
 
-    releaseRefOp(repoPath);
+    releaseRefOp(repoPath)
 
     if (this.repositoryPath === repoPath) {
       if (result.success && result.data) {
-        this.status = result.data.status;
-        this.message = result.data.message;
+        this.status = result.data.status
+        this.message = result.data.message
 
         // Either source — see handleBad.
-        const culprit = result.data.culprit ?? result.data.status.culprit;
+        const culprit = result.data.culprit ?? result.data.status.culprit
         if (culprit) {
-          this.culprit = culprit;
-          this.step = 'complete';
+          this.culprit = culprit
+          this.step = 'complete'
         } else if (result.data.status.currentCommit) {
-          await this.fetchCurrentCommitInfo(result.data.status.currentCommit);
+          await this.fetchCurrentCommitInfo(result.data.status.currentCommit)
         }
       } else {
-        this.error = result.error?.message || 'Failed to mark as good';
+        this.error = result.error?.message || 'Failed to mark as good'
       }
 
       if (this.repositoryPath === repoPath) {
-        this.loading = false;
+        this.loading = false
       }
     }
 
-    this.dispatchRepoEvent('bisect-step', repoPath);
+    this.dispatchRepoEvent('bisect-step', repoPath)
   }
 
   private async handleSkip(): Promise<void> {
-    const repoPath = this.repositoryPath;
+    const repoPath = this.repositoryPath
     // Shared working-tree lock — see handleStart.
     if (!tryAcquireRefOp(repoPath)) {
-      this.error = 'Another operation is already running in this repository.';
-      return;
+      this.error = 'Another operation is already running in this repository.'
+      return
     }
-    this.loading = true;
-    this.error = '';
+    this.loading = true
+    this.error = ''
 
-    const result = await gitService.bisectSkip(repoPath);
+    const result = await gitService.bisectSkip(repoPath)
 
-    releaseRefOp(repoPath);
+    releaseRefOp(repoPath)
 
     if (this.repositoryPath === repoPath) {
       if (result.success && result.data) {
-        this.status = result.data.status;
-        this.message = result.data.message;
+        this.status = result.data.status
+        this.message = result.data.message
 
         if (result.data.status.currentCommit) {
-          await this.fetchCurrentCommitInfo(result.data.status.currentCommit);
+          await this.fetchCurrentCommitInfo(result.data.status.currentCommit)
         }
       } else {
-        this.error = result.error?.message || 'Failed to skip commit';
+        this.error = result.error?.message || 'Failed to skip commit'
       }
 
       if (this.repositoryPath === repoPath) {
-        this.loading = false;
+        this.loading = false
       }
     }
 
-    this.dispatchRepoEvent('bisect-step', repoPath);
+    this.dispatchRepoEvent('bisect-step', repoPath)
   }
 
   private async handleReset(): Promise<void> {
-    if (this.loading) return;
-    const repoPath = this.repositoryPath;
+    if (this.loading) return
+    const repoPath = this.repositoryPath
     // Claimed before the confirm, like every other destructive gate here: the
     // confirm is an IPC round trip before the native dialog takes focus, and
     // this button stays live through it. `git bisect reset` checks the original
     // HEAD back out, so it takes the shared working-tree lock too.
     if (!tryAcquireRefOp(repoPath)) {
-      this.error = 'Another operation is already running in this repository.';
-      return;
+      this.error = 'Another operation is already running in this repository.'
+      return
     }
-    this.loading = true;
-    this.error = '';
+    this.loading = true
+    this.error = ''
 
     // Only the ABORT reaches a confirm. This handler backs both footer buttons:
     // "Abort Bisect" while the search is in progress, and "Finish" once the
@@ -792,45 +788,43 @@ export class GnBisectDialog extends GnRepoScopedDialogBase {
     // discards nothing: the answer is already on screen, and prompting there
     // would be friction with nothing behind it.
     if (this.step === 'in-progress') {
-      const stepsTaken = this.status?.currentStep ?? 0;
+      const stepsTaken = this.status?.currentStep ?? 0
       const confirmed = await showConfirm(
         'Abort Bisect',
         stepsTaken > 0
-          ? `End this bisect and discard the ${stepsTaken} step${stepsTaken === 1 ? '' : 's'} ` +
-            `already narrowed down? The original HEAD is checked back out; the search itself ` +
-            `is not recorded anywhere and would have to be repeated.`
+          ? `End this bisect and discard the ${stepsTaken} step${stepsTaken === 1 ? '' : 's'} ` + `already narrowed down? The original HEAD is checked back out; the search itself ` + `is not recorded anywhere and would have to be repeated.`
           : `End this bisect? The original HEAD is checked back out.`,
-        'warning'
-      );
+        'warning',
+      )
       if (!confirmed) {
-        this.loading = false;
-        releaseRefOp(repoPath);
-        return;
+        this.loading = false
+        releaseRefOp(repoPath)
+        return
       }
     }
 
-    const result = await gitService.bisectReset(repoPath);
+    const result = await gitService.bisectReset(repoPath)
 
-    releaseRefOp(repoPath);
+    releaseRefOp(repoPath)
 
     if (this.repositoryPath === repoPath) {
       if (result.success) {
-        this.resetSessionState();
+        this.resetSessionState()
       } else {
-        this.error = result.error?.message || 'Failed to reset bisect';
+        this.error = result.error?.message || 'Failed to reset bisect'
       }
-      this.loading = false;
+      this.loading = false
     }
 
     // `git bisect reset` checks the original HEAD back out, so the refresh has
     // to land on the repo the reset ran against, not whichever tab is active.
     if (result.success) {
-      this.dispatchRepoEvent('bisect-complete', repoPath);
+      this.dispatchRepoEvent('bisect-complete', repoPath)
     }
   }
 
   private handleClose(): void {
-    this.dispatchEvent(new CustomEvent('close'));
+    this.dispatchEvent(new CustomEvent('close'))
   }
 
   private renderSetup() {
@@ -844,7 +838,7 @@ export class GnBisectDialog extends GnRepoScopedDialogBase {
               placeholder="HEAD, commit hash, or branch name"
               .value=${this.badCommitInput}
               @input=${(e: Event) => {
-                this.badCommitInput = (e.target as HTMLInputElement).value;
+                this.badCommitInput = (e.target as HTMLInputElement).value
               }}
             />
           </div>
@@ -861,128 +855,113 @@ export class GnBisectDialog extends GnRepoScopedDialogBase {
               placeholder="Commit hash, tag, or branch name"
               .value=${this.goodCommitInput}
               @input=${(e: Event) => {
-                this.goodCommitInput = (e.target as HTMLInputElement).value;
+                this.goodCommitInput = (e.target as HTMLInputElement).value
               }}
             />
           </div>
           <span class="hint">A commit where the bug did not exist</span>
         </div>
       </div>
-    `;
+    `
   }
 
   private renderInProgress() {
     return html`
-      ${this.status
-        ? html`
-            <div class="progress-info">
-              <div class="progress-stats">
-                <div class="progress-stat">
-                  <div class="progress-stat-value">${this.status.remaining ?? '?'}</div>
-                  <div class="progress-stat-label">Commits left</div>
-                </div>
-                <div class="progress-stat">
-                  <div class="progress-stat-value">${this.status.currentStep ?? 0}</div>
-                  <div class="progress-stat-label">Steps taken</div>
-                </div>
-                <div class="progress-stat">
-                  <div class="progress-stat-value">~${this.status.totalSteps ?? '?'}</div>
-                  <div class="progress-stat-label">Total steps</div>
+      ${
+        this.status
+          ? html`
+              <div class="progress-info">
+                <div class="progress-stats">
+                  <div class="progress-stat">
+                    <div class="progress-stat-value">${this.status.remaining ?? '?'}</div>
+                    <div class="progress-stat-label">Commits left</div>
+                  </div>
+                  <div class="progress-stat">
+                    <div class="progress-stat-value">${this.status.currentStep ?? 0}</div>
+                    <div class="progress-stat-label">Steps taken</div>
+                  </div>
+                  <div class="progress-stat">
+                    <div class="progress-stat-value">~${this.status.totalSteps ?? '?'}</div>
+                    <div class="progress-stat-label">Total steps</div>
+                  </div>
                 </div>
               </div>
-            </div>
-          `
-        : ''}
+            `
+          : ''
+      }
 
       <div class="current-commit">
         <div class="current-commit-label">Current Commit to Test</div>
-        <div class="current-commit-oid">
-          ${this.status?.currentCommit?.substring(0, 12) ?? '...'}
-        </div>
-        <div class="current-commit-message">
-          ${this.currentCommitInfo?.summary ?? 'Loading...'}
-        </div>
+        <div class="current-commit-oid">${this.status?.currentCommit?.substring(0, 12) ?? '...'}</div>
+        <div class="current-commit-message">${this.currentCommitInfo?.summary ?? 'Loading...'}</div>
       </div>
 
       <div class="action-buttons">
-        <button
-          class="action-btn good"
-          @click=${this.handleGood}
-          ?disabled=${this.loading || this.lock.busy}
-        >
+        <button class="action-btn good" @click=${this.handleGood} ?disabled=${this.loading || this.lock.busy}>
           <div class="action-btn-icon">&#10003;</div>
           <div class="action-btn-label">Good</div>
         </button>
-        <button
-          class="action-btn bad"
-          @click=${this.handleBad}
-          ?disabled=${this.loading || this.lock.busy}
-        >
+        <button class="action-btn bad" @click=${this.handleBad} ?disabled=${this.loading || this.lock.busy}>
           <div class="action-btn-icon">&#10007;</div>
           <div class="action-btn-label">Bad</div>
         </button>
-        <button
-          class="action-btn skip"
-          @click=${this.handleSkip}
-          ?disabled=${this.loading || this.lock.busy}
-        >
+        <button class="action-btn skip" @click=${this.handleSkip} ?disabled=${this.loading || this.lock.busy}>
           <div class="action-btn-icon">&#8594;</div>
           <div class="action-btn-label">Skip</div>
         </button>
       </div>
 
       ${this.renderBisectLog()}
-    `;
+    `
   }
 
   private renderComplete() {
     return html`
-      ${this.culprit
-        ? html`
-            <div class="culprit-card">
-              <div class="culprit-header">
-                <svg class="culprit-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <line x1="12" y1="8" x2="12" y2="12"></line>
-                  <line x1="12" y1="16" x2="12.01" y2="16"></line>
-                </svg>
-                <span class="culprit-title">Bug-Introducing Commit Found</span>
+      ${
+        this.culprit
+          ? html`
+              <div class="culprit-card">
+                <div class="culprit-header">
+                  <svg class="culprit-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <line x1="12" y1="8" x2="12" y2="12"></line>
+                    <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                  </svg>
+                  <span class="culprit-title">Bug-Introducing Commit Found</span>
+                </div>
+                <div class="culprit-oid">${this.culprit.oid}</div>
+                <div class="culprit-summary">${this.culprit.summary}</div>
+                <div class="culprit-author">by ${this.culprit.author} &lt;${this.culprit.email}&gt;</div>
               </div>
-              <div class="culprit-oid">${this.culprit.oid}</div>
-              <div class="culprit-summary">${this.culprit.summary}</div>
-              <div class="culprit-author">
-                by ${this.culprit.author} &lt;${this.culprit.email}&gt;
-              </div>
-            </div>
-          `
-        : ''}
-
+            `
+          : ''
+      }
       ${this.renderBisectLog()}
-    `;
+    `
   }
 
   private renderBisectLog() {
-    if (!this.status?.log?.length) return '';
+    if (!this.status?.log?.length) return ''
 
     return html`
       <div class="bisect-log">
         <div class="bisect-log-title">Bisect History</div>
         <div class="bisect-log-entries">
           ${this.status.log.map(
-            (entry) => html`
+            entry => html`
               <div class="bisect-log-entry">
                 <span class="log-action ${entry.action}">${entry.action}</span>
                 <span class="log-oid">${entry.commitOid.substring(0, 7)}</span>
               </div>
-            `
+            `,
           )}
         </div>
       </div>
-    `;
+    `
   }
 
   render() {
-    if (!this.open) return null;
+    if (!this.open) return null
 
     return html`
       <div class="dialog-overlay" @click=${this.handleClose}>
@@ -1004,69 +983,30 @@ export class GnBisectDialog extends GnRepoScopedDialogBase {
           </div>
 
           <div class="dialog-content">
-            ${this.loading
-              ? html`<div class="loading">Loading...</div>`
-              : ''}
-
-            ${this.error
-              ? html`<div class="message error">${this.error}</div>`
-              : ''}
-
-            ${this.message && !this.error
-              ? html`<div class="message info">${this.message}</div>`
-              : ''}
-
-            ${!this.loading
-              ? this.step === 'setup'
-                ? this.renderSetup()
-                : this.step === 'in-progress'
-                  ? this.renderInProgress()
-                  : this.renderComplete()
-              : ''}
+            ${this.loading ? html`<div class="loading">Loading...</div>` : ''} ${this.error ? html`<div class="message error">${this.error}</div>` : ''} ${this.message && !this.error ? html`<div class="message info">${this.message}</div>` : ''}
+            ${!this.loading ? (this.step === 'setup' ? this.renderSetup() : this.step === 'in-progress' ? this.renderInProgress() : this.renderComplete()) : ''}
           </div>
 
           <div class="dialog-footer">
-            ${this.step === 'setup'
-              ? html`
-                  <button class="btn btn-secondary" @click=${this.handleClose}>
-                    Cancel
-                  </button>
-                  <button
-                    class="btn btn-primary"
-                    @click=${this.handleStart}
-                    ?disabled=${this.loading || this.lock.busy || !this.badCommitInput || !this.goodCommitInput}
-                  >
-                    Start Bisect
-                  </button>
-                `
-              : this.step === 'in-progress'
+            ${
+              this.step === 'setup'
                 ? html`
-                    <button
-                      class="btn btn-danger"
-                      @click=${this.handleReset}
-                      ?disabled=${this.loading || this.lock.busy}
-                    >
-                      Abort Bisect
-                    </button>
+                    <button class="btn btn-secondary" @click=${this.handleClose}>Cancel</button>
+                    <button class="btn btn-primary" @click=${this.handleStart} ?disabled=${this.loading || this.lock.busy || !this.badCommitInput || !this.goodCommitInput}>Start Bisect</button>
                   `
-                : html`
-                    <button
-                      class="btn btn-primary"
-                      @click=${this.handleReset}
-                      ?disabled=${this.loading || this.lock.busy}
-                    >
-                      Finish
-                    </button>
-                  `}
+                : this.step === 'in-progress'
+                  ? html` <button class="btn btn-danger" @click=${this.handleReset} ?disabled=${this.loading || this.lock.busy}>Abort Bisect</button> `
+                  : html` <button class="btn btn-primary" @click=${this.handleReset} ?disabled=${this.loading || this.lock.busy}>Finish</button> `
+            }
           </div>
         </div>
       </div>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-bisect-dialog': GnBisectDialog;
+    'gn-bisect-dialog': GnBisectDialog
   }
 }

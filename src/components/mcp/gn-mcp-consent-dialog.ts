@@ -8,19 +8,15 @@
  * refresh that repository.
  */
 
-import { LitElement, html, css, nothing } from 'lit';
-import { customElement, state } from 'lit/decorators.js';
-import type { UnlistenFn } from '@tauri-apps/api/event';
-import { sharedStyles, buttonStyles } from '../../styles/shared-styles.ts';
-import * as mcpService from '../../services/mcp.service.ts';
-import type {
-  McpConsentRequest,
-  McpConsentResolved,
-  McpWriteApplied,
-} from '../../services/mcp.service.ts';
-import { listenToEvent, safeUnlisten } from '../../services/tauri-api.ts';
-import { showToast } from '../../services/notification.service.ts';
-import '../dialogs/gn-modal.ts';
+import type { UnlistenFn } from '@tauri-apps/api/event'
+import { css, html, LitElement, nothing } from 'lit'
+import { customElement, state } from 'lit/decorators.js'
+import * as mcpService from '../../services/mcp.service.ts'
+import type { McpConsentRequest, McpConsentResolved, McpWriteApplied } from '../../services/mcp.service.ts'
+import { showToast } from '../../services/notification.service.ts'
+import { listenToEvent, safeUnlisten } from '../../services/tauri-api.ts'
+import { buttonStyles, sharedStyles } from '../../styles/shared-styles.ts'
+import '../dialogs/gn-modal.ts'
 
 const TOOL_LABEL: Record<string, string> = {
   stage: 'Stage files',
@@ -29,7 +25,7 @@ const TOOL_LABEL: Record<string, string> = {
   create_worktree: 'Create worktree',
   stash: 'Stash changes',
   checkout: 'Check out branch',
-};
+}
 
 @customElement('gn-mcp-consent-dialog')
 export class GnMcpConsentDialog extends LitElement {
@@ -110,108 +106,105 @@ export class GnMcpConsentDialog extends LitElement {
         gap: var(--spacing-sm);
       }
     `,
-  ];
+  ]
 
-  @state() private queue: McpConsentRequest[] = [];
-  @state() private remember = false;
-  @state() private pattern = '';
-  @state() private answering = false;
+  @state() private queue: McpConsentRequest[] = []
+  @state() private remember = false
+  @state() private pattern = ''
+  @state() private answering = false
 
-  private unlisteners: UnlistenFn[] = [];
+  private unlisteners: UnlistenFn[] = []
 
   connectedCallback(): void {
-    super.connectedCallback();
-    void this.start();
+    super.connectedCallback()
+    void this.start()
   }
 
   disconnectedCallback(): void {
-    super.disconnectedCallback();
-    for (const fn of this.unlisteners) safeUnlisten(fn);
-    this.unlisteners = [];
+    super.disconnectedCallback()
+    for (const fn of this.unlisteners) safeUnlisten(fn)
+    this.unlisteners = []
   }
 
   private async start(): Promise<void> {
     try {
       this.unlisteners = await Promise.all([
-        listenToEvent<McpConsentRequest>('mcp-consent-request', (r) => this.enqueue(r)),
-        listenToEvent<McpConsentResolved>('mcp-consent-resolved', (r) => this.resolved(r)),
-        listenToEvent<McpWriteApplied>('mcp-write-applied', (a) => this.applied(a)),
-      ]);
+        listenToEvent<McpConsentRequest>('mcp-consent-request', r => this.enqueue(r)),
+        listenToEvent<McpConsentResolved>('mcp-consent-resolved', r => this.resolved(r)),
+        listenToEvent<McpWriteApplied>('mcp-write-applied', a => this.applied(a)),
+      ])
     } catch {
       // No event bridge (plain browser); nothing can ask for consent.
     }
     // Requests that arrived before this view existed (e.g. after a reload).
-    const pending = await mcpService.getPendingMcpConsents();
+    const pending = await mcpService.getPendingMcpConsents()
     if (pending.success && pending.data) {
-      for (const r of pending.data) this.enqueue(r);
+      for (const r of pending.data) this.enqueue(r)
     }
   }
 
   /** Exposed for tests: add a request as if the event had arrived. */
   enqueue(request: McpConsentRequest): void {
-    if (this.queue.some((r) => r.id === request.id)) return;
-    const wasEmpty = this.queue.length === 0;
-    this.queue = [...this.queue, request];
-    if (wasEmpty) this.resetRemember();
+    if (this.queue.some(r => r.id === request.id)) return
+    const wasEmpty = this.queue.length === 0
+    this.queue = [...this.queue, request]
+    if (wasEmpty) this.resetRemember()
   }
 
   /** Exposed for tests: drop a request answered or expired elsewhere. */
   resolved(event: McpConsentResolved): void {
-    const head = this.queue[0];
-    if (!this.queue.some((r) => r.id === event.id)) return;
-    this.queue = this.queue.filter((r) => r.id !== event.id);
+    const head = this.queue[0]
+    if (!this.queue.some(r => r.id === event.id)) return
+    this.queue = this.queue.filter(r => r.id !== event.id)
     if (event.expired && head?.id === event.id) {
-      showToast(`Agent request expired without an answer: ${head.summary}`, 'warning');
+      showToast(`Agent request expired without an answer: ${head.summary}`, 'warning')
     }
-    if (head?.id === event.id) this.resetRemember();
+    if (head?.id === event.id) this.resetRemember()
   }
 
   /** Exposed for tests: announce a write and ask the shell to refresh. */
   applied(event: McpWriteApplied): void {
-    showToast(
-      `Agent: ${event.summary}${event.byPolicy ? ' (always allowed)' : ''}`,
-      'info',
-    );
+    showToast(`Agent: ${event.summary}${event.byPolicy ? ' (always allowed)' : ''}`, 'info')
     this.dispatchEvent(
       new CustomEvent('mcp-write-applied', {
         detail: { repositoryPath: event.repoPath, tool: event.tool },
         bubbles: true,
         composed: true,
       }),
-    );
+    )
   }
 
   private resetRemember(): void {
-    this.remember = false;
-    this.pattern = this.queue[0]?.branch ?? '';
+    this.remember = false
+    this.pattern = this.queue[0]?.branch ?? ''
   }
 
   private async answer(approve: boolean): Promise<void> {
-    const request = this.queue[0];
-    if (!request || this.answering) return;
-    this.answering = true;
+    const request = this.queue[0]
+    if (!request || this.answering) return
+    this.answering = true
     try {
-      const pattern = approve && this.remember && this.pattern.trim() ? this.pattern.trim() : undefined;
-      const result = await mcpService.respondMcpConsent(request.id, approve, pattern);
+      const pattern = approve && this.remember && this.pattern.trim() ? this.pattern.trim() : undefined
+      const result = await mcpService.respondMcpConsent(request.id, approve, pattern)
       if (!result.success) {
-        showToast(`Could not answer the agent: ${result.error?.message ?? 'Unknown error'}`, 'error');
+        showToast(`Could not answer the agent: ${result.error?.message ?? 'Unknown error'}`, 'error')
       } else if (!approve) {
-        showToast(`Declined: ${request.summary}`, 'info');
+        showToast(`Declined: ${request.summary}`, 'info')
       }
       // Answered or no longer waiting either way: move on.
-      this.queue = this.queue.filter((r) => r.id !== request.id);
-      this.resetRemember();
+      this.queue = this.queue.filter(r => r.id !== request.id)
+      this.resetRemember()
     } finally {
-      this.answering = false;
+      this.answering = false
     }
   }
 
   private repoName(path: string): string {
-    return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+    return path.split(/[\\/]/).filter(Boolean).pop() ?? path
   }
 
   private renderRequest(request: McpConsentRequest) {
-    const label = TOOL_LABEL[request.tool] ?? request.tool;
+    const label = TOOL_LABEL[request.tool] ?? request.tool
     return html`
       <div class="content">
         <p class="lead">A tool connected through MCP asked Gitduda to:</p>
@@ -222,50 +215,50 @@ export class GnMcpConsentDialog extends LitElement {
             ${request.branch ? html` on <code>${request.branch}</code>` : html` (detached HEAD)`}
           </div>
         </div>
-        ${request.details.length
-          ? html`<ul class="details">${request.details.map((d) => html`<li>${d}</li>`)}</ul>`
-          : nothing}
-        ${request.branch
-          ? html`
-              <label class="remember">
-                <input
-                  type="checkbox"
-                  class="remember-check"
-                  .checked=${this.remember}
-                  @change=${(e: Event) => {
-                    this.remember = (e.target as HTMLInputElement).checked;
-                  }}
-                />
-                Always allow <code>${request.tool}</code> here on branches matching
-                <input
-                  type="text"
-                  class="pattern-input"
-                  aria-label="Branch pattern"
-                  .value=${this.pattern}
-                  @input=${(e: Event) => {
-                    this.pattern = (e.target as HTMLInputElement).value;
-                  }}
-                />
-              </label>
-            `
-          : nothing}
-        ${this.queue.length > 1
-          ? html`<div class="queue">${this.queue.length - 1} more waiting</div>`
-          : nothing}
+        ${
+          request.details.length
+            ? html`<ul class="details">
+                ${request.details.map(d => html`<li>${d}</li>`)}
+              </ul>`
+            : nothing
+        }
+        ${
+          request.branch
+            ? html`
+                <label class="remember">
+                  <input
+                    type="checkbox"
+                    class="remember-check"
+                    .checked=${this.remember}
+                    @change=${(e: Event) => {
+                      this.remember = (e.target as HTMLInputElement).checked
+                    }}
+                  />
+                  Always allow <code>${request.tool}</code> here on branches matching
+                  <input
+                    type="text"
+                    class="pattern-input"
+                    aria-label="Branch pattern"
+                    .value=${this.pattern}
+                    @input=${(e: Event) => {
+                      this.pattern = (e.target as HTMLInputElement).value
+                    }}
+                  />
+                </label>
+              `
+            : nothing
+        }
+        ${this.queue.length > 1 ? html`<div class="queue">${this.queue.length - 1} more waiting</div>` : nothing}
         <div class="footer">
-          <button class="btn btn-secondary deny-btn" ?disabled=${this.answering} @click=${() => void this.answer(false)}>
-            Deny
-          </button>
-          <button class="btn btn-primary approve-btn" ?disabled=${this.answering} @click=${() => void this.answer(true)}>
-            Approve
-          </button>
+          <button class="btn btn-secondary deny-btn" ?disabled=${this.answering} @click=${() => void this.answer(false)}>Deny</button>
+          <button class="btn btn-primary approve-btn" ?disabled=${this.answering} @click=${() => void this.answer(true)}>Approve</button>
         </div>
       </div>
-    `;
+    `
   }
 
   render() {
-    const request = this.queue[0];
+    const request = this.queue[0]
     // The modal stays in the DOM and is opened/closed, like every other
     // dialog: removing an open <gn-modal> leaves its focus trap chasing an
     // element that no longer exists.
@@ -275,17 +268,17 @@ export class GnMcpConsentDialog extends LitElement {
         modalTitle="An agent wants to make a change"
         .showClose=${false}
         @close=${() => {
-          if (this.queue.length > 0) void this.answer(false);
+          if (this.queue.length > 0) void this.answer(false)
         }}
       >
         ${request ? this.renderRequest(request) : nothing}
       </gn-modal>
-    `;
+    `
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'gn-mcp-consent-dialog': GnMcpConsentDialog;
+    'gn-mcp-consent-dialog': GnMcpConsentDialog
   }
 }
