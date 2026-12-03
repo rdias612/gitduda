@@ -30,8 +30,9 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p e2e/tsconfig.json",
     "lint": "eslint src e2e",
     "lint:fix": "eslint src e2e --fix",
-    "format": "prettier --write src",
-    "format:check": "prettier --check src",
+    "format": "prettier --write src e2e scripts",
+    "format:check": "prettier --check src e2e scripts",
+    "format:fix": "prettier --write src e2e scripts",
     "localize:extract": "lit-localize extract",
     "localize:build": "lit-localize build",
     "icons:build": "node scripts/build-icons.mjs"
@@ -52,6 +53,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@ianvs/prettier-plugin-sort-imports": "^4.7.1",
     "@lit/localize-tools": "^0.8.2",
     "@open-wc/testing": "^5.0.0",
     "@playwright/test": "1.65.1",
