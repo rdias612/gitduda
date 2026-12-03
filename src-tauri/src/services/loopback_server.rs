@@ -484,6 +484,8 @@ impl LoopbackServer {
             --text-primary: #edf0f7;
             --text-secondary: #8e96aa;
             --text-mono-accent: #9df5ce;
+            --brand: #2445e7;
+            --cyan: #4fc3f7;
         }}
         * {{ box-sizing: border-box; }}
         html, body {{ height: 100%; margin: 0; }}
@@ -547,8 +549,17 @@ impl LoopbackServer {
             stroke-linecap: round;
             stroke-linejoin: round;
         }}
-        h1 {{ margin: 0 0 9px; font-size: 24px; line-height: 1.2; letter-spacing: -0.02em; }}
-        .lead {{ margin: 0; color: var(--text-secondary); line-height: 1.55; }}
+        h1 {{
+            margin: 0 0 9px;
+            font-size: 24px;
+            line-height: 1.2;
+            letter-spacing: -0.02em;
+        }}
+        .lead {{
+            margin: 0;
+            color: var(--text-secondary);
+            line-height: 1.55;
+        }}
         .close-note {{
             display: flex;
             align-items: center;
@@ -586,8 +597,19 @@ impl LoopbackServer {
         }}
         @media (max-width: 899px) {{
             body {{ display: grid; place-items: center; }}
-            .container {{ left: auto; top: auto; position: relative; transform: none; }}
-            .hero-icon {{ width: 180px; right: 24px; top: 24px; transform: none; opacity: 0.28; }}
+            .container {{
+                left: auto;
+                top: auto;
+                position: relative;
+                transform: none;
+            }}
+            .hero-icon {{
+                width: 180px;
+                right: 24px;
+                top: 24px;
+                transform: none;
+                opacity: 0.28;
+            }}
             .graph-art {{ opacity: 0.48; }}
         }}
     </style>
@@ -685,7 +707,11 @@ impl LoopbackServer {
             border-radius: 16px;
             box-shadow: 0 28px 80px rgba(0, 0, 0, 0.48);
         }}
-        .brand {{ margin-bottom: 22px; font-size: 15px; font-weight: 700; }}
+        .brand {{
+            margin-bottom: 22px;
+            font-size: 15px;
+            font-weight: 700;
+        }}
         h1 {{ margin: 0 0 10px 0; font-size: 24px; }}
         p {{ margin: 0; color: var(--text-secondary); line-height: 1.5; }}
     </style>
