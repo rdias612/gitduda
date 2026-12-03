@@ -763,7 +763,9 @@ test.describe('GitHub Dialog - Account Selector', () => {
     await dialogs.commandPalette.executeFirst();
 
     // Should show the connected account name in the account selector
-    await expect(page.getByText('Work GitHub').first()).toBeVisible();
+    await expect(
+      page.locator('gn-github-dialog gn-account-selector').getByText('Work GitHub').first()
+    ).toBeVisible();
   });
 
   test('should show dropdown with all accounts when clicked', async ({ page }) => {
@@ -772,13 +774,14 @@ test.describe('GitHub Dialog - Account Selector', () => {
     await dialogs.commandPalette.executeFirst();
 
     // Click the account selector button to open dropdown
-    const selectorBtn = page.locator('gn-account-selector .selector-btn');
+    const selector = page.locator('gn-github-dialog gn-account-selector');
+    const selectorBtn = selector.locator('.selector-btn');
     await expect(selectorBtn).toBeVisible();
     await selectorBtn.click();
 
     // Should show both accounts in the dropdown
-    await expect(page.getByText('Work GitHub').first()).toBeVisible();
-    await expect(page.getByText('Personal GitHub').first()).toBeVisible();
+    await expect(selector.locator('.dropdown-item').getByText('Work GitHub')).toBeVisible();
+    await expect(selector.locator('.dropdown-item').getByText('Personal GitHub')).toBeVisible();
   });
 
   test('should show Add Account option in dropdown', async ({ page }) => {

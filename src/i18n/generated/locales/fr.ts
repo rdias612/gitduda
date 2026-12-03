@@ -208,6 +208,7 @@
 's63aa4e9010988c1d': `Synchronisation des références locales…`,
 's63dbb3af89589601': str`Intégrer 1 commit dans ${0} (${1})`,
 's641d208cfbfbeab8': `1 dépôt`,
+'s6500c34c13309784': `Redimensionner les détails du commit`,
 's65025376977dbddc': `Motif des branches d'agents`,
 's654d7d198041e674': `Afficher par défaut la colonne auteur dans le graphe des commits`,
 's66722bc2ea775e05': `Désactivé`,

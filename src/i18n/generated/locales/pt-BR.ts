@@ -208,6 +208,7 @@
 's63aa4e9010988c1d': `Sincronizando referências locais…`,
 's63dbb3af89589601': str`Trazer 1 commit para ${0} (${1})`,
 's641d208cfbfbeab8': `1 repositório`,
+'s6500c34c13309784': `Redimensionar detalhes do commit`,
 's65025376977dbddc': `Padrão de branch de agente`,
 's654d7d198041e674': `Exibir a coluna de autor no grafo de commits por padrão`,
 's66722bc2ea775e05': `Desativado`,

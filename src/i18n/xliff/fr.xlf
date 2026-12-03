@@ -1655,6 +1655,10 @@
   <source>Reset to Default</source>
   <target>Rétablir par défaut</target>
 </trans-unit>
+<trans-unit id="s6500c34c13309784">
+  <source>Resize commit details</source>
+  <target>Redimensionner les détails du commit</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

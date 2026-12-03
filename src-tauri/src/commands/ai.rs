@@ -1500,11 +1500,17 @@ mod tests {
         let response = r###"{"body": "## Summary\nUpdates dependencies."}"###;
         let parsed_empty_fallback = parse_pr_description(response, "");
         assert_eq!(parsed_empty_fallback.title, "");
-        assert_eq!(parsed_empty_fallback.body, "## Summary\nUpdates dependencies.");
+        assert_eq!(
+            parsed_empty_fallback.body,
+            "## Summary\nUpdates dependencies."
+        );
 
         let parsed_with_fallback = parse_pr_description(response, "Update deps");
         assert_eq!(parsed_with_fallback.title, "Update deps");
-        assert_eq!(parsed_with_fallback.body, "## Summary\nUpdates dependencies.");
+        assert_eq!(
+            parsed_with_fallback.body,
+            "## Summary\nUpdates dependencies."
+        );
     }
 
     #[test]
