@@ -116,21 +116,17 @@ impl AcpTransport {
 
         let mut command = if is_windows_wrapper(&config.executable_path) {
             let mut command = Command::new("cmd.exe");
-            #[cfg(windows)]
-            {
-                command.creation_flags(0x08000000);
-            }
             command.arg("/D").arg("/S").arg("/C");
             command.arg(config.executable_path.to_string_lossy().to_string());
             command
         } else {
-            let mut command = Command::new(&config.executable_path);
-            #[cfg(windows)]
-            {
-                command.creation_flags(0x08000000);
-            }
-            command
+            Command::new(&config.executable_path)
         };
+
+        #[cfg(windows)]
+        {
+            command.creation_flags(0x08000000);
+        }
 
         let mut model_args = Vec::new();
         if let Some(model) = &config.model {
