@@ -608,13 +608,15 @@ fn split_command(input: &str) -> Vec<String> {
 /// without an explicit window flag, replacing that window's workspace.
 /// Force a new window so gitduda never overwrites the user's open workspace.
 fn with_folder_new_window_flag(cmd: &str, mut args: Vec<String>) -> Vec<String> {
-    let name = Path::new(cmd)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or(cmd)
-        .to_lowercase();
+    // Both separators, so a Windows path is recognised wherever it is parsed.
+    let base = cmd.rsplit(['/', '\\']).next().unwrap_or(cmd).to_lowercase();
+    let name = base
+        .strip_suffix(".exe")
+        .or_else(|| base.strip_suffix(".cmd"))
+        .or_else(|| base.strip_suffix(".bat"))
+        .unwrap_or(&base);
     if !matches!(
-        name.as_str(),
+        name,
         "code" | "code-insiders" | "codium" | "vscodium" | "cursor"
     ) {
         return args;
@@ -1037,12 +1039,15 @@ mod tests {
         let args = with_folder_new_window_flag("zed", vec!["/repos/my-repo".to_string()]);
         assert!(!args.contains(&"--new-window".to_string()));
 
-        // Full executable paths are recognized by file stem.
-        let args = with_folder_new_window_flag(
+        // Full executable paths are recognized by file stem, Windows-style
+        // separators included even when parsed on Unix.
+        for cmd in [
             r"C:\Program Files\Microsoft VS Code\Code.exe",
-            vec!["/repos/my-repo".to_string()],
-        );
-        assert!(args.contains(&"--new-window".to_string()));
+            "/usr/bin/code-insiders",
+        ] {
+            let args = with_folder_new_window_flag(cmd, vec!["/repos/my-repo".to_string()]);
+            assert!(args.contains(&"--new-window".to_string()), "{cmd}");
+        }
     }
 
     #[test]
