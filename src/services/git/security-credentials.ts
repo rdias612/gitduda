@@ -308,6 +308,7 @@ export interface GitAlias {
   name: string
   command: string
   isGlobal: boolean
+  scope?: string
 }
 
 export interface UserIdentity {
@@ -315,6 +316,8 @@ export interface UserIdentity {
   email: string | null
   nameIsGlobal: boolean
   emailIsGlobal: boolean
+  nameScope?: string | null
+  emailScope?: string | null
 }
 
 export async function getConfigValue(path: string | null, key: string, global?: boolean): Promise<CommandResult<string | null>> {
@@ -337,8 +340,8 @@ export async function getConfigList(path: string | null, global?: boolean): Prom
   return invokeCommand<ConfigEntry[]>('get_config_list', { path, global })
 }
 
-export async function getUserIdentity(path: string): Promise<CommandResult<UserIdentity>> {
-  return invokeCommand<UserIdentity>('get_user_identity', { path })
+export async function getUserIdentity(path: string | null, global?: boolean): Promise<CommandResult<UserIdentity>> {
+  return invokeCommand<UserIdentity>('get_user_identity', { path, global })
 }
 
 export async function setUserIdentity(path: string | null, name: string | null, email: string | null, global?: boolean): Promise<CommandResult<void>> {
@@ -350,8 +353,8 @@ export async function setUserIdentity(path: string | null, name: string | null, 
   })
 }
 
-export async function getAliases(path?: string): Promise<CommandResult<GitAlias[]>> {
-  return invokeCommand<GitAlias[]>('get_aliases', { path })
+export async function getAliases(path?: string | null, global?: boolean): Promise<CommandResult<GitAlias[]>> {
+  return invokeCommand<GitAlias[]>('get_aliases', { path, global })
 }
 
 export async function setAlias(path: string | null, name: string, command: string, global?: boolean): Promise<CommandResult<void>> {
@@ -362,8 +365,8 @@ export async function deleteAlias(path: string | null, name: string, global?: bo
   return invokeCommand<void>('delete_alias', { path, name, global })
 }
 
-export async function getCommonSettings(path: string): Promise<CommandResult<ConfigEntry[]>> {
-  return invokeCommand<ConfigEntry[]>('get_common_settings', { path })
+export async function getCommonSettings(path: string | null, global?: boolean): Promise<CommandResult<ConfigEntry[]>> {
+  return invokeCommand<ConfigEntry[]>('get_common_settings', { path, global })
 }
 
 // ============================================================================

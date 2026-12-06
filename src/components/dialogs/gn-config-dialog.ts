@@ -8,6 +8,7 @@ import { showToast } from '../../services/notification.service.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import './gn-modal.ts'
 
+export type ConfigScope = 'global' | 'local'
 type TabId = 'identity' | 'settings' | 'aliases'
 
 /**
@@ -180,34 +181,6 @@ export class GnConfigDialog extends LitElement {
         margin-top: var(--spacing-lg);
       }
 
-      .scope-toggle {
-        display: flex;
-        gap: var(--spacing-sm);
-        margin-bottom: var(--spacing-md);
-      }
-
-      .scope-btn {
-        flex: 1;
-        padding: var(--spacing-sm);
-        border: 1px solid var(--color-border);
-        border-radius: var(--radius-md);
-        background: var(--color-bg-tertiary);
-        color: var(--color-text-secondary);
-        font-size: var(--font-size-sm);
-        cursor: pointer;
-        transition: all var(--transition-fast);
-      }
-
-      .scope-btn:hover {
-        border-color: var(--color-primary);
-      }
-
-      .scope-btn.active {
-        border-color: var(--color-primary);
-        background: var(--color-primary-bg);
-        color: var(--color-primary);
-      }
-
       .settings-list {
         display: flex;
         flex-direction: column;
@@ -323,14 +296,19 @@ export class GnConfigDialog extends LitElement {
         transition: all var(--transition-fast);
       }
 
-      .btn-icon:hover {
+      .btn-icon:hover:not(:disabled) {
         background: var(--color-bg-hover);
         color: var(--color-text-primary);
       }
 
-      .btn-icon.danger:hover {
+      .btn-icon.danger:hover:not(:disabled) {
         background: var(--color-error-bg);
         color: var(--color-error);
+      }
+
+      .btn-icon:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
       }
 
       .btn-icon svg {
@@ -377,11 +355,11 @@ export class GnConfigDialog extends LitElement {
 
   @property({ type: Boolean }) open = false
   @property({ type: String }) repositoryPath = ''
+  @property({ type: String, reflect: true }) scope: ConfigScope = 'local'
 
   @state() private activeTab: TabId = 'identity'
   @state() private loading = false
   @state() private error: string | null = null
-  @state() private saveScope: 'local' | 'global' = 'local'
 
   // Identity state
   @state() private identity: UserIdentity | null = null
@@ -411,9 +389,9 @@ export class GnConfigDialog extends LitElement {
    */
   private pinnedRepoPath = ''
 
-  /** The repo this dialog is pinned to while open, or null when closed. */
+  /** The repo this dialog is pinned to while open in local scope, or null when closed or global. */
   public get pinnedRepositoryPathIfOpen(): string | null {
-    return this.open ? this.pinnedRepoPath : null
+    return this.open && this.scope === 'local' ? this.pinnedRepoPath : null
   }
 
   /**
@@ -425,8 +403,8 @@ export class GnConfigDialog extends LitElement {
   }
 
   updated(changedProperties: Map<string, unknown>): void {
-    if (changedProperties.has('open') && this.open) {
-      this.pinnedRepoPath = this.repositoryPath
+    if ((changedProperties.has('open') || changedProperties.has('scope')) && this.open) {
+      this.pinnedRepoPath = this.scope === 'global' ? '' : this.repositoryPath
       this.newAliasName = ''
       this.newAliasCommand = ''
       this.error = null
@@ -435,14 +413,21 @@ export class GnConfigDialog extends LitElement {
   }
 
   private async loadData(): Promise<void> {
-    const targetRepo = this.pinnedRepoPath
+    const targetScope = this.scope
+    const pinned = this.pinnedRepoPath
+    const isGlobal = targetScope === 'global'
+    const targetRepo = isGlobal ? null : pinned
     this.loading = true
     this.error = null
 
     try {
-      const [identityResult, settingsResult, aliasesResult] = await Promise.all([gitService.getUserIdentity(targetRepo), gitService.getCommonSettings(targetRepo), gitService.getAliases(targetRepo)])
+      const [identityResult, settingsResult, aliasesResult] = await Promise.all([
+        gitService.getUserIdentity(targetRepo, isGlobal),
+        gitService.getCommonSettings(targetRepo, isGlobal),
+        gitService.getAliases(targetRepo, isGlobal),
+      ])
 
-      if (targetRepo !== this.pinnedRepoPath) return
+      if (pinned !== this.pinnedRepoPath || targetScope !== this.scope) return
 
       if (identityResult.success && identityResult.data) {
         this.identity = identityResult.data
@@ -473,11 +458,11 @@ export class GnConfigDialog extends LitElement {
         }
       }
     } catch (e) {
-      if (targetRepo === this.pinnedRepoPath) {
+      if (pinned === this.pinnedRepoPath && targetScope === this.scope) {
         this.error = e instanceof Error ? e.message : 'Failed to load configuration'
       }
     } finally {
-      if (targetRepo === this.pinnedRepoPath) {
+      if (pinned === this.pinnedRepoPath && targetScope === this.scope) {
         this.loading = false
       }
     }
@@ -494,10 +479,11 @@ export class GnConfigDialog extends LitElement {
     // edit fields from the reloaded config.
     const savedName = this.editName
     const savedEmail = this.editEmail
-    const savedScope = this.saveScope
+    const savedScope = this.scope
+    const isGlobal = savedScope === 'global'
 
     try {
-      const result = await gitService.setUserIdentity(this.saveScope === 'local' ? this.pinnedRepoPath : null, this.editName, this.editEmail, this.saveScope === 'global')
+      const result = await gitService.setUserIdentity(isGlobal ? null : this.pinnedRepoPath, this.editName, this.editEmail, isGlobal)
 
       if (result.success) {
         showToast('Identity saved', 'success')
@@ -528,7 +514,7 @@ export class GnConfigDialog extends LitElement {
   private async handleSaveSetting(key: string, value: string): Promise<void> {
     this.error = null
     // A blanked input means "remove this setting". Writing an empty string
-    // instead leaves `key = ` behind in .git/config, which git rejects on the
+    // instead leaves `key = ` behind in git config, which git rejects on the
     // next read ("bad boolean config value '' for 'pull.rebase'", or for an
     // enumerated key like push.default, `fatal: bad config variable`). Clearing
     // has to go through --unset instead, which clearSetting() owns.
@@ -537,17 +523,20 @@ export class GnConfigDialog extends LitElement {
       return
     }
 
+    const targetScope = this.scope
+    const isGlobal = targetScope === 'global'
+
     try {
-      const result = await gitService.setConfigValue(this.pinnedRepoPath, key, value, false /* local */)
+      const result = await gitService.setConfigValue(isGlobal ? null : this.pinnedRepoPath, key, value, isGlobal)
 
       if (result.success) {
         showToast('Setting saved', 'success')
         // Update the in-memory value so re-renders don't snap the control back
-        // to the stale value. The write always lands in this repository's
-        // config, so the scope badge has to follow it — a row that was "not
-        // set" a moment ago must not keep saying so next to the value the user
-        // just chose.
-        this.settings = this.settings.map(s => (s.key === key ? { ...s, value, scope: 'local' } : s))
+        // to the stale value. The write always lands in this dialog's scope,
+        // so the scope badge has to follow it — a row that was "not set" a
+        // moment ago must not keep saying so next to the value the user just
+        // chose.
+        this.settings = this.settings.map(s => (s.key === key ? { ...s, value, scope: targetScope } : s))
       } else {
         this.error = result.error?.message || 'Failed to save setting'
       }
@@ -562,35 +551,36 @@ export class GnConfigDialog extends LitElement {
    * would flip the dialog back to its loading state and blank the other tabs.
    */
   private async reloadSettings(): Promise<void> {
-    const targetRepo = this.pinnedRepoPath
+    const targetScope = this.scope
+    const pinned = this.pinnedRepoPath
+    const isGlobal = targetScope === 'global'
+    const targetRepo = isGlobal ? null : pinned
     try {
-      const settingsResult = await gitService.getCommonSettings(targetRepo)
-      if (targetRepo !== this.pinnedRepoPath) return
+      const settingsResult = await gitService.getCommonSettings(targetRepo, isGlobal)
+      if (pinned !== this.pinnedRepoPath || targetScope !== this.scope) return
       if (settingsResult.success && settingsResult.data) {
         this.settings = settingsResult.data
       } else if (!settingsResult.success) {
         this.error = settingsResult.error?.message || 'Failed to load settings'
       }
     } catch (e) {
-      if (targetRepo === this.pinnedRepoPath) {
+      if (pinned === this.pinnedRepoPath && targetScope === this.scope) {
         this.error = e instanceof Error ? e.message : 'Failed to load settings'
       }
     }
   }
 
   /**
-   * Remove the repository-local value for `key`. A value inherited from the
-   * global or system scope is not this tab's to remove, so it survives the
-   * reload — say so instead of claiming the setting is gone.
+   * Remove the configured value for `key` in the current dialog scope. A value
+   * inherited from a broader scope (e.g., global/system) is not this scope's
+   * to remove, so it survives the reload — say so instead of claiming the
+   * setting is gone.
    */
   private async clearSetting(key: string): Promise<void> {
     this.error = null
+    const isGlobal = this.scope === 'global'
     try {
-      const result = await gitService.unsetConfigValue(
-        this.pinnedRepoPath,
-        key,
-        false, // local
-      )
+      const result = await gitService.unsetConfigValue(isGlobal ? null : this.pinnedRepoPath, key, isGlobal)
 
       if (result.success) {
         // Only the settings list is refreshed — a full loadData() would flip
@@ -602,7 +592,12 @@ export class GnConfigDialog extends LitElement {
         // scope counts as inherited.
         const inherited = this.settings.find(s => s.key === key && s.scope !== 'unset')
         if (inherited) {
-          showToast(`Cleared ${key} for this repository — still set in ${inherited.scope} config`, 'info')
+          showToast(
+            isGlobal
+              ? `Cleared ${key} from global config — still set in ${inherited.scope} config`
+              : `Cleared ${key} for this repository — still set in ${inherited.scope} config`,
+            'info',
+          )
         } else {
           showToast('Setting cleared', 'success')
         }
@@ -618,9 +613,10 @@ export class GnConfigDialog extends LitElement {
     if (!this.newAliasName || !this.newAliasCommand) return
 
     this.error = null
+    const isGlobal = this.scope === 'global'
 
     try {
-      const result = await gitService.setAlias(this.saveScope === 'local' ? this.pinnedRepoPath : null, this.newAliasName, this.newAliasCommand, this.saveScope === 'global')
+      const result = await gitService.setAlias(isGlobal ? null : this.pinnedRepoPath, this.newAliasName, this.newAliasCommand, isGlobal)
 
       if (result.success) {
         showToast('Alias added', 'success')
@@ -635,14 +631,25 @@ export class GnConfigDialog extends LitElement {
     }
   }
 
+  private getAliasScope(alias: GitAlias): string {
+    return alias.scope ?? (alias.isGlobal ? 'global' : 'local')
+  }
+
   private async handleDeleteAlias(alias: GitAlias): Promise<void> {
+    const isGlobal = this.scope === 'global'
+    const aliasScope = this.getAliasScope(alias)
+    if (!isGlobal && aliasScope !== 'local') {
+      this.error = `Cannot delete ${aliasScope} alias from repository configuration`
+      return
+    }
+
     const confirmed = await showConfirm('Delete Alias', `Delete alias "${alias.name}"?`, 'warning')
     if (!confirmed) return
 
     this.error = null
 
     try {
-      const result = await gitService.deleteAlias(alias.isGlobal ? null : this.pinnedRepoPath, alias.name, alias.isGlobal)
+      const result = await gitService.deleteAlias(isGlobal ? null : this.pinnedRepoPath, alias.name, isGlobal)
 
       if (result.success) {
         showToast('Alias deleted', 'success')
@@ -655,31 +662,42 @@ export class GnConfigDialog extends LitElement {
     }
   }
 
+  private renderIdentityScopeBadge(resolvedScope: string | null | undefined) {
+    if (!resolvedScope || resolvedScope === 'unset') return ''
+    const label = resolvedScope !== this.scope ? `from ${resolvedScope}` : resolvedScope
+    return html`<span class="scope-badge">${label}</span>`
+  }
+
   private renderIdentityTab() {
     if (this.loading) {
       return html`<div class="loading-indicator">Loading...</div>`
     }
 
+    const isGlobal = this.scope === 'global'
+    const nameScope = this.identity?.nameScope ?? (this.identity?.nameIsGlobal ? 'global' : undefined)
+    const emailScope = this.identity?.emailScope ?? (this.identity?.emailIsGlobal ? 'global' : undefined)
+
     return html`
-      <div class="scope-toggle">
-        <button class="scope-btn ${this.saveScope === 'local' ? 'active' : ''}" @click=${() => (this.saveScope = 'local')}>Repository</button>
-        <button class="scope-btn ${this.saveScope === 'global' ? 'active' : ''}" @click=${() => (this.saveScope = 'global')}>Global</button>
-      </div>
-
       <div class="form-group">
-        <label> Name ${this.identity?.nameIsGlobal ? html`<span class="scope-badge">from global</span>` : ''} </label>
+        <label> Name ${this.renderIdentityScopeBadge(nameScope)} </label>
         <input type="text" placeholder="Your Name" .value=${this.editName} @input=${(e: Event) => (this.editName = (e.target as HTMLInputElement).value)} />
-        <div class="hint">The name that will appear in your commits</div>
+        <div class="hint">
+          ${isGlobal ? 'The default name that will appear in your commits across repositories (~/.gitconfig)' : 'The name that will appear in your commits for this repository (.git/config)'}
+        </div>
       </div>
 
       <div class="form-group">
-        <label> Email ${this.identity?.emailIsGlobal ? html`<span class="scope-badge">from global</span>` : ''} </label>
+        <label> Email ${this.renderIdentityScopeBadge(emailScope)} </label>
         <input type="email" placeholder="you@example.com" .value=${this.editEmail} @input=${(e: Event) => (this.editEmail = (e.target as HTMLInputElement).value)} />
-        <div class="hint">The email that will appear in your commits</div>
+        <div class="hint">
+          ${isGlobal ? 'The default email that will appear in your commits across repositories (~/.gitconfig)' : 'The email that will appear in your commits for this repository (.git/config)'}
+        </div>
       </div>
 
       <div class="form-actions">
-        <button class="btn btn-primary" ?disabled=${this.saving} @click=${this.handleSaveIdentity}>${this.saving ? 'Saving...' : `Save to ${this.saveScope}`}</button>
+        <button class="btn btn-primary" ?disabled=${this.saving} @click=${this.handleSaveIdentity}>
+          ${this.saving ? 'Saving...' : isGlobal ? 'Save to global' : 'Save to repository'}
+        </button>
       </div>
     `
   }
@@ -748,7 +766,11 @@ export class GnConfigDialog extends LitElement {
 
       <div class="form-group" style="margin-top: var(--spacing-md)">
         <div class="hint">
-          Changes are saved automatically when you modify a value. A setting that is not configured yet shows as "Not set" — pick or type a value to set it for this repository, or choose "Not set" again to clear it from this repository.
+          ${
+            this.scope === 'global'
+              ? 'Changes are saved automatically when you modify a value. A setting that is not configured yet shows as "Not set" — pick or type a value to set it globally (~/.gitconfig), or choose "Not set" again to clear it from your global config.'
+              : 'Changes are saved automatically when you modify a value. A setting that is not configured yet shows as "Not set" — pick or type a value to set it for this repository, or choose "Not set" again to clear it from this repository.'
+          }
         </div>
       </div>
     `
@@ -759,20 +781,29 @@ export class GnConfigDialog extends LitElement {
       return html`<div class="loading-indicator">Loading...</div>`
     }
 
+    const isGlobal = this.scope === 'global'
+
     return html`
       ${
         this.aliases.length > 0
           ? html`
               <div class="alias-list">
-                ${this.aliases.map(
-                  alias => html`
+                ${this.aliases.map(alias => {
+                  const aliasScope = this.getAliasScope(alias)
+                  const canDelete = isGlobal || aliasScope === 'local'
+                  return html`
                     <div class="alias-item">
                       <div class="alias-header">
                         <span class="alias-name">
                           git ${alias.name}
-                          <span class="scope-badge">${alias.isGlobal ? 'global' : 'local'}</span>
+                          <span class="scope-badge">${aliasScope}</span>
                         </span>
-                        <button class="btn-icon danger" title="Delete alias" @click=${() => this.handleDeleteAlias(alias)}>
+                        <button
+                          class="btn-icon danger"
+                          title=${canDelete ? 'Delete alias' : `Cannot delete ${aliasScope} alias from repository configuration`}
+                          ?disabled=${!canDelete}
+                          @click=${() => this.handleDeleteAlias(alias)}
+                        >
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <polyline points="3 6 5 6 21 6"></polyline>
                             <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -781,29 +812,33 @@ export class GnConfigDialog extends LitElement {
                       </div>
                       <div class="alias-command">${alias.command}</div>
                     </div>
-                  `,
-                )}
+                  `
+                })}
               </div>
             `
           : html`
               <div class="empty-state" style="padding: var(--spacing-md)">
-                <p>No aliases configured</p>
+                <p>${isGlobal ? 'No global aliases configured' : 'No repository aliases configured'}</p>
               </div>
             `
       }
 
       <div class="add-alias-form">
-        <h4>Add New Alias</h4>
-        <div class="scope-toggle" style="margin-bottom: var(--spacing-sm)">
-          <button class="scope-btn ${this.saveScope === 'local' ? 'active' : ''}" @click=${() => (this.saveScope = 'local')}>Repository</button>
-          <button class="scope-btn ${this.saveScope === 'global' ? 'active' : ''}" @click=${() => (this.saveScope = 'global')}>Global</button>
-        </div>
+        <h4>${isGlobal ? 'Add Global Alias' : 'Add Repository Alias'}</h4>
         <div class="inline-form">
           <input type="text" placeholder="Alias name (e.g., co)" .value=${this.newAliasName} @input=${(e: Event) => (this.newAliasName = (e.target as HTMLInputElement).value)} style="flex: 0 0 150px" />
           <input type="text" placeholder="Command (e.g., checkout)" .value=${this.newAliasCommand} @input=${(e: Event) => (this.newAliasCommand = (e.target as HTMLInputElement).value)} />
-          <button class="btn btn-primary" ?disabled=${!this.newAliasName || !this.newAliasCommand} @click=${this.handleAddAlias}>Add</button>
+          <button class="btn btn-primary" ?disabled=${!this.newAliasName || !this.newAliasCommand} @click=${this.handleAddAlias}>
+            ${isGlobal ? 'Add global alias' : 'Add repository alias'}
+          </button>
         </div>
-        <div class="hint" style="margin-top: var(--spacing-xs)">Example: name "co" with command "checkout" creates "git co" as alias for "git checkout"</div>
+        <div class="hint" style="margin-top: var(--spacing-xs)">
+          ${
+            isGlobal
+              ? 'Example: name "co" with command "checkout" creates a global "git co" alias for "git checkout" (~/.gitconfig)'
+              : 'Example: name "co" with command "checkout" creates a repository "git co" alias for "git checkout" (.git/config)'
+          }
+        </div>
       </div>
     `
   }
@@ -811,8 +846,10 @@ export class GnConfigDialog extends LitElement {
   render() {
     if (!this.open) return null
 
+    const modalTitle = this.scope === 'global' ? 'Git Configuration' : 'Repository Configuration'
+
     return html`
-      <gn-modal modalTitle="Git Configuration" open @close=${this.handleClose}>
+      <gn-modal modalTitle=${modalTitle} open @close=${this.handleClose}>
         <div class="content">
           ${
             this.error
