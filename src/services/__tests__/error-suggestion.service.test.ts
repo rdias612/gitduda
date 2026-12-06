@@ -42,10 +42,25 @@ describe('error-suggestion.service', () => {
       expect(result!.action!.label).to.equal('Open Settings')
     })
 
-    it('should return suggestion for permission denied', () => {
-      const result = getErrorSuggestion('Permission denied (publickey)')
+    it('should return suggestion for permission denied (publickey)', () => {
+      const result = getErrorSuggestion('Permission denied (publickey)', { repoPath: '/repo/a' })
       expect(result).to.not.be.null
-      expect(result!.message).to.include('credentials')
+      expect(result!.message).to.include('SSH key')
+      expect(result!.action).to.not.be.undefined
+      expect(result!.action!.label).to.equal('Open SSH Keys')
+
+      let detail: { repoPath?: string; remote?: string } | null = null
+      const handler = (e: Event): void => {
+        detail = (e as CustomEvent<{ repoPath?: string; remote?: string }>).detail
+      }
+      window.addEventListener('open-ssh-dialog', handler)
+      try {
+        result!.action!.callback()
+      } finally {
+        window.removeEventListener('open-ssh-dialog', handler)
+      }
+      expect(detail).to.not.be.null
+      expect(detail!.repoPath).to.equal('/repo/a')
     })
 
     it('should return suggestion for rebase in progress', () => {
@@ -310,8 +325,23 @@ describe('error-suggestion.service', () => {
     })
 
     it('publickey wording is recognised regardless of operation', () => {
-      const result = getErrorSuggestion('Permission denied (publickey)')
-      expect(result!.message).to.match(/credentials or SSH keys/)
+      const result = getErrorSuggestion('Permission denied (publickey)', { repoPath: '/repo/a' })
+      expect(result).to.not.be.null
+      expect(result!.message).to.include('SSH key')
+      expect(result!.action!.label).to.equal('Open SSH Keys')
+
+      let detail: { repoPath?: string } | null = null
+      const handler = (e: Event): void => {
+        detail = (e as CustomEvent<{ repoPath?: string }>).detail
+      }
+      window.addEventListener('open-ssh-dialog', handler)
+      try {
+        result!.action!.callback()
+      } finally {
+        window.removeEventListener('open-ssh-dialog', handler)
+      }
+      expect(detail).to.not.be.null
+      expect(detail!.repoPath).to.equal('/repo/a')
     })
 
     it("libssh2's verb form is still recognised", () => {
@@ -319,9 +349,17 @@ describe('error-suggestion.service', () => {
       // been catching this. libssh2 says "Failed to authenticate SSH session",
       // which contains neither "authentication" nor "permission denied", so the
       // most common SSH failure fell through every branch and suggested nothing.
-      const result = getErrorSuggestion('Failed to authenticate SSH session: Unable to open public key file', { operation: 'push' })
-      expect(result, 'the commonest SSH failure must not fall through').to.not.be.null
-      expect(result!.message).to.match(/credentials or SSH keys/)
+      const keyResult = getErrorSuggestion('Failed to authenticate SSH session: Unable to open public key file', {
+        operation: 'push',
+        repoPath: '/repo/a',
+      })
+      expect(keyResult, 'the commonest SSH failure must not fall through').to.not.be.null
+      expect(keyResult!.message).to.include('SSH key')
+      expect(keyResult!.action!.label).to.equal('Open SSH Keys')
+
+      const genericResult = getErrorSuggestion('Failed to authenticate SSH session', { operation: 'push' })
+      expect(genericResult).to.not.be.null
+      expect(genericResult!.message).to.match(/credentials or SSH keys/)
     })
 
     it('"Author identity unknown" is not an auth failure', () => {
@@ -451,13 +489,13 @@ describe('error-suggestion.service', () => {
   })
 
   describe('unresolved SSH host / DNS errors', () => {
-    it('suggests checking ~/.ssh/config or Profile credentials for "failed to resolve address"', () => {
+    it('suggests checking ~/.ssh/config or remote URL for "failed to resolve address"', () => {
       const result = getErrorSuggestion('failed to resolve address for github-rdias612: Não é possível resolver este host', { operation: 'fetch' })
       expect(result).to.not.be.null
       expect(result!.message).to.include('~/.ssh/config')
-      expect(result!.message).to.include('Profile')
+      expect(result!.message).to.include('remote URL')
       expect(result!.action).to.not.be.undefined
-      expect(result!.action!.label).to.equal('Open Settings')
+      expect(result!.action!.label).to.equal('Open Remotes')
     })
 
     it('matches OpenSSH "Could not resolve hostname", localized "este host", and "host not found"', () => {
@@ -465,25 +503,154 @@ describe('error-suggestion.service', () => {
         const result = getErrorSuggestion(message, { operation: 'pull' })
         expect(result, `expected suggestion for "${message}"`).to.not.be.null
         expect(result!.message).to.include('~/.ssh/config')
-        expect(result!.action!.label).to.equal('Open Settings')
+        expect(result!.action!.label).to.equal('Open Remotes')
       }
     })
 
-    it('dispatches open-settings event when Open Settings is clicked', () => {
-      const result = getErrorSuggestion('ssh: Could not resolve hostname github-rdias612')
+    it('dispatches open-remote-dialog event with repoPath and remote when Open Remotes is clicked', () => {
+      const result = getErrorSuggestion('ssh: Could not resolve hostname github-rdias612', {
+        operation: 'pull',
+        repoPath: '/repo/a',
+        remote: 'origin',
+      })
       expect(result).to.not.be.null
 
-      let dispatched = false
-      const handler = (): void => {
-        dispatched = true
+      let detail: { repoPath?: string; remote?: string } | null = null
+      const handler = (e: Event): void => {
+        detail = (e as CustomEvent<{ repoPath?: string; remote?: string }>).detail
       }
-      window.addEventListener('open-settings', handler)
+      window.addEventListener('open-remote-dialog', handler)
       try {
         result!.action!.callback()
       } finally {
-        window.removeEventListener('open-settings', handler)
+        window.removeEventListener('open-remote-dialog', handler)
       }
-      expect(dispatched).to.be.true
+      expect(detail).to.deep.equal({ repoPath: '/repo/a', remote: 'origin' })
+    })
+  })
+
+  describe('Issue #38 SSH/auth classification and deep-link matrix', () => {
+    function captureDispatchedEvent<T>(eventName: string, trigger: () => void): T | null {
+      let detail: T | null = null
+      const handler = (e: Event): void => {
+        detail = (e as CustomEvent<T>).detail
+      }
+      window.addEventListener(eventName, handler)
+      try {
+        trigger()
+      } finally {
+        window.removeEventListener(eventName, handler)
+      }
+      return detail
+    }
+
+    it('treats host key verification and MITM warnings as fail-closed without action or HTTPS fallback', () => {
+      for (const message of [
+        'Host key verification failed.',
+        'REMOTE HOST IDENTIFICATION HAS CHANGED!',
+        'Offending ED25519 key in /home/u/.ssh/known_hosts:12',
+      ]) {
+        const result = getErrorSuggestion(message, { operation: 'fetch', repoPath: '/repo/mitm', remote: 'origin' })
+        expect(result, `expected host-key warning for "${message}"`).to.not.be.null
+        expect(result!.message).to.include('known_hosts')
+        expect(result!.message).to.not.match(/https/i)
+        expect(result!.action).to.be.undefined
+      }
+    })
+
+    it('routes publickey and missing identity errors to open-ssh-dialog with repoPath and remote', () => {
+      for (const message of [
+        'git@github.com: Permission denied (publickey).',
+        'no such identity: /home/u/.ssh/id_work',
+        'Failed to authenticate SSH session: Unable to open public key file',
+      ]) {
+        const result = getErrorSuggestion(message, { operation: 'push', repoPath: '/repo/ssh', remote: 'upstream' })
+        expect(result, `expected SSH key suggestion for "${message}"`).to.not.be.null
+        expect(result!.action).to.not.be.undefined
+        expect(result!.action!.label).to.equal('Open SSH Keys')
+
+        const detail = captureDispatchedEvent<{ repoPath?: string; remote?: string }>('open-ssh-dialog', () => {
+          result!.action!.callback()
+        })
+        expect(detail).to.deep.equal({ repoPath: '/repo/ssh', remote: 'upstream' })
+      }
+    })
+
+    it('routes passphrase / BatchMode errors to add-ssh-key-to-agent with extracted keyPath and precedes publickey', () => {
+      const cases: Array<{ message: string; expectedKeyPath: string | undefined }> = [
+        { message: 'Load key "/home/u/.ssh/id_ed25519": invalid format', expectedKeyPath: '/home/u/.ssh/id_ed25519' },
+        { message: "Enter passphrase for key '/c/Users/dev/.ssh/id_ed25519':", expectedKeyPath: '/c/Users/dev/.ssh/id_ed25519' },
+        { message: 'Permission denied (publickey). BatchMode passphrase required', expectedKeyPath: undefined },
+      ]
+
+      for (const { message, expectedKeyPath } of cases) {
+        const result = getErrorSuggestion(message, { operation: 'fetch', repoPath: '/repo/pass', remote: 'origin' })
+        expect(result, `expected passphrase suggestion for "${message}"`).to.not.be.null
+        expect(result!.action).to.not.be.undefined
+        expect(result!.action!.label).to.equal('Load Key in Agent')
+
+        const detail = captureDispatchedEvent<{ repoPath?: string; keyPath?: string }>('add-ssh-key-to-agent', () => {
+          result!.action!.callback()
+        })
+        expect(detail).to.deep.equal({ repoPath: '/repo/pass', keyPath: expectedKeyPath })
+      }
+    })
+
+    it('routes unresolved host and SSH alias errors to open-remote-dialog with repoPath and remote', () => {
+      for (const message of [
+        'ssh: Could not resolve hostname github-work: Name or service not known',
+        'Não é possível resolver este host',
+        'Host not found',
+      ]) {
+        const result = getErrorSuggestion(message, { operation: 'pull', repoPath: '/repo/host', remote: 'work' })
+        expect(result, `expected unresolved host suggestion for "${message}"`).to.not.be.null
+        expect(result!.action).to.not.be.undefined
+        expect(result!.action!.label).to.equal('Open Remotes')
+
+        const detail = captureDispatchedEvent<{ repoPath?: string; remote?: string }>('open-remote-dialog', () => {
+          result!.action!.callback()
+        })
+        expect(detail).to.deep.equal({ repoPath: '/repo/host', remote: 'work' })
+      }
+    })
+
+    it('routes explicit offline_mode and remote_allowlist refusals to open-settings security section', () => {
+      const offlineResult = getErrorSuggestion('Offline mode is enabled. Disable in Settings > Security.', {
+        operation: 'fetch',
+        repoPath: '/repo/sec',
+      })
+      expect(offlineResult).to.not.be.null
+      expect(offlineResult!.message).to.include('Offline mode')
+      expect(offlineResult!.action!.label).to.equal('Open Security Settings')
+      expect(
+        captureDispatchedEvent<{ section?: string; repoPath?: string }>('open-settings', () => {
+          offlineResult!.action!.callback()
+        }),
+      ).to.deep.equal({ section: 'security', repoPath: '/repo/sec' })
+
+      for (const allowlistMessage of [
+        'Remote "git@github.com:org/repo.git" is not in your allowlist',
+        'Could not determine the remote URL, and an allowlist is configured',
+      ]) {
+        const allowlistResult = getErrorSuggestion(allowlistMessage, {
+          operation: 'push',
+          repoPath: '/repo/sec',
+        })
+        expect(allowlistResult, `expected allowlist suggestion for "${allowlistMessage}"`).to.not.be.null
+        expect(allowlistResult!.message).to.include('allowlist')
+        expect(allowlistResult!.action!.label).to.equal('Open Security Settings')
+        expect(
+          captureDispatchedEvent<{ section?: string; repoPath?: string }>('open-settings', () => {
+            allowlistResult!.action!.callback()
+          }),
+        ).to.deep.equal({ section: 'security', repoPath: '/repo/sec' })
+      }
+    })
+
+    it('preserves anti-regression guards for generic security gate, local permission denied, and git author identity', () => {
+      expect(getErrorSuggestion('Operation blocked by security settings', { operation: 'push', repoPath: '/repo/a' })).to.be.null
+      expect(getErrorSuggestion('failed to write file: permission denied', { operation: 'checkout', repoPath: '/repo/a' })).to.be.null
+      expect(getErrorSuggestion('Author identity unknown\n*** Please tell me who you are.', { operation: 'commit', repoPath: '/repo/a' })).to.be.null
     })
   })
 })
