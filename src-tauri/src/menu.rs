@@ -98,6 +98,11 @@ pub const APP_MENU: &[MenuSection] = &[
         ],
     },
     MenuSection {
+        id: "git",
+        label: "Git",
+        entries: &[item("git-config", "Configuration…")],
+    },
+    MenuSection {
         id: "repository",
         label: "Repository",
         entries: &[
@@ -118,7 +123,7 @@ pub const APP_MENU: &[MenuSection] = &[
             repo_item("lfs", "Git LFS…"),
             repo_item("hooks", "Hooks…"),
             MenuEntry::Separator,
-            repo_item("config", "Git Configuration…"),
+            repo_item("config", "Repository Configuration…"),
             repo_item("gitignore", ".gitignore & .gitattributes…"),
             repo_item("repository-health", "Repository Health & Maintenance…"),
         ],
@@ -406,7 +411,10 @@ mod tests {
     #[test]
     fn sections_are_the_conventional_desktop_set() {
         let ids: Vec<&str> = APP_MENU.iter().map(|s| s.id).collect();
-        assert_eq!(ids, vec!["file", "repository", "branch", "view", "help"]);
+        assert_eq!(
+            ids,
+            vec!["file", "git", "repository", "branch", "view", "help"]
+        );
     }
 
     #[test]
@@ -447,6 +455,7 @@ mod tests {
             "open-repository",
             "clone-repository",
             "init-repository",
+            "git-config",
             "toggle-left-panel",
             "toggle-right-panel",
             "command-palette",

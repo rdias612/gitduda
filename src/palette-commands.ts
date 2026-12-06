@@ -458,8 +458,17 @@ export function buildPaletteCommands(shell: PaletteCommandHost): PaletteCommand[
       },
     },
     {
-      id: 'config',
+      id: 'git-config',
       label: 'Git Configuration',
+      category: 'action',
+      icon: 'settings',
+      action: () => {
+        dialogs.open('gitConfig')
+      },
+    },
+    {
+      id: 'config',
+      label: 'Repository Configuration',
       category: 'action',
       icon: 'settings',
       action: shell.requiresRepository(() => {

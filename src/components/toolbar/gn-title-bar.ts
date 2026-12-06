@@ -26,6 +26,10 @@ function menuSections(openSettings: () => void): MenuSection[] {
       ],
     },
     {
+      label: msg('Git'),
+      entries: [['git-config', msg('Configuration')]],
+    },
+    {
       label: msg('Repository'),
       entries: [
         ['fetch', msg('Fetch')],
@@ -44,7 +48,7 @@ function menuSections(openSettings: () => void): MenuSection[] {
         ['lfs', msg('Git LFS')],
         ['hooks', msg('Hooks')],
         null,
-        ['config', msg('Git Configuration')],
+        ['config', msg('Repository Configuration')],
         ['gitignore', msg('.gitignore & .gitattributes')],
         ['repository-health', msg('Repository Health & Maintenance')],
       ],

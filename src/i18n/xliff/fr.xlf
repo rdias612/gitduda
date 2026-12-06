@@ -1230,6 +1230,12 @@
 <trans-unit id="s73be7d8b1f3a4629">
   <source>Close Window</source>
   <target>Fermer la fenêtre</target></trans-unit>
+<trans-unit id="seb14831998868b6b">
+  <source>Git</source>
+  <target>Git</target></trans-unit>
+<trans-unit id="sf9b1c0661a02d9f9">
+  <source>Configuration</source>
+  <target>Configuration</target></trans-unit>
 <trans-unit id="s2ad009915a807c75">
   <source>Repository</source>
   <target>Dépôt</target></trans-unit>
@@ -1260,9 +1266,9 @@
 <trans-unit id="s4d858ae153b5477b">
   <source>Hooks</source>
   <target>Hooks</target></trans-unit>
-<trans-unit id="sb3a1130191d774ed">
-  <source>Git Configuration</source>
-  <target>Configuration de Git</target></trans-unit>
+<trans-unit id="s52a9b381e8dd9b2f">
+  <source>Repository Configuration</source>
+  <target>Configuration du dépôt</target></trans-unit>
 <trans-unit id="s20308a00db3336ee">
   <source>.gitignore &amp; .gitattributes</source>
   <target>.gitignore et .gitattributes</target></trans-unit>

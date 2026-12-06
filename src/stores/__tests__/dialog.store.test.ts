@@ -164,7 +164,7 @@ describe('dialog.store', () => {
     // fails. The output panel was listed here as repo-independent while
     // rendering inside the repository block, and this test pinned the bug.
     it('declares the dialogs reachable with no repository open as repo-independent', () => {
-      const repoIndependent: DialogId[] = ['settings', 'shortcuts', 'about', 'commandPalette', 'workspaceManager', 'ssh', 'profileManager', 'migration', 'repositoryScan', 'gitHub', 'gitLab', 'bitbucket', 'azureDevOps', 'oidc']
+      const repoIndependent: DialogId[] = ['settings', 'shortcuts', 'about', 'commandPalette', 'workspaceManager', 'ssh', 'gitConfig', 'profileManager', 'migration', 'repositoryScan', 'gitHub', 'gitLab', 'bitbucket', 'azureDevOps', 'oidc']
       for (const id of repoIndependent) {
         expect(DIALOG_REGISTRY[id].repoScoped, `${id} is usable with no repository`).to.equal(false)
       }

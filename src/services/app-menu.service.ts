@@ -53,6 +53,8 @@ export const APP_MENU_ACTIONS: readonly AppMenuAction[] = [
   { id: 'clone-repository', shell: 'cloneRepository', repositoryScoped: false },
   { id: 'init-repository', shell: 'initRepository', repositoryScoped: false },
   { id: 'close-repository-tab', shell: 'closeRepositoryTab', repositoryScoped: true },
+  // Git
+  { id: 'git-config', paletteId: 'git-config', repositoryScoped: false },
   // Repository
   { id: 'fetch', paletteId: 'fetch', shortcutId: 'fetch', repositoryScoped: true },
   { id: 'pull', paletteId: 'pull', shortcutId: 'pull', repositoryScoped: true },

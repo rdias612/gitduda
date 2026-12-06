@@ -7586,10 +7586,20 @@ export class AppShell extends LitElement {
         }}
       ></gn-ssh-dialog>
 
+      <gn-config-dialog
+        scope="global"
+        ?open=${dialogs.isOpen('gitConfig')}
+        @git-identity-changed=${() => this.handleRefresh()}
+        @close=${() => {
+          dialogs.close('gitConfig')
+        }}
+      ></gn-config-dialog>
+
       ${
         this.activeRepository
           ? html`
               <gn-config-dialog
+                scope="local"
                 ?open=${dialogs.isOpen('config')}
                 .repositoryPath=${this.activeRepository.repository.path}
                 @git-identity-changed=${() => this.handleRefresh()}

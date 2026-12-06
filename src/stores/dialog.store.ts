@@ -108,6 +108,7 @@ export const DIALOG_REGISTRY = {
   worktrees: { repoScoped: true },
   lfs: { repoScoped: true },
   gpg: { repoScoped: true },
+  gitConfig: { repoScoped: false },
   config: { repoScoped: true },
   credentials: { repoScoped: true },
   hooks: { repoScoped: true },
