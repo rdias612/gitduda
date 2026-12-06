@@ -8,7 +8,7 @@
  */
 
 import { unifiedProfileStore } from '../stores/unified-profile.store.ts'
-import type { CachedUser, CurrentGitIdentity, IntegrationAccount, IntegrationType, MigrationBackupInfo, MigrationPreview, SaveProfileResult, UnifiedMigrationResult, UnifiedProfile, UnifiedProfilesConfig } from '../types/unified-profile.types.ts'
+import type { CachedUser, CurrentGitIdentity, IntegrationAccount, IntegrationType, MigrationBackupInfo, MigrationPreview, RepoTransportOverride, SaveProfileResult, UnifiedMigrationResult, UnifiedProfile, UnifiedProfilesConfig } from '../types/unified-profile.types.ts'
 import { loggers } from '../utils/logger.ts'
 import { AccountCredentials } from './credential.service.ts'
 import { checkAdoConnectionWithToken, checkBitbucketConnectionWithToken, checkGitHubConnectionWithToken, checkGitLabConnectionWithToken } from './git.service.ts'
@@ -419,6 +419,32 @@ export async function getCurrentGitIdentity(path: string): Promise<CurrentGitIde
     throw new Error(result.error?.message || 'Failed to get current identity')
   }
   return result.data!
+}
+
+/**
+ * Get the transport policy / SSH key override for a repository
+ */
+export async function getRepoTransportOverride(repoPath: string): Promise<RepoTransportOverride | null> {
+  const result = await invokeCommand<RepoTransportOverride | null>('get_repo_transport_override', { repoPath })
+  if (!result.success) {
+    throw new Error(result.error?.message || 'Failed to get repository transport override')
+  }
+  return result.data ?? null
+}
+
+/**
+ * Set or clear the transport policy / SSH key override for a repository
+ */
+export async function setRepoTransportOverride(repoPath: string, overrideConfig: RepoTransportOverride | null): Promise<void> {
+  const result = await invokeCommand<void>('set_repo_transport_override', {
+    repoPath,
+    overrideConfig,
+  })
+  if (!result.success) {
+    throw new Error(result.error?.message || 'Failed to set repository transport override')
+  }
+
+  unifiedProfileStore.getState().setRepositoryTransportOverride(repoPath, overrideConfig)
 }
 
 // =============================================================================

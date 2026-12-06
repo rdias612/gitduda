@@ -77,6 +77,21 @@ export interface ProfileIntegrationAccount {
 }
 
 /**
+ * Transport policy for remote git operations (SSH vs Profile HTTPS)
+ */
+export type RemoteTransportPolicy = 'auto' | 'sshOnly' | 'httpsProfile'
+
+/**
+ * Per-repository override for transport policy and SSH key
+ */
+export interface RepoTransportOverride {
+  /** Explicit policy (`null`/`undefined` = inherit from Profile; `'auto'` = explicit override to Auto) */
+  policy?: RemoteTransportPolicy | null
+  /** Explicit SSH private key path for this repository */
+  sshKeyPath?: string | null
+}
+
+/**
  * Unified profile containing git identity and default account preferences (v3)
  *
  * A profile represents a git identity context (e.g., "Work", "Personal").
@@ -108,6 +123,14 @@ export interface UnifiedProfile {
   // Default Account Preferences (v3)
   /** Default account ID for each integration type (optional per type) */
   defaultAccounts: Partial<Record<IntegrationType, string>>
+
+  // SSH Transport Preferences (optional)
+  /** Default SSH private key path for this profile */
+  sshKeyPath?: string | null
+  /** Optional SSH config Host alias (reserved for Issue #41) */
+  sshHostAlias?: string | null
+  /** Default transport policy for repositories using this profile */
+  defaultTransportMode?: RemoteTransportPolicy | null
 }
 
 /**
@@ -138,6 +161,8 @@ export interface UnifiedProfilesConfig {
   accounts: IntegrationAccount[]
   /** Repository to profile assignments (repo path -> profile id) */
   repositoryAssignments: Record<string, string>
+  /** Per-repository transport policy and SSH key overrides (repo path -> override) */
+  repositoryTransportOverrides?: Record<string, RepoTransportOverride>
 }
 
 /**
@@ -251,6 +276,9 @@ export function createEmptyUnifiedProfile(): Omit<UnifiedProfile, 'id'> {
     isDefault: false,
     color: PROFILE_COLORS[0],
     defaultAccounts: {},
+    sshKeyPath: null,
+    sshHostAlias: null,
+    defaultTransportMode: null,
   }
 }
 

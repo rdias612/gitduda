@@ -1170,6 +1170,7 @@ mod tests {
 
     #[test]
     fn prepare_sync_git_command_with_ssh_key_rejects_unsafe_and_injects_safe_key() {
+        let _policy_guard = crate::services::security::test_support::no_policy();
         let dir = tempfile::tempdir().unwrap();
         let bad_err = match prepare_sync_git_command(
             dir.path(),

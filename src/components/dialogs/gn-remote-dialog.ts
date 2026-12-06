@@ -7,9 +7,12 @@ import { css, html, nothing } from 'lit'
 import { customElement, state } from 'lit/decorators.js'
 import { showConfirm } from '../../services/dialog.service.ts'
 import * as gitService from '../../services/git.service.ts'
+import type { SshKey } from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
+import * as unifiedProfileService from '../../services/unified-profile.service.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import type { Remote } from '../../types/git.types.ts'
+import type { RemoteTransportPolicy } from '../../types/unified-profile.types.ts'
 import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
 import { GnRepoScopedDialogBase } from './gn-repo-scoped-dialog-base.ts'
 
@@ -365,6 +368,61 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
         padding: var(--spacing-xl);
         color: var(--color-text-muted);
       }
+
+      .transport-section {
+        margin-top: var(--spacing-md);
+        padding-top: var(--spacing-md);
+        border-top: 1px solid var(--color-border);
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-sm);
+      }
+
+      .transport-title {
+        font-size: var(--font-size-sm);
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-text-primary);
+      }
+
+      .transport-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: var(--spacing-sm);
+      }
+
+      .form-select {
+        width: 100%;
+        padding: var(--spacing-xs) var(--spacing-sm);
+        background: var(--color-bg-primary);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        color: var(--color-text-primary);
+        font-size: var(--font-size-sm);
+        font-family: inherit;
+        transition: border-color var(--transition-fast);
+      }
+
+      .form-select:focus {
+        outline: none;
+        border-color: var(--color-primary);
+      }
+
+      .form-select:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      .transport-actions {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--spacing-sm);
+      }
+
+      .btn-sm {
+        padding: var(--spacing-xs) var(--spacing-sm);
+        font-size: var(--font-size-xs);
+      }
     `,
   ]
 
@@ -383,6 +441,12 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
   @state() private pruningRemote: string | null = null
   /** Keyed like its Fetch/Prune siblings in the same row. */
   @state() private removingRemote: string | null = null
+
+  // Repository transport policy override state
+  @state() private transportPolicy: RemoteTransportPolicy | '' = ''
+  @state() private transportSshKeyPath = ''
+  @state() private sshKeys: SshKey[] = []
+  @state() private savingTransport = false
 
   /**
    * Repo captured when the dialog opened. `repositoryPath` is live-bound to
@@ -405,7 +469,7 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
    * write that is still landing in the closed repo's config.
    */
   public get operationInFlight(): boolean {
-    return this.saving || this.pruningRemote !== null || this.removingRemote !== null || this.fetchingRemote !== null
+    return this.saving || this.savingTransport || this.pruningRemote !== null || this.removingRemote !== null || this.fetchingRemote !== null
   }
 
   override async updated(changedProps: Map<string, unknown>): Promise<void> {
@@ -421,6 +485,8 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
     }
     if (changedProps.has('open') && this.open) {
       this.pinnedRepoPath = this.repositoryPath
+      this.transportPolicy = ''
+      this.transportSshKeyPath = ''
       this.resetForm()
       await this.loadRemotes()
     }
@@ -435,13 +501,38 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
     this.error = null
 
     try {
-      const result = await gitService.getRemotes(targetRepo)
+      const [remotesSettled, overrideSettled, sshKeysSettled] = await Promise.allSettled([
+        gitService.getRemotes(targetRepo),
+        unifiedProfileService.getRepoTransportOverride(targetRepo),
+        gitService.getSshKeys(),
+      ])
       if (!this.isCurrentRepoLoad(gen, targetRepo) || (this.pinnedRepoPath && targetRepo !== this.pinnedRepoPath)) return
-      if (result.success && result.data) {
-        this.remotes = result.data
+
+      if (remotesSettled.status === 'fulfilled') {
+        const result = remotesSettled.value
+        if (result.success && result.data) {
+          this.remotes = result.data
+        } else {
+          this.remotes = []
+          this.error = result.error?.message ?? 'Failed to load remotes'
+        }
       } else {
         this.remotes = []
-        this.error = result.error?.message ?? 'Failed to load remotes'
+        this.error = remotesSettled.reason instanceof Error ? remotesSettled.reason.message : 'Unknown error'
+      }
+
+      if (overrideSettled.status === 'fulfilled') {
+        this.transportPolicy = overrideSettled.value?.policy ?? ''
+        this.transportSshKeyPath = overrideSettled.value?.sshKeyPath ?? ''
+      } else {
+        this.transportPolicy = ''
+        this.transportSshKeyPath = ''
+      }
+
+      if (sshKeysSettled.status === 'fulfilled' && sshKeysSettled.value.success && sshKeysSettled.value.data) {
+        this.sshKeys = sshKeysSettled.value.data
+      } else {
+        this.sshKeys = []
       }
     } catch (err) {
       if (!this.isCurrentRepoLoad(gen, targetRepo) || (this.pinnedRepoPath && targetRepo !== this.pinnedRepoPath)) return
@@ -740,6 +831,29 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
     }
   }
 
+  private async handleSaveTransportPolicy(): Promise<void> {
+    const targetRepo = this.pinnedRepoPath || this.repositoryPath
+    if (!targetRepo) return
+
+    this.savingTransport = true
+    try {
+      const policy = this.transportPolicy || null
+      const sshKeyPath = this.transportSshKeyPath.trim() || null
+      await unifiedProfileService.setRepoTransportOverride(targetRepo, {
+        policy,
+        sshKeyPath,
+      })
+      if (this.pinnedRepoPath === targetRepo && this.repositoryPath === targetRepo) {
+        this.transportSshKeyPath = sshKeyPath ?? ''
+      }
+      showToast('Repository transport policy saved', 'success')
+    } catch (err) {
+      showToast(`Failed to save transport policy: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error')
+    } finally {
+      this.savingTransport = false
+    }
+  }
+
   private getTitle(): string {
     switch (this.mode) {
       case 'add':
@@ -770,6 +884,7 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
           <div style="font-size: var(--font-size-xs); margin-top: var(--spacing-xs);">Add a remote to push and pull changes</div>
         </div>
         ${this.error ? html`<div class="error">${this.error}</div>` : nothing}
+        ${this.renderTransportPolicySection()}
       `
     }
 
@@ -829,6 +944,61 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
             </div>
           `,
         )}
+      </div>
+      ${this.renderTransportPolicySection()}
+    `
+  }
+
+  private renderTransportPolicySection() {
+    const isHttpsForced = this.transportPolicy === 'httpsProfile'
+    const hasUnknownSavedKey = Boolean(this.transportSshKeyPath) && !this.sshKeys.some(k => k.path === this.transportSshKeyPath)
+
+    return html`
+      <div class="transport-section">
+        <div class="transport-title">Repository Transport Policy</div>
+        <div class="transport-grid">
+          <div class="form-group">
+            <label class="form-label" for="repo-transport-policy">Policy</label>
+            <select
+              id="repo-transport-policy"
+              class="form-select"
+              .value=${this.transportPolicy}
+              ?disabled=${this.savingTransport}
+              @change=${(e: Event) => {
+                this.transportPolicy = (e.target as HTMLSelectElement).value as RemoteTransportPolicy | ''
+              }}
+            >
+              <option value="" ?selected=${this.transportPolicy === ''}>Inherit from Profile</option>
+              <option value="auto" ?selected=${this.transportPolicy === 'auto'}>Auto (SSH → Profile HTTPS)</option>
+              <option value="sshOnly" ?selected=${this.transportPolicy === 'sshOnly'}>SSH Only (Fail-Closed)</option>
+              <option value="httpsProfile" ?selected=${this.transportPolicy === 'httpsProfile'}>Force Profile HTTPS</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="repo-transport-ssh-key">SSH Key (~/.ssh)</label>
+            <select
+              id="repo-transport-ssh-key"
+              class="form-select"
+              .value=${this.transportSshKeyPath}
+              ?disabled=${this.savingTransport || isHttpsForced}
+              @change=${(e: Event) => {
+                this.transportSshKeyPath = (e.target as HTMLSelectElement).value
+              }}
+            >
+              <option value="" ?selected=${this.transportSshKeyPath === ''}>Inherit from Profile / System default</option>
+              ${hasUnknownSavedKey ? html`<option value=${this.transportSshKeyPath} selected>${this.transportSshKeyPath}</option>` : nothing}
+              ${this.sshKeys.map(
+                key => html`<option value=${key.path} ?selected=${this.transportSshKeyPath === key.path}>${key.name} (${key.keyType})</option>`,
+              )}
+            </select>
+          </div>
+        </div>
+        <div class="transport-actions">
+          <span class="form-hint">Overrides the assigned profile for this repository without modifying .git/config.</span>
+          <button class="btn btn-secondary btn-sm" ?disabled=${this.savingTransport} @click=${() => this.handleSaveTransportPolicy()}>
+            ${this.savingTransport ? 'Saving...' : 'Save Transport'}
+          </button>
+        </div>
       </div>
     `
   }

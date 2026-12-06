@@ -9,7 +9,7 @@
  */
 
 import { createStore } from 'zustand/vanilla'
-import type { IntegrationAccount, IntegrationType, UnifiedProfile, UnifiedProfilesConfig } from '../types/unified-profile.types.ts'
+import type { IntegrationAccount, IntegrationType, RepoTransportOverride, UnifiedProfile, UnifiedProfilesConfig } from '../types/unified-profile.types.ts'
 
 export type ConnectionStatus = 'unknown' | 'checking' | 'connected' | 'disconnected'
 
@@ -54,6 +54,7 @@ export interface UnifiedProfileState {
 
   // Actions - Repository assignments
   setRepositoryAssignment: (repoPath: string, profileId: string) => void
+  setRepositoryTransportOverride: (repoPath: string, overrideConfig: RepoTransportOverride | null) => void
 
   // Actions - Global Accounts (v3)
   setAccounts: (accounts: IntegrationAccount[]) => void
@@ -163,6 +164,31 @@ export const unifiedProfileStore = createStore<UnifiedProfileState>()(set => ({
         : null,
       error: null,
     })),
+
+  setRepositoryTransportOverride: (repoPath, overrideConfig) =>
+    set(state => {
+      if (!state.config) {
+        return { error: null }
+      }
+
+      const nextOverrides = { ...(state.config.repositoryTransportOverrides ?? {}) }
+      const policy = overrideConfig?.policy ?? null
+      const sshKeyPath = typeof overrideConfig?.sshKeyPath === 'string' ? overrideConfig.sshKeyPath.trim() || null : null
+
+      if (!overrideConfig || (policy === null && sshKeyPath === null)) {
+        delete nextOverrides[repoPath]
+      } else {
+        nextOverrides[repoPath] = { policy, sshKeyPath }
+      }
+
+      return {
+        config: {
+          ...state.config,
+          repositoryTransportOverrides: nextOverrides,
+        },
+        error: null,
+      }
+    }),
 
   // Global Accounts (v3)
   setAccounts: accounts =>

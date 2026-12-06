@@ -181,4 +181,70 @@ describe('gn-remote-dialog', () => {
 
     expect(events).to.deep.equal([{ repositoryPath: '/repo/b' }])
   })
+
+  it('loads transport override and SSH keys, disables SSH key select under httpsProfile, and saves to pinnedRepoPath', async () => {
+    const savedOverrides: Array<{ repoPath: string; overrideConfig: unknown }> = []
+
+    mockInvoke = async (command: string, args?: unknown) => {
+      if (command === 'get_remotes') {
+        return [{ name: 'origin', url: 'git@github.com:acme/a.git', pushUrl: null }]
+      }
+      if (command === 'get_repo_transport_override') {
+        return { policy: 'sshOnly', sshKeyPath: '/home/user/.ssh/id_work' }
+      }
+      if (command === 'get_ssh_keys') {
+        return [
+          {
+            name: 'id_work',
+            path: '/home/user/.ssh/id_work',
+            publicPath: '/home/user/.ssh/id_work.pub',
+            keyType: 'ed25519',
+            fingerprint: null,
+            comment: null,
+            publicKey: null,
+          },
+        ]
+      }
+      if (command === 'set_repo_transport_override') {
+        savedOverrides.push(args as { repoPath: string; overrideConfig: unknown })
+        return null
+      }
+      return null
+    }
+
+    const el = await fixture<GnRemoteDialog>(html`<gn-remote-dialog ?open=${true} .repositoryPath=${'/repo/a'}></gn-remote-dialog>`)
+    await new Promise(r => setTimeout(r, 20))
+    await el.updateComplete
+
+    const policySelect = el.shadowRoot!.querySelector('#repo-transport-policy') as HTMLSelectElement
+    const sshKeySelect = el.shadowRoot!.querySelector('#repo-transport-ssh-key') as HTMLSelectElement
+    expect(policySelect.value).to.equal('sshOnly')
+    expect(sshKeySelect.value).to.equal('/home/user/.ssh/id_work')
+    expect(sshKeySelect.disabled).to.be.false
+
+    // Switching policy to httpsProfile disables SSH key select
+    policySelect.value = 'httpsProfile'
+    policySelect.dispatchEvent(new Event('change', { bubbles: true }))
+    await el.updateComplete
+    expect((el.shadowRoot!.querySelector('#repo-transport-ssh-key') as HTMLSelectElement).disabled).to.be.true
+
+    // Simulate live repositoryPath switch (Ctrl+Tab) while dialog remains open: save must still target pinned /repo/a
+    el.repositoryPath = '/repo/b'
+    await el.updateComplete
+
+    const saveBtn = el.shadowRoot!.querySelector('.transport-actions button') as HTMLButtonElement
+    saveBtn.click()
+    await new Promise(r => setTimeout(r, 20))
+    await el.updateComplete
+
+    expect(savedOverrides).to.deep.equal([
+      {
+        repoPath: '/repo/a',
+        overrideConfig: {
+          policy: 'httpsProfile',
+          sshKeyPath: '/home/user/.ssh/id_work',
+        },
+      },
+    ])
+  })
 })

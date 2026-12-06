@@ -7,6 +7,8 @@ import { css, html, LitElement, nothing, type TemplateResult } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
 import * as credentialService from '../../services/credential.service.ts'
 import { showConfirm } from '../../services/dialog.service.ts'
+import * as gitService from '../../services/git.service.ts'
+import type { SshKey } from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
 import * as unifiedProfileService from '../../services/unified-profile.service.ts'
 import { repositoryStore, type RecentRepository } from '../../stores/repository.store.ts'
@@ -21,9 +23,13 @@ import {
   type IntegrationOpenContext,
   type IntegrationType,
   type MigrationBackupInfo,
+  type RemoteTransportPolicy,
   type UnifiedProfile,
 } from '../../types/unified-profile.types.ts'
+import { loggers } from '../../utils/logger.ts'
 import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
+
+const log = loggers.profile
 
 type ViewMode = 'list' | 'edit' | 'create' | 'select-account' | 'edit-account' | 'assign-repos' | 'accounts'
 
@@ -337,6 +343,11 @@ export class GnProfileManagerDialog extends LitElement {
         border-color: var(--color-accent);
       }
 
+      .form-group select:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
       .form-group textarea {
         min-height: 60px;
         resize: vertical;
@@ -433,8 +444,9 @@ export class GnProfileManagerDialog extends LitElement {
         color: var(--color-text-primary);
       }
 
-      /* Accounts section */
-      .accounts-section {
+      /* Accounts & Transport sections */
+      .accounts-section,
+      .transport-section {
         margin-top: var(--spacing-md);
         padding-top: var(--spacing-md);
         border-top: 1px solid var(--color-border);
@@ -680,6 +692,7 @@ export class GnProfileManagerDialog extends LitElement {
   @state() private backupInfo: MigrationBackupInfo | null = null
   @state() private showBackupSection = false
   @state() private isRestoringBackup = false
+  @state() private sshKeys: SshKey[] = []
   // Tracks unsaved edits so we can warn before discarding them (back/close).
   @state() private profileFormDirty = false
   @state() private accountFormDirty = false
@@ -786,8 +799,25 @@ export class GnProfileManagerDialog extends LitElement {
 
   private async loadProfiles(): Promise<void> {
     await unifiedProfileService.loadUnifiedProfiles()
-    // Also load backup info
-    await this.loadBackupInfo()
+    // Also load backup info and available SSH keys
+    await Promise.all([this.loadBackupInfo(), this.loadSshKeys()])
+  }
+
+  private async loadSshKeys(): Promise<void> {
+    try {
+      const result = await gitService.getSshKeys()
+      if (result.success && result.data) {
+        this.sshKeys = result.data
+      } else {
+        if (result.error?.message) {
+          log.warn('Failed to load SSH keys:', result.error.message)
+        }
+        this.sshKeys = []
+      }
+    } catch (err) {
+      log.warn('Failed to load SSH keys:', err)
+      this.sshKeys = []
+    }
   }
 
   /**
@@ -899,13 +929,22 @@ export class GnProfileManagerDialog extends LitElement {
       isDefault: false,
       color: PROFILE_COLORS[0],
       defaultAccounts: {},
+      sshKeyPath: null,
+      sshHostAlias: null,
+      defaultTransportMode: null,
     }
     this.profileFormDirty = false
     this.viewMode = 'create'
   }
 
   private handleEdit(profile: UnifiedProfile): void {
-    this.editingProfile = { ...profile, defaultAccounts: { ...profile.defaultAccounts } }
+    this.editingProfile = {
+      ...profile,
+      defaultAccounts: { ...profile.defaultAccounts },
+      sshKeyPath: profile.sshKeyPath ?? null,
+      sshHostAlias: profile.sshHostAlias ?? null,
+      defaultTransportMode: profile.defaultTransportMode ?? null,
+    }
     this.profileFormDirty = false
     this.viewMode = 'edit'
   }
@@ -919,6 +958,9 @@ export class GnProfileManagerDialog extends LitElement {
       name: `${profile.name} (Copy)`,
       isDefault: false, // Don't copy default status
       defaultAccounts: { ...profile.defaultAccounts }, // Copy default account preferences
+      sshKeyPath: profile.sshKeyPath ?? null,
+      sshHostAlias: profile.sshHostAlias ?? null,
+      defaultTransportMode: profile.defaultTransportMode ?? null,
     }
     this.profileFormDirty = false
     this.viewMode = 'create'
@@ -1116,6 +1158,9 @@ export class GnProfileManagerDialog extends LitElement {
       isDefault: this.editingProfile.isDefault ?? false,
       color: this.editingProfile.color ?? PROFILE_COLORS[0],
       defaultAccounts: this.editingProfile.defaultAccounts ?? {},
+      sshKeyPath: this.editingProfile.sshKeyPath?.trim() || null,
+      sshHostAlias: this.editingProfile.sshHostAlias?.trim() || null,
+      defaultTransportMode: this.editingProfile.defaultTransportMode ?? null,
     }
 
     try {
@@ -1659,6 +1704,58 @@ export class GnProfileManagerDialog extends LitElement {
         <div class="checkbox-row">
           <input type="checkbox" id="isDefault" .checked=${this.editingProfile.isDefault ?? false} @change=${(e: Event) => this.updateEditingProfile('isDefault', (e.target as HTMLInputElement).checked)} />
           <label for="isDefault">Set as default profile</label>
+        </div>
+      </div>
+
+      <!-- SSH Transport Section (optional) -->
+      <div class="transport-section">
+        <div class="form-section-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+          SSH Transport (optional)
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="profile-transport-policy">Default Transport Policy</label>
+            <select
+              id="profile-transport-policy"
+              .value=${this.editingProfile.defaultTransportMode ?? 'auto'}
+              @change=${(e: Event) => {
+                const val = (e.target as HTMLSelectElement).value as RemoteTransportPolicy
+                this.updateEditingProfile('defaultTransportMode', val === 'auto' ? null : val)
+              }}
+            >
+              <option value="auto" ?selected=${!this.editingProfile.defaultTransportMode || this.editingProfile.defaultTransportMode === 'auto'}>Auto (default)</option>
+              <option value="sshOnly" ?selected=${this.editingProfile.defaultTransportMode === 'sshOnly'}>SSH Only</option>
+              <option value="httpsProfile" ?selected=${this.editingProfile.defaultTransportMode === 'httpsProfile'}>Force HTTPS Profile</option>
+            </select>
+            <div class="form-hint">Controls whether repositories using this profile prefer SSH or Profile HTTPS.</div>
+          </div>
+
+          <div class="form-group">
+            <label for="profile-ssh-key">Default SSH Key</label>
+            <select
+              id="profile-ssh-key"
+              .value=${this.editingProfile.sshKeyPath ?? ''}
+              ?disabled=${this.editingProfile.defaultTransportMode === 'httpsProfile'}
+              @change=${(e: Event) => {
+                const val = (e.target as HTMLSelectElement).value
+                this.updateEditingProfile('sshKeyPath', val || null)
+              }}
+            >
+              <option value="" ?selected=${!this.editingProfile.sshKeyPath}>None / System default</option>
+              ${
+                this.editingProfile.sshKeyPath && !this.sshKeys.some(k => k.path === this.editingProfile?.sshKeyPath)
+                  ? html`<option value=${this.editingProfile.sshKeyPath} selected>${this.editingProfile.sshKeyPath}</option>`
+                  : nothing
+              }
+              ${this.sshKeys.map(key => html`<option value=${key.path} ?selected=${this.editingProfile?.sshKeyPath === key.path}>${key.name} (${key.keyType})</option>`)}
+            </select>
+            <div class="form-hint">SSH private key from ~/.ssh to use for repositories on this profile.</div>
+          </div>
         </div>
       </div>
 
