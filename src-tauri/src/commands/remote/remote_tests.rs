@@ -3793,13 +3793,27 @@ remote: Enumerating objects: 5, done.
         );
 
         let value = serde_json::to_value(&event).expect("RemoteTransportUsedEvent must serialize");
-        let obj = value.as_object().expect("serialized event must be a JSON object");
+        let obj = value
+            .as_object()
+            .expect("serialized event must be a JSON object");
 
-        assert_eq!(obj.get("repoPath").and_then(|v| v.as_str()), Some("/tmp/example-repo"));
-        assert_eq!(obj.get("remoteName").and_then(|v| v.as_str()), Some("origin"));
+        assert_eq!(
+            obj.get("repoPath").and_then(|v| v.as_str()),
+            Some("/tmp/example-repo")
+        );
+        assert_eq!(
+            obj.get("remoteName").and_then(|v| v.as_str()),
+            Some("origin")
+        );
         assert_eq!(obj.get("operation").and_then(|v| v.as_str()), Some("push"));
-        assert_eq!(obj.get("effectiveTransport").and_then(|v| v.as_str()), Some("https"));
-        assert_eq!(obj.get("fallbackOccurred").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(
+            obj.get("effectiveTransport").and_then(|v| v.as_str()),
+            Some("https")
+        );
+        assert_eq!(
+            obj.get("fallbackOccurred").and_then(|v| v.as_bool()),
+            Some(true)
+        );
         assert_eq!(
             obj.get("fallbackReason").and_then(|v| v.as_str()),
             Some("publickey_denied")

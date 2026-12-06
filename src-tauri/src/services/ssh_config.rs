@@ -1172,9 +1172,7 @@ fn inspect_remote_transport_plan_with_env(
         .and_then(|o| o.ssh_key_path.as_deref())
         .is_some_and(|s| !s.trim().is_empty());
 
-    let normalized_push_url = push_url
-        .filter(|p| !p.is_empty())
-        .map(str::to_string);
+    let normalized_push_url = push_url.filter(|p| !p.is_empty()).map(str::to_string);
     let has_separate_push_url = push_url.is_some_and(|p| !p.is_empty() && p != remote_url);
 
     if protocol == "ssh" {
@@ -3777,8 +3775,11 @@ Host dir-host
             Some("git@github.com:rdias612/gitduda.git")
         );
         assert_eq!(
-            build_suggested_ssh_url("https://github.com/rdias612/gitduda.git?tab=readme#top", None)
-                .as_deref(),
+            build_suggested_ssh_url(
+                "https://github.com/rdias612/gitduda.git?tab=readme#top",
+                None
+            )
+            .as_deref(),
             Some("git@github.com:rdias612/gitduda.git")
         );
         assert_eq!(
@@ -3830,14 +3831,8 @@ Host dir-host
             build_suggested_ssh_url("http://github.com/org/repo.git", None),
             None
         );
-        assert_eq!(
-            build_suggested_ssh_url("https://github.com/", None),
-            None
-        );
-        assert_eq!(
-            build_suggested_ssh_url("https://github.com", None),
-            None
-        );
+        assert_eq!(build_suggested_ssh_url("https://github.com/", None), None);
+        assert_eq!(build_suggested_ssh_url("https://github.com", None), None);
         assert_eq!(
             build_suggested_ssh_url("https://github.com/org/repo name", None),
             None
@@ -3947,7 +3942,10 @@ Host dir-host
         assert_eq!(res.protocol, "ssh");
         assert_eq!(res.effective_transport, "ssh");
         assert_eq!(res.policy, RemoteTransportPolicy::Auto);
-        assert_eq!(res.credential_source, EffectiveCredentialSource::ProfileSshKey);
+        assert_eq!(
+            res.credential_source,
+            EffectiveCredentialSource::ProfileSshKey
+        );
         assert_eq!(
             res.decision_reason,
             Some(TransportDecisionReason::ProfileSshKey)
@@ -4052,7 +4050,10 @@ Host dir-host
             |_| Ok(()),
         );
         assert_eq!(res_https_err.effective_transport, "unknown");
-        assert_eq!(res_https_err.credential_source, EffectiveCredentialSource::None);
+        assert_eq!(
+            res_https_err.credential_source,
+            EffectiveCredentialSource::None
+        );
         assert!(res_https_err.blocking_error.is_some());
 
         // 5. Fail-closed when explicit SSH key is missing on disk
