@@ -3505,7 +3505,10 @@ remote: Enumerating objects: 5, done.
             None,
             Some(std::path::Path::new(".ssh/relative_key")),
         );
-        assert!(matches!(bad_push_cmd, Err(GitdudaError::OperationFailed(_))));
+        assert!(matches!(
+            bad_push_cmd,
+            Err(GitdudaError::OperationFailed(_))
+        ));
 
         let bad_push = push_via_cli_with_ssh_key(
             &repo.path_str(),

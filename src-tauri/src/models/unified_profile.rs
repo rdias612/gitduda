@@ -2076,7 +2076,12 @@ mod tests {
             "/repos/z-repo".to_string(),
             Some(RepoTransportOverride {
                 policy: None,
-                ssh_key_path: Some(home.join(".ssh").join("id_shared").to_string_lossy().into_owned()),
+                ssh_key_path: Some(
+                    home.join(".ssh")
+                        .join("id_shared")
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
             }),
         );
         config.set_repo_transport_override(

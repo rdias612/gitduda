@@ -319,13 +319,8 @@ fn published_refs_ssh_with_fallback(
             let ssh_transport = SyncCliTransport::Ssh {
                 ssh_key_path: ssh_key_path.as_deref(),
             };
-            let refs = list_remote_refs_via_cli(
-                repo_dir,
-                remote_name,
-                kind,
-                ssh_transport,
-                deadline,
-            )?;
+            let refs =
+                list_remote_refs_via_cli(repo_dir, remote_name, kind, ssh_transport, deadline)?;
             (refs, ssh_transport)
         }
         ssh_config::TransportPlan::SshFirstWithHttpsFallback {
@@ -335,13 +330,7 @@ fn published_refs_ssh_with_fallback(
             let ssh_transport = SyncCliTransport::Ssh {
                 ssh_key_path: ssh_key_path.as_deref(),
             };
-            match list_remote_refs_via_cli(
-                repo_dir,
-                remote_name,
-                kind,
-                ssh_transport,
-                deadline,
-            ) {
+            match list_remote_refs_via_cli(repo_dir, remote_name, kind, ssh_transport, deadline) {
                 Ok(refs) => (refs, ssh_transport),
                 Err(err) => match ssh_config::classify_ssh_failure(&err.to_string()) {
                     ssh_config::SshFailureClass::HostKeyVerificationFailed => {
@@ -405,13 +394,8 @@ fn published_refs_ssh_with_fallback(
                 canonical_https_url,
                 token: tok,
             };
-            let refs = list_remote_refs_via_cli(
-                repo_dir,
-                remote_name,
-                kind,
-                https_transport,
-                deadline,
-            )?;
+            let refs =
+                list_remote_refs_via_cli(repo_dir, remote_name, kind, https_transport, deadline)?;
             (refs, https_transport)
         }
     };

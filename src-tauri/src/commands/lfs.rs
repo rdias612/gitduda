@@ -261,9 +261,11 @@ fn check_lfs_endpoint_with_home(
         Some(LfsEndpoint {
             url,
             kind: LfsEndpointKind::Remote,
-        }) => {
-            crate::services::security::check_remote_with_ssh_expansion(settings, Some(url), home_dir)
-        }
+        }) => crate::services::security::check_remote_with_ssh_expansion(
+            settings,
+            Some(url),
+            home_dir,
+        ),
         Some(LfsEndpoint { url, .. }) => crate::services::security::check(settings, Some(url)),
         None => crate::services::security::check(settings, None),
     }

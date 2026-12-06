@@ -732,11 +732,7 @@ pub fn guard_ssh_target(host: &str, ssh_target: &str) -> Result<()> {
     guard_ssh_target_with_home(host, ssh_target, dirs::home_dir().as_deref())
 }
 
-fn guard_ssh_target_with_home(
-    host: &str,
-    ssh_target: &str,
-    home_dir: Option<&Path>,
-) -> Result<()> {
+fn guard_ssh_target_with_home(host: &str, ssh_target: &str, home_dir: Option<&Path>) -> Result<()> {
     let settings = global().snapshot();
     check(&settings, Some(host))?;
     if !settings.remote_allowlist.is_empty() && !is_local_target(host) {
@@ -3652,7 +3648,10 @@ mod tests {
             ),
         );
         assert!(check_remote_with_ssh_expansion(
-            &settings(false, &["github.com", "jump-a", "jump-b", "evil.example.com"]),
+            &settings(
+                false,
+                &["github.com", "jump-a", "jump-b", "evil.example.com"]
+            ),
             Some("git@github.com:org/repo.git"),
             Some(cycle_home.path()),
         )
@@ -3787,12 +3786,9 @@ mod tests {
         ));
         assert!(err.contains("evil.example.com"));
 
-        assert!(guard_ssh_target_with_home(
-            "gitlab.com",
-            "git@gitlab.com",
-            Some(home.path()),
-        )
-        .is_ok());
+        assert!(
+            guard_ssh_target_with_home("gitlab.com", "git@gitlab.com", Some(home.path()),).is_ok()
+        );
 
         // Relative paths must NOT take the remote carve-out in guard_ssh_target.
         assert!(guard_ssh_target_with_home(

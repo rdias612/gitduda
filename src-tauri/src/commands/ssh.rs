@@ -1149,17 +1149,44 @@ mod tests {
         );
 
         let blocked = delete_ssh_key_with_config(key_name, None, temp_dir.path(), &config);
-        assert!(blocked.is_err(), "expected referenced key deletion without force to fail");
+        assert!(
+            blocked.is_err(),
+            "expected referenced key deletion without force to fail"
+        );
         let err_msg = blocked.unwrap_err().to_string();
-        assert!(err_msg.contains("1 profile(s)"), "unexpected error: {}", err_msg);
-        assert!(err_msg.contains("1 repository override(s)"), "unexpected error: {}", err_msg);
-        assert!(private_path.exists(), "private key must remain on disk when blocked");
-        assert!(public_path.exists(), "public key must remain on disk when blocked");
+        assert!(
+            err_msg.contains("1 profile(s)"),
+            "unexpected error: {}",
+            err_msg
+        );
+        assert!(
+            err_msg.contains("1 repository override(s)"),
+            "unexpected error: {}",
+            err_msg
+        );
+        assert!(
+            private_path.exists(),
+            "private key must remain on disk when blocked"
+        );
+        assert!(
+            public_path.exists(),
+            "public key must remain on disk when blocked"
+        );
 
         let forced = delete_ssh_key_with_config(key_name, Some(true), temp_dir.path(), &config);
-        assert!(forced.is_ok(), "expected forced key deletion to succeed: {:?}", forced);
-        assert!(!private_path.exists(), "private key should be removed when forced");
-        assert!(!public_path.exists(), "public key should be removed when forced");
+        assert!(
+            forced.is_ok(),
+            "expected forced key deletion to succeed: {:?}",
+            forced
+        );
+        assert!(
+            !private_path.exists(),
+            "private key should be removed when forced"
+        );
+        assert!(
+            !public_path.exists(),
+            "public key should be removed when forced"
+        );
     }
 
     // ==========================================================================

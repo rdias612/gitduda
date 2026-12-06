@@ -891,7 +891,11 @@ pub fn resolve_repo_transport_plan(
     repo_path: Option<&Path>,
     remote_url: &str,
     has_token: bool,
-) -> Result<(TransportPlan, TransportDecisionReason, RemoteTransportPolicy)> {
+) -> Result<(
+    TransportPlan,
+    TransportDecisionReason,
+    RemoteTransportPolicy,
+)> {
     let config =
         crate::commands::unified_profiles::load_unified_profiles_config().unwrap_or_default();
     let home_dir = dirs::home_dir();
@@ -924,7 +928,11 @@ fn resolve_repo_transport_plan_with_env(
     has_core_ssh_cmd: bool,
     has_ssh_agent: bool,
     validate_security: impl FnOnce(&str) -> Result<()>,
-) -> Result<(TransportPlan, TransportDecisionReason, RemoteTransportPolicy)> {
+) -> Result<(
+    TransportPlan,
+    TransportDecisionReason,
+    RemoteTransportPolicy,
+)> {
     let repo_str = repo_path.and_then(|p| p.to_str());
     let (policy, explicit_key_str) = config.resolve_effective_transport(repo_str, Some(remote_url));
     let has_repo_override_key = repo_str

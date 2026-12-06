@@ -12,9 +12,8 @@ mod test_suite;
 pub use fetch_pull::*;
 #[cfg(test)]
 use fetch_pull::{
-    count_cli_updated_refs, fast_forward_to, fetch_internal, fetch_single_remote,
-    fetch_via_cli, fetch_via_https_fallback, merge_fetched_commit, pull_branch,
-    pull_should_rebase,
+    count_cli_updated_refs, fast_forward_to, fetch_internal, fetch_single_remote, fetch_via_cli,
+    fetch_via_https_fallback, merge_fetched_commit, pull_branch, pull_should_rebase,
 };
 pub(crate) use fetch_pull::{fetch_ssh_with_fallback, resolve_fetch_remote};
 
@@ -519,13 +518,8 @@ fn configure_ssh_non_interactive_with_env(
     repo_path: Option<&Path>,
     has_env_git_ssh_command: bool,
 ) {
-    configure_ssh_non_interactive_with_env_and_key(
-        cmd,
-        repo_path,
-        None,
-        has_env_git_ssh_command,
-    )
-    .expect("configuring non-interactive SSH without key path is infallible");
+    configure_ssh_non_interactive_with_env_and_key(cmd, repo_path, None, has_env_git_ssh_command)
+        .expect("configuring non-interactive SSH without key path is infallible");
 }
 
 fn configure_ssh_non_interactive_with_env_and_key(

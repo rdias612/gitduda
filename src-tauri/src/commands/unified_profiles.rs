@@ -231,10 +231,7 @@ fn validate_optional_ssh_key_path(ssh_key_path: Option<&str>) -> Result<()> {
         return Ok(());
     };
 
-    let resolved = if let Some(rest) = raw
-        .strip_prefix("~/")
-        .or_else(|| raw.strip_prefix("~\\"))
-    {
+    let resolved = if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) {
         match dirs::home_dir() {
             Some(home) => home.join(rest),
             None => std::path::PathBuf::from(raw),
