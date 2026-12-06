@@ -5,7 +5,9 @@
 //! and `ssh-agent`) while still allowing Profile-based HTTPS fallback and
 //! automatic provider/profile detection when needed.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 /// A single `Host` block parsed from an OpenSSH configuration file.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -20,8 +22,12 @@ pub struct SshHostBlock {
     pub port: Option<u16>,
     /// `IdentityFile` paths declared in this block (with `~` expanded when `home_dir` is given).
     pub identity_files: Vec<PathBuf>,
+    /// `CertificateFile` paths declared in this block (with `~` expanded when `home_dir` is given).
+    pub certificate_files: Vec<PathBuf>,
     /// `IdentitiesOnly` directive, if explicitly set in this block.
     pub identities_only: Option<bool>,
+    /// Resolved `ProxyJump` directive, if present in this block.
+    pub proxy_jump: Option<String>,
 }
 
 /// Effective OpenSSH configuration resolved for a specific host alias using
@@ -32,12 +38,17 @@ pub struct SshHostConfig {
     pub user: Option<String>,
     pub port: Option<u16>,
     pub identity_files: Vec<PathBuf>,
+    pub certificate_files: Vec<PathBuf>,
     pub identities_only: bool,
+    pub proxy_jump: Option<String>,
 }
 
 /// Default SSH private key filenames checked under `~/.ssh/` when no explicit
 /// `IdentityFile` is configured and `IdentitiesOnly` does not disable defaults.
 const DEFAULT_SSH_KEY_NAMES: &[&str] = &["id_ed25519", "id_rsa", "id_ecdsa"];
+
+/// Maximum recursive `Include` depth allowed when parsing `~/.ssh/config`.
+const MAX_INCLUDE_DEPTH: usize = 8;
 
 /// Named pipe exposed by the native Windows OpenSSH Authentication Agent service.
 #[cfg(windows)]
@@ -55,20 +66,35 @@ pub fn is_ssh_remote(url: &str) -> bool {
 }
 
 /// Parses the contents of an OpenSSH config file (`~/.ssh/config`) into an
-/// ordered list of [`SshHostBlock`]s.
+/// ordered list of [`SshHostBlock`]s without performing filesystem I/O.
 ///
 /// Supports:
 /// - `Host` with multiple whitespace-separated patterns, wildcards (`*`, `?`),
 ///   and negated patterns (`!pattern`)
 /// - Comments (`# ...`) and blank lines
-/// - `HostName`, `User`, `Port`, `IdentityFile` (with quotes and `~` expansion),
-///   and `IdentitiesOnly`
+/// - `HostName`, `User`, `Port`, `IdentityFile`, `CertificateFile` (with quotes
+///   and `~` expansion), `IdentitiesOnly`, and `ProxyJump`
 /// - `Match` blocks (ignored cleanly so their directives do not leak into the
 ///   preceding `Host` block)
 pub fn parse_ssh_config(content: &str, home_dir: Option<&Path>) -> Vec<SshHostBlock> {
+    let default_patterns = vec!["*".to_string()];
+    parse_ssh_config_with_includes(content, home_dir, &default_patterns, &mut |_, _| Vec::new())
+}
+
+fn parse_ssh_config_with_includes(
+    content: &str,
+    home_dir: Option<&Path>,
+    default_patterns: &[String],
+    include_resolver: &mut impl FnMut(&str, &[String]) -> Vec<SshHostBlock>,
+) -> Vec<SshHostBlock> {
     let mut blocks: Vec<SshHostBlock> = Vec::new();
     let mut current: Option<SshHostBlock> = None;
     let mut in_match_block = false;
+    let mut active_patterns = if default_patterns.is_empty() {
+        vec!["*".to_string()]
+    } else {
+        default_patterns.to_vec()
+    };
 
     for raw_line in content.lines() {
         let line = strip_comment(raw_line).trim();
@@ -89,6 +115,7 @@ pub fn parse_ssh_config(content: &str, home_dir: Option<&Path>) -> Vec<SshHostBl
                 in_match_block = false;
                 let patterns = split_tokens(value);
                 if !patterns.is_empty() {
+                    active_patterns = patterns.clone();
                     current = Some(SshHostBlock {
                         patterns,
                         ..SshHostBlock::default()
@@ -101,12 +128,23 @@ pub fn parse_ssh_config(content: &str, home_dir: Option<&Path>) -> Vec<SshHostBl
                 }
                 in_match_block = true;
             }
+            "include" => {
+                if in_match_block {
+                    continue;
+                }
+                if let Some(block) = current.take() {
+                    blocks.push(block);
+                }
+                for pattern in split_tokens(value) {
+                    blocks.extend(include_resolver(&pattern, &active_patterns));
+                }
+            }
             _ => {
                 if in_match_block {
                     continue;
                 }
                 let block = current.get_or_insert_with(|| SshHostBlock {
-                    patterns: vec!["*".to_string()],
+                    patterns: active_patterns.clone(),
                     ..SshHostBlock::default()
                 });
                 apply_directive(block, &kw, value, home_dir);
@@ -123,11 +161,13 @@ pub fn parse_ssh_config(content: &str, home_dir: Option<&Path>) -> Vec<SshHostBl
 
 /// Resolves the effective OpenSSH configuration for `host_alias` across `blocks`
 /// following OpenSSH's *first-match-wins* rule for scalar options (`HostName`,
-/// `User`, `Port`, `IdentitiesOnly`) and accumulating `IdentityFile` entries in
-/// declaration order.
+/// `User`, `Port`, `IdentitiesOnly`, `ProxyJump` where `"none"` disables
+/// subsequent matches) and accumulating `IdentityFile` / `CertificateFile`
+/// entries in declaration order.
 pub fn resolve_ssh_host(blocks: &[SshHostBlock], host_alias: &str) -> SshHostConfig {
     let mut resolved = SshHostConfig::default();
     let mut identities_only: Option<bool> = None;
+    let mut proxy_jump: Option<String> = None;
 
     for block in blocks {
         if !host_block_matches(&block.patterns, host_alias) {
@@ -145,15 +185,38 @@ pub fn resolve_ssh_host(blocks: &[SshHostBlock], host_alias: &str) -> SshHostCon
         if identities_only.is_none() {
             identities_only = block.identities_only;
         }
+        if proxy_jump.is_none() {
+            proxy_jump = block.proxy_jump.clone();
+        }
         for identity in &block.identity_files {
             if !resolved.identity_files.contains(identity) {
                 resolved.identity_files.push(identity.clone());
             }
         }
+        for cert in &block.certificate_files {
+            if !resolved.certificate_files.contains(cert) {
+                resolved.certificate_files.push(cert.clone());
+            }
+        }
     }
 
     resolved.identities_only = identities_only.unwrap_or(false);
+    resolved.proxy_jump = proxy_jump.filter(|v| !v.eq_ignore_ascii_case("none"));
     resolved
+}
+
+/// Resolves the effective OpenSSH configuration (`~/.ssh/config`, including
+/// `Include` directives) for the host targeted by an SSH `remote_url`.
+///
+/// Returns `None` if `remote_url` cannot be parsed or is not an SSH remote.
+pub fn resolve_ssh_host_for_remote(remote_url: &str, home_dir: Option<&Path>) -> Option<SshHostConfig> {
+    let target = crate::services::security::parse_remote_target(remote_url)?;
+    if !target.is_ssh {
+        return None;
+    }
+
+    let blocks = load_ssh_config(home_dir);
+    Some(resolve_ssh_host(&blocks, &target.host))
 }
 
 /// Resolves an SSH remote URL into a canonical `https://` URL by expanding any
@@ -168,8 +231,7 @@ pub fn resolve_canonical_https_url(remote_url: &str, home_dir: Option<&Path>) ->
     }
 
     let repo_path = extract_ssh_repo_path(remote_url)?;
-    let blocks = load_ssh_config(home_dir);
-    let ssh_cfg = resolve_ssh_host(&blocks, &target.host);
+    let ssh_cfg = resolve_ssh_host_for_remote(remote_url, home_dir)?;
 
     let effective_host = ssh_cfg
         .hostname
@@ -258,7 +320,8 @@ fn windows_named_pipe_exists(pipe_path: &Path) -> bool {
 /// Returns `true` when an SSH key or custom SSH command is available for
 /// `remote_url`, checking in order:
 /// 1. `core.sshCommand` in local or global Git config
-/// 2. Matching `~/.ssh/config` block with at least one existing `IdentityFile` on disk
+/// 2. Matching `~/.ssh/config` block with at least one existing `IdentityFile` or
+///    `CertificateFile` on disk
 /// 3. Active SSH agent (`SSH_AUTH_SOCK` or native Windows OpenSSH Agent named pipe
 ///    `\\.\pipe\openssh-ssh-agent`) or a default key (`id_ed25519`, `id_rsa`, `id_ecdsa`)
 ///    in `~/.ssh/`, unless `IdentitiesOnly yes` blocks default keys.
@@ -305,17 +368,13 @@ fn has_configured_ssh_key_with_env(
         return true;
     }
 
-    let Some(target) = crate::services::security::parse_remote_target(remote_url) else {
+    let Some(config) = resolve_ssh_host_for_remote(remote_url, home_dir) else {
         return false;
     };
-    if !target.is_ssh {
-        return false;
-    }
 
-    let blocks = load_ssh_config(home_dir);
-    let config = resolve_ssh_host(&blocks, &target.host);
-
-    if config.identity_files.iter().any(|path| path.is_file()) {
+    if config.identity_files.iter().any(|path| path.is_file())
+        || config.certificate_files.iter().any(|path| path.is_file())
+    {
         return true;
     }
 
@@ -340,15 +399,296 @@ fn has_configured_ssh_key_with_env(
     false
 }
 
+#[allow(dead_code)] // Consumed by in-memory SSH config cache (Etapa 3)
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FileFingerprint {
+    path: PathBuf,
+    modified: Option<SystemTime>,
+    len: u64,
+}
+
+impl FileFingerprint {
+    fn capture(path: &Path) -> Option<Self> {
+        let meta = std::fs::metadata(path).ok()?;
+        Some(Self {
+            path: path.to_path_buf(),
+            modified: meta.modified().ok(),
+            len: meta.len(),
+        })
+    }
+}
+
+#[allow(dead_code)] // Cache metadata fields consumed in Etapa 3
+#[derive(Debug, Default)]
+struct LoadedSshConfig {
+    blocks: Vec<SshHostBlock>,
+    file_fingerprints: Vec<FileFingerprint>,
+    watched_dirs: Vec<FileFingerprint>,
+    missing_paths: Vec<PathBuf>,
+}
+
 fn load_ssh_config(home_dir: Option<&Path>) -> Vec<SshHostBlock> {
+    load_ssh_config_uncached(home_dir).blocks
+}
+
+fn load_ssh_config_uncached(home_dir: Option<&Path>) -> LoadedSshConfig {
     let Some(home) = home_dir else {
-        return Vec::new();
+        return LoadedSshConfig::default();
     };
     let config_path = home.join(".ssh").join("config");
-    let Ok(content) = std::fs::read_to_string(config_path) else {
+    if !config_path.is_file() {
+        return LoadedSshConfig::default();
+    }
+
+    let mut loaded = LoadedSshConfig::default();
+    let mut visited = HashSet::new();
+    let default_patterns = vec!["*".to_string()];
+    loaded.blocks = load_ssh_file_recursive(
+        &config_path,
+        home,
+        0,
+        &default_patterns,
+        &mut visited,
+        &mut loaded.file_fingerprints,
+        &mut loaded.watched_dirs,
+        &mut loaded.missing_paths,
+    );
+    loaded
+}
+
+#[allow(clippy::too_many_arguments)]
+fn load_ssh_file_recursive(
+    file_path: &Path,
+    home: &Path,
+    depth: usize,
+    default_patterns: &[String],
+    visited: &mut HashSet<PathBuf>,
+    file_fingerprints: &mut Vec<FileFingerprint>,
+    watched_dirs: &mut Vec<FileFingerprint>,
+    missing_paths: &mut Vec<PathBuf>,
+) -> Vec<SshHostBlock> {
+    if depth > MAX_INCLUDE_DEPTH {
+        tracing::warn!(
+            "SSH config Include depth exceeded {} at {}",
+            MAX_INCLUDE_DEPTH,
+            file_path.display()
+        );
+        return Vec::new();
+    }
+
+    let canonical = std::fs::canonicalize(file_path).unwrap_or_else(|_| file_path.to_path_buf());
+    if !visited.insert(canonical.clone()) {
+        tracing::warn!(
+            "Cyclic SSH config Include detected at {}",
+            file_path.display()
+        );
+        return Vec::new();
+    }
+
+    let blocks = if let Ok(content) = std::fs::read_to_string(file_path) {
+        if let Some(fp) = FileFingerprint::capture(file_path) {
+            push_unique_fingerprint(file_fingerprints, fp);
+        }
+        parse_ssh_config_with_includes(
+            &content,
+            Some(home),
+            default_patterns,
+            &mut |pattern, active_patterns| {
+                let resolved = resolve_include_path(pattern, home);
+                let matched_files =
+                    expand_include_path(&resolved, watched_dirs, missing_paths);
+                let mut included_blocks = Vec::new();
+                for inc_path in matched_files {
+                    included_blocks.extend(load_ssh_file_recursive(
+                        &inc_path,
+                        home,
+                        depth + 1,
+                        active_patterns,
+                        visited,
+                        file_fingerprints,
+                        watched_dirs,
+                        missing_paths,
+                    ));
+                }
+                included_blocks
+            },
+        )
+    } else {
+        Vec::new()
+    };
+
+    visited.remove(&canonical);
+    blocks
+}
+
+fn resolve_include_path(pattern: &str, home: &Path) -> PathBuf {
+    let expanded = expand_tilde(pattern, Some(home));
+    if !expanded.has_root()
+        && !matches!(
+            expanded.components().next(),
+            Some(std::path::Component::Prefix(_))
+        )
+    {
+        home.join(".ssh").join(expanded)
+    } else {
+        expanded
+    }
+}
+
+fn has_wildcard(segment: &str) -> bool {
+    segment.contains('*') || segment.contains('?')
+}
+
+fn expand_include_path(
+    resolved_path: &Path,
+    watched_dirs: &mut Vec<FileFingerprint>,
+    missing_paths: &mut Vec<PathBuf>,
+) -> Vec<PathBuf> {
+    let components: Vec<std::path::Component<'_>> = resolved_path.components().collect();
+    let first_wildcard_idx = components.iter().position(|c| match c {
+        std::path::Component::Normal(s) => s.to_str().is_some_and(has_wildcard),
+        _ => false,
+    });
+
+    let Some(idx) = first_wildcard_idx else {
+        if resolved_path.is_file() {
+            return vec![resolved_path.to_path_buf()];
+        }
+        if !resolved_path.exists() {
+            push_unique_path(missing_paths, resolved_path.to_path_buf());
+        }
         return Vec::new();
     };
-    parse_ssh_config(&content, Some(home))
+
+    let mut fixed_prefix = PathBuf::new();
+    for component in &components[..idx] {
+        fixed_prefix.push(component.as_os_str());
+    }
+    if fixed_prefix.as_os_str().is_empty() {
+        fixed_prefix.push(".");
+    }
+
+    if !fixed_prefix.exists() {
+        push_unique_path(missing_paths, fixed_prefix);
+        return Vec::new();
+    }
+    if !fixed_prefix.is_dir() {
+        return Vec::new();
+    }
+
+    let mut results = Vec::new();
+    expand_glob_components(
+        &fixed_prefix,
+        &components[idx..],
+        watched_dirs,
+        missing_paths,
+        &mut results,
+    );
+    results.sort();
+    results
+}
+
+fn expand_glob_components(
+    current_dir: &Path,
+    remaining: &[std::path::Component<'_>],
+    watched_dirs: &mut Vec<FileFingerprint>,
+    missing_paths: &mut Vec<PathBuf>,
+    results: &mut Vec<PathBuf>,
+) {
+    let Some((head, tail)) = remaining.split_first() else {
+        return;
+    };
+
+    match head {
+        std::path::Component::Normal(seg) => {
+            if let Some(pattern) = seg.to_str().filter(|s| has_wildcard(s)) {
+                if let Some(fp) = FileFingerprint::capture(current_dir) {
+                    push_unique_fingerprint(watched_dirs, fp);
+                }
+                let Ok(entries) = std::fs::read_dir(current_dir) else {
+                    return;
+                };
+
+                let mut matched_paths = Vec::new();
+                for entry in entries.flatten() {
+                    let file_name = entry.file_name();
+                    let Some(name_str) = file_name.to_str() else {
+                        continue;
+                    };
+                    let is_match = {
+                        #[cfg(windows)]
+                        {
+                            wildcard_match(
+                                &pattern.to_ascii_lowercase(),
+                                &name_str.to_ascii_lowercase(),
+                            )
+                        }
+                        #[cfg(not(windows))]
+                        {
+                            wildcard_match(pattern, name_str)
+                        }
+                    };
+                    if !is_match {
+                        continue;
+                    }
+                    let entry_path = entry.path();
+                    if tail.is_empty() {
+                        if entry_path.is_file() {
+                            matched_paths.push(entry_path);
+                        }
+                    } else if entry_path.is_dir() {
+                        matched_paths.push(entry_path);
+                    }
+                }
+
+                matched_paths.sort();
+                if tail.is_empty() {
+                    results.extend(matched_paths);
+                } else {
+                    for subdir in matched_paths {
+                        expand_glob_components(&subdir, tail, watched_dirs, missing_paths, results);
+                    }
+                }
+            } else {
+                let next = current_dir.join(seg);
+                if tail.is_empty() {
+                    if next.is_file() {
+                        results.push(next);
+                    } else if !next.exists() {
+                        push_unique_path(missing_paths, next);
+                    }
+                } else if next.is_dir() {
+                    expand_glob_components(&next, tail, watched_dirs, missing_paths, results);
+                } else if !next.exists() {
+                    push_unique_path(missing_paths, next);
+                }
+            }
+        }
+        std::path::Component::CurDir => {
+            if !tail.is_empty() {
+                expand_glob_components(current_dir, tail, watched_dirs, missing_paths, results);
+            }
+        }
+        std::path::Component::ParentDir => {
+            let next = current_dir.join("..");
+            if !tail.is_empty() && next.is_dir() {
+                expand_glob_components(&next, tail, watched_dirs, missing_paths, results);
+            }
+        }
+        std::path::Component::RootDir | std::path::Component::Prefix(_) => {}
+    }
+}
+
+fn push_unique_fingerprint(list: &mut Vec<FileFingerprint>, fp: FileFingerprint) {
+    if !list.iter().any(|existing| existing.path == fp.path) {
+        list.push(fp);
+    }
+}
+
+fn push_unique_path(list: &mut Vec<PathBuf>, path: PathBuf) {
+    if !list.contains(&path) {
+        list.push(path);
+    }
 }
 
 fn apply_directive(block: &mut SshHostBlock, kw: &str, value: &str, home_dir: Option<&Path>) {
@@ -378,11 +718,21 @@ fn apply_directive(block: &mut SshHostBlock, kw: &str, value: &str, home_dir: Op
         "identityfile" => {
             block.identity_files.push(expand_tilde(cleaned, home_dir));
         }
+        "certificatefile" => {
+            block
+                .certificate_files
+                .push(expand_tilde(cleaned, home_dir));
+        }
         "identitiesonly" if block.identities_only.is_none() => {
             match cleaned.to_ascii_lowercase().as_str() {
                 "yes" => block.identities_only = Some(true),
                 "no" => block.identities_only = Some(false),
                 _ => {}
+            }
+        }
+        "proxyjump" => {
+            if block.proxy_jump.is_none() {
+                block.proxy_jump = Some(cleaned.to_string());
             }
         }
         _ => {}
@@ -976,5 +1326,282 @@ Host github-strict
         assert!(!is_ssh_auth_failure(
             "ssh: connect to host github.com port 22: Connection timed out"
         ));
+    }
+
+    #[test]
+    fn test_certificate_file_satisfies_identities_only_without_identity_file() {
+        let temp = TempDir::new().expect("temp dir");
+        let ssh_dir = temp.path().join(".ssh");
+        fs::create_dir_all(&ssh_dir).expect("create .ssh dir");
+        fs::write(ssh_dir.join("id_ed25519-cert.pub"), "fake-cert").expect("write cert");
+
+        write_ssh_config(
+            temp.path(),
+            r#"
+Host github-cert
+    HostName github.com
+    CertificateFile ~/.ssh/id_ed25519-cert.pub
+    IdentitiesOnly yes
+
+Host github-cert-missing
+    HostName github.com
+    CertificateFile ~/.ssh/missing-cert.pub
+    IdentitiesOnly yes
+"#,
+        );
+
+        let resolved = resolve_ssh_host_for_remote(
+            "git@github-cert:rdias612/racha.git",
+            Some(temp.path()),
+        )
+        .expect("resolved ssh config");
+        assert_eq!(
+            resolved.certificate_files,
+            vec![ssh_dir.join("id_ed25519-cert.pub")]
+        );
+        assert!(resolved.identities_only);
+
+        assert!(has_configured_ssh_key_with_env(
+            false,
+            "git@github-cert:rdias612/racha.git",
+            Some(temp.path()),
+            false,
+        ));
+        assert!(!has_configured_ssh_key_with_env(
+            false,
+            "git@github-cert-missing:rdias612/racha.git",
+            Some(temp.path()),
+            true,
+        ));
+    }
+
+    #[test]
+    fn test_proxy_jump_first_match_wins_and_none_override() {
+        let cfg = r#"
+Host bastion-override
+    HostName internal.example.com
+    ProxyJump none
+
+Host multi-jump
+    HostName target.example.com
+    ProxyJump jump1.example.com
+    ProxyJump jump2.example.com
+
+Host *
+    ProxyJump default-bastion.example.com
+"#;
+
+        let blocks = parse_ssh_config(cfg, None);
+
+        let override_cfg = resolve_ssh_host(&blocks, "bastion-override");
+        assert_eq!(override_cfg.proxy_jump, None);
+
+        let multi_cfg = resolve_ssh_host(&blocks, "multi-jump");
+        assert_eq!(multi_cfg.proxy_jump.as_deref(), Some("jump1.example.com"));
+
+        let fallback_cfg = resolve_ssh_host(&blocks, "other-host");
+        assert_eq!(
+            fallback_cfg.proxy_jump.as_deref(),
+            Some("default-bastion.example.com")
+        );
+
+        // HTTPS remote returns None from resolve_ssh_host_for_remote
+        assert_eq!(
+            resolve_ssh_host_for_remote("https://github.com/rdias612/racha.git", None),
+            None
+        );
+    }
+
+    #[test]
+    fn test_include_globs_ordering_and_precedence() {
+        let temp = TempDir::new().expect("temp dir");
+        let ssh_dir = temp.path().join(".ssh");
+        let config_d = ssh_dir.join("config.d");
+        let extra_dir = temp.path().join("extra");
+        fs::create_dir_all(&config_d).expect("create config.d");
+        fs::create_dir_all(config_d.join("subdir.conf")).expect("create dir matching *.conf");
+        fs::create_dir_all(&extra_dir).expect("create extra");
+
+        fs::write(
+            config_d.join("01-first.conf"),
+            r#"
+Host corp-git
+    HostName first.corp.example.com
+    User first-user
+"#,
+        )
+        .expect("write 01-first.conf");
+        fs::write(
+            config_d.join("02-second.conf"),
+            r#"
+Host corp-git
+    HostName second.corp.example.com
+    Port 2222
+"#,
+        )
+        .expect("write 02-second.conf");
+        fs::write(
+            extra_dir.join("work.conf"),
+            r#"
+Host work-git
+    HostName work.example.com
+    ProxyJump jump.work.example.com
+"#,
+        )
+        .expect("write work.conf");
+
+        write_ssh_config(
+            temp.path(),
+            r#"
+Include config.d/*.conf ~/extra/*.conf
+
+Host corp-git
+    HostName should-lose.example.com
+    User fallback-user
+"#,
+        );
+
+        let corp = resolve_ssh_host_for_remote(
+            "git@corp-git:org/repo.git",
+            Some(temp.path()),
+        )
+        .expect("resolve corp-git");
+        // 01-first.conf wins over 02-second.conf and main config
+        assert_eq!(corp.hostname.as_deref(), Some("first.corp.example.com"));
+        assert_eq!(corp.user.as_deref(), Some("first-user"));
+        // Port comes from 02-second.conf since 01-first.conf did not set it
+        assert_eq!(corp.port, Some(2222));
+
+        let work = resolve_ssh_host_for_remote(
+            "ssh://git@work-git/team/repo.git",
+            Some(temp.path()),
+        )
+        .expect("resolve work-git");
+        assert_eq!(work.hostname.as_deref(), Some("work.example.com"));
+        assert_eq!(work.proxy_jump.as_deref(), Some("jump.work.example.com"));
+    }
+
+    #[test]
+    fn test_include_inside_host_block_preserves_scope_without_leaking() {
+        let temp = TempDir::new().expect("temp dir");
+        let ssh_dir = temp.path().join(".ssh");
+        fs::create_dir_all(&ssh_dir).expect("create .ssh dir");
+
+        fs::write(
+            ssh_dir.join("scoped.conf"),
+            r#"
+User scoped-user
+
+Host other-host
+    HostName other.example.com
+"#,
+        )
+        .expect("write scoped.conf");
+
+        write_ssh_config(
+            temp.path(),
+            r#"
+Host my-alias
+    Include scoped.conf
+    HostName alias-target.example.com
+"#,
+        );
+
+        let alias_cfg = resolve_ssh_host_for_remote(
+            "git@my-alias:owner/repo.git",
+            Some(temp.path()),
+        )
+        .expect("resolve my-alias");
+        assert_eq!(alias_cfg.user.as_deref(), Some("scoped-user"));
+        assert_eq!(
+            alias_cfg.hostname.as_deref(),
+            Some("alias-target.example.com")
+        );
+
+        let unrelated = resolve_ssh_host_for_remote(
+            "git@unrelated:owner/repo.git",
+            Some(temp.path()),
+        )
+        .expect("resolve unrelated");
+        assert_eq!(unrelated.user, None);
+        assert_eq!(unrelated.hostname, None);
+    }
+
+    #[test]
+    fn test_include_handles_missing_cycles_and_max_depth() {
+        let temp = TempDir::new().expect("temp dir");
+        let ssh_dir = temp.path().join(".ssh");
+        fs::create_dir_all(&ssh_dir).expect("create .ssh dir");
+
+        // Cycle: a.conf -> b.conf -> a.conf
+        fs::write(
+            ssh_dir.join("a.conf"),
+            r#"
+Include b.conf
+Host cycle-host
+    HostName from-a.example.com
+"#,
+        )
+        .expect("write a.conf");
+        fs::write(
+            ssh_dir.join("b.conf"),
+            r#"
+Include a.conf
+Host cycle-host
+    User from-b
+"#,
+        )
+        .expect("write b.conf");
+
+        // Depth chain: d1 (depth 1) -> ... -> d8 (depth 8) -> d9 (depth 9, truncated)
+        for level in 1..=9 {
+            let next_line = if level < 9 {
+                format!("Include d{}.conf\n", level + 1)
+            } else {
+                String::new()
+            };
+            let content = format!(
+                "{}Host depth-{}\n    HostName level-{}.example.com\n",
+                next_line, level, level
+            );
+            fs::write(ssh_dir.join(format!("d{}.conf", level)), content)
+                .expect("write depth file");
+        }
+
+        write_ssh_config(
+            temp.path(),
+            r#"
+Include missing.conf missing_dir/*.conf
+Include a.conf
+Include d1.conf
+"#,
+        );
+
+        let cycle_cfg = resolve_ssh_host_for_remote(
+            "git@cycle-host:owner/repo.git",
+            Some(temp.path()),
+        )
+        .expect("resolve cycle-host");
+        assert_eq!(cycle_cfg.hostname.as_deref(), Some("from-a.example.com"));
+        assert_eq!(cycle_cfg.user.as_deref(), Some("from-b"));
+
+        let depth_8 = resolve_ssh_host_for_remote(
+            "git@depth-8:owner/repo.git",
+            Some(temp.path()),
+        )
+        .expect("resolve depth-8");
+        assert_eq!(depth_8.hostname.as_deref(), Some("level-8.example.com"));
+
+        let depth_9 = resolve_ssh_host_for_remote(
+            "git@depth-9:owner/repo.git",
+            Some(temp.path()),
+        )
+        .expect("resolve depth-9");
+        assert_eq!(depth_9.hostname, None);
+
+        // Verify missing_paths metadata was captured for cache preparation
+        let loaded = load_ssh_config_uncached(Some(temp.path()));
+        assert!(loaded.missing_paths.contains(&ssh_dir.join("missing.conf")));
+        assert!(loaded.missing_paths.contains(&ssh_dir.join("missing_dir")));
     }
 }
