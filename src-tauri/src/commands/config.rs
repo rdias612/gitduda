@@ -29,6 +29,8 @@ pub struct GitAlias {
     pub command: String,
     /// Whether this is a global alias
     pub is_global: bool,
+    /// Scope of the configuration (system, global, local, worktree)
+    pub scope: String,
 }
 
 /// User identity configuration
@@ -43,6 +45,28 @@ pub struct UserIdentity {
     pub name_is_global: bool,
     /// Whether the email is globally configured
     pub email_is_global: bool,
+    /// Effective scope for user.name (system, global, local, worktree, command), or None if unset
+    pub name_scope: Option<String>,
+    /// Effective scope for user.email (system, global, local, worktree, command), or None if unset
+    pub email_scope: Option<String>,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    static TEST_GIT_CONFIG_ENV: (Option<std::path::PathBuf>, Option<std::path::PathBuf>);
+}
+
+#[cfg(test)]
+fn apply_test_git_config_env(cmd: &mut crate::utils::GitCommand) {
+    let _ = TEST_GIT_CONFIG_ENV.try_with(|(global, system)| {
+        if let Some(global_path) = global {
+            cmd.env("GIT_CONFIG_GLOBAL", global_path);
+        }
+        if let Some(system_path) = system {
+            cmd.env_remove("GIT_CONFIG_NOSYSTEM");
+            cmd.env("GIT_CONFIG_SYSTEM", system_path);
+        }
+    });
 }
 
 /// Run git config command
@@ -52,6 +76,9 @@ fn run_git_config(repo_path: Option<&Path>, args: &[&str]) -> Result<String> {
     if let Some(path) = repo_path {
         cmd.current_dir(path);
     }
+
+    #[cfg(test)]
+    apply_test_git_config_env(&mut cmd);
 
     cmd.arg("config");
     cmd.args(args);
@@ -92,6 +119,9 @@ pub(crate) fn run_git_config_raw(repo_path: Option<&Path>, args: &[&str]) -> Res
         cmd.current_dir(path);
     }
 
+    #[cfg(test)]
+    apply_test_git_config_env(&mut cmd);
+
     cmd.arg("config");
     cmd.args(args);
 
@@ -130,6 +160,9 @@ pub(crate) fn run_git_config_unset(repo_path: Option<&Path>, args: &[&str]) -> R
     if let Some(path) = repo_path {
         cmd.current_dir(path);
     }
+
+    #[cfg(test)]
+    apply_test_git_config_env(&mut cmd);
 
     cmd.arg("config");
     cmd.args(args);
@@ -262,6 +295,27 @@ pub async fn get_config_list(
     Ok(entries)
 }
 
+/// Require a non-empty repository path for local/effective configuration reads.
+fn require_repo_path(path: Option<&str>) -> Result<&Path> {
+    match path {
+        Some(p) if !p.trim().is_empty() => Ok(Path::new(p)),
+        _ => Err(GitdudaError::InvalidPath(
+            "Repository path is required for local configuration".to_string(),
+        )),
+    }
+}
+
+/// Read a single key strictly from the global git config (`--global --null --get`).
+fn read_global_config(key: &str) -> Result<(Option<String>, String)> {
+    let raw = run_git_config_raw(None, &["--global", "--null", "--get", key])?;
+    let value = raw.strip_suffix('\0').unwrap_or(raw.as_str());
+    if value.is_empty() {
+        Ok((None, String::new()))
+    } else {
+        Ok((Some(value.to_string()), "global".to_string()))
+    }
+}
+
 /// Resolve the *effective* value of a config key with repository context,
 /// returning the value and whether it resolves from the global scope.
 ///
@@ -284,21 +338,31 @@ fn read_effective_config(repo_path: &Path, key: &str) -> (Option<String>, String
 
 /// Get user identity (name and email)
 #[command]
-pub async fn get_user_identity(path: String) -> Result<UserIdentity> {
-    let repo_path = Path::new(&path);
-
-    // Resolve the effective identity the way libgit2 does when it signs a
-    // commit: with repository context, honouring system scope and conditional
-    // includes. This keeps the displayed identity in sync with the recorded
-    // commit author.
-    let (name, name_scope) = read_effective_config(repo_path, "user.name");
-    let (email, email_scope) = read_effective_config(repo_path, "user.email");
+pub async fn get_user_identity(path: Option<String>, global: Option<bool>) -> Result<UserIdentity> {
+    let ((name, name_scope), (email, email_scope)) = if global.unwrap_or(false) {
+        (
+            read_global_config("user.name")?,
+            read_global_config("user.email")?,
+        )
+    } else {
+        let repo_path = require_repo_path(path.as_deref())?;
+        // Resolve the effective identity the way libgit2 does when it signs a
+        // commit: with repository context, honouring system scope and conditional
+        // includes. This keeps the displayed identity in sync with the recorded
+        // commit author.
+        (
+            read_effective_config(repo_path, "user.name"),
+            read_effective_config(repo_path, "user.email"),
+        )
+    };
 
     Ok(UserIdentity {
         name,
         email,
         name_is_global: name_scope == "global",
         email_is_global: email_scope == "global",
+        name_scope: (!name_scope.is_empty()).then_some(name_scope),
+        email_scope: (!email_scope.is_empty()).then_some(email_scope),
     })
 }
 
@@ -339,20 +403,30 @@ pub async fn set_user_identity(
 
 /// Get all git aliases
 #[command]
-pub async fn get_aliases(path: Option<String>) -> Result<Vec<GitAlias>> {
-    let repo_path = path.as_ref().map(|p| Path::new(p.as_str()));
-
-    // Resolve every alias across all scopes in one pass, with repository
-    // context so system-scope and conditional-include aliases are visible.
+pub async fn get_aliases(path: Option<String>, global: Option<bool>) -> Result<Vec<GitAlias>> {
     // `--show-scope --null` emits `scope\0key\nvalue` records in increasing
     // precedence (system → global → local → worktree), so a later record for
     // the same alias name overrides an earlier one — matching git's own
     // effective resolution. NUL termination keeps multi-line alias bodies
     // intact.
-    let raw = run_git_config_raw(
-        repo_path,
-        &["--show-scope", "--null", "--get-regexp", "^alias\\."],
-    )?;
+    let raw = if global.unwrap_or(false) {
+        run_git_config_raw(
+            None,
+            &[
+                "--global",
+                "--show-scope",
+                "--null",
+                "--get-regexp",
+                "^alias\\.",
+            ],
+        )?
+    } else {
+        let repo_path = require_repo_path(path.as_deref())?;
+        run_git_config_raw(
+            Some(repo_path),
+            &["--show-scope", "--null", "--get-regexp", "^alias\\."],
+        )?
+    };
 
     let mut all_aliases: Vec<GitAlias> = Vec::new();
     let mut fields = raw.split('\0');
@@ -374,6 +448,7 @@ pub async fn get_aliases(path: Option<String>) -> Result<Vec<GitAlias>> {
             name: name.to_string(),
             command: command.to_string(),
             is_global: scope == "global",
+            scope: scope.to_string(),
         };
         // Later (higher-precedence) scope wins for a duplicate alias name.
         if let Some(idx) = all_aliases.iter().position(|a| a.name == alias.name) {
@@ -430,8 +505,15 @@ pub async fn delete_alias(path: Option<String>, name: String, global: Option<boo
 
 /// Get common git configuration settings with their current values
 #[command]
-pub async fn get_common_settings(path: String) -> Result<Vec<ConfigEntry>> {
-    let repo_path = Path::new(&path);
+pub async fn get_common_settings(
+    path: Option<String>,
+    global: Option<bool>,
+) -> Result<Vec<ConfigEntry>> {
+    let repo_path = if global.unwrap_or(false) {
+        None
+    } else {
+        Some(require_repo_path(path.as_deref())?)
+    };
 
     // List of common settings to check
     let common_keys = [
@@ -455,10 +537,14 @@ pub async fn get_common_settings(path: String) -> Result<Vec<ConfigEntry>> {
     let mut settings = Vec::new();
 
     for key in common_keys {
-        // Resolve the effective value with repository context so system-scope
+        // When reading global-only settings, bypass repository context; otherwise
+        // resolve the effective value with repository context so system-scope
         // settings (e.g. core.autocrlf set by the Windows Git installer) and
         // conditional includes are reflected, with their true scope.
-        let (value, scope) = read_effective_config(repo_path, key);
+        let (value, scope) = match repo_path {
+            Some(p) => read_effective_config(p, key),
+            None => read_global_config(key)?,
+        };
         // Keys with no value are reported too, as an empty value with the
         // "unset" scope. The Settings tab renders one editor per entry, so
         // dropping them here left a freshly cloned repository with nothing it
@@ -769,13 +855,14 @@ mod tests {
         let repo = TestRepo::with_initial_commit();
         set_local_config(&repo, "alias.publish", MULTILINE_ALIAS);
 
-        let aliases = get_aliases(Some(repo.path_str())).await.unwrap();
+        let aliases = get_aliases(Some(repo.path_str()), None).await.unwrap();
         let publish = aliases
             .iter()
             .find(|a| a.name == "publish")
             .expect("publish alias present");
         assert_eq!(publish.command, MULTILINE_ALIAS);
         assert!(!publish.is_global);
+        assert_eq!(publish.scope, "local");
     }
 
     #[tokio::test]
@@ -830,7 +917,9 @@ mod tests {
                 .unwrap();
         }
 
-        let identity = get_user_identity(repo.path_str()).await.unwrap();
+        let identity = get_user_identity(Some(repo.path_str()), None)
+            .await
+            .unwrap();
         assert_eq!(identity.email.as_deref(), Some("included@example.com"));
     }
 
@@ -841,7 +930,9 @@ mod tests {
         std::fs::write(&extra, "[core]\n\tautocrlf = input\n").unwrap();
         set_local_config(&repo, "include.path", extra.to_str().unwrap());
 
-        let settings = get_common_settings(repo.path_str()).await.unwrap();
+        let settings = get_common_settings(Some(repo.path_str()), None)
+            .await
+            .unwrap();
         let autocrlf = settings
             .iter()
             .find(|e| e.key == "core.autocrlf")
@@ -857,7 +948,9 @@ mod tests {
         // is omitted here cannot be configured from the app at all.
         let repo = TestRepo::new();
 
-        let settings = get_common_settings(repo.path_str()).await.unwrap();
+        let settings = get_common_settings(Some(repo.path_str()), None)
+            .await
+            .unwrap();
 
         assert_eq!(
             settings.len(),
@@ -879,7 +972,9 @@ mod tests {
         let repo = TestRepo::new();
         set_local_config(&repo, "push.default", "current");
 
-        let settings = get_common_settings(repo.path_str()).await.unwrap();
+        let settings = get_common_settings(Some(repo.path_str()), None)
+            .await
+            .unwrap();
 
         let push_default = settings
             .iter()
@@ -959,5 +1054,359 @@ mod tests {
         )
         .await;
         assert!(result.is_ok(), "clearing an absent key is a benign no-op");
+    }
+
+    // --- Scope separation: isolated global reads vs local precedence ---
+
+    #[tokio::test]
+    async fn test_local_mode_requires_non_empty_repo_path() {
+        assert!(matches!(
+            get_user_identity(None, Some(false)).await,
+            Err(GitdudaError::InvalidPath(_))
+        ));
+        assert!(matches!(
+            get_user_identity(Some(String::new()), None).await,
+            Err(GitdudaError::InvalidPath(_))
+        ));
+        assert!(matches!(
+            get_common_settings(None, Some(false)).await,
+            Err(GitdudaError::InvalidPath(_))
+        ));
+        assert!(matches!(
+            get_aliases(None, Some(false)).await,
+            Err(GitdudaError::InvalidPath(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn test_scope_precedence_system_global_local() {
+        let sandbox = tempfile::TempDir::new().unwrap();
+        let system_cfg = sandbox.path().join("system.cfg");
+        let global_cfg = sandbox.path().join("global.cfg");
+
+        std::fs::write(
+            &system_cfg,
+            "[core]\n\tautocrlf = true\n\teditor = nano\n[init]\n\tdefaultBranch = trunk\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &global_cfg,
+            "[core]\n\teditor = vim\n[init]\n\tdefaultBranch = main\n",
+        )
+        .unwrap();
+
+        let repo = TestRepo::new();
+        set_local_config(&repo, "init.defaultBranch", "develop");
+
+        TEST_GIT_CONFIG_ENV
+            .scope((Some(global_cfg), Some(system_cfg)), async {
+                let local_settings = get_common_settings(Some(repo.path_str()), Some(false))
+                    .await
+                    .unwrap();
+
+                let autocrlf = local_settings
+                    .iter()
+                    .find(|e| e.key == "core.autocrlf")
+                    .unwrap();
+                assert_eq!(autocrlf.value, "true");
+                assert_eq!(autocrlf.scope, "system");
+
+                let editor = local_settings
+                    .iter()
+                    .find(|e| e.key == "core.editor")
+                    .unwrap();
+                assert_eq!(editor.value, "vim");
+                assert_eq!(editor.scope, "global");
+
+                let branch = local_settings
+                    .iter()
+                    .find(|e| e.key == "init.defaultBranch")
+                    .unwrap();
+                assert_eq!(branch.value, "develop");
+                assert_eq!(branch.scope, "local");
+
+                // Global-only mode must ignore both system and local scopes.
+                let global_settings = get_common_settings(None, Some(true)).await.unwrap();
+                let g_autocrlf = global_settings
+                    .iter()
+                    .find(|e| e.key == "core.autocrlf")
+                    .unwrap();
+                assert_eq!(g_autocrlf.value, "");
+                assert_eq!(g_autocrlf.scope, "unset");
+
+                let g_branch = global_settings
+                    .iter()
+                    .find(|e| e.key == "init.defaultBranch")
+                    .unwrap();
+                assert_eq!(g_branch.value, "main");
+                assert_eq!(g_branch.scope, "global");
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_local_mode_follows_conditional_includes() {
+        let sandbox = tempfile::TempDir::new().unwrap();
+        let global_cfg = sandbox.path().join("global.cfg");
+        let work_cfg = sandbox.path().join("work.cfg");
+        let other_cfg = sandbox.path().join("other.cfg");
+
+        std::fs::write(
+            &work_cfg,
+            "[user]\n\tname = Work User\n\temail = work@example.com\n[pull]\n\trebase = true\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &other_cfg,
+            "[user]\n\tname = Other User\n\temail = other@example.com\n[pull]\n\trebase = false\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &global_cfg,
+            format!(
+                "[includeIf \"gitdir/i:**/cond-work-repo/\"]\n\tpath = {}\n[includeIf \"gitdir/i:**/cond-other-repo/\"]\n\tpath = {}\n",
+                work_cfg.to_string_lossy().replace('\\', "/"),
+                other_cfg.to_string_lossy().replace('\\', "/"),
+            ),
+        )
+        .unwrap();
+
+        let repo = TestRepo::new_named("cond-work-repo");
+        {
+            let r = repo.repo();
+            let mut cfg = r.config().unwrap();
+            let _ = cfg.remove("user.name");
+            let _ = cfg.remove("user.email");
+        }
+
+        TEST_GIT_CONFIG_ENV
+            .scope((Some(global_cfg), None), async {
+                let identity = get_user_identity(Some(repo.path_str()), Some(false))
+                    .await
+                    .unwrap();
+                assert_eq!(identity.name.as_deref(), Some("Work User"));
+                assert_eq!(identity.email.as_deref(), Some("work@example.com"));
+                assert_eq!(identity.name_scope.as_deref(), Some("global"));
+                assert_eq!(identity.email_scope.as_deref(), Some("global"));
+
+                let settings = get_common_settings(Some(repo.path_str()), Some(false))
+                    .await
+                    .unwrap();
+                let rebase = settings.iter().find(|e| e.key == "pull.rebase").unwrap();
+                assert_eq!(rebase.value, "true");
+                assert_eq!(rebase.scope, "global");
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_set_user_identity_empty_string_unsets_value() {
+        let sandbox = tempfile::TempDir::new().unwrap();
+        let global_cfg = sandbox.path().join("global.cfg");
+
+        TEST_GIT_CONFIG_ENV
+            .scope((Some(global_cfg), None), async {
+                set_user_identity(
+                    None,
+                    Some("Global Name".to_string()),
+                    Some("global@example.com".to_string()),
+                    Some(true),
+                )
+                .await
+                .unwrap();
+
+                let before = get_user_identity(None, Some(true)).await.unwrap();
+                assert_eq!(before.name.as_deref(), Some("Global Name"));
+                assert_eq!(before.email.as_deref(), Some("global@example.com"));
+                assert_eq!(before.name_scope.as_deref(), Some("global"));
+                assert_eq!(before.email_scope.as_deref(), Some("global"));
+                assert!(before.name_is_global);
+                assert!(before.email_is_global);
+
+                // Clearing name with empty string runs `--unset` while leaving email intact.
+                set_user_identity(None, Some(String::new()), None, Some(true))
+                    .await
+                    .unwrap();
+
+                let after = get_user_identity(None, Some(true)).await.unwrap();
+                assert_eq!(after.name, None);
+                assert_eq!(after.name_scope, None);
+                assert!(!after.name_is_global);
+                assert_eq!(after.email.as_deref(), Some("global@example.com"));
+                assert_eq!(after.email_scope.as_deref(), Some("global"));
+                assert!(after.email_is_global);
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_common_settings_inheritance_and_unset_fallback() {
+        let sandbox = tempfile::TempDir::new().unwrap();
+        let global_cfg = sandbox.path().join("global.cfg");
+        let repo = TestRepo::new();
+
+        TEST_GIT_CONFIG_ENV
+            .scope((Some(global_cfg), None), async {
+                set_config_value(
+                    None,
+                    "core.autocrlf".to_string(),
+                    "input".to_string(),
+                    Some(true),
+                )
+                .await
+                .unwrap();
+
+                let inherited = get_common_settings(Some(repo.path_str()), Some(false))
+                    .await
+                    .unwrap();
+                let autocrlf = inherited.iter().find(|e| e.key == "core.autocrlf").unwrap();
+                assert_eq!(autocrlf.value, "input");
+                assert_eq!(autocrlf.scope, "global");
+
+                // Override locally, then unset to confirm fallback to inherited global value.
+                set_config_value(
+                    Some(repo.path_str()),
+                    "core.autocrlf".to_string(),
+                    "false".to_string(),
+                    Some(false),
+                )
+                .await
+                .unwrap();
+                let overridden = get_common_settings(Some(repo.path_str()), Some(false))
+                    .await
+                    .unwrap();
+                let autocrlf = overridden
+                    .iter()
+                    .find(|e| e.key == "core.autocrlf")
+                    .unwrap();
+                assert_eq!(autocrlf.value, "false");
+                assert_eq!(autocrlf.scope, "local");
+
+                unset_config_value(
+                    Some(repo.path_str()),
+                    "core.autocrlf".to_string(),
+                    Some(false),
+                )
+                .await
+                .unwrap();
+                let restored = get_common_settings(Some(repo.path_str()), Some(false))
+                    .await
+                    .unwrap();
+                let autocrlf = restored.iter().find(|e| e.key == "core.autocrlf").unwrap();
+                assert_eq!(autocrlf.value, "input");
+                assert_eq!(autocrlf.scope, "global");
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_user_identity_inherited_vs_local_and_isolated_global() {
+        let sandbox = tempfile::TempDir::new().unwrap();
+        let global_cfg = sandbox.path().join("global.cfg");
+        std::fs::write(
+            &global_cfg,
+            "[user]\n\tname = Global User\n\temail = global@example.com\n",
+        )
+        .unwrap();
+
+        let repo = TestRepo::new();
+        {
+            let r = repo.repo();
+            let mut cfg = r.config().unwrap();
+            let _ = cfg.remove("user.name");
+            let _ = cfg.remove("user.email");
+        }
+
+        TEST_GIT_CONFIG_ENV
+            .scope((Some(global_cfg), None), async {
+                let inherited = get_user_identity(Some(repo.path_str()), Some(false))
+                    .await
+                    .unwrap();
+                assert_eq!(inherited.name.as_deref(), Some("Global User"));
+                assert_eq!(inherited.email.as_deref(), Some("global@example.com"));
+                assert_eq!(inherited.name_scope.as_deref(), Some("global"));
+                assert_eq!(inherited.email_scope.as_deref(), Some("global"));
+                assert!(inherited.name_is_global);
+                assert!(inherited.email_is_global);
+
+                // Override only user.name locally; user.email remains inherited from global.
+                set_user_identity(
+                    Some(repo.path_str()),
+                    Some("Local User".to_string()),
+                    None,
+                    Some(false),
+                )
+                .await
+                .unwrap();
+
+                let mixed = get_user_identity(Some(repo.path_str()), Some(false))
+                    .await
+                    .unwrap();
+                assert_eq!(mixed.name.as_deref(), Some("Local User"));
+                assert_eq!(mixed.email.as_deref(), Some("global@example.com"));
+                assert_eq!(mixed.name_scope.as_deref(), Some("local"));
+                assert_eq!(mixed.email_scope.as_deref(), Some("global"));
+                assert!(!mixed.name_is_global);
+                assert!(mixed.email_is_global);
+
+                // Global-only read without a repo path must still report the global identity.
+                let global_only = get_user_identity(None, Some(true)).await.unwrap();
+                assert_eq!(global_only.name.as_deref(), Some("Global User"));
+                assert_eq!(global_only.email.as_deref(), Some("global@example.com"));
+                assert_eq!(global_only.name_scope.as_deref(), Some("global"));
+                assert_eq!(global_only.email_scope.as_deref(), Some("global"));
+                assert!(global_only.name_is_global);
+                assert!(global_only.email_is_global);
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_aliases_local_override_and_isolated_global_read() {
+        let sandbox = tempfile::TempDir::new().unwrap();
+        let global_cfg = sandbox.path().join("global.cfg");
+        std::fs::write(&global_cfg, "[alias]\n\tco = checkout\n\tst = status\n").unwrap();
+
+        let repo = TestRepo::new();
+        set_local_config(&repo, "alias.co", "checkout --branch");
+        set_local_config(&repo, "alias.lg", "log --oneline");
+
+        TEST_GIT_CONFIG_ENV
+            .scope((Some(global_cfg), None), async {
+                let local_aliases = get_aliases(Some(repo.path_str()), Some(false))
+                    .await
+                    .unwrap();
+                assert_eq!(local_aliases.len(), 3);
+
+                let co = local_aliases.iter().find(|a| a.name == "co").unwrap();
+                assert_eq!(co.command, "checkout --branch");
+                assert_eq!(co.scope, "local");
+                assert!(!co.is_global);
+
+                let lg = local_aliases.iter().find(|a| a.name == "lg").unwrap();
+                assert_eq!(lg.command, "log --oneline");
+                assert_eq!(lg.scope, "local");
+                assert!(!lg.is_global);
+
+                let st = local_aliases.iter().find(|a| a.name == "st").unwrap();
+                assert_eq!(st.command, "status");
+                assert_eq!(st.scope, "global");
+                assert!(st.is_global);
+
+                // Global-only read must exclude local aliases and return global `co`.
+                let global_aliases = get_aliases(None, Some(true)).await.unwrap();
+                assert_eq!(global_aliases.len(), 2);
+
+                let g_co = global_aliases.iter().find(|a| a.name == "co").unwrap();
+                assert_eq!(g_co.command, "checkout");
+                assert_eq!(g_co.scope, "global");
+                assert!(g_co.is_global);
+
+                let g_st = global_aliases.iter().find(|a| a.name == "st").unwrap();
+                assert_eq!(g_st.command, "status");
+                assert_eq!(g_st.scope, "global");
+                assert!(g_st.is_global);
+            })
+            .await;
     }
 }
