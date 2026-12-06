@@ -839,23 +839,41 @@ pub async fn clone_repository(
                             },
                         ) {
                             Ok(()) => {}
-                            Err(err)
-                                if crate::services::ssh_config::is_ssh_auth_failure(
+                            Err(err) => {
+                                match crate::services::ssh_config::classify_ssh_failure(
                                     &err.to_string(),
-                                ) =>
-                            {
-                                if let (Some(tok), Some(canonical)) =
-                                    (non_empty_token, canonical_url.as_deref())
-                                {
-                                    tracing::info!(
-                                        "SSH authentication failed during clone, falling back to HTTPS profile token"
-                                    );
-                                    run_https_fallback(canonical, tok)?;
-                                } else {
-                                    return Err(err);
+                                ) {
+                                    crate::services::ssh_config::SshFailureClass::HostKeyVerificationFailed => {
+                                        tracing::warn!(
+                                            "SSH host key verification failed during clone — aborting without HTTPS fallback"
+                                        );
+                                        return Err(err);
+                                    }
+                                    crate::services::ssh_config::SshFailureClass::PublicKeyDenied => {
+                                        if let (Some(tok), Some(canonical)) =
+                                            (non_empty_token, canonical_url.as_deref())
+                                        {
+                                            tracing::info!(
+                                                "SSH authentication failed during clone, falling back to HTTPS profile token"
+                                            );
+                                            run_https_fallback(canonical, tok)?;
+                                        } else {
+                                            return Err(err);
+                                        }
+                                    }
+                                    crate::services::ssh_config::SshFailureClass::PassphraseRequired
+                                    | crate::services::ssh_config::SshFailureClass::BadKeyPermissions => {
+                                        tracing::info!(
+                                            "SSH clone failed due to local key permissions or passphrase; suppressing HTTPS fallback"
+                                        );
+                                        return Err(err);
+                                    }
+                                    crate::services::ssh_config::SshFailureClass::NetworkOrDns
+                                    | crate::services::ssh_config::SshFailureClass::Other => {
+                                        return Err(err);
+                                    }
                                 }
                             }
-                            Err(err) => return Err(err),
                         }
                     } else if let (Some(tok), Some(canonical)) =
                         (non_empty_token, canonical_url.as_deref())

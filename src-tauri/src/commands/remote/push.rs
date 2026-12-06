@@ -761,30 +761,48 @@ pub(super) fn push_ssh_with_fallback(
             monitor,
         ) {
             Ok(()) => Ok(()),
-            Err(err) if crate::services::ssh_config::is_ssh_auth_failure(&err.to_string()) => {
-                let (Some(tok), Some(canonical)) = (non_empty_token, canonical_url.as_deref())
-                else {
-                    return Err(err);
-                };
-                tracing::info!(
-                    "SSH authentication failed while pushing to '{}', falling back to HTTPS profile token",
-                    remote_name
-                );
-                push_via_https_fallback(
-                    path,
-                    remote_name,
-                    remote_url,
-                    canonical,
-                    branch_name,
-                    force,
-                    force_with_lease,
-                    push_tags,
-                    set_upstream,
-                    tok,
-                    monitor,
-                )
-            }
-            Err(err) => Err(err),
+            Err(err) => match crate::services::ssh_config::classify_ssh_failure(&err.to_string()) {
+                crate::services::ssh_config::SshFailureClass::HostKeyVerificationFailed => {
+                    tracing::warn!(
+                        "SSH host key verification failed for remote '{}' — aborting without HTTPS fallback",
+                        remote_name
+                    );
+                    Err(err)
+                }
+                crate::services::ssh_config::SshFailureClass::PublicKeyDenied => {
+                    let (Some(tok), Some(canonical)) = (non_empty_token, canonical_url.as_deref())
+                    else {
+                        return Err(err);
+                    };
+                    tracing::info!(
+                        "SSH authentication failed while pushing to '{}', falling back to HTTPS profile token",
+                        remote_name
+                    );
+                    push_via_https_fallback(
+                        path,
+                        remote_name,
+                        remote_url,
+                        canonical,
+                        branch_name,
+                        force,
+                        force_with_lease,
+                        push_tags,
+                        set_upstream,
+                        tok,
+                        monitor,
+                    )
+                }
+                crate::services::ssh_config::SshFailureClass::PassphraseRequired
+                | crate::services::ssh_config::SshFailureClass::BadKeyPermissions => {
+                    tracing::info!(
+                        "SSH push failed for remote '{}' due to local key permissions or passphrase; suppressing HTTPS fallback",
+                        remote_name
+                    );
+                    Err(err)
+                }
+                crate::services::ssh_config::SshFailureClass::NetworkOrDns
+                | crate::services::ssh_config::SshFailureClass::Other => Err(err),
+            },
         }
     } else if let (Some(tok), Some(canonical)) = (non_empty_token, canonical_url.as_deref()) {
         tracing::info!(

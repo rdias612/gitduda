@@ -939,28 +939,49 @@ pub(crate) fn fetch_ssh_with_fallback(
         SshFetchTransportPlan::SshFirstWithHttpsFallback => {
             match fetch_via_cli(path, remote_name, prune, tags, deadline, monitor) {
                 Ok(refs_updated) => Ok(refs_updated),
-                Err(err) if crate::services::ssh_config::is_ssh_auth_failure(&err.to_string()) => {
-                    let (Some(tok), Some(canonical)) = (non_empty_token, canonical_url.as_deref())
-                    else {
-                        return Err(err);
-                    };
-                    tracing::info!(
-                        "SSH authentication failed for remote '{}', falling back to HTTPS profile token",
-                        remote_name
-                    );
-                    fetch_via_https_fallback(
-                        path,
-                        remote_name,
-                        remote_url,
-                        canonical,
-                        prune,
-                        tags,
-                        tok,
-                        deadline,
-                        monitor,
-                    )
+                Err(err) => {
+                    match crate::services::ssh_config::classify_ssh_failure(&err.to_string()) {
+                        crate::services::ssh_config::SshFailureClass::HostKeyVerificationFailed => {
+                            tracing::warn!(
+                                "SSH host key verification failed for remote '{}' — aborting without HTTPS fallback",
+                                remote_name
+                            );
+                            Err(err)
+                        }
+                        crate::services::ssh_config::SshFailureClass::PublicKeyDenied => {
+                            let (Some(tok), Some(canonical)) =
+                                (non_empty_token, canonical_url.as_deref())
+                            else {
+                                return Err(err);
+                            };
+                            tracing::info!(
+                                "SSH authentication failed for remote '{}', falling back to HTTPS profile token",
+                                remote_name
+                            );
+                            fetch_via_https_fallback(
+                                path,
+                                remote_name,
+                                remote_url,
+                                canonical,
+                                prune,
+                                tags,
+                                tok,
+                                deadline,
+                                monitor,
+                            )
+                        }
+                        crate::services::ssh_config::SshFailureClass::PassphraseRequired
+                        | crate::services::ssh_config::SshFailureClass::BadKeyPermissions => {
+                            tracing::info!(
+                                "SSH fetch failed for remote '{}' due to local key permissions or passphrase; suppressing HTTPS fallback",
+                                remote_name
+                            );
+                            Err(err)
+                        }
+                        crate::services::ssh_config::SshFailureClass::NetworkOrDns
+                        | crate::services::ssh_config::SshFailureClass::Other => Err(err),
+                    }
                 }
-                Err(err) => Err(err),
             }
         }
         SshFetchTransportPlan::HttpsFallbackDirect => {
