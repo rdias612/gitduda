@@ -252,6 +252,8 @@ async fn perform_fetch(
                 token.as_deref(),
                 deadline,
                 &crate::services::transfer_monitor::TransferMonitor::disabled(),
+                "fetch",
+                None,
             )
             .map_err(|e| format!("Fetch failed: {}", e))?;
             let repo =

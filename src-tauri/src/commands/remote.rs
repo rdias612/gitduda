@@ -28,6 +28,7 @@ use push_ops::{
     reap_abandoned_push, run_push_command, PushOutcome,
 };
 
+use serde::Serialize;
 use std::path::Path;
 use tauri::{command, AppHandle, Emitter};
 
@@ -40,6 +41,88 @@ use crate::services::remote_ops::{self, RemoteOp, RemoteOpRegistry};
 use crate::services::transfer_monitor::{OperationProgress, ProgressSink, TransferMonitor};
 #[cfg(test)]
 use crate::utils::create_command;
+
+/// 100% local telemetry event emitted after an SSH/fallback remote transport operation succeeds.
+/// Never carries tokens, passwords, private keys, or raw stderr.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RemoteTransportUsedEvent {
+    pub repo_path: String,
+    pub remote_name: String,
+    pub operation: String,           // "fetch" | "pull" | "push"
+    pub effective_transport: String, // "ssh" | "https"
+    pub fallback_occurred: bool,
+    pub fallback_reason: Option<String>, // "publickey_denied" | "no_ssh_credentials" | "explicit_https_profile_policy"
+    pub decision_reason: crate::services::ssh_config::TransportDecisionReason,
+    pub timestamp_ms: u64,
+}
+
+impl RemoteTransportUsedEvent {
+    pub(crate) fn new(
+        repo_path: impl Into<String>,
+        remote_name: impl Into<String>,
+        operation: impl Into<String>,
+        effective_transport: impl Into<String>,
+        fallback_occurred: bool,
+        fallback_reason: Option<String>,
+        decision_reason: crate::services::ssh_config::TransportDecisionReason,
+    ) -> Self {
+        let timestamp_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        Self {
+            repo_path: repo_path.into(),
+            remote_name: remote_name.into(),
+            operation: operation.into(),
+            effective_transport: effective_transport.into(),
+            fallback_occurred,
+            fallback_reason,
+            decision_reason,
+            timestamp_ms,
+        }
+    }
+}
+
+pub(crate) fn emit_remote_transport_used(
+    app_handle: Option<&AppHandle>,
+    event: RemoteTransportUsedEvent,
+) {
+    if let Some(app) = app_handle {
+        let _ = app.emit("remote-transport-used", event);
+    }
+}
+
+pub(crate) fn emit_https_direct_transport_used(
+    app_handle: Option<&AppHandle>,
+    repo_path: &str,
+    remote_name: &str,
+    operation: &str,
+    decision_reason: crate::services::ssh_config::TransportDecisionReason,
+) {
+    let fallback_occurred = decision_reason
+        == crate::services::ssh_config::TransportDecisionReason::NoSshCredentialsUsingHttpsFallback;
+    let fallback_reason = Some(
+        if fallback_occurred {
+            "no_ssh_credentials"
+        } else {
+            "explicit_https_profile_policy"
+        }
+        .to_string(),
+    );
+    emit_remote_transport_used(
+        app_handle,
+        RemoteTransportUsedEvent::new(
+            repo_path,
+            remote_name,
+            operation,
+            "https",
+            fallback_occurred,
+            fallback_reason,
+            decision_reason,
+        ),
+    );
+}
 
 /// The sink that turns a transfer snapshot into the `operation-progress` event
 /// `src/services/progress.service.ts` listens for.

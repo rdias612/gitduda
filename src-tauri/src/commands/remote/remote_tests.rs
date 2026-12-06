@@ -487,6 +487,7 @@ mod tests {
             None,
             Some(past),
             TransferMonitor::disabled(),
+            None,
         )
         .expect_err("fetching a remote that does not exist must fail");
 
@@ -532,6 +533,7 @@ mod tests {
             None,
             None,
             TransferMonitor::disabled(),
+            None,
         )
         .expect("fixture fetch");
 
@@ -573,6 +575,7 @@ mod tests {
             None,
             deadline,
             monitor,
+            None,
         )
     }
 
@@ -620,6 +623,7 @@ mod tests {
             None,
             None,
             TransferMonitor::disabled(),
+            None,
         )
         .expect("pre-fetch");
         let before = local.head_oid();
@@ -691,6 +695,7 @@ mod tests {
             None,
             None,
             TransferMonitor::disabled(),
+            None,
         )
     }
 
@@ -2052,6 +2057,7 @@ mod tests {
             false,
             None,
             TransferMonitor::disabled(),
+            None,
         )
         .expect("push should succeed");
 
@@ -2087,6 +2093,7 @@ mod tests {
             false,
             None,
             TransferMonitor::disabled(),
+            None,
         )
         .expect("first push should succeed");
         assert_eq!(
@@ -2113,6 +2120,7 @@ mod tests {
             false,
             None,
             TransferMonitor::disabled(),
+            None,
         )
         .expect("second push should succeed");
 
@@ -2146,6 +2154,7 @@ mod tests {
             false,
             None,
             TransferMonitor::disabled(),
+            None,
         )
         .expect("first push should succeed");
         assert_eq!(
@@ -2163,6 +2172,7 @@ mod tests {
             false,
             None,
             TransferMonitor::disabled(),
+            None,
         )
         .expect("second push should succeed");
 
@@ -2198,6 +2208,7 @@ mod tests {
             false,
             false,
             None,
+            None,
         );
         assert!(result.is_err(), "pre-push exit 1 must abort the push");
         assert!(result.unwrap_err().contains("prepush-denied"));
@@ -2232,6 +2243,7 @@ mod tests {
             false,
             false,
             false,
+            None,
             None,
         )
         .unwrap();
@@ -2687,7 +2699,7 @@ mod tests {
     #[tokio::test]
     async fn test_fetch_single_remote_not_found() {
         let repo = TestRepo::with_initial_commit();
-        let result = fetch_single_remote(&repo.path_str(), "nonexistent", false, false, None);
+        let result = fetch_single_remote(&repo.path_str(), "nonexistent", false, false, None, None);
 
         assert!(result.is_err());
     }
@@ -2702,6 +2714,7 @@ mod tests {
             false,
             false,
             false,
+            None,
             None,
         );
 
@@ -2727,6 +2740,7 @@ mod tests {
             false,
             false,
             false,
+            None,
             None,
         );
 
@@ -2877,8 +2891,16 @@ mod tests {
         let (monitor, token, events) = cancellable_monitor("op-1");
         token.cancel();
 
-        let err = fetch_internal(&local.path_str(), "origin", false, None, None, monitor)
-            .expect_err("a cancelled fetch must not succeed");
+        let err = fetch_internal(
+            &local.path_str(),
+            "origin",
+            false,
+            None,
+            None,
+            monitor,
+            None,
+        )
+        .expect_err("a cancelled fetch must not succeed");
 
         assert!(matches!(err, GitdudaError::OperationCancelled));
         assert!(
@@ -2906,6 +2928,7 @@ mod tests {
             false,
             None,
             monitor,
+            None,
         )
         .expect_err("a cancelled push must not succeed");
 
@@ -3755,5 +3778,55 @@ remote: Enumerating objects: 5, done.
             .expect_err("allowlist must block canonical HTTPS host not on the list");
             assert!(matches!(err, GitdudaError::NetworkBlocked(_)));
         }
+    }
+
+    #[test]
+    fn remote_transport_used_event_serializes_camel_case_without_secrets() {
+        let event = RemoteTransportUsedEvent::new(
+            "/tmp/example-repo",
+            "origin",
+            "push",
+            "https",
+            true,
+            Some("publickey_denied".to_string()),
+            crate::services::ssh_config::TransportDecisionReason::ProfileSshKey,
+        );
+
+        let value = serde_json::to_value(&event).expect("RemoteTransportUsedEvent must serialize");
+        let obj = value.as_object().expect("serialized event must be a JSON object");
+
+        assert_eq!(obj.get("repoPath").and_then(|v| v.as_str()), Some("/tmp/example-repo"));
+        assert_eq!(obj.get("remoteName").and_then(|v| v.as_str()), Some("origin"));
+        assert_eq!(obj.get("operation").and_then(|v| v.as_str()), Some("push"));
+        assert_eq!(obj.get("effectiveTransport").and_then(|v| v.as_str()), Some("https"));
+        assert_eq!(obj.get("fallbackOccurred").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(
+            obj.get("fallbackReason").and_then(|v| v.as_str()),
+            Some("publickey_denied")
+        );
+        assert_eq!(
+            obj.get("decisionReason").and_then(|v| v.as_str()),
+            Some("profileSshKey")
+        );
+        assert!(obj.get("timestampMs").and_then(|v| v.as_u64()).is_some());
+
+        let expected_keys: std::collections::BTreeSet<&str> = [
+            "repoPath",
+            "remoteName",
+            "operation",
+            "effectiveTransport",
+            "fallbackOccurred",
+            "fallbackReason",
+            "decisionReason",
+            "timestampMs",
+        ]
+        .into_iter()
+        .collect();
+        let actual_keys: std::collections::BTreeSet<&str> =
+            obj.keys().map(|k| k.as_str()).collect();
+        assert_eq!(
+            actual_keys, expected_keys,
+            "RemoteTransportUsedEvent must expose only structured metadata fields without secrets or raw stderr"
+        );
     }
 }

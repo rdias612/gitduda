@@ -4,8 +4,9 @@ use std::path::Path;
 use tauri::{command, AppHandle, Emitter, State};
 
 use super::{
-    await_remote_task, configure_ssh_non_interactive_with_key, guard_push_destinations,
-    guard_remote_op, late_failure, network_timeout, operation_monitor, transfer_failure,
+    await_remote_task, configure_ssh_non_interactive_with_key, emit_https_direct_transport_used,
+    emit_remote_transport_used, guard_push_destinations, guard_remote_op, late_failure,
+    network_timeout, operation_monitor, transfer_failure, RemoteTransportUsedEvent,
 };
 use crate::error::{GitdudaError, Result};
 use crate::models::{MultiPushResult, RemoteOperationResult, RemotePushResult};
@@ -114,6 +115,7 @@ pub(crate) fn push_branch(
     set_upstream_val: bool,
     token: Option<String>,
     monitor: TransferMonitor,
+    app_handle: Option<&AppHandle>,
 ) -> Result<(String, String)> {
     // A cancel that arrived while the push was still queued must not reach the
     // remote at all. The later checks are the branch-rule gate and, for the
@@ -202,6 +204,7 @@ pub(crate) fn push_branch(
                 should_set_upstream,
                 token.as_deref(),
                 &monitor,
+                app_handle,
             )?;
             return Ok((remote_for_task, branch_name));
         }
@@ -355,6 +358,7 @@ pub async fn push(
 
     // git2/git-CLI push is blocking network I/O; offload so the runtime
     // stays responsive during slow remotes.
+    let app_for_task = app_handle.clone();
     let handle = remote_ops::spawn_holding(Some(slot), move || {
         let _op_guard = op_guard;
         push_branch(
@@ -367,6 +371,7 @@ pub async fn push(
             set_upstream_val,
             token,
             monitor,
+            Some(&app_for_task),
         )
     });
 
@@ -800,6 +805,7 @@ pub(super) fn push_ssh_with_fallback(
     set_upstream: bool,
     token: Option<&str>,
     monitor: &TransferMonitor,
+    app_handle: Option<&AppHandle>,
 ) -> Result<()> {
     let non_empty_token = token.map(str::trim).filter(|t| !t.is_empty());
     let (plan, reason, _policy) = crate::services::ssh_config::resolve_repo_transport_plan(
@@ -826,7 +832,20 @@ pub(super) fn push_ssh_with_fallback(
                 None,
                 monitor,
                 ssh_key_path.as_deref(),
-            )
+            )?;
+            emit_remote_transport_used(
+                app_handle,
+                RemoteTransportUsedEvent::new(
+                    path,
+                    remote_name,
+                    "push",
+                    "ssh",
+                    false,
+                    None,
+                    reason,
+                ),
+            );
+            Ok(())
         }
         crate::services::ssh_config::TransportPlan::SshFirstWithHttpsFallback {
             ssh_key_path,
@@ -844,7 +863,21 @@ pub(super) fn push_ssh_with_fallback(
                 monitor,
                 ssh_key_path.as_deref(),
             ) {
-                Ok(()) => Ok(()),
+                Ok(()) => {
+                    emit_remote_transport_used(
+                        app_handle,
+                        RemoteTransportUsedEvent::new(
+                            path,
+                            remote_name,
+                            "push",
+                            "ssh",
+                            false,
+                            None,
+                            reason,
+                        ),
+                    );
+                    Ok(())
+                }
                 Err(err) => {
                     match crate::services::ssh_config::classify_ssh_failure(&err.to_string()) {
                         crate::services::ssh_config::SshFailureClass::HostKeyVerificationFailed => {
@@ -874,7 +907,20 @@ pub(super) fn push_ssh_with_fallback(
                                 set_upstream,
                                 tok,
                                 monitor,
-                            )
+                            )?;
+                            emit_remote_transport_used(
+                                app_handle,
+                                RemoteTransportUsedEvent::new(
+                                    path,
+                                    remote_name,
+                                    "push",
+                                    "https",
+                                    true,
+                                    Some("publickey_denied".to_string()),
+                                    reason,
+                                ),
+                            );
+                            Ok(())
                         }
                         crate::services::ssh_config::SshFailureClass::PassphraseRequired
                         | crate::services::ssh_config::SshFailureClass::BadKeyPermissions => {
@@ -916,12 +962,15 @@ pub(super) fn push_ssh_with_fallback(
                 set_upstream,
                 tok,
                 monitor,
-            )
+            )?;
+            emit_https_direct_transport_used(app_handle, path, remote_name, "push", reason);
+            Ok(())
         }
     }
 }
 
 /// Internal function to push to a single remote (used by push_to_multiple_remotes)
+#[allow(clippy::too_many_arguments)]
 pub(super) fn push_single_remote(
     path: &str,
     remote_name: &str,
@@ -930,6 +979,7 @@ pub(super) fn push_single_remote(
     force_with_lease: bool,
     push_tags: bool,
     token: Option<String>,
+    app_handle: Option<&AppHandle>,
 ) -> std::result::Result<(), String> {
     // The same branch-rule gate the single-remote `push` command applies. A
     // protection enforced on only some of the paths that reach a force push is
@@ -961,6 +1011,7 @@ pub(super) fn push_single_remote(
                 false,
                 token.as_deref(),
                 &TransferMonitor::disabled(),
+                app_handle,
             )
             .map_err(|e| e.to_string());
         }
@@ -1039,6 +1090,7 @@ pub async fn push_to_multiple_remotes(
     let remotes_for_task = remotes.clone();
     let branch_for_task = branch.clone();
     let token_for_task = token.clone();
+    let app_for_task = app_handle.clone();
 
     let (results, total_success, total_failed) =
         tokio::task::spawn_blocking(move || -> Result<(Vec<RemotePushResult>, u32, u32)> {
@@ -1070,6 +1122,7 @@ pub async fn push_to_multiple_remotes(
                     force_with_lease,
                     push_tags,
                     token_for_task.clone(),
+                    Some(&app_for_task),
                 ) {
                     Ok(()) => {
                         let mut message = format!("Pushed to {}/{}", remote_name, branch_name);
