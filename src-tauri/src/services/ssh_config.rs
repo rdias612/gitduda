@@ -585,25 +585,99 @@ pub fn has_configured_ssh_key(repo_path: Option<&Path>, remote_url: &str) -> boo
     )
 }
 
+/// Fail-closed classification of `git`/OpenSSH stderr failures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SshFailureClass {
+    PublicKeyDenied,
+    PassphraseRequired,
+    BadKeyPermissions,
+    HostKeyVerificationFailed,
+    NetworkOrDns,
+    Other,
+}
+
+impl SshFailureClass {
+    /// Fail-closed: only an explicit public-key rejection may fall back to
+    /// Profile HTTPS in `Auto` mode.
+    pub fn allows_https_fallback(self) -> bool {
+        matches!(self, Self::PublicKeyDenied)
+    }
+}
+
+/// Classifies `git`/OpenSSH `stderr` output with strict fail-closed precedence:
+/// MITM / host-key errors, insecure key permissions, passphrase prompts and
+/// network/DNS failures always outrank secondary `Permission denied` or
+/// `Could not read from remote repository` lines.
+pub fn classify_ssh_failure(stderr: &str) -> SshFailureClass {
+    let lower = stderr.to_lowercase();
+
+    // 1. Anti-MITM / host key verification (highest priority)
+    if lower.contains("host key verification failed")
+        || lower.contains("remote host identification has changed")
+        || lower.contains("possible dns spoofing")
+        || lower.contains("man-in-the-middle attack")
+        || lower.contains("are you sure you want to continue connecting")
+        || (lower.contains("offending ") && lower.contains("key in "))
+        || (lower.contains("host key for ") && lower.contains("has changed"))
+    {
+        return SshFailureClass::HostKeyVerificationFailed;
+    }
+
+    // 2. Local private-key permissions too open
+    if lower.contains("unprotected private key file")
+        || lower.contains("bad permissions")
+        || (lower.contains("permissions ") && lower.contains("are too open"))
+    {
+        return SshFailureClass::BadKeyPermissions;
+    }
+
+    // 3. Key requires passphrase or agent refused operation
+    if lower.contains("enter passphrase for key")
+        || (lower.contains("passphrase")
+            && (lower.contains("load key")
+                || lower.contains("protected")
+                || lower.contains("incorrect")
+                || lower.contains("invalid format")
+                || lower.contains("batchmode")))
+        || lower.contains("agent refused operation")
+    {
+        return SshFailureClass::PassphraseRequired;
+    }
+
+    // 4. Network / DNS / transport failures
+    if lower.contains("could not resolve hostname")
+        || lower.contains("name or service not known")
+        || lower.contains("no such host")
+        || lower.contains("connection timed out")
+        || lower.contains("operation timed out")
+        || lower.contains("connection refused")
+        || lower.contains("network is unreachable")
+        || lower.contains("connection reset by peer")
+        || lower.contains("kex_exchange_identification")
+    {
+        return SshFailureClass::NetworkOrDns;
+    }
+
+    // 5. Explicit public-key rejection
+    if lower.contains("permission denied (publickey")
+        || lower.contains("no such identity")
+        || (lower.contains("could not read from remote repository")
+            && (lower.contains("publickey")
+                || lower.contains("permission denied")
+                || lower.contains("authentication failed")))
+    {
+        return SshFailureClass::PublicKeyDenied;
+    }
+
+    // 6. Default fallback
+    SshFailureClass::Other
+}
+
 /// Returns `true` when `stderr` from a `git`/OpenSSH invocation indicates an
 /// explicit SSH key or public-key authentication failure (making a Profile HTTPS
 /// fallback appropriate), as opposed to DNS/network/host-key errors.
 pub fn is_ssh_auth_failure(stderr: &str) -> bool {
-    let lower = stderr.to_lowercase();
-
-    if lower.contains("permission denied (publickey") || lower.contains("no such identity") {
-        return true;
-    }
-
-    if lower.contains("could not read from remote repository")
-        && (lower.contains("publickey")
-            || lower.contains("permission denied")
-            || lower.contains("authentication failed"))
-    {
-        return true;
-    }
-
-    false
+    classify_ssh_failure(stderr).allows_https_fallback()
 }
 
 fn has_configured_ssh_key_with_env(
@@ -1676,6 +1750,119 @@ Host github-strict
         assert!(!is_ssh_auth_failure(
             "ssh: connect to host github.com port 22: Connection timed out"
         ));
+    }
+
+    #[test]
+    fn test_classify_ssh_failure_anti_mitm_and_all_variants() {
+        // 1. HostKeyVerificationFailed (highest precedence, even with secondary lines)
+        let mitm_composite = "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n\
+            @    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\n\
+            @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n\
+            Permission denied (publickey).\n\
+            fatal: Could not read from remote repository.";
+        assert_eq!(
+            classify_ssh_failure(mitm_composite),
+            SshFailureClass::HostKeyVerificationFailed
+        );
+        assert!(!SshFailureClass::HostKeyVerificationFailed.allows_https_fallback());
+        assert!(!is_ssh_auth_failure(mitm_composite));
+
+        for msg in [
+            "Host key verification failed.\nfatal: Could not read from remote repository.",
+            "WARNING: POSSIBLE DNS SPOOFING DETECTED!",
+            "Someone could be eavesdropping on you right now (man-in-the-middle attack)!",
+            "Are you sure you want to continue connecting (yes/no/[fingerprint])?",
+            "Offending ED25519 key in /home/u/.ssh/known_hosts:4\nPermission denied (publickey).",
+            "Host key for github.com has changed and you have requested strict checking.",
+        ] {
+            assert_eq!(
+                classify_ssh_failure(msg),
+                SshFailureClass::HostKeyVerificationFailed,
+                "expected HostKeyVerificationFailed for: {msg}"
+            );
+        }
+
+        // 2. BadKeyPermissions (beats secondary Permission denied (publickey))
+        let bad_perms_composite = "Permissions 0644 for '/home/u/.ssh/id_ed25519' are too open.\n\
+            It is required that your private key files are NOT accessible by others.\n\
+            Permission denied (publickey).";
+        assert_eq!(
+            classify_ssh_failure(bad_perms_composite),
+            SshFailureClass::BadKeyPermissions
+        );
+        assert!(!SshFailureClass::BadKeyPermissions.allows_https_fallback());
+
+        for msg in [
+            "WARNING: UNPROTECTED PRIVATE KEY FILE!",
+            "Bad permissions on '/home/u/.ssh/id_ed25519'.",
+        ] {
+            assert_eq!(
+                classify_ssh_failure(msg),
+                SshFailureClass::BadKeyPermissions,
+                "expected BadKeyPermissions for: {msg}"
+            );
+        }
+
+        // 3. PassphraseRequired
+        for msg in [
+            "Enter passphrase for key '/home/u/.ssh/id_ed25519':",
+            "Load key \"/home/u/.ssh/id_ed25519\": invalid format (passphrase)",
+            "Passphrase required under BatchMode=yes\nPermission denied (publickey).",
+            "Key is protected by passphrase; incorrect passphrase supplied",
+            "sign_and_send_pubkey: agent refused operation",
+        ] {
+            let class = classify_ssh_failure(msg);
+            assert_eq!(
+                class,
+                SshFailureClass::PassphraseRequired,
+                "expected PassphraseRequired for: {msg}"
+            );
+            assert!(!class.allows_https_fallback());
+        }
+
+        // 4. NetworkOrDns
+        for msg in [
+            "ssh: Could not resolve hostname github.com: Name or service not known",
+            "ssh: connect to host github.com port 22: Connection timed out",
+            "ssh: connect to host github.com port 22: Operation timed out",
+            "ssh: connect to host github.com port 22: Connection refused",
+            "ssh: connect to host github.com port 22: Network is unreachable",
+            "kex_exchange_identification: read: Connection reset by peer",
+            "ssh: no such host",
+        ] {
+            let class = classify_ssh_failure(msg);
+            assert_eq!(
+                class,
+                SshFailureClass::NetworkOrDns,
+                "expected NetworkOrDns for: {msg}"
+            );
+            assert!(!class.allows_https_fallback());
+        }
+
+        // 5. PublicKeyDenied (the ONLY variant allowing HTTPS fallback)
+        for msg in [
+            "git@github.com: Permission denied (publickey).\r\nfatal: Could not read from remote repository.",
+            "no such identity: /home/user/.ssh/id_missing: No such file or directory",
+            "Authentication failed\nfatal: Could not read from remote repository.",
+        ] {
+            let class = classify_ssh_failure(msg);
+            assert_eq!(
+                class,
+                SshFailureClass::PublicKeyDenied,
+                "expected PublicKeyDenied for: {msg}"
+            );
+            assert!(class.allows_https_fallback());
+        }
+
+        // 6. Other
+        for msg in [
+            "ERROR: Repository not found.\nfatal: Could not read from remote repository.",
+            "remote: User does not have write permission to this repository.",
+        ] {
+            let class = classify_ssh_failure(msg);
+            assert_eq!(class, SshFailureClass::Other, "expected Other for: {msg}");
+            assert!(!class.allows_https_fallback());
+        }
     }
 
     #[test]
