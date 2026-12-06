@@ -605,6 +605,8 @@ pub fn run() {
             commands::unified_profiles::get_assigned_unified_profile,
             commands::unified_profiles::assign_unified_profile_to_repository,
             commands::unified_profiles::unassign_unified_profile_from_repository,
+            commands::unified_profiles::get_repo_transport_override,
+            commands::unified_profiles::set_repo_transport_override,
             commands::unified_profiles::apply_unified_profile,
             commands::unified_profiles::get_current_git_identity,
             commands::unified_profiles::needs_unified_profiles_migration,

@@ -10,7 +10,8 @@ use tauri::command;
 use crate::error::{GitdudaError, Result};
 use crate::models::{
     CachedUser, IntegrationAccount, IntegrationAccountsConfig, IntegrationType, ProfilesConfig,
-    UnifiedProfile, UnifiedProfilesConfig, PROFILE_COLORS, UNIFIED_PROFILES_CONFIG_VERSION,
+    RepoTransportOverride, UnifiedProfile, UnifiedProfilesConfig, PROFILE_COLORS,
+    UNIFIED_PROFILES_CONFIG_VERSION,
 };
 use crate::utils::create_command;
 
@@ -38,7 +39,7 @@ fn get_legacy_accounts_path() -> Result<std::path::PathBuf> {
 // =============================================================================
 
 /// Load unified profiles config from disk
-fn load_unified_profiles_config() -> Result<UnifiedProfilesConfig> {
+pub(crate) fn load_unified_profiles_config() -> Result<UnifiedProfilesConfig> {
     let path = get_unified_profiles_path()?;
 
     if !path.exists() {
@@ -220,13 +221,50 @@ pub struct SaveProfileResult {
     pub failed_repositories: Vec<String>,
 }
 
+/// Validate an optional SSH private key path before persisting it to config.
+///
+/// Empty or whitespace-only values are treated as unset (`Ok(())`). Non-empty values
+/// expand a leading `~/` or `~\` against the user's home directory and are verified
+/// fail-closed through `ssh_config::build_safe_ssh_command`.
+fn validate_optional_ssh_key_path(ssh_key_path: Option<&str>) -> Result<()> {
+    let Some(raw) = ssh_key_path.map(str::trim).filter(|p| !p.is_empty()) else {
+        return Ok(());
+    };
+
+    let resolved = if let Some(rest) = raw
+        .strip_prefix("~/")
+        .or_else(|| raw.strip_prefix("~\\"))
+    {
+        match dirs::home_dir() {
+            Some(home) => home.join(rest),
+            None => std::path::PathBuf::from(raw),
+        }
+    } else {
+        std::path::PathBuf::from(raw)
+    };
+
+    crate::services::ssh_config::build_safe_ssh_command(&resolved)?;
+    Ok(())
+}
+
 /// Save a unified profile (create or update) and push the (possibly edited)
 /// identity back into every repository already assigned to it.
 ///
 /// Repositories whose local git config could not be rewritten come back in
 /// `failed_repositories` instead of failing the save.
 #[command]
-pub async fn save_unified_profile(profile: UnifiedProfile) -> Result<SaveProfileResult> {
+pub async fn save_unified_profile(mut profile: UnifiedProfile) -> Result<SaveProfileResult> {
+    profile.ssh_key_path = profile
+        .ssh_key_path
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty());
+    profile.ssh_host_alias = profile
+        .ssh_host_alias
+        .map(|a| a.trim().to_string())
+        .filter(|a| !a.is_empty());
+
+    validate_optional_ssh_key_path(profile.ssh_key_path.as_deref())?;
+
     let mut config = load_unified_profiles_config()?;
     let failed_repositories = save_and_reapply(&mut config, &profile);
     save_unified_profiles_config(&config)?;
@@ -516,6 +554,31 @@ pub async fn get_assigned_unified_profile(path: String) -> Result<Option<Unified
 pub async fn assign_unified_profile_to_repository(path: String, profile_id: String) -> Result<()> {
     let mut config = load_unified_profiles_config()?;
     assign_and_apply(&mut config, path, profile_id)?;
+    save_unified_profiles_config(&config)?;
+    Ok(())
+}
+
+/// Get the transport policy / SSH key override configured for a repository
+#[command]
+pub async fn get_repo_transport_override(
+    repo_path: String,
+) -> Result<Option<RepoTransportOverride>> {
+    let config = load_unified_profiles_config()?;
+    Ok(config.get_repo_transport_override(&repo_path).cloned())
+}
+
+/// Set or clear the transport policy / SSH key override for a repository
+#[command]
+pub async fn set_repo_transport_override(
+    repo_path: String,
+    override_config: Option<RepoTransportOverride>,
+) -> Result<()> {
+    if let Some(ref cfg) = override_config {
+        validate_optional_ssh_key_path(cfg.ssh_key_path.as_deref())?;
+    }
+
+    let mut config = load_unified_profiles_config()?;
+    config.set_repo_transport_override(repo_path, override_config);
     save_unified_profiles_config(&config)?;
     Ok(())
 }
@@ -984,6 +1047,9 @@ fn run_migration_logic(
                 .clone()
                 .unwrap_or_else(|| PROFILE_COLORS[0].to_string()),
             default_accounts,
+            ssh_key_path: None,
+            ssh_host_alias: None,
+            default_transport_mode: None,
         });
     }
 
@@ -1015,6 +1081,7 @@ pub async fn execute_unified_profiles_migration(
         profiles: unified_profiles,
         accounts: global_accounts,
         repository_assignments,
+        repository_transport_overrides: std::collections::HashMap::new(),
     };
 
     save_unified_profiles_config(&unified_config)?;
@@ -2125,5 +2192,35 @@ mod tests {
             Some(temp_home.path()),
         );
         assert_eq!(preferred.map(|a| a.id), Some(alias_id));
+    }
+
+    #[test]
+    fn test_validate_optional_ssh_key_path_rejects_unsafe_and_accepts_valid() {
+        // Unset / empty / whitespace are accepted
+        assert!(validate_optional_ssh_key_path(None).is_ok());
+        assert!(validate_optional_ssh_key_path(Some("")).is_ok());
+        assert!(validate_optional_ssh_key_path(Some("   ")).is_ok());
+
+        // Relative path is rejected
+        assert!(validate_optional_ssh_key_path(Some("relative/id_ed25519")).is_err());
+
+        // Metacharacters are rejected
+        assert!(validate_optional_ssh_key_path(Some("/tmp/id_ed25519;whoami")).is_err());
+
+        // Nonexistent absolute path is rejected
+        let temp_dir = tempfile::tempdir().expect("create temp dir");
+        let missing = temp_dir.path().join("missing_key");
+        assert!(validate_optional_ssh_key_path(missing.to_str()).is_err());
+
+        // Existing regular file with safe permissions passes
+        let valid_key = temp_dir.path().join("id_ed25519");
+        std::fs::write(&valid_key, "PRIVATE KEY").expect("write key");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&valid_key, std::fs::Permissions::from_mode(0o600))
+                .expect("chmod 600");
+        }
+        assert!(validate_optional_ssh_key_path(valid_key.to_str()).is_ok());
     }
 }

@@ -10,6 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::path::Path;
 
 // Re-use the integration types from the existing module
 pub use super::integration_accounts::{CachedUser, IntegrationConfig, IntegrationType};
@@ -221,6 +222,40 @@ impl ProfileIntegrationAccount {
 }
 
 // =============================================================================
+// Transport Policy & SSH Key Override Types
+// =============================================================================
+
+/// Explicit transport policy for Git remote operations
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RemoteTransportPolicy {
+    #[default]
+    Auto,
+    SshOnly,
+    HttpsProfile,
+}
+
+/// Per-repository override for transport policy and SSH key
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoTransportOverride {
+    /// Explicit transport policy (`None` = inherit from Profile; `Some(Auto)` = explicit override to `Auto`)
+    #[serde(default)]
+    pub policy: Option<RemoteTransportPolicy>,
+    /// Explicit SSH private key path for this repository
+    #[serde(default)]
+    pub ssh_key_path: Option<String>,
+}
+
+/// References to an SSH key across unified profiles and repository overrides
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshKeyUsage {
+    pub profiles: Vec<String>,
+    pub repositories: Vec<String>,
+}
+
+// =============================================================================
 // Unified Profile (v3)
 // =============================================================================
 
@@ -257,6 +292,17 @@ pub struct UnifiedProfile {
     /// Default account ID for each integration type (optional per type)
     #[serde(default)]
     pub default_accounts: HashMap<IntegrationType, String>,
+
+    // Transport & SSH Preferences (retrocompatible v3 extension)
+    /// Optional SSH private key path for this profile
+    #[serde(default)]
+    pub ssh_key_path: Option<String>,
+    /// Optional SSH host alias (retained in schema for Issue #41)
+    #[serde(default)]
+    pub ssh_host_alias: Option<String>,
+    /// Default transport policy for repositories using this profile
+    #[serde(default)]
+    pub default_transport_mode: Option<RemoteTransportPolicy>,
 }
 
 /// Unified profile with embedded accounts (v2 format)
@@ -306,6 +352,9 @@ impl UnifiedProfile {
             is_default: false,
             color: PROFILE_COLORS[0].to_string(),
             default_accounts: HashMap::new(),
+            ssh_key_path: None,
+            ssh_host_alias: None,
+            default_transport_mode: None,
         }
     }
 
@@ -381,6 +430,9 @@ impl UnifiedProfileV2 {
             is_default: self.is_default,
             color: self.color.clone(),
             default_accounts,
+            ssh_key_path: None,
+            ssh_host_alias: None,
+            default_transport_mode: None,
         }
     }
 
@@ -429,6 +481,9 @@ pub struct UnifiedProfilesConfig {
     pub accounts: Vec<IntegrationAccount>,
     /// Repository to profile assignments (repo path -> profile id)
     pub repository_assignments: HashMap<String, String>,
+    /// Per-repository transport policy and SSH key overrides (repo path -> override)
+    #[serde(default)]
+    pub repository_transport_overrides: HashMap<String, RepoTransportOverride>,
 }
 
 /// Configuration for storing unified profiles (v2 format - for migration)
@@ -451,6 +506,7 @@ impl Default for UnifiedProfilesConfig {
             profiles: Vec::new(),
             accounts: Vec::new(),
             repository_assignments: HashMap::new(),
+            repository_transport_overrides: HashMap::new(),
         }
     }
 }
@@ -521,6 +577,117 @@ impl UnifiedProfilesConfig {
     /// Remove profile assignment from a repository
     pub fn unassign_profile(&mut self, repo_path: &str) {
         self.repository_assignments.remove(repo_path);
+    }
+
+    // =========================================================================
+    // Repository Transport Override & SSH Key Usage Methods
+    // =========================================================================
+
+    /// Get the transport override configured for a repository
+    pub fn get_repo_transport_override(&self, repo_path: &str) -> Option<&RepoTransportOverride> {
+        self.repository_transport_overrides.get(repo_path)
+    }
+
+    /// Set or clear the transport override for a repository.
+    ///
+    /// Empty or whitespace-only `ssh_key_path` strings are normalized to `None`.
+    /// The entry is removed from the map only when `override_cfg` is `None` or
+    /// both `policy` and `ssh_key_path` are `None` (preserving `policy: Some(Auto)`
+    /// so repositories can explicitly override `SshOnly`/`HttpsProfile` on the profile).
+    pub fn set_repo_transport_override(
+        &mut self,
+        repo_path: String,
+        override_cfg: Option<RepoTransportOverride>,
+    ) {
+        let Some(mut cfg) = override_cfg else {
+            self.repository_transport_overrides.remove(&repo_path);
+            return;
+        };
+
+        cfg.ssh_key_path = non_empty_trimmed(cfg.ssh_key_path.as_deref());
+
+        if cfg.policy.is_none() && cfg.ssh_key_path.is_none() {
+            self.repository_transport_overrides.remove(&repo_path);
+        } else {
+            self.repository_transport_overrides.insert(repo_path, cfg);
+        }
+    }
+
+    /// Remove any transport override for a repository
+    pub fn clear_repo_transport_override(&mut self, repo_path: &str) -> bool {
+        self.repository_transport_overrides
+            .remove(repo_path)
+            .is_some()
+    }
+
+    /// Resolve effective `(RemoteTransportPolicy, Option<ssh_key_path>)` for a repository.
+    ///
+    /// Precedence: repository override > effective profile > `RemoteTransportPolicy::Auto`.
+    pub fn resolve_effective_transport(
+        &self,
+        repo_path: Option<&str>,
+        remote_url: Option<&str>,
+    ) -> (RemoteTransportPolicy, Option<String>) {
+        let profile = repo_path
+            .and_then(|p| self.get_assigned_profile(p))
+            .or_else(|| remote_url.and_then(|u| self.find_matching_profile(u)))
+            .or_else(|| self.get_default_profile());
+
+        let override_cfg = repo_path.and_then(|p| self.get_repo_transport_override(p));
+
+        let policy = override_cfg
+            .and_then(|o| o.policy)
+            .or_else(|| profile.and_then(|p| p.default_transport_mode))
+            .unwrap_or(RemoteTransportPolicy::Auto);
+
+        let ssh_key_path = override_cfg
+            .and_then(|o| non_empty_trimmed(o.ssh_key_path.as_deref()))
+            .or_else(|| profile.and_then(|p| non_empty_trimmed(p.ssh_key_path.as_deref())));
+
+        (policy, ssh_key_path)
+    }
+
+    /// Find all profiles and repository overrides referencing `key_path`.
+    pub fn find_ssh_key_usage(&self, key_path: &Path) -> SshKeyUsage {
+        self.find_ssh_key_usage_with_home(key_path, dirs::home_dir().as_deref())
+    }
+
+    /// Testable variant of [`Self::find_ssh_key_usage`] accepting an explicit `home_dir`.
+    pub(crate) fn find_ssh_key_usage_with_home(
+        &self,
+        key_path: &Path,
+        home_dir: Option<&Path>,
+    ) -> SshKeyUsage {
+        let target = normalize_key_path_with_home(&key_path.to_string_lossy(), home_dir);
+        if target.is_empty() {
+            return SshKeyUsage::default();
+        }
+
+        let mut profiles = Vec::new();
+        for profile in &self.profiles {
+            if let Some(ref p) = profile.ssh_key_path {
+                if !p.trim().is_empty() && normalize_key_path_with_home(p, home_dir) == target {
+                    profiles.push(profile.name.clone());
+                }
+            }
+        }
+
+        let mut repositories = Vec::new();
+        for (repo_path, override_cfg) in &self.repository_transport_overrides {
+            if let Some(ref p) = override_cfg.ssh_key_path {
+                if !p.trim().is_empty() && normalize_key_path_with_home(p, home_dir) == target {
+                    repositories.push(repo_path.clone());
+                }
+            }
+        }
+
+        profiles.sort();
+        repositories.sort();
+
+        SshKeyUsage {
+            profiles,
+            repositories,
+        }
     }
 
     // =========================================================================
@@ -748,8 +915,69 @@ impl UnifiedProfilesConfigV2 {
             profiles,
             accounts,
             repository_assignments: self.repository_assignments.clone(),
+            repository_transport_overrides: HashMap::new(),
         }
     }
+}
+
+fn non_empty_trimmed(opt: Option<&str>) -> Option<String> {
+    opt.map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+fn expand_tilde_str(raw: &str, home_dir: Option<&Path>) -> String {
+    let trimmed = raw.trim();
+    if let Some(home) = home_dir {
+        if trimmed == "~" {
+            return home.to_string_lossy().into_owned();
+        }
+        if let Some(rest) = trimmed
+            .strip_prefix("~/")
+            .or_else(|| trimmed.strip_prefix("~\\"))
+        {
+            return home.join(rest).to_string_lossy().into_owned();
+        }
+    }
+    trimmed.to_string()
+}
+
+fn normalize_key_path_with_home(raw: &str, home_dir: Option<&Path>) -> String {
+    let expanded = expand_tilde_str(raw, home_dir);
+    if expanded.is_empty() {
+        return String::new();
+    }
+
+    let mut normalized = expanded.replace('\\', "/");
+    if let Some(rest) = normalized.strip_prefix("//?/") {
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && bytes[2] == b'/'
+        {
+            normalized = rest.to_string();
+        }
+    }
+
+    let has_leading_slash = normalized.starts_with('/');
+    let parts: Vec<&str> = normalized
+        .split('/')
+        .filter(|seg| !seg.is_empty() && *seg != ".")
+        .collect();
+
+    let mut joined = if has_leading_slash {
+        format!("/{}", parts.join("/"))
+    } else {
+        parts.join("/")
+    };
+
+    #[cfg(windows)]
+    {
+        joined = joined.to_ascii_lowercase();
+    }
+
+    joined
 }
 
 /// Check if a URL matches a glob-like pattern
@@ -1596,5 +1824,279 @@ mod tests {
             "https://github.com/other-org/repo.git",
         );
         assert!(no_match.is_none());
+    }
+
+    // =========================================================================
+    // Transport Policy & SSH Key Override Tests
+    // =========================================================================
+
+    #[test]
+    fn test_legacy_v3_json_deserializes_without_transport_fields() {
+        let legacy_json = r##"{
+            "version": 3,
+            "profiles": [
+                {
+                    "id": "p1",
+                    "name": "Work",
+                    "gitName": "Alice",
+                    "gitEmail": "alice@work.com",
+                    "signingKey": null,
+                    "urlPatterns": ["github.com/work/*"],
+                    "isDefault": true,
+                    "color": "#3b82f6",
+                    "defaultAccounts": {}
+                }
+            ],
+            "accounts": [],
+            "repositoryAssignments": {
+                "/repos/app": "p1"
+            }
+        }"##;
+
+        let config: UnifiedProfilesConfig =
+            serde_json::from_str(legacy_json).expect("legacy v3 JSON must deserialize");
+        assert_eq!(config.profiles.len(), 1);
+        assert_eq!(config.profiles[0].ssh_key_path, None);
+        assert_eq!(config.profiles[0].ssh_host_alias, None);
+        assert_eq!(config.profiles[0].default_transport_mode, None);
+        assert!(config.repository_transport_overrides.is_empty());
+
+        let (policy, key) = config.resolve_effective_transport(Some("/repos/app"), None);
+        assert_eq!(policy, RemoteTransportPolicy::Auto);
+        assert_eq!(key, None);
+    }
+
+    #[test]
+    fn test_transport_types_camel_case_round_trip() {
+        let mut config = UnifiedProfilesConfig::default();
+        let mut profile = UnifiedProfile::new(
+            "Work".to_string(),
+            "Alice".to_string(),
+            "alice@work.com".to_string(),
+        );
+        profile.ssh_key_path = Some("/home/alice/.ssh/id_work".to_string());
+        profile.ssh_host_alias = Some("github-work".to_string());
+        profile.default_transport_mode = Some(RemoteTransportPolicy::SshOnly);
+        config.save_profile(profile);
+
+        config.set_repo_transport_override(
+            "/repos/work".to_string(),
+            Some(RepoTransportOverride {
+                policy: Some(RemoteTransportPolicy::HttpsProfile),
+                ssh_key_path: Some("/home/alice/.ssh/id_repo".to_string()),
+            }),
+        );
+
+        let json = serde_json::to_string(&config).expect("serialize config");
+        assert!(json.contains("\"sshKeyPath\""));
+        assert!(json.contains("\"sshHostAlias\""));
+        assert!(json.contains("\"defaultTransportMode\":\"sshOnly\""));
+        assert!(json.contains("\"repositoryTransportOverrides\""));
+        assert!(json.contains("\"policy\":\"httpsProfile\""));
+
+        let decoded: UnifiedProfilesConfig =
+            serde_json::from_str(&json).expect("round-trip deserialize");
+        assert_eq!(
+            decoded.profiles[0].default_transport_mode,
+            Some(RemoteTransportPolicy::SshOnly)
+        );
+        assert_eq!(
+            decoded.profiles[0].ssh_host_alias.as_deref(),
+            Some("github-work")
+        );
+        let ov = decoded
+            .get_repo_transport_override("/repos/work")
+            .expect("override present");
+        assert_eq!(ov.policy, Some(RemoteTransportPolicy::HttpsProfile));
+        assert_eq!(ov.ssh_key_path.as_deref(), Some("/home/alice/.ssh/id_repo"));
+    }
+
+    #[test]
+    fn test_set_repo_transport_override_preserves_explicit_auto_and_prunes_empty() {
+        let mut config = UnifiedProfilesConfig::default();
+
+        // Empty string ssh_key_path + policy: None removes the entry
+        config.set_repo_transport_override(
+            "/repos/a".to_string(),
+            Some(RepoTransportOverride {
+                policy: None,
+                ssh_key_path: Some("   ".to_string()),
+            }),
+        );
+        assert!(config.get_repo_transport_override("/repos/a").is_none());
+
+        // policy: Some(Auto) with no key MUST be preserved (overrides profile's SshOnly/HttpsProfile)
+        config.set_repo_transport_override(
+            "/repos/a".to_string(),
+            Some(RepoTransportOverride {
+                policy: Some(RemoteTransportPolicy::Auto),
+                ssh_key_path: Some("".to_string()),
+            }),
+        );
+        let stored = config
+            .get_repo_transport_override("/repos/a")
+            .expect("Some(Auto) override must be preserved");
+        assert_eq!(stored.policy, Some(RemoteTransportPolicy::Auto));
+        assert_eq!(stored.ssh_key_path, None);
+
+        // Passing None clears it
+        config.set_repo_transport_override("/repos/a".to_string(), None);
+        assert!(config.get_repo_transport_override("/repos/a").is_none());
+
+        // clear_repo_transport_override returns true if present, false otherwise
+        config.set_repo_transport_override(
+            "/repos/b".to_string(),
+            Some(RepoTransportOverride {
+                policy: Some(RemoteTransportPolicy::SshOnly),
+                ssh_key_path: None,
+            }),
+        );
+        assert!(config.clear_repo_transport_override("/repos/b"));
+        assert!(!config.clear_repo_transport_override("/repos/b"));
+    }
+
+    #[test]
+    fn test_resolve_effective_transport_precedence_and_auto_override() {
+        let mut config = UnifiedProfilesConfig::default();
+
+        let mut work = UnifiedProfile::new(
+            "Work".to_string(),
+            "Alice".to_string(),
+            "alice@work.com".to_string(),
+        );
+        work.url_patterns = vec!["github.com/work/*".to_string()];
+        work.default_transport_mode = Some(RemoteTransportPolicy::SshOnly);
+        work.ssh_key_path = Some("/keys/work_ed25519".to_string());
+        let work_id = work.id.clone();
+        config.save_profile(work);
+
+        let mut personal = UnifiedProfile::new(
+            "Personal".to_string(),
+            "Alice".to_string(),
+            "alice@personal.com".to_string(),
+        );
+        personal.is_default = true;
+        personal.default_transport_mode = Some(RemoteTransportPolicy::HttpsProfile);
+        personal.ssh_key_path = Some("/keys/personal_ed25519".to_string());
+        config.save_profile(personal);
+
+        config.assign_profile("/repos/work-app".to_string(), work_id);
+
+        // 1. No override -> inherits assigned profile (Work: SshOnly + /keys/work_ed25519)
+        let (policy, key) = config.resolve_effective_transport(Some("/repos/work-app"), None);
+        assert_eq!(policy, RemoteTransportPolicy::SshOnly);
+        assert_eq!(key.as_deref(), Some("/keys/work_ed25519"));
+
+        // 2. Override with policy: None + custom key -> inherits SshOnly from Profile, overrides key
+        config.set_repo_transport_override(
+            "/repos/work-app".to_string(),
+            Some(RepoTransportOverride {
+                policy: None,
+                ssh_key_path: Some("/keys/repo_specific".to_string()),
+            }),
+        );
+        let (policy, key) = config.resolve_effective_transport(Some("/repos/work-app"), None);
+        assert_eq!(policy, RemoteTransportPolicy::SshOnly);
+        assert_eq!(key.as_deref(), Some("/keys/repo_specific"));
+
+        // 3. Override with policy: Some(Auto) -> explicitly overrides profile's SshOnly back to Auto
+        config.set_repo_transport_override(
+            "/repos/work-app".to_string(),
+            Some(RepoTransportOverride {
+                policy: Some(RemoteTransportPolicy::Auto),
+                ssh_key_path: None,
+            }),
+        );
+        let (policy, key) = config.resolve_effective_transport(Some("/repos/work-app"), None);
+        assert_eq!(policy, RemoteTransportPolicy::Auto);
+        assert_eq!(key.as_deref(), Some("/keys/work_ed25519"));
+
+        // 4. Unassigned repo matches URL pattern -> uses Work profile
+        let (policy, key) = config.resolve_effective_transport(
+            Some("/repos/unassigned"),
+            Some("git@github.com:work/service.git"),
+        );
+        assert_eq!(policy, RemoteTransportPolicy::SshOnly);
+        assert_eq!(key.as_deref(), Some("/keys/work_ed25519"));
+
+        // 5. Unassigned repo with non-matching URL -> falls back to default profile (Personal)
+        let (policy, key) = config.resolve_effective_transport(
+            Some("/repos/other"),
+            Some("https://github.com/other/repo.git"),
+        );
+        assert_eq!(policy, RemoteTransportPolicy::HttpsProfile);
+        assert_eq!(key.as_deref(), Some("/keys/personal_ed25519"));
+
+        // 6. Empty config with no profiles -> defaults to Auto, None
+        let empty = UnifiedProfilesConfig::default();
+        let (policy, key) = empty.resolve_effective_transport(None, None);
+        assert_eq!(policy, RemoteTransportPolicy::Auto);
+        assert_eq!(key, None);
+    }
+
+    #[test]
+    fn test_find_ssh_key_usage_normalizes_paths_and_sorts_deterministically() {
+        let mut config = UnifiedProfilesConfig::default();
+
+        let home = if cfg!(windows) {
+            Path::new(r"C:\Users\Alice")
+        } else {
+            Path::new("/home/alice")
+        };
+
+        let mut p_zeta = UnifiedProfile::new(
+            "Zeta".to_string(),
+            "Z".to_string(),
+            "z@example.com".to_string(),
+        );
+        p_zeta.ssh_key_path = Some("~/.ssh/id_shared".to_string());
+        config.save_profile(p_zeta);
+
+        let mut p_alpha = UnifiedProfile::new(
+            "Alpha".to_string(),
+            "A".to_string(),
+            "a@example.com".to_string(),
+        );
+        p_alpha.ssh_key_path = Some(if cfg!(windows) {
+            r"c:\users\alice\.ssh\id_shared".to_string()
+        } else {
+            "/home/alice/.ssh//id_shared".to_string()
+        });
+        config.save_profile(p_alpha);
+
+        let mut p_other = UnifiedProfile::new(
+            "Other".to_string(),
+            "O".to_string(),
+            "o@example.com".to_string(),
+        );
+        p_other.ssh_key_path = Some("~/.ssh/id_other".to_string());
+        config.save_profile(p_other);
+
+        config.set_repo_transport_override(
+            "/repos/z-repo".to_string(),
+            Some(RepoTransportOverride {
+                policy: None,
+                ssh_key_path: Some(home.join(".ssh").join("id_shared").to_string_lossy().into_owned()),
+            }),
+        );
+        config.set_repo_transport_override(
+            "/repos/a-repo".to_string(),
+            Some(RepoTransportOverride {
+                policy: Some(RemoteTransportPolicy::SshOnly),
+                ssh_key_path: Some("~/.ssh/id_shared".to_string()),
+            }),
+        );
+        config.set_repo_transport_override(
+            "/repos/other-repo".to_string(),
+            Some(RepoTransportOverride {
+                policy: None,
+                ssh_key_path: Some("~/.ssh/id_other".to_string()),
+            }),
+        );
+
+        let target = home.join(".ssh").join("id_shared");
+        let usage = config.find_ssh_key_usage_with_home(&target, Some(home));
+        assert_eq!(usage.profiles, vec!["Alpha", "Zeta"]);
+        assert_eq!(usage.repositories, vec!["/repos/a-repo", "/repos/z-repo"]);
     }
 }
