@@ -360,10 +360,14 @@ pub async fn detect_bitbucket_repo(path: String) -> Result<Option<DetectedBitbuc
             .remotes()
             .map_err(|e| GitdudaError::OperationFailed(format!("Failed to get remotes: {}", e)))?;
 
+        let home_dir = dirs::home_dir();
+
         for remote_name in remotes.iter().flatten().flatten() {
             if let Ok(remote) = repo.find_remote(remote_name) {
                 if let Ok(url) = remote.url() {
-                    if let Some(repo_info) = parse_bitbucket_url(url) {
+                    if let Some(repo_info) =
+                        parse_bitbucket_url_with_ssh_config(url, home_dir.as_deref())
+                    {
                         return Ok(Some(DetectedBitbucketRepo {
                             workspace: repo_info.0,
                             repo_slug: repo_info.1,
@@ -377,6 +381,24 @@ pub async fn detect_bitbucket_repo(path: String) -> Result<Option<DetectedBitbuc
         Ok(None)
     })
     .await
+}
+
+/// Parse Bitbucket URL, expanding SSH `Host` aliases via `~/.ssh/config` when needed.
+fn parse_bitbucket_url_with_ssh_config(
+    url: &str,
+    home_dir: Option<&std::path::Path>,
+) -> Option<(String, String)> {
+    if let Some(parsed) = parse_bitbucket_url(url) {
+        return Some(parsed);
+    }
+    if crate::services::ssh_config::is_ssh_remote(url) {
+        if let Some(canonical) =
+            crate::services::ssh_config::resolve_canonical_https_url(url, home_dir)
+        {
+            return parse_bitbucket_url(&canonical);
+        }
+    }
+    None
 }
 
 fn parse_bitbucket_url(url: &str) -> Option<(String, String)> {
