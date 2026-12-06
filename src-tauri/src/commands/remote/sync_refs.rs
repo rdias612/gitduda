@@ -10,12 +10,18 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{command, State};
 
-use super::{await_remote_task, guard_remote_op, network_deadline, network_timeout};
+use super::fetch_pull::{select_ssh_fetch_transport, SshFetchTransportPlan};
+use super::{
+    await_remote_task, configure_ssh_non_interactive, guard_remote_op, network_deadline,
+    network_timeout, run_git_network_command,
+};
 use crate::commands::{branch::local_branch_worktree, branch_rules};
 use crate::error::{GitdudaError, Result};
 use crate::services::{
     credentials_service,
     remote_ops::{RemoteOp, RemoteOpGuard, RemoteOpRegistry},
+    ssh_config,
+    transfer_monitor::TransferMonitor,
 };
 
 const REFLOG_MESSAGE: &str = "gitduda: sync refs with remote";
@@ -39,6 +45,13 @@ impl SyncRefKind {
 
     fn refname(self, name: &str) -> String {
         format!("{}{name}", self.prefix())
+    }
+
+    fn ls_remote_flag(self) -> &'static str {
+        match self {
+            Self::Branches => "--heads",
+            Self::Tags => "--tags",
+        }
     }
 }
 
@@ -124,6 +137,278 @@ fn local_refs(repo: &Repository, kind: SyncRefKind) -> Result<Refs> {
         .collect()
 }
 
+#[derive(Clone, Copy)]
+enum SyncCliTransport<'a> {
+    Ssh,
+    HttpsFallback {
+        original_url: &'a str,
+        canonical_https_url: &'a str,
+        token: &'a str,
+    },
+}
+
+fn prepare_sync_git_command(
+    repo_dir: &Path,
+    transport: SyncCliTransport<'_>,
+) -> Result<crate::utils::GitCommand> {
+    let mut cmd = crate::utils::create_command("git");
+    cmd.arg("-C").arg(repo_dir);
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+
+    match transport {
+        SyncCliTransport::Ssh => {
+            configure_ssh_non_interactive(&mut cmd, Some(repo_dir));
+        }
+        SyncCliTransport::HttpsFallback {
+            original_url,
+            canonical_https_url,
+            token,
+        } => {
+            crate::services::security::guard_remote_url(canonical_https_url)?;
+            cmd.arg("-c").arg(format!(
+                "url.{}.insteadOf={}",
+                canonical_https_url, original_url
+            ));
+            cmd.stdin(std::process::Stdio::null());
+            crate::utils::apply_token_credential_helper(&mut cmd, token, canonical_https_url);
+        }
+    }
+
+    Ok(cmd)
+}
+
+fn redacted_cli_stderr(stderr: &[u8]) -> String {
+    let raw_stderr = String::from_utf8_lossy(stderr);
+    crate::utils::redact_secrets(&crate::commands::credentials::redact_credentials_in_text(
+        &raw_stderr,
+    ))
+    .trim()
+    .to_owned()
+}
+
+fn parse_ls_remote_refs(stdout: &str, kind: SyncRefKind) -> Result<Refs> {
+    let mut refs = Refs::new();
+    for raw_line in stdout.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (oid_str, refname) = line.split_once('\t').ok_or_else(|| {
+            GitdudaError::OperationFailed(format!("Unexpected git ls-remote output line: {}", line))
+        })?;
+        let Some(short) = refname.strip_prefix(kind.prefix()) else {
+            continue;
+        };
+        // A peeled advertisement describes the tag's target, not the tag itself.
+        if short.ends_with("^{}") {
+            continue;
+        }
+        let oid = Oid::from_str(oid_str)?;
+        refs.insert(short.to_owned(), oid);
+    }
+    Ok(refs)
+}
+
+fn list_remote_refs_via_cli(
+    repo_dir: &Path,
+    remote_name: &str,
+    kind: SyncRefKind,
+    transport: SyncCliTransport<'_>,
+    deadline: Option<Instant>,
+) -> Result<Refs> {
+    let mut cmd = prepare_sync_git_command(repo_dir, transport)?;
+    cmd.arg("ls-remote")
+        .arg(kind.ls_remote_flag())
+        .arg("--")
+        .arg(remote_name);
+
+    let output = run_git_network_command(
+        cmd,
+        &TransferMonitor::disabled(),
+        deadline,
+        "Reference sync",
+    )?;
+    if !output.status.success() {
+        return Err(GitdudaError::OperationFailed(format!(
+            "git ls-remote failed: {}",
+            redacted_cli_stderr(&output.stderr)
+        )));
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    parse_ls_remote_refs(&stdout, kind)
+}
+
+fn fetch_missing_objects_via_cli(
+    repo: &Repository,
+    repo_dir: &Path,
+    remote_name: &str,
+    kind: SyncRefKind,
+    refs: &Refs,
+    transport: SyncCliTransport<'_>,
+    deadline: Option<Instant>,
+) -> Result<()> {
+    let odb = repo.odb()?;
+    let missing_refspecs: Vec<String> = refs
+        .iter()
+        .filter(|(_, oid)| !odb.exists(**oid))
+        .map(|(name, _)| kind.refname(name))
+        .collect();
+
+    if !missing_refspecs.is_empty() {
+        // Fetch bare refspecs without `:dest` with `--refmap=` so neither
+        // FETCH_HEAD nor tracking refs (`remote.<name>.fetch`) are modified,
+        // and chunk them to avoid Windows command-line length limits.
+        for chunk in missing_refspecs.chunks(64) {
+            let mut cmd = prepare_sync_git_command(repo_dir, transport)?;
+            cmd.arg("fetch")
+                .arg("--no-tags")
+                .arg("--no-write-fetch-head")
+                .arg("--refmap=")
+                .arg("--")
+                .arg(remote_name)
+                .args(chunk);
+
+            let output = run_git_network_command(
+                cmd,
+                &TransferMonitor::disabled(),
+                deadline,
+                "Reference sync",
+            )?;
+            if !output.status.success() {
+                return Err(GitdudaError::OperationFailed(format!(
+                    "git fetch failed: {}",
+                    redacted_cli_stderr(&output.stderr)
+                )));
+            }
+        }
+        repo.odb()?.refresh()?;
+    }
+
+    for oid in refs.values() {
+        repo.find_object(*oid, None)?;
+    }
+    Ok(())
+}
+
+fn published_refs_ssh_with_fallback(
+    repo: &Repository,
+    remote_name: &str,
+    remote_url: &str,
+    kind: SyncRefKind,
+    token: Option<&str>,
+    deadline: Option<Instant>,
+    applying: bool,
+) -> Result<PublishedRefs> {
+    let repo_dir = repo.workdir().unwrap_or_else(|| repo.path());
+    let has_ssh_key = ssh_config::has_configured_ssh_key(Some(repo_dir), remote_url);
+    let non_empty_token = token.map(str::trim).filter(|t| !t.is_empty());
+    let canonical_url = if non_empty_token.is_some() {
+        ssh_config::resolve_canonical_https_url(remote_url, dirs::home_dir().as_deref())
+    } else {
+        None
+    };
+
+    let (refs, transport) = match select_ssh_fetch_transport(
+        has_ssh_key,
+        non_empty_token.is_some(),
+        canonical_url.is_some(),
+    ) {
+        SshFetchTransportPlan::SshFirstWithHttpsFallback => {
+            match list_remote_refs_via_cli(
+                repo_dir,
+                remote_name,
+                kind,
+                SyncCliTransport::Ssh,
+                deadline,
+            ) {
+                Ok(refs) => (refs, SyncCliTransport::Ssh),
+                Err(err) if ssh_config::is_ssh_auth_failure(&err.to_string()) => {
+                    let (Some(tok), Some(canonical)) = (non_empty_token, canonical_url.as_deref())
+                    else {
+                        return Err(err);
+                    };
+                    tracing::info!(
+                        "SSH authentication failed for remote '{}' during sync refs, falling back to HTTPS profile token",
+                        remote_name
+                    );
+                    let https_transport = SyncCliTransport::HttpsFallback {
+                        original_url: remote_url,
+                        canonical_https_url: canonical,
+                        token: tok,
+                    };
+                    let refs = list_remote_refs_via_cli(
+                        repo_dir,
+                        remote_name,
+                        kind,
+                        https_transport,
+                        deadline,
+                    )?;
+                    (refs, https_transport)
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        SshFetchTransportPlan::HttpsFallbackDirect => {
+            if let (Some(tok), Some(canonical)) = (non_empty_token, canonical_url.as_deref()) {
+                tracing::info!(
+                    "No SSH key configured for remote '{}' during sync refs, using HTTPS profile token fallback",
+                    remote_name
+                );
+                let https_transport = SyncCliTransport::HttpsFallback {
+                    original_url: remote_url,
+                    canonical_https_url: canonical,
+                    token: tok,
+                };
+                let refs = list_remote_refs_via_cli(
+                    repo_dir,
+                    remote_name,
+                    kind,
+                    https_transport,
+                    deadline,
+                )?;
+                (refs, https_transport)
+            } else {
+                let refs = list_remote_refs_via_cli(
+                    repo_dir,
+                    remote_name,
+                    kind,
+                    SyncCliTransport::Ssh,
+                    deadline,
+                )?;
+                (refs, SyncCliTransport::Ssh)
+            }
+        }
+        SshFetchTransportPlan::SshOnly => {
+            let refs = list_remote_refs_via_cli(
+                repo_dir,
+                remote_name,
+                kind,
+                SyncCliTransport::Ssh,
+                deadline,
+            )?;
+            (refs, SyncCliTransport::Ssh)
+        }
+    };
+
+    if (applying || kind == SyncRefKind::Branches) && !refs.is_empty() {
+        fetch_missing_objects_via_cli(
+            repo,
+            repo_dir,
+            remote_name,
+            kind,
+            &refs,
+            transport,
+            deadline,
+        )?;
+    }
+
+    Ok(PublishedRefs {
+        url: remote_url.to_owned(),
+        refs,
+    })
+}
+
 fn published_refs(
     repo: &Repository,
     name: &str,
@@ -136,6 +421,17 @@ fn published_refs(
         .find_remote(name)
         .map_err(|_| GitdudaError::RemoteNotFound(name.into()))?;
     let url = remote.url()?.to_owned();
+    if ssh_config::is_ssh_remote(&url) {
+        return published_refs_ssh_with_fallback(
+            repo,
+            name,
+            &url,
+            kind,
+            token.as_deref(),
+            deadline,
+            applying,
+        );
+    }
     let (callbacks, _) = credentials_service::get_callbacks_with_deadline(token.clone(), deadline);
     let mut connection = remote.connect_auth(Direction::Fetch, Some(callbacks), None)?;
     let refs: Refs = connection
@@ -699,5 +995,149 @@ mod tests {
         apply_preview(&repo, kind, &published, &plan.revision, None).unwrap();
         assert_eq!(repo.head().unwrap().target(), Some(latest));
         assert_eq!(std::fs::read_to_string(readme).unwrap(), "New contents");
+    }
+
+    #[test]
+    fn parse_ls_remote_refs_parses_branches_tags_empty_and_rejects_malformed() {
+        let oid_a = Oid::from_str("0123456789abcdef0123456789abcdef01234567").unwrap();
+        let oid_b = Oid::from_str("fedcba9876543210fedcba9876543210fedcba98").unwrap();
+        let oid_tag = Oid::from_str("1111111111111111111111111111111111111111").unwrap();
+        let oid_peeled = Oid::from_str("2222222222222222222222222222222222222222").unwrap();
+
+        let heads_stdout = format!(
+            "{oid_a}\trefs/heads/main\n\
+             {oid_b}\trefs/heads/feature/ssh-sync\n\
+             {oid_tag}\trefs/tags/v1.0.0\n"
+        );
+        let branches = parse_ls_remote_refs(&heads_stdout, SyncRefKind::Branches).unwrap();
+        assert_eq!(branches.len(), 2);
+        assert_eq!(branches.get("main"), Some(&oid_a));
+        assert_eq!(branches.get("feature/ssh-sync"), Some(&oid_b));
+
+        let tags_stdout = format!(
+            "{oid_tag}\trefs/tags/v1.0.0\n\
+             {oid_peeled}\trefs/tags/v1.0.0^{{}}\n\
+             {oid_b}\trefs/tags/v2.0.0\n"
+        );
+        let tags = parse_ls_remote_refs(&tags_stdout, SyncRefKind::Tags).unwrap();
+        assert_eq!(tags.len(), 2);
+        assert_eq!(tags.get("v1.0.0"), Some(&oid_tag));
+        assert_eq!(tags.get("v2.0.0"), Some(&oid_b));
+
+        assert!(parse_ls_remote_refs("", SyncRefKind::Tags)
+            .unwrap()
+            .is_empty());
+        assert!(parse_ls_remote_refs("   \n\n", SyncRefKind::Tags)
+            .unwrap()
+            .is_empty());
+
+        let bad_oid = "not-a-valid-oid\trefs/heads/main\n".to_string();
+        assert!(parse_ls_remote_refs(&bad_oid, SyncRefKind::Branches).is_err());
+
+        assert!(parse_ls_remote_refs("missing-tab-delimiter\n", SyncRefKind::Branches).is_err());
+    }
+
+    #[test]
+    fn fetch_missing_objects_via_cli_downloads_without_mutating_fetch_head_or_tracking_refs() {
+        let remote = TestRepo::with_initial_commit();
+        let dir = tempfile::tempdir().unwrap();
+        let repo = Repository::clone(&remote.path_str(), dir.path()).unwrap();
+
+        let tracked_before = repo.refname_to_id("refs/remotes/origin/main").unwrap();
+        let fetch_head_before = std::fs::read(repo.path().join("FETCH_HEAD")).ok();
+
+        let new_commit = remote.create_commit("Remote commit", &[("README.md", "Updated")]);
+        let new_tag = annotated_tag(&remote.repo(), "v2.0.0", "Release tag");
+
+        assert!(!repo.odb().unwrap().exists(new_commit));
+        assert!(!repo.odb().unwrap().exists(new_tag));
+
+        let mut branch_refs = Refs::new();
+        branch_refs.insert("main".into(), new_commit);
+        fetch_missing_objects_via_cli(
+            &repo,
+            dir.path(),
+            ORIGIN,
+            SyncRefKind::Branches,
+            &branch_refs,
+            SyncCliTransport::Ssh,
+            None,
+        )
+        .unwrap();
+
+        repo.odb().unwrap().refresh().unwrap();
+        assert!(repo.find_object(new_commit, None).is_ok());
+
+        let mut tag_refs = Refs::new();
+        tag_refs.insert("v2.0.0".into(), new_tag);
+        fetch_missing_objects_via_cli(
+            &repo,
+            dir.path(),
+            ORIGIN,
+            SyncRefKind::Tags,
+            &tag_refs,
+            SyncCliTransport::Ssh,
+            None,
+        )
+        .unwrap();
+
+        repo.odb().unwrap().refresh().unwrap();
+        assert!(repo.find_object(new_tag, None).is_ok());
+        assert!(repo.find_reference("refs/tags/v2.0.0").is_err());
+        assert_eq!(
+            repo.refname_to_id("refs/remotes/origin/main").unwrap(),
+            tracked_before
+        );
+        assert_eq!(
+            std::fs::read(repo.path().join("FETCH_HEAD")).ok(),
+            fetch_head_before
+        );
+    }
+
+    #[test]
+    fn https_fallback_blocks_disallowed_urls_via_security_guard() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocked_transport = SyncCliTransport::HttpsFallback {
+            original_url: "git@github.com:org/repo.git",
+            canonical_https_url: "https://github.com/org/repo.git",
+            token: "test-token",
+        };
+        let missing_oid = Oid::from_str("0123456789abcdef0123456789abcdef01234567").unwrap();
+        let mut refs = Refs::new();
+        refs.insert("main".into(), missing_oid);
+
+        {
+            let _guard = crate::services::security::test_support::offline();
+            let cmd_err = match prepare_sync_git_command(dir.path(), blocked_transport) {
+                Ok(_) => panic!("offline mode should block HTTPS fallback command"),
+                Err(err) => err,
+            };
+            assert!(matches!(cmd_err, GitdudaError::NetworkBlocked(_)));
+
+            let ls_err = list_remote_refs_via_cli(
+                dir.path(),
+                ORIGIN,
+                SyncRefKind::Branches,
+                blocked_transport,
+                None,
+            )
+            .expect_err("offline mode should block ls-remote HTTPS fallback");
+            assert!(matches!(ls_err, GitdudaError::NetworkBlocked(_)));
+        }
+
+        let repo = TestRepo::with_initial_commit();
+        repo.add_remote(ORIGIN, "git@github.com:org/repo.git");
+        let _allowlist_guard = crate::services::security::test_support::allowlist(&["gitlab.com"]);
+        let fetch_err = fetch_missing_objects_via_cli(
+            &repo.repo(),
+            &repo.path,
+            ORIGIN,
+            SyncRefKind::Branches,
+            &refs,
+            blocked_transport,
+            None,
+        )
+        .expect_err("allowlist should block non-allowlisted HTTPS fallback URL");
+        assert!(matches!(fetch_err, GitdudaError::NetworkBlocked(_)));
     }
 }

@@ -360,10 +360,14 @@ pub async fn detect_bitbucket_repo(path: String) -> Result<Option<DetectedBitbuc
             .remotes()
             .map_err(|e| GitdudaError::OperationFailed(format!("Failed to get remotes: {}", e)))?;
 
+        let home_dir = dirs::home_dir();
+
         for remote_name in remotes.iter().flatten().flatten() {
             if let Ok(remote) = repo.find_remote(remote_name) {
                 if let Ok(url) = remote.url() {
-                    if let Some(repo_info) = parse_bitbucket_url(url) {
+                    if let Some(repo_info) =
+                        parse_bitbucket_url_with_ssh_config(url, home_dir.as_deref())
+                    {
                         return Ok(Some(DetectedBitbucketRepo {
                             workspace: repo_info.0,
                             repo_slug: repo_info.1,
@@ -377,6 +381,24 @@ pub async fn detect_bitbucket_repo(path: String) -> Result<Option<DetectedBitbuc
         Ok(None)
     })
     .await
+}
+
+/// Parse Bitbucket URL, expanding SSH `Host` aliases via `~/.ssh/config` when needed.
+fn parse_bitbucket_url_with_ssh_config(
+    url: &str,
+    home_dir: Option<&std::path::Path>,
+) -> Option<(String, String)> {
+    if let Some(parsed) = parse_bitbucket_url(url) {
+        return Some(parsed);
+    }
+    if crate::services::ssh_config::is_ssh_remote(url) {
+        if let Some(canonical) =
+            crate::services::ssh_config::resolve_canonical_https_url(url, home_dir)
+        {
+            return parse_bitbucket_url(&canonical);
+        }
+    }
+    None
 }
 
 fn parse_bitbucket_url(url: &str) -> Option<(String, String)> {
@@ -396,23 +418,21 @@ fn parse_bitbucket_url(url: &str) -> Option<(String, String)> {
     }
 
     // HTTPS format (with or without username@)
-    if url.contains("bitbucket.org") {
-        let url = url
+    if url.starts_with("https://") || url.starts_with("http://") {
+        let without_scheme = url
             .trim_start_matches("https://")
             .trim_start_matches("http://");
+        let host_and_path = without_scheme
+            .split_once('@')
+            .map(|(_, rest)| rest)
+            .unwrap_or(without_scheme);
 
-        // Handle username@bitbucket.org format - strip everything before bitbucket.org
-        let url = if let Some(pos) = url.find("bitbucket.org") {
-            &url[pos..]
-        } else {
-            url
-        };
-
-        let url = url.trim_start_matches("bitbucket.org/");
-        let path = url.trim_end_matches(".git");
-        let parts: Vec<&str> = path.split('/').collect();
-        if parts.len() >= 2 {
-            return Some((parts[0].to_string(), parts[1].to_string()));
+        if let Some(path) = host_and_path.strip_prefix("bitbucket.org/") {
+            let path = path.trim_end_matches(".git");
+            let parts: Vec<&str> = path.split('/').collect();
+            if parts.len() >= 2 && !parts[0].is_empty() && !parts[1].is_empty() {
+                return Some((parts[0].to_string(), parts[1].to_string()));
+            }
         }
     }
 
@@ -2617,5 +2637,39 @@ mod tests {
         .await
         .expect_err("offline mode should block add_bitbucket_pr_comment");
         assert!(matches!(post_err, GitdudaError::NetworkBlocked(_)));
+    }
+
+    #[test]
+    fn test_parse_bitbucket_url_with_ssh_config_alias_and_endpoints() {
+        let temp_home = tempfile::tempdir().expect("create temp home");
+        let ssh_dir = temp_home.path().join(".ssh");
+        std::fs::create_dir_all(&ssh_dir).expect("create .ssh dir");
+        std::fs::write(
+            ssh_dir.join("config"),
+            "Host bb-work\n    HostName bitbucket.org\n    User git\n\n\
+             Host gh-work\n    HostName github.com\n    User git\n",
+        )
+        .expect("write ssh config");
+
+        for url in [
+            "git@bb-work:ws/repo.git",
+            "ssh://git@bb-work/ws/repo.git",
+            "bb-work:ws/repo.git",
+            "git@altssh.bitbucket.org:ws/repo.git",
+            "ssh://git@bitbucket.org/ws/repo.git",
+        ] {
+            let parsed = parse_bitbucket_url_with_ssh_config(url, Some(temp_home.path()));
+            assert_eq!(
+                parsed,
+                Some(("ws".to_string(), "repo".to_string())),
+                "failed to parse Bitbucket URL: {url}"
+            );
+        }
+
+        assert!(parse_bitbucket_url("git@altssh.bitbucket.org:ws/repo.git").is_none());
+
+        let github_alias =
+            parse_bitbucket_url_with_ssh_config("git@gh-work:ws/repo.git", Some(temp_home.path()));
+        assert!(github_alias.is_none());
     }
 }
