@@ -134,6 +134,30 @@ export class GnRepositoryCard extends LitElement {
         height: 12px;
       }
 
+      .transport-chip {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 5px;
+        border-radius: var(--radius-xs);
+        font-size: 10px;
+        font-weight: var(--font-weight-semibold);
+        font-family: var(--font-family-mono);
+        letter-spacing: 0.03em;
+        line-height: 1.3;
+      }
+
+      .transport-chip.ssh {
+        background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+        color: var(--color-primary);
+        border: 1px solid color-mix(in srgb, var(--color-primary) 30%, transparent);
+      }
+
+      .transport-chip.https {
+        background: color-mix(in srgb, var(--color-success) 14%, transparent);
+        color: var(--color-success);
+        border: 1px solid color-mix(in srgb, var(--color-success) 30%, transparent);
+      }
+
       /* Assignment info */
       .assignment-info {
         display: flex;
@@ -244,6 +268,21 @@ export class GnRepositoryCard extends LitElement {
    * the card rendered no ref at all. The backend reports the commit HEAD sits
    * on separately, because `headRef` is just 'HEAD' in that state.
    */
+  private getTransportBadge(url: string): { label: 'SSH' | 'HTTPS'; title: string } | null {
+    const trimmed = url.trim()
+    if (!trimmed) return null
+    if (/^https:\/\//i.test(trimmed)) {
+      return { label: 'HTTPS', title: `HTTPS remote (${trimmed})` }
+    }
+    if (/^(?:ssh|git\+ssh):\/\//i.test(trimmed)) {
+      return { label: 'SSH', title: `SSH remote (${trimmed})` }
+    }
+    if (!trimmed.includes('://') && !/^[a-zA-Z]:[\\/]/.test(trimmed) && /^[^\s/\\]+:[^\s/\\]+/.test(trimmed)) {
+      return { label: 'SSH', title: `SSH remote (${trimmed})` }
+    }
+    return null
+  }
+
   private get detachedHeadOid(): string | null {
     return this.currentBranch ? null : (this.repository?.detachedHeadOid ?? null)
   }
@@ -254,6 +293,7 @@ export class GnRepositoryCard extends LitElement {
     }
 
     const primaryRemote = this.remotes.find(r => r.name === 'origin') || this.remotes[0]
+    const transportBadge = primaryRemote ? this.getTransportBadge(primaryRemote.url) : null
     const detachedHeadOid = this.detachedHeadOid
 
     return html`
@@ -307,6 +347,9 @@ export class GnRepositoryCard extends LitElement {
                               />
                             </svg>
                             <span>${primaryRemote.name}</span>
+                            ${transportBadge
+                              ? html`<span class="transport-chip ${transportBadge.label.toLowerCase()}" title=${transportBadge.title}>${transportBadge.label}</span>`
+                              : nothing}
                           </div>
                         `
                       : nothing

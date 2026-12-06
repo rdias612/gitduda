@@ -6,13 +6,21 @@
 import { css, html, nothing } from 'lit'
 import { customElement, state } from 'lit/decorators.js'
 import { showConfirm } from '../../services/dialog.service.ts'
+import { hasAccountToken } from '../../services/credential.service.ts'
 import * as gitService from '../../services/git.service.ts'
-import type { SshKey } from '../../services/git.service.ts'
+import type { RemoteTransportResolution, SshKey } from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
 import * as unifiedProfileService from '../../services/unified-profile.service.ts'
+import {
+  getDefaultUnifiedProfile,
+  getRepositoryProfile,
+  selectDefaultGlobalAccount,
+  selectProfilePreferredAccount,
+  unifiedProfileStore,
+} from '../../stores/unified-profile.store.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import type { Remote } from '../../types/git.types.ts'
-import type { RemoteTransportPolicy } from '../../types/unified-profile.types.ts'
+import type { IntegrationType, RemoteTransportPolicy } from '../../types/unified-profile.types.ts'
 import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
 import { GnRepoScopedDialogBase } from './gn-repo-scoped-dialog-base.ts'
 
@@ -186,10 +194,120 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
         min-width: 0;
       }
 
+      .remote-header-row {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-xs);
+        flex-wrap: wrap;
+        margin-bottom: 2px;
+      }
+
       .remote-name {
         font-weight: var(--font-weight-medium);
         color: var(--color-text-primary);
-        margin-bottom: 2px;
+      }
+
+      .auth-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 6px;
+        border-radius: var(--radius-full, 999px);
+        font-size: 10px;
+        font-weight: var(--font-weight-semibold);
+        line-height: 1.4;
+        white-space: nowrap;
+      }
+
+      .auth-badge.ssh {
+        background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+        color: var(--color-primary);
+        border: 1px solid color-mix(in srgb, var(--color-primary) 30%, transparent);
+      }
+
+      .auth-badge.https {
+        background: color-mix(in srgb, var(--color-success) 14%, transparent);
+        color: var(--color-success);
+        border: 1px solid color-mix(in srgb, var(--color-success) 30%, transparent);
+      }
+
+      .auth-badge.warn {
+        background: var(--color-warning-bg);
+        color: var(--color-warning);
+        border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
+      }
+
+      .auth-badge.error {
+        background: var(--color-error-bg);
+        color: var(--color-error);
+        border: 1px solid color-mix(in srgb, var(--color-error) 35%, transparent);
+      }
+
+      .convert-btn {
+        padding: 2px 6px;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+        background: var(--color-bg-secondary);
+        color: var(--color-text-secondary);
+        font-size: 10.5px;
+        font-family: var(--font-mono);
+        cursor: pointer;
+        white-space: nowrap;
+        transition: all var(--transition-fast);
+      }
+
+      .convert-btn:hover:not(:disabled) {
+        border-color: var(--color-primary);
+        color: var(--color-primary);
+        background: var(--color-bg-hover);
+      }
+
+      .convert-btn:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+
+      .convert-preview {
+        margin-top: var(--spacing-sm);
+        padding: var(--spacing-sm) var(--spacing-md);
+        background: var(--color-bg-tertiary);
+        border: 1px solid var(--color-primary);
+        border-radius: var(--radius-md);
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-xs);
+      }
+
+      .convert-preview-title {
+        font-size: var(--font-size-xs);
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-text-primary);
+      }
+
+      .convert-preview-urls {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        font-size: var(--font-size-xs);
+        font-family: var(--font-mono);
+        color: var(--color-text-secondary);
+        word-break: break-all;
+      }
+
+      .convert-preview-note {
+        font-size: var(--font-size-xs);
+        color: var(--color-warning);
+      }
+
+      .convert-preview-alias {
+        font-size: var(--font-size-xs);
+        color: var(--color-text-muted);
+      }
+
+      .convert-preview-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: var(--spacing-xs);
+        margin-top: var(--spacing-xs);
       }
 
       .remote-url {
@@ -447,6 +565,15 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
   @state() private transportSshKeyPath = ''
   @state() private sshKeys: SshKey[] = []
   @state() private savingTransport = false
+  @state() private transportResolutions: Record<string, RemoteTransportResolution> = {}
+  @state() private convertPreview: {
+    remote: Remote
+    targetUrl: string
+    direction: 'to-https' | 'to-ssh'
+    preservesPushUrl: boolean
+    profileSshHostAlias: string | null
+  } | null = null
+  @state() private convertingRemote: string | null = null
 
   /**
    * Repo captured when the dialog opened. `repositoryPath` is live-bound to
@@ -468,8 +595,20 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
    * host's tab-close sweep must not report "remote management closed" over a
    * write that is still landing in the closed repo's config.
    */
+  protected override isCurrentRepoLoad(generation: number, targetRepoPath: string): boolean {
+    const activeRepo = this.open ? (this.pinnedRepoPath || this.repositoryPath) : this.repositoryPath
+    return generation === this.loadGeneration && activeRepo === targetRepoPath
+  }
+
   public get operationInFlight(): boolean {
-    return this.saving || this.savingTransport || this.pruningRemote !== null || this.removingRemote !== null || this.fetchingRemote !== null
+    return (
+      this.saving ||
+      this.savingTransport ||
+      this.convertingRemote !== null ||
+      this.pruningRemote !== null ||
+      this.removingRemote !== null ||
+      this.fetchingRemote !== null
+    )
   }
 
   override async updated(changedProps: Map<string, unknown>): Promise<void> {
@@ -487,6 +626,8 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
       this.pinnedRepoPath = this.repositoryPath
       this.transportPolicy = ''
       this.transportSshKeyPath = ''
+      this.transportResolutions = {}
+      this.convertPreview = null
       this.resetForm()
       await this.loadRemotes()
     }
@@ -533,6 +674,14 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
         this.sshKeys = sshKeysSettled.value.data
       } else {
         this.sshKeys = []
+      }
+
+      if (this.remotes.length > 0) {
+        const resolutions = await this.inspectRemotesInParallel(targetRepo, this.remotes)
+        if (!this.isCurrentRepoLoad(gen, targetRepo) || (this.pinnedRepoPath && targetRepo !== this.pinnedRepoPath)) return
+        this.transportResolutions = resolutions
+      } else {
+        this.transportResolutions = {}
       }
     } catch (err) {
       if (!this.isCurrentRepoLoad(gen, targetRepo) || (this.pinnedRepoPath && targetRepo !== this.pinnedRepoPath)) return
@@ -585,6 +734,7 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
   private resetForm(): void {
     this.mode = 'list'
     this.editingRemote = null
+    this.convertPreview = null
     this.formName = ''
     this.formUrl = ''
     this.formPushUrl = ''
@@ -846,11 +996,222 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
       if (this.pinnedRepoPath === targetRepo && this.repositoryPath === targetRepo) {
         this.transportSshKeyPath = sshKeyPath ?? ''
       }
+      if ((!this.pinnedRepoPath || targetRepo === this.pinnedRepoPath) && this.remotes.length > 0) {
+        const gen = this.loadGeneration
+        const resolutions = await this.inspectRemotesInParallel(targetRepo, this.remotes)
+        if (this.isCurrentRepoLoad(gen, targetRepo) && (!this.pinnedRepoPath || targetRepo === this.pinnedRepoPath)) {
+          this.transportResolutions = resolutions
+        }
+      }
       showToast('Repository transport policy saved', 'success')
     } catch (err) {
       showToast(`Failed to save transport policy: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error')
     } finally {
       this.savingTransport = false
+    }
+  }
+
+  private detectRemoteProvider(url: string): IntegrationType | null {
+    const lower = url.toLowerCase()
+    if (lower.includes('github.com')) return 'github'
+    if (lower.includes('gitlab')) return 'gitlab'
+    if (lower.includes('dev.azure.com') || lower.includes('visualstudio.com')) return 'azure-devops'
+    if (lower.includes('bitbucket.org')) return 'bitbucket'
+    return null
+  }
+
+  private async resolveHasProfileToken(targetRepo: string, remote: Remote): Promise<boolean | undefined> {
+    const state = unifiedProfileStore.getState()
+    if (state.accounts.length === 0) {
+      return undefined
+    }
+    const profile = getRepositoryProfile(targetRepo) ?? state.activeProfile ?? getDefaultUnifiedProfile()
+    const provider = this.detectRemoteProvider(remote.url)
+    if (!provider) return false
+
+    const account = profile
+      ? selectProfilePreferredAccount(profile.id, provider)
+      : selectDefaultGlobalAccount(provider)
+    if (!account) return false
+
+    if (state.accountConnectionStatus[account.id]?.status === 'connected') {
+      return true
+    }
+    try {
+      return await hasAccountToken(account.integrationType, account.id)
+    } catch {
+      return false
+    }
+  }
+
+  private async inspectRemotesInParallel(
+    targetRepo: string,
+    remotes: Remote[],
+  ): Promise<Record<string, RemoteTransportResolution>> {
+    const entries = await Promise.all(
+      remotes.map(async remote => {
+        try {
+          const hasToken = await this.resolveHasProfileToken(targetRepo, remote)
+          const res = await gitService.inspectRemoteTransport(targetRepo, remote.name, hasToken)
+          if (res.success && res.data) {
+            return [remote.name, res.data] as const
+          }
+        } catch {
+          // Local inspection failure must not break remote listing
+        }
+        return null
+      }),
+    )
+    const map: Record<string, RemoteTransportResolution> = {}
+    for (const entry of entries) {
+      if (entry) {
+        map[entry[0]] = entry[1]
+      }
+    }
+    return map
+  }
+
+  private formatPolicyLabel(policy: RemoteTransportPolicy): string {
+    switch (policy) {
+      case 'sshOnly':
+        return 'SSH Only (Fail-Closed)'
+      case 'httpsProfile':
+        return 'Force Profile HTTPS'
+      default:
+        return 'Auto (SSH → Profile HTTPS)'
+    }
+  }
+
+  private getAuthBadgeInfo(resolution: RemoteTransportResolution): {
+    label: string
+    cssClass: string
+    title: string
+  } {
+    let label: string
+    let cssClass: string
+
+    if (resolution.blockingError) {
+      label = resolution.effectiveTransport === 'https' ? 'HTTPS · Blocked' : 'SSH · Blocked'
+      cssClass = 'error'
+    } else {
+      switch (resolution.credentialSource) {
+        case 'repo-override-key':
+          label = 'SSH · Repo Key'
+          cssClass = 'ssh'
+          break
+        case 'profile-ssh-key':
+          label = 'SSH · Profile Key'
+          cssClass = 'ssh'
+          break
+        case 'ssh-config':
+          label = 'SSH · ~/.ssh/config'
+          cssClass = 'ssh'
+          break
+        case 'ssh-agent':
+          label = 'SSH · Agent'
+          cssClass = 'ssh'
+          break
+        case 'default-key':
+          label = 'SSH · Default Key'
+          cssClass = 'ssh'
+          break
+        case 'manual-core-ssh-command':
+          label = 'SSH · Manual'
+          cssClass = 'ssh'
+          break
+        case 'https-profile-token':
+          label = 'HTTPS · Profile'
+          cssClass = 'https'
+          break
+        default:
+          label =
+            resolution.protocol === 'ssh'
+              ? 'SSH · Unconfigured'
+              : resolution.protocol === 'https'
+                ? 'HTTPS · No Token'
+                : 'Other'
+          cssClass = 'warn'
+          break
+      }
+    }
+
+    const details: string[] = [
+      `Policy: ${this.formatPolicyLabel(resolution.policy)}`,
+      `Source: ${label}`,
+    ]
+    if (resolution.sshHostDetails) {
+      const { alias, hostname, port, user, proxyJump } = resolution.sshHostDetails
+      const target = hostname ? `${hostname}${port ? `:${port}` : ''}` : ''
+      details.push(target ? `SSH Host: ${alias} → ${target}` : `SSH Host: ${alias}`)
+      if (user) details.push(`SSH User: ${user}`)
+      if (proxyJump) details.push(`ProxyJump: ${proxyJump}`)
+    }
+    if (resolution.effectiveSshKeyPath) {
+      details.push(`Key: ${resolution.effectiveSshKeyPath}`)
+    }
+    if (resolution.fallbackAvailable) {
+      details.push('HTTPS fallback available')
+    }
+    if (resolution.blockingError) {
+      details.push(`Error: ${resolution.blockingError}`)
+    }
+
+    return {
+      label,
+      cssClass,
+      title: details.join('\n'),
+    }
+  }
+
+  private startConvertPreview(
+    remote: Remote,
+    resolution: RemoteTransportResolution,
+    direction: 'to-https' | 'to-ssh',
+  ): void {
+    const targetUrl = direction === 'to-https' ? resolution.canonicalHttpsUrl : resolution.suggestedSshUrl
+    if (!targetUrl) return
+    this.convertPreview = {
+      remote,
+      targetUrl,
+      direction,
+      preservesPushUrl: resolution.hasSeparatePushUrl,
+      profileSshHostAlias: resolution.profileSshHostAlias,
+    }
+  }
+
+  private async handleConfirmConvert(): Promise<void> {
+    const preview = this.convertPreview
+    if (!preview || this.convertingRemote !== null) return
+
+    const targetRepo = this.pinnedRepoPath || this.repositoryPath
+    if (!targetRepo) return
+
+    const { remote, targetUrl, direction } = preview
+    this.convertingRemote = remote.name
+    if (!this.pinnedRepoPath || targetRepo === this.pinnedRepoPath) {
+      this.error = null
+    }
+
+    try {
+      // Only update fetch URL (push = false) so separate pushUrl is preserved.
+      const result = await gitService.setRemoteUrl(targetRepo, remote.name, targetUrl, false)
+      if (result.success) {
+        if (!this.pinnedRepoPath || targetRepo === this.pinnedRepoPath) {
+          this.convertPreview = null
+        }
+        await this.loadRemotes(targetRepo)
+        this.dispatchRepoEvent('remotes-changed', targetRepo)
+        showToast(
+          `Converted remote "${remote.name}" to ${direction === 'to-https' ? 'HTTPS' : 'SSH'}`,
+          'success',
+        )
+      } else {
+        showToast(`Failed to convert remote URL: ${result.error?.message ?? 'Unknown error'}`, 'error')
+      }
+    } catch (err) {
+      showToast(`Failed to convert remote URL: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error')
+    } finally {
+      this.convertingRemote = null
     }
   }
 
@@ -891,8 +1252,12 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
     return html`
       ${this.error ? html`<div class="error">${this.error}</div>` : nothing}
       <div class="remote-list">
-        ${this.remotes.map(
-          remote => html`
+        ${this.remotes.map(remote => {
+          const resolution = this.transportResolutions[remote.name]
+          const badge = resolution ? this.getAuthBadgeInfo(resolution) : null
+          const canConvertToHttps = resolution?.protocol === 'ssh' && Boolean(resolution.canonicalHttpsUrl)
+          const canConvertToSsh = resolution?.protocol === 'https' && Boolean(resolution.suggestedSshUrl)
+          return html`
             <div class="remote-item">
               <div class="remote-icon">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -902,11 +1267,37 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
                 </svg>
               </div>
               <div class="remote-info">
-                <div class="remote-name">${remote.name}</div>
+                <div class="remote-header-row">
+                  <div class="remote-name">${remote.name}</div>
+                  ${badge ? html`<span class="auth-badge ${badge.cssClass}" title=${badge.title}>${badge.label}</span>` : nothing}
+                </div>
                 <div class="remote-url" title="${remote.url}">${remote.url}</div>
                 ${remote.pushUrl && remote.pushUrl !== remote.url ? html` <div class="remote-url" title="Push: ${remote.pushUrl}">Push: ${remote.pushUrl}</div> ` : nothing}
               </div>
               <div class="remote-actions">
+                ${canConvertToHttps
+                  ? html`
+                      <button
+                        class="convert-btn"
+                        title="Convert fetch URL to HTTPS"
+                        ?disabled=${this.convertingRemote !== null}
+                        @click=${() => this.startConvertPreview(remote, resolution!, 'to-https')}
+                      >
+                        → HTTPS
+                      </button>
+                    `
+                  : canConvertToSsh
+                    ? html`
+                        <button
+                          class="convert-btn"
+                          title="Convert fetch URL to SSH"
+                          ?disabled=${this.convertingRemote !== null}
+                          @click=${() => this.startConvertPreview(remote, resolution!, 'to-ssh')}
+                        >
+                          → SSH
+                        </button>
+                      `
+                    : nothing}
                 <button class="action-btn" title="Fetch" ?disabled=${this.fetchingRemote === remote.name} @click=${() => this.handleFetchRemote(remote)}>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <polyline points="8 17 12 21 16 17"></polyline>
@@ -942,9 +1333,46 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
                 </button>
               </div>
             </div>
-          `,
-        )}
+          `
+        })}
       </div>
+      ${this.convertPreview
+        ? html`
+            <div class="convert-preview">
+              <div class="convert-preview-title">
+                Convert "${this.convertPreview.remote.name}" fetch URL to ${this.convertPreview.direction === 'to-https' ? 'HTTPS' : 'SSH'}
+              </div>
+              <div class="convert-preview-urls">
+                <div>From: ${this.convertPreview.remote.url}</div>
+                <div>To: ${this.convertPreview.targetUrl}</div>
+              </div>
+              ${this.convertPreview.direction === 'to-ssh' && this.convertPreview.profileSshHostAlias
+                ? html`<div class="convert-preview-alias">Uses Profile SSH host alias: ${this.convertPreview.profileSshHostAlias}</div>`
+                : nothing}
+              ${this.convertPreview.preservesPushUrl
+                ? html`<div class="convert-preview-note">Separate push URL will be preserved (${this.convertPreview.remote.pushUrl})</div>`
+                : nothing}
+              <div class="convert-preview-actions">
+                <button
+                  class="btn btn-secondary btn-sm"
+                  ?disabled=${this.convertingRemote !== null}
+                  @click=${() => {
+                    this.convertPreview = null
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  class="btn btn-primary btn-sm"
+                  ?disabled=${this.convertingRemote !== null}
+                  @click=${() => this.handleConfirmConvert()}
+                >
+                  ${this.convertingRemote !== null ? 'Converting...' : 'Confirm Convert'}
+                </button>
+              </div>
+            </div>
+          `
+        : nothing}
       ${this.renderTransportPolicySection()}
     `
   }

@@ -433,6 +433,23 @@ describe('gn-repository-card', () => {
       const remoteInfo = el.shadowRoot!.querySelector('.remote-info')
       expect(remoteInfo).to.not.be.null
       expect(remoteInfo!.textContent).to.include('origin')
+      const chip = remoteInfo!.querySelector('.transport-chip.https')
+      expect(chip).to.not.be.null
+      expect(chip!.textContent?.trim()).to.equal('HTTPS')
+      expect(invokeHistory).to.have.length(0)
+    })
+
+    it('renders SSH transport chip for SCP-like and ssh:// remotes without extra IPC calls', async () => {
+      const repo = makeRepository()
+      const remotes = [makeRemote({ name: 'origin', url: 'git@github-work:acme/repo.git' })]
+      const el = await fixture<GnRepositoryCard>(html`<gn-repository-card .repository=${repo} .currentBranch=${makeBranch()} .remotes=${remotes}></gn-repository-card>`)
+      await el.updateComplete
+
+      const chip = el.shadowRoot!.querySelector('.transport-chip.ssh')
+      expect(chip).to.not.be.null
+      expect(chip!.textContent?.trim()).to.equal('SSH')
+      expect(chip!.getAttribute('title')).to.include('git@github-work:acme/repo.git')
+      expect(invokeHistory).to.have.length(0)
     })
 
     it('shows assignment info for manual assignment', async () => {
