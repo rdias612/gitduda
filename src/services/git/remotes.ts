@@ -20,6 +20,8 @@ import type { IntegrationType } from '../../types/unified-profile.types.ts'
 import { showErrorWithSuggestion } from '../error-suggestion.service.ts'
 import { showToast } from '../notification.service.ts'
 import { invokeCommand, listenToEvent } from '../tauri-api.ts'
+import { formatFallbackReason, recordTransportEvent } from '../transport-telemetry.service.ts'
+import type { RemoteTransportUsedEvent } from './security-credentials.ts'
 import {
   adoUrlOrganization,
   blockedResult,
@@ -966,6 +968,7 @@ export interface RemoteOperationResult {
 }
 
 let remoteOperationUnlisten: UnlistenFn | null = null
+let remoteTransportUnlisten: UnlistenFn | null = null
 
 /**
  * Set up listeners for remote operation events (fetch/pull/push completions).
@@ -974,79 +977,100 @@ let remoteOperationUnlisten: UnlistenFn | null = null
  */
 export async function setupRemoteOperationListeners(): Promise<void> {
   // Only set up once
-  if (remoteOperationUnlisten) {
-    return
-  }
-
-  remoteOperationUnlisten = await listenToEvent<RemoteOperationResult>('remote-operation-completed', result => {
-    // A pull or push that lands AFTER the command reported a timeout has
-    // already changed refs and the working tree, and the caller that would
-    // normally refresh returned an error long ago. Say so plainly and
-    // refresh the repository it actually changed — pinned by repoPath, since
-    // the user may have switched tabs in the minutes since.
-    if (result.late) {
-      // A late pull that ended in conflicts is not merely "a pull that
-      // failed": MERGE_HEAD (or the rebase state) is on disk and the only
-      // way out is the conflict dialog's Complete/Abort. app-shell's normal
-      // pull path keys that off the error CODE, so route a late conflict
-      // into the very same flow instead of leaving a red toast and a
-      // repository stuck mid-merge.
-      const conflict = result.errorCode === 'MERGE_CONFLICT' || result.errorCode === 'REBASE_CONFLICT'
-      showToast(result.message, result.success || conflict ? 'warning' : 'error', 8000)
-      // `merge-conflict` is bound on the app-shell ELEMENT, not on window —
-      // a window dispatch would be orphaned. The handler pins the dialog to
-      // repositoryPath and refreshes that repo, so no extra refresh here.
-      // The tag is `gn-app-shell` (see the @customElement in app-shell.ts);
-      // querying "app-shell" found nothing in the real UI, so every late
-      // conflict fell through to the plain refresh below and left the
-      // repository mid-merge with no dialog.
-      const shell = conflict ? document.querySelector('gn-app-shell') : null
-      if (shell) {
-        shell.dispatchEvent(
-          new CustomEvent('merge-conflict', {
-            detail: {
-              repositoryPath: result.repoPath,
-              operationType: result.errorCode === 'REBASE_CONFLICT' ? 'rebase' : 'merge',
-            },
-          }),
-        )
+  if (!remoteOperationUnlisten) {
+    remoteOperationUnlisten = await listenToEvent<RemoteOperationResult>('remote-operation-completed', result => {
+      // A pull or push that lands AFTER the command reported a timeout has
+      // already changed refs and the working tree, and the caller that would
+      // normally refresh returned an error long ago. Say so plainly and
+      // refresh the repository it actually changed — pinned by repoPath, since
+      // the user may have switched tabs in the minutes since.
+      if (result.late) {
+        // A late pull that ended in conflicts is not merely "a pull that
+        // failed": MERGE_HEAD (or the rebase state) is on disk and the only
+        // way out is the conflict dialog's Complete/Abort. app-shell's normal
+        // pull path keys that off the error CODE, so route a late conflict
+        // into the very same flow instead of leaving a red toast and a
+        // repository stuck mid-merge.
+        const conflict = result.errorCode === 'MERGE_CONFLICT' || result.errorCode === 'REBASE_CONFLICT'
+        showToast(result.message, result.success || conflict ? 'warning' : 'error', 8000)
+        // `merge-conflict` is bound on the app-shell ELEMENT, not on window —
+        // a window dispatch would be orphaned. The handler pins the dialog to
+        // repositoryPath and refreshes that repo, so no extra refresh here.
+        // The tag is `gn-app-shell` (see the @customElement in app-shell.ts);
+        // querying "app-shell" found nothing in the real UI, so every late
+        // conflict fell through to the plain refresh below and left the
+        // repository mid-merge with no dialog.
+        const shell = conflict ? document.querySelector('gn-app-shell') : null
+        if (shell) {
+          shell.dispatchEvent(
+            new CustomEvent('merge-conflict', {
+              detail: {
+                repositoryPath: result.repoPath,
+                operationType: result.errorCode === 'REBASE_CONFLICT' ? 'rebase' : 'merge',
+              },
+            }),
+          )
+          return
+        }
+        if (result.repoPath) {
+          window.dispatchEvent(
+            new CustomEvent('repository-refresh', {
+              detail: { repoPath: result.repoPath },
+            }),
+          )
+        }
         return
       }
-      if (result.repoPath) {
-        window.dispatchEvent(
-          new CustomEvent('repository-refresh', {
-            detail: { repoPath: result.repoPath },
-          }),
+
+      // Show toast notifications for all remote operations
+      if (result.success) {
+        // Success notifications
+        switch (result.operation) {
+          case 'fetch':
+            showToast(`Fetched from ${result.remote}`, 'success', 3000)
+            break
+          case 'pull':
+            showToast(result.message || `Pulled from ${result.remote}`, 'success', 3000)
+            break
+          case 'push':
+            showToast(result.message || `Pushed to ${result.remote}`, 'success', 3000)
+            break
+          default:
+            showToast(result.message, 'success', 3000)
+        }
+      } else {
+        // Error notifications
+        showErrorWithSuggestion(result.message, `${result.operation} failed`, {
+          operation: result.operation,
+          repoPath: result.repoPath,
+          remote: result.remote,
+        })
+      }
+    })
+  }
+
+  if (!remoteTransportUnlisten) {
+    remoteTransportUnlisten = await listenToEvent<RemoteTransportUsedEvent>('remote-transport-used', event => {
+      recordTransportEvent(event)
+      if (event.fallbackOccurred) {
+        showToast(
+          `${event.operation}: SSH fallback to Profile HTTPS for '${event.remoteName}' (${formatFallbackReason(event.fallbackReason)})`,
+          'info',
+          5000,
+          {
+            label: 'Configure',
+            callback: () => {
+              window.dispatchEvent(
+                new CustomEvent('open-remote-dialog', {
+                  detail: { repoPath: event.repoPath, remote: event.remoteName },
+                }),
+              )
+            },
+          },
         )
       }
-      return
-    }
-
-    // Show toast notifications for all remote operations
-    if (result.success) {
-      // Success notifications
-      switch (result.operation) {
-        case 'fetch':
-          showToast(`Fetched from ${result.remote}`, 'success', 3000)
-          break
-        case 'pull':
-          showToast(result.message || `Pulled from ${result.remote}`, 'success', 3000)
-          break
-        case 'push':
-          showToast(result.message || `Pushed to ${result.remote}`, 'success', 3000)
-          break
-        default:
-          showToast(result.message, 'success', 3000)
-      }
-    } else {
-      // Error notifications
-      showErrorWithSuggestion(result.message, `${result.operation} failed`, {
-        operation: result.operation,
-        repoPath: result.repoPath,
-        remote: result.remote,
-      })
-    }
-  })
+    })
+  }
 }
 
 /**
@@ -1056,6 +1080,10 @@ export function cleanupRemoteOperationListeners(): void {
   if (remoteOperationUnlisten) {
     remoteOperationUnlisten()
     remoteOperationUnlisten = null
+  }
+  if (remoteTransportUnlisten) {
+    remoteTransportUnlisten()
+    remoteTransportUnlisten = null
   }
 }
 

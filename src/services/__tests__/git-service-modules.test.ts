@@ -283,6 +283,7 @@ describe('git service domain modules', () => {
       'getPublicKeyContent',
       'getSshKeyUsage',
       'deleteSshKey',
+      'inspectRemoteTransport',
       'getConfigValue',
       'setConfigValue',
       'unsetConfigValue',
