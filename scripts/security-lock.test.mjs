@@ -41,7 +41,7 @@ import {
  * The gates this suite knows about by name. Asserted against the set derived
  * from `security.rs` below, so the list cannot silently fall behind the file.
  */
-const KNOWN_GATES = ['check', 'check_remote', 'endpoint_allowed', 'global', 'guard_endpoint', 'guard_push_remote', 'guard_remote', 'guard_remote_url', 'guard_url']
+const KNOWN_GATES = ['check', 'check_remote', 'check_remote_with_ssh_expansion', 'endpoint_allowed', 'global', 'guard_endpoint', 'guard_push_remote', 'guard_remote', 'guard_remote_url', 'guard_ssh_target', 'guard_url']
 
 // ---------------------------------------------------------------------------
 // The scanner itself

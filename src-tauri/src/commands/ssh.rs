@@ -386,9 +386,10 @@ pub async fn test_ssh_connection(host: String) -> Result<SshTestResult> {
     let expected_pattern = target.expected_pattern;
 
     // Offline mode / remote allowlist. `ssh -T git@github.com` is an outbound
-    // connection, and the frontend gate already checks this command against the
-    // bare host it was given.
-    crate::services::security::guard_url(&host)?;
+    // connection; validate both the literal host (without the remote
+    // relative-path carve-out) and any `~/.ssh/config` `HostName`/`ProxyJump`
+    // expansion on the resolved SSH target before spawning `ssh`.
+    crate::services::security::guard_ssh_target(&host, &target.ssh_host)?;
 
     // Run ssh -T to test connection
     let mut command = create_command("ssh");

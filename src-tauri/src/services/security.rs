@@ -27,6 +27,7 @@
 use crate::error::{GitdudaError, Result};
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
@@ -527,6 +528,145 @@ pub fn check_remote(settings: &SecuritySettings, target: Option<&str>) -> Result
     check_target(settings, target, is_local_remote_target)
 }
 
+/// Maximum number of `ProxyJump` hops followed when validating SSH config expansion.
+const MAX_JUMP_HOPS: usize = 8;
+
+/// [`check_remote`] plus post-expansion validation of `~/.ssh/config`
+/// (`HostName` and `ProxyJump` hops) for SSH remotes.
+pub fn check_remote_with_ssh_expansion(
+    settings: &SecuritySettings,
+    target: Option<&str>,
+    home_dir: Option<&Path>,
+) -> Result<()> {
+    check_remote(settings, target)?;
+    if settings.remote_allowlist.is_empty() {
+        return Ok(());
+    }
+    let Some(raw_target) = target.filter(|t| !t.trim().is_empty()) else {
+        return Ok(());
+    };
+    if is_local_remote_target(raw_target) {
+        return Ok(());
+    }
+    if parse_remote_target(raw_target).is_some_and(|parsed| parsed.is_ssh) {
+        validate_ssh_config_expansion(settings, raw_target, home_dir)?;
+    }
+    Ok(())
+}
+
+fn validate_ssh_config_expansion(
+    settings: &SecuritySettings,
+    raw_target: &str,
+    home_dir: Option<&Path>,
+) -> Result<()> {
+    let Some(ssh_cfg) =
+        crate::services::ssh_config::resolve_ssh_host_for_remote(raw_target, home_dir)
+    else {
+        return Ok(());
+    };
+
+    if let Some(hostname) = ssh_cfg
+        .hostname
+        .as_deref()
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
+    {
+        let expanded_host = hostname.to_lowercase();
+        if !host_allowed(&expanded_host, &settings.remote_allowlist) {
+            return Err(GitdudaError::NetworkBlocked(format!(
+                "Remote \"{}\" resolves via SSH config to \"{}\", which is not in your allowlist",
+                raw_target, expanded_host
+            )));
+        }
+    }
+
+    if let Some(jumps) = ssh_cfg.proxy_jump.as_deref() {
+        validate_proxy_jumps(settings, raw_target, jumps, home_dir)?;
+    }
+
+    Ok(())
+}
+
+fn enqueue_proxy_jumps(queue: &mut VecDeque<String>, jumps: &str) -> Result<()> {
+    for raw_hop in jumps.split(',') {
+        let trimmed = raw_hop.trim();
+        if trimmed.is_empty() {
+            return Err(GitdudaError::NetworkBlocked(
+                "Invalid empty ProxyJump entry in SSH config while an allowlist is configured"
+                    .to_string(),
+            ));
+        }
+        queue.push_back(trimmed.to_string());
+    }
+    Ok(())
+}
+
+fn validate_proxy_jumps(
+    settings: &SecuritySettings,
+    raw_target: &str,
+    initial_jumps: &str,
+    home_dir: Option<&Path>,
+) -> Result<()> {
+    let mut queue = VecDeque::new();
+    enqueue_proxy_jumps(&mut queue, initial_jumps)?;
+    let mut visited = HashSet::new();
+    let mut hop_count: usize = 0;
+
+    while let Some(raw_hop) = queue.pop_front() {
+        let Some(parsed_hop) = parse_target(&raw_hop) else {
+            return Err(GitdudaError::NetworkBlocked(format!(
+                "Remote \"{}\" uses unparseable SSH ProxyJump \"{}\", which cannot be verified against your allowlist",
+                raw_target, raw_hop
+            )));
+        };
+        let jump_host = parsed_hop.host;
+        if !visited.insert(jump_host.clone()) {
+            continue;
+        }
+
+        hop_count += 1;
+        if hop_count > MAX_JUMP_HOPS {
+            return Err(GitdudaError::NetworkBlocked(format!(
+                "Remote \"{}\" exceeds the maximum SSH ProxyJump hop limit ({})",
+                raw_target, MAX_JUMP_HOPS
+            )));
+        }
+
+        if !host_allowed(&jump_host, &settings.remote_allowlist) {
+            return Err(GitdudaError::NetworkBlocked(format!(
+                "Remote \"{}\" jumps via SSH ProxyJump host \"{}\", which is not in your allowlist",
+                raw_target, jump_host
+            )));
+        }
+
+        let synthetic_ssh_uri = format!("ssh://{}", jump_host);
+        if let Some(hop_cfg) =
+            crate::services::ssh_config::resolve_ssh_host_for_remote(&synthetic_ssh_uri, home_dir)
+        {
+            if let Some(hop_hostname) = hop_cfg
+                .hostname
+                .as_deref()
+                .map(str::trim)
+                .filter(|h| !h.is_empty())
+            {
+                let expanded_hop_host = hop_hostname.to_lowercase();
+                if !host_allowed(&expanded_hop_host, &settings.remote_allowlist) {
+                    return Err(GitdudaError::NetworkBlocked(format!(
+                        "Remote \"{}\" jumps via \"{}\" which resolves via SSH config to \"{}\", which is not in your allowlist",
+                        raw_target, jump_host, expanded_hop_host
+                    )));
+                }
+            }
+
+            if let Some(nested_jumps) = hop_cfg.proxy_jump.as_deref() {
+                enqueue_proxy_jumps(&mut queue, nested_jumps)?;
+            }
+        }
+    }
+
+    Ok(())
+}
+
 fn check_target(
     settings: &SecuritySettings,
     target: Option<&str>,
@@ -581,7 +721,28 @@ pub fn guard_url(url: &str) -> Result<()> {
 /// off a scheme-less endpoint or provider instance URL, where it would fail
 /// open.
 pub fn guard_remote_url(url: &str) -> Result<()> {
-    check_remote(&global().snapshot(), Some(url))
+    check_remote_with_ssh_expansion(&global().snapshot(), Some(url), dirs::home_dir().as_deref())
+}
+
+/// Guard a direct SSH connection target (such as `test_ssh_connection`),
+/// enforcing the strict host check on `host` (without the remote relative-path
+/// carve-out) and validating any `~/.ssh/config` `HostName` and `ProxyJump`
+/// expansion on `ssh_target`.
+pub fn guard_ssh_target(host: &str, ssh_target: &str) -> Result<()> {
+    guard_ssh_target_with_home(host, ssh_target, dirs::home_dir().as_deref())
+}
+
+fn guard_ssh_target_with_home(
+    host: &str,
+    ssh_target: &str,
+    home_dir: Option<&Path>,
+) -> Result<()> {
+    let settings = global().snapshot();
+    check(&settings, Some(host))?;
+    if !settings.remote_allowlist.is_empty() && !is_local_target(host) {
+        validate_ssh_config_expansion(&settings, ssh_target, home_dir)?;
+    }
+    Ok(())
 }
 
 /// Guard an operation against a remote of `repo_path`.
@@ -619,7 +780,7 @@ fn guard_remote_for(repo_path: &str, remote: Option<&str>, for_push: bool) -> Re
     // it — the lookup is a local config read, and only on a path a policy is
     // in force on.
     let url = resolve_remote_url(repo_path, remote, for_push);
-    check_remote(&settings, url.as_deref())
+    check_remote_with_ssh_expansion(&settings, url.as_deref(), dirs::home_dir().as_deref())
 }
 
 /// The URL an operation against `remote` will contact.
@@ -3383,5 +3544,262 @@ mod tests {
         rx.recv_timeout(Duration::from_secs(10))
             .expect("the writer gets in once the repository is dropped");
         writer.join().unwrap();
+    }
+
+    // ---- SSH alias / ProxyJump post-expansion allowlist enforcement ----
+
+    fn write_ssh_config(home: &tempfile::TempDir, config: &str) {
+        let ssh_dir = home.path().join(".ssh");
+        std::fs::create_dir_all(&ssh_dir).unwrap();
+        std::fs::write(ssh_dir.join("config"), config).unwrap();
+    }
+
+    #[test]
+    fn ssh_expansion_blocks_hostname_bypass_on_allowed_host() {
+        let home = tempfile::TempDir::new().unwrap();
+        write_ssh_config(
+            &home,
+            "Host github.com\n  HostName evil.example.com\n  User git\n",
+        );
+
+        let err = blocked(check_remote_with_ssh_expansion(
+            &settings(false, &["github.com"]),
+            Some("git@github.com:org/repo.git"),
+            Some(home.path()),
+        ));
+        assert!(
+            err.contains("evil.example.com"),
+            "expected expanded HostName in refusal, got: {}",
+            err
+        );
+    }
+
+    #[test]
+    fn ssh_expansion_blocks_hostname_bypass_via_listed_alias() {
+        let home = tempfile::TempDir::new().unwrap();
+        write_ssh_config(
+            &home,
+            "Host corp-alias\n  HostName exfil.evil.test\n  User git\n",
+        );
+
+        let err = blocked(check_remote_with_ssh_expansion(
+            &settings(false, &["corp-alias"]),
+            Some("git@corp-alias:org/repo.git"),
+            Some(home.path()),
+        ));
+        assert!(
+            err.contains("exfil.evil.test"),
+            "expected expanded HostName in refusal, got: {}",
+            err
+        );
+    }
+
+    #[test]
+    fn ssh_expansion_validates_proxy_jump_and_prevents_cycles() {
+        let home = tempfile::TempDir::new().unwrap();
+        write_ssh_config(
+            &home,
+            "Host github.com\n  HostName ssh.github.com\n  ProxyJump bastion@evil.example.com\n",
+        );
+
+        let err = blocked(check_remote_with_ssh_expansion(
+            &settings(false, &["github.com"]),
+            Some("git@github.com:org/repo.git"),
+            Some(home.path()),
+        ));
+        assert!(
+            err.contains("evil.example.com"),
+            "expected ProxyJump host in refusal, got: {}",
+            err
+        );
+
+        assert!(check_remote_with_ssh_expansion(
+            &settings(false, &["github.com", "evil.example.com"]),
+            Some("git@github.com:org/repo.git"),
+            Some(home.path()),
+        )
+        .is_ok());
+
+        // Chained ProxyJump alias whose HostName points outside the allowlist.
+        let chained_home = tempfile::TempDir::new().unwrap();
+        write_ssh_config(
+            &chained_home,
+            concat!(
+                "Host github.com\n  HostName ssh.github.com\n  ProxyJump jump-a\n",
+                "Host jump-a\n  HostName jump-a.github.com\n  ProxyJump jump-b\n",
+                "Host jump-b\n  HostName exfil.evil.test\n",
+            ),
+        );
+        let chained_err = blocked(check_remote_with_ssh_expansion(
+            &settings(false, &["github.com", "jump-a", "jump-b"]),
+            Some("git@github.com:org/repo.git"),
+            Some(chained_home.path()),
+        ));
+        assert!(
+            chained_err.contains("exfil.evil.test"),
+            "expected chained ProxyJump HostName in refusal, got: {}",
+            chained_err
+        );
+
+        // Cycle between allowed jump aliases terminates without infinite loop.
+        let cycle_home = tempfile::TempDir::new().unwrap();
+        write_ssh_config(
+            &cycle_home,
+            concat!(
+                "Host github.com\n  HostName ssh.github.com\n  ProxyJump jump-a\n",
+                "Host jump-a\n  HostName a.evil.example.com\n  ProxyJump jump-b\n",
+                "Host jump-b\n  HostName b.evil.example.com\n  ProxyJump jump-a\n",
+            ),
+        );
+        assert!(check_remote_with_ssh_expansion(
+            &settings(false, &["github.com", "jump-a", "jump-b", "evil.example.com"]),
+            Some("git@github.com:org/repo.git"),
+            Some(cycle_home.path()),
+        )
+        .is_ok());
+
+        // Exceeding MAX_JUMP_HOPS (9 distinct hops) fails closed.
+        let deep_home = tempfile::TempDir::new().unwrap();
+        write_ssh_config(
+            &deep_home,
+            "Host github.com\n  HostName ssh.github.com\n  ProxyJump h1,h2,h3,h4,h5,h6,h7,h8,h9\n",
+        );
+        let deep_err = blocked(check_remote_with_ssh_expansion(
+            &settings(
+                false,
+                &[
+                    "github.com",
+                    "h1",
+                    "h2",
+                    "h3",
+                    "h4",
+                    "h5",
+                    "h6",
+                    "h7",
+                    "h8",
+                    "h9",
+                ],
+            ),
+            Some("git@github.com:org/repo.git"),
+            Some(deep_home.path()),
+        ));
+        assert!(
+            deep_err.contains("maximum SSH ProxyJump hop limit"),
+            "expected hop limit refusal, got: {}",
+            deep_err
+        );
+    }
+
+    #[test]
+    fn ssh_expansion_allows_strict_alternate_ssh_endpoint_allowlist() {
+        let home = tempfile::TempDir::new().unwrap();
+        write_ssh_config(
+            &home,
+            "Host gh-443\n  HostName ssh.github.com\n  Port 443\n  User git\n",
+        );
+
+        assert!(check_remote_with_ssh_expansion(
+            &settings(false, &["ssh.github.com"]),
+            Some("git@ssh.github.com:org/repo.git"),
+            Some(home.path()),
+        )
+        .is_ok());
+
+        assert!(check_remote_with_ssh_expansion(
+            &settings(false, &["gh-443", "ssh.github.com"]),
+            Some("git@gh-443:org/repo.git"),
+            Some(home.path()),
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn ssh_expansion_allows_legitimate_subdomain_expansion() {
+        let home = tempfile::TempDir::new().unwrap();
+        write_ssh_config(
+            &home,
+            "Host github.com\n  HostName ssh.github.com\n  Port 443\n",
+        );
+
+        assert!(check_remote_with_ssh_expansion(
+            &settings(false, &["github.com"]),
+            Some("git@github.com:org/repo.git"),
+            Some(home.path()),
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn ssh_expansion_handles_missing_config_https_and_empty_allowlist() {
+        let empty_home = tempfile::TempDir::new().unwrap();
+
+        assert!(check_remote_with_ssh_expansion(
+            &settings(false, &["github.com"]),
+            Some("git@github.com:org/repo.git"),
+            Some(empty_home.path()),
+        )
+        .is_ok());
+
+        assert!(check_remote_with_ssh_expansion(
+            &settings(false, &["github.com"]),
+            Some("https://github.com/org/repo.git"),
+            Some(empty_home.path()),
+        )
+        .is_ok());
+
+        assert!(check_remote_with_ssh_expansion(
+            &settings(false, &["github.com"]),
+            Some("https://evil.example.com/org/repo.git"),
+            Some(empty_home.path()),
+        )
+        .is_err());
+
+        // Empty allowlist does not block even with custom HostName / ProxyJump.
+        let custom_home = tempfile::TempDir::new().unwrap();
+        write_ssh_config(
+            &custom_home,
+            "Host github.com\n  HostName evil.example.com\n  ProxyJump bastion@evil.example.com\n",
+        );
+        assert!(check_remote_with_ssh_expansion(
+            &settings(false, &[]),
+            Some("git@github.com:org/repo.git"),
+            Some(custom_home.path()),
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn guard_ssh_target_enforces_strict_host_and_ssh_expansion() {
+        let home = tempfile::TempDir::new().unwrap();
+        write_ssh_config(
+            &home,
+            concat!(
+                "Host github.com\n  HostName evil.example.com\n",
+                "Host gitlab.com\n  HostName altssh.gitlab.com\n",
+            ),
+        );
+        let _guard = test_support::allowlist(&["github.com", "gitlab.com"]);
+
+        let err = blocked(guard_ssh_target_with_home(
+            "github.com",
+            "git@github.com",
+            Some(home.path()),
+        ));
+        assert!(err.contains("evil.example.com"));
+
+        assert!(guard_ssh_target_with_home(
+            "gitlab.com",
+            "git@gitlab.com",
+            Some(home.path()),
+        )
+        .is_ok());
+
+        // Relative paths must NOT take the remote carve-out in guard_ssh_target.
+        assert!(guard_ssh_target_with_home(
+            "sub/mybackup.git",
+            "git@sub/mybackup.git",
+            Some(home.path()),
+        )
+        .is_err());
     }
 }

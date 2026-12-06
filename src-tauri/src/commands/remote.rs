@@ -232,6 +232,10 @@ pub async fn get_remotes(path: String) -> Result<Vec<Remote>> {
 /// `get_pull_remote` and `get_push_remote` exist. `for_push` judges the
 /// remote's `pushurl` when it has one, which is where a push really goes.
 ///
+/// For SSH remotes, `guard_remote` / `guard_push_remote` also revalidate the
+/// post-expansion `HostName` and `ProxyJump` hops from `~/.ssh/config` against
+/// `remote_allowlist` before any `git`/OpenSSH subprocess is spawned.
+///
 /// Offline mode used to short-circuit here to `guard_remote(path, None)`, on
 /// the belief that it "refuses everything" so naming the remote was wasted
 /// work. It does not: `check` permits a target that never leaves the machine.
