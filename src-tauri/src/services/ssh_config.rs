@@ -8,6 +8,7 @@
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{OnceLock, RwLock};
@@ -1390,13 +1391,55 @@ impl FileFingerprint {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DirFingerprint {
+    path: PathBuf,
+    modified: Option<SystemTime>,
+    entries: Vec<OsString>,
+}
+
+impl DirFingerprint {
+    fn read_sorted_entries(path: &Path) -> Option<Vec<OsString>> {
+        let dir = std::fs::read_dir(path).ok()?;
+        let mut entries = Vec::new();
+        for entry in dir {
+            let entry = entry.ok()?;
+            entries.push(entry.file_name());
+        }
+        entries.sort_unstable();
+        Some(entries)
+    }
+
+    fn capture(path: &Path) -> Option<Self> {
+        let meta = std::fs::metadata(path).ok()?;
+        let entries = Self::read_sorted_entries(path)?;
+        Some(Self {
+            path: path.to_path_buf(),
+            modified: meta.modified().ok(),
+            entries,
+        })
+    }
+
+    fn matches_disk(&self) -> bool {
+        let Ok(meta) = std::fs::metadata(&self.path) else {
+            return false;
+        };
+        if meta.modified().ok() != self.modified {
+            return false;
+        }
+        // Directory mtime on Linux has coarse kernel tick granularity and ext4 keeps st_size
+        // constant within a block, so compare sorted entry names to catch fast creates/deletes.
+        Self::read_sorted_entries(&self.path).is_some_and(|entries| entries == self.entries)
+    }
+}
+
 #[derive(Debug, Default)]
 struct LoadedSshConfig {
     config_path: PathBuf,
     root_existed: bool,
     blocks: Vec<SshHostBlock>,
     file_fingerprints: Vec<FileFingerprint>,
-    watched_dirs: Vec<FileFingerprint>,
+    watched_dirs: Vec<DirFingerprint>,
     missing_paths: Vec<PathBuf>,
 }
 
@@ -1405,7 +1448,7 @@ struct CachedSshConfig {
     config_path: PathBuf,
     root_existed: bool,
     file_fingerprints: Vec<FileFingerprint>,
-    watched_dirs: Vec<FileFingerprint>,
+    watched_dirs: Vec<DirFingerprint>,
     missing_paths: Vec<PathBuf>,
     blocks: Vec<SshHostBlock>,
 }
@@ -1418,7 +1461,7 @@ impl CachedSshConfig {
         self.file_fingerprints
             .iter()
             .all(FileFingerprint::matches_disk)
-            && self.watched_dirs.iter().all(FileFingerprint::matches_disk)
+            && self.watched_dirs.iter().all(DirFingerprint::matches_disk)
             && self.missing_paths.iter().all(|p| !p.exists())
     }
 }
@@ -1535,7 +1578,7 @@ fn load_ssh_file_recursive(
     default_patterns: &[String],
     visited: &mut HashSet<PathBuf>,
     file_fingerprints: &mut Vec<FileFingerprint>,
-    watched_dirs: &mut Vec<FileFingerprint>,
+    watched_dirs: &mut Vec<DirFingerprint>,
     missing_paths: &mut Vec<PathBuf>,
 ) -> Vec<SshHostBlock> {
     if depth > MAX_INCLUDE_DEPTH {
@@ -1611,7 +1654,7 @@ fn has_wildcard(segment: &str) -> bool {
 
 fn expand_include_path(
     resolved_path: &Path,
-    watched_dirs: &mut Vec<FileFingerprint>,
+    watched_dirs: &mut Vec<DirFingerprint>,
     missing_paths: &mut Vec<PathBuf>,
 ) -> Vec<PathBuf> {
     let components: Vec<std::path::Component<'_>> = resolved_path.components().collect();
@@ -1661,7 +1704,7 @@ fn expand_include_path(
 fn expand_glob_components(
     current_dir: &Path,
     remaining: &[std::path::Component<'_>],
-    watched_dirs: &mut Vec<FileFingerprint>,
+    watched_dirs: &mut Vec<DirFingerprint>,
     missing_paths: &mut Vec<PathBuf>,
     results: &mut Vec<PathBuf>,
 ) {
@@ -1672,8 +1715,13 @@ fn expand_glob_components(
     match head {
         std::path::Component::Normal(seg) => {
             if let Some(pattern) = seg.to_str().filter(|s| has_wildcard(s)) {
-                if let Some(fp) = FileFingerprint::capture(current_dir) {
-                    push_unique_fingerprint(watched_dirs, fp);
+                if !watched_dirs
+                    .iter()
+                    .any(|existing| existing.path == current_dir)
+                {
+                    if let Some(fp) = DirFingerprint::capture(current_dir) {
+                        watched_dirs.push(fp);
+                    }
                 }
                 let Ok(entries) = std::fs::read_dir(current_dir) else {
                     return;
@@ -2983,6 +3031,22 @@ Host dir-host
                 .as_deref(),
             Some("dir-created.example.com")
         );
+    }
+
+    #[test]
+    fn test_dir_fingerprint_detects_entry_change_even_with_same_mtime() {
+        let temp = TempDir::new().expect("temp dir");
+        let dir = temp.path().join("config.d");
+        fs::create_dir_all(&dir).expect("create config.d");
+        fs::write(dir.join("work.conf"), "Host work\n").expect("write work.conf");
+
+        let mut fp = DirFingerprint::capture(&dir).expect("capture dir fingerprint");
+        assert!(fp.matches_disk());
+
+        fs::write(dir.join("extra.conf"), "Host extra\n").expect("write extra.conf");
+        // Simulate coarse filesystem mtime (e.g. Linux kernel tick) staying equal across fast writes
+        fp.modified = fs::metadata(&dir).expect("dir metadata").modified().ok();
+        assert!(!fp.matches_disk());
     }
 
     fn write_test_private_key(path: &Path, content: &[u8]) {

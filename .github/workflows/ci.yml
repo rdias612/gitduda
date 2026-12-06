@@ -42,15 +42,11 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Test @gitduda/mcp-server
-        run: node --test mcp-server/test/*.test.mjs
-
-      # Explicit path because Node's test runner skips dot-directories.
-      - name: Test workflow scripts
-        run: node --test .github/scripts/*.test.mjs
+      - name: Test workflow and MCP server scripts
+        run: npm run test:infra
 
       # Fails when the frontend invokes a Tauri command lib.rs does not register.
-      - name: IPC contract test
+      - name: Contract tests
         run: npm run test:contract
 
   lint-backend:
@@ -103,13 +99,8 @@ jobs:
       - name: Build frontend
         run: npm run build
 
-      - name: Check formatting
-        working-directory: src-tauri
-        run: cargo fmt --check
-
-      - name: Clippy
-        working-directory: src-tauri
-        run: cargo clippy --all-targets -- -D warnings
+      - name: Lint backend
+        run: npm run lint:backend
 
   test-backend:
     name: Test Backend

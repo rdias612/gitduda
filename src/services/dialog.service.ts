@@ -34,8 +34,8 @@ export interface SaveDialogOptions {
  */
 export async function openDialog(options: OpenDialogOptions = {}): Promise<string | string[] | null> {
   if (!isTauri()) {
-    console.warn('Dialog API is only available in Tauri. Run with: npm run tauri dev')
-    alert('Dialog API is only available when running in Tauri.\n\nRun with: npm run tauri dev')
+    console.warn('Dialog API is only available in Tauri. Run with: npm run tauri:dev')
+    alert('Dialog API is only available when running in Tauri.\n\nRun with: npm run tauri:dev')
     return null
   }
 
