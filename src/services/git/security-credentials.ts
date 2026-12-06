@@ -1,4 +1,5 @@
 import type { CommandResult } from '../../types/api.types.ts'
+import type { RemoteTransportPolicy } from '../../types/unified-profile.types.ts'
 import { commitSignatureCache, createCacheKey } from '../cache.service.ts'
 import { invokeCommand } from '../tauri-api.ts'
 import * as unifiedProfileService from '../unified-profile.service.ts'
@@ -203,8 +204,94 @@ export async function getPublicKeyContent(keyName: string): Promise<CommandResul
   return invokeCommand<string>('get_public_key_content', { keyName })
 }
 
-export async function deleteSshKey(keyName: string): Promise<CommandResult<void>> {
-  return invokeCommand<void>('delete_ssh_key', { keyName })
+export interface SshKeyUsage {
+  profiles: string[]
+  repositories: string[]
+}
+
+export async function getSshKeyUsage(keyName: string): Promise<CommandResult<SshKeyUsage>> {
+  return invokeCommand<SshKeyUsage>('get_ssh_key_usage', { keyName })
+}
+
+export async function deleteSshKey(keyName: string, force?: boolean): Promise<CommandResult<void>> {
+  return invokeCommand<void>('delete_ssh_key', { keyName, force })
+}
+
+export type EffectiveCredentialSource =
+  | 'manual-core-ssh-command'
+  | 'repo-override-key'
+  | 'profile-ssh-key'
+  | 'ssh-config'
+  | 'ssh-agent'
+  | 'default-key'
+  | 'https-profile-token'
+  | 'none'
+
+export type TransportDecisionReason =
+  | 'explicitSshOnlyPolicy'
+  | 'explicitHttpsProfilePolicy'
+  | 'repoOverrideSshKey'
+  | 'profileSshKey'
+  | 'userEnvGitSshCommand'
+  | 'userCoreSshCommand'
+  | 'sshConfigIdentityFile'
+  | 'sshAgentAvailable'
+  | 'defaultSshKeyFound'
+  | 'noSshCredentialsUsingHttpsFallback'
+  | 'missingTokenOrCanonicalUrl'
+
+export interface ResolvedSshHostDetails {
+  alias: string
+  hostname: string | null
+  port: number | null
+  user: string | null
+  proxyJump: string | null
+}
+
+export interface RemoteTransportResolution {
+  remoteName: string
+  remoteUrl: string
+  pushUrl: string | null
+  hasSeparatePushUrl: boolean
+  protocol: 'ssh' | 'https' | 'other'
+  effectiveTransport: 'ssh' | 'https' | 'unknown'
+  policy: RemoteTransportPolicy
+  credentialSource: EffectiveCredentialSource
+  decisionReason: TransportDecisionReason | null
+  sshHostDetails: ResolvedSshHostDetails | null
+  effectiveSshKeyPath: string | null
+  canonicalHttpsUrl: string | null
+  suggestedSshUrl: string | null
+  profileSshHostAlias: string | null
+  fallbackAvailable: boolean
+  blockingError: string | null
+}
+
+export interface RemoteTransportUsedEvent {
+  repoPath: string
+  remoteName: string
+  operation: 'fetch' | 'pull' | 'push'
+  effectiveTransport: 'ssh' | 'https'
+  fallbackOccurred: boolean
+  fallbackReason: string | null
+  decisionReason: TransportDecisionReason
+  timestampMs: number
+}
+
+/**
+ * Inspect effective transport, credential source, SSH config details, and
+ * safe SSH/HTTPS conversion URLs for a repository remote (100% read-only local).
+ */
+export async function inspectRemoteTransport(
+  repoPath: string,
+  remoteName: string,
+  hasProfileToken?: boolean,
+): Promise<CommandResult<RemoteTransportResolution>> {
+  return invokeCommand<RemoteTransportResolution>('inspect_remote_transport', {
+    repoPath,
+    remoteName,
+    hasProfileToken,
+  })
 }
 
 // ============================================================================

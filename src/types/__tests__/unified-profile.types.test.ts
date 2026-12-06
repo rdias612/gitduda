@@ -162,6 +162,14 @@ describe('unified-profile.types', () => {
 
       expect(profile.defaultAccounts).to.deep.equal({})
     })
+
+    it('initializes SSH transport preferences as null', () => {
+      const profile = createEmptyUnifiedProfile()
+
+      expect(profile.sshKeyPath).to.be.null
+      expect(profile.sshHostAlias).to.be.null
+      expect(profile.defaultTransportMode).to.be.null
+    })
   })
 
   describe('createEmptyGitHubAccount', () => {

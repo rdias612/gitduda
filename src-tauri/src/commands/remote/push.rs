@@ -4,8 +4,9 @@ use std::path::Path;
 use tauri::{command, AppHandle, Emitter, State};
 
 use super::{
-    await_remote_task, configure_ssh_non_interactive, guard_push_destinations, guard_remote_op,
-    late_failure, network_timeout, operation_monitor, transfer_failure,
+    await_remote_task, configure_ssh_non_interactive_with_key, emit_https_direct_transport_used,
+    emit_remote_transport_used, guard_push_destinations, guard_remote_op, late_failure,
+    network_timeout, operation_monitor, transfer_failure, RemoteTransportUsedEvent,
 };
 use crate::error::{GitdudaError, Result};
 use crate::models::{MultiPushResult, RemoteOperationResult, RemotePushResult};
@@ -114,6 +115,7 @@ pub(crate) fn push_branch(
     set_upstream_val: bool,
     token: Option<String>,
     monitor: TransferMonitor,
+    app_handle: Option<&AppHandle>,
 ) -> Result<(String, String)> {
     // A cancel that arrived while the push was still queued must not reach the
     // remote at all. The later checks are the branch-rule gate and, for the
@@ -202,9 +204,14 @@ pub(crate) fn push_branch(
                 should_set_upstream,
                 token.as_deref(),
                 &monitor,
+                app_handle,
             )?;
             return Ok((remote_for_task, branch_name));
         }
+        crate::services::ssh_config::ensure_https_allowed_for_repo(
+            Some(Path::new(path_for_task)),
+            url,
+        )?;
     }
 
     if use_force_with_lease || use_push_tags {
@@ -351,6 +358,7 @@ pub async fn push(
 
     // git2/git-CLI push is blocking network I/O; offload so the runtime
     // stays responsive during slow remotes.
+    let app_for_task = app_handle.clone();
     let handle = remote_ops::spawn_holding(Some(slot), move || {
         let _op_guard = op_guard;
         push_branch(
@@ -363,6 +371,7 @@ pub async fn push(
             set_upstream_val,
             token,
             monitor,
+            Some(&app_for_task),
         )
     });
 
@@ -545,6 +554,38 @@ pub(super) fn build_push_cli_command(
     remote_url: Option<&str>,
     https_fallback: Option<(&str, &str)>,
 ) -> crate::utils::GitCommand {
+    build_push_cli_command_with_ssh_key(
+        path,
+        remote_name,
+        branch_name,
+        force,
+        force_with_lease,
+        push_tags,
+        set_upstream,
+        token,
+        remote_url,
+        https_fallback,
+        None,
+    )
+    .expect("building push CLI command without explicit SSH key is infallible")
+}
+
+/// Build a `git push` CLI command, optionally binding an explicit SSH private key
+/// via [`configure_ssh_non_interactive_with_key`].
+#[allow(clippy::too_many_arguments)]
+pub(super) fn build_push_cli_command_with_ssh_key(
+    path: &str,
+    remote_name: &str,
+    branch_name: &str,
+    force: bool,
+    force_with_lease: bool,
+    push_tags: bool,
+    set_upstream: bool,
+    token: Option<&str>,
+    remote_url: Option<&str>,
+    https_fallback: Option<(&str, &str)>,
+    ssh_key_path: Option<&Path>,
+) -> Result<crate::utils::GitCommand> {
     let mut cmd = create_command("git");
     cmd.arg("-C").arg(path);
     if let Some((original_url, canonical_https_url)) = https_fallback {
@@ -599,7 +640,7 @@ pub(super) fn build_push_cli_command(
     } else if remote_url.is_some_and(crate::services::ssh_config::is_ssh_remote) {
         // SSH subprocesses must never receive HTTPS tokens in their environment.
         cmd.env("GIT_TERMINAL_PROMPT", "0");
-        configure_ssh_non_interactive(&mut cmd, Some(Path::new(path)));
+        configure_ssh_non_interactive_with_key(&mut cmd, Some(Path::new(path)), ssh_key_path)?;
     } else if let (Some(token_value), Some(url)) = (token, remote_url) {
         // Feed the token through a credential helper, the way the git2 path does
         // with Cred::userpass_plaintext.
@@ -618,7 +659,7 @@ pub(super) fn build_push_cli_command(
         crate::utils::apply_token_credential_helper(&mut cmd, token_value, url);
     }
 
-    cmd
+    Ok(cmd)
 }
 
 /// Format a failed `git push` CLI invocation with credentials and secrets redacted.
@@ -657,8 +698,36 @@ pub(super) fn push_via_cli(
     token: Option<String>,
     monitor: &TransferMonitor,
 ) -> Result<()> {
+    push_via_cli_with_ssh_key(
+        path,
+        remote_name,
+        branch_name,
+        force,
+        force_with_lease,
+        push_tags,
+        set_upstream,
+        token,
+        monitor,
+        None,
+    )
+}
+
+/// Push via git CLI, optionally binding an explicit SSH private key.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn push_via_cli_with_ssh_key(
+    path: &str,
+    remote_name: &str,
+    branch_name: &str,
+    force: bool,
+    force_with_lease: bool,
+    push_tags: bool,
+    set_upstream: bool,
+    token: Option<String>,
+    monitor: &TransferMonitor,
+    ssh_key_path: Option<&Path>,
+) -> Result<()> {
     let remote_url = push_remote_url(path, remote_name);
-    let cmd = build_push_cli_command(
+    let cmd = build_push_cli_command_with_ssh_key(
         path,
         remote_name,
         branch_name,
@@ -669,7 +738,8 @@ pub(super) fn push_via_cli(
         token.as_deref(),
         remote_url.as_deref(),
         None,
-    );
+        ssh_key_path,
+    )?;
 
     let output = run_push_command(cmd, monitor)?;
 
@@ -722,7 +792,7 @@ pub(super) fn push_via_https_fallback(
     Ok(())
 }
 
-/// Push to an SSH remote with SSH-first priority and safe fallback to Profile HTTPS.
+/// Push to an SSH remote according to the unified fail-closed transport plan.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn push_ssh_with_fallback(
     path: &str,
@@ -735,91 +805,172 @@ pub(super) fn push_ssh_with_fallback(
     set_upstream: bool,
     token: Option<&str>,
     monitor: &TransferMonitor,
+    app_handle: Option<&AppHandle>,
 ) -> Result<()> {
-    let has_ssh_key =
-        crate::services::ssh_config::has_configured_ssh_key(Some(Path::new(path)), remote_url);
     let non_empty_token = token.map(str::trim).filter(|t| !t.is_empty());
-    let canonical_url = if non_empty_token.is_some() {
-        crate::services::ssh_config::resolve_canonical_https_url(
-            remote_url,
-            dirs::home_dir().as_deref(),
-        )
-    } else {
-        None
-    };
+    let (plan, reason, _policy) = crate::services::ssh_config::resolve_repo_transport_plan(
+        Some(Path::new(path)),
+        remote_url,
+        non_empty_token.is_some(),
+    )?;
+    tracing::debug!(
+        "Resolved push transport plan for remote '{}' ({:?})",
+        remote_name,
+        reason
+    );
 
-    if has_ssh_key {
-        match push_via_cli(
-            path,
-            remote_name,
-            branch_name,
-            force,
-            force_with_lease,
-            push_tags,
-            set_upstream,
-            None,
-            monitor,
-        ) {
-            Ok(()) => Ok(()),
-            Err(err) if crate::services::ssh_config::is_ssh_auth_failure(&err.to_string()) => {
-                let (Some(tok), Some(canonical)) = (non_empty_token, canonical_url.as_deref())
-                else {
-                    return Err(err);
-                };
-                tracing::info!(
-                    "SSH authentication failed while pushing to '{}', falling back to HTTPS profile token",
-                    remote_name
-                );
-                push_via_https_fallback(
+    match plan {
+        crate::services::ssh_config::TransportPlan::SshOnly { ssh_key_path } => {
+            push_via_cli_with_ssh_key(
+                path,
+                remote_name,
+                branch_name,
+                force,
+                force_with_lease,
+                push_tags,
+                set_upstream,
+                None,
+                monitor,
+                ssh_key_path.as_deref(),
+            )?;
+            emit_remote_transport_used(
+                app_handle,
+                RemoteTransportUsedEvent::new(
                     path,
                     remote_name,
-                    remote_url,
-                    canonical,
-                    branch_name,
-                    force,
-                    force_with_lease,
-                    push_tags,
-                    set_upstream,
-                    tok,
-                    monitor,
-                )
-            }
-            Err(err) => Err(err),
+                    "push",
+                    "ssh",
+                    false,
+                    None,
+                    reason,
+                ),
+            );
+            Ok(())
         }
-    } else if let (Some(tok), Some(canonical)) = (non_empty_token, canonical_url.as_deref()) {
-        tracing::info!(
-            "No SSH key configured for push remote '{}', using HTTPS profile token fallback",
-            remote_name
-        );
-        push_via_https_fallback(
-            path,
-            remote_name,
-            remote_url,
-            canonical,
-            branch_name,
-            force,
-            force_with_lease,
-            push_tags,
-            set_upstream,
-            tok,
-            monitor,
-        )
-    } else {
-        push_via_cli(
-            path,
-            remote_name,
-            branch_name,
-            force,
-            force_with_lease,
-            push_tags,
-            set_upstream,
-            None,
-            monitor,
-        )
+        crate::services::ssh_config::TransportPlan::SshFirstWithHttpsFallback {
+            ssh_key_path,
+            canonical_https_url,
+        } => {
+            match push_via_cli_with_ssh_key(
+                path,
+                remote_name,
+                branch_name,
+                force,
+                force_with_lease,
+                push_tags,
+                set_upstream,
+                None,
+                monitor,
+                ssh_key_path.as_deref(),
+            ) {
+                Ok(()) => {
+                    emit_remote_transport_used(
+                        app_handle,
+                        RemoteTransportUsedEvent::new(
+                            path,
+                            remote_name,
+                            "push",
+                            "ssh",
+                            false,
+                            None,
+                            reason,
+                        ),
+                    );
+                    Ok(())
+                }
+                Err(err) => {
+                    match crate::services::ssh_config::classify_ssh_failure(&err.to_string()) {
+                        crate::services::ssh_config::SshFailureClass::HostKeyVerificationFailed => {
+                            tracing::warn!(
+                                "SSH host key verification failed for remote '{}' — aborting without HTTPS fallback",
+                                remote_name
+                            );
+                            Err(err)
+                        }
+                        crate::services::ssh_config::SshFailureClass::PublicKeyDenied => {
+                            let Some(tok) = non_empty_token else {
+                                return Err(err);
+                            };
+                            tracing::info!(
+                                "SSH authentication failed while pushing to '{}', falling back to HTTPS profile token",
+                                remote_name
+                            );
+                            push_via_https_fallback(
+                                path,
+                                remote_name,
+                                remote_url,
+                                &canonical_https_url,
+                                branch_name,
+                                force,
+                                force_with_lease,
+                                push_tags,
+                                set_upstream,
+                                tok,
+                                monitor,
+                            )?;
+                            emit_remote_transport_used(
+                                app_handle,
+                                RemoteTransportUsedEvent::new(
+                                    path,
+                                    remote_name,
+                                    "push",
+                                    "https",
+                                    true,
+                                    Some("publickey_denied".to_string()),
+                                    reason,
+                                ),
+                            );
+                            Ok(())
+                        }
+                        crate::services::ssh_config::SshFailureClass::PassphraseRequired
+                        | crate::services::ssh_config::SshFailureClass::BadKeyPermissions => {
+                            tracing::info!(
+                                "SSH push failed for remote '{}' due to local key permissions or passphrase; suppressing HTTPS fallback",
+                                remote_name
+                            );
+                            Err(err)
+                        }
+                        crate::services::ssh_config::SshFailureClass::NetworkOrDns
+                        | crate::services::ssh_config::SshFailureClass::Other => Err(err),
+                    }
+                }
+            }
+        }
+        crate::services::ssh_config::TransportPlan::HttpsProfileDirect {
+            canonical_https_url,
+        } => {
+            let Some(tok) = non_empty_token else {
+                return Err(GitdudaError::OperationFailed(
+                    "HTTPS transport plan selected, but no integration account token is available."
+                        .to_string(),
+                ));
+            };
+            tracing::info!(
+                "Using HTTPS profile token directly for push remote '{}' ({:?})",
+                remote_name,
+                reason
+            );
+            push_via_https_fallback(
+                path,
+                remote_name,
+                remote_url,
+                &canonical_https_url,
+                branch_name,
+                force,
+                force_with_lease,
+                push_tags,
+                set_upstream,
+                tok,
+                monitor,
+            )?;
+            emit_https_direct_transport_used(app_handle, path, remote_name, "push", reason);
+            Ok(())
+        }
     }
 }
 
 /// Internal function to push to a single remote (used by push_to_multiple_remotes)
+#[allow(clippy::too_many_arguments)]
 pub(super) fn push_single_remote(
     path: &str,
     remote_name: &str,
@@ -828,6 +979,7 @@ pub(super) fn push_single_remote(
     force_with_lease: bool,
     push_tags: bool,
     token: Option<String>,
+    app_handle: Option<&AppHandle>,
 ) -> std::result::Result<(), String> {
     // The same branch-rule gate the single-remote `push` command applies. A
     // protection enforced on only some of the paths that reach a force push is
@@ -859,9 +1011,12 @@ pub(super) fn push_single_remote(
                 false,
                 token.as_deref(),
                 &TransferMonitor::disabled(),
+                app_handle,
             )
             .map_err(|e| e.to_string());
         }
+        crate::services::ssh_config::ensure_https_allowed_for_repo(Some(Path::new(path)), push_url)
+            .map_err(|e| e.to_string())?;
     }
 
     if force_with_lease || push_tags {
@@ -935,6 +1090,7 @@ pub async fn push_to_multiple_remotes(
     let remotes_for_task = remotes.clone();
     let branch_for_task = branch.clone();
     let token_for_task = token.clone();
+    let app_for_task = app_handle.clone();
 
     let (results, total_success, total_failed) =
         tokio::task::spawn_blocking(move || -> Result<(Vec<RemotePushResult>, u32, u32)> {
@@ -966,6 +1122,7 @@ pub async fn push_to_multiple_remotes(
                     force_with_lease,
                     push_tags,
                     token_for_task.clone(),
+                    Some(&app_for_task),
                 ) {
                     Ok(()) => {
                         let mut message = format!("Pushed to {}/{}", remote_name, branch_name);

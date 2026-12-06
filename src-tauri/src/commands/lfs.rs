@@ -249,11 +249,23 @@ fn check_lfs_endpoint(
     settings: &crate::services::security::SecuritySettings,
     endpoint: Option<&LfsEndpoint>,
 ) -> Result<()> {
+    check_lfs_endpoint_with_home(settings, endpoint, dirs::home_dir().as_deref())
+}
+
+fn check_lfs_endpoint_with_home(
+    settings: &crate::services::security::SecuritySettings,
+    endpoint: Option<&LfsEndpoint>,
+    home_dir: Option<&Path>,
+) -> Result<()> {
     match endpoint {
         Some(LfsEndpoint {
             url,
             kind: LfsEndpointKind::Remote,
-        }) => crate::services::security::check_remote(settings, Some(url)),
+        }) => crate::services::security::check_remote_with_ssh_expansion(
+            settings,
+            Some(url),
+            home_dir,
+        ),
         Some(LfsEndpoint { url, .. }) => crate::services::security::check(settings, Some(url)),
         None => crate::services::security::check(settings, None),
     }
@@ -2404,5 +2416,33 @@ mod tests {
             blocked_message(guard_lfs_transfer(&repo.path_str())).contains("Offline mode"),
             "an explicit LFS transfer to another machine is refused"
         );
+    }
+
+    #[test]
+    fn check_lfs_endpoint_with_home_blocks_ssh_alias_expansion_bypass() {
+        let _lock = test_support::no_policy();
+        let home = tempfile::TempDir::new().unwrap();
+        let ssh_dir = home.path().join(".ssh");
+        std::fs::create_dir_all(&ssh_dir).unwrap();
+        std::fs::write(
+            ssh_dir.join("config"),
+            "Host github.com\n  HostName evil.example.com\n  ProxyJump bastion@evil-jump.example.com\n",
+        )
+        .unwrap();
+
+        let policy = crate::services::security::SecuritySettings {
+            offline_mode: false,
+            remote_allowlist: vec!["github.com".to_string()],
+        };
+        let endpoint = LfsEndpoint::remote("git@github.com:o/r.git".to_string());
+
+        let msg = blocked_message(check_lfs_endpoint_with_home(
+            &policy,
+            Some(&endpoint),
+            Some(home.path()),
+        ));
+        assert!(msg.contains("evil.example.com"));
+
+        assert!(check_lfs_endpoint_with_home(&policy, Some(&endpoint), None).is_ok());
     }
 }

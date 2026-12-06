@@ -181,4 +181,154 @@ describe('gn-remote-dialog', () => {
 
     expect(events).to.deep.equal([{ repositoryPath: '/repo/b' }])
   })
+
+  it('loads transport override and SSH keys, disables SSH key select under httpsProfile, and saves to pinnedRepoPath', async () => {
+    const savedOverrides: Array<{ repoPath: string; overrideConfig: unknown }> = []
+
+    mockInvoke = async (command: string, args?: unknown) => {
+      if (command === 'get_remotes') {
+        return [{ name: 'origin', url: 'git@github.com:acme/a.git', pushUrl: null }]
+      }
+      if (command === 'get_repo_transport_override') {
+        return { policy: 'sshOnly', sshKeyPath: '/home/user/.ssh/id_work' }
+      }
+      if (command === 'get_ssh_keys') {
+        return [
+          {
+            name: 'id_work',
+            path: '/home/user/.ssh/id_work',
+            publicPath: '/home/user/.ssh/id_work.pub',
+            keyType: 'ed25519',
+            fingerprint: null,
+            comment: null,
+            publicKey: null,
+          },
+        ]
+      }
+      if (command === 'set_repo_transport_override') {
+        savedOverrides.push(args as { repoPath: string; overrideConfig: unknown })
+        return null
+      }
+      return null
+    }
+
+    const el = await fixture<GnRemoteDialog>(html`<gn-remote-dialog ?open=${true} .repositoryPath=${'/repo/a'}></gn-remote-dialog>`)
+    await new Promise(r => setTimeout(r, 20))
+    await el.updateComplete
+
+    const policySelect = el.shadowRoot!.querySelector('#repo-transport-policy') as HTMLSelectElement
+    const sshKeySelect = el.shadowRoot!.querySelector('#repo-transport-ssh-key') as HTMLSelectElement
+    expect(policySelect.value).to.equal('sshOnly')
+    expect(sshKeySelect.value).to.equal('/home/user/.ssh/id_work')
+    expect(sshKeySelect.disabled).to.be.false
+
+    // Switching policy to httpsProfile disables SSH key select
+    policySelect.value = 'httpsProfile'
+    policySelect.dispatchEvent(new Event('change', { bubbles: true }))
+    await el.updateComplete
+    expect((el.shadowRoot!.querySelector('#repo-transport-ssh-key') as HTMLSelectElement).disabled).to.be.true
+
+    // Simulate live repositoryPath switch (Ctrl+Tab) while dialog remains open: save must still target pinned /repo/a
+    el.repositoryPath = '/repo/b'
+    await el.updateComplete
+
+    const saveBtn = el.shadowRoot!.querySelector('.transport-actions button') as HTMLButtonElement
+    saveBtn.click()
+    await new Promise(r => setTimeout(r, 20))
+    await el.updateComplete
+
+    expect(savedOverrides).to.deep.equal([
+      {
+        repoPath: '/repo/a',
+        overrideConfig: {
+          policy: 'httpsProfile',
+          sshKeyPath: '/home/user/.ssh/id_work',
+        },
+      },
+    ])
+  })
+
+  it('renders auth badge from inspect_remote_transport and converts SSH to HTTPS preserving separate pushUrl on pinnedRepoPath', async () => {
+    const setRemoteUrlCalls: Array<{ path: string; name: string; url: string; push?: boolean }> = []
+    let currentFetchUrl = 'git@github-work:acme/repo.git'
+
+    mockInvoke = async (command: string, args?: unknown) => {
+      if (command === 'get_remotes') {
+        return [{ name: 'origin', url: currentFetchUrl, pushUrl: 'git@push-mirror.example.com:acme/repo.git' }]
+      }
+      if (command === 'inspect_remote_transport') {
+        const req = args as { remoteName?: string }
+        if (req.remoteName === 'origin') {
+          return {
+            remoteName: 'origin',
+            remoteUrl: currentFetchUrl,
+            pushUrl: 'git@push-mirror.example.com:acme/repo.git',
+            hasSeparatePushUrl: true,
+            protocol: currentFetchUrl.startsWith('https://') ? 'https' : 'ssh',
+            effectiveTransport: currentFetchUrl.startsWith('https://') ? 'https' : 'ssh',
+            policy: 'auto',
+            credentialSource: currentFetchUrl.startsWith('https://') ? 'https-profile-token' : 'repo-override-key',
+            decisionReason: currentFetchUrl.startsWith('https://') ? 'explicitHttpsProfilePolicy' : 'repoOverrideSshKey',
+            sshHostDetails: currentFetchUrl.startsWith('https://')
+              ? null
+              : { alias: 'github-work', hostname: 'github.com', port: 22, user: 'git', proxyJump: null },
+            effectiveSshKeyPath: currentFetchUrl.startsWith('https://') ? null : '/home/user/.ssh/id_work',
+            canonicalHttpsUrl: 'https://github.com/acme/repo.git',
+            suggestedSshUrl: currentFetchUrl.startsWith('https://') ? 'git@github-work:acme/repo.git' : null,
+            profileSshHostAlias: 'github-work',
+            fallbackAvailable: true,
+            blockingError: null,
+          }
+        }
+      }
+      if (command === 'set_remote_url') {
+        const call = args as { path: string; name: string; url: string; push?: boolean }
+        setRemoteUrlCalls.push(call)
+        currentFetchUrl = call.url
+        return { name: call.name, url: call.url, pushUrl: 'git@push-mirror.example.com:acme/repo.git' }
+      }
+      return null
+    }
+
+    const el = await fixture<GnRemoteDialog>(html`<gn-remote-dialog ?open=${true} .repositoryPath=${'/repo/a'}></gn-remote-dialog>`)
+    await new Promise(r => setTimeout(r, 20))
+    await el.updateComplete
+
+    const badge = el.shadowRoot!.querySelector('.auth-badge')
+    expect(badge).to.not.be.null
+    expect(badge!.textContent?.trim()).to.equal('SSH · Repo Key')
+    expect(badge!.getAttribute('title')).to.include('github-work → github.com:22')
+
+    // Click convert button to open preview
+    const convertBtn = el.shadowRoot!.querySelector('.convert-btn') as HTMLButtonElement
+    expect(convertBtn).to.not.be.null
+    expect(convertBtn.textContent?.trim()).to.equal('→ HTTPS')
+    convertBtn.click()
+    await el.updateComplete
+
+    const preview = el.shadowRoot!.querySelector('.convert-preview')
+    expect(preview).to.not.be.null
+    expect(preview!.textContent).to.include('https://github.com/acme/repo.git')
+    expect(preview!.textContent).to.include('Separate push URL will be preserved')
+
+    // Simulate live repositoryPath switch before confirming: must still write to pinned /repo/a
+    el.repositoryPath = '/repo/b'
+    await el.updateComplete
+
+    const confirmBtn = preview!.querySelector('.btn-primary') as HTMLButtonElement
+    confirmBtn.click()
+    await new Promise(r => setTimeout(r, 20))
+    await el.updateComplete
+
+    expect(setRemoteUrlCalls).to.deep.equal([
+      {
+        path: '/repo/a',
+        name: 'origin',
+        url: 'https://github.com/acme/repo.git',
+        push: false,
+      },
+    ])
+    expect(el.shadowRoot!.querySelector('.convert-preview')).to.be.null
+    expect(el.shadowRoot!.querySelector('.auth-badge')?.textContent?.trim()).to.equal('HTTPS · Profile')
+  })
 })

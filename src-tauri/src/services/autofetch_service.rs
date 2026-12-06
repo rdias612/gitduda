@@ -240,6 +240,9 @@ async fn perform_fetch(
             drop(remote);
             drop(repo);
             let deadline = Some(autofetch_ssh_deadline(std::time::Instant::now()));
+            // Delegate 100% of SSH fetching (unified transport plan resolution,
+            // explicit SSH key injection, and fail-closed HTTPS fallback) to
+            // `fetch_ssh_with_fallback`.
             crate::commands::remote::fetch_ssh_with_fallback(
                 &path,
                 &remote_name,
@@ -249,12 +252,23 @@ async fn perform_fetch(
                 token.as_deref(),
                 deadline,
                 &crate::services::transfer_monitor::TransferMonitor::disabled(),
+                "fetch",
+                None,
             )
             .map_err(|e| format!("Fetch failed: {}", e))?;
             let repo =
                 git2::Repository::open(&path).map_err(|e| format!("Failed to open repo: {}", e))?;
             return get_remote_status_internal(&repo);
         }
+
+        // Enforce transport policy on non-SSH remotes (e.g. block HTTPS under
+        // `SshOnly`) since autofetch calls `remote.fetch` directly instead of
+        // routing through `fetch_internal` / `fetch_single_remote`.
+        crate::services::ssh_config::ensure_https_allowed_for_repo(
+            Some(std::path::Path::new(&path)),
+            &expected_remote_url,
+        )
+        .map_err(|e| format!("Fetch failed: {}", e))?;
 
         // Use the shared credentials helper (reads from OS keyring via `security` CLI
         // on macOS, avoiding Keychain authorization dialogs)

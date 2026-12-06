@@ -12,9 +12,8 @@ mod test_suite;
 pub use fetch_pull::*;
 #[cfg(test)]
 use fetch_pull::{
-    count_cli_updated_refs, fast_forward_to, fetch_internal, fetch_single_remote,
+    count_cli_updated_refs, fast_forward_to, fetch_internal, fetch_single_remote, fetch_via_cli,
     fetch_via_https_fallback, merge_fetched_commit, pull_branch, pull_should_rebase,
-    select_ssh_fetch_transport, SshFetchTransportPlan,
 };
 pub(crate) use fetch_pull::{fetch_ssh_with_fallback, resolve_fetch_remote};
 
@@ -24,10 +23,12 @@ pub(crate) use push_ops::resolve_push_remote;
 pub use push_ops::*;
 #[cfg(test)]
 use push_ops::{
-    build_push_cli_command, poll_push_child, push_remote_url, push_single_remote, push_via_cli,
-    push_via_https_fallback, reap_abandoned_push, run_push_command, PushOutcome,
+    build_push_cli_command, build_push_cli_command_with_ssh_key, poll_push_child, push_remote_url,
+    push_single_remote, push_via_cli, push_via_cli_with_ssh_key, push_via_https_fallback,
+    reap_abandoned_push, run_push_command, PushOutcome,
 };
 
+use serde::Serialize;
 use std::path::Path;
 use tauri::{command, AppHandle, Emitter};
 
@@ -40,6 +41,88 @@ use crate::services::remote_ops::{self, RemoteOp, RemoteOpRegistry};
 use crate::services::transfer_monitor::{OperationProgress, ProgressSink, TransferMonitor};
 #[cfg(test)]
 use crate::utils::create_command;
+
+/// 100% local telemetry event emitted after an SSH/fallback remote transport operation succeeds.
+/// Never carries tokens, passwords, private keys, or raw stderr.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RemoteTransportUsedEvent {
+    pub repo_path: String,
+    pub remote_name: String,
+    pub operation: String,           // "fetch" | "pull" | "push"
+    pub effective_transport: String, // "ssh" | "https"
+    pub fallback_occurred: bool,
+    pub fallback_reason: Option<String>, // "publickey_denied" | "no_ssh_credentials" | "explicit_https_profile_policy"
+    pub decision_reason: crate::services::ssh_config::TransportDecisionReason,
+    pub timestamp_ms: u64,
+}
+
+impl RemoteTransportUsedEvent {
+    pub(crate) fn new(
+        repo_path: impl Into<String>,
+        remote_name: impl Into<String>,
+        operation: impl Into<String>,
+        effective_transport: impl Into<String>,
+        fallback_occurred: bool,
+        fallback_reason: Option<String>,
+        decision_reason: crate::services::ssh_config::TransportDecisionReason,
+    ) -> Self {
+        let timestamp_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        Self {
+            repo_path: repo_path.into(),
+            remote_name: remote_name.into(),
+            operation: operation.into(),
+            effective_transport: effective_transport.into(),
+            fallback_occurred,
+            fallback_reason,
+            decision_reason,
+            timestamp_ms,
+        }
+    }
+}
+
+pub(crate) fn emit_remote_transport_used(
+    app_handle: Option<&AppHandle>,
+    event: RemoteTransportUsedEvent,
+) {
+    if let Some(app) = app_handle {
+        let _ = app.emit("remote-transport-used", event);
+    }
+}
+
+pub(crate) fn emit_https_direct_transport_used(
+    app_handle: Option<&AppHandle>,
+    repo_path: &str,
+    remote_name: &str,
+    operation: &str,
+    decision_reason: crate::services::ssh_config::TransportDecisionReason,
+) {
+    let fallback_occurred = decision_reason
+        == crate::services::ssh_config::TransportDecisionReason::NoSshCredentialsUsingHttpsFallback;
+    let fallback_reason = Some(
+        if fallback_occurred {
+            "no_ssh_credentials"
+        } else {
+            "explicit_https_profile_policy"
+        }
+        .to_string(),
+    );
+    emit_remote_transport_used(
+        app_handle,
+        RemoteTransportUsedEvent::new(
+            repo_path,
+            remote_name,
+            operation,
+            "https",
+            fallback_occurred,
+            fallback_reason,
+            decision_reason,
+        ),
+    );
+}
 
 /// The sink that turns a transfer snapshot into the `operation-progress` event
 /// `src/services/progress.service.ts` listens for.
@@ -231,6 +314,10 @@ pub async fn get_remotes(path: String) -> Result<Vec<Remote>> {
 /// the wrong host in the ordinary fork layout, which is the same reason
 /// `get_pull_remote` and `get_push_remote` exist. `for_push` judges the
 /// remote's `pushurl` when it has one, which is where a push really goes.
+///
+/// For SSH remotes, `guard_remote` / `guard_push_remote` also revalidate the
+/// post-expansion `HostName` and `ProxyJump` hops from `~/.ssh/config` against
+/// `remote_allowlist` before any `git`/OpenSSH subprocess is spawned.
 ///
 /// Offline mode used to short-circuit here to `guard_remote(path, None)`, on
 /// the belief that it "refuses everything" so naming the remote was wasted
@@ -488,29 +575,55 @@ pub(crate) fn run_git_network_command(
     Ok(output)
 }
 
-/// Configure a `git` CLI subprocess for non-interactive OpenSSH execution.
+/// Configure a `git` CLI subprocess for non-interactive OpenSSH execution,
+/// optionally binding an explicit private key via
+/// [`crate::services::ssh_config::build_safe_ssh_command`].
 ///
-/// Always redirects `stdin` to null so SSH cannot hang waiting for interactive
-/// prompts. Sets `GIT_SSH_COMMAND="ssh -o BatchMode=yes"` only when the user
-/// has neither `GIT_SSH_COMMAND` in the environment nor `core.sshCommand` in
-/// Git config, preserving custom SSH commands intact.
-pub(crate) fn configure_ssh_non_interactive(
+/// Always redirects `stdin` to null and never overrides user-configured
+/// `GIT_SSH_COMMAND` or `core.sshCommand`.
+pub(crate) fn configure_ssh_non_interactive_with_key(
     cmd: &mut crate::utils::GitCommand,
     repo_path: Option<&Path>,
-) {
+    key_path: Option<&Path>,
+) -> Result<()> {
     let has_env_git_ssh_command = std::env::var_os("GIT_SSH_COMMAND").is_some();
-    configure_ssh_non_interactive_with_env(cmd, repo_path, has_env_git_ssh_command);
+    configure_ssh_non_interactive_with_env_and_key(
+        cmd,
+        repo_path,
+        key_path,
+        has_env_git_ssh_command,
+    )
 }
 
+#[cfg(test)]
 fn configure_ssh_non_interactive_with_env(
     cmd: &mut crate::utils::GitCommand,
     repo_path: Option<&Path>,
     has_env_git_ssh_command: bool,
 ) {
+    configure_ssh_non_interactive_with_env_and_key(cmd, repo_path, None, has_env_git_ssh_command)
+        .expect("configuring non-interactive SSH without key path is infallible");
+}
+
+fn configure_ssh_non_interactive_with_env_and_key(
+    cmd: &mut crate::utils::GitCommand,
+    repo_path: Option<&Path>,
+    key_path: Option<&Path>,
+    has_env_git_ssh_command: bool,
+) -> Result<()> {
     cmd.stdin(std::process::Stdio::null());
     if !has_env_git_ssh_command && !crate::services::ssh_config::has_core_ssh_command(repo_path) {
-        cmd.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
+        match key_path {
+            Some(path) => {
+                let safe_cmd = crate::services::ssh_config::build_safe_ssh_command(path)?;
+                cmd.env("GIT_SSH_COMMAND", safe_cmd);
+            }
+            None => {
+                cmd.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
+            }
+        }
     }
+    Ok(())
 }
 
 /// Await a spawned remote operation under `timeout`, without abandoning it.

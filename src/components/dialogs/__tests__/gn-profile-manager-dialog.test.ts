@@ -2458,4 +2458,86 @@ describe('gn-profile-manager-dialog', () => {
       expect(toasts.some(t => t.type === 'error')).to.be.true
     })
   })
+
+  // ── SSH Transport Preferences ──────────────────────────────────────────
+  describe('SSH transport preferences', () => {
+    it('renders Default Transport Policy and Default SSH Key without an sshHostAlias input, and preserves sshHostAlias on save', async () => {
+      const profileWithAlias = makeProfile({
+        id: 'profile-ssh',
+        name: 'SSH Work',
+        sshKeyPath: '/home/user/.ssh/id_work',
+        sshHostAlias: 'github-work',
+        defaultTransportMode: 'sshOnly',
+      })
+
+      mockInvoke = async (command: string, args?: unknown) => {
+        switch (command) {
+          case 'get_unified_profiles_config':
+            return { version: 3, profiles: [profileWithAlias], accounts: testAccounts, repositoryAssignments: {} }
+          case 'get_migration_backup_info':
+            return { hasBackup: false, backupDate: null, profilesCount: null, accountsCount: null }
+          case 'get_ssh_keys':
+            return [
+              {
+                name: 'id_work',
+                path: '/home/user/.ssh/id_work',
+                publicPath: '/home/user/.ssh/id_work.pub',
+                keyType: 'ed25519',
+                fingerprint: null,
+                comment: null,
+                publicKey: null,
+              },
+              {
+                name: 'id_personal',
+                path: '/home/user/.ssh/id_personal',
+                publicPath: '/home/user/.ssh/id_personal.pub',
+                keyType: 'ed25519',
+                fingerprint: null,
+                comment: null,
+                publicKey: null,
+              },
+            ]
+          case 'save_unified_profile':
+            return { profile: (args as { profile: UnifiedProfile }).profile, failedRepositories: [] }
+          default:
+            return null
+        }
+      }
+      unifiedProfileStore.getState().setConfig({ version: 3, profiles: [profileWithAlias], accounts: testAccounts, repositoryAssignments: {} })
+
+      const el = await renderDialog()
+      ;(el.shadowRoot!.querySelectorAll('.profile-item')[0] as HTMLElement).click()
+      await el.updateComplete
+
+      const policySelect = el.shadowRoot!.querySelector('#profile-transport-policy') as HTMLSelectElement
+      const sshKeySelect = el.shadowRoot!.querySelector('#profile-ssh-key') as HTMLSelectElement
+      expect(policySelect).to.not.be.null
+      expect(sshKeySelect).to.not.be.null
+      expect(policySelect.value).to.equal('sshOnly')
+      expect(sshKeySelect.value).to.equal('/home/user/.ssh/id_work')
+      // Must NOT expose a no-op SSH Host Alias input in Issue #40
+      const aliasInput = Array.from(el.shadowRoot!.querySelectorAll('input')).find(
+        inp => inp.id.toLowerCase().includes('alias') || inp.placeholder.toLowerCase().includes('alias'),
+      )
+      expect(aliasInput).to.be.undefined
+
+      // Change SSH key and save
+      sshKeySelect.value = '/home/user/.ssh/id_personal'
+      sshKeySelect.dispatchEvent(new Event('change', { bubbles: true }))
+      await el.updateComplete
+
+      clearHistory()
+      const saveBtn = Array.from(el.shadowRoot!.querySelectorAll('.dialog-footer .btn-primary')).find(btn => btn.textContent?.trim().includes('Save Profile')) as HTMLButtonElement
+      saveBtn.click()
+      await new Promise(r => setTimeout(r, 100))
+      await el.updateComplete
+
+      const saveCalls = findCommands('save_unified_profile')
+      expect(saveCalls.length).to.equal(1)
+      const savedProfile = (saveCalls[0].args as { profile: UnifiedProfile }).profile
+      expect(savedProfile.defaultTransportMode).to.equal('sshOnly')
+      expect(savedProfile.sshKeyPath).to.equal('/home/user/.ssh/id_personal')
+      expect(savedProfile.sshHostAlias).to.equal('github-work')
+    })
+  })
 })

@@ -487,6 +487,7 @@ mod tests {
             None,
             Some(past),
             TransferMonitor::disabled(),
+            None,
         )
         .expect_err("fetching a remote that does not exist must fail");
 
@@ -532,6 +533,7 @@ mod tests {
             None,
             None,
             TransferMonitor::disabled(),
+            None,
         )
         .expect("fixture fetch");
 
@@ -573,6 +575,7 @@ mod tests {
             None,
             deadline,
             monitor,
+            None,
         )
     }
 
@@ -620,6 +623,7 @@ mod tests {
             None,
             None,
             TransferMonitor::disabled(),
+            None,
         )
         .expect("pre-fetch");
         let before = local.head_oid();
@@ -691,6 +695,7 @@ mod tests {
             None,
             None,
             TransferMonitor::disabled(),
+            None,
         )
     }
 
@@ -2052,6 +2057,7 @@ mod tests {
             false,
             None,
             TransferMonitor::disabled(),
+            None,
         )
         .expect("push should succeed");
 
@@ -2087,6 +2093,7 @@ mod tests {
             false,
             None,
             TransferMonitor::disabled(),
+            None,
         )
         .expect("first push should succeed");
         assert_eq!(
@@ -2113,6 +2120,7 @@ mod tests {
             false,
             None,
             TransferMonitor::disabled(),
+            None,
         )
         .expect("second push should succeed");
 
@@ -2146,6 +2154,7 @@ mod tests {
             false,
             None,
             TransferMonitor::disabled(),
+            None,
         )
         .expect("first push should succeed");
         assert_eq!(
@@ -2163,6 +2172,7 @@ mod tests {
             false,
             None,
             TransferMonitor::disabled(),
+            None,
         )
         .expect("second push should succeed");
 
@@ -2198,6 +2208,7 @@ mod tests {
             false,
             false,
             None,
+            None,
         );
         assert!(result.is_err(), "pre-push exit 1 must abort the push");
         assert!(result.unwrap_err().contains("prepush-denied"));
@@ -2232,6 +2243,7 @@ mod tests {
             false,
             false,
             false,
+            None,
             None,
         )
         .unwrap();
@@ -2687,7 +2699,7 @@ mod tests {
     #[tokio::test]
     async fn test_fetch_single_remote_not_found() {
         let repo = TestRepo::with_initial_commit();
-        let result = fetch_single_remote(&repo.path_str(), "nonexistent", false, false, None);
+        let result = fetch_single_remote(&repo.path_str(), "nonexistent", false, false, None, None);
 
         assert!(result.is_err());
     }
@@ -2702,6 +2714,7 @@ mod tests {
             false,
             false,
             false,
+            None,
             None,
         );
 
@@ -2727,6 +2740,7 @@ mod tests {
             false,
             false,
             false,
+            None,
             None,
         );
 
@@ -2877,8 +2891,16 @@ mod tests {
         let (monitor, token, events) = cancellable_monitor("op-1");
         token.cancel();
 
-        let err = fetch_internal(&local.path_str(), "origin", false, None, None, monitor)
-            .expect_err("a cancelled fetch must not succeed");
+        let err = fetch_internal(
+            &local.path_str(),
+            "origin",
+            false,
+            None,
+            None,
+            monitor,
+            None,
+        )
+        .expect_err("a cancelled fetch must not succeed");
 
         assert!(matches!(err, GitdudaError::OperationCancelled));
         assert!(
@@ -2906,6 +2928,7 @@ mod tests {
             false,
             None,
             monitor,
+            None,
         )
         .expect_err("a cancelled push must not succeed");
 
@@ -3283,32 +3306,259 @@ remote: Enumerating objects: 5, done.
         );
     }
 
+    fn write_ssh_key_fixture(path: &std::path::Path) {
+        std::fs::write(path, b"dummy-private-key").expect("write test key");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+                .expect("chmod 600 test key");
+        }
+    }
+
     #[test]
-    fn select_ssh_fetch_transport_chooses_expected_strategy() {
+    fn configure_ssh_non_interactive_with_key_injects_safe_command() {
+        let repo = TestRepo::with_initial_commit();
+        let key_path = repo.path.join("id_ed25519_custom");
+        write_ssh_key_fixture(&key_path);
+
+        let mut cmd = create_command("git");
+        configure_ssh_non_interactive_with_env_and_key(
+            &mut cmd,
+            Some(&repo.path),
+            Some(&key_path),
+            false,
+        )
+        .expect("valid key path should configure GIT_SSH_COMMAND");
+
+        let expected = crate::services::ssh_config::build_safe_ssh_command(&key_path).unwrap();
+        let ssh_env = cmd
+            .get_envs()
+            .find(|(k, _)| *k == std::ffi::OsStr::new("GIT_SSH_COMMAND"))
+            .and_then(|(_, v)| v.and_then(|s| s.to_str()));
+        assert_eq!(ssh_env, Some(expected.as_str()));
+    }
+
+    #[test]
+    fn configure_ssh_non_interactive_with_key_preserves_env_git_ssh_command() {
+        let repo = TestRepo::with_initial_commit();
+        let key_path = repo.path.join("id_ed25519_custom");
+        write_ssh_key_fixture(&key_path);
+
+        let mut cmd = create_command("git");
+        configure_ssh_non_interactive_with_env_and_key(
+            &mut cmd,
+            Some(&repo.path),
+            Some(&key_path),
+            true,
+        )
+        .expect("existing env GIT_SSH_COMMAND must short-circuit cleanly");
+
+        let ssh_env = cmd
+            .get_envs()
+            .find(|(k, _)| *k == std::ffi::OsStr::new("GIT_SSH_COMMAND"));
+        assert!(
+            ssh_env.is_none(),
+            "existing GIT_SSH_COMMAND in environment must not be overridden"
+        );
+    }
+
+    #[test]
+    fn configure_ssh_non_interactive_with_key_preserves_core_ssh_command() {
+        let repo = TestRepo::with_initial_commit();
+        repo.repo()
+            .config()
+            .unwrap()
+            .set_str(
+                "core.sshCommand",
+                "ssh -i /custom/key -o IdentitiesOnly=yes",
+            )
+            .unwrap();
+        let key_path = repo.path.join("id_ed25519_custom");
+        write_ssh_key_fixture(&key_path);
+
+        let mut cmd = create_command("git");
+        configure_ssh_non_interactive_with_env_and_key(
+            &mut cmd,
+            Some(&repo.path),
+            Some(&key_path),
+            false,
+        )
+        .expect("repo core.sshCommand must short-circuit cleanly");
+
+        let ssh_env = cmd
+            .get_envs()
+            .find(|(k, _)| *k == std::ffi::OsStr::new("GIT_SSH_COMMAND"));
+        assert!(
+            ssh_env.is_none(),
+            "user-configured core.sshCommand must not be overridden when key_path is provided"
+        );
+    }
+
+    #[test]
+    fn configure_ssh_non_interactive_with_key_rejects_unsafe_key_path() {
+        let repo = TestRepo::with_initial_commit();
+        let mut cmd = create_command("git");
+
+        let err = configure_ssh_non_interactive_with_env_and_key(
+            &mut cmd,
+            Some(&repo.path),
+            Some(std::path::Path::new(".ssh/relative_key")),
+            false,
+        )
+        .expect_err("relative key path must be rejected");
+        assert!(matches!(err, GitdudaError::OperationFailed(_)));
+    }
+
+    #[test]
+    fn unified_transport_plan_enforces_ssh_only_and_fail_closed_classification() {
+        let tmp = tempfile::tempdir().unwrap();
+        let key_path = tmp.path().join("id_ed25519_policy");
+        std::fs::write(&key_path, "dummy-private-key").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+
+        let (ssh_only_plan, reason) = crate::services::ssh_config::resolve_transport_plan(
+            None,
+            "git@github.com:org/repo.git",
+            crate::models::RemoteTransportPolicy::SshOnly,
+            Some(&key_path),
+            true,
+        )
+        .unwrap();
         assert_eq!(
-            select_ssh_fetch_transport(true, true, true),
-            SshFetchTransportPlan::SshFirstWithHttpsFallback
+            ssh_only_plan,
+            crate::services::ssh_config::TransportPlan::SshOnly {
+                ssh_key_path: Some(key_path.clone()),
+            }
         );
         assert_eq!(
-            select_ssh_fetch_transport(false, true, true),
-            SshFetchTransportPlan::HttpsFallbackDirect
+            reason,
+            crate::services::ssh_config::TransportDecisionReason::ExplicitSshOnlyPolicy
         );
-        assert_eq!(
-            select_ssh_fetch_transport(true, false, true),
-            SshFetchTransportPlan::SshOnly
+
+        let (auto_plan, _) = crate::services::ssh_config::resolve_transport_plan(
+            None,
+            "git@github.com:org/repo.git",
+            crate::models::RemoteTransportPolicy::Auto,
+            Some(&key_path),
+            true,
+        )
+        .unwrap();
+        assert!(matches!(
+            auto_plan,
+            crate::services::ssh_config::TransportPlan::SshFirstWithHttpsFallback {
+                canonical_https_url,
+                ..
+            } if canonical_https_url == "https://github.com/org/repo.git"
+        ));
+
+        assert!(crate::services::ssh_config::classify_ssh_failure(
+            "git@github.com: Permission denied (publickey)."
+        )
+        .allows_https_fallback());
+        assert!(!crate::services::ssh_config::classify_ssh_failure(
+            "Host key verification failed.\r\nPermission denied (publickey)."
+        )
+        .allows_https_fallback());
+        assert!(!crate::services::ssh_config::classify_ssh_failure(
+            "Permissions 0644 for '/tmp/id_rsa' are too open."
+        )
+        .allows_https_fallback());
+        assert!(!crate::services::ssh_config::classify_ssh_failure(
+            "Enter passphrase for key '/tmp/id_rsa':"
+        )
+        .allows_https_fallback());
+    }
+
+    #[test]
+    fn expand_contract_push_and_fetch_with_ssh_key_rejects_unsafe_key_and_injects_safe_command() {
+        let repo = TestRepo::with_initial_commit();
+        let tmp = tempfile::tempdir().unwrap();
+        let key_path = tmp.path().join("id_ed25519_push");
+        std::fs::write(&key_path, "dummy-private-key").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+
+        let cmd = build_push_cli_command_with_ssh_key(
+            &repo.path_str(),
+            "origin",
+            "main",
+            false,
+            false,
+            false,
+            false,
+            Some("ghp_secret_must_not_leak"),
+            Some("git@github.com:org/repo.git"),
+            None,
+            Some(&key_path),
+        )
+        .unwrap();
+
+        assert!(cmd
+            .get_envs()
+            .find(|(k, _)| *k == std::ffi::OsStr::new("GITDUDA_GIT_TOKEN"))
+            .is_none());
+        if std::env::var_os("GIT_SSH_COMMAND").is_none() {
+            let ssh_cmd = cmd
+                .get_envs()
+                .find(|(k, _)| *k == std::ffi::OsStr::new("GIT_SSH_COMMAND"))
+                .and_then(|(_, v)| v.and_then(|s| s.to_str()))
+                .expect("GIT_SSH_COMMAND must be set when no user override exists");
+            assert!(ssh_cmd.contains("IdentitiesOnly=yes"));
+            assert!(ssh_cmd.contains("BatchMode=yes"));
+        }
+
+        let bad_push_cmd = build_push_cli_command_with_ssh_key(
+            &repo.path_str(),
+            "origin",
+            "main",
+            false,
+            false,
+            false,
+            false,
+            None,
+            Some("git@github.com:org/repo.git"),
+            None,
+            Some(std::path::Path::new(".ssh/relative_key")),
         );
-        assert_eq!(
-            select_ssh_fetch_transport(true, true, false),
-            SshFetchTransportPlan::SshOnly
-        );
-        assert_eq!(
-            select_ssh_fetch_transport(false, false, true),
-            SshFetchTransportPlan::SshOnly
-        );
-        assert_eq!(
-            select_ssh_fetch_transport(false, true, false),
-            SshFetchTransportPlan::SshOnly
-        );
+        assert!(matches!(
+            bad_push_cmd,
+            Err(GitdudaError::OperationFailed(_))
+        ));
+
+        let bad_push = push_via_cli_with_ssh_key(
+            &repo.path_str(),
+            "origin",
+            "main",
+            false,
+            false,
+            false,
+            false,
+            None,
+            &TransferMonitor::disabled(),
+            Some(std::path::Path::new(".ssh/relative_key")),
+        )
+        .expect_err("relative SSH key path must fail closed before spawning git push");
+        assert!(matches!(bad_push, GitdudaError::OperationFailed(_)));
+
+        let bad_fetch = fetch_via_cli(
+            &repo.path_str(),
+            "origin",
+            false,
+            false,
+            Some(std::path::Path::new(".ssh/relative_key")),
+            None,
+            &TransferMonitor::disabled(),
+        )
+        .expect_err("relative SSH key path must fail closed before spawning git fetch");
+        assert!(matches!(bad_fetch, GitdudaError::OperationFailed(_)));
     }
 
     #[test]
@@ -3528,5 +3778,69 @@ remote: Enumerating objects: 5, done.
             .expect_err("allowlist must block canonical HTTPS host not on the list");
             assert!(matches!(err, GitdudaError::NetworkBlocked(_)));
         }
+    }
+
+    #[test]
+    fn remote_transport_used_event_serializes_camel_case_without_secrets() {
+        let event = RemoteTransportUsedEvent::new(
+            "/tmp/example-repo",
+            "origin",
+            "push",
+            "https",
+            true,
+            Some("publickey_denied".to_string()),
+            crate::services::ssh_config::TransportDecisionReason::ProfileSshKey,
+        );
+
+        let value = serde_json::to_value(&event).expect("RemoteTransportUsedEvent must serialize");
+        let obj = value
+            .as_object()
+            .expect("serialized event must be a JSON object");
+
+        assert_eq!(
+            obj.get("repoPath").and_then(|v| v.as_str()),
+            Some("/tmp/example-repo")
+        );
+        assert_eq!(
+            obj.get("remoteName").and_then(|v| v.as_str()),
+            Some("origin")
+        );
+        assert_eq!(obj.get("operation").and_then(|v| v.as_str()), Some("push"));
+        assert_eq!(
+            obj.get("effectiveTransport").and_then(|v| v.as_str()),
+            Some("https")
+        );
+        assert_eq!(
+            obj.get("fallbackOccurred").and_then(|v| v.as_bool()),
+            Some(true)
+        );
+        assert_eq!(
+            obj.get("fallbackReason").and_then(|v| v.as_str()),
+            Some("publickey_denied")
+        );
+        assert_eq!(
+            obj.get("decisionReason").and_then(|v| v.as_str()),
+            Some("profileSshKey")
+        );
+        assert!(obj.get("timestampMs").and_then(|v| v.as_u64()).is_some());
+
+        let expected_keys: std::collections::BTreeSet<&str> = [
+            "repoPath",
+            "remoteName",
+            "operation",
+            "effectiveTransport",
+            "fallbackOccurred",
+            "fallbackReason",
+            "decisionReason",
+            "timestampMs",
+        ]
+        .into_iter()
+        .collect();
+        let actual_keys: std::collections::BTreeSet<&str> =
+            obj.keys().map(|k| k.as_str()).collect();
+        assert_eq!(
+            actual_keys, expected_keys,
+            "RemoteTransportUsedEvent must expose only structured metadata fields without secrets or raw stderr"
+        );
     }
 }

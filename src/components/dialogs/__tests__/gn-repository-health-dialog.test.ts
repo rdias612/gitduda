@@ -2,6 +2,7 @@
 import { expect, fixture, html } from '@open-wc/testing'
 import '../gn-repository-health-dialog.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
+import { clearTransportTelemetry, recordTransportEvent } from '../../../services/transport-telemetry.service.ts'
 import { releaseMaintenance, resetMaintenanceLocks, tryAcquireMaintenance } from '../../../utils/maintenance-confirms.ts'
 import { releaseRefOp, tryAcquireRefOp } from '../../../utils/ref-lock.ts'
 import type { GnRepositoryHealthDialog } from '../gn-repository-health-dialog.ts'
@@ -480,5 +481,109 @@ describe('gn-repository-health-dialog compact layout', () => {
     releaseRefOp(REPO_PATH)
     await el.updateComplete
     expect(card(/Garbage Collection/).disabled).to.equal(false)
+  })
+})
+
+describe('gn-repository-health-dialog transport inspector', () => {
+  beforeEach(() => {
+    resetMaintenanceLocks()
+    clearTransportTelemetry()
+    invokeHistory.length = 0
+  })
+
+  afterEach(() => {
+    resetMaintenanceLocks()
+    clearTransportTelemetry()
+    mockInvoke = defaultMockInvoke
+  })
+
+  it('displays read-only transport inspection, updates reactively on telemetry events, and dispatches open-remote-dialog for pinnedRepoPath', async () => {
+    mockInvoke = async (command: string) => {
+      if (command === 'plugin:notification|is_permission_granted') return false
+      if (command === 'get_repository_stats') return { count: 100, loose: 5, sizeKb: 512 }
+      if (command === 'get_pack_info') return { packCount: 1, packSizeKb: 256 }
+      if (command === 'get_branches' || command === 'get_tags' || command === 'get_stashes') return []
+      if (command === 'get_repo_stats') return { totalCommits: 10, totalContributors: 2, firstCommitDate: 0, latestCommitDate: 0 }
+      if (command === 'get_remotes') {
+        return [{ name: 'origin', url: 'git@github-work:acme/repo.git', pushUrl: null }]
+      }
+      if (command === 'inspect_remote_transport') {
+        return {
+          remoteName: 'origin',
+          remoteUrl: 'git@github-work:acme/repo.git',
+          pushUrl: null,
+          hasSeparatePushUrl: false,
+          protocol: 'ssh',
+          effectiveTransport: 'ssh',
+          policy: 'auto',
+          credentialSource: 'profile-ssh-key',
+          decisionReason: 'profileSshKey',
+          sshHostDetails: { alias: 'github-work', hostname: 'github.com', port: 22, user: 'git', proxyJump: null },
+          effectiveSshKeyPath: '/home/user/.ssh/id_work',
+          canonicalHttpsUrl: 'https://github.com/acme/repo.git',
+          suggestedSshUrl: null,
+          profileSshHostAlias: 'github-work',
+          fallbackAvailable: true,
+          blockingError: null,
+        }
+      }
+      return null
+    }
+
+    const el = await render()
+    await new Promise(r => setTimeout(r, 20))
+    await el.updateComplete
+
+    const section = el.shadowRoot!.querySelector('.transport-section')
+    expect(section).to.not.be.null
+    expect(section!.textContent).to.include('Remote Transport & Effective Auth')
+    expect(section!.textContent).to.include('origin (SSH)')
+    expect(section!.textContent).to.include('Profile SSH Key')
+    expect(section!.textContent).to.include('github-work → github.com:22')
+
+    // Simulate live repositoryPath switch (Ctrl+Tab): dialog stays pinned to REPO_PATH
+    el.repositoryPath = '/other/repo'
+    await el.updateComplete
+
+    recordTransportEvent({
+      repoPath: REPO_PATH,
+      remoteName: 'origin',
+      operation: 'fetch',
+      effectiveTransport: 'https',
+      fallbackOccurred: true,
+      fallbackReason: 'publickey_denied',
+      decisionReason: 'noSshCredentialsUsingHttpsFallback',
+      timestampMs: Date.now(),
+    })
+    await el.updateComplete
+
+    expect(section!.querySelector('.transport-fallback-badge')?.textContent).to.include('Fallback')
+    expect(section!.textContent).to.include('SSH key rejected (publickey)')
+
+    const openRemoteEvents: Array<{ repoPath?: string }> = []
+    const onOpenRemote = (e: Event) => {
+      openRemoteEvents.push((e as CustomEvent<{ repoPath?: string }>).detail)
+    }
+    window.addEventListener('open-remote-dialog', onOpenRemote)
+    try {
+      const manageBtn = section!.querySelector('.transport-manage-btn') as HTMLButtonElement
+      manageBtn.click()
+      expect(openRemoteEvents).to.deep.equal([{ repoPath: REPO_PATH }])
+    } finally {
+      window.removeEventListener('open-remote-dialog', onOpenRemote)
+    }
+
+    // Disconnecting unsubscribes from telemetry without throwing on subsequent events
+    el.remove()
+    recordTransportEvent({
+      repoPath: REPO_PATH,
+      remoteName: 'origin',
+      operation: 'push',
+      effectiveTransport: 'ssh',
+      fallbackOccurred: false,
+      fallbackReason: null,
+      decisionReason: 'profileSshKey',
+      timestampMs: Date.now(),
+    })
   })
 })

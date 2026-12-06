@@ -2,7 +2,7 @@ import { css, html, LitElement } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
 import { showConfirm } from '../../services/dialog.service.ts'
 import * as gitService from '../../services/git.service.ts'
-import type { SshConfig, SshKey, SshTestResult } from '../../services/git.service.ts'
+import type { SshConfig, SshKey, SshKeyUsage, SshTestResult } from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import './gn-modal.ts'
@@ -97,6 +97,11 @@ export class GnSshDialog extends LitElement {
         background: var(--color-bg-hover);
       }
 
+      .btn-sm {
+        padding: 2px var(--spacing-sm);
+        font-size: var(--font-size-xs);
+      }
+
       .status-banner {
         display: flex;
         align-items: center;
@@ -175,6 +180,7 @@ export class GnSshDialog extends LitElement {
 
       .key-actions {
         display: flex;
+        align-items: center;
         gap: var(--spacing-xs);
       }
 
@@ -371,8 +377,9 @@ export class GnSshDialog extends LitElement {
   @state() private testing = false
   @state() private testResult: SshTestResult | null = null
 
-  // Copy state
+  // Copy & agent state
   @state() private copiedKey: string | null = null
+  @state() private addingKey: string | null = null
 
   async connectedCallback(): Promise<void> {
     super.connectedCallback()
@@ -424,6 +431,7 @@ export class GnSshDialog extends LitElement {
     this.testHost = ''
     this.testResult = null
     this.copiedKey = null
+    this.addingKey = null
     this.error = null
     this.activeTab = 'keys'
   }
@@ -486,13 +494,49 @@ export class GnSshDialog extends LitElement {
     }
   }
 
-  private async handleDeleteKey(key: SshKey): Promise<void> {
-    const confirmed = await showConfirm('Delete SSH Key', `Are you sure you want to delete the SSH key "${key.name}"?\n\nThis will delete both the private and public key files.`, 'warning')
-
-    if (!confirmed) return
+  private async handleAddToAgent(key: SshKey): Promise<void> {
+    if (this.addingKey) return
+    this.addingKey = key.path
+    this.error = null
 
     try {
-      const result = await gitService.deleteSshKey(key.name)
+      const result = await gitService.addKeyToAgent(key.path)
+      if (result.success) {
+        showToast(`Loaded "${key.name}" into ssh-agent`, 'success')
+      } else {
+        this.error = result.error?.message || `Failed to load "${key.name}" into ssh-agent`
+      }
+    } catch (e) {
+      this.error = e instanceof Error ? e.message : `Failed to load "${key.name}" into ssh-agent`
+    } finally {
+      this.addingKey = null
+    }
+  }
+
+  private async handleDeleteKey(key: SshKey): Promise<void> {
+    try {
+      const usageResult = await gitService.getSshKeyUsage(key.name)
+      const usage: SshKeyUsage = usageResult.data ?? { profiles: [], repositories: [] }
+      const hasUsage = usage.profiles.length > 0 || usage.repositories.length > 0
+
+      let confirmMessage = `Are you sure you want to delete the SSH key "${key.name}"?\n\nThis will delete both the private and public key files.`
+      if (hasUsage) {
+        const impactedSections: string[] = []
+        if (usage.profiles.length > 0) {
+          impactedSections.push(`Profiles:\n- ${usage.profiles.join('\n- ')}`)
+        }
+        if (usage.repositories.length > 0) {
+          impactedSections.push(`Repositories:\n- ${usage.repositories.join('\n- ')}`)
+        }
+        confirmMessage =
+          `The SSH key "${key.name}" is currently referenced by:\n\n${impactedSections.join('\n\n')}\n\n` +
+          `SSH operations for these items may fail after removal. Are you sure you want to delete both the private and public key files?`
+      }
+
+      const confirmed = await showConfirm('Delete SSH Key', confirmMessage, 'warning')
+      if (!confirmed) return
+
+      const result = await gitService.deleteSshKey(key.name, hasUsage)
 
       if (result.success) {
         showToast(`Deleted SSH key "${key.name}"`, 'success')
@@ -536,6 +580,14 @@ export class GnSshDialog extends LitElement {
                   <span class="key-type">${key.keyType}</span>
                 </span>
                 <div class="key-actions">
+                  <button
+                    class="btn btn-secondary btn-sm"
+                    title="Add key to ssh-agent"
+                    ?disabled=${this.addingKey !== null}
+                    @click=${() => this.handleAddToAgent(key)}
+                  >
+                    ${this.addingKey === key.path ? 'Adding...' : 'Add to ssh-agent'}
+                  </button>
                   <button class="btn-icon" title="Copy public key" @click=${() => this.handleCopyPublicKey(key)}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>

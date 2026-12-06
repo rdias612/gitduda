@@ -52,6 +52,7 @@ const IN_FLIGHT_FIELDS: Array<[string, string, unknown]> = [
   ['gn-lfs-dialog', 'pruning', true],
   ['gn-reflog-dialog', 'resetting', true],
   ['gn-remote-dialog', 'saving', true],
+  ['gn-remote-dialog', 'convertingRemote', 'origin'],
   ['gn-remote-dialog', 'pruningRemote', 'origin'],
   ['gn-remote-dialog', 'removingRemote', 'origin'],
   ['gn-remote-dialog', 'fetchingRemote', 'origin'],

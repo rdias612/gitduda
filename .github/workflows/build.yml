@@ -128,7 +128,7 @@ jobs:
       # Manual test builds use the platform's installer formats and skip signing.
       - name: Build Tauri app
         if: ${{ !inputs.release }}
-        run: npm run tauri build -- --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --no-sign
+        run: npm run tauri:build -- --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --no-sign
 
       # tauri-action creates the draft for the version in tauri.conf.json.
       # The manual trigger keeps publishing that draft from rebuilding its assets.

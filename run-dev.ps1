@@ -265,7 +265,7 @@ try {
 
     if ($Release) {
         Invoke-Step "Compilando release sem pacote (tauri build --no-bundle)..." {
-            npm run tauri '--' build --no-bundle
+            npm run tauri:build -- --no-bundle
         }
 
         $exePath = Join-Path $PSScriptRoot "src-tauri\target\release\gitduda.exe"

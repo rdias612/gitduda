@@ -1,6 +1,7 @@
 import { createStore } from 'zustand/vanilla'
 import type { GitflowFinishContext } from '../components/dialogs/gn-conflict-resolution-dialog.ts'
 import type { SearchDialogMode } from '../components/dialogs/gn-search-dialog.ts'
+import type { SettingsSection } from '../components/dialogs/gn-settings-dialog.ts'
 
 /**
  * Which overlay app-shell has on screen, and its open-time payload.
@@ -152,7 +153,7 @@ export interface ProfileManagerContext {
 }
 
 export interface SettingsDialogContext {
-  focusSection?: 'external-tools'
+  focusSection?: SettingsSection
 }
 
 /**

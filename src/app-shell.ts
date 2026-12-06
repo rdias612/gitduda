@@ -102,6 +102,7 @@ import type { GnReflogDialog } from './components/dialogs/gn-reflog-dialog.ts'
 import type { GnRemoteDialog } from './components/dialogs/gn-remote-dialog.ts'
 import type { GnRepositoryHealthDialog } from './components/dialogs/gn-repository-health-dialog.ts'
 import type { SearchDialogMode } from './components/dialogs/gn-search-dialog.ts'
+import type { SettingsSection } from './components/dialogs/gn-settings-dialog.ts'
 import { evictGraphCache, type CommitSelectedEvent, type GnGraphCanvas, type HistoryScope } from './components/graph/gn-graph-canvas.ts'
 import type { SearchFilter } from './components/toolbar/gn-search-bar.ts'
 import { buildPaletteCommands, type PaletteCommandHost } from './palette-commands.ts'
@@ -2548,6 +2549,9 @@ export class AppShell extends LitElement {
     window.addEventListener('reauthorize-github-workflows', this.handleReauthorizeGitHubWorkflows)
     window.addEventListener('force-delete-branch', this.handleForceDeleteBranch as EventListener)
     window.addEventListener('open-settings', this.handleOpenSettings)
+    window.addEventListener('open-ssh-dialog', this.handleOpenSshDialog)
+    window.addEventListener('open-remote-dialog', this.handleOpenRemoteDialog)
+    window.addEventListener('add-ssh-key-to-agent', this.handleAddSshKeyToAgent)
     window.addEventListener('open-git-config', this.handleOpenGitConfig)
     window.addEventListener('trigger-abort', this.handleTriggerAbort)
     window.addEventListener('force-push', this.handleForcePush)
@@ -2746,6 +2750,9 @@ export class AppShell extends LitElement {
     window.removeEventListener('reauthorize-github-workflows', this.handleReauthorizeGitHubWorkflows)
     window.removeEventListener('force-delete-branch', this.handleForceDeleteBranch as EventListener)
     window.removeEventListener('open-settings', this.handleOpenSettings)
+    window.removeEventListener('open-ssh-dialog', this.handleOpenSshDialog)
+    window.removeEventListener('open-remote-dialog', this.handleOpenRemoteDialog)
+    window.removeEventListener('add-ssh-key-to-agent', this.handleAddSshKeyToAgent)
     window.removeEventListener('open-git-config', this.handleOpenGitConfig)
     window.removeEventListener('trigger-abort', this.handleTriggerAbort)
     window.removeEventListener('force-push', this.handleForcePush)
@@ -4116,8 +4123,43 @@ export class AppShell extends LitElement {
     }
   }
 
-  private handleOpenSettings = (): void => {
-    dialogs.open('settings')
+  private handleOpenSettings = (e?: Event): void => {
+    const section = (e as CustomEvent<{ section?: SettingsSection }> | undefined)?.detail?.section
+    dialogs.open('settings', section ? { focusSection: section } : undefined)
+  }
+
+  private handleOpenSshDialog = (e: Event): void => {
+    const detail = (e as CustomEvent<{ repoPath?: string; remote?: string }>).detail
+    if (detail?.repoPath && !this.resolvePinnedRepo(detail.repoPath)) return
+    dialogs.open('ssh')
+  }
+
+  private handleOpenRemoteDialog = (e: Event): void => {
+    const detail = (e as CustomEvent<{ repoPath?: string; remote?: string }>).detail
+    const repoPath = this.resolvePinnedRepo(detail?.repoPath)
+    if (!repoPath) return
+    repositoryStore.getState().setActiveByPath(repoPath)
+    dialogs.open('remotes')
+  }
+
+  private handleAddSshKeyToAgent = async (e: Event): Promise<void> => {
+    const detail = (e as CustomEvent<{ repoPath?: string; keyPath?: string }>).detail
+    if (detail?.repoPath && !this.resolvePinnedRepo(detail.repoPath)) return
+
+    if (detail?.keyPath) {
+      try {
+        const result = await gitService.addKeyToAgent(detail.keyPath)
+        if (result.success) {
+          showToast('SSH key loaded into ssh-agent', 'success')
+          return
+        }
+        showToast(result.error?.message || 'Could not load SSH key into ssh-agent automatically', 'info')
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Could not load SSH key into ssh-agent automatically', 'info')
+      }
+    }
+
+    dialogs.open('ssh')
   }
 
   /** Unlisten for the webview's OS drag/drop events. */

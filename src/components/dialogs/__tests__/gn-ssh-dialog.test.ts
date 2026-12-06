@@ -7,13 +7,16 @@
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
-import type { SshConfig, SshKey } from '../../../services/git.service.ts'
+import type { SshConfig, SshKey, SshKeyUsage } from '../../../services/git.service.ts'
 import '../gn-ssh-dialog.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
 import type { GnSshDialog } from '../gn-ssh-dialog.ts'
 
 let failCommands: Set<string> = new Set()
 let mockKeys: SshKey[] = []
+let mockUsage: SshKeyUsage = { profiles: [], repositories: [] }
+let lastConfirmMessage = ''
+let lastDeleteArgs: { keyName?: string; force?: boolean } | null = null
 const mockConfig: SshConfig = {
   sshAvailable: true,
   sshVersion: 'OpenSSH_9.0',
@@ -23,9 +26,12 @@ const mockConfig: SshConfig = {
 
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 
-const mockInvoke: MockInvoke = async (command: string) => {
+const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
   if (command === 'plugin:notification|is_permission_granted') return false
-  if (command === 'plugin:dialog|message') return 'Ok'
+  if (command === 'plugin:dialog|message') {
+    lastConfirmMessage = (args as { message?: string } | undefined)?.message ?? ''
+    return 'Ok'
+  }
 
   if (failCommands.has(command)) {
     throw { code: 'COMMAND_ERROR', message: `${command} failed` }
@@ -36,7 +42,10 @@ const mockInvoke: MockInvoke = async (command: string) => {
       return mockConfig
     case 'get_ssh_keys':
       return mockKeys
+    case 'get_ssh_key_usage':
+      return mockUsage
     case 'delete_ssh_key':
+      lastDeleteArgs = (args as { keyName?: string; force?: boolean } | undefined) ?? null
       mockKeys = []
       return null
     default:
@@ -51,6 +60,9 @@ const mockInvoke: MockInvoke = async (command: string) => {
 describe('gn-ssh-dialog', () => {
   beforeEach(() => {
     failCommands = new Set()
+    mockUsage = { profiles: [], repositories: [] }
+    lastConfirmMessage = ''
+    lastDeleteArgs = null
     mockKeys = [
       {
         name: 'id_ed25519',
@@ -119,7 +131,28 @@ describe('gn-ssh-dialog', () => {
     }
     await internal.handleDeleteKey(mockKeys[0])
 
+    expect(lastDeleteArgs).to.deep.equal({ keyName: 'id_ed25519', force: false })
     const toasts = uiStore.getState().toasts
     expect(toasts.some(t => t.type === 'success' && t.message.includes('id_ed25519'))).to.be.true
+  })
+
+  it('lists impacted profiles and repositories and passes force=true when deleting a key in use', async () => {
+    mockUsage = {
+      profiles: ['Work Profile'],
+      repositories: ['/repos/service-api'],
+    }
+
+    const el = await fixture<GnSshDialog>(html`<gn-ssh-dialog ?open=${true}></gn-ssh-dialog>`)
+    await new Promise(r => setTimeout(r, 20))
+    await el.updateComplete
+
+    const internal = el as unknown as {
+      handleDeleteKey: (key: SshKey) => Promise<void>
+    }
+    await internal.handleDeleteKey(mockKeys[0])
+
+    expect(lastConfirmMessage).to.include('Work Profile')
+    expect(lastConfirmMessage).to.include('/repos/service-api')
+    expect(lastDeleteArgs).to.deep.equal({ keyName: 'id_ed25519', force: true })
   })
 })

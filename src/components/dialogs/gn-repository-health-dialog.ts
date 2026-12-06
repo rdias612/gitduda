@@ -4,12 +4,15 @@
  */
 
 import { localized } from '@lit/localize'
-import { css, html, LitElement, type TemplateResult } from 'lit'
+import { css, html, LitElement, nothing, type TemplateResult } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
 import { getAppLocale } from '../../i18n/index.ts'
 import * as gitService from '../../services/git.service.ts'
+import type { EffectiveCredentialSource, RemoteTransportResolution, RemoteTransportUsedEvent } from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
+import { formatFallbackReason, getRepoTransportEvents, subscribeTransportTelemetry } from '../../services/transport-telemetry.service.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
+import type { RemoteTransportPolicy } from '../../types/unified-profile.types.ts'
 import { confirmGarbageCollection, confirmPrune, isMaintenanceBlocked, isMaintenanceRunning, releaseMaintenance, summariseFsck, tryAcquireMaintenance, tryAcquireMaintenanceReadOnly } from '../../utils/maintenance-confirms.ts'
 import { subscribeRefOps, warnRepositoryBusy } from '../../utils/ref-lock.ts'
 
@@ -565,12 +568,112 @@ export class GnRepositoryHealthDialog extends LitElement {
         animation: spin 0.85s linear infinite;
       }
 
+      .transport-card {
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-xs);
+        padding: 10px 12px;
+        background: var(--color-bg-primary);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+      }
+
+      .transport-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px 12px;
+      }
+
+      .transport-field {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        min-width: 0;
+      }
+
+      .transport-label {
+        font-size: 10px;
+        font-weight: var(--font-weight-medium);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--color-text-secondary);
+      }
+
+      .transport-value {
+        font-size: 12px;
+        color: var(--color-text-primary);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .transport-value.mono {
+        font-family: var(--font-family-mono);
+      }
+
+      .transport-error {
+        font-size: 11.5px;
+        color: var(--color-error);
+        padding-top: 2px;
+      }
+
+      .transport-telemetry {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--spacing-sm);
+        padding-top: 6px;
+        margin-top: 2px;
+        border-top: 1px solid var(--color-border);
+        font-size: 11.5px;
+        color: var(--color-text-secondary);
+      }
+
+      .transport-telemetry-text {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .transport-fallback-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 6px;
+        border-radius: var(--radius-full);
+        font-size: 10px;
+        font-weight: var(--font-weight-semibold);
+        background: var(--color-warning-bg);
+        color: var(--color-warning);
+        margin-right: 6px;
+      }
+
+      .transport-manage-btn {
+        padding: 3px 8px;
+        font-size: 11px;
+        font-weight: var(--font-weight-medium);
+        font-family: inherit;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+        background: var(--color-bg-tertiary);
+        color: var(--color-text-primary);
+        cursor: pointer;
+        white-space: nowrap;
+        transition: all var(--transition-fast);
+      }
+
+      .transport-manage-btn:hover {
+        background: var(--color-bg-hover);
+        border-color: var(--color-border-strong);
+      }
+
       @media (max-width: 680px) {
         .stats-grid {
           grid-template-columns: repeat(2, minmax(0, 1fr));
         }
 
-        .actions-grid {
+        .actions-grid,
+        .transport-grid {
           grid-template-columns: 1fr;
         }
       }
@@ -582,6 +685,8 @@ export class GnRepositoryHealthDialog extends LitElement {
   @state() private loading = false
   @state() private runningAction: string | null = null
   @state() private stats: HealthStats | null = null
+  @state() private primaryTransport: RemoteTransportResolution | null = null
+  @state() private recentTransportEvents: RemoteTransportUsedEvent[] = []
 
   /**
    * Repo captured when the dialog opened. app-shell recreates this element on
@@ -595,6 +700,7 @@ export class GnRepositoryHealthDialog extends LitElement {
    */
   private pinnedRepoPath = ''
   private unsubscribeRefOps?: () => void
+  private unsubscribeTransport?: () => void
   /** Bumped by the ref-lock subscription; read by `repositoryBusy` so Lit
    * re-renders when another surface claims or releases this repo. */
   @state() private refOpsVersion = 0
@@ -695,6 +801,11 @@ export class GnRepositoryHealthDialog extends LitElement {
       this.refOpsVersion++
     })
     this.pinnedRepoPath = this.repositoryPath
+    this.unsubscribeTransport = subscribeTransportTelemetry(() => {
+      if (this.pinnedRepoPath) {
+        this.recentTransportEvents = getRepoTransportEvents(this.pinnedRepoPath)
+      }
+    })
     await this.loadHealthStats()
   }
 
@@ -702,6 +813,8 @@ export class GnRepositoryHealthDialog extends LitElement {
     super.disconnectedCallback()
     this.unsubscribeRefOps?.()
     this.unsubscribeRefOps = undefined
+    this.unsubscribeTransport?.()
+    this.unsubscribeTransport = undefined
   }
 
   private async loadHealthStats(): Promise<void> {
@@ -710,16 +823,18 @@ export class GnRepositoryHealthDialog extends LitElement {
 
     this.loading = true
     this.stats = null
+    this.primaryTransport = null
 
     try {
       // Get repository statistics
-      const [countResult, packsResult, branchesResult, tagsResult, stashesResult, repoStatsResult] = await Promise.all([
+      const [countResult, packsResult, branchesResult, tagsResult, stashesResult, repoStatsResult, remotesResult] = await Promise.all([
         gitService.getRepositoryStats(targetRepo),
         gitService.getPackInfo(targetRepo),
         gitService.getBranches(targetRepo),
         gitService.getTags(targetRepo),
         gitService.getStashes(targetRepo),
         gitService.getRepoStats(targetRepo, 10000),
+        gitService.getRemotes(targetRepo).catch(() => ({ success: false as const, data: undefined })),
       ])
 
       if (targetRepo !== this.pinnedRepoPath) return
@@ -728,6 +843,24 @@ export class GnRepositoryHealthDialog extends LitElement {
         showToast(countResult.error?.message || packsResult.error?.message || 'Failed to load repository health information', 'error')
         return
       }
+
+      // Inspect primary remote transport (100% read-only local, zero network)
+      const remotes = remotesResult.success && Array.isArray(remotesResult.data) ? remotesResult.data : []
+      const primaryRemote = remotes.find(r => r.name === 'origin') ?? remotes[0]
+      let primaryTransport: RemoteTransportResolution | null = null
+      if (primaryRemote) {
+        try {
+          const transportResult = await gitService.inspectRemoteTransport(targetRepo, primaryRemote.name)
+          if (targetRepo !== this.pinnedRepoPath) return
+          if (transportResult.success && transportResult.data) {
+            primaryTransport = transportResult.data
+          }
+        } catch {
+          // Local transport inspection failure must not block health stats
+        }
+      }
+      this.primaryTransport = primaryTransport
+      this.recentTransportEvents = getRepoTransportEvents(targetRepo)
 
       // Calculate recommendations
       const recommendations: string[] = []
@@ -1080,6 +1213,110 @@ export class GnRepositoryHealthDialog extends LitElement {
     return 'All checks passed - no maintenance needed'
   }
 
+  private formatTransportPolicy(policy: RemoteTransportPolicy): string {
+    switch (policy) {
+      case 'sshOnly':
+        return 'SSH Only (Fail-Closed)'
+      case 'httpsProfile':
+        return 'Force Profile HTTPS'
+      default:
+        return 'Auto (SSH → Profile HTTPS)'
+    }
+  }
+
+  private formatCredentialSource(source: EffectiveCredentialSource): string {
+    switch (source) {
+      case 'repo-override-key':
+        return 'Repository Override SSH Key'
+      case 'profile-ssh-key':
+        return 'Profile SSH Key'
+      case 'ssh-config':
+        return '~/.ssh/config IdentityFile'
+      case 'ssh-agent':
+        return 'SSH Agent'
+      case 'default-key':
+        return 'Default SSH Key (~/.ssh)'
+      case 'manual-core-ssh-command':
+        return 'Manual core.sshCommand / GIT_SSH_COMMAND'
+      case 'https-profile-token':
+        return 'Profile HTTPS Token'
+      default:
+        return 'None / Unconfigured'
+    }
+  }
+
+  private handleManageRemotes(): void {
+    if (!this.pinnedRepoPath) return
+    window.dispatchEvent(new CustomEvent('open-remote-dialog', { detail: { repoPath: this.pinnedRepoPath } }))
+  }
+
+  private renderTransportSection() {
+    const transport = this.primaryTransport
+    const latestEvent = this.recentTransportEvents[0] ?? null
+    const aliasText = transport?.sshHostDetails
+      ? transport.sshHostDetails.hostname
+        ? `${transport.sshHostDetails.alias} → ${transport.sshHostDetails.hostname}${transport.sshHostDetails.port ? `:${transport.sshHostDetails.port}` : ''}`
+        : transport.sshHostDetails.alias
+      : null
+
+    return html`
+      <div class="section-block transport-section">
+        <div class="section-header">
+          <span class="section-title">Remote Transport & Effective Auth</span>
+          <span class="section-hint">Read-only local inspection</span>
+        </div>
+        <div class="transport-card">
+          ${transport
+            ? html`
+                <div class="transport-grid">
+                  <div class="transport-field">
+                    <span class="transport-label">Primary Remote</span>
+                    <span class="transport-value mono" title="${transport.remoteUrl}">${transport.remoteName} (${transport.protocol.toUpperCase()})</span>
+                  </div>
+                  <div class="transport-field">
+                    <span class="transport-label">Effective Policy</span>
+                    <span class="transport-value">${this.formatTransportPolicy(transport.policy)}</span>
+                  </div>
+                  <div class="transport-field">
+                    <span class="transport-label">Credential Source</span>
+                    <span class="transport-value" title="${transport.effectiveSshKeyPath ?? ''}">${this.formatCredentialSource(transport.credentialSource)}</span>
+                  </div>
+                  ${aliasText
+                    ? html`
+                        <div class="transport-field">
+                          <span class="transport-label">SSH Host Alias</span>
+                          <span class="transport-value mono" title="${aliasText}">${aliasText}</span>
+                        </div>
+                      `
+                    : html`
+                        <div class="transport-field">
+                          <span class="transport-label">Effective Transport</span>
+                          <span class="transport-value">${transport.effectiveTransport.toUpperCase()}</span>
+                        </div>
+                      `}
+                </div>
+                ${transport.blockingError ? html`<div class="transport-error">${transport.blockingError}</div>` : nothing}
+              `
+            : html`<div class="section-hint">No primary remote configured for transport inspection.</div>`}
+
+          <div class="transport-telemetry">
+            <div class="transport-telemetry-text">
+              ${latestEvent
+                ? html`
+                    ${latestEvent.fallbackOccurred
+                      ? html`<span class="transport-fallback-badge">Fallback</span>`
+                      : nothing}
+                    Last ${latestEvent.operation} on ${latestEvent.remoteName}: ${latestEvent.effectiveTransport.toUpperCase()}${latestEvent.fallbackOccurred ? ` (${formatFallbackReason(latestEvent.fallbackReason)})` : ''}
+                  `
+                : html`No fetch/pull/push transport events recorded in this session.`}
+            </div>
+            <button class="transport-manage-btn" @click=${() => this.handleManageRemotes()}>Manage Remotes</button>
+          </div>
+        </div>
+      </div>
+    `
+  }
+
   private renderStatTile(label: string, value: string | number | null, icon_: string, warning = false, warnThreshold: number | null = null): TemplateResult {
     const shown = value == null ? '—' : String(value)
     return html`
@@ -1140,6 +1377,7 @@ export class GnRepositoryHealthDialog extends LitElement {
             ${this.renderActionCard('prune', 'Prune Unreachable Objects', 'Remove orphaned objects not reachable from any ref', this.runPrune.bind(this), { destructive: true })}
           </div>
         </div>
+        ${this.renderTransportSection()}
       </div>
 
       <div class="footer">

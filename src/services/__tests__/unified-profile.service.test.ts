@@ -9,7 +9,15 @@
 import { expect } from '@open-wc/testing'
 import { unifiedProfileStore } from '../../stores/unified-profile.store.ts'
 import { createEmptyIntegrationAccount, generateId, PROFILE_COLORS, type IntegrationAccount, type UnifiedProfile } from '../../types/unified-profile.types.ts'
-import { applyUnifiedProfile, loadUnifiedProfiles, saveGlobalAccount, saveUnifiedProfile, updateGlobalAccountCachedUser } from '../unified-profile.service.ts'
+import {
+  applyUnifiedProfile,
+  getRepoTransportOverride,
+  loadUnifiedProfiles,
+  saveGlobalAccount,
+  saveUnifiedProfile,
+  setRepoTransportOverride,
+  updateGlobalAccountCachedUser,
+} from '../unified-profile.service.ts'
 
 // Mock Tauri API
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
@@ -527,5 +535,74 @@ describe('unified-profile.service - applyUnifiedProfile assignment sync', () => 
     await applyUnifiedProfile('/repo/a', 'p2')
 
     expect(unifiedProfileStore.getState().config).to.be.null
+  })
+})
+
+describe('unified-profile.service - repo transport override', () => {
+  beforeEach(() => {
+    unifiedProfileStore.getState().reset()
+    invokeHistory.length = 0
+    mockInvoke = async () => null
+  })
+
+  it('invokes get_repo_transport_override and returns null when unset', async () => {
+    mockInvoke = async command => {
+      if (command === 'get_repo_transport_override') {
+        return { policy: 'sshOnly', sshKeyPath: '/home/user/.ssh/id_work' }
+      }
+      return null
+    }
+
+    const result = await getRepoTransportOverride('/repo/a')
+    expect(result).to.deep.equal({ policy: 'sshOnly', sshKeyPath: '/home/user/.ssh/id_work' })
+    expect(invokeHistory[0]).to.deep.equal({
+      command: 'get_repo_transport_override',
+      args: { repoPath: '/repo/a' },
+    })
+  })
+
+  it('invokes set_repo_transport_override and updates store config', async () => {
+    unifiedProfileStore.getState().setConfig({
+      version: 3,
+      profiles: [],
+      accounts: [],
+      repositoryAssignments: {},
+    })
+
+    await setRepoTransportOverride('/repo/a', { policy: 'httpsProfile', sshKeyPath: null })
+
+    expect(invokeHistory[0]).to.deep.equal({
+      command: 'set_repo_transport_override',
+      args: {
+        repoPath: '/repo/a',
+        overrideConfig: { policy: 'httpsProfile', sshKeyPath: null },
+      },
+    })
+    expect(unifiedProfileStore.getState().config?.repositoryTransportOverrides?.['/repo/a']).to.deep.equal({
+      policy: 'httpsProfile',
+      sshKeyPath: null,
+    })
+  })
+
+  it('throws and does not mutate store when set_repo_transport_override fails', async () => {
+    unifiedProfileStore.getState().setConfig({
+      version: 3,
+      profiles: [],
+      accounts: [],
+      repositoryAssignments: {},
+    })
+    mockInvoke = async () => {
+      throw new Error('Invalid SSH key path')
+    }
+
+    let caught: Error | null = null
+    try {
+      await setRepoTransportOverride('/repo/a', { policy: 'sshOnly', sshKeyPath: 'bad;path' })
+    } catch (err) {
+      caught = err as Error
+    }
+
+    expect(caught?.message).to.equal('Invalid SSH key path')
+    expect(unifiedProfileStore.getState().config?.repositoryTransportOverrides).to.be.undefined
   })
 })

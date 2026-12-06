@@ -750,4 +750,42 @@ describe('unified-profile.store', () => {
       expect(counts.bitbucket).to.equal(0)
     })
   })
+
+  describe('setRepositoryTransportOverride', () => {
+    it('stores normalized override, preserves explicit auto policy, and removes empty override', () => {
+      const config = createMockConfig([createMockProfile('p1', 'Work')])
+      unifiedProfileStore.getState().setConfig(config)
+
+      unifiedProfileStore.getState().setRepositoryTransportOverride('/repo/a', {
+        policy: 'sshOnly',
+        sshKeyPath: '  ~/.ssh/id_work  ',
+      })
+      expect(unifiedProfileStore.getState().config?.repositoryTransportOverrides?.['/repo/a']).to.deep.equal({
+        policy: 'sshOnly',
+        sshKeyPath: '~/.ssh/id_work',
+      })
+
+      // Explicit 'auto' policy with no key must be preserved to allow overriding a profile's SshOnly
+      unifiedProfileStore.getState().setRepositoryTransportOverride('/repo/a', {
+        policy: 'auto',
+        sshKeyPath: '   ',
+      })
+      expect(unifiedProfileStore.getState().config?.repositoryTransportOverrides?.['/repo/a']).to.deep.equal({
+        policy: 'auto',
+        sshKeyPath: null,
+      })
+
+      // Clearing both policy and key removes the entry
+      unifiedProfileStore.getState().setRepositoryTransportOverride('/repo/a', {
+        policy: null,
+        sshKeyPath: null,
+      })
+      expect(unifiedProfileStore.getState().config?.repositoryTransportOverrides).to.not.have.property('/repo/a')
+    })
+
+    it('is a no-op when config is null', () => {
+      unifiedProfileStore.getState().setRepositoryTransportOverride('/repo/a', { policy: 'sshOnly', sshKeyPath: null })
+      expect(unifiedProfileStore.getState().config).to.be.null
+    })
+  })
 })

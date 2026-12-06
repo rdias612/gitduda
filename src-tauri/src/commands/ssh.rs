@@ -386,9 +386,10 @@ pub async fn test_ssh_connection(host: String) -> Result<SshTestResult> {
     let expected_pattern = target.expected_pattern;
 
     // Offline mode / remote allowlist. `ssh -T git@github.com` is an outbound
-    // connection, and the frontend gate already checks this command against the
-    // bare host it was given.
-    crate::services::security::guard_url(&host)?;
+    // connection; validate both the literal host (without the remote
+    // relative-path carve-out) and any `~/.ssh/config` `HostName`/`ProxyJump`
+    // expansion on the resolved SSH target before spawning `ssh`.
+    crate::services::security::guard_ssh_target(&host, &target.ssh_host)?;
 
     // Run ssh -T to test connection
     let mut command = create_command("ssh");
@@ -508,12 +509,35 @@ pub async fn get_public_key_content(key_name: String) -> Result<String> {
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to read public key: {}", e)))
 }
 
-/// Delete an SSH key pair
+/// Return profiles and repository transport overrides referencing an SSH key
 #[command]
-pub async fn delete_ssh_key(key_name: String) -> Result<()> {
-    let ssh_dir = get_ssh_dir();
-    let private_path = ssh_dir.join(&key_name);
+pub async fn get_ssh_key_usage(key_name: String) -> Result<crate::models::SshKeyUsage> {
+    let private_path = get_ssh_dir().join(&key_name);
+    let config =
+        crate::commands::unified_profiles::load_unified_profiles_config().unwrap_or_default();
+    Ok(config.find_ssh_key_usage(&private_path))
+}
+
+fn delete_ssh_key_with_config(
+    key_name: &str,
+    force: Option<bool>,
+    ssh_dir: &std::path::Path,
+    config: &crate::models::UnifiedProfilesConfig,
+) -> Result<()> {
+    let private_path = ssh_dir.join(key_name);
     let public_path = ssh_dir.join(format!("{}.pub", key_name));
+
+    if force != Some(true) {
+        let usage = config.find_ssh_key_usage(&private_path);
+        if !usage.profiles.is_empty() || !usage.repositories.is_empty() {
+            return Err(GitdudaError::OperationFailed(format!(
+                "SSH key \"{}\" is currently referenced by {} profile(s) and {} repository override(s). Pass force=true to delete it anyway.",
+                key_name,
+                usage.profiles.len(),
+                usage.repositories.len()
+            )));
+        }
+    }
 
     // Remove private key
     if private_path.exists() {
@@ -532,11 +556,47 @@ pub async fn delete_ssh_key(key_name: String) -> Result<()> {
     Ok(())
 }
 
+/// Delete an SSH key pair
+#[command]
+pub async fn delete_ssh_key(key_name: String, force: Option<bool>) -> Result<()> {
+    let ssh_dir = get_ssh_dir();
+    let config = if force == Some(true) {
+        crate::models::UnifiedProfilesConfig::default()
+    } else {
+        crate::commands::unified_profiles::load_unified_profiles_config()?
+    };
+    delete_ssh_key_with_config(&key_name, force, &ssh_dir, &config)
+}
+
 /// Resolve an SSH remote URL (including `~/.ssh/config` `Host` aliases) into its
 /// canonical `https://` URL, or `None` if `url` is not a valid SSH remote.
 #[command]
 pub fn resolve_canonical_remote_url(url: String) -> Option<String> {
     crate::services::ssh_config::resolve_canonical_https_url(&url, dirs::home_dir().as_deref())
+}
+
+/// Inspect effective transport, credential source, SSH config details, and
+/// safe SSH/HTTPS conversion URLs for a repository remote (100% read-only).
+#[command]
+pub fn inspect_remote_transport(
+    repo_path: String,
+    remote_name: String,
+    has_profile_token: Option<bool>,
+) -> Result<crate::services::ssh_config::RemoteTransportResolution> {
+    let repo_dir = std::path::Path::new(&repo_path);
+    let repo = git2::Repository::open(repo_dir)?;
+    let remote = repo
+        .find_remote(&remote_name)
+        .map_err(|_| GitdudaError::RemoteNotFound(remote_name.clone()))?;
+    let remote_url = remote.url().unwrap_or("");
+    let push_url = remote.pushurl().ok().flatten();
+    Ok(crate::services::ssh_config::inspect_remote_transport_plan(
+        repo_dir,
+        &remote_name,
+        remote_url,
+        push_url,
+        has_profile_token.unwrap_or(false),
+    ))
 }
 
 #[cfg(test)]
@@ -1082,9 +1142,75 @@ mod tests {
     #[tokio::test]
     async fn test_delete_ssh_key_nonexistent() {
         // Deleting a non-existent key should succeed (no-op)
-        let result = delete_ssh_key("nonexistent_key_12345".to_string()).await;
+        let result = delete_ssh_key("nonexistent_key_12345".to_string(), None).await;
         // This should succeed as the function checks if files exist before deleting
         assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_delete_ssh_key_blocks_when_in_use_unless_forced() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let key_name = "id_work_ed25519";
+        let private_path = temp_dir.path().join(key_name);
+        let public_path = temp_dir.path().join(format!("{}.pub", key_name));
+        fs::write(&private_path, "PRIVATE KEY").expect("write private key");
+        fs::write(&public_path, "PUBLIC KEY").expect("write public key");
+
+        let mut config = crate::models::UnifiedProfilesConfig::default();
+        let mut profile = crate::models::UnifiedProfile::new(
+            "Work".to_string(),
+            "Work User".to_string(),
+            "work@example.com".to_string(),
+        );
+        profile.ssh_key_path = Some(private_path.to_string_lossy().to_string());
+        config.save_profile(profile);
+        config.set_repo_transport_override(
+            "/repos/service-api".to_string(),
+            Some(crate::models::RepoTransportOverride {
+                policy: None,
+                ssh_key_path: Some(private_path.to_string_lossy().to_string()),
+            }),
+        );
+
+        let blocked = delete_ssh_key_with_config(key_name, None, temp_dir.path(), &config);
+        assert!(
+            blocked.is_err(),
+            "expected referenced key deletion without force to fail"
+        );
+        let err_msg = blocked.unwrap_err().to_string();
+        assert!(
+            err_msg.contains("1 profile(s)"),
+            "unexpected error: {}",
+            err_msg
+        );
+        assert!(
+            err_msg.contains("1 repository override(s)"),
+            "unexpected error: {}",
+            err_msg
+        );
+        assert!(
+            private_path.exists(),
+            "private key must remain on disk when blocked"
+        );
+        assert!(
+            public_path.exists(),
+            "public key must remain on disk when blocked"
+        );
+
+        let forced = delete_ssh_key_with_config(key_name, Some(true), temp_dir.path(), &config);
+        assert!(
+            forced.is_ok(),
+            "expected forced key deletion to succeed: {:?}",
+            forced
+        );
+        assert!(
+            !private_path.exists(),
+            "private key should be removed when forced"
+        );
+        assert!(
+            !public_path.exists(),
+            "public key should be removed when forced"
+        );
     }
 
     // ==========================================================================

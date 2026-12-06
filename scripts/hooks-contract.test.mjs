@@ -19,6 +19,11 @@ test('npm setup and install configure repository hooks', () => {
   assert.equal(packageJson.scripts.postinstall, 'node scripts/setup-hooks.mjs')
 })
 
+test('backend fix script includes rustfmt and automatic Clippy fixes', () => {
+  assert.match(packageJson.scripts['lint:backend:fix'], /cargo fmt/)
+  assert.match(packageJson.scripts['lint:backend:fix'], /cargo clippy --fix/)
+})
+
 test('setup-hooks configures core.hooksPath in a git repository', () => {
   const temporaryRepo = mkdtempSync(join(tmpdir(), 'gitduda-hooks-'))
   try {

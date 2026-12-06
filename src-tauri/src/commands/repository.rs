@@ -216,6 +216,36 @@ fn build_clone_command(
     recurse_submodules: bool,
     token: Option<&str>,
 ) -> crate::utils::GitCommand {
+    build_clone_command_with_ssh_key(
+        url,
+        dest,
+        bare,
+        branch,
+        depth,
+        filter,
+        single_branch,
+        recurse_submodules,
+        token,
+        None,
+    )
+    .expect("building clone command without explicit SSH key is infallible")
+}
+
+/// Build the `git clone` invocation used by the CLI path, optionally binding
+/// an explicit SSH private key via [`crate::commands::remote::configure_ssh_non_interactive_with_key`].
+#[allow(clippy::too_many_arguments)]
+fn build_clone_command_with_ssh_key(
+    url: &str,
+    dest: &Path,
+    bare: bool,
+    branch: Option<&str>,
+    depth: Option<u32>,
+    filter: Option<&str>,
+    single_branch: bool,
+    recurse_submodules: bool,
+    token: Option<&str>,
+    ssh_key_path: Option<&Path>,
+) -> Result<crate::utils::GitCommand> {
     // `create_command` is what pins `LC_ALL=C`. That is not cosmetic here:
     // `parse_cli_clone_progress` matches git's English stage names
     // ("Receiving objects", "Resolving deltas"). Under a localized git those
@@ -239,7 +269,11 @@ fn build_clone_command(
     if crate::services::ssh_config::is_ssh_remote(url) {
         // SSH clones must never receive HTTPS tokens in their environment, and
         // must run non-interactively so OpenSSH does not hang waiting on stdin.
-        crate::commands::remote::configure_ssh_non_interactive(&mut cmd, None);
+        crate::commands::remote::configure_ssh_non_interactive_with_key(
+            &mut cmd,
+            None,
+            ssh_key_path,
+        )?;
     } else if let (Some(token_value), true) = (token, url.starts_with("https://")) {
         // Only HTTPS can consume a token; the previous in-URL form was gated the
         // same way, so an ssh:// or git:// clone keeps using the user's own
@@ -270,7 +304,7 @@ fn build_clone_command(
         );
     }
 
-    cmd
+    Ok(cmd)
 }
 
 /// Build the `git -c url.<canonical>.insteadOf=<ssh_url> clone ...` command
@@ -754,6 +788,9 @@ pub async fn clone_repository(
         let single_branch = single_branch.unwrap_or(false);
         let recurse_submodules = recurse_submodules.unwrap_or(false);
         let is_ssh = crate::services::ssh_config::is_ssh_remote(&url_clone);
+        if !is_ssh {
+            crate::services::ssh_config::ensure_https_allowed_for_repo(None, &url_clone)?;
+        }
         let needs_cli =
             depth.is_some() || filter.is_some() || single_branch || recurse_submodules || is_ssh;
 
@@ -770,20 +807,21 @@ pub async fn clone_repository(
                     .map(|secs| std::time::Instant::now() + std::time::Duration::from_secs(secs));
 
                 if is_ssh {
-                    let has_ssh_key =
-                        crate::services::ssh_config::has_configured_ssh_key(None, &url_clone);
                     let non_empty_token = token_clone
                         .as_deref()
                         .map(str::trim)
                         .filter(|t| !t.is_empty());
-                    let canonical_url = if non_empty_token.is_some() {
-                        crate::services::ssh_config::resolve_canonical_https_url(
+                    let (plan, reason, _policy) =
+                        crate::services::ssh_config::resolve_repo_transport_plan(
+                            None,
                             &url_clone,
-                            dirs::home_dir().as_deref(),
-                        )
-                    } else {
-                        None
-                    };
+                            non_empty_token.is_some(),
+                        )?;
+                    tracing::debug!(
+                        "Resolved clone transport plan for '{}' ({:?})",
+                        url_clone,
+                        reason
+                    );
 
                     let dest_existed_before = dest_path.exists();
 
@@ -816,8 +854,8 @@ pub async fn clone_repository(
                         )
                     };
 
-                    if has_ssh_key || non_empty_token.is_none() || canonical_url.is_none() {
-                        let cmd = build_clone_command(
+                    let run_ssh_clone = |ssh_key_path: Option<&Path>| -> Result<()> {
+                        let cmd = build_clone_command_with_ssh_key(
                             &url_clone,
                             &dest_path,
                             bare,
@@ -827,9 +865,10 @@ pub async fn clone_repository(
                             single_branch,
                             recurse_submodules,
                             None,
-                        );
+                            ssh_key_path,
+                        )?;
                         let app_ssh = app_for_progress.clone();
-                        match run_clone_command(
+                        run_clone_command(
                             cmd,
                             &dest_path,
                             &CLONE_CANCELLED,
@@ -837,33 +876,68 @@ pub async fn clone_repository(
                             move |progress| {
                                 let _ = app_ssh.emit("clone-progress", progress);
                             },
-                        ) {
-                            Ok(()) => {}
-                            Err(err)
-                                if crate::services::ssh_config::is_ssh_auth_failure(
-                                    &err.to_string(),
-                                ) =>
-                            {
-                                if let (Some(tok), Some(canonical)) =
-                                    (non_empty_token, canonical_url.as_deref())
-                                {
-                                    tracing::info!(
-                                        "SSH authentication failed during clone, falling back to HTTPS profile token"
-                                    );
-                                    run_https_fallback(canonical, tok)?;
-                                } else {
-                                    return Err(err);
+                        )
+                    };
+
+                    match plan {
+                        crate::services::ssh_config::TransportPlan::SshOnly { ssh_key_path } => {
+                            run_ssh_clone(ssh_key_path.as_deref())?;
+                        }
+                        crate::services::ssh_config::TransportPlan::SshFirstWithHttpsFallback {
+                            ssh_key_path,
+                            canonical_https_url,
+                        } => {
+                            match run_ssh_clone(ssh_key_path.as_deref()) {
+                                Ok(()) => {}
+                                Err(err) => {
+                                    match crate::services::ssh_config::classify_ssh_failure(
+                                        &err.to_string(),
+                                    ) {
+                                        crate::services::ssh_config::SshFailureClass::HostKeyVerificationFailed => {
+                                            tracing::warn!(
+                                                "SSH host key verification failed during clone — aborting without HTTPS fallback"
+                                            );
+                                            return Err(err);
+                                        }
+                                        crate::services::ssh_config::SshFailureClass::PublicKeyDenied => {
+                                            let Some(tok) = non_empty_token else {
+                                                return Err(err);
+                                            };
+                                            tracing::info!(
+                                                "SSH authentication failed during clone, falling back to HTTPS profile token"
+                                            );
+                                            run_https_fallback(&canonical_https_url, tok)?;
+                                        }
+                                        crate::services::ssh_config::SshFailureClass::PassphraseRequired
+                                        | crate::services::ssh_config::SshFailureClass::BadKeyPermissions => {
+                                            tracing::info!(
+                                                "SSH clone failed due to local key permissions or passphrase; suppressing HTTPS fallback"
+                                            );
+                                            return Err(err);
+                                        }
+                                        crate::services::ssh_config::SshFailureClass::NetworkOrDns
+                                        | crate::services::ssh_config::SshFailureClass::Other => {
+                                            return Err(err);
+                                        }
+                                    }
                                 }
                             }
-                            Err(err) => return Err(err),
                         }
-                    } else if let (Some(tok), Some(canonical)) =
-                        (non_empty_token, canonical_url.as_deref())
-                    {
-                        tracing::info!(
-                            "No SSH key configured for clone URL, using HTTPS profile token fallback"
-                        );
-                        run_https_fallback(canonical, tok)?;
+                        crate::services::ssh_config::TransportPlan::HttpsProfileDirect {
+                            canonical_https_url,
+                        } => {
+                            let Some(tok) = non_empty_token else {
+                                return Err(GitdudaError::OperationFailed(
+                                    "HTTPS transport plan selected, but no integration account token is available."
+                                        .to_string(),
+                                ));
+                            };
+                            tracing::info!(
+                                "Using HTTPS profile token directly for clone URL ({:?})",
+                                reason
+                            );
+                            run_https_fallback(&canonical_https_url, tok)?;
+                        }
                     }
                 } else {
                     let cmd = build_clone_command(
@@ -2319,6 +2393,54 @@ mod tests {
             "token must never appear in argv: {:?}",
             args
         );
+    }
+
+    #[test]
+    fn test_build_clone_command_with_ssh_key_rejects_unsafe_path_and_preserves_contract() {
+        let res = build_clone_command_with_ssh_key(
+            "git@github.com:org/repo.git",
+            Path::new("/tmp/racha"),
+            false,
+            None,
+            None,
+            None,
+            false,
+            false,
+            Some("ghp_secret_must_not_leak"),
+            Some(Path::new(".ssh/relative_key")),
+        );
+        assert!(matches!(res, Err(GitdudaError::OperationFailed(_))));
+
+        let tmp = tempfile::tempdir().unwrap();
+        let key_path = tmp.path().join("id_ed25519_clone");
+        std::fs::write(&key_path, "dummy-private-key").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+
+        let cmd = build_clone_command_with_ssh_key(
+            "git@github.com:org/repo.git",
+            Path::new("/tmp/racha"),
+            false,
+            None,
+            None,
+            None,
+            false,
+            false,
+            Some("ghp_secret_must_not_leak"),
+            Some(&key_path),
+        )
+        .unwrap();
+
+        assert_eq!(env_of(&cmd, "GITDUDA_CLONE_TOKEN"), None);
+        assert_eq!(env_of(&cmd, "GITDUDA_GIT_TOKEN"), None);
+        if std::env::var_os("GIT_SSH_COMMAND").is_none() {
+            let ssh_cmd = env_of(&cmd, "GIT_SSH_COMMAND").expect("GIT_SSH_COMMAND must be set");
+            assert!(ssh_cmd.contains("IdentitiesOnly=yes"));
+            assert!(ssh_cmd.contains("BatchMode=yes"));
+        }
     }
 
     #[test]
