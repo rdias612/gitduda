@@ -192,6 +192,8 @@ npm install
 npm run tauri:dev
 ```
 
+Git hooks are configured automatically during `npm install`. See [CONTRIBUTING.md](CONTRIBUTING.md) for hook setup and verification workflow.
+
 On **Windows**, [`run-dev.ps1`](run-dev.ps1) (and [`run-dev.bat`](run-dev.bat) from Command Prompt with identical flags) bootstraps dependencies and launches a disk-saving compact dev profile by default:
 
 ```powershell
@@ -222,6 +224,7 @@ npm run lint:backend      # Mesmo fmt/clippy usado no CI do backend
 
 ### Technical Guides & Documentation
 
+- [Contributing Guide](CONTRIBUTING.md) — Repository hooks and verification workflow
 - [MCP Server Reference](docs/mcp-server.md) — 36-tool catalog, consent events, HTTP & stdio setup
 - [GitHub Copilot CLI Integration](docs/github-copilot-cli.md) — ACP transport setup, authentication, and security policies
 - [Packaging & Release Automation](docs/packaging.md) — winget, Scoop, Homebrew, and CI release pipelines

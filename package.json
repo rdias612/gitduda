@@ -12,6 +12,8 @@
     "node": ">=24.0.0"
   },
   "scripts": {
+    "postinstall": "node scripts/setup-hooks.mjs",
+    "setup:hooks": "node scripts/setup-hooks.mjs",
     "sync-version": "node scripts/sync-version.mjs",
     "release:prepare": "node scripts/prepare-release.mjs",
     "version": "node scripts/sync-version.mjs --stage",
@@ -22,7 +24,7 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "test": "npm run test:contract && web-test-runner",
-    "test:contract": "node --test scripts/ipc-contract.test.mjs scripts/menu-contract.test.mjs scripts/i18n-coverage.test.mjs scripts/security-lock.test.mjs scripts/ai-endpoint-contract.test.mjs scripts/icon-safe-area.test.mjs scripts/version-sync.test.mjs",
+    "test:contract": "node --test scripts/ipc-contract.test.mjs scripts/menu-contract.test.mjs scripts/i18n-coverage.test.mjs scripts/security-lock.test.mjs scripts/ai-endpoint-contract.test.mjs scripts/icon-safe-area.test.mjs scripts/version-sync.test.mjs scripts/hooks-contract.test.mjs",
     "test:watch": "web-test-runner --watch",
     "test:e2e": "playwright test --config=e2e/playwright.config.ts",
     "test:e2e:ui": "playwright test --config=e2e/playwright.config.ts --ui",
