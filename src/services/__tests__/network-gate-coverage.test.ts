@@ -605,6 +605,7 @@ const LOCAL_COMMANDS = new Set([
   'get_sorted_file_status',
   'get_sparse_checkout_config',
   'get_ssh_config',
+  'get_ssh_key_usage',
   'get_ssh_keys',
   'get_stashes',
   'get_status',

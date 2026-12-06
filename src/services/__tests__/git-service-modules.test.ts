@@ -281,6 +281,7 @@ describe('git service domain modules', () => {
       'addKeyToAgent',
       'listAgentKeys',
       'getPublicKeyContent',
+      'getSshKeyUsage',
       'deleteSshKey',
       'getConfigValue',
       'setConfigValue',

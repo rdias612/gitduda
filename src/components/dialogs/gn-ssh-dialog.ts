@@ -2,7 +2,7 @@ import { css, html, LitElement } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
 import { showConfirm } from '../../services/dialog.service.ts'
 import * as gitService from '../../services/git.service.ts'
-import type { SshConfig, SshKey, SshTestResult } from '../../services/git.service.ts'
+import type { SshConfig, SshKey, SshKeyUsage, SshTestResult } from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import './gn-modal.ts'
@@ -514,12 +514,29 @@ export class GnSshDialog extends LitElement {
   }
 
   private async handleDeleteKey(key: SshKey): Promise<void> {
-    const confirmed = await showConfirm('Delete SSH Key', `Are you sure you want to delete the SSH key "${key.name}"?\n\nThis will delete both the private and public key files.`, 'warning')
-
-    if (!confirmed) return
-
     try {
-      const result = await gitService.deleteSshKey(key.name)
+      const usageResult = await gitService.getSshKeyUsage(key.name)
+      const usage: SshKeyUsage = usageResult.data ?? { profiles: [], repositories: [] }
+      const hasUsage = usage.profiles.length > 0 || usage.repositories.length > 0
+
+      let confirmMessage = `Are you sure you want to delete the SSH key "${key.name}"?\n\nThis will delete both the private and public key files.`
+      if (hasUsage) {
+        const impactedSections: string[] = []
+        if (usage.profiles.length > 0) {
+          impactedSections.push(`Profiles:\n- ${usage.profiles.join('\n- ')}`)
+        }
+        if (usage.repositories.length > 0) {
+          impactedSections.push(`Repositories:\n- ${usage.repositories.join('\n- ')}`)
+        }
+        confirmMessage =
+          `The SSH key "${key.name}" is currently referenced by:\n\n${impactedSections.join('\n\n')}\n\n` +
+          `SSH operations for these items may fail after removal. Are you sure you want to delete both the private and public key files?`
+      }
+
+      const confirmed = await showConfirm('Delete SSH Key', confirmMessage, 'warning')
+      if (!confirmed) return
+
+      const result = await gitService.deleteSshKey(key.name, hasUsage)
 
       if (result.success) {
         showToast(`Deleted SSH key "${key.name}"`, 'success')

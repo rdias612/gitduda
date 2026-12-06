@@ -203,8 +203,17 @@ export async function getPublicKeyContent(keyName: string): Promise<CommandResul
   return invokeCommand<string>('get_public_key_content', { keyName })
 }
 
-export async function deleteSshKey(keyName: string): Promise<CommandResult<void>> {
-  return invokeCommand<void>('delete_ssh_key', { keyName })
+export interface SshKeyUsage {
+  profiles: string[]
+  repositories: string[]
+}
+
+export async function getSshKeyUsage(keyName: string): Promise<CommandResult<SshKeyUsage>> {
+  return invokeCommand<SshKeyUsage>('get_ssh_key_usage', { keyName })
+}
+
+export async function deleteSshKey(keyName: string, force?: boolean): Promise<CommandResult<void>> {
+  return invokeCommand<void>('delete_ssh_key', { keyName, force })
 }
 
 // ============================================================================
