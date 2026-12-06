@@ -13,8 +13,8 @@ pub use fetch_pull::*;
 #[cfg(test)]
 use fetch_pull::{
     count_cli_updated_refs, fast_forward_to, fetch_internal, fetch_single_remote,
-    fetch_via_https_fallback, merge_fetched_commit, pull_branch, pull_should_rebase,
-    select_ssh_fetch_transport, SshFetchTransportPlan,
+    fetch_via_cli, fetch_via_https_fallback, merge_fetched_commit, pull_branch,
+    pull_should_rebase,
 };
 pub(crate) use fetch_pull::{fetch_ssh_with_fallback, resolve_fetch_remote};
 
@@ -24,8 +24,9 @@ pub(crate) use push_ops::resolve_push_remote;
 pub use push_ops::*;
 #[cfg(test)]
 use push_ops::{
-    build_push_cli_command, poll_push_child, push_remote_url, push_single_remote, push_via_cli,
-    push_via_https_fallback, reap_abandoned_push, run_push_command, PushOutcome,
+    build_push_cli_command, build_push_cli_command_with_ssh_key, poll_push_child, push_remote_url,
+    push_single_remote, push_via_cli, push_via_cli_with_ssh_key, push_via_https_fallback,
+    reap_abandoned_push, run_push_command, PushOutcome,
 };
 
 use std::path::Path;
@@ -490,20 +491,6 @@ pub(crate) fn run_git_network_command(
     };
     cmd.report_run(started, &output);
     Ok(output)
-}
-
-/// Configure a `git` CLI subprocess for non-interactive OpenSSH execution.
-///
-/// Always redirects `stdin` to null so SSH cannot hang waiting for interactive
-/// prompts. Sets `GIT_SSH_COMMAND="ssh -o BatchMode=yes"` only when the user
-/// has neither `GIT_SSH_COMMAND` in the environment nor `core.sshCommand` in
-/// Git config, preserving custom SSH commands intact.
-pub(crate) fn configure_ssh_non_interactive(
-    cmd: &mut crate::utils::GitCommand,
-    repo_path: Option<&Path>,
-) {
-    configure_ssh_non_interactive_with_key(cmd, repo_path, None)
-        .expect("configuring non-interactive SSH without key path is infallible");
 }
 
 /// Configure a `git` CLI subprocess for non-interactive OpenSSH execution,

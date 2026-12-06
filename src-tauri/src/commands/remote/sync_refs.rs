@@ -10,9 +10,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{command, State};
 
-use super::fetch_pull::{select_ssh_fetch_transport, SshFetchTransportPlan};
 use super::{
-    await_remote_task, configure_ssh_non_interactive, guard_remote_op, network_deadline,
+    await_remote_task, configure_ssh_non_interactive_with_key, guard_remote_op, network_deadline,
     network_timeout, run_git_network_command,
 };
 use crate::commands::{branch::local_branch_worktree, branch_rules};
@@ -139,7 +138,9 @@ fn local_refs(repo: &Repository, kind: SyncRefKind) -> Result<Refs> {
 
 #[derive(Clone, Copy)]
 enum SyncCliTransport<'a> {
-    Ssh,
+    Ssh {
+        ssh_key_path: Option<&'a Path>,
+    },
     HttpsFallback {
         original_url: &'a str,
         canonical_https_url: &'a str,
@@ -156,8 +157,8 @@ fn prepare_sync_git_command(
     cmd.env("GIT_TERMINAL_PROMPT", "0");
 
     match transport {
-        SyncCliTransport::Ssh => {
-            configure_ssh_non_interactive(&mut cmd, Some(repo_dir));
+        SyncCliTransport::Ssh { ssh_key_path } => {
+            configure_ssh_non_interactive_with_key(&mut cmd, Some(repo_dir), ssh_key_path)?;
         }
         SyncCliTransport::HttpsFallback {
             original_url,
@@ -301,93 +302,117 @@ fn published_refs_ssh_with_fallback(
     applying: bool,
 ) -> Result<PublishedRefs> {
     let repo_dir = repo.workdir().unwrap_or_else(|| repo.path());
-    let has_ssh_key = ssh_config::has_configured_ssh_key(Some(repo_dir), remote_url);
     let non_empty_token = token.map(str::trim).filter(|t| !t.is_empty());
-    let canonical_url = if non_empty_token.is_some() {
-        ssh_config::resolve_canonical_https_url(remote_url, dirs::home_dir().as_deref())
-    } else {
-        None
-    };
-
-    let (refs, transport) = match select_ssh_fetch_transport(
-        has_ssh_key,
+    let (plan, reason, _policy) = ssh_config::resolve_repo_transport_plan(
+        Some(repo_dir),
+        remote_url,
         non_empty_token.is_some(),
-        canonical_url.is_some(),
-    ) {
-        SshFetchTransportPlan::SshFirstWithHttpsFallback => {
-            match list_remote_refs_via_cli(
-                repo_dir,
-                remote_name,
-                kind,
-                SyncCliTransport::Ssh,
-                deadline,
-            ) {
-                Ok(refs) => (refs, SyncCliTransport::Ssh),
-                Err(err) if ssh_config::is_ssh_auth_failure(&err.to_string()) => {
-                    let (Some(tok), Some(canonical)) = (non_empty_token, canonical_url.as_deref())
-                    else {
-                        return Err(err);
-                    };
-                    tracing::info!(
-                        "SSH authentication failed for remote '{}' during sync refs, falling back to HTTPS profile token",
-                        remote_name
-                    );
-                    let https_transport = SyncCliTransport::HttpsFallback {
-                        original_url: remote_url,
-                        canonical_https_url: canonical,
-                        token: tok,
-                    };
-                    let refs = list_remote_refs_via_cli(
-                        repo_dir,
-                        remote_name,
-                        kind,
-                        https_transport,
-                        deadline,
-                    )?;
-                    (refs, https_transport)
-                }
-                Err(err) => return Err(err),
-            }
-        }
-        SshFetchTransportPlan::HttpsFallbackDirect => {
-            if let (Some(tok), Some(canonical)) = (non_empty_token, canonical_url.as_deref()) {
-                tracing::info!(
-                    "No SSH key configured for remote '{}' during sync refs, using HTTPS profile token fallback",
-                    remote_name
-                );
-                let https_transport = SyncCliTransport::HttpsFallback {
-                    original_url: remote_url,
-                    canonical_https_url: canonical,
-                    token: tok,
-                };
-                let refs = list_remote_refs_via_cli(
-                    repo_dir,
-                    remote_name,
-                    kind,
-                    https_transport,
-                    deadline,
-                )?;
-                (refs, https_transport)
-            } else {
-                let refs = list_remote_refs_via_cli(
-                    repo_dir,
-                    remote_name,
-                    kind,
-                    SyncCliTransport::Ssh,
-                    deadline,
-                )?;
-                (refs, SyncCliTransport::Ssh)
-            }
-        }
-        SshFetchTransportPlan::SshOnly => {
+    )?;
+    tracing::debug!(
+        "Resolved sync_refs transport plan for remote '{}' ({:?})",
+        remote_name,
+        reason
+    );
+
+    let (refs, transport) = match &plan {
+        ssh_config::TransportPlan::SshOnly { ssh_key_path } => {
+            let ssh_transport = SyncCliTransport::Ssh {
+                ssh_key_path: ssh_key_path.as_deref(),
+            };
             let refs = list_remote_refs_via_cli(
                 repo_dir,
                 remote_name,
                 kind,
-                SyncCliTransport::Ssh,
+                ssh_transport,
                 deadline,
             )?;
-            (refs, SyncCliTransport::Ssh)
+            (refs, ssh_transport)
+        }
+        ssh_config::TransportPlan::SshFirstWithHttpsFallback {
+            ssh_key_path,
+            canonical_https_url,
+        } => {
+            let ssh_transport = SyncCliTransport::Ssh {
+                ssh_key_path: ssh_key_path.as_deref(),
+            };
+            match list_remote_refs_via_cli(
+                repo_dir,
+                remote_name,
+                kind,
+                ssh_transport,
+                deadline,
+            ) {
+                Ok(refs) => (refs, ssh_transport),
+                Err(err) => match ssh_config::classify_ssh_failure(&err.to_string()) {
+                    ssh_config::SshFailureClass::HostKeyVerificationFailed => {
+                        tracing::warn!(
+                            "SSH host key verification failed for remote '{}' during sync refs — aborting without HTTPS fallback",
+                            remote_name
+                        );
+                        return Err(err);
+                    }
+                    ssh_config::SshFailureClass::PublicKeyDenied => {
+                        let Some(tok) = non_empty_token else {
+                            return Err(err);
+                        };
+                        tracing::info!(
+                            "SSH authentication failed for remote '{}' during sync refs, falling back to HTTPS profile token",
+                            remote_name
+                        );
+                        let https_transport = SyncCliTransport::HttpsFallback {
+                            original_url: remote_url,
+                            canonical_https_url,
+                            token: tok,
+                        };
+                        let refs = list_remote_refs_via_cli(
+                            repo_dir,
+                            remote_name,
+                            kind,
+                            https_transport,
+                            deadline,
+                        )?;
+                        (refs, https_transport)
+                    }
+                    ssh_config::SshFailureClass::PassphraseRequired
+                    | ssh_config::SshFailureClass::BadKeyPermissions => {
+                        tracing::info!(
+                            "SSH sync refs failed for remote '{}' due to local key permissions or passphrase; suppressing HTTPS fallback",
+                            remote_name
+                        );
+                        return Err(err);
+                    }
+                    ssh_config::SshFailureClass::NetworkOrDns
+                    | ssh_config::SshFailureClass::Other => return Err(err),
+                },
+            }
+        }
+        ssh_config::TransportPlan::HttpsProfileDirect {
+            canonical_https_url,
+        } => {
+            let Some(tok) = non_empty_token else {
+                return Err(GitdudaError::OperationFailed(
+                    "HTTPS transport plan selected, but no integration account token is available."
+                        .to_string(),
+                ));
+            };
+            tracing::info!(
+                "Using HTTPS profile token directly for sync refs remote '{}' ({:?})",
+                remote_name,
+                reason
+            );
+            let https_transport = SyncCliTransport::HttpsFallback {
+                original_url: remote_url,
+                canonical_https_url,
+                token: tok,
+            };
+            let refs = list_remote_refs_via_cli(
+                repo_dir,
+                remote_name,
+                kind,
+                https_transport,
+                deadline,
+            )?;
+            (refs, https_transport)
         }
     };
 
@@ -432,6 +457,8 @@ fn published_refs(
             applying,
         );
     }
+    let repo_dir = repo.workdir().unwrap_or_else(|| repo.path());
+    ssh_config::ensure_https_allowed_for_repo(Some(repo_dir), &url)?;
     let (callbacks, _) = credentials_service::get_callbacks_with_deadline(token.clone(), deadline);
     let mut connection = remote.connect_auth(Direction::Fetch, Some(callbacks), None)?;
     let refs: Refs = connection
@@ -1060,7 +1087,7 @@ mod tests {
             ORIGIN,
             SyncRefKind::Branches,
             &branch_refs,
-            SyncCliTransport::Ssh,
+            SyncCliTransport::Ssh { ssh_key_path: None },
             None,
         )
         .unwrap();
@@ -1076,7 +1103,7 @@ mod tests {
             ORIGIN,
             SyncRefKind::Tags,
             &tag_refs,
-            SyncCliTransport::Ssh,
+            SyncCliTransport::Ssh { ssh_key_path: None },
             None,
         )
         .unwrap();
@@ -1139,5 +1166,45 @@ mod tests {
         )
         .expect_err("allowlist should block non-allowlisted HTTPS fallback URL");
         assert!(matches!(fetch_err, GitdudaError::NetworkBlocked(_)));
+    }
+
+    #[test]
+    fn prepare_sync_git_command_with_ssh_key_rejects_unsafe_and_injects_safe_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let bad_err = match prepare_sync_git_command(
+            dir.path(),
+            SyncCliTransport::Ssh {
+                ssh_key_path: Some(Path::new(".ssh/relative_key")),
+            },
+        ) {
+            Ok(_) => panic!("relative SSH key path must be rejected"),
+            Err(err) => err,
+        };
+        assert!(matches!(bad_err, GitdudaError::OperationFailed(_)));
+
+        let key_path = dir.path().join("id_ed25519_sync");
+        std::fs::write(&key_path, "dummy-private-key").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+
+        let cmd = prepare_sync_git_command(
+            dir.path(),
+            SyncCliTransport::Ssh {
+                ssh_key_path: Some(&key_path),
+            },
+        )
+        .unwrap();
+        if std::env::var_os("GIT_SSH_COMMAND").is_none() {
+            let ssh_cmd = cmd
+                .get_envs()
+                .find(|(k, _)| *k == std::ffi::OsStr::new("GIT_SSH_COMMAND"))
+                .and_then(|(_, v)| v.and_then(|s| s.to_str()))
+                .expect("GIT_SSH_COMMAND must be injected");
+            assert!(ssh_cmd.contains("IdentitiesOnly=yes"));
+            assert!(ssh_cmd.contains("BatchMode=yes"));
+        }
     }
 }

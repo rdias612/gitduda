@@ -4,7 +4,7 @@ use std::path::Path;
 use tauri::{command, AppHandle, Emitter, State};
 
 use super::{
-    await_remote_task, configure_ssh_non_interactive, ensure_pullable, fetch_late_event,
+    await_remote_task, configure_ssh_non_interactive_with_key, ensure_pullable, fetch_late_event,
     guard_remote_op, late_failure, network_deadline, network_timeout, operation_monitor,
     run_git_network_command, transfer_failure,
 };
@@ -781,31 +781,6 @@ pub async fn pull(
     Ok(())
 }
 
-/// Selected transport strategy for an SSH remote fetch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum SshFetchTransportPlan {
-    /// Try OpenSSH via `git` CLI first; fall back to Profile HTTPS if auth fails.
-    SshFirstWithHttpsFallback,
-    /// Skip SSH and fetch directly via Profile HTTPS fallback.
-    HttpsFallbackDirect,
-    /// Use OpenSSH via `git` CLI only (no fallback token/canonical URL available).
-    SshOnly,
-}
-
-/// Pure transport decision for SSH remote fetches.
-pub(super) fn select_ssh_fetch_transport(
-    has_ssh_key: bool,
-    has_token: bool,
-    has_canonical_url: bool,
-) -> SshFetchTransportPlan {
-    let can_fallback = has_token && has_canonical_url;
-    match (has_ssh_key, can_fallback) {
-        (true, true) => SshFetchTransportPlan::SshFirstWithHttpsFallback,
-        (false, true) => SshFetchTransportPlan::HttpsFallbackDirect,
-        (_, false) => SshFetchTransportPlan::SshOnly,
-    }
-}
-
 /// Count updated/created/pruned refs from `git fetch` stderr output under `LC_ALL=C`.
 pub(super) fn count_cli_updated_refs(stderr: &str) -> u32 {
     stderr.lines().filter(|line| line.contains(" -> ")).count() as u32
@@ -821,6 +796,7 @@ pub(super) fn fetch_via_cli(
     remote_name: &str,
     prune: bool,
     tags: bool,
+    ssh_key_path: Option<&Path>,
     deadline: Option<std::time::Instant>,
     monitor: &TransferMonitor,
 ) -> Result<u32> {
@@ -834,7 +810,7 @@ pub(super) fn fetch_via_cli(
     }
     cmd.arg("--").arg(remote_name);
     cmd.env("GIT_TERMINAL_PROMPT", "0");
-    configure_ssh_non_interactive(&mut cmd, Some(Path::new(path)));
+    configure_ssh_non_interactive_with_key(&mut cmd, Some(Path::new(path)), ssh_key_path)?;
 
     let output = run_git_network_command(cmd, monitor, deadline, "Fetch")?;
 
@@ -907,7 +883,7 @@ pub(super) fn fetch_via_https_fallback(
     Ok(count_cli_updated_refs(&stderr))
 }
 
-/// Fetch an SSH remote with SSH-first priority and safe fallback to Profile HTTPS.
+/// Fetch an SSH remote according to the unified fail-closed transport plan.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn fetch_ssh_with_fallback(
     path: &str,
@@ -919,25 +895,41 @@ pub(crate) fn fetch_ssh_with_fallback(
     deadline: Option<std::time::Instant>,
     monitor: &TransferMonitor,
 ) -> Result<u32> {
-    let has_ssh_key =
-        crate::services::ssh_config::has_configured_ssh_key(Some(Path::new(path)), remote_url);
     let non_empty_token = token.map(str::trim).filter(|t| !t.is_empty());
-    let canonical_url = if non_empty_token.is_some() {
-        crate::services::ssh_config::resolve_canonical_https_url(
-            remote_url,
-            dirs::home_dir().as_deref(),
-        )
-    } else {
-        None
-    };
-
-    match select_ssh_fetch_transport(
-        has_ssh_key,
+    let (plan, reason, _policy) = crate::services::ssh_config::resolve_repo_transport_plan(
+        Some(Path::new(path)),
+        remote_url,
         non_empty_token.is_some(),
-        canonical_url.is_some(),
-    ) {
-        SshFetchTransportPlan::SshFirstWithHttpsFallback => {
-            match fetch_via_cli(path, remote_name, prune, tags, deadline, monitor) {
+    )?;
+    tracing::debug!(
+        "Resolved fetch transport plan for remote '{}' ({:?})",
+        remote_name,
+        reason
+    );
+
+    match plan {
+        crate::services::ssh_config::TransportPlan::SshOnly { ssh_key_path } => fetch_via_cli(
+            path,
+            remote_name,
+            prune,
+            tags,
+            ssh_key_path.as_deref(),
+            deadline,
+            monitor,
+        ),
+        crate::services::ssh_config::TransportPlan::SshFirstWithHttpsFallback {
+            ssh_key_path,
+            canonical_https_url,
+        } => {
+            match fetch_via_cli(
+                path,
+                remote_name,
+                prune,
+                tags,
+                ssh_key_path.as_deref(),
+                deadline,
+                monitor,
+            ) {
                 Ok(refs_updated) => Ok(refs_updated),
                 Err(err) => {
                     match crate::services::ssh_config::classify_ssh_failure(&err.to_string()) {
@@ -949,9 +941,7 @@ pub(crate) fn fetch_ssh_with_fallback(
                             Err(err)
                         }
                         crate::services::ssh_config::SshFailureClass::PublicKeyDenied => {
-                            let (Some(tok), Some(canonical)) =
-                                (non_empty_token, canonical_url.as_deref())
-                            else {
+                            let Some(tok) = non_empty_token else {
                                 return Err(err);
                             };
                             tracing::info!(
@@ -962,7 +952,7 @@ pub(crate) fn fetch_ssh_with_fallback(
                                 path,
                                 remote_name,
                                 remote_url,
-                                canonical,
+                                &canonical_https_url,
                                 prune,
                                 tags,
                                 tok,
@@ -984,28 +974,31 @@ pub(crate) fn fetch_ssh_with_fallback(
                 }
             }
         }
-        SshFetchTransportPlan::HttpsFallbackDirect => {
-            let (Some(tok), Some(canonical)) = (non_empty_token, canonical_url.as_deref()) else {
-                return fetch_via_cli(path, remote_name, prune, tags, deadline, monitor);
+        crate::services::ssh_config::TransportPlan::HttpsProfileDirect {
+            canonical_https_url,
+        } => {
+            let Some(tok) = non_empty_token else {
+                return Err(GitdudaError::OperationFailed(
+                    "HTTPS transport plan selected, but no integration account token is available."
+                        .to_string(),
+                ));
             };
             tracing::info!(
-                "No SSH key configured for remote '{}', using HTTPS profile token fallback",
-                remote_name
+                "Using HTTPS profile token directly for remote '{}' ({:?})",
+                remote_name,
+                reason
             );
             fetch_via_https_fallback(
                 path,
                 remote_name,
                 remote_url,
-                canonical,
+                &canonical_https_url,
                 prune,
                 tags,
                 tok,
                 deadline,
                 monitor,
             )
-        }
-        SshFetchTransportPlan::SshOnly => {
-            fetch_via_cli(path, remote_name, prune, tags, deadline, monitor)
         }
     }
 }
@@ -1054,6 +1047,7 @@ pub(crate) fn fetch_internal(
             )?;
             return Ok(());
         }
+        crate::services::ssh_config::ensure_https_allowed_for_repo(Some(Path::new(path)), url)?;
     }
 
     let (mut fetch_opts, abort) = credentials_service::get_fetch_options_with_monitor(
@@ -1214,6 +1208,7 @@ pub(super) fn fetch_single_remote(
                 &TransferMonitor::disabled(),
             );
         }
+        crate::services::ssh_config::ensure_https_allowed_for_repo(Some(Path::new(path)), url)?;
     }
 
     // Collect refspecs

@@ -3388,31 +3388,151 @@ remote: Enumerating objects: 5, done.
     }
 
     #[test]
-    fn select_ssh_fetch_transport_chooses_expected_strategy() {
+    fn unified_transport_plan_enforces_ssh_only_and_fail_closed_classification() {
+        let tmp = tempfile::tempdir().unwrap();
+        let key_path = tmp.path().join("id_ed25519_policy");
+        std::fs::write(&key_path, "dummy-private-key").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+
+        let (ssh_only_plan, reason) = crate::services::ssh_config::resolve_transport_plan(
+            None,
+            "git@github.com:org/repo.git",
+            crate::models::RemoteTransportPolicy::SshOnly,
+            Some(&key_path),
+            true,
+        )
+        .unwrap();
         assert_eq!(
-            select_ssh_fetch_transport(true, true, true),
-            SshFetchTransportPlan::SshFirstWithHttpsFallback
+            ssh_only_plan,
+            crate::services::ssh_config::TransportPlan::SshOnly {
+                ssh_key_path: Some(key_path.clone()),
+            }
         );
         assert_eq!(
-            select_ssh_fetch_transport(false, true, true),
-            SshFetchTransportPlan::HttpsFallbackDirect
+            reason,
+            crate::services::ssh_config::TransportDecisionReason::ExplicitSshOnlyPolicy
         );
-        assert_eq!(
-            select_ssh_fetch_transport(true, false, true),
-            SshFetchTransportPlan::SshOnly
+
+        let (auto_plan, _) = crate::services::ssh_config::resolve_transport_plan(
+            None,
+            "git@github.com:org/repo.git",
+            crate::models::RemoteTransportPolicy::Auto,
+            Some(&key_path),
+            true,
+        )
+        .unwrap();
+        assert!(matches!(
+            auto_plan,
+            crate::services::ssh_config::TransportPlan::SshFirstWithHttpsFallback {
+                canonical_https_url,
+                ..
+            } if canonical_https_url == "https://github.com/org/repo.git"
+        ));
+
+        assert!(crate::services::ssh_config::classify_ssh_failure(
+            "git@github.com: Permission denied (publickey)."
+        )
+        .allows_https_fallback());
+        assert!(!crate::services::ssh_config::classify_ssh_failure(
+            "Host key verification failed.\r\nPermission denied (publickey)."
+        )
+        .allows_https_fallback());
+        assert!(!crate::services::ssh_config::classify_ssh_failure(
+            "Permissions 0644 for '/tmp/id_rsa' are too open."
+        )
+        .allows_https_fallback());
+        assert!(!crate::services::ssh_config::classify_ssh_failure(
+            "Enter passphrase for key '/tmp/id_rsa':"
+        )
+        .allows_https_fallback());
+    }
+
+    #[test]
+    fn expand_contract_push_and_fetch_with_ssh_key_rejects_unsafe_key_and_injects_safe_command() {
+        let repo = TestRepo::with_initial_commit();
+        let tmp = tempfile::tempdir().unwrap();
+        let key_path = tmp.path().join("id_ed25519_push");
+        std::fs::write(&key_path, "dummy-private-key").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+
+        let cmd = build_push_cli_command_with_ssh_key(
+            &repo.path_str(),
+            "origin",
+            "main",
+            false,
+            false,
+            false,
+            false,
+            Some("ghp_secret_must_not_leak"),
+            Some("git@github.com:org/repo.git"),
+            None,
+            Some(&key_path),
+        )
+        .unwrap();
+
+        assert!(cmd
+            .get_envs()
+            .find(|(k, _)| *k == std::ffi::OsStr::new("GITDUDA_GIT_TOKEN"))
+            .is_none());
+        if std::env::var_os("GIT_SSH_COMMAND").is_none() {
+            let ssh_cmd = cmd
+                .get_envs()
+                .find(|(k, _)| *k == std::ffi::OsStr::new("GIT_SSH_COMMAND"))
+                .and_then(|(_, v)| v.and_then(|s| s.to_str()))
+                .expect("GIT_SSH_COMMAND must be set when no user override exists");
+            assert!(ssh_cmd.contains("IdentitiesOnly=yes"));
+            assert!(ssh_cmd.contains("BatchMode=yes"));
+        }
+
+        let bad_push_cmd = build_push_cli_command_with_ssh_key(
+            &repo.path_str(),
+            "origin",
+            "main",
+            false,
+            false,
+            false,
+            false,
+            None,
+            Some("git@github.com:org/repo.git"),
+            None,
+            Some(std::path::Path::new(".ssh/relative_key")),
         );
-        assert_eq!(
-            select_ssh_fetch_transport(true, true, false),
-            SshFetchTransportPlan::SshOnly
-        );
-        assert_eq!(
-            select_ssh_fetch_transport(false, false, true),
-            SshFetchTransportPlan::SshOnly
-        );
-        assert_eq!(
-            select_ssh_fetch_transport(false, true, false),
-            SshFetchTransportPlan::SshOnly
-        );
+        assert!(matches!(bad_push_cmd, Err(GitdudaError::OperationFailed(_))));
+
+        let bad_push = push_via_cli_with_ssh_key(
+            &repo.path_str(),
+            "origin",
+            "main",
+            false,
+            false,
+            false,
+            false,
+            None,
+            &TransferMonitor::disabled(),
+            Some(std::path::Path::new(".ssh/relative_key")),
+        )
+        .expect_err("relative SSH key path must fail closed before spawning git push");
+        assert!(matches!(bad_push, GitdudaError::OperationFailed(_)));
+
+        let bad_fetch = fetch_via_cli(
+            &repo.path_str(),
+            "origin",
+            false,
+            false,
+            Some(std::path::Path::new(".ssh/relative_key")),
+            None,
+            &TransferMonitor::disabled(),
+        )
+        .expect_err("relative SSH key path must fail closed before spawning git fetch");
+        assert!(matches!(bad_fetch, GitdudaError::OperationFailed(_)));
     }
 
     #[test]
