@@ -2269,7 +2269,7 @@ describe('closing the last repository closes its dialogs', () => {
     })
     await el.updateComplete
 
-    const repoIndependent: DialogId[] = ['ssh', 'profileManager', 'migration', 'gitHub', 'gitLab', 'bitbucket', 'azureDevOps', 'oidc']
+    const repoIndependent: DialogId[] = ['ssh', 'gitConfig', 'profileManager', 'migration', 'gitHub', 'gitLab', 'bitbucket', 'azureDevOps', 'oidc']
     for (const key of repoIndependent) dialogs.open(key)
     // Control: GPG renders inside the activeRepository block, so it must still
     // be swept — proof the exclusion did not simply disable the sweep.

@@ -134,16 +134,36 @@ describe('app-shell application menu routing', () => {
     }
   })
 
+  it('runs the same handler as the palette twin for global git configuration without a repository', () => {
+    const viaPalette = shell(null)
+    dialogs.reset()
+    paletteCommands(viaPalette)
+      .find(c => c.id === 'git-config')!
+      .action()
+    expect(dialogs.isOpen('gitConfig'), 'palette "git-config" opens gitConfig').to.be.true
+    expect(dialogs.isOpen('config'), 'palette "git-config" must not open local config').to.be.false
+
+    const viaMenu = shell(null)
+    dialogs.reset()
+    runMenuAction(viaMenu, 'git-config')
+    expect(dialogs.isOpen('gitConfig'), 'menu "git-config" opens gitConfig').to.be.true
+    expect(dialogs.isOpen('config'), 'menu "git-config" must not open local config').to.be.false
+    expect(toasts('warning')).to.have.lengthOf(0)
+  })
+
   it('keeps the repository guard when no repository is open', () => {
     const el = shell(null)
     dialogs.reset()
 
     runMenuAction(el, 'clean')
+    runMenuAction(el, 'config')
 
     expect(dialogs.isOpen('clean'), 'no dialog without a repository').to.be.false
+    expect(dialogs.isOpen('config'), 'local config must stay closed without a repository').to.be.false
     const warnings = toasts('warning')
-    expect(warnings, 'the user must be told why nothing happened').to.have.lengthOf(1)
+    expect(warnings, 'the user must be told why nothing happened').to.have.lengthOf(2)
     expect(warnings[0].message).to.contain('open a repository')
+    expect(warnings[1].message).to.contain('open a repository')
   })
 
   it('opens the palette as a branch switcher, not the bare command list', async () => {
@@ -228,6 +248,8 @@ describe('app-shell application menu routing', () => {
     expect(first, 'the first sync must reach the backend').to.have.lengthOf(1)
     const items = first[0].args.items as Array<{ id: string; enabled: boolean }>
     expect(items.find(i => i.id === 'fetch')!.enabled).to.be.false
+    expect(items.find(i => i.id === 'config')!.enabled).to.be.false
+    expect(items.find(i => i.id === 'git-config')!.enabled).to.be.true
     expect(items.find(i => i.id === 'command-palette')!.enabled).to.be.true
 
     // Same state again: no IPC. The no-op guard returns before anything is

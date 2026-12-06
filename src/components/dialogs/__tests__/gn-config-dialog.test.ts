@@ -21,6 +21,22 @@ let invokedCommands: Array<{ command: string; args?: unknown }> = []
  */
 let commonSettings: Array<{ key: string; value: string; scope: string }> | null = null
 
+let userIdentity: {
+  name: string | null
+  email: string | null
+  nameIsGlobal: boolean
+  emailIsGlobal: boolean
+  nameScope?: string | null
+  emailScope?: string | null
+} = {
+  name: 'Test User',
+  email: 'test@example.com',
+  nameIsGlobal: false,
+  emailIsGlobal: false,
+}
+
+let aliases: Array<{ name: string; command: string; isGlobal: boolean; scope?: string }> = []
+
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 
 const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
@@ -34,7 +50,7 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
 
   switch (command) {
     case 'get_user_identity':
-      return { name: 'Test User', email: 'test@example.com' }
+      return userIdentity
     case 'set_user_identity':
       return null
     case 'get_config_entries':
@@ -44,7 +60,7 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
     case 'unset_config_value':
       return null
     case 'get_aliases':
-      return []
+      return aliases
     case 'set_alias':
       return null
     case 'delete_alias':
@@ -69,13 +85,20 @@ describe('gn-config-dialog', () => {
     failingCommands = new Set()
     invokedCommands = []
     commonSettings = null
+    userIdentity = {
+      name: 'Test User',
+      email: 'test@example.com',
+      nameIsGlobal: false,
+      emailIsGlobal: false,
+    }
+    aliases = []
     const state = uiStore.getState()
     state.toasts.forEach(t => state.removeToast(t.id))
   })
 
   /** Open the dialog on the Settings tab with the backend data already loaded. */
   async function openSettingsTab(): Promise<GnConfigDialog> {
-    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await waitUntil(() => (el as any).loading === false, 'config data loaded')
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -92,14 +115,14 @@ describe('gn-config-dialog', () => {
   const settleOpenLoad = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0))
 
   it('renders when open', async () => {
-    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
 
     const dialog = el.shadowRoot!.querySelector('.dialog, gn-modal')
     expect(dialog).to.not.be.null
   })
 
   it('shows success toast on identity save', async () => {
-    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(el as any).editName = 'New Name'
@@ -118,7 +141,7 @@ describe('gn-config-dialog', () => {
     // The commit panel's "No git identity configured" hint opens THIS dialog,
     // so a save that stays silent leaves the user back at the same disabled
     // Sign off control they came here to fix.
-    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
 
     const seen: CustomEvent[] = []
     const listener = (e: Event): void => {
@@ -145,7 +168,7 @@ describe('gn-config-dialog', () => {
   it('does not announce an identity the save rejected', async () => {
     failingCommands.add('set_user_identity')
 
-    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
 
     let announced = false
     const listener = (): void => {
@@ -167,7 +190,7 @@ describe('gn-config-dialog', () => {
   it('shows error on identity save failure', async () => {
     failingCommands.add('set_user_identity')
 
-    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(el as any).editName = 'New Name'
@@ -181,7 +204,7 @@ describe('gn-config-dialog', () => {
   })
 
   it('shows success toast on alias add', async () => {
-    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(el as any).newAliasName = 'co'
@@ -197,7 +220,7 @@ describe('gn-config-dialog', () => {
   })
 
   it('shows success toast and updates in-memory value on setting save', async () => {
-    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
 
     // Seed a setting so we can verify the in-memory value updates.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -219,7 +242,7 @@ describe('gn-config-dialog', () => {
   it('shows error and leaves value unchanged on setting save failure', async () => {
     failingCommands.add('set_config_value')
 
-    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(el as any).settings = [{ key: 'core.editor', value: 'vim', scope: 'local' }]
@@ -415,7 +438,7 @@ describe('gn-config-dialog', () => {
   })
 
   it('marks a saved setting as repository-scoped', async () => {
-    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(el as any).settings = [{ key: 'push.default', value: 'current', scope: 'global' }]
@@ -429,7 +452,7 @@ describe('gn-config-dialog', () => {
   })
 
   it('unsets a setting instead of writing an empty value when the input is blanked', async () => {
-    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
     await settleOpenLoad()
 
     // The reload after the clear finds nothing: the key is gone for good.
@@ -457,7 +480,7 @@ describe('gn-config-dialog', () => {
   })
 
   it('treats a whitespace-only value as a clear, not a write', async () => {
-    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
     await settleOpenLoad()
 
     commonSettings = []
@@ -473,7 +496,7 @@ describe('gn-config-dialog', () => {
   })
 
   it('keeps the row and says so when a wider scope still sets the key', async () => {
-    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
     await settleOpenLoad()
 
     // Unsetting the local scope leaves the global value in place.
@@ -497,7 +520,7 @@ describe('gn-config-dialog', () => {
   })
 
   it('re-renders the inherited value into an input the user blanked', async () => {
-    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
     await settleOpenLoad()
 
     // The unset is a no-op: push.default is set globally, so the reload returns
@@ -527,7 +550,7 @@ describe('gn-config-dialog', () => {
   it('leaves the attempted value in the input when clearing fails', async () => {
     failingCommands.add('unset_config_value')
 
-    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
     await settleOpenLoad()
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -550,7 +573,7 @@ describe('gn-config-dialog', () => {
   it('leaves the attempted value in the input when saving fails', async () => {
     failingCommands.add('set_config_value')
 
-    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
     await settleOpenLoad()
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -571,7 +594,7 @@ describe('gn-config-dialog', () => {
   it('shows an error and leaves the value in place when clearing fails', async () => {
     failingCommands.add('unset_config_value')
 
-    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
     await settleOpenLoad()
 
     commonSettings = [{ key: 'core.editor', value: 'vim', scope: 'local' }]
@@ -590,7 +613,7 @@ describe('gn-config-dialog', () => {
   })
 
   it('shows success toast on alias delete', async () => {
-    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await (el as any).handleDeleteAlias({ name: 'co', command: 'checkout', isGlobal: false })
@@ -602,7 +625,7 @@ describe('gn-config-dialog', () => {
   })
 
   it('clears stale identity and shows error when get_user_identity fails on reopen', async () => {
-    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} .repositoryPath=${'/test/repo-a'}></gn-config-dialog>`)
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo-a'}></gn-config-dialog>`)
     await settleOpenLoad()
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect((el as any).editName).to.equal('Test User')
@@ -622,5 +645,243 @@ describe('gn-config-dialog', () => {
     expect((el as any).editEmail).to.equal('')
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect((el as any).error).to.include('Operation failed')
+  })
+
+  interface GnConfigDialogTestAccess {
+    error: string | null
+    handleDeleteAlias(alias: { name: string; command: string; isGlobal: boolean; scope?: string }): Promise<void>
+  }
+
+  it('renders Git Configuration title without scope toggle in global scope', async () => {
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="global"></gn-config-dialog>`)
+    await settleOpenLoad()
+    await el.updateComplete
+
+    const modal = el.shadowRoot!.querySelector('gn-modal')!
+    expect(modal.getAttribute('modalTitle')).to.equal('Git Configuration')
+    expect(el.shadowRoot!.querySelector('.scope-toggle')).to.be.null
+    expect(el.pinnedRepositoryPathIfOpen).to.be.null
+  })
+
+  it('returns null for pinnedRepositoryPathIfOpen in global scope even if repositoryPath is set', async () => {
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="global" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    await settleOpenLoad()
+
+    expect(el.pinnedRepositoryPathIfOpen).to.be.null
+  })
+
+  it('uses path: null and global: true for identity, settings, and aliases in global scope', async () => {
+    commonSettings = [{ key: 'core.editor', value: '', scope: 'unset' }]
+    aliases = []
+
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="global"></gn-config-dialog>`)
+    await waitUntil(() => el.shadowRoot!.querySelector('input[placeholder="Your Name"]') !== null, 'global config loaded')
+
+    expect(invokedCommands.find(c => c.command === 'get_user_identity')!.args).to.deep.equal({ path: null, global: true })
+    expect(invokedCommands.find(c => c.command === 'get_common_settings')!.args).to.deep.equal({ path: null, global: true })
+    expect(invokedCommands.find(c => c.command === 'get_aliases')!.args).to.deep.equal({ path: null, global: true })
+
+    invokedCommands = []
+    const seen: CustomEvent[] = []
+    const listener = (e: Event): void => {
+      seen.push(e as CustomEvent)
+    }
+    window.addEventListener('git-identity-changed', listener)
+
+    const nameInput = el.shadowRoot!.querySelector<HTMLInputElement>('input[placeholder="Your Name"]')!
+    const emailInput = el.shadowRoot!.querySelector<HTMLInputElement>('input[placeholder="you@example.com"]')!
+    nameInput.value = 'Global Name'
+    nameInput.dispatchEvent(new Event('input'))
+    emailInput.value = 'global@example.com'
+    emailInput.dispatchEvent(new Event('input'))
+    await el.updateComplete
+
+    el.shadowRoot!.querySelector<HTMLButtonElement>('.form-actions button.btn-primary')!.click()
+    await waitUntil(() => uiStore.getState().toasts.some(t => t.message === 'Identity saved'), 'global identity saved')
+    window.removeEventListener('git-identity-changed', listener)
+
+    expect(invokedCommands.find(c => c.command === 'set_user_identity')!.args).to.deep.equal({
+      path: null,
+      name: 'Global Name',
+      email: 'global@example.com',
+      global: true,
+    })
+    expect(seen).to.have.lengthOf(1)
+    expect(seen[0].detail).to.deep.equal({
+      name: 'Global Name',
+      email: 'global@example.com',
+      scope: 'global',
+    })
+
+    // Switch to Settings tab via DOM click
+    el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.tabs .tab')[1].click()
+    await waitUntil(() => el.shadowRoot!.querySelector('.setting-value input') !== null, 'settings tab rendered')
+
+    invokedCommands = []
+    const editorInput = el.shadowRoot!.querySelector<HTMLInputElement>('.setting-value input')!
+    editorInput.value = 'nvim'
+    editorInput.dispatchEvent(new Event('change'))
+    await waitUntil(() => uiStore.getState().toasts.some(t => t.message === 'Setting saved'), 'global setting saved')
+    expect(invokedCommands.find(c => c.command === 'set_config_value')!.args).to.deep.equal({
+      path: null,
+      key: 'core.editor',
+      value: 'nvim',
+      global: true,
+    })
+
+    invokedCommands = []
+    commonSettings = [{ key: 'core.editor', value: '', scope: 'unset' }]
+    editorInput.value = ''
+    editorInput.dispatchEvent(new Event('change'))
+    await waitUntil(() => uiStore.getState().toasts.some(t => t.message === 'Setting cleared'), 'global setting cleared')
+    expect(invokedCommands.find(c => c.command === 'unset_config_value')!.args).to.deep.equal({
+      path: null,
+      key: 'core.editor',
+      global: true,
+    })
+
+    // Switch to Aliases tab via DOM click
+    el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.tabs .tab')[2].click()
+    await waitUntil(() => el.shadowRoot!.querySelector('.add-alias-form') !== null, 'aliases tab rendered')
+
+    invokedCommands = []
+    const aliasNameInput = el.shadowRoot!.querySelector<HTMLInputElement>('.add-alias-form input[placeholder*="Alias name"]')!
+    const aliasCommandInput = el.shadowRoot!.querySelector<HTMLInputElement>('.add-alias-form input[placeholder*="Command"]')!
+    aliasNameInput.value = 'st'
+    aliasNameInput.dispatchEvent(new Event('input'))
+    aliasCommandInput.value = 'status'
+    aliasCommandInput.dispatchEvent(new Event('input'))
+    await el.updateComplete
+
+    aliases = [{ name: 'st', command: 'status', isGlobal: true, scope: 'global' }]
+    el.shadowRoot!.querySelector<HTMLButtonElement>('.add-alias-form button.btn-primary')!.click()
+    await waitUntil(() => uiStore.getState().toasts.some(t => t.message === 'Alias added'), 'global alias added')
+    expect(invokedCommands.find(c => c.command === 'set_alias')!.args).to.deep.equal({
+      path: null,
+      name: 'st',
+      command: 'status',
+      global: true,
+    })
+
+    await waitUntil(() => el.shadowRoot!.querySelector('.alias-item button.btn-icon.danger') !== null, 'aliases reloaded')
+    invokedCommands = []
+    el.shadowRoot!.querySelector<HTMLButtonElement>('.alias-item button.btn-icon.danger')!.click()
+    await waitUntil(() => uiStore.getState().toasts.some(t => t.message === 'Alias deleted'), 'global alias deleted')
+    expect(invokedCommands.find(c => c.command === 'delete_alias')!.args).to.deep.equal({
+      path: null,
+      name: 'st',
+      global: true,
+    })
+  })
+
+  it('renders Repository Configuration title without scope toggle and preserves pinnedRepoPath in local scope', async () => {
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo-a'}></gn-config-dialog>`)
+    await waitUntil(() => el.shadowRoot!.querySelector('input[placeholder="Your Name"]') !== null, 'local config loaded')
+    await el.updateComplete
+
+    const modal = el.shadowRoot!.querySelector('gn-modal')!
+    expect(modal.getAttribute('modalTitle')).to.equal('Repository Configuration')
+    expect(el.shadowRoot!.querySelector('.scope-toggle')).to.be.null
+    expect(el.pinnedRepositoryPathIfOpen).to.equal('/test/repo-a')
+
+    // Changing repositoryPath while open (e.g. Ctrl+Tab) must not retarget the open dialog.
+    el.repositoryPath = '/test/repo-b'
+    await el.updateComplete
+    expect(el.pinnedRepositoryPathIfOpen).to.equal('/test/repo-a')
+
+    invokedCommands = []
+    const nameInput = el.shadowRoot!.querySelector<HTMLInputElement>('input[placeholder="Your Name"]')!
+    const emailInput = el.shadowRoot!.querySelector<HTMLInputElement>('input[placeholder="you@example.com"]')!
+    nameInput.value = 'Pinned Name'
+    nameInput.dispatchEvent(new Event('input'))
+    emailInput.value = 'pinned@example.com'
+    emailInput.dispatchEvent(new Event('input'))
+    await el.updateComplete
+
+    el.shadowRoot!.querySelector<HTMLButtonElement>('.form-actions button.btn-primary')!.click()
+    await waitUntil(() => invokedCommands.some(c => c.command === 'set_user_identity'), 'pinned identity saved')
+
+    expect(invokedCommands.find(c => c.command === 'set_user_identity')!.args).to.deep.equal({
+      path: '/test/repo-a',
+      name: 'Pinned Name',
+      email: 'pinned@example.com',
+      global: false,
+    })
+  })
+
+  it('shows global inheritance badges on local identity fields', async () => {
+    userIdentity = {
+      name: 'Global User',
+      email: 'local@example.com',
+      nameIsGlobal: true,
+      emailIsGlobal: false,
+      nameScope: 'global',
+      emailScope: 'local',
+    }
+
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    await waitUntil(() => el.shadowRoot!.querySelector('.form-group label .scope-badge') !== null, 'local identity loaded')
+    await el.updateComplete
+
+    const badges = [...el.shadowRoot!.querySelectorAll('.form-group label .scope-badge')].map(b => b.textContent!.trim())
+    expect(badges).to.deep.equal(['from global', 'local'])
+  })
+
+  it('clears a local free-form setting while preserving the inherited global value', async () => {
+    commonSettings = [{ key: 'core.editor', value: 'nano', scope: 'local' }]
+
+    const el = await openSettingsTab()
+
+    commonSettings = [{ key: 'core.editor', value: 'vim', scope: 'global' }]
+
+    const input = el.shadowRoot!.querySelector<HTMLInputElement>('.setting-value input')!
+    input.value = ''
+    input.dispatchEvent(new Event('change'))
+
+    await waitUntil(() => uiStore.getState().toasts.some(t => t.type === 'info'), 'the clear completed')
+    await el.updateComplete
+
+    const unsetCall = invokedCommands.find(c => c.command === 'unset_config_value')!
+    expect(unsetCall.args).to.deep.equal({
+      path: '/test/repo',
+      key: 'core.editor',
+      global: false,
+    })
+    expect(el.shadowRoot!.querySelector<HTMLInputElement>('.setting-value input')!.value).to.equal('vim')
+    expect(el.shadowRoot!.querySelector('.scope-badge')!.textContent!.trim()).to.equal('global')
+  })
+
+  it('shows global aliases without enabled delete button and blocks deleting them in local scope', async () => {
+    aliases = [
+      { name: 'co', command: 'checkout', isGlobal: true, scope: 'global' },
+      { name: 'st', command: 'status', isGlobal: false, scope: 'local' },
+    ]
+
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    await waitUntil(() => el.shadowRoot!.querySelector('.tabs .tab') !== null && !el.shadowRoot!.querySelector('.loading-indicator'), 'aliases loaded')
+    el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.tabs .tab')[2].click()
+    await el.updateComplete
+
+    const items = [...el.shadowRoot!.querySelectorAll('.alias-item')]
+    expect(items).to.have.lengthOf(2)
+
+    const globalDeleteBtn = items[0].querySelector<HTMLButtonElement>('button.btn-icon.danger')!
+    expect(items[0].querySelector('.scope-badge')!.textContent!.trim()).to.equal('global')
+    expect(globalDeleteBtn.disabled).to.be.true
+    expect(globalDeleteBtn.title).to.equal('Cannot delete global alias from repository configuration')
+
+    const localDeleteBtn = items[1].querySelector<HTMLButtonElement>('button.btn-icon.danger')!
+    expect(items[1].querySelector('.scope-badge')!.textContent!.trim()).to.equal('local')
+    expect(localDeleteBtn.disabled).to.be.false
+
+    invokedCommands = []
+    const dialogAccess = el as unknown as GnConfigDialogTestAccess
+    await dialogAccess.handleDeleteAlias(aliases[0])
+    await el.updateComplete
+
+    expect(dialogAccess.error).to.equal('Cannot delete global alias from repository configuration')
+    expect(el.shadowRoot!.querySelector('.error-banner')!.textContent).to.include('Cannot delete global alias from repository configuration')
+    expect(invokedCommands.filter(c => c.command === 'delete_alias')).to.have.lengthOf(0)
+    expect(invokedCommands.filter(c => c.command === 'plugin:dialog|message')).to.have.lengthOf(0)
   })
 })
