@@ -39,6 +39,10 @@ pub struct SshHostConfig {
 /// `IdentityFile` is configured and `IdentitiesOnly` does not disable defaults.
 const DEFAULT_SSH_KEY_NAMES: &[&str] = &["id_ed25519", "id_rsa", "id_ecdsa"];
 
+/// Named pipe exposed by the native Windows OpenSSH Authentication Agent service.
+#[cfg(windows)]
+const WINDOWS_OPENSSH_AGENT_PIPE: &str = r"\\.\pipe\openssh-ssh-agent";
+
 /// Returns `true` when `url` is an SSH git remote (`ssh://`, `git+ssh://`, or
 /// scp-like `[user@]host:path`).
 ///
@@ -197,21 +201,76 @@ pub fn has_core_ssh_command(repo_path: Option<&Path>) -> bool {
         .unwrap_or(false)
 }
 
+/// Returns `true` when an SSH agent is available on the current platform
+/// without spawning subprocesses or blocking on network/IPC I/O.
+///
+/// - On Windows: returns `true` when `SSH_AUTH_SOCK` is non-empty (Git Bash,
+///   Pageant, or WSL relay) or when the native Windows OpenSSH Agent named pipe
+///   (`\\.\pipe\openssh-ssh-agent`) exists.
+/// - On Unix: returns `true` when `SSH_AUTH_SOCK` is non-empty and points to an
+///   existing path on the filesystem.
+pub fn is_ssh_agent_available() -> bool {
+    let ssh_auth_sock = std::env::var_os("SSH_AUTH_SOCK");
+
+    #[cfg(windows)]
+    {
+        is_ssh_agent_available_with_probe(ssh_auth_sock.as_deref(), || {
+            windows_named_pipe_exists(Path::new(WINDOWS_OPENSSH_AGENT_PIPE))
+        })
+    }
+
+    #[cfg(not(windows))]
+    {
+        is_ssh_agent_available_with_probe(ssh_auth_sock.as_deref(), || false)
+    }
+}
+
+fn is_ssh_agent_available_with_probe(
+    ssh_auth_sock: Option<&std::ffi::OsStr>,
+    windows_pipe_probe: impl FnOnce() -> bool,
+) -> bool {
+    #[cfg(windows)]
+    {
+        let has_sock = ssh_auth_sock.is_some_and(|v| !v.is_empty());
+        has_sock || windows_pipe_probe()
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = windows_pipe_probe;
+        ssh_auth_sock
+            .filter(|v| !v.is_empty())
+            .is_some_and(|sock| std::fs::metadata(Path::new(sock)).is_ok())
+    }
+}
+
+#[cfg(windows)]
+fn windows_named_pipe_exists(pipe_path: &Path) -> bool {
+    match std::fs::metadata(pipe_path) {
+        Ok(_) => true,
+        Err(e) => {
+            // ERROR_PIPE_BUSY (231) and PermissionDenied both indicate the pipe exists and is active.
+            e.raw_os_error() == Some(231) || e.kind() == std::io::ErrorKind::PermissionDenied
+        }
+    }
+}
+
 /// Returns `true` when an SSH key or custom SSH command is available for
 /// `remote_url`, checking in order:
 /// 1. `core.sshCommand` in local or global Git config
 /// 2. Matching `~/.ssh/config` block with at least one existing `IdentityFile` on disk
-/// 3. Active `SSH_AUTH_SOCK` or a default key (`id_ed25519`, `id_rsa`, `id_ecdsa`)
+/// 3. Active SSH agent (`SSH_AUTH_SOCK` or native Windows OpenSSH Agent named pipe
+///    `\\.\pipe\openssh-ssh-agent`) or a default key (`id_ed25519`, `id_rsa`, `id_ecdsa`)
 ///    in `~/.ssh/`, unless `IdentitiesOnly yes` blocks default keys.
 pub fn has_configured_ssh_key(repo_path: Option<&Path>, remote_url: &str) -> bool {
     let has_core_ssh_cmd = has_core_ssh_command(repo_path);
     let home_dir = dirs::home_dir();
-    let has_ssh_auth_sock = std::env::var_os("SSH_AUTH_SOCK").is_some_and(|v| !v.is_empty());
+    let has_ssh_agent = is_ssh_agent_available();
     has_configured_ssh_key_with_env(
         has_core_ssh_cmd,
         remote_url,
         home_dir.as_deref(),
-        has_ssh_auth_sock,
+        has_ssh_agent,
     )
 }
 
@@ -240,7 +299,7 @@ fn has_configured_ssh_key_with_env(
     has_core_ssh_cmd: bool,
     remote_url: &str,
     home_dir: Option<&Path>,
-    has_ssh_auth_sock: bool,
+    has_ssh_agent: bool,
 ) -> bool {
     if has_core_ssh_cmd {
         return true;
@@ -264,7 +323,7 @@ fn has_configured_ssh_key_with_env(
         return false;
     }
 
-    if has_ssh_auth_sock {
+    if has_ssh_agent {
         return true;
     }
 
@@ -819,6 +878,76 @@ Host github-fallback-default
             "git@github.com:rdias612/racha.git",
             Some(&empty_home),
             false,
+        ));
+    }
+
+    #[test]
+    fn test_is_ssh_agent_available_with_probe_and_identities_only_precedence() {
+        #[cfg(windows)]
+        {
+            use std::ffi::OsStr;
+
+            // Native Windows OpenSSH Agent pipe present without SSH_AUTH_SOCK -> true
+            assert!(is_ssh_agent_available_with_probe(None, || true));
+            assert!(is_ssh_agent_available_with_probe(
+                Some(OsStr::new("")),
+                || true
+            ));
+
+            // Non-empty SSH_AUTH_SOCK without pipe -> true
+            assert!(is_ssh_agent_available_with_probe(
+                Some(OsStr::new(r"\\.\pipe\custom-ssh-agent")),
+                || false
+            ));
+
+            // Neither SSH_AUTH_SOCK nor pipe -> false
+            assert!(!is_ssh_agent_available_with_probe(None, || false));
+            assert!(!windows_named_pipe_exists(Path::new(
+                r"\\.\pipe\gitduda-nonexistent-test-pipe-0000"
+            )));
+        }
+
+        #[cfg(not(windows))]
+        {
+            use std::ffi::OsStr;
+
+            let temp = TempDir::new().expect("temp dir");
+            let missing_sock = temp.path().join("missing.sock");
+            let existing_non_file = temp.path().join("agent.sock");
+            fs::create_dir_all(&existing_non_file).expect("create existing non-file path");
+            assert!(!existing_non_file.is_file());
+
+            assert!(!is_ssh_agent_available_with_probe(None, || true));
+            assert!(!is_ssh_agent_available_with_probe(
+                Some(OsStr::new("")),
+                || true
+            ));
+            assert!(!is_ssh_agent_available_with_probe(
+                Some(missing_sock.as_os_str()),
+                || true
+            ));
+            assert!(is_ssh_agent_available_with_probe(
+                Some(existing_non_file.as_os_str()),
+                || false
+            ));
+        }
+
+        // IdentitiesOnly yes without valid IdentityFile/CertificateFile must return false
+        // even when an SSH agent is active.
+        let temp = TempDir::new().expect("temp dir");
+        write_ssh_config(
+            temp.path(),
+            r#"
+Host github-strict
+    HostName github.com
+    IdentitiesOnly yes
+"#,
+        );
+        assert!(!has_configured_ssh_key_with_env(
+            false,
+            "git@github-strict:rdias612/racha.git",
+            Some(temp.path()),
+            true,
         ));
     }
 
