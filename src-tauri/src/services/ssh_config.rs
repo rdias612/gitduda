@@ -5,10 +5,14 @@
 //! and `ssh-agent`) while still allowing Profile-based HTTPS fallback and
 //! automatic provider/profile detection when needed.
 
+use base64::Engine as _;
 use std::collections::{HashMap, HashSet};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{OnceLock, RwLock};
 use std::time::SystemTime;
+
+use crate::error::{GitdudaError, Result};
 
 /// A single `Host` block parsed from an OpenSSH configuration file.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -278,6 +282,233 @@ pub fn has_core_ssh_command(repo_path: Option<&Path>) -> bool {
         .get_string("core.sshCommand")
         .map(|val| !val.trim().is_empty())
         .unwrap_or(false)
+}
+
+/// Builds a shell-safe `GIT_SSH_COMMAND` string (`ssh -i '<path>' -o IdentitiesOnly=yes -o BatchMode=yes`)
+/// for an explicit private key path, rejecting relative paths, non-regular files,
+/// UNC shares, control characters, shell metacharacters, and overly permissive
+/// Unix file modes (`mode & 0o077 != 0`).
+pub fn build_safe_ssh_command(key_path: &Path) -> Result<String> {
+    if !key_path.is_absolute() {
+        return Err(GitdudaError::OperationFailed(format!(
+            "SSH key path must be absolute: {}",
+            key_path.display()
+        )));
+    }
+
+    let raw_str = key_path.to_str().ok_or_else(|| {
+        GitdudaError::OperationFailed("SSH key path is not valid UTF-8".to_string())
+    })?;
+    if raw_str.is_empty() {
+        return Err(GitdudaError::OperationFailed(
+            "SSH key path must not be empty".to_string(),
+        ));
+    }
+
+    #[cfg(windows)]
+    let cleaned = if let Some(rest) = raw_str.strip_prefix(r"\\?\") {
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && bytes[2] == b'\\'
+        {
+            rest
+        } else {
+            return Err(GitdudaError::OperationFailed(format!(
+                "Unsupported verbatim or UNC SSH key path: {}",
+                key_path.display()
+            )));
+        }
+    } else if raw_str.starts_with(r"\\") || raw_str.starts_with("//") {
+        return Err(GitdudaError::OperationFailed(format!(
+            "UNC SSH key paths are not allowed: {}",
+            key_path.display()
+        )));
+    } else {
+        raw_str
+    };
+
+    #[cfg(not(windows))]
+    let cleaned = raw_str;
+
+    if let Some(bad_char) = cleaned.chars().find(|&c| is_forbidden_ssh_path_char(c)) {
+        return Err(GitdudaError::OperationFailed(format!(
+            "SSH key path contains forbidden character {:?}: {}",
+            bad_char,
+            key_path.display()
+        )));
+    }
+
+    let meta = std::fs::metadata(key_path).map_err(|e| {
+        GitdudaError::OperationFailed(format!(
+            "Cannot access SSH key '{}': {}",
+            key_path.display(),
+            e
+        ))
+    })?;
+    if !meta.is_file() {
+        return Err(GitdudaError::OperationFailed(format!(
+            "SSH key path is not a regular file: {}",
+            key_path.display()
+        )));
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = meta.permissions().mode();
+        if mode & 0o077 != 0 {
+            return Err(GitdudaError::OperationFailed(format!(
+                "SSH private key '{}' has overly permissive permissions ({:03o}); run `chmod 600`",
+                key_path.display(),
+                mode & 0o777
+            )));
+        }
+    }
+
+    #[cfg(windows)]
+    let normalized = cleaned.replace('\\', "/");
+    #[cfg(not(windows))]
+    let normalized = cleaned.to_string();
+
+    Ok(format!(
+        "ssh -i '{}' -o IdentitiesOnly=yes -o BatchMode=yes",
+        normalized
+    ))
+}
+
+fn is_forbidden_ssh_path_char(c: char) -> bool {
+    if c.is_control() {
+        return true;
+    }
+    #[cfg(not(windows))]
+    if c == '\\' {
+        return true;
+    }
+    matches!(
+        c,
+        '`' | '$'
+            | ';'
+            | '&'
+            | '|'
+            | '<'
+            | '>'
+            | '"'
+            | '\''
+            | '('
+            | ')'
+            | '{'
+            | '}'
+            | '*'
+            | '?'
+            | '['
+            | ']'
+            | '!'
+    )
+}
+
+/// Performs a lightweight header inspection (reading at most 256 bytes) to
+/// detect whether `key_path` is a passphrase-protected private key (encrypted
+/// PEM or OpenSSH `PROTOCOL.key` with `ciphername`/`kdfname != "none"`).
+///
+/// All temporary buffers are zeroed before returning so no key fragments remain
+/// in heap allocations.
+pub fn is_ssh_key_encrypted(key_path: &Path) -> bool {
+    let Ok(file) = std::fs::File::open(key_path) else {
+        return false;
+    };
+
+    let mut buf = Vec::with_capacity(256);
+    if file.take(256).read_to_end(&mut buf).is_err() {
+        buf.fill(0);
+        return false;
+    }
+
+    let encrypted = if slice_contains(&buf, b"ENCRYPTED") {
+        true
+    } else {
+        inspect_openssh_header_encrypted(&buf)
+    };
+
+    buf.fill(0);
+    encrypted
+}
+
+fn inspect_openssh_header_encrypted(buf: &[u8]) -> bool {
+    const OPENSSH_HEADER: &[u8] = b"-----BEGIN OPENSSH PRIVATE KEY-----";
+    let Some(hdr_pos) = slice_find(buf, OPENSSH_HEADER) else {
+        return false;
+    };
+    let after_hdr = &buf[hdr_pos + OPENSSH_HEADER.len()..];
+    let Some(nl_pos) = after_hdr.iter().position(|&b| b == b'\n') else {
+        return false;
+    };
+    let body = &after_hdr[nl_pos + 1..];
+
+    let mut b64_buf = Vec::with_capacity(96);
+    for &b in body {
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        if b == b'-' {
+            break;
+        }
+        b64_buf.push(b);
+        if b64_buf.len() == 96 {
+            break;
+        }
+    }
+
+    let usable_len = b64_buf.len() - (b64_buf.len() % 4);
+    let encrypted = if usable_len > 0 {
+        match base64::engine::general_purpose::STANDARD.decode(&b64_buf[..usable_len]) {
+            Ok(mut decoded) => {
+                let res = parse_openssh_protocol_key_encrypted(&decoded).unwrap_or(false);
+                decoded.fill(0);
+                res
+            }
+            Err(_) => false,
+        }
+    } else {
+        false
+    };
+
+    b64_buf.fill(0);
+    encrypted
+}
+
+fn parse_openssh_protocol_key_encrypted(decoded: &[u8]) -> Option<bool> {
+    const MAGIC: &[u8] = b"openssh-key-v1\0";
+    let rest = decoded.strip_prefix(MAGIC)?;
+    let (cipher, rest) = read_ssh_length_prefixed(rest)?;
+    if cipher != b"none" {
+        return Some(true);
+    }
+    let (kdf, _) = read_ssh_length_prefixed(rest)?;
+    Some(kdf != b"none")
+}
+
+fn read_ssh_length_prefixed(input: &[u8]) -> Option<(&[u8], &[u8])> {
+    if input.len() < 4 {
+        return None;
+    }
+    let len = u32::from_be_bytes([input[0], input[1], input[2], input[3]]) as usize;
+    let end = 4usize.checked_add(len)?;
+    let body = input.get(4..end)?;
+    let rest = input.get(end..)?;
+    Some((body, rest))
+}
+
+fn slice_find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+fn slice_contains(haystack: &[u8], needle: &[u8]) -> bool {
+    slice_find(haystack, needle).is_some()
 }
 
 /// Returns `true` when an SSH agent is available on the current platform
@@ -1921,5 +2152,190 @@ Host dir-host
                 .as_deref(),
             Some("dir-created.example.com")
         );
+    }
+
+    fn write_test_private_key(path: &Path, content: &[u8]) {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("create key parent dir");
+        }
+        fs::write(path, content).expect("write key file");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+                .expect("set 0600 permissions");
+        }
+    }
+
+    fn encode_openssh_key_fixture(ciphername: &str, kdfname: &str) -> Vec<u8> {
+        let mut raw = Vec::new();
+        raw.extend_from_slice(b"openssh-key-v1\0");
+        for field in [ciphername.as_bytes(), kdfname.as_bytes()] {
+            raw.extend_from_slice(&(field.len() as u32).to_be_bytes());
+            raw.extend_from_slice(field);
+        }
+        // Pad with kdfoptions + nkeys + dummy key material to resemble a real key > 96 b64 chars
+        raw.extend_from_slice(&[0u8; 64]);
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&raw);
+        let mut pem = String::from("-----BEGIN OPENSSH PRIVATE KEY-----\n");
+        for chunk in b64.as_bytes().chunks(70) {
+            pem.push_str(std::str::from_utf8(chunk).expect("ascii base64"));
+            pem.push('\n');
+        }
+        pem.push_str("-----END OPENSSH PRIVATE KEY-----\n");
+        pem.into_bytes()
+    }
+
+    #[test]
+    fn test_build_safe_ssh_command_accepts_valid_absolute_path_with_spaces() {
+        let temp = TempDir::new().expect("temp dir");
+        let key_path = temp.path().join("Ana Silva").join("id_ed25519");
+        write_test_private_key(&key_path, b"dummy-key");
+
+        let cmd = build_safe_ssh_command(&key_path).expect("valid key path should succeed");
+        let expected_path = key_path.to_str().unwrap().replace('\\', "/");
+        assert_eq!(
+            cmd,
+            format!(
+                "ssh -i '{}' -o IdentitiesOnly=yes -o BatchMode=yes",
+                expected_path
+            )
+        );
+    }
+
+    #[test]
+    fn test_build_safe_ssh_command_rejects_relative_missing_and_directory() {
+        assert!(build_safe_ssh_command(Path::new(".ssh/id_ed25519")).is_err());
+
+        let temp = TempDir::new().expect("temp dir");
+        assert!(build_safe_ssh_command(&temp.path().join("does_not_exist")).is_err());
+        assert!(build_safe_ssh_command(temp.path()).is_err());
+    }
+
+    #[test]
+    fn test_build_safe_ssh_command_rejects_control_chars_and_shell_metacharacters() {
+        let temp = TempDir::new().expect("temp dir");
+        let payloads = [
+            "id\0key",
+            "id\nkey",
+            "id\rkey",
+            "id\tkey",
+            "id;whoami",
+            "id$(whoami)",
+            "id`id`",
+            "id'key",
+            "id\"key",
+            "id|cat",
+            "id&cat",
+            "id>out",
+            "id<in",
+            "id(sub)",
+            "id{a,b}",
+            "id*key",
+            "id?key",
+            "id[0]",
+            "id!hist",
+        ];
+
+        for name in payloads {
+            let candidate = temp.path().join(name);
+            assert!(
+                build_safe_ssh_command(&candidate).is_err(),
+                "payload {:?} must be rejected",
+                name
+            );
+        }
+
+        #[cfg(not(windows))]
+        {
+            assert!(build_safe_ssh_command(Path::new("/tmp/id\\key")).is_err());
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_build_safe_ssh_command_windows_verbatim_and_unc_handling() {
+        let temp = TempDir::new().expect("temp dir");
+        let key_path = temp.path().join("id_ed25519");
+        write_test_private_key(&key_path, b"dummy-key");
+
+        let verbatim = std::fs::canonicalize(&key_path).expect("canonicalize key");
+        let verbatim_str = verbatim.to_str().expect("utf-8 canonical path");
+        assert!(
+            verbatim_str.starts_with(r"\\?\"),
+            "expected canonicalized Windows path to have verbatim prefix: {}",
+            verbatim_str
+        );
+
+        let cmd = build_safe_ssh_command(&verbatim).expect("verbatim drive path should succeed");
+        let expected_path = verbatim_str
+            .strip_prefix(r"\\?\")
+            .unwrap()
+            .replace('\\', "/");
+        assert_eq!(
+            cmd,
+            format!(
+                "ssh -i '{}' -o IdentitiesOnly=yes -o BatchMode=yes",
+                expected_path
+            )
+        );
+        assert!(!cmd.contains(r"\\?\"));
+
+        assert!(build_safe_ssh_command(Path::new(r"\\?\UNC\server\share\id_ed25519")).is_err());
+        assert!(build_safe_ssh_command(Path::new(r"\\server\share\id_ed25519")).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_build_safe_ssh_command_unix_permissions_enforcement() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = TempDir::new().expect("temp dir");
+        let key_path = temp.path().join("id_ed25519");
+        fs::write(&key_path, b"dummy-key").expect("write key");
+
+        fs::set_permissions(&key_path, fs::Permissions::from_mode(0o644)).expect("chmod 644");
+        assert!(
+            build_safe_ssh_command(&key_path).is_err(),
+            "0o644 key must be rejected on Unix"
+        );
+
+        fs::set_permissions(&key_path, fs::Permissions::from_mode(0o600)).expect("chmod 600");
+        assert!(
+            build_safe_ssh_command(&key_path).is_ok(),
+            "0o600 key must be accepted on Unix"
+        );
+    }
+
+    #[test]
+    fn test_is_ssh_key_encrypted_detects_pem_and_openssh_headers() {
+        let temp = TempDir::new().expect("temp dir");
+
+        let pkcs8_enc = temp.path().join("pkcs8_enc");
+        write_test_private_key(
+            &pkcs8_enc,
+            b"-----BEGIN ENCRYPTED PRIVATE KEY-----\nMII...\n-----END ENCRYPTED PRIVATE KEY-----\n",
+        );
+        assert!(is_ssh_key_encrypted(&pkcs8_enc));
+
+        let pem_enc = temp.path().join("pem_enc");
+        write_test_private_key(
+            &pem_enc,
+            b"-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0123\n",
+        );
+        assert!(is_ssh_key_encrypted(&pem_enc));
+
+        let openssh_enc = temp.path().join("openssh_enc");
+        write_test_private_key(
+            &openssh_enc,
+            &encode_openssh_key_fixture("aes256-ctr", "bcrypt"),
+        );
+        assert!(is_ssh_key_encrypted(&openssh_enc));
+
+        let openssh_plain = temp.path().join("openssh_plain");
+        write_test_private_key(&openssh_plain, &encode_openssh_key_fixture("none", "none"));
+        assert!(!is_ssh_key_encrypted(&openssh_plain));
+
+        assert!(!is_ssh_key_encrypted(&temp.path().join("missing_key")));
     }
 }

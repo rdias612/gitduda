@@ -3283,6 +3283,110 @@ remote: Enumerating objects: 5, done.
         );
     }
 
+    fn write_ssh_key_fixture(path: &std::path::Path) {
+        std::fs::write(path, b"dummy-private-key").expect("write test key");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+                .expect("chmod 600 test key");
+        }
+    }
+
+    #[test]
+    fn configure_ssh_non_interactive_with_key_injects_safe_command() {
+        let repo = TestRepo::with_initial_commit();
+        let key_path = repo.path.join("id_ed25519_custom");
+        write_ssh_key_fixture(&key_path);
+
+        let mut cmd = create_command("git");
+        configure_ssh_non_interactive_with_env_and_key(
+            &mut cmd,
+            Some(&repo.path),
+            Some(&key_path),
+            false,
+        )
+        .expect("valid key path should configure GIT_SSH_COMMAND");
+
+        let expected = crate::services::ssh_config::build_safe_ssh_command(&key_path).unwrap();
+        let ssh_env = cmd
+            .get_envs()
+            .find(|(k, _)| *k == std::ffi::OsStr::new("GIT_SSH_COMMAND"))
+            .and_then(|(_, v)| v.and_then(|s| s.to_str()));
+        assert_eq!(ssh_env, Some(expected.as_str()));
+    }
+
+    #[test]
+    fn configure_ssh_non_interactive_with_key_preserves_env_git_ssh_command() {
+        let repo = TestRepo::with_initial_commit();
+        let key_path = repo.path.join("id_ed25519_custom");
+        write_ssh_key_fixture(&key_path);
+
+        let mut cmd = create_command("git");
+        configure_ssh_non_interactive_with_env_and_key(
+            &mut cmd,
+            Some(&repo.path),
+            Some(&key_path),
+            true,
+        )
+        .expect("existing env GIT_SSH_COMMAND must short-circuit cleanly");
+
+        let ssh_env = cmd
+            .get_envs()
+            .find(|(k, _)| *k == std::ffi::OsStr::new("GIT_SSH_COMMAND"));
+        assert!(
+            ssh_env.is_none(),
+            "existing GIT_SSH_COMMAND in environment must not be overridden"
+        );
+    }
+
+    #[test]
+    fn configure_ssh_non_interactive_with_key_preserves_core_ssh_command() {
+        let repo = TestRepo::with_initial_commit();
+        repo.repo()
+            .config()
+            .unwrap()
+            .set_str(
+                "core.sshCommand",
+                "ssh -i /custom/key -o IdentitiesOnly=yes",
+            )
+            .unwrap();
+        let key_path = repo.path.join("id_ed25519_custom");
+        write_ssh_key_fixture(&key_path);
+
+        let mut cmd = create_command("git");
+        configure_ssh_non_interactive_with_env_and_key(
+            &mut cmd,
+            Some(&repo.path),
+            Some(&key_path),
+            false,
+        )
+        .expect("repo core.sshCommand must short-circuit cleanly");
+
+        let ssh_env = cmd
+            .get_envs()
+            .find(|(k, _)| *k == std::ffi::OsStr::new("GIT_SSH_COMMAND"));
+        assert!(
+            ssh_env.is_none(),
+            "user-configured core.sshCommand must not be overridden when key_path is provided"
+        );
+    }
+
+    #[test]
+    fn configure_ssh_non_interactive_with_key_rejects_unsafe_key_path() {
+        let repo = TestRepo::with_initial_commit();
+        let mut cmd = create_command("git");
+
+        let err = configure_ssh_non_interactive_with_env_and_key(
+            &mut cmd,
+            Some(&repo.path),
+            Some(std::path::Path::new(".ssh/relative_key")),
+            false,
+        )
+        .expect_err("relative key path must be rejected");
+        assert!(matches!(err, GitdudaError::OperationFailed(_)));
+    }
+
     #[test]
     fn select_ssh_fetch_transport_chooses_expected_strategy() {
         assert_eq!(

@@ -498,19 +498,64 @@ pub(crate) fn configure_ssh_non_interactive(
     cmd: &mut crate::utils::GitCommand,
     repo_path: Option<&Path>,
 ) {
-    let has_env_git_ssh_command = std::env::var_os("GIT_SSH_COMMAND").is_some();
-    configure_ssh_non_interactive_with_env(cmd, repo_path, has_env_git_ssh_command);
+    configure_ssh_non_interactive_with_key(cmd, repo_path, None)
+        .expect("configuring non-interactive SSH without key path is infallible");
 }
 
+/// Configure a `git` CLI subprocess for non-interactive OpenSSH execution,
+/// optionally binding an explicit private key via
+/// [`crate::services::ssh_config::build_safe_ssh_command`].
+///
+/// Always redirects `stdin` to null and never overrides user-configured
+/// `GIT_SSH_COMMAND` or `core.sshCommand`.
+pub(crate) fn configure_ssh_non_interactive_with_key(
+    cmd: &mut crate::utils::GitCommand,
+    repo_path: Option<&Path>,
+    key_path: Option<&Path>,
+) -> Result<()> {
+    let has_env_git_ssh_command = std::env::var_os("GIT_SSH_COMMAND").is_some();
+    configure_ssh_non_interactive_with_env_and_key(
+        cmd,
+        repo_path,
+        key_path,
+        has_env_git_ssh_command,
+    )
+}
+
+#[cfg(test)]
 fn configure_ssh_non_interactive_with_env(
     cmd: &mut crate::utils::GitCommand,
     repo_path: Option<&Path>,
     has_env_git_ssh_command: bool,
 ) {
+    configure_ssh_non_interactive_with_env_and_key(
+        cmd,
+        repo_path,
+        None,
+        has_env_git_ssh_command,
+    )
+    .expect("configuring non-interactive SSH without key path is infallible");
+}
+
+fn configure_ssh_non_interactive_with_env_and_key(
+    cmd: &mut crate::utils::GitCommand,
+    repo_path: Option<&Path>,
+    key_path: Option<&Path>,
+    has_env_git_ssh_command: bool,
+) -> Result<()> {
     cmd.stdin(std::process::Stdio::null());
     if !has_env_git_ssh_command && !crate::services::ssh_config::has_core_ssh_command(repo_path) {
-        cmd.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
+        match key_path {
+            Some(path) => {
+                let safe_cmd = crate::services::ssh_config::build_safe_ssh_command(path)?;
+                cmd.env("GIT_SSH_COMMAND", safe_cmd);
+            }
+            None => {
+                cmd.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
+            }
+        }
     }
+    Ok(())
 }
 
 /// Await a spawned remote operation under `timeout`, without abandoning it.
