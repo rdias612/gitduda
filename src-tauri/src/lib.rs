@@ -566,6 +566,7 @@ pub fn run() {
             commands::ssh::delete_ssh_key,
             commands::ssh::get_ssh_key_usage,
             commands::ssh::resolve_canonical_remote_url,
+            commands::ssh::inspect_remote_transport,
             commands::config::get_config_value,
             commands::config::set_config_value,
             commands::config::unset_config_value,

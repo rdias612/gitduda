@@ -575,6 +575,30 @@ pub fn resolve_canonical_remote_url(url: String) -> Option<String> {
     crate::services::ssh_config::resolve_canonical_https_url(&url, dirs::home_dir().as_deref())
 }
 
+/// Inspect effective transport, credential source, SSH config details, and
+/// safe SSH/HTTPS conversion URLs for a repository remote (100% read-only).
+#[command]
+pub fn inspect_remote_transport(
+    repo_path: String,
+    remote_name: String,
+    has_profile_token: Option<bool>,
+) -> Result<crate::services::ssh_config::RemoteTransportResolution> {
+    let repo_dir = std::path::Path::new(&repo_path);
+    let repo = git2::Repository::open(repo_dir)?;
+    let remote = repo
+        .find_remote(&remote_name)
+        .map_err(|_| GitdudaError::RemoteNotFound(remote_name.clone()))?;
+    let remote_url = remote.url().unwrap_or("");
+    let push_url = remote.pushurl().ok().flatten();
+    Ok(crate::services::ssh_config::inspect_remote_transport_plan(
+        repo_dir,
+        &remote_name,
+        remote_url,
+        push_url,
+        has_profile_token.unwrap_or(false),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

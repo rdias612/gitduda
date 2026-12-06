@@ -82,6 +82,54 @@ pub enum TransportDecisionReason {
     MissingTokenOrCanonicalUrl,
 }
 
+/// Effective credential source identified by [`inspect_remote_transport_plan`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EffectiveCredentialSource {
+    ManualCoreSshCommand,
+    RepoOverrideKey,
+    ProfileSshKey,
+    SshConfig,
+    SshAgent,
+    DefaultKey,
+    HttpsProfileToken,
+    None,
+}
+
+/// Resolved OpenSSH host metadata from `~/.ssh/config` for an SSH remote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolvedSshHostDetails {
+    pub alias: String,
+    pub hostname: Option<String>,
+    pub port: Option<u16>,
+    pub user: Option<String>,
+    pub proxy_jump: Option<String>,
+}
+
+/// Read-only inspection result describing effective transport, credentials,
+/// and safe SSH/HTTPS conversion candidates for a repository remote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteTransportResolution {
+    pub remote_name: String,
+    pub remote_url: String,
+    pub push_url: Option<String>,
+    pub has_separate_push_url: bool,
+    pub protocol: String,
+    pub effective_transport: String,
+    pub policy: RemoteTransportPolicy,
+    pub credential_source: EffectiveCredentialSource,
+    pub decision_reason: Option<TransportDecisionReason>,
+    pub ssh_host_details: Option<ResolvedSshHostDetails>,
+    pub effective_ssh_key_path: Option<String>,
+    pub canonical_https_url: Option<String>,
+    pub suggested_ssh_url: Option<String>,
+    pub profile_ssh_host_alias: Option<String>,
+    pub fallback_available: bool,
+    pub blocking_error: Option<String>,
+}
+
 /// Default SSH private key filenames checked under `~/.ssh/` when no explicit
 /// `IdentityFile` is configured and `IdentitiesOnly` does not disable defaults.
 const DEFAULT_SSH_KEY_NAMES: &[&str] = &["id_ed25519", "id_rsa", "id_ecdsa"];
@@ -297,6 +345,66 @@ pub fn resolve_canonical_https_url(remote_url: &str, home_dir: Option<&Path>) ->
         .unwrap_or(target.host);
 
     Some(normalize_canonical_https_url(&effective_host, &repo_path))
+}
+
+/// Builds a suggested SSH remote URL from an `https://` remote URL, optionally
+/// substituting a custom `~/.ssh/config` `Host` alias from the active profile.
+///
+/// Rejects non-HTTPS schemes (such as `http://`), empty repository paths,
+/// control/whitespace characters, and URLs that are already SSH remotes.
+pub fn build_suggested_ssh_url(remote_url: &str, ssh_host_alias: Option<&str>) -> Option<String> {
+    let trimmed = remote_url.trim();
+    if trimmed.is_empty()
+        || remote_url.chars().any(char::is_control)
+        || trimmed.chars().any(char::is_whitespace)
+        || is_ssh_remote(trimmed)
+    {
+        return None;
+    }
+
+    let parsed = url::Url::parse(trimmed).ok()?;
+    if !parsed.scheme().eq_ignore_ascii_case("https") {
+        return None;
+    }
+
+    let host = parsed.host_str()?.trim().to_ascii_lowercase();
+    if host.is_empty() {
+        return None;
+    }
+
+    let path = parsed.path().trim_matches('/');
+    if path.is_empty() {
+        return None;
+    }
+
+    let custom_alias = ssh_host_alias
+        .filter(|raw| !raw.chars().any(char::is_control))
+        .map(str::trim)
+        .filter(|alias| !alias.is_empty() && !alias.chars().any(char::is_whitespace));
+
+    if host == "dev.azure.com" {
+        let segments: Vec<&str> = path.split('/').collect();
+        if segments.len() == 4
+            && segments[2] == "_git"
+            && !segments[0].is_empty()
+            && !segments[1].is_empty()
+            && !segments[3].is_empty()
+        {
+            let target_host = custom_alias.unwrap_or("ssh.dev.azure.com");
+            return Some(format!(
+                "git@{}:v3/{}/{}/{}",
+                target_host, segments[0], segments[1], segments[3]
+            ));
+        }
+    }
+
+    let target_host = custom_alias.unwrap_or(&host);
+    let ssh_path = if path.ends_with(".git") {
+        path.to_string()
+    } else {
+        format!("{}.git", path)
+    };
+    Some(format!("git@{}:{}", target_host, ssh_path))
 }
 
 /// Returns `true` when Git has a non-empty `core.sshCommand` configured either
@@ -985,6 +1093,278 @@ fn ensure_https_allowed_with_config(
         ));
     }
     Ok(())
+}
+
+/// Inspects the effective transport, credential source, `~/.ssh/config` host
+/// metadata, and safe SSH/HTTPS conversion URLs for a repository remote.
+///
+/// This operation is strictly read-only and local: it never spawns external
+/// subprocesses or performs network traffic.
+pub fn inspect_remote_transport_plan(
+    repo_path: &Path,
+    remote_name: &str,
+    remote_url: &str,
+    push_url: Option<&str>,
+    has_profile_token: bool,
+) -> RemoteTransportResolution {
+    let config =
+        crate::commands::unified_profiles::load_unified_profiles_config().unwrap_or_default();
+    let home_dir = dirs::home_dir();
+    let has_env_git_ssh_command = std::env::var_os("GIT_SSH_COMMAND")
+        .is_some_and(|val| !val.to_string_lossy().trim().is_empty());
+    let has_core_ssh_cmd = has_core_ssh_command(Some(repo_path));
+    let has_ssh_agent = is_ssh_agent_available();
+
+    inspect_remote_transport_plan_with_env(
+        &config,
+        repo_path,
+        remote_name,
+        remote_url,
+        push_url,
+        has_profile_token,
+        home_dir.as_deref(),
+        has_env_git_ssh_command,
+        has_core_ssh_cmd,
+        has_ssh_agent,
+        crate::services::security::guard_remote_url,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn inspect_remote_transport_plan_with_env(
+    config: &UnifiedProfilesConfig,
+    repo_path: &Path,
+    remote_name: &str,
+    remote_url: &str,
+    push_url: Option<&str>,
+    has_profile_token: bool,
+    home_dir: Option<&Path>,
+    has_env_git_ssh_command: bool,
+    has_core_ssh_cmd: bool,
+    has_ssh_agent: bool,
+    validate_security: impl FnOnce(&str) -> Result<()>,
+) -> RemoteTransportResolution {
+    let protocol = if is_ssh_remote(remote_url) {
+        "ssh"
+    } else if remote_url
+        .trim()
+        .get(..8)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("https://"))
+    {
+        "https"
+    } else {
+        "other"
+    };
+
+    let repo_str = repo_path.to_str();
+    let effective_profile = repo_str
+        .and_then(|p| config.get_assigned_profile(p))
+        .or_else(|| config.find_matching_profile(remote_url))
+        .or_else(|| config.get_default_profile());
+    let profile_ssh_host_alias = effective_profile
+        .and_then(|p| p.ssh_host_alias.as_deref())
+        .map(str::trim)
+        .filter(|alias| !alias.is_empty())
+        .map(str::to_string);
+    let (policy, explicit_key_str) = config.resolve_effective_transport(repo_str, Some(remote_url));
+    let has_repo_override_key = repo_str
+        .and_then(|p| config.get_repo_transport_override(p))
+        .and_then(|o| o.ssh_key_path.as_deref())
+        .is_some_and(|s| !s.trim().is_empty());
+
+    let normalized_push_url = push_url
+        .filter(|p| !p.is_empty())
+        .map(str::to_string);
+    let has_separate_push_url = push_url.is_some_and(|p| !p.is_empty() && p != remote_url);
+
+    if protocol == "ssh" {
+        let ssh_host_details = crate::services::security::parse_remote_target(remote_url)
+            .filter(|target| target.is_ssh)
+            .map(|target| {
+                let blocks = load_ssh_config(home_dir);
+                let resolved = resolve_ssh_host(&blocks, &target.host);
+                ResolvedSshHostDetails {
+                    alias: target.host,
+                    hostname: resolved.hostname,
+                    port: resolved.port,
+                    user: resolved.user,
+                    proxy_jump: resolved.proxy_jump,
+                }
+            });
+        let canonical_https_url = resolve_canonical_https_url(remote_url, home_dir);
+
+        match resolve_repo_transport_plan_with_env(
+            config,
+            Some(repo_path),
+            remote_url,
+            has_profile_token,
+            home_dir,
+            has_env_git_ssh_command,
+            has_core_ssh_cmd,
+            has_ssh_agent,
+            validate_security,
+        ) {
+            Ok((plan, reason, effective_policy)) => {
+                let fallback_available =
+                    matches!(plan, TransportPlan::SshFirstWithHttpsFallback { .. });
+                let (effective_transport, effective_ssh_key_path) = match &plan {
+                    TransportPlan::SshOnly { ssh_key_path }
+                    | TransportPlan::SshFirstWithHttpsFallback { ssh_key_path, .. } => (
+                        "ssh".to_string(),
+                        ssh_key_path
+                            .as_ref()
+                            .map(|p| p.to_string_lossy().into_owned()),
+                    ),
+                    TransportPlan::HttpsProfileDirect { .. } => ("https".to_string(), None),
+                };
+
+                let credential_source = match reason {
+                    TransportDecisionReason::UserEnvGitSshCommand
+                    | TransportDecisionReason::UserCoreSshCommand => {
+                        EffectiveCredentialSource::ManualCoreSshCommand
+                    }
+                    TransportDecisionReason::RepoOverrideSshKey => {
+                        EffectiveCredentialSource::RepoOverrideKey
+                    }
+                    TransportDecisionReason::ProfileSshKey => {
+                        EffectiveCredentialSource::ProfileSshKey
+                    }
+                    TransportDecisionReason::SshConfigIdentityFile => {
+                        EffectiveCredentialSource::SshConfig
+                    }
+                    TransportDecisionReason::SshAgentAvailable => {
+                        EffectiveCredentialSource::SshAgent
+                    }
+                    TransportDecisionReason::DefaultSshKeyFound => {
+                        EffectiveCredentialSource::DefaultKey
+                    }
+                    TransportDecisionReason::ExplicitHttpsProfilePolicy
+                    | TransportDecisionReason::NoSshCredentialsUsingHttpsFallback => {
+                        EffectiveCredentialSource::HttpsProfileToken
+                    }
+                    TransportDecisionReason::MissingTokenOrCanonicalUrl => {
+                        EffectiveCredentialSource::None
+                    }
+                    TransportDecisionReason::ExplicitSshOnlyPolicy => {
+                        if has_env_git_ssh_command || has_core_ssh_cmd {
+                            EffectiveCredentialSource::ManualCoreSshCommand
+                        } else if explicit_key_str.is_some() {
+                            if has_repo_override_key {
+                                EffectiveCredentialSource::RepoOverrideKey
+                            } else {
+                                EffectiveCredentialSource::ProfileSshKey
+                            }
+                        } else {
+                            match detect_ssh_config_or_default_credential(
+                                remote_url,
+                                home_dir,
+                                has_ssh_agent,
+                            ) {
+                                Some(TransportDecisionReason::SshConfigIdentityFile) => {
+                                    EffectiveCredentialSource::SshConfig
+                                }
+                                Some(TransportDecisionReason::SshAgentAvailable) => {
+                                    EffectiveCredentialSource::SshAgent
+                                }
+                                Some(TransportDecisionReason::DefaultSshKeyFound) => {
+                                    EffectiveCredentialSource::DefaultKey
+                                }
+                                _ => EffectiveCredentialSource::None,
+                            }
+                        }
+                    }
+                };
+
+                RemoteTransportResolution {
+                    remote_name: remote_name.to_string(),
+                    remote_url: remote_url.to_string(),
+                    push_url: normalized_push_url,
+                    has_separate_push_url,
+                    protocol: protocol.to_string(),
+                    effective_transport,
+                    policy: effective_policy,
+                    credential_source,
+                    decision_reason: Some(reason),
+                    ssh_host_details,
+                    effective_ssh_key_path,
+                    canonical_https_url,
+                    suggested_ssh_url: None,
+                    profile_ssh_host_alias,
+                    fallback_available,
+                    blocking_error: None,
+                }
+            }
+            Err(err) => RemoteTransportResolution {
+                remote_name: remote_name.to_string(),
+                remote_url: remote_url.to_string(),
+                push_url: normalized_push_url,
+                has_separate_push_url,
+                protocol: protocol.to_string(),
+                effective_transport: "unknown".to_string(),
+                policy,
+                credential_source: EffectiveCredentialSource::None,
+                decision_reason: None,
+                ssh_host_details,
+                effective_ssh_key_path: None,
+                canonical_https_url,
+                suggested_ssh_url: None,
+                profile_ssh_host_alias,
+                fallback_available: false,
+                blocking_error: Some(err.to_string()),
+            },
+        }
+    } else if protocol == "https" {
+        let blocking_error = ensure_https_allowed_with_config(config, Some(repo_path), remote_url)
+            .err()
+            .map(|e| e.to_string());
+        RemoteTransportResolution {
+            remote_name: remote_name.to_string(),
+            remote_url: remote_url.to_string(),
+            push_url: normalized_push_url,
+            has_separate_push_url,
+            protocol: protocol.to_string(),
+            effective_transport: "https".to_string(),
+            policy,
+            credential_source: if has_profile_token {
+                EffectiveCredentialSource::HttpsProfileToken
+            } else {
+                EffectiveCredentialSource::None
+            },
+            decision_reason: None,
+            ssh_host_details: None,
+            effective_ssh_key_path: None,
+            canonical_https_url: Some(remote_url.to_string()),
+            suggested_ssh_url: build_suggested_ssh_url(
+                remote_url,
+                profile_ssh_host_alias.as_deref(),
+            ),
+            profile_ssh_host_alias,
+            fallback_available: false,
+            blocking_error,
+        }
+    } else {
+        let blocking_error = ensure_https_allowed_with_config(config, Some(repo_path), remote_url)
+            .err()
+            .map(|e| e.to_string());
+        RemoteTransportResolution {
+            remote_name: remote_name.to_string(),
+            remote_url: remote_url.to_string(),
+            push_url: normalized_push_url,
+            has_separate_push_url,
+            protocol: protocol.to_string(),
+            effective_transport: "unknown".to_string(),
+            policy,
+            credential_source: EffectiveCredentialSource::None,
+            decision_reason: None,
+            ssh_host_details: None,
+            effective_ssh_key_path: None,
+            canonical_https_url: None,
+            suggested_ssh_url: None,
+            profile_ssh_host_alias,
+            fallback_available: false,
+            blocking_error,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3388,5 +3768,337 @@ Host dir-host
             "https://github.com/org/repo.git",
         )
         .is_ok());
+    }
+
+    #[test]
+    fn test_build_suggested_ssh_url_providers_aliases_and_rejections() {
+        assert_eq!(
+            build_suggested_ssh_url("https://github.com/rdias612/gitduda", None).as_deref(),
+            Some("git@github.com:rdias612/gitduda.git")
+        );
+        assert_eq!(
+            build_suggested_ssh_url("https://github.com/rdias612/gitduda.git?tab=readme#top", None)
+                .as_deref(),
+            Some("git@github.com:rdias612/gitduda.git")
+        );
+        assert_eq!(
+            build_suggested_ssh_url(
+                "https://github.com/rdias612/gitduda.git",
+                Some("github-work")
+            )
+            .as_deref(),
+            Some("git@github-work:rdias612/gitduda.git")
+        );
+        assert_eq!(
+            build_suggested_ssh_url("https://gitlab.com/group/sub/project", None).as_deref(),
+            Some("git@gitlab.com:group/sub/project.git")
+        );
+        assert_eq!(
+            build_suggested_ssh_url("https://bitbucket.org/team/repo", None).as_deref(),
+            Some("git@bitbucket.org:team/repo.git")
+        );
+        assert_eq!(
+            build_suggested_ssh_url("https://git.corp.example.com/platform/core", None).as_deref(),
+            Some("git@git.corp.example.com:platform/core.git")
+        );
+        assert_eq!(
+            build_suggested_ssh_url("https://dev.azure.com/myorg/myproj/_git/myrepo", None)
+                .as_deref(),
+            Some("git@ssh.dev.azure.com:v3/myorg/myproj/myrepo")
+        );
+        assert_eq!(
+            build_suggested_ssh_url(
+                "https://dev.azure.com/myorg/myproj/_git/myrepo",
+                Some("azure-work")
+            )
+            .as_deref(),
+            Some("git@azure-work:v3/myorg/myproj/myrepo")
+        );
+
+        // Invalid aliases fall back to canonical host
+        assert_eq!(
+            build_suggested_ssh_url("https://github.com/org/repo", Some("bad alias")).as_deref(),
+            Some("git@github.com:org/repo.git")
+        );
+        assert_eq!(
+            build_suggested_ssh_url("https://github.com/org/repo", Some("bad\nalias")).as_deref(),
+            Some("git@github.com:org/repo.git")
+        );
+
+        // Reject http://, empty paths, control/whitespace, and existing SSH remotes
+        assert_eq!(
+            build_suggested_ssh_url("http://github.com/org/repo.git", None),
+            None
+        );
+        assert_eq!(
+            build_suggested_ssh_url("https://github.com/", None),
+            None
+        );
+        assert_eq!(
+            build_suggested_ssh_url("https://github.com", None),
+            None
+        );
+        assert_eq!(
+            build_suggested_ssh_url("https://github.com/org/repo name", None),
+            None
+        );
+        assert_eq!(
+            build_suggested_ssh_url("https://github.com/org/repo\n", None),
+            None
+        );
+        assert_eq!(
+            build_suggested_ssh_url("git@github.com:org/repo.git", None),
+            None
+        );
+        assert_eq!(
+            build_suggested_ssh_url("ssh://git@github.com/org/repo.git", None),
+            None
+        );
+    }
+
+    #[test]
+    fn test_inspect_remote_transport_plan_policies_and_sources() {
+        use crate::models::{RepoTransportOverride, UnifiedProfile};
+
+        let temp = TempDir::new().expect("temp dir");
+        let home = temp.path();
+        write_ssh_config(
+            home,
+            "Host github-work\n  HostName github.com\n  User git\n  Port 2222\n  ProxyJump bastion.example\n",
+        );
+
+        let profile_key = home.join("profile_ed25519");
+        let override_key = home.join("override_ed25519");
+        fs::write(&profile_key, "dummy-key").expect("write profile key");
+        fs::write(&override_key, "dummy-key").expect("write override key");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&profile_key, fs::Permissions::from_mode(0o600)).unwrap();
+            fs::set_permissions(&override_key, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+
+        let mut profile = UnifiedProfile::new(
+            "Work".to_string(),
+            "Work".to_string(),
+            "work@example.com".to_string(),
+        );
+        profile.ssh_key_path = Some(profile_key.to_string_lossy().into_owned());
+        profile.ssh_host_alias = Some("github-work".to_string());
+        profile.default_transport_mode = Some(RemoteTransportPolicy::Auto);
+
+        let mut cfg = UnifiedProfilesConfig::default();
+        let profile_id = profile.id.clone();
+        cfg.profiles.push(profile);
+        cfg.repository_assignments
+            .insert("/repos/auto".to_string(), profile_id.clone());
+        cfg.repository_assignments
+            .insert("/repos/override-key".to_string(), profile_id.clone());
+        cfg.repository_assignments
+            .insert("/repos/ssh-only".to_string(), profile_id.clone());
+        cfg.repository_assignments
+            .insert("/repos/https-profile".to_string(), profile_id.clone());
+        cfg.repository_assignments
+            .insert("/repos/broken-key".to_string(), profile_id);
+
+        cfg.set_repo_transport_override(
+            "/repos/override-key".to_string(),
+            Some(RepoTransportOverride {
+                policy: None,
+                ssh_key_path: Some(override_key.to_string_lossy().into_owned()),
+            }),
+        );
+        cfg.set_repo_transport_override(
+            "/repos/ssh-only".to_string(),
+            Some(RepoTransportOverride {
+                policy: Some(RemoteTransportPolicy::SshOnly),
+                ssh_key_path: None,
+            }),
+        );
+        cfg.set_repo_transport_override(
+            "/repos/https-profile".to_string(),
+            Some(RepoTransportOverride {
+                policy: Some(RemoteTransportPolicy::HttpsProfile),
+                ssh_key_path: None,
+            }),
+        );
+        cfg.set_repo_transport_override(
+            "/repos/broken-key".to_string(),
+            Some(RepoTransportOverride {
+                policy: Some(RemoteTransportPolicy::SshOnly),
+                ssh_key_path: Some(home.join("missing_key").to_string_lossy().into_owned()),
+            }),
+        );
+
+        // 1. Auto mode with profile SSH key + SSH alias + separate pushUrl
+        let res = inspect_remote_transport_plan_with_env(
+            &cfg,
+            Path::new("/repos/auto"),
+            "origin",
+            "git@github-work:org/repo.git",
+            Some("git@github-work:org/push-mirror.git"),
+            true,
+            Some(home),
+            false,
+            false,
+            false,
+            |_| Ok(()),
+        );
+        assert_eq!(res.protocol, "ssh");
+        assert_eq!(res.effective_transport, "ssh");
+        assert_eq!(res.policy, RemoteTransportPolicy::Auto);
+        assert_eq!(res.credential_source, EffectiveCredentialSource::ProfileSshKey);
+        assert_eq!(
+            res.decision_reason,
+            Some(TransportDecisionReason::ProfileSshKey)
+        );
+        assert!(res.fallback_available);
+        assert!(res.has_separate_push_url);
+        assert_eq!(
+            res.canonical_https_url.as_deref(),
+            Some("https://github.com/org/repo.git")
+        );
+        assert_eq!(res.profile_ssh_host_alias.as_deref(), Some("github-work"));
+        assert_eq!(
+            res.ssh_host_details,
+            Some(ResolvedSshHostDetails {
+                alias: "github-work".to_string(),
+                hostname: Some("github.com".to_string()),
+                port: Some(2222),
+                user: Some("git".to_string()),
+                proxy_jump: Some("bastion.example".to_string()),
+            })
+        );
+        assert_eq!(res.blocking_error, None);
+
+        // 2. Repo override SSH key takes precedence and pushUrl equal to url is not separate
+        let res_override = inspect_remote_transport_plan_with_env(
+            &cfg,
+            Path::new("/repos/override-key"),
+            "origin",
+            "git@github-work:org/repo.git",
+            Some("git@github-work:org/repo.git"),
+            false,
+            Some(home),
+            false,
+            false,
+            false,
+            |_| Ok(()),
+        );
+        assert_eq!(
+            res_override.credential_source,
+            EffectiveCredentialSource::RepoOverrideKey
+        );
+        assert!(!res_override.fallback_available);
+        assert!(!res_override.has_separate_push_url);
+
+        // 3. Explicit SshOnly preserves decision_reason while resolving ProfileSshKey
+        let res_ssh_only = inspect_remote_transport_plan_with_env(
+            &cfg,
+            Path::new("/repos/ssh-only"),
+            "origin",
+            "git@github-work:org/repo.git",
+            None,
+            true,
+            Some(home),
+            false,
+            false,
+            false,
+            |_| Ok(()),
+        );
+        assert_eq!(res_ssh_only.policy, RemoteTransportPolicy::SshOnly);
+        assert_eq!(
+            res_ssh_only.decision_reason,
+            Some(TransportDecisionReason::ExplicitSshOnlyPolicy)
+        );
+        assert_eq!(
+            res_ssh_only.credential_source,
+            EffectiveCredentialSource::ProfileSshKey
+        );
+        assert!(!res_ssh_only.fallback_available);
+
+        // 4. HttpsProfile with token vs fail-closed without token
+        let res_https_ok = inspect_remote_transport_plan_with_env(
+            &cfg,
+            Path::new("/repos/https-profile"),
+            "origin",
+            "git@github-work:org/repo.git",
+            None,
+            true,
+            Some(home),
+            false,
+            false,
+            false,
+            |_| Ok(()),
+        );
+        assert_eq!(res_https_ok.effective_transport, "https");
+        assert_eq!(
+            res_https_ok.credential_source,
+            EffectiveCredentialSource::HttpsProfileToken
+        );
+        assert_eq!(res_https_ok.blocking_error, None);
+
+        let res_https_err = inspect_remote_transport_plan_with_env(
+            &cfg,
+            Path::new("/repos/https-profile"),
+            "origin",
+            "git@github-work:org/repo.git",
+            None,
+            false,
+            Some(home),
+            false,
+            false,
+            false,
+            |_| Ok(()),
+        );
+        assert_eq!(res_https_err.effective_transport, "unknown");
+        assert_eq!(res_https_err.credential_source, EffectiveCredentialSource::None);
+        assert!(res_https_err.blocking_error.is_some());
+
+        // 5. Fail-closed when explicit SSH key is missing on disk
+        let res_broken_key = inspect_remote_transport_plan_with_env(
+            &cfg,
+            Path::new("/repos/broken-key"),
+            "origin",
+            "git@github-work:org/repo.git",
+            None,
+            true,
+            Some(home),
+            false,
+            false,
+            false,
+            |_| Ok(()),
+        );
+        assert_eq!(res_broken_key.effective_transport, "unknown");
+        assert_eq!(
+            res_broken_key.credential_source,
+            EffectiveCredentialSource::None
+        );
+        assert!(res_broken_key.blocking_error.is_some());
+
+        // 6. HTTPS remote suggests SSH URL using profile ssh_host_alias
+        let res_https_remote = inspect_remote_transport_plan_with_env(
+            &cfg,
+            Path::new("/repos/auto"),
+            "origin",
+            "https://github.com/org/repo.git",
+            None,
+            true,
+            Some(home),
+            false,
+            false,
+            false,
+            |_| Ok(()),
+        );
+        assert_eq!(res_https_remote.protocol, "https");
+        assert_eq!(res_https_remote.effective_transport, "https");
+        assert_eq!(
+            res_https_remote.credential_source,
+            EffectiveCredentialSource::HttpsProfileToken
+        );
+        assert_eq!(
+            res_https_remote.suggested_ssh_url.as_deref(),
+            Some("git@github-work:org/repo.git")
+        );
     }
 }
