@@ -1,24 +1,435 @@
-import { expect, test } from '@playwright/test'
-import { setupOpenRepository } from '../fixtures/tauri-mock'
-import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, isAppDialogOpen, openViaCommandPalette, startCommandCaptureWithMocks } from '../fixtures/test-helpers'
+import { expect, test, type Page } from '@playwright/test'
+import { initializeRepositoryStore, setupOpenRepository, setupTauriMocks } from '../fixtures/tauri-mock'
+import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, isAppDialogOpen, openViaCommandPalette, startCommandCapture, startCommandCaptureWithMocks } from '../fixtures/test-helpers'
 
 /**
- * E2E tests for the Git Configuration Dialog (gn-config-dialog).
- *
- * The dialog has three tabs: Identity, Settings, and Aliases.
- * It is opened from the command palette (or the native menu) and renders
- * inside an gn-modal with the title "Git Configuration".
+ * E2E tests for the separated Git Configuration dialogs:
+ * - Global Configuration (`gn-config-dialog[scope="global"]`), opened via
+ *   Git → Configuration or command palette "Git Configuration" (works with no repo open).
+ * - Repository Configuration (`gn-config-dialog[scope="local"]`), opened via
+ *   Repository → Repository Configuration or command palette "Repository Configuration"
+ *   (requires an open repository).
  */
 
-/** Open the config dialog via the command palette and wait for it to appear */
-async function openConfigDialog(page: import('@playwright/test').Page): Promise<void> {
+const GLOBAL_DIALOG = 'gn-config-dialog[scope="global"]'
+const LOCAL_DIALOG = 'gn-config-dialog[scope="local"]'
+
+interface StatefulConfigSeed {
+  globalIdentity?: { name: string | null; email: string | null }
+  localIdentities?: Record<string, { name: string | null; email: string | null }>
+  globalSettings?: Record<string, string>
+  localSettings?: Record<string, Record<string, string>>
+  globalAliases?: Array<{ name: string; command: string }>
+  localAliases?: Record<string, Array<{ name: string; command: string }>>
+}
+
+/** Open the global Git Configuration dialog via the command palette. */
+async function openGlobalConfigDialog(page: Page): Promise<void> {
   await openViaCommandPalette(page, 'Git Configuration')
-  // Wait for the modal inside to be visible (the custom element itself has no :host display style)
-  await page.locator('gn-config-dialog gn-modal[open]').waitFor({ state: 'visible', timeout: 5000 })
+  await page.locator(`${GLOBAL_DIALOG} gn-modal[open]`).waitFor({ state: 'visible', timeout: 5000 })
+}
+
+/** Open the local Repository Configuration dialog via the command palette. */
+async function openLocalConfigDialog(page: Page): Promise<void> {
+  await openViaCommandPalette(page, 'Repository Configuration')
+  await page.locator(`${LOCAL_DIALOG} gn-modal[open]`).waitFor({ state: 'visible', timeout: 5000 })
+}
+
+/**
+ * Install an in-memory stateful backend mock for global and per-repo git config,
+ * settings, and aliases, then start command capture on top of it.
+ */
+async function installStatefulConfigMock(page: Page, seed: StatefulConfigSeed = {}): Promise<void> {
+  await page.evaluate(initial => {
+    const internals = (
+      window as unknown as {
+        __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> }
+      }
+    ).__TAURI_INTERNALS__
+    const originalInvoke = internals.invoke
+
+    const globalIdentity = {
+      name: initial.globalIdentity?.name ?? null,
+      email: initial.globalIdentity?.email ?? null,
+    }
+    const localIdentities: Record<string, { name: string | null; email: string | null }> = {
+      ...(initial.localIdentities ?? {}),
+    }
+    const globalSettings: Record<string, string> = { ...(initial.globalSettings ?? {}) }
+    const localSettings: Record<string, Record<string, string>> = { ...(initial.localSettings ?? {}) }
+    const globalAliases: Array<{ name: string; command: string }> = [...(initial.globalAliases ?? [])]
+    const localAliases: Record<string, Array<{ name: string; command: string }>> = Object.fromEntries(
+      Object.entries(initial.localAliases ?? {}).map(([repo, list]) => [repo, [...list]]),
+    )
+    const knownKeys = ['core.autocrlf', 'push.default', 'pull.rebase', 'core.editor']
+
+    internals.invoke = async (command: string, rawArgs?: unknown) => {
+      const args = (rawArgs ?? {}) as Record<string, unknown>
+      const isGlobal = args.global === true
+      const repoPath = typeof args.path === 'string' ? args.path : ''
+
+      switch (command) {
+        case 'get_user_identity': {
+          if (isGlobal) {
+            return {
+              name: globalIdentity.name,
+              email: globalIdentity.email,
+              nameIsGlobal: !!globalIdentity.name,
+              emailIsGlobal: !!globalIdentity.email,
+              nameScope: globalIdentity.name ? 'global' : 'unset',
+              emailScope: globalIdentity.email ? 'global' : 'unset',
+            }
+          }
+          const local = localIdentities[repoPath] ?? { name: null, email: null }
+          const name = local.name ?? globalIdentity.name
+          const email = local.email ?? globalIdentity.email
+          const nameIsGlobal = !local.name && !!globalIdentity.name
+          const emailIsGlobal = !local.email && !!globalIdentity.email
+          return {
+            name,
+            email,
+            nameIsGlobal,
+            emailIsGlobal,
+            nameScope: local.name ? 'local' : globalIdentity.name ? 'global' : 'unset',
+            emailScope: local.email ? 'local' : globalIdentity.email ? 'global' : 'unset',
+          }
+        }
+
+        case 'set_user_identity': {
+          const name = typeof args.name === 'string' && args.name.length > 0 ? args.name : null
+          const email = typeof args.email === 'string' && args.email.length > 0 ? args.email : null
+          if (isGlobal) {
+            globalIdentity.name = name
+            globalIdentity.email = email
+          } else {
+            localIdentities[repoPath] = { name, email }
+          }
+          return null
+        }
+
+        case 'get_common_settings': {
+          const repoMap = localSettings[repoPath] ?? {}
+          return knownKeys.map(key => {
+            if (isGlobal) {
+              const val = globalSettings[key] ?? ''
+              return { key, value: val, scope: val ? 'global' : 'unset' }
+            }
+            if (repoMap[key]) {
+              return { key, value: repoMap[key], scope: 'local' }
+            }
+            if (globalSettings[key]) {
+              return { key, value: globalSettings[key], scope: 'global' }
+            }
+            return { key, value: '', scope: 'unset' }
+          })
+        }
+
+        case 'set_config_value': {
+          const key = String(args.key)
+          const value = String(args.value)
+          if (isGlobal) {
+            globalSettings[key] = value
+          } else {
+            localSettings[repoPath] = localSettings[repoPath] ?? {}
+            localSettings[repoPath][key] = value
+          }
+          return null
+        }
+
+        case 'unset_config_value': {
+          const key = String(args.key)
+          if (isGlobal) {
+            delete globalSettings[key]
+          } else if (localSettings[repoPath]) {
+            delete localSettings[repoPath][key]
+          }
+          return null
+        }
+
+        case 'get_aliases': {
+          if (isGlobal) {
+            return globalAliases.map(a => ({ name: a.name, command: a.command, isGlobal: true, scope: 'global' }))
+          }
+          const repoList = localAliases[repoPath] ?? []
+          const byName = new Map<string, { name: string; command: string; isGlobal: boolean; scope: string }>()
+          for (const a of globalAliases) {
+            byName.set(a.name, { name: a.name, command: a.command, isGlobal: true, scope: 'global' })
+          }
+          for (const a of repoList) {
+            byName.set(a.name, { name: a.name, command: a.command, isGlobal: false, scope: 'local' })
+          }
+          return Array.from(byName.values())
+        }
+
+        case 'set_alias': {
+          const name = String(args.name)
+          const cmd = String(args.command)
+          if (isGlobal) {
+            const idx = globalAliases.findIndex(a => a.name === name)
+            if (idx >= 0) globalAliases[idx].command = cmd
+            else globalAliases.push({ name, command: cmd })
+          } else {
+            localAliases[repoPath] = localAliases[repoPath] ?? []
+            const idx = localAliases[repoPath].findIndex(a => a.name === name)
+            if (idx >= 0) localAliases[repoPath][idx].command = cmd
+            else localAliases[repoPath].push({ name, command: cmd })
+          }
+          return null
+        }
+
+        case 'delete_alias': {
+          const name = String(args.name)
+          if (isGlobal) {
+            const idx = globalAliases.findIndex(a => a.name === name)
+            if (idx >= 0) globalAliases.splice(idx, 1)
+          } else if (localAliases[repoPath]) {
+            localAliases[repoPath] = localAliases[repoPath].filter(a => a.name !== name)
+          }
+          return null
+        }
+
+        default:
+          return originalInvoke(command, rawArgs)
+      }
+    }
+  }, seed)
+
+  await startCommandCapture(page)
 }
 
 // --------------------------------------------------------------------------
-// Identity Tab
+// Application Menu Integration (Git -> Configuration & Repository -> Repository Configuration)
+// --------------------------------------------------------------------------
+test.describe('Config Dialogs - Application Menu Integration', () => {
+  test.use({
+    locale: 'en-US',
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/132.0.0.0 Safari/537.36',
+    viewport: { width: 1024, height: 700 },
+  })
+
+  test.beforeEach(async ({ page }) => {
+    await setupTauriMocks(page)
+    await page.addInitScript(() => Object.defineProperty(window, 'isTauri', { value: true }))
+    await page.goto('/')
+    await expect(page.locator('gn-welcome')).toBeVisible()
+  })
+
+  test('exposes Git -> Configuration without repo and gates Repository -> Repository Configuration on open repo', async ({ page }) => {
+    await startCommandCaptureWithMocks(page, {
+      get_user_identity: { name: 'Global User', email: 'global@example.com', nameIsGlobal: true, emailIsGlobal: true, nameScope: 'global', emailScope: 'global' },
+      get_common_settings: [],
+      get_aliases: [],
+    })
+
+    const titleBar = page.locator('gn-title-bar')
+    const menubar = titleBar.getByRole('menubar')
+
+    // Without an open repository, Git -> Configuration is enabled
+    await menubar.getByRole('menuitem', { name: 'Git', exact: true }).click()
+    const gitMenu = titleBar.getByRole('menu', { name: 'Git' })
+    const gitConfigItem = gitMenu.getByRole('menuitem', { name: 'Configuration', exact: true })
+    await expect(gitConfigItem).toBeVisible()
+    await expect(gitConfigItem).toBeEnabled()
+    await page.keyboard.press('Escape')
+    await expect(gitMenu).toHaveCount(0)
+
+    // Repository -> Repository Configuration is present but disabled without a repository
+    await menubar.getByRole('menuitem', { name: 'Repository', exact: true }).click()
+    const repoMenu = titleBar.getByRole('menu', { name: 'Repository' })
+    const repoConfigItem = repoMenu.getByRole('menuitem', { name: 'Repository Configuration', exact: true })
+    await expect(repoConfigItem).toBeVisible()
+    await expect(repoConfigItem).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await expect(repoMenu).toHaveCount(0)
+
+    // Clicking Git -> Configuration opens the global modal
+    await menubar.getByRole('menuitem', { name: 'Git', exact: true }).click()
+    await gitMenu.getByRole('menuitem', { name: 'Configuration', exact: true }).click()
+    await expect(page.locator(`${GLOBAL_DIALOG} gn-modal[open]`)).toBeVisible()
+    await expect(page.locator(`${GLOBAL_DIALOG} gn-modal .title`)).toHaveText('Git Configuration')
+    await expect(page.locator(LOCAL_DIALOG)).toHaveCount(0)
+
+    await page.locator(`${GLOBAL_DIALOG} gn-modal .close-btn`).click()
+    await expect(page.locator(`${GLOBAL_DIALOG} gn-modal[open]`)).toHaveCount(0)
+
+    // Opening a repository enables Repository -> Repository Configuration and opens the local modal
+    await initializeRepositoryStore(page)
+    await menubar.getByRole('menuitem', { name: 'Repository', exact: true }).click()
+    await expect(repoConfigItem).toBeEnabled()
+    await repoConfigItem.click()
+    await expect(page.locator(`${LOCAL_DIALOG} gn-modal[open]`)).toBeVisible()
+    await expect(page.locator(`${LOCAL_DIALOG} gn-modal .title`)).toHaveText('Repository Configuration')
+  })
+})
+
+// --------------------------------------------------------------------------
+// Global Config Dialog (without repository)
+// --------------------------------------------------------------------------
+test.describe('Global Config Dialog - Without Repository', () => {
+  test.beforeEach(async ({ page }) => {
+    await setupTauriMocks(page)
+    await page.goto('/')
+    await page.waitForLoadState('domcontentloaded')
+    await expect(page.locator('gn-welcome')).toBeVisible()
+
+    await startCommandCaptureWithMocks(page, {
+      get_user_identity: {
+        name: 'Global User',
+        email: 'global@example.com',
+        nameIsGlobal: true,
+        emailIsGlobal: true,
+        nameScope: 'global',
+        emailScope: 'global',
+      },
+      get_common_settings: [
+        { key: 'core.autocrlf', value: 'input', scope: 'global' },
+        { key: 'pull.rebase', value: '', scope: 'unset' },
+        { key: 'core.editor', value: '', scope: 'unset' },
+      ],
+      get_aliases: [{ name: 'co', command: 'checkout', isGlobal: true, scope: 'global' }],
+      set_user_identity: null,
+      set_config_value: null,
+      unset_config_value: null,
+      set_alias: null,
+      delete_alias: null,
+    })
+
+    await openGlobalConfigDialog(page)
+  })
+
+  test('opens without repository, renders no scope toggle, and loads with global: true and path: null', async ({ page }) => {
+    const dialog = page.locator(GLOBAL_DIALOG)
+    await expect(dialog.locator('gn-modal[open]')).toBeVisible()
+    await expect(dialog.locator('gn-modal .title')).toHaveText('Git Configuration')
+    await expect(dialog.locator('.scope-toggle, .scope-btn')).toHaveCount(0)
+    await expect(page.locator(LOCAL_DIALOG)).toHaveCount(0)
+
+    const identityCmds = await findCommand(page, 'get_user_identity')
+    const settingsCmds = await findCommand(page, 'get_common_settings')
+    const aliasesCmds = await findCommand(page, 'get_aliases')
+
+    expect(identityCmds.at(-1)?.args).toMatchObject({ path: null, global: true })
+    expect(settingsCmds.at(-1)?.args).toMatchObject({ path: null, global: true })
+    expect(aliasesCmds.at(-1)?.args).toMatchObject({ path: null, global: true })
+  })
+
+  test('saves global identity with global: true and path: null', async ({ page }) => {
+    const dialog = page.locator(GLOBAL_DIALOG)
+    await expect(dialog.locator('.btn-primary')).toHaveText('Save to global')
+
+    const inputs = dialog.locator('.form-group input')
+    await inputs.nth(0).fill('Ada Global')
+    await inputs.nth(1).fill('ada-global@example.com')
+    await dialog.locator('.btn-primary').click()
+
+    const cmds = await findCommand(page, 'set_user_identity')
+    expect(cmds.length).toBeGreaterThan(0)
+    expect(cmds.at(-1)?.args).toMatchObject({
+      path: null,
+      name: 'Ada Global',
+      email: 'ada-global@example.com',
+      global: true,
+    })
+    await expect(dialog.locator('.error-banner')).not.toBeVisible()
+  })
+
+  test('saves and clears global settings with global: true and path: null', async ({ page }) => {
+    const dialog = page.locator(GLOBAL_DIALOG)
+    await dialog.locator('.tab', { hasText: 'Settings' }).click()
+    await dialog.locator('.setting-item').first().waitFor({ state: 'visible' })
+
+    const rebase = dialog.locator('.setting-item').nth(1)
+    await rebase.locator('.setting-value select').selectOption('true')
+
+    const setCmds = await findCommand(page, 'set_config_value')
+    expect(setCmds.at(-1)?.args).toMatchObject({
+      path: null,
+      key: 'pull.rebase',
+      value: 'true',
+      global: true,
+    })
+    await expect(rebase.locator('.scope-badge')).toHaveText('global')
+
+    await injectCommandMock(page, {
+      get_common_settings: [
+        { key: 'core.autocrlf', value: '', scope: 'unset' },
+        { key: 'pull.rebase', value: 'true', scope: 'global' },
+        { key: 'core.editor', value: '', scope: 'unset' },
+      ],
+    })
+    const autocrlf = dialog.locator('.setting-item').nth(0)
+    await autocrlf.locator('.setting-value select').selectOption({ value: '' })
+
+    const unsetCmds = await findCommand(page, 'unset_config_value')
+    expect(unsetCmds.at(-1)?.args).toMatchObject({
+      path: null,
+      key: 'core.autocrlf',
+      global: true,
+    })
+  })
+
+  test('creates and deletes global aliases with global: true and path: null', async ({ page }) => {
+    await autoConfirmDialogs(page)
+    const dialog = page.locator(GLOBAL_DIALOG)
+    await dialog.locator('.tab', { hasText: 'Aliases' }).click()
+    await dialog.locator('.alias-item').first().waitFor({ state: 'visible' })
+
+    await expect(dialog.locator('.add-alias-form h4')).toHaveText('Add Global Alias')
+    await expect(dialog.locator('.add-alias-form .btn-primary')).toHaveText('Add global alias')
+
+    const inputs = dialog.locator('.inline-form input')
+    await inputs.nth(0).fill('br')
+    await inputs.nth(1).fill('branch')
+    await dialog.locator('.add-alias-form .btn-primary').click()
+
+    const addCmds = await findCommand(page, 'set_alias')
+    expect(addCmds.at(-1)?.args).toMatchObject({
+      path: null,
+      name: 'br',
+      command: 'branch',
+      global: true,
+    })
+
+    const deleteBtn = dialog.locator('.alias-item').first().locator('.btn-icon.danger')
+    await expect(deleteBtn).toBeEnabled()
+    await deleteBtn.click()
+
+    const deleteCmds = await findCommand(page, 'delete_alias')
+    expect(deleteCmds.at(-1)?.args).toMatchObject({
+      path: null,
+      name: 'co',
+      global: true,
+    })
+  })
+
+  test('closes gitConfig dialog state when closed', async ({ page }) => {
+    await page.locator(`${GLOBAL_DIALOG} gn-modal .close-btn`).click()
+    await expect(page.locator(`${GLOBAL_DIALOG} gn-modal[open]`)).toHaveCount(0)
+    expect(await isAppDialogOpen(page, 'gitConfig')).toBe(false)
+  })
+})
+
+test.describe('Global Config Dialog - Aliases Tab Empty State', () => {
+  test('shows global empty state when no global aliases are configured', async ({ page }) => {
+    await setupTauriMocks(page)
+    await page.goto('/')
+    await page.waitForLoadState('domcontentloaded')
+
+    await startCommandCaptureWithMocks(page, {
+      get_user_identity: { name: '', email: '', nameIsGlobal: false, emailIsGlobal: false },
+      get_common_settings: [],
+      get_aliases: [],
+    })
+
+    await openGlobalConfigDialog(page)
+    const dialog = page.locator(GLOBAL_DIALOG)
+    await dialog.locator('.tab', { hasText: 'Aliases' }).click()
+    await expect(dialog.locator('.empty-state', { hasText: 'No global aliases configured' })).toBeVisible()
+  })
+})
+
+// --------------------------------------------------------------------------
+// Local Config Dialog - Identity Tab
 // --------------------------------------------------------------------------
 test.describe('Config Dialog - Identity Tab', () => {
   test.beforeEach(async ({ page }) => {
@@ -42,52 +453,59 @@ test.describe('Config Dialog - Identity Tab', () => {
       set_user_identity: null,
     })
 
-    await openConfigDialog(page)
+    await openLocalConfigDialog(page)
   })
 
-  test('should display the dialog with Identity tab active by default', async ({ page }) => {
-    await expect(page.locator('gn-config-dialog gn-modal[open]')).toBeVisible()
-    await expect(page.locator('gn-config-dialog .tab.active')).toHaveText('Identity')
+  test('should display the local dialog with Identity tab active by default', async ({ page }) => {
+    const dialog = page.locator(LOCAL_DIALOG)
+    await expect(dialog.locator('gn-modal[open]')).toBeVisible()
+    await expect(dialog.locator('gn-modal .title')).toHaveText('Repository Configuration')
+    await expect(dialog.locator('.tab.active')).toHaveText('Identity')
   })
 
   test('should show Name and Email form fields populated from backend', async ({ page }) => {
-    const inputs = page.locator('gn-config-dialog .form-group input')
+    const inputs = page.locator(`${LOCAL_DIALOG} .form-group input`)
     await expect(inputs.nth(0)).toHaveValue('Test User')
     await expect(inputs.nth(1)).toHaveValue('test@example.com')
   })
 
-  test('should show scope toggle with Repository and Global buttons', async ({ page }) => {
-    const scopeButtons = page.locator('gn-config-dialog .scope-btn')
-    await expect(scopeButtons).toContainText(['Repository', 'Global'])
+  test('should not render a Repository/Global scope toggle', async ({ page }) => {
+    const dialog = page.locator(LOCAL_DIALOG)
+    await expect(dialog.locator('.scope-toggle, .scope-btn')).toHaveCount(0)
+    await expect(dialog.locator('.btn-primary')).toHaveText('Save to repository')
   })
 
   test('should show scope badge "from global" on email field', async ({ page }) => {
-    await expect(page.locator('gn-config-dialog .scope-badge', { hasText: 'from global' })).toBeVisible()
+    await expect(page.locator(`${LOCAL_DIALOG} .scope-badge`, { hasText: 'from global' })).toBeVisible()
   })
 
-  test('should call set_user_identity when clicking Save', async ({ page }) => {
-    await page.locator('gn-config-dialog .form-group input').first().fill('New Name')
-    await page.locator('gn-config-dialog .btn-primary').click()
+  test('should call set_user_identity with local scope when clicking Save', async ({ page }) => {
+    const dialog = page.locator(LOCAL_DIALOG)
+    await dialog.locator('.form-group input').first().fill('New Name')
+    await dialog.locator('.btn-primary').click()
 
     const commands = await findCommand(page, 'set_user_identity')
     expect(commands.length).toBeGreaterThan(0)
+    expect(commands.at(-1)?.args).toMatchObject({
+      path: '/tmp/test-repo',
+      name: 'New Name',
+      global: false,
+    })
 
-    // Verify UI: no error banner should be visible after successful save
-    await expect(page.locator('gn-config-dialog .error-banner')).not.toBeVisible()
-
-    // Verify UI: the dialog should still be open (identity save does not close the dialog)
-    await expect(page.locator('gn-config-dialog gn-modal[open]')).toBeVisible()
+    await expect(dialog.locator('.error-banner')).not.toBeVisible()
+    await expect(dialog.locator('gn-modal[open]')).toBeVisible()
   })
 
   test('should show error banner when save fails', async ({ page }) => {
     await injectCommandError(page, 'set_user_identity', 'Permission denied')
-    await page.locator('gn-config-dialog .btn-primary').click()
-    await expect(page.locator('gn-config-dialog .error-banner')).toBeVisible()
+    const dialog = page.locator(LOCAL_DIALOG)
+    await dialog.locator('.btn-primary').click()
+    await expect(dialog.locator('.error-banner')).toBeVisible()
   })
 })
 
 // --------------------------------------------------------------------------
-// Settings Tab
+// Local Config Dialog - Settings Tab
 // --------------------------------------------------------------------------
 test.describe('Config Dialog - Settings Tab', () => {
   test.beforeEach(async ({ page }) => {
@@ -111,67 +529,68 @@ test.describe('Config Dialog - Settings Tab', () => {
       unset_config_value: null,
     })
 
-    await openConfigDialog(page)
+    await openLocalConfigDialog(page)
 
-    await page.locator('gn-config-dialog .tab', { hasText: 'Settings' }).click()
-    await page.locator('gn-config-dialog .settings-list, gn-config-dialog .setting-item').first().waitFor({ state: 'visible' })
+    await page.locator(`${LOCAL_DIALOG} .tab`, { hasText: 'Settings' }).click()
+    await page.locator(`${LOCAL_DIALOG} .settings-list, ${LOCAL_DIALOG} .setting-item`).first().waitFor({ state: 'visible' })
   })
 
   test('should display setting items loaded from backend', async ({ page }) => {
-    await expect(page.locator('gn-config-dialog .setting-item')).toHaveCount(4)
+    await expect(page.locator(`${LOCAL_DIALOG} .setting-item`)).toHaveCount(4)
   })
 
   test('should render an editor for settings that are not configured yet', async ({ page }) => {
-    const items = page.locator('gn-config-dialog .setting-item')
+    const items = page.locator(`${LOCAL_DIALOG} .setting-item`)
 
-    // An enumerated key gets a dropdown of the values git accepts...
     const rebase = items.nth(2)
     await expect(rebase.locator('.setting-key')).toHaveText('pull.rebase')
     await expect(rebase.locator('.scope-badge')).toHaveText('not set')
     await expect(rebase.locator('.setting-value select')).toHaveValue('')
     await expect(rebase.locator('.setting-value select option')).toContainText(['Not set', 'true', 'false', 'merges', 'interactive'])
 
-    // ...and a free-form key an empty text box.
     const editor = items.nth(3)
     await expect(editor.locator('.scope-badge')).toHaveText('not set')
     await expect(editor.locator('.setting-value input')).toHaveValue('')
   })
 
   test('should set a previously unset setting from its dropdown', async ({ page }) => {
-    const rebase = page.locator('gn-config-dialog .setting-item').nth(2)
+    const rebase = page.locator(`${LOCAL_DIALOG} .setting-item`).nth(2)
     await rebase.locator('.setting-value select').selectOption('true')
 
     const commands = await findCommand(page, 'set_config_value')
     expect(commands.length).toBeGreaterThan(0)
-    expect(commands[commands.length - 1].args).toMatchObject({
+    expect(commands.at(-1)?.args).toMatchObject({
+      path: '/tmp/test-repo',
       key: 'pull.rebase',
       value: 'true',
       global: false,
     })
 
-    await expect(page.locator('gn-config-dialog .error-banner')).not.toBeVisible()
+    await expect(page.locator(`${LOCAL_DIALOG} .error-banner`)).not.toBeVisible()
     await expect(rebase.locator('.setting-value select')).toHaveValue('true')
     await expect(rebase.locator('.scope-badge')).toHaveText('local')
   })
 
   test('should set a previously unset free-form setting by typing', async ({ page }) => {
-    const editor = page.locator('gn-config-dialog .setting-item').nth(3)
+    const editor = page.locator(`${LOCAL_DIALOG} .setting-item`).nth(3)
     const input = editor.locator('.setting-value input')
     await input.fill('code --wait')
     await input.dispatchEvent('change')
 
     const commands = await findCommand(page, 'set_config_value')
     expect(commands.length).toBeGreaterThan(0)
-    expect(commands[commands.length - 1].args).toMatchObject({
+    expect(commands.at(-1)?.args).toMatchObject({
+      path: '/tmp/test-repo',
       key: 'core.editor',
       value: 'code --wait',
+      global: false,
     })
 
     await expect(editor.locator('.scope-badge')).toHaveText('local')
   })
 
   test('each setting should show its key and scope badge', async ({ page }) => {
-    const items = page.locator('gn-config-dialog .setting-item')
+    const items = page.locator(`${LOCAL_DIALOG} .setting-item`)
 
     await expect(items.nth(0).locator('.setting-key')).toHaveText('core.autocrlf')
     await expect(items.nth(0).locator('.scope-badge')).toHaveText('local')
@@ -180,22 +599,17 @@ test.describe('Config Dialog - Settings Tab', () => {
   })
 
   test('changing a setting value should call set_config_value', async ({ page }) => {
-    // core.autocrlf takes a fixed set of values, so it is edited as a dropdown.
-    const select = page.locator('gn-config-dialog .setting-value select').first()
+    const select = page.locator(`${LOCAL_DIALOG} .setting-value select`).first()
     await select.selectOption('true')
 
     const commands = await findCommand(page, 'set_config_value')
     expect(commands.length).toBeGreaterThan(0)
 
-    // Verify UI: no error banner should appear after successful save
-    await expect(page.locator('gn-config-dialog .error-banner')).not.toBeVisible()
-
-    // Verify UI: the control should reflect the updated value
+    await expect(page.locator(`${LOCAL_DIALOG} .error-banner`)).not.toBeVisible()
     await expect(select).toHaveValue('true')
   })
 
   test('should clear a configured setting instead of writing an empty value', async ({ page }) => {
-    // After the unset the backend no longer reports core.autocrlf as configured.
     await injectCommandMock(page, {
       get_common_settings: [
         { key: 'core.autocrlf', value: '', scope: 'unset' },
@@ -205,29 +619,26 @@ test.describe('Config Dialog - Settings Tab', () => {
       ],
     })
 
-    const autocrlf = page.locator('gn-config-dialog .setting-item').nth(0)
+    const autocrlf = page.locator(`${LOCAL_DIALOG} .setting-item`).nth(0)
     await autocrlf.locator('.setting-value select').selectOption({ value: '' })
 
     const unsets = await findCommand(page, 'unset_config_value')
     expect(unsets.length).toBeGreaterThan(0)
-    expect(unsets[unsets.length - 1].args).toMatchObject({
+    expect(unsets.at(-1)?.args).toMatchObject({
+      path: '/tmp/test-repo',
       key: 'core.autocrlf',
       global: false,
     })
 
-    // Writing `core.autocrlf = ` instead would be accepted by git and then make
-    // every later git command in the repository fail on a malformed value.
     const writes = await findCommand(page, 'set_config_value')
     expect(writes.length).toBe(0)
 
-    await expect(page.locator('gn-config-dialog .error-banner')).not.toBeVisible()
+    await expect(page.locator(`${LOCAL_DIALOG} .error-banner`)).not.toBeVisible()
     await expect(autocrlf.locator('.scope-badge')).toHaveText('not set')
     await expect(autocrlf.locator('.setting-value select')).toHaveValue('')
   })
 
   test('should show the value uncovered from a broader scope after clearing', async ({ page }) => {
-    // core.autocrlf is also set globally, so dropping the repository-scoped
-    // value leaves the global one in effect.
     await injectCommandMock(page, {
       get_common_settings: [
         { key: 'core.autocrlf', value: 'true', scope: 'global' },
@@ -237,7 +648,7 @@ test.describe('Config Dialog - Settings Tab', () => {
       ],
     })
 
-    const autocrlf = page.locator('gn-config-dialog .setting-item').nth(0)
+    const autocrlf = page.locator(`${LOCAL_DIALOG} .setting-item`).nth(0)
     await autocrlf.locator('.setting-value select').selectOption({ value: '' })
 
     await expect(autocrlf.locator('.scope-badge')).toHaveText('global')
@@ -247,71 +658,63 @@ test.describe('Config Dialog - Settings Tab', () => {
   test('should show error banner when clearing a setting fails', async ({ page }) => {
     await injectCommandError(page, 'unset_config_value', 'Cannot unset a multi-valued key')
 
-    const autocrlf = page.locator('gn-config-dialog .setting-item').nth(0)
+    const autocrlf = page.locator(`${LOCAL_DIALOG} .setting-item`).nth(0)
     await autocrlf.locator('.setting-value select').selectOption({ value: '' })
 
-    await expect(page.locator('gn-config-dialog .error-banner')).toBeVisible()
-    // The failed clear must leave the row showing what git still has.
+    await expect(page.locator(`${LOCAL_DIALOG} .error-banner`)).toBeVisible()
     await expect(autocrlf.locator('.scope-badge')).toHaveText('local')
   })
 
   test('clearing a local setting unsets it and removes the row', async ({ page }) => {
-    // After the clear, core.autocrlf is gone from the effective config.
     await injectCommandMock(page, {
       get_common_settings: [{ key: 'push.default', value: 'current', scope: 'global' }],
     })
 
-    const autocrlf = page.locator('gn-config-dialog .setting-item').nth(0)
+    const autocrlf = page.locator(`${LOCAL_DIALOG} .setting-item`).nth(0)
     await autocrlf.locator('.setting-value select').selectOption({ value: '' })
 
     const cleared = await findCommand(page, 'unset_config_value')
     expect(cleared.length).toBeGreaterThan(0)
     expect((cleared[0].args as { key: string }).key).toBe('core.autocrlf')
 
-    // Writing an empty string would leave an invalid value behind in .git/config.
     expect((await findCommand(page, 'set_config_value')).length).toBe(0)
 
-    await expect(page.locator('gn-config-dialog .setting-item')).toHaveCount(1)
+    await expect(page.locator(`${LOCAL_DIALOG} .setting-item`)).toHaveCount(1)
     await expect(page.locator('gn-toast-container .toast.success .toast-message').first()).toHaveText('Setting cleared')
   })
 
   test('clearing an inherited setting keeps the row on its inherited scope', async ({ page }) => {
-    // push.default is set globally, so unsetting the local scope changes nothing:
-    // the reload returns it again and the row must reflect the inherited value.
-    const pushDefault = page.locator('gn-config-dialog .setting-item').nth(1)
+    const pushDefault = page.locator(`${LOCAL_DIALOG} .setting-item`).nth(1)
     await pushDefault.locator('.setting-value select').selectOption({ value: '' })
 
     await expect(page.locator('gn-toast-container .toast.info .toast-message').first()).toContainText('global')
     await expect(pushDefault.locator('.scope-badge')).toHaveText('global')
-    // Nothing was actually removed from the effective config, so the beforeEach's
-    // full four-item list is still exactly what the dialog reloads and shows.
-    await expect(page.locator('gn-config-dialog .setting-item')).toHaveCount(4)
+    await expect(page.locator(`${LOCAL_DIALOG} .setting-item`)).toHaveCount(4)
   })
 
   test('shows an error banner when clearing a setting fails', async ({ page }) => {
     await injectCommandError(page, 'unset_config_value', 'Failed to unset config')
 
-    const input = page.locator('gn-config-dialog .setting-value input').first()
+    const input = page.locator(`${LOCAL_DIALOG} .setting-value input`).first()
     await input.fill('')
     await input.dispatchEvent('change')
 
-    await expect(page.locator('gn-config-dialog .error-banner')).toBeVisible()
-    // Nothing was reloaded, so the blank the user typed must survive for a retry.
+    await expect(page.locator(`${LOCAL_DIALOG} .error-banner`)).toBeVisible()
     await expect(input).toHaveValue('')
   })
 
   test('should show error banner when setting save fails', async ({ page }) => {
     await injectCommandError(page, 'set_config_value', 'Failed to write config')
 
-    const select = page.locator('gn-config-dialog .setting-value select').first()
+    const select = page.locator(`${LOCAL_DIALOG} .setting-value select`).first()
     await select.selectOption('true')
 
-    await expect(page.locator('gn-config-dialog .error-banner')).toBeVisible()
+    await expect(page.locator(`${LOCAL_DIALOG} .error-banner`)).toBeVisible()
   })
 })
 
 // --------------------------------------------------------------------------
-// Settings Tab - Empty State
+// Local Config Dialog - Settings Tab Empty State
 // --------------------------------------------------------------------------
 test.describe('Config Dialog - Settings Tab Empty State', () => {
   test.beforeEach(async ({ page }) => {
@@ -323,19 +726,19 @@ test.describe('Config Dialog - Settings Tab Empty State', () => {
       get_aliases: [],
     })
 
-    await openConfigDialog(page)
+    await openLocalConfigDialog(page)
 
-    await page.locator('gn-config-dialog .tab', { hasText: 'Settings' }).click()
-    await page.locator('gn-config-dialog .empty-state, gn-config-dialog .settings-list').first().waitFor({ state: 'visible' })
+    await page.locator(`${LOCAL_DIALOG} .tab`, { hasText: 'Settings' }).click()
+    await page.locator(`${LOCAL_DIALOG} .empty-state, ${LOCAL_DIALOG} .settings-list`).first().waitFor({ state: 'visible' })
   })
 
   test('should show empty state when no settings configured', async ({ page }) => {
-    await expect(page.locator('gn-config-dialog .empty-state', { hasText: 'No common settings' })).toBeVisible()
+    await expect(page.locator(`${LOCAL_DIALOG} .empty-state`, { hasText: 'No common settings' })).toBeVisible()
   })
 })
 
 // --------------------------------------------------------------------------
-// Aliases Tab
+// Local Config Dialog - Aliases Tab
 // --------------------------------------------------------------------------
 test.describe('Config Dialog - Aliases Tab', () => {
   test.beforeEach(async ({ page }) => {
@@ -345,87 +748,104 @@ test.describe('Config Dialog - Aliases Tab', () => {
       get_user_identity: { name: 'Test User', email: 'test@example.com', nameIsGlobal: false, emailIsGlobal: false },
       get_common_settings: [],
       get_aliases: [
-        { name: 'co', command: 'checkout', isGlobal: true },
-        { name: 'st', command: 'status', isGlobal: false },
+        { name: 'co', command: 'checkout', isGlobal: true, scope: 'global' },
+        { name: 'st', command: 'status', isGlobal: false, scope: 'local' },
       ],
       set_alias: null,
       delete_alias: null,
     })
 
-    await openConfigDialog(page)
+    await openLocalConfigDialog(page)
 
-    await page.locator('gn-config-dialog .tab', { hasText: 'Aliases' }).click()
-    await page.locator('gn-config-dialog .alias-list, gn-config-dialog .alias-item').first().waitFor({ state: 'visible' })
+    await page.locator(`${LOCAL_DIALOG} .tab`, { hasText: 'Aliases' }).click()
+    await page.locator(`${LOCAL_DIALOG} .alias-list, ${LOCAL_DIALOG} .alias-item`).first().waitFor({ state: 'visible' })
   })
 
   test('should display existing aliases', async ({ page }) => {
-    await expect(page.locator('gn-config-dialog .alias-item')).toHaveCount(2)
+    await expect(page.locator(`${LOCAL_DIALOG} .alias-item`)).toHaveCount(2)
   })
 
   test('each alias should show name, command, and scope badge', async ({ page }) => {
-    const items = page.locator('gn-config-dialog .alias-item')
+    const items = page.locator(`${LOCAL_DIALOG} .alias-item`)
 
     await expect(items.nth(0).locator('.alias-name')).toContainText('co')
     await expect(items.nth(0).locator('.alias-name')).toContainText('global')
     await expect(items.nth(0).locator('.alias-command')).toHaveText('checkout')
     await expect(items.nth(1).locator('.alias-name')).toContainText('st')
+    await expect(items.nth(1).locator('.alias-name')).toContainText('local')
     await expect(items.nth(1).locator('.alias-command')).toHaveText('status')
   })
 
-  test('should have Add New Alias form with name and command inputs', async ({ page }) => {
-    const formInputs = page.locator('gn-config-dialog .add-alias-form input')
-    await expect(formInputs).toHaveCount(2)
+  test('should have Add Repository Alias form with name and command inputs', async ({ page }) => {
+    const dialog = page.locator(LOCAL_DIALOG)
+    await expect(dialog.locator('.add-alias-form h4')).toHaveText('Add Repository Alias')
+    await expect(dialog.locator('.add-alias-form input')).toHaveCount(2)
   })
 
   test('Add button should be disabled when inputs are empty', async ({ page }) => {
-    await expect(page.locator('gn-config-dialog .add-alias-form .btn-primary')).toBeDisabled()
+    await expect(page.locator(`${LOCAL_DIALOG} .add-alias-form .btn-primary`)).toBeDisabled()
   })
 
-  test('filling alias name and command then clicking Add should call set_alias', async ({ page }) => {
-    const inputs = page.locator('gn-config-dialog .inline-form input')
+  test('filling alias name and command then clicking Add should call set_alias with local scope', async ({ page }) => {
+    const dialog = page.locator(LOCAL_DIALOG)
+    const inputs = dialog.locator('.inline-form input')
     await inputs.nth(0).fill('br')
     await inputs.nth(1).fill('branch')
 
-    await page.locator('gn-config-dialog .add-alias-form .btn-primary').click()
+    await dialog.locator('.add-alias-form .btn-primary').click()
 
     const commands = await findCommand(page, 'set_alias')
     expect(commands.length).toBeGreaterThan(0)
+    expect(commands.at(-1)?.args).toMatchObject({
+      path: '/tmp/test-repo',
+      name: 'br',
+      command: 'branch',
+      global: false,
+    })
 
-    // Verify UI: no error banner should appear after successful add
-    await expect(page.locator('gn-config-dialog .error-banner')).not.toBeVisible()
+    await expect(dialog.locator('.error-banner')).not.toBeVisible()
   })
 
-  test('clicking delete button on alias should call delete_alias', async ({ page }) => {
-    // Mock the Tauri confirm dialog used by showConfirm()
+  test('disables delete for global aliases in repository config and allows deleting local aliases', async ({ page }) => {
     await autoConfirmDialogs(page)
+    const items = page.locator(`${LOCAL_DIALOG} .alias-item`)
+    await expect(items).toHaveCount(2)
 
-    // Verify initial alias count before deletion
-    await expect(page.locator('gn-config-dialog .alias-item')).toHaveCount(2)
+    const globalDeleteBtn = items.nth(0).locator('.btn-icon.danger')
+    await expect(globalDeleteBtn).toBeDisabled()
+    await expect(globalDeleteBtn).toHaveAttribute('title', 'Cannot delete global alias from repository configuration')
 
-    await page.locator('gn-config-dialog .btn-icon.danger').first().click()
+    const localDeleteBtn = items.nth(1).locator('.btn-icon.danger')
+    await expect(localDeleteBtn).toBeEnabled()
+    await localDeleteBtn.click()
 
     const commands = await findCommand(page, 'delete_alias')
     expect(commands.length).toBeGreaterThan(0)
+    expect(commands.at(-1)?.args).toMatchObject({
+      path: '/tmp/test-repo',
+      name: 'st',
+      global: false,
+    })
 
-    // Verify UI: no error banner should appear after successful deletion
-    await expect(page.locator('gn-config-dialog .error-banner')).not.toBeVisible()
+    await expect(page.locator(`${LOCAL_DIALOG} .error-banner`)).not.toBeVisible()
   })
 
   test('should show error banner when adding alias fails', async ({ page }) => {
     await injectCommandError(page, 'set_alias', 'Alias already exists')
 
-    const inputs = page.locator('gn-config-dialog .inline-form input')
+    const dialog = page.locator(LOCAL_DIALOG)
+    const inputs = dialog.locator('.inline-form input')
     await inputs.nth(0).fill('co')
     await inputs.nth(1).fill('checkout')
 
-    await page.locator('gn-config-dialog .add-alias-form .btn-primary').click()
+    await dialog.locator('.add-alias-form .btn-primary').click()
 
-    await expect(page.locator('gn-config-dialog .error-banner')).toBeVisible()
+    await expect(dialog.locator('.error-banner')).toBeVisible()
   })
 })
 
 // --------------------------------------------------------------------------
-// Aliases Tab - Empty State
+// Local Config Dialog - Aliases Tab Empty State
 // --------------------------------------------------------------------------
 test.describe('Config Dialog - Aliases Tab Empty State', () => {
   test.beforeEach(async ({ page }) => {
@@ -437,19 +857,19 @@ test.describe('Config Dialog - Aliases Tab Empty State', () => {
       get_aliases: [],
     })
 
-    await openConfigDialog(page)
+    await openLocalConfigDialog(page)
 
-    await page.locator('gn-config-dialog .tab', { hasText: 'Aliases' }).click()
-    await page.locator('gn-config-dialog .empty-state, gn-config-dialog .add-alias-form').first().waitFor({ state: 'visible' })
+    await page.locator(`${LOCAL_DIALOG} .tab`, { hasText: 'Aliases' }).click()
+    await page.locator(`${LOCAL_DIALOG} .empty-state, ${LOCAL_DIALOG} .add-alias-form`).first().waitFor({ state: 'visible' })
   })
 
-  test('should show empty state when no aliases configured', async ({ page }) => {
-    await expect(page.locator('gn-config-dialog .empty-state', { hasText: 'No aliases' })).toBeVisible()
+  test('should show empty state when no repository aliases configured', async ({ page }) => {
+    await expect(page.locator(`${LOCAL_DIALOG} .empty-state`, { hasText: 'No repository aliases configured' })).toBeVisible()
   })
 })
 
 // --------------------------------------------------------------------------
-// Tab Navigation
+// Local Config Dialog - Tab Navigation & Loading State
 // --------------------------------------------------------------------------
 test.describe('Config Dialog - Tab Navigation', () => {
   test.beforeEach(async ({ page }) => {
@@ -461,11 +881,11 @@ test.describe('Config Dialog - Tab Navigation', () => {
       get_aliases: [{ name: 'co', command: 'checkout', isGlobal: true }],
     })
 
-    await openConfigDialog(page)
+    await openLocalConfigDialog(page)
   })
 
   test('should have Identity, Settings, and Aliases tabs', async ({ page }) => {
-    const tabs = page.locator('gn-config-dialog .tab')
+    const tabs = page.locator(`${LOCAL_DIALOG} .tab`)
     await expect(tabs).toHaveCount(3)
     await expect(tabs.nth(0)).toHaveText('Identity')
     await expect(tabs.nth(1)).toHaveText('Settings')
@@ -473,30 +893,23 @@ test.describe('Config Dialog - Tab Navigation', () => {
   })
 
   test('clicking Settings tab should show settings list', async ({ page }) => {
-    await page.locator('gn-config-dialog .tab', { hasText: 'Settings' }).click()
-    await expect(page.locator('gn-config-dialog .settings-list')).toBeVisible()
+    await page.locator(`${LOCAL_DIALOG} .tab`, { hasText: 'Settings' }).click()
+    await expect(page.locator(`${LOCAL_DIALOG} .settings-list`)).toBeVisible()
   })
 
   test('clicking Aliases tab should show alias list', async ({ page }) => {
-    await page.locator('gn-config-dialog .tab', { hasText: 'Aliases' }).click()
-    await expect(page.locator('gn-config-dialog .alias-list, gn-config-dialog .add-alias-form').first()).toBeVisible()
+    await page.locator(`${LOCAL_DIALOG} .tab`, { hasText: 'Aliases' }).click()
+    await expect(page.locator(`${LOCAL_DIALOG} .alias-list, ${LOCAL_DIALOG} .add-alias-form`).first()).toBeVisible()
   })
 
   test('dialog should close when the modal close button is pressed', async ({ page }) => {
-    // Driven through the real affordance: the modal's × dispatches `close`,
-    // which app-shell's binding turns into a dialog-store close. The previous
-    // version of this test dispatched the event at `document.querySelector`,
-    // which never pierces app-shell's shadow root, so it asserted nothing.
-    await page.locator('gn-config-dialog gn-modal .close-btn').click()
+    await page.locator(`${LOCAL_DIALOG} gn-modal .close-btn`).click()
 
-    await expect(page.locator('gn-config-dialog .tab').first()).toBeHidden()
+    await expect(page.locator(`${LOCAL_DIALOG} .tab`).first()).toBeHidden()
     expect(await isAppDialogOpen(page, 'config')).toBe(false)
   })
 })
 
-// --------------------------------------------------------------------------
-// Loading State
-// --------------------------------------------------------------------------
 test.describe('Config Dialog - Loading State', () => {
   test.beforeEach(async ({ page }) => {
     await setupOpenRepository(page)
@@ -508,20 +921,217 @@ test.describe('Config Dialog - Loading State', () => {
     })
   })
 
-  test('should call get_user_identity, get_common_settings, and get_aliases on open', async ({ page }) => {
-    await openConfigDialog(page)
+  test('should call get_user_identity, get_common_settings, and get_aliases with local scope on open', async ({ page }) => {
+    await openLocalConfigDialog(page)
 
     const identityCmds = await findCommand(page, 'get_user_identity')
     const settingsCmds = await findCommand(page, 'get_common_settings')
     const aliasesCmds = await findCommand(page, 'get_aliases')
 
-    expect(identityCmds.length).toBeGreaterThan(0)
-    expect(settingsCmds.length).toBeGreaterThan(0)
-    expect(aliasesCmds.length).toBeGreaterThan(0)
+    expect(identityCmds.at(-1)?.args).toMatchObject({ path: '/tmp/test-repo', global: false })
+    expect(settingsCmds.at(-1)?.args).toMatchObject({ path: '/tmp/test-repo', global: false })
+    expect(aliasesCmds.at(-1)?.args).toMatchObject({ path: '/tmp/test-repo', global: false })
 
-    // Verify UI: the dialog should be visible and populated with identity data
-    await expect(page.locator('gn-config-dialog gn-modal[open]')).toBeVisible()
-    await expect(page.locator('gn-config-dialog .form-group input').first()).toHaveValue('Test')
-    await expect(page.locator('gn-config-dialog .form-group input').nth(1)).toHaveValue('test@test.com')
+    const dialog = page.locator(LOCAL_DIALOG)
+    await expect(dialog.locator('gn-modal[open]')).toBeVisible()
+    await expect(dialog.locator('.form-group input').first()).toHaveValue('Test')
+    await expect(dialog.locator('.form-group input').nth(1)).toHaveValue('test@test.com')
+  })
+})
+
+// --------------------------------------------------------------------------
+// Scope Isolation, Alias Prevalence, and Pinned Repository
+// --------------------------------------------------------------------------
+test.describe('Config Dialogs - Scope Isolation, Prevalence, and Pinned Repository', () => {
+  test('saving local identity does not alter global identity', async ({ page }) => {
+    await setupOpenRepository(page)
+    await installStatefulConfigMock(page, {
+      globalIdentity: { name: 'Global User', email: 'global@example.com' },
+    })
+
+    await openLocalConfigDialog(page)
+    const localDialog = page.locator(LOCAL_DIALOG)
+    const localInputs = localDialog.locator('.form-group input')
+    await localInputs.nth(0).fill('Repo Only User')
+    await localInputs.nth(1).fill('repo-only@example.com')
+    await localDialog.locator('.btn-primary').click()
+
+    const saveCmds = await findCommand(page, 'set_user_identity')
+    expect(saveCmds.at(-1)?.args).toMatchObject({
+      path: '/tmp/test-repo',
+      name: 'Repo Only User',
+      email: 'repo-only@example.com',
+      global: false,
+    })
+
+    await localDialog.locator('gn-modal .close-btn').click()
+    await expect(localDialog.locator('gn-modal[open]')).toHaveCount(0)
+
+    await openGlobalConfigDialog(page)
+    const globalDialog = page.locator(GLOBAL_DIALOG)
+    const globalInputs = globalDialog.locator('.form-group input')
+    await expect(globalInputs.nth(0)).toHaveValue('Global User')
+    await expect(globalInputs.nth(1)).toHaveValue('global@example.com')
+  })
+
+  test('saving and removing a local setting preserves the inherited global setting', async ({ page }) => {
+    await setupOpenRepository(page)
+    await installStatefulConfigMock(page, {
+      globalSettings: { 'push.default': 'current' },
+    })
+
+    await openLocalConfigDialog(page)
+    const localDialog = page.locator(LOCAL_DIALOG)
+    await localDialog.locator('.tab', { hasText: 'Settings' }).click()
+
+    const pushDefault = localDialog.locator('.setting-item', { hasText: 'push.default' })
+    await expect(pushDefault.locator('.scope-badge')).toHaveText('global')
+    await expect(pushDefault.locator('.setting-value select')).toHaveValue('current')
+
+    // Override locally
+    await pushDefault.locator('.setting-value select').selectOption('simple')
+    await expect(pushDefault.locator('.scope-badge')).toHaveText('local')
+    await expect(pushDefault.locator('.setting-value select')).toHaveValue('simple')
+
+    // Remove local override -> falls back to inherited global setting
+    await pushDefault.locator('.setting-value select').selectOption({ value: '' })
+    await expect(page.locator('gn-toast-container .toast.info .toast-message').first()).toContainText('global')
+    await expect(pushDefault.locator('.scope-badge')).toHaveText('global')
+    await expect(pushDefault.locator('.setting-value select')).toHaveValue('current')
+  })
+
+  test('local alias overrides global alias and deletion respects each modal scope', async ({ page }) => {
+    await setupOpenRepository(page)
+    await installStatefulConfigMock(page)
+    await autoConfirmDialogs(page)
+
+    // 1. Create a global alias `co = checkout`
+    await openGlobalConfigDialog(page)
+    const globalDialog = page.locator(GLOBAL_DIALOG)
+    await globalDialog.locator('.tab', { hasText: 'Aliases' }).click()
+    const globalInputs = globalDialog.locator('.inline-form input')
+    await globalInputs.nth(0).fill('co')
+    await globalInputs.nth(1).fill('checkout')
+    await globalDialog.locator('.add-alias-form .btn-primary').click()
+
+    await expect(globalDialog.locator('.alias-item')).toHaveCount(1)
+    await expect(globalDialog.locator('.alias-item .alias-command')).toHaveText('checkout')
+    await expect(globalDialog.locator('.alias-item .scope-badge')).toHaveText('global')
+
+    await globalDialog.locator('gn-modal .close-btn').click()
+    await expect(globalDialog.locator('gn-modal[open]')).toHaveCount(0)
+
+    // 2. Open Repository Configuration: inherited global alias cannot be deleted here
+    await openLocalConfigDialog(page)
+    const localDialog = page.locator(LOCAL_DIALOG)
+    await localDialog.locator('.tab', { hasText: 'Aliases' }).click()
+
+    const localAliasRow = localDialog.locator('.alias-item', { hasText: 'git co' })
+    await expect(localAliasRow.locator('.scope-badge')).toHaveText('global')
+    await expect(localAliasRow.locator('.alias-command')).toHaveText('checkout')
+    await expect(localAliasRow.locator('.btn-icon.danger')).toBeDisabled()
+
+    // 3. Create a local alias with the same name: local prevails over global
+    const localInputs = localDialog.locator('.inline-form input')
+    await localInputs.nth(0).fill('co')
+    await localInputs.nth(1).fill('checkout --track')
+    await localDialog.locator('.add-alias-form .btn-primary').click()
+
+    await expect(localDialog.locator('.alias-item')).toHaveCount(1)
+    await expect(localAliasRow.locator('.scope-badge')).toHaveText('local')
+    await expect(localAliasRow.locator('.alias-command')).toHaveText('checkout --track')
+    await expect(localAliasRow.locator('.btn-icon.danger')).toBeEnabled()
+
+    // 4. Deleting in local modal removes only the local override; global remains
+    await localAliasRow.locator('.btn-icon.danger').click()
+
+    const deleteCmdsAfterLocal = await findCommand(page, 'delete_alias')
+    expect(deleteCmdsAfterLocal.at(-1)?.args).toMatchObject({
+      path: '/tmp/test-repo',
+      name: 'co',
+      global: false,
+    })
+    await expect(localAliasRow.locator('.scope-badge')).toHaveText('global')
+    await expect(localAliasRow.locator('.alias-command')).toHaveText('checkout')
+    await expect(localAliasRow.locator('.btn-icon.danger')).toBeDisabled()
+
+    await localDialog.locator('gn-modal .close-btn').click()
+    await expect(localDialog.locator('gn-modal[open]')).toHaveCount(0)
+
+    // 5. Global alias can be deleted from the global modal
+    await openGlobalConfigDialog(page)
+    await globalDialog.locator('.tab', { hasText: 'Aliases' }).click()
+    await expect(globalDialog.locator('.alias-item')).toHaveCount(1)
+    await expect(globalDialog.locator('.alias-item .btn-icon.danger')).toBeEnabled()
+    await globalDialog.locator('.alias-item .btn-icon.danger').click()
+
+    const deleteCmdsAfterGlobal = await findCommand(page, 'delete_alias')
+    expect(deleteCmdsAfterGlobal.at(-1)?.args).toMatchObject({
+      path: null,
+      name: 'co',
+      global: true,
+    })
+    await expect(globalDialog.locator('.empty-state', { hasText: 'No global aliases configured' })).toBeVisible()
+  })
+
+  test('local config dialog preserves pinned repository across active tab/selection changes', async ({ page }) => {
+    await setupOpenRepository(page)
+    await installStatefulConfigMock(page, {
+      localIdentities: {
+        '/tmp/test-repo': { name: 'Repo One', email: 'one@example.com' },
+        '/tmp/second-repo': { name: 'Repo Two', email: 'two@example.com' },
+      },
+      localSettings: {
+        '/tmp/test-repo': { 'core.autocrlf': 'input' },
+        '/tmp/second-repo': { 'core.autocrlf': 'false' },
+      },
+    })
+
+    await openLocalConfigDialog(page)
+    const localDialog = page.locator(LOCAL_DIALOG)
+    await expect(localDialog.locator('.form-group input').nth(0)).toHaveValue('Repo One')
+
+    // Switch active repository tab while local configuration modal is open
+    await page.evaluate(() => {
+      const stores = (window as unknown as Record<string, unknown>).__GITDUDA_STORES__ as {
+        repositoryStore: {
+          getState: () => {
+            addRepository: (repo: unknown) => void
+          }
+        }
+      }
+      stores.repositoryStore.getState().addRepository({
+        path: '/tmp/second-repo',
+        name: 'second-repo',
+        isValid: true,
+        isBare: false,
+        headRef: 'main',
+        state: 'clean',
+      })
+    })
+
+    await expect(page.locator('gn-toolbar .tab')).toHaveCount(2)
+    await expect(localDialog.locator('gn-modal[open]')).toBeVisible()
+    // Host-bound property updates, while pinned repository stays '/tmp/test-repo'
+    expect(await localDialog.evaluate(el => (el as HTMLElement & { pinnedRepositoryPathIfOpen: string | null }).pinnedRepositoryPathIfOpen)).toBe('/tmp/test-repo')
+
+    // Saving identity, setting, and alias must all target the pinned '/tmp/test-repo'
+    await localDialog.locator('.form-group input').nth(0).fill('Repo One Updated')
+    await localDialog.locator('.btn-primary').click()
+    const idSaveCmds = await findCommand(page, 'set_user_identity')
+    expect(idSaveCmds.at(-1)?.args).toMatchObject({ path: '/tmp/test-repo', name: 'Repo One Updated', global: false })
+
+    await localDialog.locator('.tab', { hasText: 'Settings' }).click()
+    await localDialog.locator('.setting-item', { hasText: 'pull.rebase' }).locator('.setting-value select').selectOption('true')
+    const setCfgCmds = await findCommand(page, 'set_config_value')
+    expect(setCfgCmds.at(-1)?.args).toMatchObject({ path: '/tmp/test-repo', key: 'pull.rebase', value: 'true', global: false })
+
+    await localDialog.locator('.tab', { hasText: 'Aliases' }).click()
+    const aliasInputs = localDialog.locator('.inline-form input')
+    await aliasInputs.nth(0).fill('lg')
+    await aliasInputs.nth(1).fill('log --oneline')
+    await localDialog.locator('.add-alias-form .btn-primary').click()
+    const setAliasCmds = await findCommand(page, 'set_alias')
+    expect(setAliasCmds.at(-1)?.args).toMatchObject({ path: '/tmp/test-repo', name: 'lg', command: 'log --oneline', global: false })
   })
 })

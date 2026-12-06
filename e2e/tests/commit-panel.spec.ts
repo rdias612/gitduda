@@ -1055,9 +1055,10 @@ test.describe('Commit Panel - Trailers', () => {
     await expect(hint).toBeVisible()
     await expect(hint).toContainText('No git identity configured')
 
-    // The warning leads somewhere: it opens the Git Configuration dialog.
+    // The warning leads somewhere: it opens the Repository Configuration dialog (local scope).
     await hint.locator('button').click()
-    await expect(page.locator('gn-config-dialog gn-modal[open]')).toBeVisible()
+    await expect(page.locator('gn-config-dialog[scope="local"] gn-modal[open]')).toBeVisible()
+    await expect(page.locator('gn-config-dialog[scope="global"] gn-modal[open]')).toHaveCount(0)
   })
 
   test('configuring an identity from the hint re-enables Sign off', async ({ page }) => {
@@ -1101,13 +1102,14 @@ test.describe('Commit Panel - Trailers', () => {
     await expect(hint).toBeVisible()
     await expect(page.locator('gn-commit-panel .signoff-toggle input')).toBeDisabled()
 
+    const localConfigDialog = page.locator('gn-config-dialog[scope="local"]')
     await hint.locator('button').click()
-    await expect(page.locator('gn-config-dialog gn-modal[open]')).toBeVisible()
+    await expect(localConfigDialog.locator('gn-modal[open]')).toBeVisible()
 
-    const fields = page.locator('gn-config-dialog .form-group input')
+    const fields = localConfigDialog.locator('.form-group input')
     await fields.nth(0).fill('Ada Lovelace')
     await fields.nth(1).fill('ada@example.com')
-    await page.locator('gn-config-dialog .btn-primary').click()
+    await localConfigDialog.locator('.btn-primary').click()
 
     // The panel the user came from recovers straight away — no commit, fetch
     // or tab switch needed to clear the dead end.
@@ -1115,8 +1117,8 @@ test.describe('Commit Panel - Trailers', () => {
     await expect(page.locator('gn-commit-panel .signoff-toggle input')).toBeEnabled()
 
     // ...and it is still gone once the dialog is closed.
-    await page.locator('gn-config-dialog gn-modal').getByRole('button', { name: 'Close' }).click()
-    await expect(page.locator('gn-config-dialog gn-modal[open]')).toHaveCount(0)
+    await localConfigDialog.locator('gn-modal').getByRole('button', { name: 'Close' }).click()
+    await expect(localConfigDialog.locator('gn-modal[open]')).toHaveCount(0)
     await expect(page.locator('gn-commit-panel .trailer-hint')).toHaveCount(0)
 
     // Sign off now works: it writes the identity that was just configured.

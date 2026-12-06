@@ -34,9 +34,12 @@ test('operates the window with the Tauri commands that preserve close handling',
 
 test('navigates the menus by keyboard and follows repository availability', async ({ page }) => {
   const titleBar = page.locator('gn-title-bar')
+  const gitMenu = titleBar.getByRole('menu', { name: 'Git' })
   const menu = titleBar.getByRole('menu', { name: 'Repository' })
   await page.keyboard.press('F10')
   await expect(titleBar.getByRole('menuitem', { name: 'Open Repository' })).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(gitMenu.getByRole('menuitem', { name: 'Configuration', exact: true })).toBeEnabled()
   await page.keyboard.press('ArrowRight')
   await expect(menu.getByRole('menuitem', { name: /Fetch/ })).toBeDisabled()
   await page.keyboard.press('Escape')
@@ -67,7 +70,7 @@ test('opens settings from the title bar and changes theme inside settings', asyn
   const menubar = titleBar.getByRole('menubar')
   await expect(toolbar.getByRole('button', { name: 'More Tools' })).toHaveCount(0)
   await expect(toolbar.getByRole('button', { name: 'Settings' })).toHaveCount(0)
-  await expect(menubar.getByRole('menuitem')).toHaveText(['File', 'Repository', 'Branch', 'View', 'Settings', 'Help'])
+  await expect(menubar.getByRole('menuitem')).toHaveText(['File', 'Git', 'Repository', 'Branch', 'View', 'Settings', 'Help'])
 
   const settings = page.getByRole('dialog', { name: 'Settings' })
   const settingsItem = menubar.getByRole('menuitem', { name: 'Settings', exact: true })
