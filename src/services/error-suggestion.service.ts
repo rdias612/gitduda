@@ -24,6 +24,12 @@ export interface ErrorContext {
   remote?: string
 }
 
+function extractSshKeyPath(errorMessage: string): string | undefined {
+  const match = errorMessage.match(/(?:load key|enter passphrase for key)\s+(?:"([^"\r\n]+)"|'([^'\r\n]+)')/i)
+  const keyPath = (match?.[1] ?? match?.[2])?.trim()
+  return keyPath || undefined
+}
+
 export function getGitHubWorkflowPushSuggestion(errorMessage: string, context?: Pick<ErrorContext, 'repoPath' | 'remote'>): ErrorSuggestion | null {
   const message = errorMessage.toLowerCase()
   if (message.includes('oauth app') && /without\s+[`'"]?workflow[`'"]?\s+scope/.test(message)) {
@@ -168,7 +174,96 @@ export function getErrorSuggestion(errorMessage: string, context?: ErrorContext)
     }
   }
 
-  // Authentication errors.
+  // Rule 1: Host key / MITM protection (fail-closed: no HTTPS fallback, no bypass button)
+  if (
+    msg.includes('host key verification failed') ||
+    msg.includes('remote host identification has changed') ||
+    /offending .* key in/.test(msg)
+  ) {
+    return {
+      message: 'SSH host key verification failed. Confirm the remote server identity and verify ~/.ssh/known_hosts before retrying.',
+    }
+  }
+
+  // Rule 2: SSH key passphrase required in non-interactive mode (BatchMode)
+  if (
+    msg.includes('enter passphrase') ||
+    msg.includes('load key') ||
+    (msg.includes('passphrase') && (msg.includes('ssh') || msg.includes('key') || msg.includes('batchmode')))
+  ) {
+    return {
+      message: 'This SSH key requires a passphrase and cannot prompt in non-interactive mode. Load it into ssh-agent and retry.',
+      action: {
+        label: 'Load Key in Agent',
+        callback: () =>
+          window.dispatchEvent(
+            new CustomEvent('add-ssh-key-to-agent', {
+              detail: { repoPath: context?.repoPath, keyPath: extractSshKeyPath(errorMessage) },
+            }),
+          ),
+      },
+    }
+  }
+
+  // Rule 3: Rejected publickey or missing SSH identity file
+  if (msg.includes('publickey') || msg.includes('no such identity') || msg.includes('unable to open public key file')) {
+    return {
+      message: 'SSH key authentication was rejected or the key file could not be found. Check your SSH keys for this remote.',
+      action: {
+        label: 'Open SSH Keys',
+        callback: () =>
+          window.dispatchEvent(
+            new CustomEvent('open-ssh-dialog', {
+              detail: { repoPath: context?.repoPath, remote: context?.remote },
+            }),
+          ),
+      },
+    }
+  }
+
+  // Rule 4: Unresolved remote host or SSH alias (libgit2 DNS failure, OpenSSH
+  // hostname lookup failure, or localized Windows DNS messages like "este host").
+  if (
+    msg.includes('failed to resolve address') ||
+    msg.includes('could not resolve hostname') ||
+    msg.includes('este host') ||
+    msg.includes('host not found')
+  ) {
+    return {
+      message: 'Could not resolve the remote host. Check the remote URL or your SSH Host alias in ~/.ssh/config.',
+      action: {
+        label: 'Open Remotes',
+        callback: () =>
+          window.dispatchEvent(
+            new CustomEvent('open-remote-dialog', {
+              detail: { repoPath: context?.repoPath, remote: context?.remote },
+            }),
+          ),
+      },
+    }
+  }
+
+  // Rule 5: Explicit local security policy blocks (offline_mode / remote_allowlist).
+  // Deliberately does NOT match the generic "Operation blocked by security settings"
+  // so frontend security-gate errors do not produce a duplicate toast.
+  if (msg.includes('offline mode is enabled') || msg.includes('not in your allowlist') || msg.includes('an allowlist is configured')) {
+    return {
+      message: msg.includes('offline mode is enabled')
+        ? 'Offline mode is enabled in Security settings. Disable Offline Mode to allow network operations.'
+        : 'Remote operation blocked by your remote allowlist in Security settings. Update the allowlist to allow this remote.',
+      action: {
+        label: 'Open Security Settings',
+        callback: () =>
+          window.dispatchEvent(
+            new CustomEvent('open-settings', {
+              detail: { section: 'security', repoPath: context?.repoPath },
+            }),
+          ),
+      },
+    }
+  }
+
+  // Rule 6: Generic authentication fallback.
   //
   // "permission denied" alone is NOT enough: it is also what the OS says when a
   // file is read-only or held by another process, so a checkout or merge that
@@ -185,26 +280,18 @@ export function getErrorSuggestion(errorMessage: string, context?: ErrorContext)
     // git's message when user.name is unset.
     msg.includes('authenticat') ||
     msg.includes('credentials') ||
-    msg.includes('publickey') ||
     (msg.includes('permission denied') && isNetworkOp)
   ) {
     return {
       message: 'Authentication failed. Check your credentials or SSH keys.',
       action: {
         label: 'Open Settings',
-        callback: () => window.dispatchEvent(new CustomEvent('open-settings')),
-      },
-    }
-  }
-
-  // Unresolved remote host or SSH alias (libgit2 DNS failure, OpenSSH hostname
-  // lookup failure, or localized Windows DNS messages like "este host").
-  if (msg.includes('failed to resolve address') || msg.includes('could not resolve hostname') || msg.includes('este host') || msg.includes('host not found')) {
-    return {
-      message: 'Could not resolve the remote host. Check your SSH host alias in ~/.ssh/config or your Profile credentials in Settings.',
-      action: {
-        label: 'Open Settings',
-        callback: () => window.dispatchEvent(new CustomEvent('open-settings')),
+        callback: () =>
+          window.dispatchEvent(
+            new CustomEvent('open-settings', {
+              detail: { section: 'profiles-accounts', repoPath: context?.repoPath },
+            }),
+          ),
       },
     }
   }
@@ -241,7 +328,12 @@ export function getErrorSuggestion(errorMessage: string, context?: ErrorContext)
       message: 'Operation timed out. You can increase the timeout in Settings > Behavior.',
       action: {
         label: 'Open Settings',
-        callback: () => window.dispatchEvent(new CustomEvent('open-settings')),
+        callback: () =>
+          window.dispatchEvent(
+            new CustomEvent('open-settings', {
+              detail: { section: 'behavior', repoPath: context?.repoPath },
+            }),
+          ),
       },
     }
   }
