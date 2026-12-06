@@ -30,6 +30,8 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p e2e/tsconfig.json",
     "lint": "eslint src e2e",
     "lint:fix": "eslint src e2e --fix",
+    "lint:backend": "cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings",
+    "lint:backend:fix": "cd src-tauri && cargo fmt",
     "format": "prettier --write src e2e scripts",
     "format:check": "prettier --check src e2e scripts",
     "format:fix": "prettier --write src e2e scripts",

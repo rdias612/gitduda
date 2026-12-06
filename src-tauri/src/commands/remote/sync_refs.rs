@@ -222,8 +222,12 @@ fn list_remote_refs_via_cli(
         .arg("--")
         .arg(remote_name);
 
-    let output =
-        run_git_network_command(cmd, &TransferMonitor::disabled(), deadline, "Reference sync")?;
+    let output = run_git_network_command(
+        cmd,
+        &TransferMonitor::disabled(),
+        deadline,
+        "Reference sync",
+    )?;
     if !output.status.success() {
         return Err(GitdudaError::OperationFailed(format!(
             "git ls-remote failed: {}",
@@ -1020,12 +1024,14 @@ mod tests {
         assert_eq!(tags.get("v1.0.0"), Some(&oid_tag));
         assert_eq!(tags.get("v2.0.0"), Some(&oid_b));
 
-        assert!(parse_ls_remote_refs("", SyncRefKind::Tags).unwrap().is_empty());
+        assert!(parse_ls_remote_refs("", SyncRefKind::Tags)
+            .unwrap()
+            .is_empty());
         assert!(parse_ls_remote_refs("   \n\n", SyncRefKind::Tags)
             .unwrap()
             .is_empty());
 
-        let bad_oid = format!("not-a-valid-oid\trefs/heads/main\n");
+        let bad_oid = "not-a-valid-oid\trefs/heads/main\n".to_string();
         assert!(parse_ls_remote_refs(&bad_oid, SyncRefKind::Branches).is_err());
 
         assert!(parse_ls_remote_refs("missing-tab-delimiter\n", SyncRefKind::Branches).is_err());
