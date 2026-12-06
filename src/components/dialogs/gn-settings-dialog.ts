@@ -52,7 +52,7 @@ const settingsSectionTitles = {
   'mcp-server': () => msg('MCP Server'),
 }
 
-type SettingsSection = keyof typeof settingsSectionTitles
+export type SettingsSection = keyof typeof settingsSectionTitles
 const settingsSections = Object.keys(settingsSectionTitles) as SettingsSection[]
 
 /**
@@ -605,7 +605,7 @@ export class GnSettingsDialog extends LitElement {
    */
   @state() private mcpAllowedOrigins: string[] = []
 
-  @property({ type: String }) focusSection: 'external-tools' | null = null
+  @property({ type: String }) focusSection: SettingsSection | null = null
 
   // External tools settings
   @state() private availableEditors: EditorInfo[] = []
@@ -636,9 +636,9 @@ export class GnSettingsDialog extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback()
-    if (this.focusSection === 'external-tools') {
+    if (this.focusSection) {
       this.activeSection = this.focusSection
-      this.pendingEditorFocus = true
+      this.pendingEditorFocus = this.focusSection === 'external-tools'
     }
     this.loadSettings()
     // The graph colour scheme can change underneath an open dialog when the OS
