@@ -215,7 +215,10 @@ pub fn resolve_ssh_host(blocks: &[SshHostBlock], host_alias: &str) -> SshHostCon
 /// `Include` directives) for the host targeted by an SSH `remote_url`.
 ///
 /// Returns `None` if `remote_url` cannot be parsed or is not an SSH remote.
-pub fn resolve_ssh_host_for_remote(remote_url: &str, home_dir: Option<&Path>) -> Option<SshHostConfig> {
+pub fn resolve_ssh_host_for_remote(
+    remote_url: &str,
+    home_dir: Option<&Path>,
+) -> Option<SshHostConfig> {
     let target = crate::services::security::parse_remote_target(remote_url)?;
     if !target.is_ssh {
         return None;
@@ -614,8 +617,7 @@ fn load_ssh_file_recursive(
             default_patterns,
             &mut |pattern, active_patterns| {
                 let resolved = resolve_include_path(pattern, home);
-                let matched_files =
-                    expand_include_path(&resolved, watched_dirs, missing_paths);
+                let matched_files = expand_include_path(&resolved, watched_dirs, missing_paths);
                 let mut included_blocks = Vec::new();
                 for inc_path in matched_files {
                     included_blocks.extend(load_ssh_file_recursive(
@@ -1469,11 +1471,9 @@ Host github-cert-missing
 "#,
         );
 
-        let resolved = resolve_ssh_host_for_remote(
-            "git@github-cert:rdias612/racha.git",
-            Some(temp.path()),
-        )
-        .expect("resolved ssh config");
+        let resolved =
+            resolve_ssh_host_for_remote("git@github-cert:rdias612/racha.git", Some(temp.path()))
+                .expect("resolved ssh config");
         assert_eq!(
             resolved.certificate_files,
             vec![ssh_dir.join("id_ed25519-cert.pub")]
@@ -1580,22 +1580,17 @@ Host corp-git
 "#,
         );
 
-        let corp = resolve_ssh_host_for_remote(
-            "git@corp-git:org/repo.git",
-            Some(temp.path()),
-        )
-        .expect("resolve corp-git");
+        let corp = resolve_ssh_host_for_remote("git@corp-git:org/repo.git", Some(temp.path()))
+            .expect("resolve corp-git");
         // 01-first.conf wins over 02-second.conf and main config
         assert_eq!(corp.hostname.as_deref(), Some("first.corp.example.com"));
         assert_eq!(corp.user.as_deref(), Some("first-user"));
         // Port comes from 02-second.conf since 01-first.conf did not set it
         assert_eq!(corp.port, Some(2222));
 
-        let work = resolve_ssh_host_for_remote(
-            "ssh://git@work-git/team/repo.git",
-            Some(temp.path()),
-        )
-        .expect("resolve work-git");
+        let work =
+            resolve_ssh_host_for_remote("ssh://git@work-git/team/repo.git", Some(temp.path()))
+                .expect("resolve work-git");
         assert_eq!(work.hostname.as_deref(), Some("work.example.com"));
         assert_eq!(work.proxy_jump.as_deref(), Some("jump.work.example.com"));
     }
@@ -1626,22 +1621,18 @@ Host my-alias
 "#,
         );
 
-        let alias_cfg = resolve_ssh_host_for_remote(
-            "git@my-alias:owner/repo.git",
-            Some(temp.path()),
-        )
-        .expect("resolve my-alias");
+        let alias_cfg =
+            resolve_ssh_host_for_remote("git@my-alias:owner/repo.git", Some(temp.path()))
+                .expect("resolve my-alias");
         assert_eq!(alias_cfg.user.as_deref(), Some("scoped-user"));
         assert_eq!(
             alias_cfg.hostname.as_deref(),
             Some("alias-target.example.com")
         );
 
-        let unrelated = resolve_ssh_host_for_remote(
-            "git@unrelated:owner/repo.git",
-            Some(temp.path()),
-        )
-        .expect("resolve unrelated");
+        let unrelated =
+            resolve_ssh_host_for_remote("git@unrelated:owner/repo.git", Some(temp.path()))
+                .expect("resolve unrelated");
         assert_eq!(unrelated.user, None);
         assert_eq!(unrelated.hostname, None);
     }
@@ -1683,8 +1674,7 @@ Host cycle-host
                 "{}Host depth-{}\n    HostName level-{}.example.com\n",
                 next_line, level, level
             );
-            fs::write(ssh_dir.join(format!("d{}.conf", level)), content)
-                .expect("write depth file");
+            fs::write(ssh_dir.join(format!("d{}.conf", level)), content).expect("write depth file");
         }
 
         write_ssh_config(
@@ -1696,26 +1686,18 @@ Include d1.conf
 "#,
         );
 
-        let cycle_cfg = resolve_ssh_host_for_remote(
-            "git@cycle-host:owner/repo.git",
-            Some(temp.path()),
-        )
-        .expect("resolve cycle-host");
+        let cycle_cfg =
+            resolve_ssh_host_for_remote("git@cycle-host:owner/repo.git", Some(temp.path()))
+                .expect("resolve cycle-host");
         assert_eq!(cycle_cfg.hostname.as_deref(), Some("from-a.example.com"));
         assert_eq!(cycle_cfg.user.as_deref(), Some("from-b"));
 
-        let depth_8 = resolve_ssh_host_for_remote(
-            "git@depth-8:owner/repo.git",
-            Some(temp.path()),
-        )
-        .expect("resolve depth-8");
+        let depth_8 = resolve_ssh_host_for_remote("git@depth-8:owner/repo.git", Some(temp.path()))
+            .expect("resolve depth-8");
         assert_eq!(depth_8.hostname.as_deref(), Some("level-8.example.com"));
 
-        let depth_9 = resolve_ssh_host_for_remote(
-            "git@depth-9:owner/repo.git",
-            Some(temp.path()),
-        )
-        .expect("resolve depth-9");
+        let depth_9 = resolve_ssh_host_for_remote("git@depth-9:owner/repo.git", Some(temp.path()))
+            .expect("resolve depth-9");
         assert_eq!(depth_9.hostname, None);
 
         // Verify missing_paths metadata was captured for cache preparation
@@ -1739,7 +1721,9 @@ Host cached-host
         let (first_blocks, first_status) = cache.load_with_status(temp.path());
         assert_eq!(first_status, CacheLookupStatus::Miss);
         assert_eq!(
-            resolve_ssh_host(&first_blocks, "cached-host").hostname.as_deref(),
+            resolve_ssh_host(&first_blocks, "cached-host")
+                .hostname
+                .as_deref(),
             Some("cached.example.com")
         );
 
