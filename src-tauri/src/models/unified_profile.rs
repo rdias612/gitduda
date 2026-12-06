@@ -966,16 +966,14 @@ fn normalize_key_path_with_home(raw: &str, home_dir: Option<&Path>) -> String {
         .filter(|seg| !seg.is_empty() && *seg != ".")
         .collect();
 
-    let mut joined = if has_leading_slash {
+    let joined = if has_leading_slash {
         format!("/{}", parts.join("/"))
     } else {
         parts.join("/")
     };
 
     #[cfg(windows)]
-    {
-        joined = joined.to_ascii_lowercase();
-    }
+    let joined = joined.to_ascii_lowercase();
 
     joined
 }
