@@ -5,8 +5,9 @@
 //! and `ssh-agent`) while still allowing Profile-based HTTPS fallback and
 //! automatic provider/profile detection when needed.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{OnceLock, RwLock};
 use std::time::SystemTime;
 
 /// A single `Host` block parsed from an OpenSSH configuration file.
@@ -49,6 +50,11 @@ const DEFAULT_SSH_KEY_NAMES: &[&str] = &["id_ed25519", "id_rsa", "id_ecdsa"];
 
 /// Maximum recursive `Include` depth allowed when parsing `~/.ssh/config`.
 const MAX_INCLUDE_DEPTH: usize = 8;
+
+/// Maximum number of distinct home directories retained in [`SSH_CONFIG_CACHE`].
+const MAX_CACHED_HOMES: usize = 64;
+
+static SSH_CONFIG_CACHE: OnceLock<SshConfigCache> = OnceLock::new();
 
 /// Named pipe exposed by the native Windows OpenSSH Authentication Agent service.
 #[cfg(windows)]
@@ -217,6 +223,14 @@ pub fn resolve_ssh_host_for_remote(remote_url: &str, home_dir: Option<&Path>) ->
 
     let blocks = load_ssh_config(home_dir);
     Some(resolve_ssh_host(&blocks, &target.host))
+}
+
+/// Clears the in-memory `~/.ssh/config` cache so subsequent lookups re-read
+/// configuration files from disk.
+pub fn invalidate_ssh_config_cache() {
+    SSH_CONFIG_CACHE
+        .get_or_init(SshConfigCache::default)
+        .invalidate();
 }
 
 /// Resolves an SSH remote URL into a canonical `https://` URL by expanding any
@@ -399,7 +413,6 @@ fn has_configured_ssh_key_with_env(
     false
 }
 
-#[allow(dead_code)] // Consumed by in-memory SSH config cache (Etapa 3)
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct FileFingerprint {
     path: PathBuf,
@@ -416,19 +429,117 @@ impl FileFingerprint {
             len: meta.len(),
         })
     }
+
+    fn matches_disk(&self) -> bool {
+        let Ok(meta) = std::fs::metadata(&self.path) else {
+            return false;
+        };
+        meta.modified().ok() == self.modified && meta.len() == self.len
+    }
 }
 
-#[allow(dead_code)] // Cache metadata fields consumed in Etapa 3
 #[derive(Debug, Default)]
 struct LoadedSshConfig {
+    config_path: PathBuf,
+    root_existed: bool,
     blocks: Vec<SshHostBlock>,
     file_fingerprints: Vec<FileFingerprint>,
     watched_dirs: Vec<FileFingerprint>,
     missing_paths: Vec<PathBuf>,
 }
 
+#[derive(Debug, Clone)]
+struct CachedSshConfig {
+    config_path: PathBuf,
+    root_existed: bool,
+    file_fingerprints: Vec<FileFingerprint>,
+    watched_dirs: Vec<FileFingerprint>,
+    missing_paths: Vec<PathBuf>,
+    blocks: Vec<SshHostBlock>,
+}
+
+impl CachedSshConfig {
+    fn is_valid(&self) -> bool {
+        if !self.root_existed {
+            return !self.config_path.exists();
+        }
+        self.file_fingerprints
+            .iter()
+            .all(FileFingerprint::matches_disk)
+            && self.watched_dirs.iter().all(FileFingerprint::matches_disk)
+            && self.missing_paths.iter().all(|p| !p.exists())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CacheLookupStatus {
+    Hit,
+    Miss,
+}
+
+#[derive(Default)]
+struct SshConfigCache(RwLock<HashMap<PathBuf, CachedSshConfig>>);
+
+impl SshConfigCache {
+    fn load(&self, home: &Path) -> Vec<SshHostBlock> {
+        self.load_with_status(home).0
+    }
+
+    fn load_with_status(&self, home: &Path) -> (Vec<SshHostBlock>, CacheLookupStatus) {
+        {
+            let guard = match self.0.read() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            if let Some(entry) = guard.get(home) {
+                if entry.is_valid() {
+                    return (entry.blocks.clone(), CacheLookupStatus::Hit);
+                }
+            }
+        }
+
+        let loaded = load_ssh_config_uncached(Some(home));
+        let blocks = loaded.blocks;
+        let cached = CachedSshConfig {
+            config_path: loaded.config_path,
+            root_existed: loaded.root_existed,
+            file_fingerprints: loaded.file_fingerprints,
+            watched_dirs: loaded.watched_dirs,
+            missing_paths: loaded.missing_paths,
+            blocks: blocks.clone(),
+        };
+
+        let mut guard = match self.0.write() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.retain(|h, _| h.exists());
+        if guard.len() >= MAX_CACHED_HOMES && !guard.contains_key(home) {
+            if let Some(k) = guard.keys().next().cloned() {
+                guard.remove(&k);
+            }
+        }
+        guard.insert(home.to_path_buf(), cached);
+
+        (blocks, CacheLookupStatus::Miss)
+    }
+
+    fn invalidate(&self) {
+        let mut guard = match self.0.write() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.clear();
+    }
+}
+
 fn load_ssh_config(home_dir: Option<&Path>) -> Vec<SshHostBlock> {
-    load_ssh_config_uncached(home_dir).blocks
+    let Some(home) = home_dir else {
+        return Vec::new();
+    };
+    SSH_CONFIG_CACHE
+        .get_or_init(SshConfigCache::default)
+        .load(home)
 }
 
 fn load_ssh_config_uncached(home_dir: Option<&Path>) -> LoadedSshConfig {
@@ -437,10 +548,18 @@ fn load_ssh_config_uncached(home_dir: Option<&Path>) -> LoadedSshConfig {
     };
     let config_path = home.join(".ssh").join("config");
     if !config_path.is_file() {
-        return LoadedSshConfig::default();
+        return LoadedSshConfig {
+            config_path,
+            root_existed: false,
+            ..LoadedSshConfig::default()
+        };
     }
 
-    let mut loaded = LoadedSshConfig::default();
+    let mut loaded = LoadedSshConfig {
+        config_path: config_path.clone(),
+        root_existed: true,
+        ..LoadedSshConfig::default()
+    };
     let mut visited = HashSet::new();
     let default_patterns = vec!["*".to_string()];
     loaded.blocks = load_ssh_file_recursive(
@@ -1603,5 +1722,222 @@ Include d1.conf
         let loaded = load_ssh_config_uncached(Some(temp.path()));
         assert!(loaded.missing_paths.contains(&ssh_dir.join("missing.conf")));
         assert!(loaded.missing_paths.contains(&ssh_dir.join("missing_dir")));
+    }
+
+    #[test]
+    fn test_ssh_config_cache_hit_and_manual_invalidation() {
+        let temp = TempDir::new().expect("temp dir");
+        write_ssh_config(
+            temp.path(),
+            r#"
+Host cached-host
+    HostName cached.example.com
+"#,
+        );
+
+        let cache = SshConfigCache::default();
+        let (first_blocks, first_status) = cache.load_with_status(temp.path());
+        assert_eq!(first_status, CacheLookupStatus::Miss);
+        assert_eq!(
+            resolve_ssh_host(&first_blocks, "cached-host").hostname.as_deref(),
+            Some("cached.example.com")
+        );
+
+        let (second_blocks, second_status) = cache.load_with_status(temp.path());
+        assert_eq!(second_status, CacheLookupStatus::Hit);
+        assert_eq!(second_blocks, first_blocks);
+
+        cache.invalidate();
+        let (third_blocks, third_status) = cache.load_with_status(temp.path());
+        assert_eq!(third_status, CacheLookupStatus::Miss);
+        assert_eq!(third_blocks, first_blocks);
+    }
+
+    #[test]
+    fn test_ssh_config_cache_invalidates_on_root_edit_and_initial_creation() {
+        let temp = TempDir::new().expect("temp dir");
+        let cache = SshConfigCache::default();
+
+        // Initially absent -> negative cache hit on second read
+        let (missing_first, status1) = cache.load_with_status(temp.path());
+        assert_eq!(status1, CacheLookupStatus::Miss);
+        assert!(missing_first.is_empty());
+
+        let (missing_second, status2) = cache.load_with_status(temp.path());
+        assert_eq!(status2, CacheLookupStatus::Hit);
+        assert!(missing_second.is_empty());
+
+        assert_eq!(
+            resolve_ssh_host_for_remote("git@dynamic-host:org/repo.git", Some(temp.path()))
+                .and_then(|c| c.hostname),
+            None
+        );
+
+        // Creating ~/.ssh/config invalidates the negative cache
+        write_ssh_config(
+            temp.path(),
+            r#"
+Host dynamic-host
+    HostName v1.example.com
+"#,
+        );
+
+        let (created_blocks, status3) = cache.load_with_status(temp.path());
+        assert_eq!(status3, CacheLookupStatus::Miss);
+        assert_eq!(
+            resolve_ssh_host(&created_blocks, "dynamic-host")
+                .hostname
+                .as_deref(),
+            Some("v1.example.com")
+        );
+        assert_eq!(
+            resolve_ssh_host_for_remote("git@dynamic-host:org/repo.git", Some(temp.path()))
+                .and_then(|c| c.hostname)
+                .as_deref(),
+            Some("v1.example.com")
+        );
+
+        // Editing ~/.ssh/config invalidates the cache immediately
+        write_ssh_config(
+            temp.path(),
+            r#"
+Host dynamic-host
+    HostName v2-updated-hostname.example.com
+"#,
+        );
+
+        let (updated_blocks, status4) = cache.load_with_status(temp.path());
+        assert_eq!(status4, CacheLookupStatus::Miss);
+        assert_eq!(
+            resolve_ssh_host(&updated_blocks, "dynamic-host")
+                .hostname
+                .as_deref(),
+            Some("v2-updated-hostname.example.com")
+        );
+        assert_eq!(
+            resolve_ssh_host_for_remote("git@dynamic-host:org/repo.git", Some(temp.path()))
+                .and_then(|c| c.hostname)
+                .as_deref(),
+            Some("v2-updated-hostname.example.com")
+        );
+    }
+
+    #[test]
+    fn test_ssh_config_cache_invalidates_on_include_changes_and_creations() {
+        let temp = TempDir::new().expect("temp dir");
+        let ssh_dir = temp.path().join(".ssh");
+        let config_d = ssh_dir.join("config.d");
+        fs::create_dir_all(&config_d).expect("create config.d");
+
+        fs::write(
+            config_d.join("work.conf"),
+            r#"
+Host work-host
+    HostName work-v1.example.com
+"#,
+        )
+        .expect("write work.conf");
+
+        write_ssh_config(
+            temp.path(),
+            r#"
+Include config.d/*.conf
+Include missing.conf
+Include missing_dir/*.conf
+"#,
+        );
+
+        let cache = SshConfigCache::default();
+
+        // Warm both isolated and global caches
+        let (_, status) = cache.load_with_status(temp.path());
+        assert_eq!(status, CacheLookupStatus::Miss);
+        let (_, status_hit) = cache.load_with_status(temp.path());
+        assert_eq!(status_hit, CacheLookupStatus::Hit);
+
+        assert_eq!(
+            resolve_ssh_host_for_remote("git@work-host:org/repo.git", Some(temp.path()))
+                .and_then(|c| c.hostname)
+                .as_deref(),
+            Some("work-v1.example.com")
+        );
+
+        // 1. Edit existing included file
+        fs::write(
+            config_d.join("work.conf"),
+            r#"
+Host work-host
+    HostName work-v2-modified.example.com
+"#,
+        )
+        .expect("update work.conf");
+
+        let (_, status_after_edit) = cache.load_with_status(temp.path());
+        assert_eq!(status_after_edit, CacheLookupStatus::Miss);
+        assert_eq!(
+            resolve_ssh_host_for_remote("git@work-host:org/repo.git", Some(temp.path()))
+                .and_then(|c| c.hostname)
+                .as_deref(),
+            Some("work-v2-modified.example.com")
+        );
+
+        // 2. Create new file in watched glob directory config.d/
+        fs::write(
+            config_d.join("extra.conf"),
+            r#"
+Host extra-host
+    HostName extra.example.com
+"#,
+        )
+        .expect("write extra.conf");
+
+        let (_, status_after_extra) = cache.load_with_status(temp.path());
+        assert_eq!(status_after_extra, CacheLookupStatus::Miss);
+        assert_eq!(
+            resolve_ssh_host_for_remote("git@extra-host:org/repo.git", Some(temp.path()))
+                .and_then(|c| c.hostname)
+                .as_deref(),
+            Some("extra.example.com")
+        );
+
+        // 3. Create literal missing Include target
+        fs::write(
+            ssh_dir.join("missing.conf"),
+            r#"
+Host literal-host
+    HostName literal.example.com
+"#,
+        )
+        .expect("write missing.conf");
+
+        let (_, status_after_literal) = cache.load_with_status(temp.path());
+        assert_eq!(status_after_literal, CacheLookupStatus::Miss);
+        assert_eq!(
+            resolve_ssh_host_for_remote("git@literal-host:org/repo.git", Some(temp.path()))
+                .and_then(|c| c.hostname)
+                .as_deref(),
+            Some("literal.example.com")
+        );
+
+        // 4. Create missing base directory for glob Include with a .conf file
+        let missing_dir = ssh_dir.join("missing_dir");
+        fs::create_dir_all(&missing_dir).expect("create missing_dir");
+        fs::write(
+            missing_dir.join("new.conf"),
+            r#"
+Host dir-host
+    HostName dir-created.example.com
+"#,
+        )
+        .expect("write new.conf");
+
+        let (_, status_after_dir) = cache.load_with_status(temp.path());
+        assert_eq!(status_after_dir, CacheLookupStatus::Miss);
+        assert_eq!(
+            resolve_ssh_host_for_remote("git@dir-host:org/repo.git", Some(temp.path()))
+                .and_then(|c| c.hostname)
+                .as_deref(),
+            Some("dir-created.example.com")
+        );
     }
 }
