@@ -43,7 +43,7 @@ Native Tauri 2.0 speed. Zero telemetry. No accounts or subscriptions.
 ### Local-First Privacy & Security
 
 - **Zero telemetry by design** — No user accounts, no subscriptions, and no tracking. Your code, diffs, and history stay strictly on your machine.
-- **Strict network guardrails** — Built-in **Offline Mode**, configurable **Remote Allowlist**, and pre-push **secret-detection guardrails** to catch leaked credentials before they leave your machine.
+- **Strict network guardrails** — Built-in **Offline Mode**, configurable **Remote Allowlist** (including post-expansion `~/.ssh/config` `HostName` and `ProxyJump` checks), pre-push **secret-detection guardrails**, fail-closed SSH anti-MITM verification, and explicit per-profile/per-repository SSH/HTTPS transport policies (see the [SSH & Transport Policy Guide](docs/ssh-and-transport.md)).
 - **Hardened local state** — Chunked **OS keyring** credential storage, isolated configuration namespaces and `gitduda://` deep links, **GPG commit signing** and SSH key management, **explicit confirmation** before downloading or installing updates, and **Show Avatars** strictly opt-in (off by default).
 
 ### Pluggable AI & On-Device Semantic Search
@@ -227,6 +227,7 @@ npm run lint:backend      # Mesmo fmt/clippy usado no CI do backend
 - [Contributing Guide](CONTRIBUTING.md) — Repository hooks and verification workflow
 - [MCP Server Reference](docs/mcp-server.md) — 36-tool catalog, consent events, HTTP & stdio setup
 - [GitHub Copilot CLI Integration](docs/github-copilot-cli.md) — ACP transport setup, authentication, and security policies
+- [SSH & Transport Policy Guide](docs/ssh-and-transport.md) — OpenSSH config parsing, transport policies, fail-closed anti-MITM, and local diagnostics
 - [Packaging & Release Automation](docs/packaging.md) — winget, Scoop, Homebrew, and CI release pipelines
 - [Microsoft Store Web Installer](docs/microsoft-store-web-installer.md) — MSIX packaging and Partner Center distribution
 - [OAuth Setup Guide](docs/oauth-setup.md) — Forge OAuth apps and `gitduda://` callbacks
