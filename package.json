@@ -33,7 +33,7 @@
     "lint": "eslint src e2e",
     "lint:fix": "eslint src e2e --fix",
     "lint:backend": "cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings",
-    "lint:backend:fix": "cd src-tauri && cargo fmt",
+    "lint:backend:fix": "cd src-tauri && cargo fmt && cargo clippy --fix --allow-dirty --allow-staged --all-targets -- -D warnings && cargo fmt",
     "format": "prettier --write src e2e scripts",
     "format:check": "prettier --check src e2e scripts",
     "format:fix": "prettier --write src e2e scripts",

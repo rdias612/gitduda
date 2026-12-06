@@ -29,6 +29,8 @@ This checks Rust formatting and Clippy warnings. Fix formatting with:
 npm run lint:backend:fix
 ```
 
+This applies `rustfmt` and automatic Clippy suggestions.
+
 Then stage the Rust changes and commit again.
 
 Use `git commit --no-verify` only for exceptional cases. GitHub Actions remains the

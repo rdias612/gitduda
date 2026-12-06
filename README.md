@@ -218,7 +218,7 @@ npm run lint               # ESLint (src + e2e)
 npm test                   # Contract tests + Web Test Runner unit suite
 npm run test:e2e           # Playwright E2E suite
 cd src-tauri && cargo fmt --check && cargo clippy && cargo test
-npm run lint:backend:fix  # Aplicar rustfmt no backend
+npm run lint:backend:fix  # Aplicar rustfmt e correções automáticas do Clippy
 npm run lint:backend      # Mesmo fmt/clippy usado no CI do backend
 ```
 

@@ -851,10 +851,8 @@ fn apply_directive(block: &mut SshHostBlock, kw: &str, value: &str, home_dir: Op
                 _ => {}
             }
         }
-        "proxyjump" => {
-            if block.proxy_jump.is_none() {
-                block.proxy_jump = Some(cleaned.to_string());
-            }
+        "proxyjump" if block.proxy_jump.is_none() => {
+            block.proxy_jump = Some(cleaned.to_string());
         }
         _ => {}
     }
