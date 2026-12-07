@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { initializeRepositoryStore, setupOpenRepository, setupTauriMocks } from '../fixtures/tauri-mock'
-import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, isAppDialogOpen, openViaCommandPalette, startCommandCapture, startCommandCaptureWithMocks } from '../fixtures/test-helpers'
+import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandHang, injectCommandMock, isAppDialogOpen, openViaCommandPalette, startCommandCapture, startCommandCaptureWithMocks } from '../fixtures/test-helpers'
 
 /**
  * E2E tests for the separated Git Configuration dialogs:
@@ -753,6 +753,159 @@ test.describe('Config Dialog - Settings Tab Empty State', () => {
   test('should show empty state when no settings configured', async ({ page }) => {
     await expect(page.locator(`${LOCAL_DIALOG} .empty-state`, { hasText: 'No common settings' })).toBeVisible()
   })
+})
+
+for (const scope of ['global', 'local'] as const) {
+  test.describe(`Settings drafts - ${scope}`, () => {
+    test.beforeEach(async ({ page }) => {
+      if (scope === 'global') {
+        await setupTauriMocks(page)
+        await page.goto('/')
+        await expect(page.locator('gn-welcome')).toBeVisible()
+      } else {
+        await setupOpenRepository(page)
+      }
+      await installStatefulConfigMock(page, {
+        globalSettings: { 'push.default': 'current' },
+        localSettings: { '/tmp/test-repo': { 'core.autocrlf': 'input' } },
+      })
+      if (scope === 'global') await openGlobalConfigDialog(page)
+      else await openLocalConfigDialog(page)
+      const dialog = page.locator(scope === 'global' ? GLOBAL_DIALOG : LOCAL_DIALOG)
+      await dialog.locator('.tab', { hasText: 'Settings' }).click()
+      await expect(dialog.locator('.setting-item')).toHaveCount(4)
+    })
+
+    test('discards drafts without writing and restores effective values', async ({ page }) => {
+      const dialog = page.locator(scope === 'global' ? GLOBAL_DIALOG : LOCAL_DIALOG)
+      const confirm = dialog.getByRole('button', { name: 'Confirm Changes' })
+      const discard = dialog.getByRole('button', { name: 'Discard Changes' })
+      const push = dialog.locator('.setting-item', { hasText: 'push.default' })
+      const editor = dialog.locator('.setting-item', { hasText: 'core.editor' }).locator('input')
+      await expect(confirm).toBeDisabled()
+      await expect(discard).toBeDisabled()
+      await push.locator('select').selectOption('')
+      await editor.fill('code --wait')
+      await editor.dispatchEvent('change')
+      await expect(dialog.locator('.pending-badge')).toHaveCount(2)
+      await expect(push.locator('.scope-badge')).toHaveText('global')
+      await expect(confirm).toBeEnabled()
+      expect(await findCommand(page, 'set_config_value')).toHaveLength(0)
+      expect(await findCommand(page, 'unset_config_value')).toHaveLength(0)
+      await discard.click()
+      await expect(push.locator('select')).toHaveValue('current')
+      await expect(editor).toHaveValue('')
+      await expect(confirm).toBeDisabled()
+      await expect(discard).toBeDisabled()
+      expect(await findCommand(page, 'set_config_value')).toHaveLength(0)
+      expect(await findCommand(page, 'unset_config_value')).toHaveLength(0)
+    })
+
+    test('confirms several drafts in order for the selected scope', async ({ page }) => {
+      const dialog = page.locator(scope === 'global' ? GLOBAL_DIALOG : LOCAL_DIALOG)
+      const rebase = dialog.locator('.setting-item', { hasText: 'pull.rebase' })
+      const editor = dialog.locator('.setting-item', { hasText: 'core.editor' })
+      await rebase.locator('select').selectOption('true')
+      await editor.locator('input').fill('code --wait')
+      await editor.locator('input').dispatchEvent('change')
+      await expect(dialog.locator('.pending-badge')).toHaveCount(2)
+      expect(await findCommand(page, 'set_config_value')).toHaveLength(0)
+      await dialog.getByRole('button', { name: 'Confirm Changes' }).click()
+      await expect(dialog.locator('.pending-badge')).toHaveCount(0)
+      const writes = await findCommand(page, 'set_config_value')
+      expect(writes.map(command => command.args)).toEqual([
+        { path: scope === 'global' ? null : '/tmp/test-repo', key: 'pull.rebase', value: 'true', global: scope === 'global' },
+        { path: scope === 'global' ? null : '/tmp/test-repo', key: 'core.editor', value: 'code --wait', global: scope === 'global' },
+      ])
+      await expect(rebase.locator('.scope-badge')).toHaveText(scope)
+      await expect(editor.locator('.scope-badge')).toHaveText(scope)
+    })
+
+    test('guards button, Escape, and overlay close even on another tab', async ({ page }) => {
+      const dialog = page.locator(scope === 'global' ? GLOBAL_DIALOG : LOCAL_DIALOG)
+      await dialog.locator('.setting-item', { hasText: 'pull.rebase' }).locator('select').selectOption('true')
+      await dialog.locator('.tab', { hasText: 'Identity' }).click()
+      await injectCommandMock(page, { 'plugin:dialog|message': 'Cancel' })
+
+      await dialog.locator('gn-modal .close-btn').click()
+      await expect.poll(async () => (await findCommand(page, 'plugin:dialog|message')).length).toBe(1)
+      expect((await findCommand(page, 'plugin:dialog|message'))[0].args).toMatchObject({ message: 'Discard pending settings changes?' })
+      await expect(dialog.locator('gn-modal[open]')).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect.poll(async () => (await findCommand(page, 'plugin:dialog|message')).length).toBe(2)
+      await expect(dialog.locator('gn-modal[open]')).toBeVisible()
+      await dialog.locator('gn-modal .overlay').click({ position: { x: 5, y: 5 }, force: true })
+      await expect.poll(async () => (await findCommand(page, 'plugin:dialog|message')).length).toBe(3)
+      await expect(dialog.locator('gn-modal[open]')).toBeVisible()
+      await dialog.locator('.tab', { hasText: 'Settings' }).click()
+      await expect(dialog.locator('.setting-item', { hasText: 'pull.rebase' }).locator('select')).toHaveValue('true')
+      await expect(dialog.locator('.pending-badge')).toHaveCount(1)
+      await injectCommandMock(page, { 'plugin:dialog|message': 'Ok' })
+      await dialog.locator('gn-modal .close-btn').click()
+      await expect(dialog.locator('gn-modal[open]')).toHaveCount(0)
+      expect(await findCommand(page, 'set_config_value')).toHaveLength(0)
+      expect(await findCommand(page, 'unset_config_value')).toHaveLength(0)
+    })
+  })
+}
+
+test('Settings batch stops at a failed write and retries only pending changes', async ({ page }) => {
+  await setupOpenRepository(page)
+  await installStatefulConfigMock(page)
+  await openLocalConfigDialog(page)
+  const dialog = page.locator(LOCAL_DIALOG)
+  await dialog.locator('.tab', { hasText: 'Settings' }).click()
+  await expect(dialog.locator('.setting-item')).toHaveCount(4)
+  await page.evaluate(() => {
+    const state = window as unknown as {
+      __TAURI_INTERNALS__: { invoke: (command: string, args?: unknown) => Promise<unknown> }
+      __INVOKED_COMMANDS__: { command: string; args?: unknown }[]
+      __FAIL_SETTING__: boolean
+    }
+    const original = state.__TAURI_INTERNALS__.invoke
+    state.__FAIL_SETTING__ = true
+    state.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === 'set_config_value' && (args as { key: string }).key === 'push.default' && state.__FAIL_SETTING__) {
+        state.__INVOKED_COMMANDS__.push({ command, args })
+        throw new Error('Cannot write setting')
+      }
+      return original(command, args)
+    }
+  })
+  await dialog.locator('.setting-item', { hasText: 'pull.rebase' }).locator('select').selectOption('true')
+  await dialog.locator('.setting-item', { hasText: 'push.default' }).locator('select').selectOption('simple')
+  const editor = dialog.locator('.setting-item', { hasText: 'core.editor' }).locator('input')
+  await editor.fill('vim')
+  await editor.dispatchEvent('change')
+  await dialog.getByRole('button', { name: 'Confirm Changes' }).click()
+  await expect(dialog.locator('.error-banner')).toContainText('Cannot write setting')
+  await expect(dialog.locator('.pending-badge')).toHaveCount(2)
+  await expect(dialog.locator('.setting-item', { hasText: 'pull.rebase' }).locator('.scope-badge')).toHaveText('local')
+  await expect(dialog.locator('.setting-item', { hasText: 'push.default' }).locator('.scope-badge')).toHaveText('not set')
+  expect((await findCommand(page, 'set_config_value')).map(command => (command.args as { key: string }).key)).toEqual(['pull.rebase', 'push.default'])
+  await page.evaluate(() => {
+    ;(window as unknown as { __FAIL_SETTING__: boolean }).__FAIL_SETTING__ = false
+  })
+  await dialog.getByRole('button', { name: 'Confirm Changes' }).click()
+  await expect(dialog.locator('.pending-badge')).toHaveCount(0)
+  expect((await findCommand(page, 'set_config_value')).map(command => (command.args as { key: string }).key)).toEqual(['pull.rebase', 'push.default', 'push.default', 'core.editor'])
+})
+
+test('Settings batch prevents closing and editing while a write is in flight', async ({ page }) => {
+  await setupOpenRepository(page)
+  await installStatefulConfigMock(page)
+  await openLocalConfigDialog(page)
+  const dialog = page.locator(LOCAL_DIALOG)
+  await dialog.locator('.tab', { hasText: 'Settings' }).click()
+  await dialog.locator('.setting-item', { hasText: 'pull.rebase' }).locator('select').selectOption('true')
+  await injectCommandHang(page, 'set_config_value')
+  await dialog.getByRole('button', { name: 'Confirm Changes' }).click()
+  await expect(dialog.getByRole('button', { name: 'Confirm Changes' })).toBeDisabled()
+  await expect(dialog.getByRole('button', { name: 'Discard Changes' })).toBeDisabled()
+  expect(await dialog.evaluate(el => (el as HTMLElement & { operationInFlight: boolean }).operationInFlight)).toBe(true)
+  await dialog.locator('gn-modal .close-btn').click()
+  await expect(dialog.locator('gn-modal[open]')).toBeVisible()
+  expect(await findCommand(page, 'plugin:dialog|message')).toHaveLength(0)
 })
 
 // --------------------------------------------------------------------------
