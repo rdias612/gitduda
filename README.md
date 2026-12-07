@@ -49,7 +49,7 @@ Native Tauri 2.0 speed. Zero telemetry. No accounts or subscriptions.
 ### Pluggable AI & On-Device Semantic Search
 
 - **100% on-device semantic search** — Pure-Rust **Candle** + **`sqlite-vec`** semantic commit search with automatic CPU fallback (and Metal GPU acceleration on Apple Silicon source builds).
-- **6 pluggable AI providers** — Generate commit messages, 3-way conflict suggestions, commit explanations, and changelogs using local models (**Ollama**, **LM Studio**) or cloud providers (**OpenAI**, **Anthropic**, **GitHub Copilot CLI** via ACP, **Google Gemini**). See the [GitHub Copilot CLI guide](docs/github-copilot-cli.md) for ACP details.
+- **8 pluggable AI providers** — Generate commit messages, 3-way conflict suggestions, commit explanations, and changelogs using local models (**Ollama**, **LM Studio**) or cloud providers (**OpenAI**, **Anthropic**, **GitHub Copilot CLI** via ACP, **Google Gemini**, **DeepSeek**, **Z.AI**). See the [AI Providers guide](docs/ai-providers.md) and [GitHub Copilot CLI guide](docs/github-copilot-cli.md) for setup and security details.
 
 ### Built-in MCP Server & Forge Integrations
 
