@@ -55,10 +55,23 @@ test.describe('Application menu — with a repository open', () => {
     await expect(page.locator('gn-remote-dialog')).toBeVisible()
   })
 
-  test('View ▸ Command Palette opens the palette', async ({ page }) => {
-    await chooseMenuItem(page, 'command-palette')
+  test('Repository ▸ Toggle Output Panel opens the output panel', async ({ page }) => {
+    await chooseMenuItem(page, 'toggle-output-panel')
 
-    await expect(page.locator('gn-command-palette[open]')).toBeVisible()
+    await expect(page.locator('gn-output-panel')).toBeVisible()
+  })
+
+  test('Repository ▸ Toggle Terminal opens the terminal panel', async ({ page }) => {
+    await injectCommandMock(page, {
+      pty_spawn: { id: 1, cwd: '/tmp/test-repo', program: '/bin/bash', pid: 4242, cols: 80, rows: 24, startedAt: 0 },
+      pty_resize: null,
+      pty_kill: null,
+    })
+
+    await chooseMenuItem(page, 'toggle-terminal')
+
+    await expect(page.locator('gn-terminal-panel')).toBeVisible()
+    await expect(page.locator('gn-toast-container .toast.error')).toHaveCount(0)
   })
 
   test('Help ▸ Keyboard Shortcuts opens the shortcuts dialog', async ({ page }) => {
@@ -106,9 +119,9 @@ test.describe('Application menu — with no repository open', () => {
   })
 
   test('actions that need no repository still work', async ({ page }) => {
-    await chooseMenuItem(page, 'command-palette')
+    await chooseMenuItem(page, 'keyboard-shortcuts')
 
-    await expect(page.locator('gn-command-palette[open]')).toBeVisible()
+    await expect(page.locator('gn-keyboard-shortcuts-dialog[open]')).toBeVisible()
     await expect(page.locator('gn-toast-container .toast.warning')).toHaveCount(0)
   })
 
@@ -134,6 +147,8 @@ test.describe('Application menu — enabled state follows the open repository', 
     expect(items.find(i => i.id === 'fetch')?.enabled).toBe(true)
     expect(items.find(i => i.id === 'remotes')?.enabled).toBe(true)
     expect(items.find(i => i.id === 'repository-health')?.enabled).toBe(true)
+    expect(items.find(i => i.id === 'toggle-output-panel')?.enabled).toBe(true)
+    expect(items.find(i => i.id === 'toggle-terminal')?.enabled).toBe(true)
     expect(items.find(i => i.id === 'close-repository-tab')?.enabled).toBe(true)
   })
 
@@ -148,8 +163,11 @@ test.describe('Application menu — enabled state follows the open repository', 
     const items = await lastMenuSync(page)
     expect(items.find(i => i.id === 'fetch')?.enabled).toBe(false)
     expect(items.find(i => i.id === 'repository-health')?.enabled).toBe(false)
+    expect(items.find(i => i.id === 'toggle-output-panel')?.enabled).toBe(false)
+    expect(items.find(i => i.id === 'toggle-terminal')?.enabled).toBe(false)
     // Items that work without a repository stay clickable.
-    expect(items.find(i => i.id === 'command-palette')?.enabled).toBe(true)
+    expect(items.find(i => i.id === 'git-config')?.enabled).toBe(true)
+    expect(items.find(i => i.id === 'keyboard-shortcuts')?.enabled).toBe(true)
     expect(items.find(i => i.id === 'open-repository')?.enabled).toBe(true)
   })
 
@@ -162,7 +180,8 @@ test.describe('Application menu — enabled state follows the open repository', 
 
     const items = await lastMenuSync(page)
     expect(items.find(i => i.id === 'fetch')?.accelerator).toBe('CmdOrCtrl+Shift+F')
-    expect(items.find(i => i.id === 'toggle-left-panel')?.accelerator).toBe('CmdOrCtrl+B')
+    expect(items.find(i => i.id === 'create-branch')?.accelerator).toBe('CmdOrCtrl+Shift+N')
+    expect(items.find(i => i.id === 'toggle-terminal')?.accelerator).toBe('CmdOrCtrl+Backquote')
     // Nothing invented for an action with no binding.
     expect(items.find(i => i.id === 'bisect')?.accelerator).toBe(null)
   })

@@ -70,11 +70,11 @@ test('opens settings from the title bar and changes theme inside settings', asyn
   const menubar = titleBar.getByRole('menubar')
   await expect(toolbar.getByRole('button', { name: 'More Tools' })).toHaveCount(0)
   await expect(toolbar.getByRole('button', { name: 'Settings' })).toHaveCount(0)
-  await expect(menubar.getByRole('menuitem')).toHaveText(['File', 'Git', 'Repository', 'Branch', 'View', 'Settings', 'Help'])
+  await expect(menubar.getByRole('menuitem')).toHaveText(['File', 'Git', 'Repository', 'Branch', 'Settings', 'Help'])
 
   const settings = page.getByRole('dialog', { name: 'Settings' })
   const settingsItem = menubar.getByRole('menuitem', { name: 'Settings', exact: true })
-  await menubar.getByRole('menuitem', { name: 'View', exact: true }).click()
+  await menubar.getByRole('menuitem', { name: 'Branch', exact: true }).click()
   await page.keyboard.press('ArrowRight')
   await expect(settingsItem).toBeFocused()
   await expect(settings).toHaveCount(0)
@@ -97,4 +97,68 @@ test('opens settings from the title bar and changes theme inside settings', asyn
   await titleBar.getByRole('menuitem', { name: /About Gitduda/ }).click()
   await expect(page.locator('gn-modal.about-modal')).toBeVisible()
   await expect(page.locator('gn-about-dialog')).toBeVisible()
+})
+
+test('toggles Output and Terminal from the title bar while preserving focus and menu sync', async ({ page }) => {
+  const titleBar = page.locator('gn-title-bar')
+  const panelToggles = titleBar.getByRole('group', { name: 'Repository panels' })
+  const outputToggle = titleBar.getByRole('button', { name: 'Output', exact: true })
+  const terminalToggle = titleBar.getByRole('button', { name: 'Terminal', exact: true })
+
+  await expect(panelToggles).toHaveCount(0)
+  await expect(outputToggle).toHaveCount(0)
+  await expect(terminalToggle).toHaveCount(0)
+
+  await injectCommandMock(page, {
+    pty_spawn: { id: 1, cwd: '/tmp/test-repo', program: '/bin/bash', pid: 4242, cols: 80, rows: 24, startedAt: 0 },
+    pty_resize: null,
+    pty_kill: null,
+  })
+  await initializeRepositoryStore(page)
+
+  await expect(panelToggles).toBeVisible()
+  await expect(outputToggle).toBeVisible()
+  await expect(terminalToggle).toBeVisible()
+  await expect(outputToggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(terminalToggle).toHaveAttribute('aria-pressed', 'false')
+
+  await outputToggle.click()
+  await expect(page.locator('gn-output-panel')).toBeVisible()
+  await expect(outputToggle).toHaveAttribute('aria-pressed', 'true')
+  await expect(outputToggle).toBeFocused()
+
+  await outputToggle.click()
+  await expect(page.locator('gn-output-panel')).toHaveCount(0)
+  await expect(outputToggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(outputToggle).toBeFocused()
+
+  await terminalToggle.click()
+  await expect(page.locator('gn-terminal-panel')).toBeVisible()
+  await expect(terminalToggle).toHaveAttribute('aria-pressed', 'true')
+  await expect(terminalToggle).toBeFocused()
+  await expect(page.locator('gn-toast-container .toast.error')).toHaveCount(0)
+
+  await terminalToggle.click()
+  await expect(page.locator('gn-terminal-panel')).toHaveCount(0)
+  await expect(terminalToggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(terminalToggle).toBeFocused()
+
+  const menubar = titleBar.getByRole('menubar')
+  const repoMenu = titleBar.getByRole('menu', { name: 'Repository' })
+
+  await menubar.getByRole('menuitem', { name: 'Repository', exact: true }).click()
+  await repoMenu.getByRole('menuitem', { name: /Toggle Output Panel/ }).click()
+  await expect(page.locator('gn-output-panel')).toBeVisible()
+  await expect(outputToggle).toHaveAttribute('aria-pressed', 'true')
+
+  await menubar.getByRole('menuitem', { name: 'Repository', exact: true }).click()
+  await repoMenu.getByRole('menuitem', { name: /Toggle Terminal/ }).click()
+  await expect(page.locator('gn-terminal-panel')).toBeVisible()
+  await expect(terminalToggle).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('gn-toast-container .toast.error')).toHaveCount(0)
+
+  await menubar.getByRole('menuitem', { name: 'Repository', exact: true }).click()
+  await repoMenu.getByRole('menuitem', { name: /Toggle Output Panel/ }).click()
+  await expect(page.locator('gn-output-panel')).toHaveCount(0)
+  await expect(outputToggle).toHaveAttribute('aria-pressed', 'false')
 })
