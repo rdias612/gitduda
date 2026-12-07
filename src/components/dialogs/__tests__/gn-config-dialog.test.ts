@@ -11,6 +11,8 @@ import { uiStore } from '../../../stores/ui.store.ts'
 import type { GnConfigDialog } from '../gn-config-dialog.ts'
 
 let failingCommands: Set<string> = new Set()
+let failingSettingKeys: Set<string> = new Set()
+let confirmationResult = 'Ok'
 
 /** Every command the component invoked, so tests can assert on the arguments. */
 let invokedCommands: Array<{ command: string; args?: unknown }> = []
@@ -47,6 +49,9 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
   if (failingCommands.has(command)) {
     throw { code: 'COMMAND_ERROR', message: 'Operation failed' }
   }
+  if ((command === 'set_config_value' || command === 'unset_config_value') && failingSettingKeys.has((args as { key: string }).key)) {
+    throw { code: 'COMMAND_ERROR', message: 'Operation failed' }
+  }
 
   switch (command) {
     case 'get_user_identity':
@@ -65,12 +70,15 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
       return null
     case 'delete_alias':
       return null
-    case 'set_config_value':
+    case 'set_config_value': {
+      const { key, value, global } = args as { key: string; value: string; global: boolean }
+      commonSettings = [...(commonSettings ?? []).filter(entry => entry.key !== key), { key, value, scope: global ? 'global' : 'local' }]
       return null
+    }
     // plugin-dialog 2.7 routes confirm() through `message` and returns the
     // clicked button label; 'Ok' means the user confirmed.
     case 'plugin:dialog|message':
-      return 'Ok'
+      return confirmationResult
     default:
       return null
   }
@@ -83,6 +91,8 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
 describe('gn-config-dialog', () => {
   beforeEach(() => {
     failingCommands = new Set()
+    failingSettingKeys = new Set()
+    confirmationResult = 'Ok'
     invokedCommands = []
     commonSettings = null
     userIdentity = {
@@ -227,12 +237,14 @@ describe('gn-config-dialog', () => {
     ;(el as any).settings = [{ key: 'core.editor', value: 'vim', scope: 'local' }]
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (el as any).handleSaveSetting('core.editor', 'nano')
+    await (el as any).handleDraftSetting('core.editor', 'nano')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
 
     const toasts = uiStore.getState().toasts
     const successToast = toasts.find(t => t.type === 'success')
     expect(successToast).to.not.be.undefined
-    expect(successToast!.message).to.equal('Setting saved')
+    expect(successToast!.message).to.equal('Settings applied')
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const updated = (el as any).settings.find((s: { key: string }) => s.key === 'core.editor')
@@ -248,7 +260,9 @@ describe('gn-config-dialog', () => {
     ;(el as any).settings = [{ key: 'core.editor', value: 'vim', scope: 'local' }]
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (el as any).handleSaveSetting('core.editor', 'nano')
+    await (el as any).handleDraftSetting('core.editor', 'nano')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect((el as any).error).to.not.be.null
@@ -304,7 +318,7 @@ describe('gn-config-dialog', () => {
     expect([...select!.options].map(o => o.value)).to.include('weird')
   })
 
-  it('writes the chosen value when a dropdown changes', async () => {
+  it('writes the chosen dropdown value after confirmation', async () => {
     commonSettings = [{ key: 'pull.rebase', value: '', scope: 'unset' }]
 
     const el = await openSettingsTab()
@@ -312,6 +326,8 @@ describe('gn-config-dialog', () => {
     const select = el.shadowRoot!.querySelector<HTMLSelectElement>('.setting-value select')!
     select.value = 'true'
     select.dispatchEvent(new Event('change'))
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
 
     await waitUntil(() => uiStore.getState().toasts.some(t => t.type === 'success'), 'the save completed')
     const call = invokedCommands.find(i => i.command === 'set_config_value')!
@@ -323,7 +339,7 @@ describe('gn-config-dialog', () => {
     })
 
     const toasts = uiStore.getState().toasts
-    expect(toasts.find(t => t.type === 'success')!.message).to.equal('Setting saved')
+    expect(toasts.find(t => t.type === 'success')!.message).to.equal('Settings applied')
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const updated = (el as any).settings.find((s: { key: string }) => s.key === 'pull.rebase')
@@ -342,6 +358,8 @@ describe('gn-config-dialog', () => {
     const select = el.shadowRoot!.querySelector<HTMLSelectElement>('.setting-value select')!
     select.value = ''
     select.dispatchEvent(new Event('change'))
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
 
     await waitUntil(() => uiStore.getState().toasts.some(t => t.type === 'success'), 'the clear completed')
 
@@ -362,7 +380,7 @@ describe('gn-config-dialog', () => {
       global: false,
     })
 
-    expect(uiStore.getState().toasts.find(t => t.type === 'success')!.message).to.equal('Setting cleared')
+    expect(uiStore.getState().toasts.find(t => t.type === 'success')!.message).to.equal('Settings applied')
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const updated = (el as any).settings.find((s: { key: string }) => s.key === 'push.default')
@@ -385,13 +403,12 @@ describe('gn-config-dialog', () => {
     const select = el.shadowRoot!.querySelector<HTMLSelectElement>('.setting-value select')!
     select.value = ''
     select.dispatchEvent(new Event('change'))
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
 
-    // A value uncovered from a wider scope is not "cleared" from the user's
-    // point of view — it is reported via the info toast, not the success one.
-    await waitUntil(() => uiStore.getState().toasts.some(t => t.type === 'info'), 'the clear completed')
+    await waitUntil(() => uiStore.getState().toasts.some(t => t.message === 'Settings applied'), 'the clear completed')
     await el.updateComplete
 
-    expect(uiStore.getState().toasts.find(t => t.type === 'success')).to.be.undefined
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const updated = (el as any).settings.find((s: { key: string }) => s.key === 'pull.rebase')
     expect(updated.value, 'the global value is now the effective one').to.equal('true')
@@ -410,6 +427,8 @@ describe('gn-config-dialog', () => {
     const input = el.shadowRoot!.querySelector<HTMLInputElement>('.setting-value input')!
     input.value = ''
     input.dispatchEvent(new Event('change'))
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
 
     await waitUntil(() => uiStore.getState().toasts.some(t => t.type === 'success'), 'the clear completed')
 
@@ -426,6 +445,8 @@ describe('gn-config-dialog', () => {
     const select = el.shadowRoot!.querySelector<HTMLSelectElement>('.setting-value select')!
     select.value = ''
     select.dispatchEvent(new Event('change'))
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await waitUntil(() => (el as any).error !== null, 'the failure surfaced')
@@ -443,7 +464,9 @@ describe('gn-config-dialog', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(el as any).settings = [{ key: 'push.default', value: 'current', scope: 'global' }]
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (el as any).handleSaveSetting('push.default', 'simple')
+    await (el as any).handleDraftSetting('push.default', 'simple')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const updated = (el as any).settings.find((s: { key: string }) => s.key === 'push.default')
@@ -462,7 +485,9 @@ describe('gn-config-dialog', () => {
     invokedCommands.length = 0
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (el as any).handleSaveSetting('pull.rebase', '')
+    await (el as any).handleDraftSetting('pull.rebase', '')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
 
     // `git config pull.rebase ""` stores an invalid boolean — never write it.
     expect(invokedCommands.filter(c => c.command === 'set_config_value')).to.have.length(0)
@@ -476,7 +501,7 @@ describe('gn-config-dialog', () => {
 
     const successToast = uiStore.getState().toasts.find(t => t.type === 'success')
     expect(successToast).to.not.be.undefined
-    expect(successToast!.message).to.equal('Setting cleared')
+    expect(successToast!.message).to.equal('Settings applied')
   })
 
   it('treats a whitespace-only value as a clear, not a write', async () => {
@@ -489,7 +514,9 @@ describe('gn-config-dialog', () => {
     invokedCommands.length = 0
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (el as any).handleSaveSetting('pull.rebase', '   ')
+    await (el as any).handleDraftSetting('pull.rebase', '   ')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
 
     expect(invokedCommands.some(c => c.command === 'unset_config_value')).to.be.true
     expect(invokedCommands.some(c => c.command === 'set_config_value')).to.be.false
@@ -506,13 +533,12 @@ describe('gn-config-dialog', () => {
     invokedCommands.length = 0
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (el as any).handleSaveSetting('push.default', '')
+    await (el as any).handleDraftSetting('push.default', '')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
 
-    const infoToast = uiStore.getState().toasts.find(t => t.type === 'info')
-    expect(infoToast, 'expected an info toast about the inherited value').to.not.be.undefined
-    expect(infoToast!.message).to.contain('push.default')
-    expect(infoToast!.message).to.contain('global')
-    expect(uiStore.getState().toasts.find(t => t.type === 'success')).to.be.undefined
+    const successToast = uiStore.getState().toasts.find(t => t.message === 'Settings applied')
+    expect(successToast).to.not.be.undefined
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const row = (el as any).settings.find((s: { key: string }) => s.key === 'push.default')
@@ -541,7 +567,9 @@ describe('gn-config-dialog', () => {
     // from lit's point of view.
     select!.value = ''
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (el as any).handleSaveSetting('push.default', '')
+    await (el as any).handleDraftSetting('push.default', '')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
     await el.updateComplete
 
     expect(el.shadowRoot!.querySelector<HTMLSelectElement>('.setting-value select')!.value).to.equal('current')
@@ -562,7 +590,9 @@ describe('gn-config-dialog', () => {
     const input = el.shadowRoot!.querySelector<HTMLInputElement>('.setting-value input')
     input!.value = ''
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (el as any).handleSaveSetting('core.editor', '')
+    await (el as any).handleDraftSetting('core.editor', '')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
     await el.updateComplete
 
     // The clear failed, so the field must keep what the user typed for a retry
@@ -585,7 +615,9 @@ describe('gn-config-dialog', () => {
     const input = el.shadowRoot!.querySelector<HTMLInputElement>('.setting-value input')
     input!.value = 'nvim'
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (el as any).handleSaveSetting('core.editor', 'nvim')
+    await (el as any).handleDraftSetting('core.editor', 'nvim')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
     await el.updateComplete
 
     expect(el.shadowRoot!.querySelector<HTMLInputElement>('.setting-value input')!.value).to.equal('nvim')
@@ -603,13 +635,136 @@ describe('gn-config-dialog', () => {
     invokedCommands.length = 0
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (el as any).handleSaveSetting('core.editor', '')
+    await (el as any).handleDraftSetting('core.editor', '')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect((el as any).error).to.not.be.null
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const setting = (el as any).settings.find((s: { key: string }) => s.key === 'core.editor')
     expect(setting.value).to.equal('vim')
+  })
+
+  it('keeps edits pending until confirmed or discarded', async () => {
+    commonSettings = [
+      { key: 'pull.rebase', value: 'true', scope: 'global' },
+      { key: 'core.editor', value: '', scope: 'unset' },
+    ]
+    const el = await openSettingsTab()
+    const select = el.shadowRoot!.querySelector<HTMLSelectElement>('select')!
+    const input = el.shadowRoot!.querySelector<HTMLInputElement>('.setting-value input')!
+    const confirm = () => el.shadowRoot!.querySelector<HTMLButtonElement>('.form-actions .btn-primary')!
+    const discard = () => el.shadowRoot!.querySelector<HTMLButtonElement>('.form-actions .btn-secondary')!
+    expect(confirm().disabled).to.be.true
+    expect(discard().disabled).to.be.true
+
+    select.value = 'false'
+    select.dispatchEvent(new Event('change'))
+    input.value = '  code --wait  '
+    input.dispatchEvent(new Event('change'))
+    await el.updateComplete
+    expect(invokedCommands.filter(c => c.command === 'set_config_value' || c.command === 'unset_config_value')).to.have.length(0)
+    expect(el.shadowRoot!.querySelectorAll('.pending-badge')).to.have.length(2)
+    expect(el.shadowRoot!.querySelector('.scope-badge')!.textContent!.trim()).to.equal('global')
+    expect(confirm().disabled).to.be.false
+
+    select.value = 'true'
+    select.dispatchEvent(new Event('change'))
+    await el.updateComplete
+    expect(el.shadowRoot!.querySelectorAll('.pending-badge')).to.have.length(1)
+    discard().click()
+    await el.updateComplete
+    expect(input.value).to.equal('')
+    expect(confirm().disabled).to.be.true
+    expect(invokedCommands.filter(c => c.command === 'set_config_value' || c.command === 'unset_config_value')).to.have.length(0)
+  })
+
+  it('stops a batch on failure and retries only remaining settings', async () => {
+    commonSettings = [
+      { key: 'pull.rebase', value: '', scope: 'unset' },
+      { key: 'push.default', value: '', scope: 'unset' },
+      { key: 'core.editor', value: '', scope: 'unset' },
+    ]
+    const el = await openSettingsTab()
+    const selects = el.shadowRoot!.querySelectorAll<HTMLSelectElement>('select')
+    selects[0].value = 'true'
+    selects[0].dispatchEvent(new Event('change'))
+    selects[1].value = 'simple'
+    selects[1].dispatchEvent(new Event('change'))
+    const input = el.shadowRoot!.querySelector<HTMLInputElement>('.setting-value input')!
+    input.value = 'vim'
+    input.dispatchEvent(new Event('change'))
+    failingSettingKeys.add('push.default')
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
+    await el.updateComplete
+    expect(invokedCommands.filter(c => c.command === 'set_config_value').map(c => (c.args as { key: string }).key)).to.deep.equal(['pull.rebase', 'push.default'])
+    expect(el.shadowRoot!.querySelectorAll('.pending-badge')).to.have.length(2)
+    expect(el.shadowRoot!.querySelector('.error-banner')!.textContent).to.contain('Operation failed')
+    const savedRow = [...el.shadowRoot!.querySelectorAll('.setting-item')].find(row => row.textContent!.includes('pull.rebase'))!
+    expect(savedRow.querySelector('.scope-badge')!.textContent!.trim()).to.equal('local')
+
+    failingSettingKeys.clear()
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
+    await el.updateComplete
+    expect(invokedCommands.filter(c => c.command === 'set_config_value').map(c => (c.args as { key: string }).key)).to.deep.equal([
+      'pull.rebase',
+      'push.default',
+      'push.default',
+      'core.editor',
+    ])
+    expect(el.shadowRoot!.querySelectorAll('.pending-badge')).to.have.length(0)
+  })
+
+  it('preserves drafts when reloading after a write fails', async () => {
+    commonSettings = [{ key: 'core.editor', value: 'vim', scope: 'local' }]
+    const el = await openSettingsTab()
+    const input = el.shadowRoot!.querySelector<HTMLInputElement>('.setting-value input')!
+    input.value = 'nano'
+    input.dispatchEvent(new Event('change'))
+    failingCommands.add('get_common_settings')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
+    await el.updateComplete
+    expect(el.shadowRoot!.querySelector('.pending-badge')).not.to.be.null
+    expect(el.shadowRoot!.querySelector('.error-banner')!.textContent).to.contain('Operation failed')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleDiscardSettings()
+    expect(el.shadowRoot!.querySelector('.pending-badge')).not.to.be.null
+    failingCommands.delete('get_common_settings')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleDiscardSettings()
+    await el.updateComplete
+    expect(input.value).to.equal('nano')
+    expect(el.shadowRoot!.querySelector('.pending-badge')).to.be.null
+  })
+
+  it('asks before closing pending settings and keeps the modal open on cancellation', async () => {
+    commonSettings = [{ key: 'pull.rebase', value: '', scope: 'unset' }]
+    const el = await openSettingsTab()
+    const select = el.shadowRoot!.querySelector<HTMLSelectElement>('select')!
+    select.value = 'true'
+    select.dispatchEvent(new Event('change'))
+    await el.updateComplete
+    el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.tabs .tab')[0].click()
+    await el.updateComplete
+    const modal = el.shadowRoot!.querySelector('gn-modal')!
+    let closed = 0
+    el.addEventListener('close', () => closed++)
+    confirmationResult = 'Cancel'
+    modal.close()
+    await waitUntil(() => invokedCommands.some(c => c.command === 'plugin:dialog|message'), 'confirmation requested')
+    await settleOpenLoad()
+    await el.updateComplete
+    expect(modal.open).to.be.true
+    expect(closed).to.equal(0)
+    expect(invokedCommands.filter(c => c.command === 'set_config_value' || c.command === 'unset_config_value')).to.have.length(0)
+    confirmationResult = 'Ok'
+    modal.close()
+    await waitUntil(() => closed === 1, 'dialog closed')
   })
 
   it('shows success toast on alias delete', async () => {
@@ -721,7 +876,9 @@ describe('gn-config-dialog', () => {
     const editorInput = el.shadowRoot!.querySelector<HTMLInputElement>('.setting-value input')!
     editorInput.value = 'nvim'
     editorInput.dispatchEvent(new Event('change'))
-    await waitUntil(() => uiStore.getState().toasts.some(t => t.message === 'Setting saved'), 'global setting saved')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
+    await waitUntil(() => uiStore.getState().toasts.some(t => t.message === 'Settings applied'), 'global setting saved')
     expect(invokedCommands.find(c => c.command === 'set_config_value')!.args).to.deep.equal({
       path: null,
       key: 'core.editor',
@@ -733,7 +890,9 @@ describe('gn-config-dialog', () => {
     commonSettings = [{ key: 'core.editor', value: '', scope: 'unset' }]
     editorInput.value = ''
     editorInput.dispatchEvent(new Event('change'))
-    await waitUntil(() => uiStore.getState().toasts.some(t => t.message === 'Setting cleared'), 'global setting cleared')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
+    await waitUntil(() => uiStore.getState().toasts.some(t => t.message === 'Settings applied'), 'global setting cleared')
     expect(invokedCommands.find(c => c.command === 'unset_config_value')!.args).to.deep.equal({
       path: null,
       key: 'core.editor',
@@ -837,8 +996,10 @@ describe('gn-config-dialog', () => {
     const input = el.shadowRoot!.querySelector<HTMLInputElement>('.setting-value input')!
     input.value = ''
     input.dispatchEvent(new Event('change'))
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleConfirmSettings()
 
-    await waitUntil(() => uiStore.getState().toasts.some(t => t.type === 'info'), 'the clear completed')
+    await waitUntil(() => uiStore.getState().toasts.some(t => t.message === 'Settings applied'), 'the clear completed')
     await el.updateComplete
 
     const unsetCall = invokedCommands.find(c => c.command === 'unset_config_value')!

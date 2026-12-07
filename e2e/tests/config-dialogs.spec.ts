@@ -340,7 +340,17 @@ test.describe('Global Config Dialog - Without Repository', () => {
 
     const rebase = dialog.locator('.setting-item').nth(1)
     await rebase.locator('.setting-value select').selectOption('true')
+    expect(await findCommand(page, 'set_config_value')).toHaveLength(0)
+    await injectCommandMock(page, {
+      get_common_settings: [
+        { key: 'core.autocrlf', value: 'input', scope: 'global' },
+        { key: 'pull.rebase', value: 'true', scope: 'global' },
+        { key: 'core.editor', value: '', scope: 'unset' },
+      ],
+    })
+    await dialog.getByRole('button', { name: 'Confirm Changes' }).click()
 
+    await expect(rebase.locator('.scope-badge')).toHaveText('global')
     const setCmds = await findCommand(page, 'set_config_value')
     expect(setCmds.at(-1)?.args).toMatchObject({
       path: null,
@@ -348,7 +358,6 @@ test.describe('Global Config Dialog - Without Repository', () => {
       value: 'true',
       global: true,
     })
-    await expect(rebase.locator('.scope-badge')).toHaveText('global')
 
     await injectCommandMock(page, {
       get_common_settings: [
@@ -359,6 +368,8 @@ test.describe('Global Config Dialog - Without Repository', () => {
     })
     const autocrlf = dialog.locator('.setting-item').nth(0)
     await autocrlf.locator('.setting-value select').selectOption({ value: '' })
+    expect(await findCommand(page, 'unset_config_value')).toHaveLength(0)
+    await dialog.getByRole('button', { name: 'Confirm Changes' }).click()
 
     const unsetCmds = await findCommand(page, 'unset_config_value')
     expect(unsetCmds.at(-1)?.args).toMatchObject({
@@ -511,22 +522,9 @@ test.describe('Config Dialog - Settings Tab', () => {
   test.beforeEach(async ({ page }) => {
     await setupOpenRepository(page)
 
-    await startCommandCaptureWithMocks(page, {
-      get_user_identity: {
-        name: 'Test User',
-        email: 'test@example.com',
-        nameIsGlobal: false,
-        emailIsGlobal: false,
-      },
-      get_common_settings: [
-        { key: 'core.autocrlf', value: 'input', scope: 'local' },
-        { key: 'push.default', value: 'current', scope: 'global' },
-        { key: 'pull.rebase', value: '', scope: 'unset' },
-        { key: 'core.editor', value: '', scope: 'unset' },
-      ],
-      get_aliases: [],
-      set_config_value: null,
-      unset_config_value: null,
+    await installStatefulConfigMock(page, {
+      globalSettings: { 'push.default': 'current' },
+      localSettings: { '/tmp/test-repo': { 'core.autocrlf': 'input' } },
     })
 
     await openLocalConfigDialog(page)
@@ -556,6 +554,9 @@ test.describe('Config Dialog - Settings Tab', () => {
   test('should set a previously unset setting from its dropdown', async ({ page }) => {
     const rebase = page.locator(`${LOCAL_DIALOG} .setting-item`).nth(2)
     await rebase.locator('.setting-value select').selectOption('true')
+    expect(await findCommand(page, 'set_config_value')).toHaveLength(0)
+    await page.locator(LOCAL_DIALOG).getByRole('button', { name: 'Confirm Changes' }).click()
+    await expect(rebase.locator('.scope-badge')).toHaveText('local')
 
     const commands = await findCommand(page, 'set_config_value')
     expect(commands.length).toBeGreaterThan(0)
@@ -576,6 +577,9 @@ test.describe('Config Dialog - Settings Tab', () => {
     const input = editor.locator('.setting-value input')
     await input.fill('code --wait')
     await input.dispatchEvent('change')
+    expect(await findCommand(page, 'set_config_value')).toHaveLength(0)
+    await page.locator(LOCAL_DIALOG).getByRole('button', { name: 'Confirm Changes' }).click()
+    await expect(editor.locator('.scope-badge')).toHaveText('local')
 
     const commands = await findCommand(page, 'set_config_value')
     expect(commands.length).toBeGreaterThan(0)
@@ -598,9 +602,12 @@ test.describe('Config Dialog - Settings Tab', () => {
     await expect(items.nth(1).locator('.scope-badge')).toHaveText('global')
   })
 
-  test('changing a setting value should call set_config_value', async ({ page }) => {
+  test('confirming a changed setting calls set_config_value', async ({ page }) => {
     const select = page.locator(`${LOCAL_DIALOG} .setting-value select`).first()
     await select.selectOption('true')
+    expect(await findCommand(page, 'set_config_value')).toHaveLength(0)
+    await page.locator(LOCAL_DIALOG).getByRole('button', { name: 'Confirm Changes' }).click()
+    await expect(select).toHaveValue('true')
 
     const commands = await findCommand(page, 'set_config_value')
     expect(commands.length).toBeGreaterThan(0)
@@ -621,6 +628,8 @@ test.describe('Config Dialog - Settings Tab', () => {
 
     const autocrlf = page.locator(`${LOCAL_DIALOG} .setting-item`).nth(0)
     await autocrlf.locator('.setting-value select').selectOption({ value: '' })
+    expect(await findCommand(page, 'unset_config_value')).toHaveLength(0)
+    await page.locator(LOCAL_DIALOG).getByRole('button', { name: 'Confirm Changes' }).click()
 
     const unsets = await findCommand(page, 'unset_config_value')
     expect(unsets.length).toBeGreaterThan(0)
@@ -650,6 +659,7 @@ test.describe('Config Dialog - Settings Tab', () => {
 
     const autocrlf = page.locator(`${LOCAL_DIALOG} .setting-item`).nth(0)
     await autocrlf.locator('.setting-value select').selectOption({ value: '' })
+    await page.locator(LOCAL_DIALOG).getByRole('button', { name: 'Confirm Changes' }).click()
 
     await expect(autocrlf.locator('.scope-badge')).toHaveText('global')
     await expect(autocrlf.locator('.setting-value select')).toHaveValue('true')
@@ -660,6 +670,7 @@ test.describe('Config Dialog - Settings Tab', () => {
 
     const autocrlf = page.locator(`${LOCAL_DIALOG} .setting-item`).nth(0)
     await autocrlf.locator('.setting-value select').selectOption({ value: '' })
+    await page.locator(LOCAL_DIALOG).getByRole('button', { name: 'Confirm Changes' }).click()
 
     await expect(page.locator(`${LOCAL_DIALOG} .error-banner`)).toBeVisible()
     await expect(autocrlf.locator('.scope-badge')).toHaveText('local')
@@ -672,6 +683,7 @@ test.describe('Config Dialog - Settings Tab', () => {
 
     const autocrlf = page.locator(`${LOCAL_DIALOG} .setting-item`).nth(0)
     await autocrlf.locator('.setting-value select').selectOption({ value: '' })
+    await page.locator(LOCAL_DIALOG).getByRole('button', { name: 'Confirm Changes' }).click()
 
     const cleared = await findCommand(page, 'unset_config_value')
     expect(cleared.length).toBeGreaterThan(0)
@@ -680,24 +692,29 @@ test.describe('Config Dialog - Settings Tab', () => {
     expect((await findCommand(page, 'set_config_value')).length).toBe(0)
 
     await expect(page.locator(`${LOCAL_DIALOG} .setting-item`)).toHaveCount(1)
-    await expect(page.locator('gn-toast-container .toast.success .toast-message').first()).toHaveText('Setting cleared')
+    await expect(page.locator('gn-toast-container .toast.success .toast-message').first()).toHaveText('Settings applied')
   })
 
   test('clearing an inherited setting keeps the row on its inherited scope', async ({ page }) => {
     const pushDefault = page.locator(`${LOCAL_DIALOG} .setting-item`).nth(1)
     await pushDefault.locator('.setting-value select').selectOption({ value: '' })
+    await page.locator(LOCAL_DIALOG).getByRole('button', { name: 'Confirm Changes' }).click()
 
-    await expect(page.locator('gn-toast-container .toast.info .toast-message').first()).toContainText('global')
+    await expect(page.locator('gn-toast-container .toast.success .toast-message').first()).toHaveText('Settings applied')
     await expect(pushDefault.locator('.scope-badge')).toHaveText('global')
     await expect(page.locator(`${LOCAL_DIALOG} .setting-item`)).toHaveCount(4)
   })
 
   test('shows an error banner when clearing a setting fails', async ({ page }) => {
-    await injectCommandError(page, 'unset_config_value', 'Failed to unset config')
-
     const input = page.locator(`${LOCAL_DIALOG} .setting-value input`).first()
+    await input.fill('vim')
+    await input.dispatchEvent('change')
+    await page.locator(LOCAL_DIALOG).getByRole('button', { name: 'Confirm Changes' }).click()
+    await expect(page.locator(`${LOCAL_DIALOG} .setting-item`).nth(3).locator('.scope-badge')).toHaveText('local')
+    await injectCommandError(page, 'unset_config_value', 'Failed to unset config')
     await input.fill('')
     await input.dispatchEvent('change')
+    await page.locator(LOCAL_DIALOG).getByRole('button', { name: 'Confirm Changes' }).click()
 
     await expect(page.locator(`${LOCAL_DIALOG} .error-banner`)).toBeVisible()
     await expect(input).toHaveValue('')
@@ -708,6 +725,7 @@ test.describe('Config Dialog - Settings Tab', () => {
 
     const select = page.locator(`${LOCAL_DIALOG} .setting-value select`).first()
     await select.selectOption('true')
+    await page.locator(LOCAL_DIALOG).getByRole('button', { name: 'Confirm Changes' }).click()
 
     await expect(page.locator(`${LOCAL_DIALOG} .error-banner`)).toBeVisible()
   })
@@ -990,12 +1008,14 @@ test.describe('Config Dialogs - Scope Isolation, Prevalence, and Pinned Reposito
 
     // Override locally
     await pushDefault.locator('.setting-value select').selectOption('simple')
+    await expect(pushDefault.locator('.scope-badge')).toHaveText('global')
+    await localDialog.getByRole('button', { name: 'Confirm Changes' }).click()
     await expect(pushDefault.locator('.scope-badge')).toHaveText('local')
     await expect(pushDefault.locator('.setting-value select')).toHaveValue('simple')
 
     // Remove local override -> falls back to inherited global setting
     await pushDefault.locator('.setting-value select').selectOption({ value: '' })
-    await expect(page.locator('gn-toast-container .toast.info .toast-message').first()).toContainText('global')
+    await localDialog.getByRole('button', { name: 'Confirm Changes' }).click()
     await expect(pushDefault.locator('.scope-badge')).toHaveText('global')
     await expect(pushDefault.locator('.setting-value select')).toHaveValue('current')
   })
@@ -1123,6 +1143,8 @@ test.describe('Config Dialogs - Scope Isolation, Prevalence, and Pinned Reposito
 
     await localDialog.locator('.tab', { hasText: 'Settings' }).click()
     await localDialog.locator('.setting-item', { hasText: 'pull.rebase' }).locator('.setting-value select').selectOption('true')
+    await localDialog.getByRole('button', { name: 'Confirm Changes' }).click()
+    await expect(localDialog.locator('.setting-item', { hasText: 'pull.rebase' }).locator('.scope-badge')).toHaveText('local')
     const setCfgCmds = await findCommand(page, 'set_config_value')
     expect(setCfgCmds.at(-1)?.args).toMatchObject({ path: '/tmp/test-repo', key: 'pull.rebase', value: 'true', global: false })
 

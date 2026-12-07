@@ -11,6 +11,11 @@ import './gn-modal.ts'
 export type ConfigScope = 'global' | 'local'
 type TabId = 'identity' | 'settings' | 'aliases'
 
+interface PendingSetting {
+  value: string
+  operation: 'set' | 'unset'
+}
+
 /**
  * The values git accepts for the common settings that take a fixed set. Keys
  * absent from this map are free-form (an editor command, a branch name) and
@@ -199,6 +204,16 @@ export class GnConfigDialog extends LitElement {
         border: 1px solid var(--color-border);
       }
 
+      .setting-item.pending {
+        border-color: var(--color-primary);
+      }
+
+      .pending-badge {
+        color: var(--color-primary);
+        font-size: var(--font-size-xs);
+        margin-left: var(--spacing-xs);
+      }
+
       .setting-key {
         font-family: var(--font-family-mono);
         font-size: var(--font-size-sm);
@@ -369,6 +384,10 @@ export class GnConfigDialog extends LitElement {
 
   // Settings state
   @state() private settings: ConfigEntry[] = []
+  @state() private pendingSettings = new Map<string, PendingSetting>()
+  @state() private applyingSettings = false
+  private settingsNeedReload = false
+  private confirmingClose = false
 
   // Aliases state
   @state() private aliases: GitAlias[] = []
@@ -395,14 +414,18 @@ export class GnConfigDialog extends LitElement {
   }
 
   /**
-   * True while an identity write is in flight. The host's tab-close sweep must
+   * True while a configuration write is in flight. The host's tab-close sweep must
    * not report "configuration closed" over a config write still landing.
    */
   public get operationInFlight(): boolean {
-    return this.saving
+    return this.saving || this.applyingSettings
   }
 
   updated(changedProperties: Map<string, unknown>): void {
+    if (changedProperties.has('open') || changedProperties.has('scope')) {
+      this.pendingSettings = new Map()
+      this.settingsNeedReload = false
+    }
     if ((changedProperties.has('open') || changedProperties.has('scope')) && this.open) {
       this.pinnedRepoPath = this.scope === 'global' ? '' : this.repositoryPath
       this.newAliasName = ''
@@ -468,7 +491,18 @@ export class GnConfigDialog extends LitElement {
     }
   }
 
-  private handleClose(): void {
+  private async handleClose(event: Event): Promise<void> {
+    event.stopPropagation()
+    if (this.operationInFlight || this.pendingSettings.size > 0) {
+      const modal = this.shadowRoot?.querySelector('gn-modal')
+      if (modal) modal.open = true
+      if (this.operationInFlight || this.confirmingClose) return
+      this.confirmingClose = true
+      const confirmed = await showConfirm('Discard Changes', 'Discard pending settings changes?', 'warning')
+      this.confirmingClose = false
+      if (!confirmed || !this.open) return
+      this.pendingSettings = new Map()
+    }
     this.dispatchEvent(new CustomEvent('close'))
   }
 
@@ -511,102 +545,96 @@ export class GnConfigDialog extends LitElement {
     }
   }
 
-  private async handleSaveSetting(key: string, value: string): Promise<void> {
-    this.error = null
-    // A blanked input means "remove this setting". Writing an empty string
-    // instead leaves `key = ` behind in git config, which git rejects on the
-    // next read ("bad boolean config value '' for 'pull.rebase'", or for an
-    // enumerated key like push.default, `fatal: bad config variable`). Clearing
-    // has to go through --unset instead, which clearSetting() owns.
-    if (value.trim() === '') {
-      await this.clearSetting(key)
-      return
+  private handleDraftSetting(key: string, value: string): void {
+    if (this.applyingSettings) return
+    const setting = this.settings.find(entry => entry.key === key)
+    if (!setting) return
+    const normalized = value.trim()
+    const pending = new Map(this.pendingSettings)
+    if (!this.settingsNeedReload && normalized === setting.value) {
+      pending.delete(key)
+    } else {
+      pending.set(key, { value: normalized, operation: normalized ? 'set' : 'unset' })
     }
-
-    const targetScope = this.scope
-    const isGlobal = targetScope === 'global'
-
-    try {
-      const result = await gitService.setConfigValue(isGlobal ? null : this.pinnedRepoPath, key, value, isGlobal)
-
-      if (result.success) {
-        showToast('Setting saved', 'success')
-        // Update the in-memory value so re-renders don't snap the control back
-        // to the stale value. The write always lands in this dialog's scope,
-        // so the scope badge has to follow it — a row that was "not set" a
-        // moment ago must not keep saying so next to the value the user just
-        // chose.
-        this.settings = this.settings.map(s => (s.key === key ? { ...s, value, scope: targetScope } : s))
-      } else {
-        this.error = result.error?.message || 'Failed to save setting'
-      }
-    } catch (e) {
-      this.error = e instanceof Error ? e.message : 'Failed to save setting'
-    }
+    this.pendingSettings = pending
   }
 
-  /**
-   * Re-read the common settings after a change whose effective result cannot be
-   * derived locally. Only the settings list is refreshed — a full `loadData()`
-   * would flip the dialog back to its loading state and blank the other tabs.
-   */
-  private async reloadSettings(): Promise<void> {
-    const targetScope = this.scope
+  private async handleConfirmSettings(): Promise<void> {
+    if (this.applyingSettings || this.pendingSettings.size === 0) return
+    const scope = this.scope
     const pinned = this.pinnedRepoPath
-    const isGlobal = targetScope === 'global'
-    const targetRepo = isGlobal ? null : pinned
+    const isGlobal = scope === 'global'
+    const path = isGlobal ? null : pinned
+    const batch = new Map(this.pendingSettings)
+    const applied: string[] = []
+    this.applyingSettings = true
+    this.error = null
+
     try {
-      const settingsResult = await gitService.getCommonSettings(targetRepo, isGlobal)
-      if (pinned !== this.pinnedRepoPath || targetScope !== this.scope) return
-      if (settingsResult.success && settingsResult.data) {
-        this.settings = settingsResult.data
-      } else if (!settingsResult.success) {
-        this.error = settingsResult.error?.message || 'Failed to load settings'
+      for (const [key, draft] of batch) {
+        if (!this.open || this.scope !== scope || this.pinnedRepoPath !== pinned) break
+        const result = draft.operation === 'unset'
+          ? await gitService.unsetConfigValue(path, key, isGlobal)
+          : await gitService.setConfigValue(path, key, draft.value, isGlobal)
+        if (!result.success) {
+          this.error = result.error?.message || 'Failed to apply setting'
+          break
+        }
+        applied.push(key)
       }
     } catch (e) {
-      if (pinned === this.pinnedRepoPath && targetScope === this.scope) {
-        this.error = e instanceof Error ? e.message : 'Failed to load settings'
+      this.error = e instanceof Error ? e.message : 'Failed to apply setting'
+    }
+
+    try {
+      if (applied.length > 0) {
+        const result = await gitService.getCommonSettings(path, isGlobal)
+        if (!result.success || !result.data) {
+          const message = result.error?.message || 'Failed to load settings'
+          this.settingsNeedReload = true
+          this.error = this.error ? `${this.error}; ${message}` : message
+        } else if (this.open && this.scope === scope && this.pinnedRepoPath === pinned) {
+          this.settings = result.data
+          this.settingsNeedReload = false
+          const pending = new Map(this.pendingSettings)
+          for (const key of applied) pending.delete(key)
+          this.pendingSettings = pending
+          showToast(this.error ? 'Some settings applied' : 'Settings applied', 'success')
+        }
       }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Failed to load settings'
+      this.settingsNeedReload = true
+      this.error = this.error ? `${this.error}; ${message}` : message
+    } finally {
+      this.applyingSettings = false
     }
   }
 
-  /**
-   * Remove the configured value for `key` in the current dialog scope. A value
-   * inherited from a broader scope (e.g., global/system) is not this scope's
-   * to remove, so it survives the reload — say so instead of claiming the
-   * setting is gone.
-   */
-  private async clearSetting(key: string): Promise<void> {
-    this.error = null
-    const isGlobal = this.scope === 'global'
-    try {
-      const result = await gitService.unsetConfigValue(isGlobal ? null : this.pinnedRepoPath, key, isGlobal)
-
-      if (result.success) {
-        // Only the settings list is refreshed — a full loadData() would flip
-        // the dialog back to its loading state and blank the other tabs.
-        await this.reloadSettings()
-        // `get_common_settings` always reports an entry for a known key, even
-        // when nothing configures it — `scope: 'unset'` there means "gone
-        // everywhere", not "still covered by a broader scope", so only a real
-        // scope counts as inherited.
-        const inherited = this.settings.find(s => s.key === key && s.scope !== 'unset')
-        if (inherited) {
-          showToast(
-            isGlobal
-              ? `Cleared ${key} from global config — still set in ${inherited.scope} config`
-              : `Cleared ${key} for this repository — still set in ${inherited.scope} config`,
-            'info',
-          )
-        } else {
-          showToast('Setting cleared', 'success')
+  private async handleDiscardSettings(): Promise<void> {
+    if (this.applyingSettings) return
+    if (this.settingsNeedReload) {
+      const scope = this.scope
+      const pinned = this.pinnedRepoPath
+      this.applyingSettings = true
+      try {
+        const result = await gitService.getCommonSettings(scope === 'global' ? null : pinned, scope === 'global')
+        if (!result.success || !result.data) {
+          this.error = result.error?.message || 'Failed to load settings'
+          return
         }
-      } else {
-        this.error = result.error?.message || 'Failed to clear setting'
+        if (!this.open || this.scope !== scope || this.pinnedRepoPath !== pinned) return
+        this.settings = result.data
+        this.settingsNeedReload = false
+      } catch (e) {
+        this.error = e instanceof Error ? e.message : 'Failed to load settings'
+        return
+      } finally {
+        this.applyingSettings = false
       }
-    } catch (e) {
-      this.error = e instanceof Error ? e.message : 'Failed to clear setting'
     }
+    this.pendingSettings = new Map()
+    this.error = null
   }
 
   private async handleAddAlias(): Promise<void> {
@@ -712,26 +740,19 @@ export class GnConfigDialog extends LitElement {
    */
   private renderSettingControl(setting: ConfigEntry) {
     const choices = SETTING_CHOICES[setting.key]
+    const value = this.pendingSettings.get(setting.key)?.value ?? setting.value
 
     if (!choices) {
-      return html` <input type="text" placeholder="Not set" .value=${setting.value} @change=${(e: Event) => this.handleSaveSetting(setting.key, (e.target as HTMLInputElement).value)} /> `
+      return html` <input type="text" placeholder="Not set" .value=${live(value)} ?disabled=${this.applyingSettings} @change=${(e: Event) => this.handleDraftSetting(setting.key, (e.target as HTMLInputElement).value)} /> `
     }
 
-    const options = setting.value && !choices.includes(setting.value) ? [...choices, setting.value] : choices
+    const options = value && !choices.includes(value) ? [...choices, value] : choices
 
-    // Selectedness is bound per option rather than with `.value` on the select:
-    // the property is committed before the options exist, so the configured
-    // value would not stick on first render. Bound `live()`: a clear that
-    // turns out to be a no-op (the value is still covered by a broader scope)
-    // leaves `setting.value` unchanged from Lit's point of view, so a plain
-    // binding would skip re-committing `.selected` and leave the control
-    // showing "Not set" — the option the browser selected as a side effect of
-    // the user's own choice — instead of snapping back to the value that is
-    // actually still in effect.
+    // Bind selectedness per option because the select value is set before its options exist.
     return html`
-      <select .value=${live(setting.value)} @change=${(e: Event) => this.handleSaveSetting(setting.key, (e.target as HTMLSelectElement).value)}>
-        <option value="" .selected=${live(setting.value === '')}>Not set</option>
-        ${options.map(choice => html` <option value=${choice} .selected=${live(setting.value === choice)}>${choice}</option> `)}
+      <select .value=${live(value)} ?disabled=${this.applyingSettings} @change=${(e: Event) => this.handleDraftSetting(setting.key, (e.target as HTMLSelectElement).value)}>
+        <option value="" .selected=${live(value === '')}>Not set</option>
+        ${options.map(choice => html` <option value=${choice} .selected=${live(value === choice)}>${choice}</option> `)}
       </select>
     `
   }
@@ -753,10 +774,11 @@ export class GnConfigDialog extends LitElement {
       <div class="settings-list">
         ${this.settings.map(
           setting => html`
-            <div class="setting-item">
+            <div class="setting-item ${this.pendingSettings.has(setting.key) ? 'pending' : ''}">
               <div>
                 <span class="setting-key">${setting.key}</span>
                 <span class="scope-badge">${setting.scope === 'unset' ? 'not set' : setting.scope}</span>
+                ${this.pendingSettings.has(setting.key) ? html`<span class="pending-badge">Pending</span>` : ''}
               </div>
               <div class="setting-value">${this.renderSettingControl(setting)}</div>
             </div>
@@ -766,12 +788,12 @@ export class GnConfigDialog extends LitElement {
 
       <div class="form-group" style="margin-top: var(--spacing-md)">
         <div class="hint">
-          ${
-            this.scope === 'global'
-              ? 'Changes are saved automatically when you modify a value. A setting that is not configured yet shows as "Not set" — pick or type a value to set it globally (~/.gitconfig), or choose "Not set" again to clear it from your global config.'
-              : 'Changes are saved automatically when you modify a value. A setting that is not configured yet shows as "Not set" — pick or type a value to set it for this repository, or choose "Not set" again to clear it from this repository.'
-          }
+          Changes remain pending until confirmed. Confirm applies all pending settings to the selected scope.
         </div>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-secondary" ?disabled=${this.pendingSettings.size === 0 || this.applyingSettings} @click=${this.handleDiscardSettings}>Discard Changes</button>
+        <button class="btn btn-primary" ?disabled=${this.pendingSettings.size === 0 || this.applyingSettings} @click=${this.handleConfirmSettings}>Confirm Changes</button>
       </div>
     `
   }
@@ -867,9 +889,9 @@ export class GnConfigDialog extends LitElement {
           }
 
           <div class="tabs">
-            <button class="tab ${this.activeTab === 'identity' ? 'active' : ''}" @click=${() => (this.activeTab = 'identity')}>Identity</button>
-            <button class="tab ${this.activeTab === 'settings' ? 'active' : ''}" @click=${() => (this.activeTab = 'settings')}>Settings</button>
-            <button class="tab ${this.activeTab === 'aliases' ? 'active' : ''}" @click=${() => (this.activeTab = 'aliases')}>Aliases</button>
+            <button class="tab ${this.activeTab === 'identity' ? 'active' : ''}" ?disabled=${this.applyingSettings} @click=${() => (this.activeTab = 'identity')}>Identity</button>
+            <button class="tab ${this.activeTab === 'settings' ? 'active' : ''}" ?disabled=${this.applyingSettings} @click=${() => (this.activeTab = 'settings')}>Settings</button>
+            <button class="tab ${this.activeTab === 'aliases' ? 'active' : ''}" ?disabled=${this.applyingSettings} @click=${() => (this.activeTab = 'aliases')}>Aliases</button>
           </div>
 
           ${this.activeTab === 'identity' ? this.renderIdentityTab() : this.activeTab === 'settings' ? this.renderSettingsTab() : this.renderAliasesTab()}
