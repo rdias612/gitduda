@@ -148,6 +148,7 @@
 's3d2cc8d952adebec': `Pequeno`,
 's3e17fde1aa4b60b2': str`Linhas inalteradas exibidas ao redor de cada alteração (${0}–${1}, o padrão do Git é 3)`,
 's3e70f60da06fa540': `Repositórios Git são abertos imediatamente. Outras pastas podem ser examinadas ou inicializadas.`,
+'s3ea7871d5cc7922c': `Painéis do repositório`,
 's42be4ca16b9b22ab': str`Branch em uso por outra árvore de trabalho em ${0}`,
 's42f7befd769855f7': `Arraste para redimensionar o painel de commit (clique duas vezes para restaurar)`,
 's4363ab6ce3f84076': `Clonar repositório`,
@@ -211,6 +212,7 @@
 's62400d1bc32b7abb': `Exibir a coluna de data no grafo de commits por padrão`,
 's627506d303ea7f3f': `Execute copilot login em um terminal`,
 's628324f727f5ee65': `A comparação mudou. Revise-a antes de confirmar novamente.`,
+'s62c75c025c5c6db1': `Terminal`,
 's63aa4e9010988c1d': `Sincronizando referências locais…`,
 's63dbb3af89589601': str`Trazer 1 commit para ${0} (${1})`,
 's641d208cfbfbeab8': `1 repositório`,
@@ -494,6 +496,7 @@
 'sfc1dc5ddcf5d4269': `Arquivos rastreados no último commit da branch`,
 'sfc9ea230eb3d1d8d': `Vibrante`,
 'sfcd8cc883a24a8f0': `Peça confirmação ao descartar alterações. A exclusão de arquivos não rastreados sempre exige confirmação.`,
+'sfd77270c3f54f664': `Saída`,
 'sfe3a08f53522f6a2': `Nenhum repositório aberto`,
 'sfe4b1b4fa274a3f2': `Abra um repositório para configurar as ferramentas de merge e diferenças`,
     };

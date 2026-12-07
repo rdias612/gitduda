@@ -1708,6 +1708,18 @@
   <source>Toggle Terminal</source>
   <target>Afficher ou masquer le terminal</target>
 </trans-unit>
+<trans-unit id="s3ea7871d5cc7922c">
+  <source>Repository panels</source>
+  <target>Panneaux du dépôt</target>
+</trans-unit>
+<trans-unit id="sfd77270c3f54f664">
+  <source>Output</source>
+  <target>Sortie</target>
+</trans-unit>
+<trans-unit id="s62c75c025c5c6db1">
+  <source>Terminal</source>
+  <target>Terminal</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

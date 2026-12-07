@@ -3,7 +3,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { css, html, LitElement, nothing, svg } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
 import appIcon from '../../../src-tauri/icons/32x32.png'
-import { buildMenuUpdates } from '../../services/app-menu.service.ts'
+import { buildMenuUpdates, toAccelerator } from '../../services/app-menu.service.ts'
 import { keyboardService } from '../../services/keyboard.service.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import { loggers } from '../../utils/logger.ts'
@@ -11,6 +11,10 @@ import { isOverlayOpen, isTopOverlay, pushOverlay, removeOverlay } from '../../u
 
 type MenuEntry = [action: string, label: string] | null
 type MenuSection = { label: string; entries: MenuEntry[] } | { label: string; action: () => void }
+
+function formatAccelerator(accelerator: string | null | undefined): string | null {
+  return accelerator ? accelerator.replace('CmdOrCtrl', 'Ctrl').replace('Backquote', '`') : null
+}
 
 function menuSections(openSettings: () => void): MenuSection[] {
   return [
@@ -132,6 +136,50 @@ export class GnTitleBar extends LitElement {
         align-self: stretch;
         flex: 1 0 8px;
       }
+      .panel-toggles {
+        display: flex;
+        align-items: center;
+        flex-shrink: 0;
+        gap: 3px;
+        padding-inline: 8px 4px;
+      }
+      .panel-toggles::after {
+        content: '';
+        width: 1px;
+        height: 16px;
+        margin-inline-start: 5px;
+        background: color-mix(in srgb, var(--color-border) 80%, transparent);
+      }
+      .panel-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 24px;
+        padding: 0 8px;
+        border: 1px solid transparent;
+        border-radius: var(--radius-sm);
+        font-size: var(--font-size-xs);
+        white-space: nowrap;
+        transition:
+          background var(--transition-fast),
+          color var(--transition-fast),
+          border-color var(--transition-fast);
+      }
+      .panel-toggle svg {
+        width: 13px;
+        height: 13px;
+        flex-shrink: 0;
+        pointer-events: none;
+      }
+      .panel-toggle.active {
+        background: var(--color-primary-bg);
+        color: var(--color-primary);
+        border-color: color-mix(in srgb, var(--color-primary) 35%, transparent);
+      }
+      .panel-toggle.active:hover {
+        background: color-mix(in srgb, var(--color-primary) 16%, transparent);
+        color: var(--color-primary);
+      }
       .controls {
         display: flex;
         align-self: stretch;
@@ -200,6 +248,8 @@ export class GnTitleBar extends LitElement {
   ]
 
   @property({ type: Boolean }) hasRepository = false
+  @property({ type: Boolean }) outputOpen = false
+  @property({ type: Boolean }) terminalOpen = false
   @state() private openMenu: number | null = null
   @state() private activeTrigger = 0
   @state() private maximized = false
@@ -336,9 +386,10 @@ export class GnTitleBar extends LitElement {
     event.stopPropagation()
   }
 
-  private selectAction(action: string, enabled: boolean): void {
+  private selectAction(action: string, enabled: boolean, restoreFocus = true): void {
     if (!enabled) return
-    this.closeMenu()
+    if (restoreFocus) this.closeMenu()
+    else this.dismiss()
     if (action === 'close-window') {
       void this.changeWindow('close')
       return
@@ -357,6 +408,11 @@ export class GnTitleBar extends LitElement {
     this.dispatchEvent(new CustomEvent('open-settings', { bubbles: true, composed: true }))
   }
 
+  private panelTooltip(label: string, shortcutId?: string): string {
+    const shortcut = shortcutId ? formatAccelerator(toAccelerator(keyboardService.getBinding(shortcutId))) : null
+    return shortcut ? `${label} (${shortcut})` : label
+  }
+
   private renderMenu(entries: MenuEntry[], index: number) {
     if (index !== this.openMenu) return nothing
     const updates = new Map(buildMenuUpdates(this.hasRepository).map(item => [item.id, item]))
@@ -367,7 +423,7 @@ export class GnTitleBar extends LitElement {
           const [action, label] = entry
           const update = updates.get(action)
           const enabled = update?.enabled ?? action === 'close-window'
-          const shortcut = update?.accelerator?.replace('CmdOrCtrl', 'Ctrl').replace('Backquote', '`')
+          const shortcut = formatAccelerator(update?.accelerator)
           return html` <button type="button" role="menuitem" tabindex="-1" aria-disabled=${!enabled} @click=${() => this.selectAction(action, enabled)}><span>${label}</span>${shortcut ? html`<kbd>${shortcut}</kbd>` : nothing}</button> `
         })}
       </div>
@@ -415,6 +471,42 @@ export class GnTitleBar extends LitElement {
           })}
         </div>
         <div class="drag-area" data-tauri-drag-region aria-hidden="true" @pointerdown=${this.dismiss}></div>
+        ${
+          this.hasRepository
+            ? html`
+                <div class="panel-toggles" role="group" aria-label=${msg('Repository panels')}>
+                  <button
+                    class="panel-toggle ${this.outputOpen ? 'active' : ''}"
+                    type="button"
+                    aria-pressed=${this.outputOpen}
+                    title=${this.panelTooltip(msg('Toggle Output Panel'))}
+                    @click=${() => this.selectAction('toggle-output-panel', true, false)}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="3" y="4" width="18" height="16" rx="2" />
+                      <path d="M3 14h18" />
+                      <path d="M7 8h6" />
+                      <path d="M7 11h4" />
+                    </svg>
+                    <span>${msg('Output')}</span>
+                  </button>
+                  <button
+                    class="panel-toggle ${this.terminalOpen ? 'active' : ''}"
+                    type="button"
+                    aria-pressed=${this.terminalOpen}
+                    title=${this.panelTooltip(msg('Toggle Terminal'), 'toggle-terminal')}
+                    @click=${() => this.selectAction('toggle-terminal', true, false)}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="4 17 10 11 4 5" />
+                      <line x1="12" y1="19" x2="20" y2="19" />
+                    </svg>
+                    <span>${msg('Terminal')}</span>
+                  </button>
+                </div>
+              `
+            : nothing
+        }
         <div class="controls" role="group" aria-label=${msg('Window Controls')}>
           <button type="button" title=${msg('Minimize')} aria-label=${msg('Minimize')} @click=${() => this.changeWindow('minimize')}>
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true">

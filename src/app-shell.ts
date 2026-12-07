@@ -6793,7 +6793,7 @@ export class AppShell extends LitElement {
       >
 
       ${this.globalLoading ? html`<div class="global-loading-bar"></div>` : ''} ${this.renderWindowDropOverlay()}
-      ${integratedTitleBar ? html` <gn-title-bar .hasRepository=${this.hasOpenRepository()} @app-menu-select=${(event: CustomEvent<string>) => this.handleAppMenuAction(event.detail, false)}></gn-title-bar> ` : nothing}
+      ${integratedTitleBar ? html` <gn-title-bar .hasRepository=${this.hasOpenRepository()} .outputOpen=${dialogs.isOpen('outputPanel')} .terminalOpen=${dialogs.isOpen('terminalPanel')} @app-menu-select=${(event: CustomEvent<string>) => this.handleAppMenuAction(event.detail, false)}></gn-title-bar> ` : nothing}
       <gn-toolbar
         .integratedTitleBar=${integratedTitleBar}
         .sidebarExpanded=${this.leftPanelVisible}

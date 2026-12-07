@@ -148,6 +148,7 @@
 's3d2cc8d952adebec': `Petite`,
 's3e17fde1aa4b60b2': str`Lignes inchangées affichées autour de chaque modification (${0}-${1}, la valeur par défaut de git est 3)`,
 's3e70f60da06fa540': `Les dépôts Git s'ouvrent directement ; tout autre dossier peut être analysé ou initialisé.`,
+'s3ea7871d5cc7922c': `Panneaux du dépôt`,
 's42be4ca16b9b22ab': str`Branche utilisée dans un autre espace de travail à l’emplacement ${0}`,
 's42f7befd769855f7': `Faites glisser pour redimensionner le panneau de commit (double-cliquez pour réinitialiser)`,
 's4363ab6ce3f84076': `Cloner un dépôt`,
@@ -211,6 +212,7 @@
 's62400d1bc32b7abb': `Afficher par défaut la colonne date dans le graphe des commits`,
 's627506d303ea7f3f': `Lancez copilot login dans un terminal`,
 's628324f727f5ee65': `La comparaison a changé. Vérifiez-la avant de confirmer à nouveau.`,
+'s62c75c025c5c6db1': `Terminal`,
 's63aa4e9010988c1d': `Synchronisation des références locales…`,
 's63dbb3af89589601': str`Intégrer 1 commit dans ${0} (${1})`,
 's641d208cfbfbeab8': `1 dépôt`,
@@ -494,6 +496,7 @@
 'sfc1dc5ddcf5d4269': `Fichiers suivis au dernier commit de la branche`,
 'sfc9ea230eb3d1d8d': `Vif`,
 'sfcd8cc883a24a8f0': `Demander confirmation avant d'abandonner des modifications. La suppression de fichiers non suivis demande toujours confirmation.`,
+'sfd77270c3f54f664': `Sortie`,
 'sfe3a08f53522f6a2': `Aucun dépôt ouvert`,
 'sfe4b1b4fa274a3f2': `Ouvrez un dépôt pour configurer les outils de fusion et de comparaison`,
     };
