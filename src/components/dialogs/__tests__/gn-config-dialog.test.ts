@@ -213,6 +213,50 @@ describe('gn-config-dialog', () => {
     expect((el as any).error).to.not.be.null
   })
 
+  it('discards identity edits without writing and restores inherited values', async () => {
+    userIdentity = { name: 'Global User', email: 'global@example.com', nameIsGlobal: true, emailIsGlobal: true }
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    await waitUntil(() => el.shadowRoot!.querySelector('input[placeholder="Your Name"]') !== null, 'identity loaded')
+    const name = el.shadowRoot!.querySelector<HTMLInputElement>('input[placeholder="Your Name"]')!
+    const email = el.shadowRoot!.querySelector<HTMLInputElement>('input[placeholder="you@example.com"]')!
+    const discard = el.shadowRoot!.querySelector<HTMLButtonElement>('.form-actions .btn-secondary')!
+    expect(discard.disabled).to.be.true
+    name.value = 'Changed'
+    name.dispatchEvent(new Event('input'))
+    email.value = ''
+    email.dispatchEvent(new Event('input'))
+    await el.updateComplete
+    expect(discard.disabled).to.be.false
+    discard.click()
+    await el.updateComplete
+    expect(name.value).to.equal('Global User')
+    expect(email.value).to.equal('global@example.com')
+    expect(discard.disabled).to.be.true
+    expect(invokedCommands.filter(c => c.command === 'set_user_identity')).to.have.length(0)
+  })
+
+  it('discards a partially entered alias without changing saved aliases', async () => {
+    aliases = [{ name: 'co', command: 'checkout', isGlobal: false, scope: 'local' }]
+    const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
+    await waitUntil(() => el.shadowRoot!.querySelector('.tabs .tab') !== null && !el.shadowRoot!.querySelector('.loading-indicator'), 'aliases loaded')
+    el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.tabs .tab')[2].click()
+    await el.updateComplete
+    const inputs = el.shadowRoot!.querySelectorAll<HTMLInputElement>('.add-alias-form input')
+    const discard = el.shadowRoot!.querySelector<HTMLButtonElement>('.add-alias-form .btn-secondary')!
+    expect(discard.disabled).to.be.true
+    inputs[0].value = 'st'
+    inputs[0].dispatchEvent(new Event('input'))
+    await el.updateComplete
+    expect(discard.disabled).to.be.false
+    discard.click()
+    await el.updateComplete
+    expect(inputs[0].value).to.equal('')
+    expect(inputs[1].value).to.equal('')
+    expect(discard.disabled).to.be.true
+    expect(el.shadowRoot!.querySelector('.alias-command')!.textContent!.trim()).to.equal('checkout')
+    expect(invokedCommands.filter(c => c.command === 'set_alias' || c.command === 'delete_alias')).to.have.length(0)
+  })
+
   it('shows success toast on alias add', async () => {
     const el = await fixture<GnConfigDialog>(html`<gn-config-dialog ?open=${true} scope="local" .repositoryPath=${'/test/repo'}></gn-config-dialog>`)
 

@@ -756,6 +756,65 @@ test.describe('Config Dialog - Settings Tab Empty State', () => {
 })
 
 for (const scope of ['global', 'local'] as const) {
+  test(`discards unsaved identity and alias edits in ${scope} configuration`, async ({ page }) => {
+    if (scope === 'global') {
+      await setupTauriMocks(page)
+      await page.goto('/')
+      await expect(page.locator('gn-welcome')).toBeVisible()
+    } else {
+      await setupOpenRepository(page)
+    }
+    await installStatefulConfigMock(page, {
+      globalIdentity: { name: 'Global User', email: 'global@example.com' },
+      globalAliases: [{ name: 'co', command: 'checkout' }],
+    })
+    if (scope === 'global') await openGlobalConfigDialog(page)
+    else await openLocalConfigDialog(page)
+    const dialog = page.locator(scope === 'global' ? GLOBAL_DIALOG : LOCAL_DIALOG)
+    const discard = dialog.getByRole('button', { name: 'Discard Changes' })
+    const identityInputs = dialog.locator('.form-group input')
+    await expect(discard).toBeDisabled()
+    await identityInputs.nth(0).fill('Unsaved Name')
+    await identityInputs.nth(1).fill('')
+    await expect(discard).toBeEnabled()
+    await discard.click()
+    await expect(identityInputs.nth(0)).toHaveValue('Global User')
+    await expect(identityInputs.nth(1)).toHaveValue('global@example.com')
+    await expect(discard).toBeDisabled()
+    expect(await findCommand(page, 'set_user_identity')).toHaveLength(0)
+
+    await dialog.locator('.tab', { hasText: 'Aliases' }).click()
+    const aliasInputs = dialog.locator('.add-alias-form input')
+    await expect(discard).toBeDisabled()
+    await aliasInputs.nth(0).fill('st')
+    await aliasInputs.nth(1).fill('status')
+    await expect(discard).toBeEnabled()
+    await discard.click()
+    await expect(aliasInputs.nth(0)).toHaveValue('')
+    await expect(aliasInputs.nth(1)).toHaveValue('')
+    await expect(discard).toBeDisabled()
+    await expect(dialog.locator('.alias-command')).toHaveText('checkout')
+    expect(await findCommand(page, 'set_alias')).toHaveLength(0)
+    expect(await findCommand(page, 'delete_alias')).toHaveLength(0)
+  })
+}
+
+test('disables alias discard while the alias is being saved', async ({ page }) => {
+  await setupOpenRepository(page)
+  await installStatefulConfigMock(page)
+  await openLocalConfigDialog(page)
+  const dialog = page.locator(LOCAL_DIALOG)
+  await dialog.locator('.tab', { hasText: 'Aliases' }).click()
+  await dialog.locator('.add-alias-form input').nth(0).fill('st')
+  await dialog.locator('.add-alias-form input').nth(1).fill('status')
+  await injectCommandHang(page, 'set_alias')
+  await dialog.getByRole('button', { name: 'Add repository alias' }).click()
+  await expect(dialog.getByRole('button', { name: 'Discard Changes' })).toBeDisabled()
+  await expect(dialog.locator('.add-alias-form input').first()).toBeDisabled()
+  expect(await dialog.evaluate(el => (el as HTMLElement & { operationInFlight: boolean }).operationInFlight)).toBe(true)
+})
+
+for (const scope of ['global', 'local'] as const) {
   test.describe(`Settings drafts - ${scope}`, () => {
     test.beforeEach(async ({ page }) => {
       if (scope === 'global') {

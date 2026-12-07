@@ -393,6 +393,7 @@ export class GnConfigDialog extends LitElement {
   @state() private aliases: GitAlias[] = []
   @state() private newAliasName = ''
   @state() private newAliasCommand = ''
+  @state() private addingAlias = false
 
   async connectedCallback(): Promise<void> {
     super.connectedCallback()
@@ -418,7 +419,7 @@ export class GnConfigDialog extends LitElement {
    * not report "configuration closed" over a config write still landing.
    */
   public get operationInFlight(): boolean {
-    return this.saving || this.applyingSettings
+    return this.saving || this.applyingSettings || this.addingAlias
   }
 
   updated(changedProperties: Map<string, unknown>): void {
@@ -545,6 +546,12 @@ export class GnConfigDialog extends LitElement {
     }
   }
 
+  private handleDiscardIdentity(): void {
+    this.editName = this.identity?.name ?? ''
+    this.editEmail = this.identity?.email ?? ''
+    this.error = null
+  }
+
   private handleDraftSetting(key: string, value: string): void {
     if (this.applyingSettings) return
     const setting = this.settings.find(entry => entry.key === key)
@@ -638,8 +645,9 @@ export class GnConfigDialog extends LitElement {
   }
 
   private async handleAddAlias(): Promise<void> {
-    if (!this.newAliasName || !this.newAliasCommand) return
+    if (this.addingAlias || !this.newAliasName || !this.newAliasCommand) return
 
+    this.addingAlias = true
     this.error = null
     const isGlobal = this.scope === 'global'
 
@@ -656,7 +664,15 @@ export class GnConfigDialog extends LitElement {
       }
     } catch (e) {
       this.error = e instanceof Error ? e.message : 'Failed to add alias'
+    } finally {
+      this.addingAlias = false
     }
+  }
+
+  private handleDiscardAlias(): void {
+    this.newAliasName = ''
+    this.newAliasCommand = ''
+    this.error = null
   }
 
   private getAliasScope(alias: GitAlias): string {
@@ -704,6 +720,7 @@ export class GnConfigDialog extends LitElement {
     const isGlobal = this.scope === 'global'
     const nameScope = this.identity?.nameScope ?? (this.identity?.nameIsGlobal ? 'global' : undefined)
     const emailScope = this.identity?.emailScope ?? (this.identity?.emailIsGlobal ? 'global' : undefined)
+    const identityChanged = this.editName !== (this.identity?.name ?? '') || this.editEmail !== (this.identity?.email ?? '')
 
     return html`
       <div class="form-group">
@@ -723,6 +740,7 @@ export class GnConfigDialog extends LitElement {
       </div>
 
       <div class="form-actions">
+        <button class="btn btn-secondary" ?disabled=${this.saving || !identityChanged} @click=${this.handleDiscardIdentity}>Discard Changes</button>
         <button class="btn btn-primary" ?disabled=${this.saving} @click=${this.handleSaveIdentity}>
           ${this.saving ? 'Saving...' : isGlobal ? 'Save to global' : 'Save to repository'}
         </button>
@@ -848,11 +866,8 @@ export class GnConfigDialog extends LitElement {
       <div class="add-alias-form">
         <h4>${isGlobal ? 'Add Global Alias' : 'Add Repository Alias'}</h4>
         <div class="inline-form">
-          <input type="text" placeholder="Alias name (e.g., co)" .value=${this.newAliasName} @input=${(e: Event) => (this.newAliasName = (e.target as HTMLInputElement).value)} style="flex: 0 0 150px" />
-          <input type="text" placeholder="Command (e.g., checkout)" .value=${this.newAliasCommand} @input=${(e: Event) => (this.newAliasCommand = (e.target as HTMLInputElement).value)} />
-          <button class="btn btn-primary" ?disabled=${!this.newAliasName || !this.newAliasCommand} @click=${this.handleAddAlias}>
-            ${isGlobal ? 'Add global alias' : 'Add repository alias'}
-          </button>
+          <input type="text" placeholder="Alias name (e.g., co)" .value=${this.newAliasName} ?disabled=${this.addingAlias} @input=${(e: Event) => (this.newAliasName = (e.target as HTMLInputElement).value)} style="flex: 0 0 150px" />
+          <input type="text" placeholder="Command (e.g., checkout)" .value=${this.newAliasCommand} ?disabled=${this.addingAlias} @input=${(e: Event) => (this.newAliasCommand = (e.target as HTMLInputElement).value)} />
         </div>
         <div class="hint" style="margin-top: var(--spacing-xs)">
           ${
@@ -860,6 +875,12 @@ export class GnConfigDialog extends LitElement {
               ? 'Example: name "co" with command "checkout" creates a global "git co" alias for "git checkout" (~/.gitconfig)'
               : 'Example: name "co" with command "checkout" creates a repository "git co" alias for "git checkout" (.git/config)'
           }
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-secondary" ?disabled=${this.addingAlias || (!this.newAliasName && !this.newAliasCommand)} @click=${this.handleDiscardAlias}>Discard Changes</button>
+          <button class="btn btn-primary" ?disabled=${this.addingAlias || !this.newAliasName || !this.newAliasCommand} @click=${this.handleAddAlias}>
+            ${isGlobal ? 'Add global alias' : 'Add repository alias'}
+          </button>
         </div>
       </div>
     `
