@@ -51,15 +51,14 @@ function menuSections(openSettings: () => void): MenuSection[] {
         ['config', msg('Repository Configuration')],
         ['gitignore', msg('.gitignore & .gitattributes')],
         ['repository-health', msg('Repository Health & Maintenance')],
+        null,
+        ['toggle-output-panel', msg('Toggle Output Panel')],
+        ['toggle-terminal', msg('Toggle Terminal')],
       ],
     },
     {
       label: msg('Branch'),
       entries: [['create-branch', msg('New Branch')], ['switch-branch', msg('Switch Branch')], null, ['compare-branches', msg('Compare Branches')], ['branch-cleanup', msg('Clean Up Branches')]],
-    },
-    {
-      label: msg('View'),
-      entries: [['toggle-left-panel', msg('Toggle Left Panel')], ['toggle-right-panel', msg('Toggle Right Panel')], ['toggle-output-panel', msg('Toggle Output Panel')], null, ['command-palette', msg('Command Palette')]],
     },
     { label: msg('Settings'), action: openSettings },
     {
@@ -368,7 +367,7 @@ export class GnTitleBar extends LitElement {
           const [action, label] = entry
           const update = updates.get(action)
           const enabled = update?.enabled ?? action === 'close-window'
-          const shortcut = update?.accelerator?.replace('CmdOrCtrl', 'Ctrl')
+          const shortcut = update?.accelerator?.replace('CmdOrCtrl', 'Ctrl').replace('Backquote', '`')
           return html` <button type="button" role="menuitem" tabindex="-1" aria-disabled=${!enabled} @click=${() => this.selectAction(action, enabled)}><span>${label}</span>${shortcut ? html`<kbd>${shortcut}</kbd>` : nothing}</button> `
         })}
       </div>

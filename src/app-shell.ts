@@ -5809,9 +5809,6 @@ export class AppShell extends LitElement {
       switchBranch: this.requiresRepository(() => {
         void this.openCommandPalette(SWITCH_BRANCH_PALETTE_QUERY)
       }),
-      commandPalette: () => {
-        void this.openCommandPalette()
-      },
       keyboardShortcuts: () => {
         dialogs.open('shortcuts')
       },

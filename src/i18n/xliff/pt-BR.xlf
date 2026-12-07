@@ -1290,15 +1290,6 @@
 <trans-unit id="s8f14771423b3b459">
   <source>Clean Up Branches</source>
   <target>Limpar branches</target></trans-unit>
-<trans-unit id="s7f59f507e02a2f38">
-  <source>View</source>
-  <target>Exibir</target></trans-unit>
-<trans-unit id="s7ee8ef5ebb994fe0">
-  <source>Toggle Left Panel</source>
-  <target>Alternar painel esquerdo</target></trans-unit>
-<trans-unit id="s5b926963fb2a08e1">
-  <source>Toggle Right Panel</source>
-  <target>Alternar painel direito</target></trans-unit>
 <trans-unit id="s226e287b28284784">
   <source>Toggle Output Panel</source>
   <target>Alternar painel de saída</target></trans-unit>
@@ -1712,6 +1703,10 @@
 <trans-unit id="sd65ec22da20c6edf">
   <source>Model ID...</source>
   <target>ID do modelo...</target>
+</trans-unit>
+<trans-unit id="s64a105916daa4cf3">
+  <source>Toggle Terminal</source>
+  <target>Alternar terminal</target>
 </trans-unit>
 </body>
 </file>

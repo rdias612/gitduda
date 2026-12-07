@@ -126,6 +126,9 @@ pub const APP_MENU: &[MenuSection] = &[
             repo_item("config", "Repository Configuration…"),
             repo_item("gitignore", ".gitignore & .gitattributes…"),
             repo_item("repository-health", "Repository Health & Maintenance…"),
+            MenuEntry::Separator,
+            repo_item("toggle-output-panel", "Toggle Output Panel"),
+            repo_item("toggle-terminal", "Toggle Terminal"),
         ],
     },
     MenuSection {
@@ -137,17 +140,6 @@ pub const APP_MENU: &[MenuSection] = &[
             MenuEntry::Separator,
             repo_item("compare-branches", "Compare Branches…"),
             repo_item("branch-cleanup", "Clean Up Branches…"),
-        ],
-    },
-    MenuSection {
-        id: "view",
-        label: "View",
-        entries: &[
-            item("toggle-left-panel", "Toggle Left Panel"),
-            item("toggle-right-panel", "Toggle Right Panel"),
-            repo_item("toggle-output-panel", "Toggle Output Panel"),
-            MenuEntry::Separator,
-            item("command-palette", "Command Palette…"),
         ],
     },
     MenuSection {
@@ -411,10 +403,7 @@ mod tests {
     #[test]
     fn sections_are_the_conventional_desktop_set() {
         let ids: Vec<&str> = APP_MENU.iter().map(|s| s.id).collect();
-        assert_eq!(
-            ids,
-            vec!["file", "git", "repository", "branch", "view", "help"]
-        );
+        assert_eq!(ids, vec!["file", "git", "repository", "branch", "help"]);
     }
 
     #[test]
@@ -444,8 +433,9 @@ mod tests {
             "compare-branches",
             "branch-cleanup",
             "close-repository-tab",
-            // The output panel only exists inside the active-repository layout.
+            // The output and terminal panels only exist inside the active-repository layout.
             "toggle-output-panel",
+            "toggle-terminal",
         ] {
             assert!(scoped.contains(id), "'{}' must be repository-scoped", id);
         }
@@ -456,9 +446,6 @@ mod tests {
             "clone-repository",
             "init-repository",
             "git-config",
-            "toggle-left-panel",
-            "toggle-right-panel",
-            "command-palette",
             "keyboard-shortcuts",
             "about",
         ] {

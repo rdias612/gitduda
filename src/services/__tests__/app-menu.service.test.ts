@@ -77,7 +77,6 @@ function shellHandlers(record: string[]): MenuShellHandlers {
     initRepository: () => record.push('initRepository'),
     closeRepositoryTab: () => record.push('closeRepositoryTab'),
     switchBranch: () => record.push('switchBranch'),
-    commandPalette: () => record.push('commandPalette'),
     keyboardShortcuts: () => record.push('keyboardShortcuts'),
     about: () => record.push('about'),
   }
@@ -130,12 +129,13 @@ describe('app-menu service', () => {
         'compare-branches',
         'branch-cleanup',
         'close-repository-tab',
-        // The output panel only exists inside the active-repository layout.
+        // The output and terminal panels only exist inside the active-repository layout.
         'toggle-output-panel',
+        'toggle-terminal',
       ]) {
         expect(scoped.has(id), `"${id}" must be repository-scoped`).to.be.true
       }
-      for (const id of ['open-repository', 'clone-repository', 'init-repository', 'git-config', 'toggle-left-panel', 'toggle-right-panel', 'command-palette', 'keyboard-shortcuts', 'about']) {
+      for (const id of ['open-repository', 'clone-repository', 'init-repository', 'git-config', 'keyboard-shortcuts', 'about']) {
         expect(scoped.has(id), `"${id}" must work with no repository open`).to.be.false
       }
     })
@@ -276,12 +276,12 @@ describe('app-menu service', () => {
 
     it('watches key presses until it is disposed', () => {
       const dispose = startAcceleratorWatch()
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'B', ctrlKey: true, bubbles: true }))
-      expect(shouldSuppressMenuAction('toggle-left-panel')).to.be.true
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'N', ctrlKey: true, shiftKey: true, bubbles: true }))
+      expect(shouldSuppressMenuAction('create-branch')).to.be.true
 
       dispose()
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'B', ctrlKey: true, bubbles: true }))
-      expect(shouldSuppressMenuAction('toggle-left-panel')).to.be.false
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'N', ctrlKey: true, shiftKey: true, bubbles: true }))
+      expect(shouldSuppressMenuAction('create-branch')).to.be.false
     })
   })
 })

@@ -27,7 +27,7 @@ export const MENU_ACTION_EVENT = 'app-menu-action'
  * Actions with no command-palette twin. Each one is implemented once, in
  * app-shell, and handed to `resolveMenuAction`.
  */
-export type MenuShellActionId = 'openRepository' | 'cloneRepository' | 'initRepository' | 'closeRepositoryTab' | 'switchBranch' | 'commandPalette' | 'keyboardShortcuts' | 'about'
+export type MenuShellActionId = 'openRepository' | 'cloneRepository' | 'initRepository' | 'closeRepositoryTab' | 'switchBranch' | 'keyboardShortcuts' | 'about'
 
 export interface AppMenuAction {
   /** Menu item id, identical to the one in `src-tauri/src/menu.rs`. */
@@ -71,6 +71,16 @@ export const APP_MENU_ACTIONS: readonly AppMenuAction[] = [
   { id: 'config', paletteId: 'config', repositoryScoped: true },
   { id: 'gitignore', paletteId: 'gitignore', repositoryScoped: true },
   { id: 'repository-health', paletteId: 'repository-health', repositoryScoped: true },
+  // The output and terminal panels render only inside the active-repository layout, so with
+  // no repository open the item would be a silent no-op that also armed the
+  // panel flag for whichever repository the user opened next.
+  { id: 'toggle-output-panel', paletteId: 'toggle-output-panel', repositoryScoped: true },
+  {
+    id: 'toggle-terminal',
+    paletteId: 'toggle-terminal',
+    shortcutId: 'toggle-terminal',
+    repositoryScoped: true,
+  },
   // Branch
   {
     id: 'create-branch',
@@ -81,29 +91,6 @@ export const APP_MENU_ACTIONS: readonly AppMenuAction[] = [
   { id: 'switch-branch', shell: 'switchBranch', repositoryScoped: true },
   { id: 'compare-branches', paletteId: 'compare-branches', repositoryScoped: true },
   { id: 'branch-cleanup', paletteId: 'branch-cleanup', repositoryScoped: true },
-  // View
-  {
-    id: 'toggle-left-panel',
-    paletteId: 'toggle-left-panel',
-    shortcutId: 'toggle-left',
-    repositoryScoped: false,
-  },
-  {
-    id: 'toggle-right-panel',
-    paletteId: 'toggle-right-panel',
-    shortcutId: 'toggle-right',
-    repositoryScoped: false,
-  },
-  // The output panel renders only inside the active-repository layout, so with
-  // no repository open the item would be a silent no-op that also armed the
-  // panel flag for whichever repository the user opened next.
-  { id: 'toggle-output-panel', paletteId: 'toggle-output-panel', repositoryScoped: true },
-  {
-    id: 'command-palette',
-    shell: 'commandPalette',
-    shortcutId: 'command-palette',
-    repositoryScoped: false,
-  },
   // Help
   {
     id: 'keyboard-shortcuts',

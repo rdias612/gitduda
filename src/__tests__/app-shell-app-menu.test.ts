@@ -187,7 +187,7 @@ describe('app-shell application menu routing', () => {
     const el = shell('/repo/active')
     dialogs.reset()
 
-    runMenuAction(el, 'command-palette')
+    await (el as any).openCommandPalette()
     await waitUntil(() => dialogs.isOpen('commandPalette'), 'the palette to open')
 
     expect(dialogs.isOpen('commandPalette')).to.be.true
@@ -250,7 +250,7 @@ describe('app-shell application menu routing', () => {
     expect(items.find(i => i.id === 'fetch')!.enabled).to.be.false
     expect(items.find(i => i.id === 'config')!.enabled).to.be.false
     expect(items.find(i => i.id === 'git-config')!.enabled).to.be.true
-    expect(items.find(i => i.id === 'command-palette')!.enabled).to.be.true
+    expect(items.find(i => i.id === 'about')!.enabled).to.be.true
 
     // Same state again: no IPC. The no-op guard returns before anything is
     // scheduled, so there is nothing to wait for.
@@ -280,20 +280,22 @@ describe('app-shell application menu routing', () => {
       openShortcuts: noop,
       toggleLeftPanel: noop,
       toggleRightPanel: noop,
+      toggleTerminal: noop,
     })
 
     const el = shell()
-    const visible = () => uiStore.getState().panels.right.isVisible
+    dialogs.reset()
+    const visible = () => dialogs.isOpen('terminalPanel')
     const before = visible()
 
-    // The keyboard route has just toggled the right panel for this key press.
-    noteAcceleratorKeydown(new KeyboardEvent('keydown', { key: 'J', ctrlKey: true }))
+    // The keyboard route has just toggled the terminal panel for this key press.
+    noteAcceleratorKeydown(new KeyboardEvent('keydown', { key: '`', ctrlKey: true }))
 
-    runMenuAction(el, 'toggle-right-panel')
+    runMenuAction(el, 'toggle-terminal')
     expect(visible(), 'the menu event for that same press is dropped').to.equal(before)
 
     // The next visit to the menu works normally.
-    runMenuAction(el, 'toggle-right-panel')
+    runMenuAction(el, 'toggle-terminal')
     expect(visible()).to.equal(!before)
   })
 })
