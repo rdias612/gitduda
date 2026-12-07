@@ -17,7 +17,14 @@ import { invokeCommand } from './tauri-api.ts'
  * `OpenAi` variant crosses the IPC boundary (and is persisted in the AI config
  * file) as `open_ai` — not `openai`.
  */
-export type AiProviderType = 'ollama' | 'lm_studio' | 'open_ai' | 'anthropic' | 'github_copilot' | 'google_gemini'
+export type AiProviderType = 'ollama' | 'lm_studio' | 'open_ai' | 'anthropic' | 'github_copilot' | 'google_gemini' | 'deepseek' | 'zai'
+
+/**
+ * Z.AI billing mode
+ *
+ * Wire format of Rust `ZaiBillingMode` (`#[serde(rename_all = "snake_case")]`).
+ */
+export type ZaiBillingMode = 'standard' | 'coding_plan'
 
 /**
  * AI provider information
@@ -51,6 +58,7 @@ export interface AiProviderInfo {
     accountLabel?: string | null
     message?: string | null
   } | null
+  billingMode?: ZaiBillingMode | null
 }
 
 /**
@@ -80,7 +88,7 @@ export interface ConflictResolutionSuggestion {
  * — offline mode has no business refusing them, and this list is what keeps
  * them working.
  */
-const CLOUD_PROVIDERS: ReadonlySet<AiProviderType> = new Set<AiProviderType>(['open_ai', 'anthropic', 'github_copilot', 'google_gemini'])
+const CLOUD_PROVIDERS: ReadonlySet<AiProviderType> = new Set<AiProviderType>(['open_ai', 'anthropic', 'github_copilot', 'google_gemini', 'deepseek', 'zai'])
 
 /**
  * Providers whose requests never leave this machine, named EXPLICITLY.
@@ -126,13 +134,15 @@ export function isLocalAiProvider(providerType: AiProviderType): boolean {
  * has no per-provider carve-out at all). A name-based pass here permitted what
  * the backend refuses.
  */
-const PROVIDER_DEFAULT_ENDPOINTS: Readonly<Record<AiProviderType, string>> = {
+export const PROVIDER_DEFAULT_ENDPOINTS: Readonly<Record<AiProviderType, string>> = {
   ollama: 'http://localhost:11434',
   lm_studio: 'http://localhost:1234/v1',
   open_ai: 'https://api.openai.com/v1',
   anthropic: 'https://api.anthropic.com',
   github_copilot: 'https://api.githubcopilot.com',
   google_gemini: 'https://generativelanguage.googleapis.com',
+  deepseek: 'https://api.deepseek.com',
+  zai: 'https://api.z.ai/api/paas/v4',
 }
 
 /**
@@ -409,6 +419,13 @@ export async function setAiProvider(providerType: AiProviderType): Promise<Comma
  */
 export async function setAiApiKey(providerType: AiProviderType, apiKey: string | null): Promise<CommandResult<void>> {
   return invokeCommand<void>('set_ai_api_key', { providerType, apiKey })
+}
+
+/**
+ * Set the billing mode for Z.AI
+ */
+export async function setAiBillingMode(providerType: AiProviderType, billingMode: ZaiBillingMode): Promise<CommandResult<void>> {
+  return invokeCommand<void>('set_ai_billing_mode', { providerType, billingMode })
 }
 
 /**
@@ -710,6 +727,10 @@ export function getProviderDisplayName(providerType: AiProviderType): string {
       return 'GitHub Copilot CLI'
     case 'google_gemini':
       return 'Google Gemini'
+    case 'deepseek':
+      return 'DeepSeek'
+    case 'zai':
+      return 'Z.AI'
   }
 }
 
@@ -717,7 +738,7 @@ export function getProviderDisplayName(providerType: AiProviderType): string {
  * Check if a provider requires an API key
  */
 export function providerRequiresApiKey(providerType: AiProviderType): boolean {
-  return providerType === 'open_ai' || providerType === 'anthropic' || providerType === 'google_gemini'
+  return providerType === 'open_ai' || providerType === 'anthropic' || providerType === 'google_gemini' || providerType === 'deepseek' || providerType === 'zai'
 }
 
 // ========================================================================

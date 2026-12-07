@@ -11,7 +11,7 @@
  */
 
 import type { CommandResult } from '../types/api.types.ts'
-import { getActiveAiProvider, getAiProviders, getProviderDisplayName, isLocalAiProvider, type AiProviderType } from './ai.service.ts'
+import { getActiveAiProvider, getAiProviders, getProviderDisplayName, isLocalAiProvider, PROVIDER_DEFAULT_ENDPOINTS, type AiProviderType } from './ai.service.ts'
 import { checkOutboundHostAllowed, isNetworkPolicyActive } from './git.service.ts'
 import { invokeCommand } from './tauri-api.ts'
 
@@ -49,15 +49,6 @@ export interface CiFailureExplanation {
   failingStep: string | null
   suggestedFix: string
   relevantFiles: string[]
-}
-
-const PROVIDER_DEFAULT_ENDPOINTS: Readonly<Record<AiProviderType, string>> = {
-  ollama: 'http://localhost:11434',
-  lm_studio: 'http://localhost:1234/v1',
-  open_ai: 'https://api.openai.com/v1',
-  anthropic: 'https://api.anthropic.com',
-  github_copilot: 'https://api.githubcopilot.com',
-  google_gemini: 'https://generativelanguage.googleapis.com',
 }
 
 function endpointHost(endpoint: string): string {

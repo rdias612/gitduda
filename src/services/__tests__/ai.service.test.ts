@@ -1,5 +1,5 @@
 import { expect } from '@open-wc/testing'
-import { getAiUnavailableReason, getProviderDisplayName, providerRequiresApiKey, suggestConflictResolution, type AiProviderInfo, type AiProviderType, type ConflictResolutionSuggestion, type GeneratedCommitMessage } from '../ai.service.ts'
+import { getAiUnavailableReason, getProviderDisplayName, isCloudAiProvider, PROVIDER_DEFAULT_ENDPOINTS, providerRequiresApiKey, setAiBillingMode, suggestConflictResolution, type AiProviderInfo, type AiProviderType, type ConflictResolutionSuggestion, type GeneratedCommitMessage, type ZaiBillingMode } from '../ai.service.ts'
 
 // Mock Tauri API
 const mockResults: Record<string, unknown> = {
@@ -33,6 +33,7 @@ const mockResults: Record<string, unknown> = {
   get_active_ai_provider: { success: true, data: 'ollama' as AiProviderType },
   set_ai_provider: { success: true, data: null },
   set_ai_api_key: { success: true, data: null },
+  set_ai_billing_mode: { success: true, data: null },
   set_ai_model: { success: true, data: null },
   test_ai_provider: { success: true, data: true },
   auto_detect_ai_providers: { success: true, data: ['ollama'] as AiProviderType[] },
@@ -50,7 +51,10 @@ const mockResults: Record<string, unknown> = {
   } as ConflictResolutionSuggestion,
 }
 
-const mockInvoke = (command: string, _args?: Record<string, unknown>): Promise<unknown> => {
+const invokedCalls: Array<{ command: string; args?: Record<string, unknown> }> = []
+
+const mockInvoke = (command: string, args?: Record<string, unknown>): Promise<unknown> => {
+  invokedCalls.push({ command, args })
   if (Object.prototype.hasOwnProperty.call(mockResults, command)) {
     const value = mockResults[command]
     // An Error entry models a command that rejects, the way Tauri surfaces a
@@ -73,6 +77,8 @@ describe('AI Service Types', () => {
       expect(getProviderDisplayName('anthropic')).to.equal('Anthropic Claude')
       expect(getProviderDisplayName('github_copilot')).to.equal('GitHub Copilot CLI')
       expect(getProviderDisplayName('google_gemini')).to.equal('Google Gemini')
+      expect(getProviderDisplayName('deepseek')).to.equal('DeepSeek')
+      expect(getProviderDisplayName('zai')).to.equal('Z.AI')
     })
 
     it('should correctly identify API key requirements', () => {
@@ -82,6 +88,19 @@ describe('AI Service Types', () => {
       expect(providerRequiresApiKey('anthropic')).to.be.true
       expect(providerRequiresApiKey('github_copilot')).to.be.false
       expect(providerRequiresApiKey('google_gemini')).to.be.true
+      expect(providerRequiresApiKey('deepseek')).to.be.true
+      expect(providerRequiresApiKey('zai')).to.be.true
+    })
+
+    it('should correctly identify cloud providers', () => {
+      expect(isCloudAiProvider('ollama')).to.be.false
+      expect(isCloudAiProvider('lm_studio')).to.be.false
+      expect(isCloudAiProvider('open_ai')).to.be.true
+      expect(isCloudAiProvider('anthropic')).to.be.true
+      expect(isCloudAiProvider('github_copilot')).to.be.true
+      expect(isCloudAiProvider('google_gemini')).to.be.true
+      expect(isCloudAiProvider('deepseek')).to.be.true
+      expect(isCloudAiProvider('zai')).to.be.true
     })
   })
 
@@ -89,7 +108,7 @@ describe('AI Service Types', () => {
     // The exact strings serde emits for the Rust AiProviderType enum
     // (`#[serde(rename_all = "snake_case")]`). Keep in sync with the Rust
     // guard test `test_ai_provider_type_serialization`.
-    const wireProviderTypes: AiProviderType[] = ['ollama', 'lm_studio', 'open_ai', 'anthropic', 'github_copilot', 'google_gemini']
+    const wireProviderTypes: AiProviderType[] = ['ollama', 'lm_studio', 'open_ai', 'anthropic', 'github_copilot', 'google_gemini', 'deepseek', 'zai']
 
     it('maps every providerType the backend emits to a display name', () => {
       wireProviderTypes.forEach(type => {
@@ -97,6 +116,11 @@ describe('AI Service Types', () => {
         expect(displayName, `no display name for "${type}"`).to.be.a('string')
         expect(displayName, `empty display name for "${type}"`).to.not.equal('')
       })
+    })
+
+    it('exposes default endpoints for DeepSeek and Z.AI', () => {
+      expect(PROVIDER_DEFAULT_ENDPOINTS.deepseek).to.equal('https://api.deepseek.com')
+      expect(PROVIDER_DEFAULT_ENDPOINTS.zai).to.equal('https://api.z.ai/api/paas/v4')
     })
 
     it('agrees with the requiresApiKey flag the backend sends', () => {
@@ -112,6 +136,29 @@ describe('AI Service Types', () => {
           endpoint: 'https://api.openai.com/v1',
           models: [],
           selectedModel: null,
+        },
+        {
+          providerType: 'deepseek',
+          name: 'DeepSeek',
+          available: false,
+          probed: true,
+          requiresApiKey: true,
+          hasApiKey: false,
+          endpoint: 'https://api.deepseek.com',
+          models: [],
+          selectedModel: null,
+        },
+        {
+          providerType: 'zai',
+          name: 'Z.AI',
+          available: false,
+          probed: true,
+          requiresApiKey: true,
+          hasApiKey: false,
+          endpoint: 'https://api.z.ai/api/paas/v4',
+          models: [],
+          selectedModel: null,
+          billingMode: 'standard',
         },
         {
           providerType: 'ollama',
@@ -318,7 +365,7 @@ describe('AI Provider Workflow', () => {
   })
 
   it('should require API key only for providers that use API keys', () => {
-    const cloudProviders: AiProviderType[] = ['open_ai', 'anthropic', 'github_copilot', 'google_gemini']
+    const cloudProviders: AiProviderType[] = ['open_ai', 'anthropic', 'github_copilot', 'google_gemini', 'deepseek', 'zai']
     const localProviders: AiProviderType[] = ['ollama', 'lm_studio']
 
     cloudProviders
@@ -331,6 +378,23 @@ describe('AI Provider Workflow', () => {
       expect(providerRequiresApiKey(type)).to.be.false
     })
     expect(providerRequiresApiKey('github_copilot')).to.be.false
+  })
+})
+
+describe('setAiBillingMode', () => {
+  beforeEach(() => {
+    invokedCalls.length = 0
+  })
+
+  it('should invoke set_ai_billing_mode with providerType and billingMode', async () => {
+    const modes: ZaiBillingMode[] = ['coding_plan', 'standard']
+
+    for (const billingMode of modes) {
+      invokedCalls.length = 0
+      const result = await setAiBillingMode('zai', billingMode)
+      expect(result.success).to.be.true
+      expect(invokedCalls).to.deep.equal([{ command: 'set_ai_billing_mode', args: { providerType: 'zai', billingMode } }])
+    }
   })
 })
 

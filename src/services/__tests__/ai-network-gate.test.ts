@@ -70,9 +70,9 @@ const PROVIDER_COMMANDS = new Set([
  * Studio, both on localhost. The setters and the active-provider read touch a
  * local config file.
  */
-const LOCAL_COMMANDS = new Set(['get_ai_providers', 'get_active_ai_provider', 'set_ai_provider', 'set_ai_api_key', 'set_ai_model', 'get_ai_commit_prompt', 'set_ai_commit_prompt', 'set_ai_executable_path', 'auto_detect_ai_providers'])
+const LOCAL_COMMANDS = new Set(['get_ai_providers', 'get_active_ai_provider', 'set_ai_provider', 'set_ai_api_key', 'set_ai_billing_mode', 'set_ai_model', 'get_ai_commit_prompt', 'set_ai_commit_prompt', 'set_ai_executable_path', 'auto_detect_ai_providers'])
 
-const CLOUD_PROVIDERS: AiProviderType[] = ['open_ai', 'anthropic', 'github_copilot', 'google_gemini']
+const CLOUD_PROVIDERS: AiProviderType[] = ['open_ai', 'anthropic', 'github_copilot', 'google_gemini', 'deepseek', 'zai']
 const LOCAL_PROVIDERS: AiProviderType[] = ['ollama', 'lm_studio']
 
 /**
@@ -504,6 +504,63 @@ describe('AI provider network gate', () => {
     expect(all.filter(p => aiService.isCloudAiProvider(p))).to.deep.equal(CLOUD_PROVIDERS)
     expect(all.filter(p => !aiService.isCloudAiProvider(p))).to.deep.equal(LOCAL_PROVIDERS)
   })
+
+  it('enforces offline mode and remote allowlist for DeepSeek', async () => {
+    activeProvider = 'deepseek'
+    settingsStore.setState({ offlineMode: true })
+
+    invoked.length = 0
+    const offline = await aiService.generateCommitMessage('/repo')
+    expect(offline.success).to.equal(false)
+    expect(offline.error?.code).to.equal('BLOCKED')
+    expect(offline.error?.message).to.contain('DeepSeek')
+    expect(invoked.includes('generate_commit_message')).to.equal(false)
+
+    settingsStore.setState({ offlineMode: false, remoteAllowlist: ['github.com'] })
+    invoked.length = 0
+    const blocked = await aiService.generateCommitMessage('/repo')
+    expect(blocked.success).to.equal(false)
+    expect(blocked.error?.code).to.equal('BLOCKED')
+    expect(blocked.error?.message).to.contain('api.deepseek.com')
+    expect(invoked.includes('generate_commit_message')).to.equal(false)
+
+    settingsStore.setState({ offlineMode: false, remoteAllowlist: ['api.deepseek.com'] })
+    invoked.length = 0
+    const allowed = await aiService.generateCommitMessage('/repo')
+    expect(allowed.success).to.not.equal(false)
+    expect(invoked.includes('generate_commit_message')).to.equal(true)
+  })
+
+  it('enforces offline mode and remote allowlist for both Z.AI billing endpoints', async () => {
+    const zaiEndpoints = ['https://api.z.ai/api/paas/v4', 'https://api.z.ai/api/coding/paas/v4']
+    activeProvider = 'zai'
+
+    for (const endpoint of zaiEndpoints) {
+      providerListing = [{ providerType: 'zai', endpoint }]
+
+      settingsStore.setState({ offlineMode: true, remoteAllowlist: [] })
+      invoked.length = 0
+      const offline = await aiService.generateCommitMessage('/repo')
+      expect(offline.success).to.equal(false)
+      expect(offline.error?.code).to.equal('BLOCKED')
+      expect(offline.error?.message).to.contain('Z.AI')
+      expect(invoked.includes('generate_commit_message')).to.equal(false)
+
+      settingsStore.setState({ offlineMode: false, remoteAllowlist: ['github.com'] })
+      invoked.length = 0
+      const blocked = await aiService.generateCommitMessage('/repo')
+      expect(blocked.success).to.equal(false)
+      expect(blocked.error?.code).to.equal('BLOCKED')
+      expect(blocked.error?.message).to.contain(endpoint)
+      expect(invoked.includes('generate_commit_message')).to.equal(false)
+
+      settingsStore.setState({ offlineMode: false, remoteAllowlist: ['api.z.ai'] })
+      invoked.length = 0
+      const allowed = await aiService.generateCommitMessage('/repo')
+      expect(allowed.success).to.not.equal(false)
+      expect(invoked.includes('generate_commit_message')).to.equal(true)
+    }
+  })
 })
 
 /**
@@ -577,6 +634,15 @@ describe('providerNetworkBlockReason', () => {
     const blocking = { offlineMode: true, remoteAllowlist: ['github.com'] }
     for (const endpoint of ['http://localhost:11434', 'http://127.0.0.1:1234', '', null, undefined]) {
       expect(aiService.providerNetworkBlockReason(endpoint, blocking)).to.equal(null)
+    }
+  })
+
+  it('evaluates DeepSeek and both Z.AI endpoints against allowlist and offline mode', () => {
+    const endpoints = ['https://api.deepseek.com', 'https://api.z.ai/api/paas/v4', 'https://api.z.ai/api/coding/paas/v4']
+    for (const endpoint of endpoints) {
+      expect(aiService.providerNetworkBlockReason(endpoint, { offlineMode: true, remoteAllowlist: ['api.deepseek.com', 'api.z.ai'] })).to.equal('offline')
+      expect(aiService.providerNetworkBlockReason(endpoint, { offlineMode: false, remoteAllowlist: ['github.com'] })).to.equal('allowlist')
+      expect(aiService.providerNetworkBlockReason(endpoint, { offlineMode: false, remoteAllowlist: ['api.deepseek.com', 'api.z.ai'] })).to.equal(null)
     }
   })
 
