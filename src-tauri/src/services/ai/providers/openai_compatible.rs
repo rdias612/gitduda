@@ -96,15 +96,204 @@ impl OpenAiCompatibleProvider {
         format!("{}/chat/completions", self.endpoint.trim_end_matches('/'))
     }
 
-    /// Filter and sort model IDs, preferring flagship GPT models first.
-    fn sort_model_ids(models: ModelsResponse) -> Vec<String> {
+    /// Sort model IDs, prioritizing recommended flagship models per provider.
+    fn sort_model_ids(provider_type: AiProviderType, models: ModelsResponse) -> Vec<String> {
         let mut model_ids: Vec<String> = models.data.into_iter().map(|m| m.id).collect();
         model_ids.sort_by(|a, b| {
-            let a_preferred = a.contains("gpt-4") || a.contains("gpt-3.5");
-            let b_preferred = b.contains("gpt-4") || b.contains("gpt-3.5");
-            b_preferred.cmp(&a_preferred).then(a.cmp(b))
+            let a_rank = model_priority(provider_type, a);
+            let b_rank = model_priority(provider_type, b);
+            a_rank.cmp(&b_rank).then_with(|| a.cmp(b))
         });
         model_ids
+    }
+
+    /// Fetch and sort models from the `/models` endpoint with the given timeout.
+    async fn fetch_models(&self, timeout: Duration) -> Result<Vec<String>, String> {
+        let mut request = self.client.get(self.models_url()).timeout(timeout);
+
+        if let Some(key) = &self.api_key {
+            request = request.header("Authorization", format!("Bearer {}", key));
+        }
+
+        let response = request.send().await.map_err(|e| {
+            format!(
+                "Failed to connect: {}",
+                redact_secrets(&e.to_string(), self.api_key.as_deref())
+            )
+        })?;
+
+        if !response.status().is_success() {
+            let status = response.status();
+            let body = response.text().await.unwrap_or_default();
+            return Err(sanitize_and_format_api_error(
+                self.provider_type,
+                status,
+                &body,
+                self.api_key.as_deref(),
+            ));
+        }
+
+        let models: ModelsResponse = response.json().await.map_err(|e| {
+            format!(
+                "Failed to parse response: {}",
+                redact_secrets(&e.to_string(), self.api_key.as_deref())
+            )
+        })?;
+
+        Ok(Self::sort_model_ids(self.provider_type, models))
+    }
+}
+
+fn model_priority(provider_type: AiProviderType, model_id: &str) -> u8 {
+    let lower = model_id.to_ascii_lowercase();
+    match provider_type {
+        AiProviderType::Deepseek => {
+            if lower.contains("deepseek-flash") {
+                0
+            } else if lower.contains("deepseek-v4-pro") {
+                1
+            } else {
+                2
+            }
+        }
+        AiProviderType::Zai => {
+            if lower.contains("glm-") {
+                0
+            } else {
+                1
+            }
+        }
+        _ => {
+            if lower.contains("gpt-4") || lower.contains("gpt-3.5") {
+                0
+            } else {
+                1
+            }
+        }
+    }
+}
+
+/// Replace any occurrence of `api_key` or `Bearer <token>` with `[REDACTED]`.
+fn redact_secrets(input: &str, api_key: Option<&str>) -> String {
+    let mut redacted = input.to_string();
+    if let Some(key) = api_key {
+        let trimmed = key.trim();
+        if !key.is_empty() {
+            redacted = redacted.replace(key, "[REDACTED]");
+        }
+        if !trimmed.is_empty() && trimmed != key {
+            redacted = redacted.replace(trimmed, "[REDACTED]");
+        }
+    }
+    redact_bearer_tokens(&redacted)
+}
+
+fn redact_bearer_tokens(input: &str) -> String {
+    let lower = input.to_ascii_lowercase();
+    let mut out = String::with_capacity(input.len());
+    let mut pos = 0;
+
+    while let Some(rel) = lower[pos..].find("bearer ") {
+        let start = pos + rel;
+        out.push_str(&input[pos..start]);
+        out.push_str(&input[start..start + 7]);
+
+        let mut ws_end = start + 7;
+        while ws_end < input.len() && input.as_bytes()[ws_end].is_ascii_whitespace() {
+            ws_end += 1;
+        }
+        out.push_str(&input[start + 7..ws_end]);
+
+        let rest = &input[ws_end..];
+        let token_len = rest
+            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | '}' | ')' | ';'))
+            .unwrap_or(rest.len());
+
+        if token_len > 0 {
+            out.push_str("[REDACTED]");
+            pos = ws_end + token_len;
+        } else {
+            pos = ws_end;
+        }
+    }
+
+    out.push_str(&input[pos..]);
+    out
+}
+
+fn extract_error_detail(body: &str, api_key: Option<&str>) -> String {
+    const MAX_DETAIL_BYTES: usize = 300;
+    let raw = if let Ok(json) = serde_json::from_str::<serde_json::Value>(body) {
+        json.get("error")
+            .and_then(|e| e.get("message"))
+            .and_then(|m| m.as_str())
+            .or_else(|| json.get("message").and_then(|m| m.as_str()))
+            .or_else(|| json.get("msg").and_then(|m| m.as_str()))
+            .or_else(|| json.get("error").and_then(|e| e.as_str()))
+            .unwrap_or_else(|| body.trim())
+            .trim()
+            .to_string()
+    } else {
+        body.trim().to_string()
+    };
+
+    let sanitized = redact_secrets(&raw, api_key);
+    if sanitized.len() <= MAX_DETAIL_BYTES {
+        return sanitized;
+    }
+
+    let mut cut = MAX_DETAIL_BYTES;
+    while cut > 0 && !sanitized.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    format!("{}...", &sanitized[..cut])
+}
+
+/// Format an API HTTP failure for display without leaking API keys or Bearer tokens.
+fn sanitize_and_format_api_error(
+    provider_type: AiProviderType,
+    status: reqwest::StatusCode,
+    body: &str,
+    api_key: Option<&str>,
+) -> String {
+    let detail = extract_error_detail(body, api_key);
+    let detail_suffix = if detail.is_empty() {
+        String::new()
+    } else {
+        format!(" Details: {}", detail)
+    };
+    let name = provider_type.display_name();
+
+    match status.as_u16() {
+        401 | 403 => {
+            if provider_type == AiProviderType::Zai {
+                format!(
+                    "Authentication failed for {} (HTTP {}): invalid API key or key incompatible with the selected Z.AI billing mode (Standard vs Coding Plan).{}",
+                    name,
+                    status.as_u16(),
+                    detail_suffix
+                )
+            } else {
+                format!(
+                    "Authentication failed for {} (HTTP {}): invalid or unauthorized API key.{}",
+                    name,
+                    status.as_u16(),
+                    detail_suffix
+                )
+            }
+        }
+        402 => format!(
+            "Insufficient balance or billing issue for {} (HTTP 402): please check your account balance or plan.{}",
+            name, detail_suffix
+        ),
+        429 => format!("Quota or rate limit exceeded for {} (HTTP 429).{}", name, detail_suffix),
+        _ => {
+            if detail.is_empty() {
+                format!("API error for {} (HTTP {})", name, status)
+            } else {
+                format!("API error for {} (HTTP {}): {}", name, status, detail)
+            }
+        }
     }
 }
 
@@ -122,63 +311,40 @@ impl AiProvider for OpenAiCompatibleProvider {
         self.probe().await.0
     }
 
+    async fn test_connection(&self) -> Result<bool, String> {
+        if self.provider_type.requires_api_key() && self.api_key.is_none() {
+            *self.probe_cache.lock().await = Some((Instant::now(), false, Vec::new()));
+            return Ok(false);
+        }
+
+        match self.fetch_models(Duration::from_secs(5)).await {
+            Ok(models) => {
+                *self.probe_cache.lock().await = Some((Instant::now(), true, models));
+                Ok(true)
+            }
+            Err(err) => {
+                *self.probe_cache.lock().await = Some((Instant::now(), false, Vec::new()));
+                Err(err)
+            }
+        }
+    }
+
     async fn list_models(&self) -> Result<Vec<String>, String> {
         if self.provider_type.requires_api_key() && self.api_key.is_none() {
             return Ok(Vec::new());
         }
 
-        let mut request = self
-            .client
-            .get(self.models_url())
-            .timeout(Duration::from_secs(10));
-
-        if let Some(key) = &self.api_key {
-            request = request.header("Authorization", format!("Bearer {}", key));
-        }
-
-        let response = request
-            .send()
-            .await
-            .map_err(|e| format!("Failed to connect: {}", e))?;
-
-        if !response.status().is_success() {
-            return Err(format!("API returned error: {}", response.status()));
-        }
-
-        let models: ModelsResponse = response
-            .json()
-            .await
-            .map_err(|e| format!("Failed to parse response: {}", e))?;
-
-        Ok(Self::sort_model_ids(models))
+        self.fetch_models(Duration::from_secs(10)).await
     }
 
     async fn probe(&self) -> (bool, Vec<String>) {
-        if self.provider_type.requires_api_key() && self.api_key.is_none() {
-            let result = (false, Vec::new());
-            *self.probe_cache.lock().await = Some((Instant::now(), result.0, result.1.clone()));
-            return result;
-        }
-
-        let mut request = self
-            .client
-            .get(self.models_url())
-            .timeout(Duration::from_secs(5));
-
-        if let Some(key) = &self.api_key {
-            request = request.header("Authorization", format!("Bearer {}", key));
-        }
-
-        let result = match request.send().await {
-            Ok(response) if response.status().is_success() => {
-                let models = response
-                    .json::<ModelsResponse>()
-                    .await
-                    .map(Self::sort_model_ids)
-                    .unwrap_or_default();
-                (true, models)
+        let result = if self.provider_type.requires_api_key() && self.api_key.is_none() {
+            (false, Vec::new())
+        } else {
+            match self.fetch_models(Duration::from_secs(5)).await {
+                Ok(models) => (true, models),
+                Err(_) => (false, Vec::new()),
             }
-            _ => (false, Vec::new()),
         };
 
         *self.probe_cache.lock().await = Some((Instant::now(), result.0, result.1.clone()));
@@ -238,21 +404,30 @@ impl AiProvider for OpenAiCompatibleProvider {
             request = request.header("Authorization", format!("Bearer {}", key));
         }
 
-        let response = request
-            .send()
-            .await
-            .map_err(|e| format!("Failed to connect: {}", e))?;
+        let response = request.send().await.map_err(|e| {
+            format!(
+                "Failed to connect: {}",
+                redact_secrets(&e.to_string(), self.api_key.as_deref())
+            )
+        })?;
 
         if !response.status().is_success() {
             let status = response.status();
             let body = response.text().await.unwrap_or_default();
-            return Err(format!("API error ({}): {}", status, body));
+            return Err(sanitize_and_format_api_error(
+                self.provider_type,
+                status,
+                &body,
+                self.api_key.as_deref(),
+            ));
         }
 
-        let result: ChatCompletionResponse = response
-            .json()
-            .await
-            .map_err(|e| format!("Failed to parse response: {}", e))?;
+        let result: ChatCompletionResponse = response.json().await.map_err(|e| {
+            format!(
+                "Failed to parse response: {}",
+                redact_secrets(&e.to_string(), self.api_key.as_deref())
+            )
+        })?;
 
         let content = result
             .choices
@@ -301,21 +476,30 @@ impl AiProvider for OpenAiCompatibleProvider {
             request = request.header("Authorization", format!("Bearer {}", key));
         }
 
-        let response = request
-            .send()
-            .await
-            .map_err(|e| format!("Failed to connect: {}", e))?;
+        let response = request.send().await.map_err(|e| {
+            format!(
+                "Failed to connect: {}",
+                redact_secrets(&e.to_string(), self.api_key.as_deref())
+            )
+        })?;
 
         if !response.status().is_success() {
             let status = response.status();
             let body = response.text().await.unwrap_or_default();
-            return Err(format!("API error ({}): {}", status, body));
+            return Err(sanitize_and_format_api_error(
+                self.provider_type,
+                status,
+                &body,
+                self.api_key.as_deref(),
+            ));
         }
 
-        let result: ChatCompletionResponse = response
-            .json()
-            .await
-            .map_err(|e| format!("Failed to parse response: {}", e))?;
+        let result: ChatCompletionResponse = response.json().await.map_err(|e| {
+            format!(
+                "Failed to parse response: {}",
+                redact_secrets(&e.to_string(), self.api_key.as_deref())
+            )
+        })?;
 
         result
             .choices
@@ -405,5 +589,254 @@ mod tests {
         let result = parse_commit_message(text).unwrap();
         assert_eq!(result.summary, "feat: add authentication");
         assert!(result.body.is_some());
+    }
+
+    #[test]
+    fn test_sort_model_ids_per_provider() {
+        let deepseek_models = ModelsResponse {
+            data: vec![
+                ModelInfo {
+                    id: "deepseek-chat".to_string(),
+                },
+                ModelInfo {
+                    id: "deepseek-v4-pro".to_string(),
+                },
+                ModelInfo {
+                    id: "deepseek-reasoner".to_string(),
+                },
+                ModelInfo {
+                    id: "deepseek-flash".to_string(),
+                },
+            ],
+        };
+        assert_eq!(
+            OpenAiCompatibleProvider::sort_model_ids(AiProviderType::Deepseek, deepseek_models),
+            vec![
+                "deepseek-flash",
+                "deepseek-v4-pro",
+                "deepseek-chat",
+                "deepseek-reasoner"
+            ]
+        );
+
+        let zai_models = ModelsResponse {
+            data: vec![
+                ModelInfo {
+                    id: "cogview-3".to_string(),
+                },
+                ModelInfo {
+                    id: "glm-4.5".to_string(),
+                },
+                ModelInfo {
+                    id: "glm-4-plus".to_string(),
+                },
+            ],
+        };
+        assert_eq!(
+            OpenAiCompatibleProvider::sort_model_ids(AiProviderType::Zai, zai_models),
+            vec!["glm-4-plus", "glm-4.5", "cogview-3"]
+        );
+
+        let openai_models = ModelsResponse {
+            data: vec![
+                ModelInfo {
+                    id: "o1-mini".to_string(),
+                },
+                ModelInfo {
+                    id: "gpt-4o".to_string(),
+                },
+                ModelInfo {
+                    id: "gpt-3.5-turbo".to_string(),
+                },
+            ],
+        };
+        assert_eq!(
+            OpenAiCompatibleProvider::sort_model_ids(AiProviderType::OpenAi, openai_models),
+            vec!["gpt-3.5-turbo", "gpt-4o", "o1-mini"]
+        );
+    }
+
+    #[test]
+    fn test_sanitize_api_error_redacts_secrets_and_classifies_statuses() {
+        let secret = "sk-deepseek-super-secret-123";
+        let body_401 = format!(
+            r#"{{"error":{{"message":"Invalid token: {} with header Authorization: Bearer other-secret-456"}}}}"#,
+            secret
+        );
+        let msg_401 = sanitize_and_format_api_error(
+            AiProviderType::Deepseek,
+            reqwest::StatusCode::UNAUTHORIZED,
+            &body_401,
+            Some(secret),
+        );
+        assert!(msg_401.contains("Authentication failed"));
+        assert!(msg_401.contains("401"));
+        assert!(!msg_401.contains(secret));
+        assert!(!msg_401.contains("other-secret-456"));
+        assert!(msg_401.contains("[REDACTED]"));
+
+        let zai_401 = sanitize_and_format_api_error(
+            AiProviderType::Zai,
+            reqwest::StatusCode::UNAUTHORIZED,
+            r#"{"error":{"message":"Authentication failed"}}"#,
+            Some("zai-secret"),
+        );
+        assert!(zai_401.contains("billing mode"));
+
+        let msg_402 = sanitize_and_format_api_error(
+            AiProviderType::Deepseek,
+            reqwest::StatusCode::PAYMENT_REQUIRED,
+            r#"{"error":{"message":"Insufficient Balance"}}"#,
+            Some(secret),
+        );
+        assert!(msg_402.contains("Insufficient balance"));
+        assert!(msg_402.contains("402"));
+        assert!(!msg_402.contains(secret));
+
+        let msg_429 = sanitize_and_format_api_error(
+            AiProviderType::Zai,
+            reqwest::StatusCode::TOO_MANY_REQUESTS,
+            r#"{"error":{"message":"Quota exceeded for Bearer secret-in-429"}}"#,
+            Some(secret),
+        );
+        assert!(msg_429.contains("Quota or rate limit exceeded"));
+        assert!(msg_429.contains("429"));
+        assert!(!msg_429.contains("secret-in-429"));
+        assert!(msg_429.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn test_sanitize_api_error_redacts_key_crossing_truncation_boundary() {
+        let secret = "sk-deepseek-boundary-secret-987654321";
+        let prefix = "x".repeat(290);
+        let body = format!(
+            r#"{{"error":{{"message":"{}{} trailing text"}}}}"#,
+            prefix, secret
+        );
+        let msg = sanitize_and_format_api_error(
+            AiProviderType::Deepseek,
+            reqwest::StatusCode::UNAUTHORIZED,
+            &body,
+            Some(secret),
+        );
+        assert!(!msg.contains("sk-deepseek"));
+        assert!(!msg.contains("boundary-secret"));
+        assert!(msg.contains("[REDACTED]"));
+    }
+
+    async fn spawn_mock_http_server(
+        responses: Vec<(&'static str, String)>,
+    ) -> (String, tokio::task::JoinHandle<()>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            for (status, body) in responses {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let _ = stream.read(&mut buf).await;
+                let reply = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                stream.write_all(reply.as_bytes()).await.unwrap();
+            }
+        });
+        (format!("http://{}", addr), handle)
+    }
+
+    #[tokio::test]
+    async fn test_connection_propagates_sanitized_error_and_updates_cache() {
+        let secret = "sk-test-leak-check-999";
+        let (endpoint, handle) = spawn_mock_http_server(vec![(
+            "402 Payment Required",
+            format!(
+                r#"{{"error":{{"message":"Insufficient balance for key {} / Bearer bearer-leak-111"}}}}"#,
+                secret
+            ),
+        )])
+        .await;
+
+        let provider = OpenAiCompatibleProvider::new(
+            AiProviderType::Deepseek,
+            "DeepSeek".to_string(),
+            endpoint,
+            Some(secret.to_string()),
+        );
+
+        let err = provider.test_connection().await.unwrap_err();
+        assert!(err.contains("Insufficient balance"));
+        assert!(err.contains("402"));
+        assert!(!err.contains(secret));
+        assert!(!err.contains("bearer-leak-111"));
+        assert!(err.contains("[REDACTED]"));
+        assert_eq!(provider.cached_probe().await, Some((false, Vec::new())));
+
+        handle.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_connection_without_api_key_returns_false_and_updates_cache() {
+        let provider = OpenAiCompatibleProvider::new(
+            AiProviderType::Zai,
+            "Z.AI".to_string(),
+            "http://127.0.0.1:1".to_string(),
+            None,
+        );
+
+        assert!(!provider.test_connection().await.unwrap());
+        assert_eq!(provider.cached_probe().await, Some((false, Vec::new())));
+    }
+
+    #[tokio::test]
+    async fn test_models_and_chat_against_mock_server() {
+        let secret = "zai-key-123";
+        let (endpoint, handle) = spawn_mock_http_server(vec![
+            (
+                "200 OK",
+                r#"{"data":[{"id":"other-model"},{"id":"glm-4.5"}]}"#.to_string(),
+            ),
+            (
+                "200 OK",
+                r#"{"choices":[{"message":{"content":"feat: support zai"}}]}"#.to_string(),
+            ),
+            (
+                "429 Too Many Requests",
+                format!(
+                    r#"{{"error":{{"message":"Rate limit hit for {}"}}}}"#,
+                    secret
+                ),
+            ),
+        ])
+        .await;
+
+        let provider = OpenAiCompatibleProvider::new(
+            AiProviderType::Zai,
+            "Z.AI".to_string(),
+            endpoint,
+            Some(secret.to_string()),
+        );
+
+        let models = provider.list_models().await.unwrap();
+        assert_eq!(models, vec!["glm-4.5", "other-model"]);
+
+        let commit = provider
+            .generate_commit_message("diff --git a/a b/a", None)
+            .await
+            .unwrap();
+        assert_eq!(commit.summary, "feat: support zai");
+
+        let chat_err = provider
+            .generate_text("sys", "user", Some("glm-4.5"), Some(64))
+            .await
+            .unwrap_err();
+        assert!(chat_err.contains("429"));
+        assert!(!chat_err.contains(secret));
+        assert!(chat_err.contains("[REDACTED]"));
+
+        handle.await.unwrap();
     }
 }

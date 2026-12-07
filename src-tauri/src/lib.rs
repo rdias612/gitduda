@@ -739,6 +739,7 @@ pub fn run() {
             commands::ai::get_active_ai_provider,
             commands::ai::set_ai_provider,
             commands::ai::set_ai_api_key,
+            commands::ai::set_ai_billing_mode,
             commands::ai::set_ai_model,
             commands::ai::get_ai_commit_prompt,
             commands::ai::set_ai_commit_prompt,

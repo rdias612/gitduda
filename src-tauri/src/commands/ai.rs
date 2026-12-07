@@ -9,7 +9,7 @@ use crate::services::ai::{
     AiState, AiTaskRoute, AiTaskTier, AiUnavailable, AnalysisFinding, CommitSplitSuggestion,
     ConflictExplanation, ConflictResolutionSuggestion, FindingCategory, GeneratedChangelog,
     GeneratedCommitMessage, GeneratedPrDescription, ReflogMatch, RiskLevel, Severity,
-    StagedAnalysis, CHANGELOG_PROMPT, COMMIT_SPLIT_PROMPT, CONFLICT_EXPLAIN_PROMPT,
+    StagedAnalysis, ZaiBillingMode, CHANGELOG_PROMPT, COMMIT_SPLIT_PROMPT, CONFLICT_EXPLAIN_PROMPT,
     CONFLICT_RESOLUTION_PROMPT, MAX_CHANGELOG_BYTES, MAX_CONFLICT_CONTEXT_BYTES, MAX_DIFF_BYTES,
     PR_DESCRIPTION_PROMPT, RECOMPOSE_PROMPT, REFLOG_MATCH_PROMPT, VIBE_CHECK_PROMPT,
 };
@@ -80,6 +80,19 @@ pub async fn set_ai_api_key(
         .map_err(GitdudaError::OperationFailed)
 }
 
+/// Set the billing mode for Z.AI
+#[command]
+pub async fn set_ai_billing_mode(
+    state: State<'_, AiState>,
+    provider_type: AiProviderType,
+    billing_mode: ZaiBillingMode,
+) -> Result<()> {
+    let mut service = state.write().await;
+    service
+        .set_billing_mode(provider_type, billing_mode)
+        .map_err(GitdudaError::OperationFailed)
+}
+
 /// Set the model for a provider
 #[command]
 pub async fn set_ai_model(
@@ -137,7 +150,10 @@ pub async fn test_ai_provider(
     };
 
     provider.invalidate_cache().await;
-    Ok(provider.is_available().await)
+    provider
+        .test_connection()
+        .await
+        .map_err(GitdudaError::OperationFailed)
 }
 
 /// Auto-detect available local AI providers (Ollama, LM Studio)

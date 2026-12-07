@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
-use config::{api_key_account, ConfigLoadError, KeyringSecretStore, SecretStore};
+use config::{api_key_account_for, ConfigLoadError, KeyringSecretStore, SecretStore};
 pub use config::{AiConfig, AiTaskRoute, AiTaskTier, ProviderSettings, ZaiBillingMode};
 pub use ledger::{AiLedger, AiLedgerEntry, AiPrivacySummary, NewAiLedgerEntry};
 pub use providers::{
@@ -212,6 +212,11 @@ pub trait AiProvider: Send + Sync {
 
     /// Check if the provider is available (e.g., service is running)
     async fn is_available(&self) -> bool;
+
+    /// Test provider connectivity, returning a detailed error when the check fails.
+    async fn test_connection(&self) -> Result<bool, String> {
+        Ok(self.is_available().await)
+    }
 
     /// List available models from the provider
     async fn list_models(&self) -> Result<Vec<String>, String>;
@@ -724,9 +729,7 @@ impl AiService {
             .get(&provider_type)
             .cloned()
             .unwrap_or_default();
-        let endpoint = settings
-            .endpoint
-            .unwrap_or_else(|| provider_type.default_endpoint().to_string());
+        let endpoint = self.endpoint_for(provider_type);
 
         match provider_type {
             AiProviderType::Ollama => Arc::new(OllamaProvider::new(endpoint)),
@@ -792,11 +795,18 @@ impl AiService {
 
     /// The endpoint a provider would be contacted on.
     pub fn endpoint_for(&self, provider_type: AiProviderType) -> String {
-        self.config
-            .providers
-            .get(&provider_type)
-            .and_then(|s| s.endpoint.clone())
-            .unwrap_or_else(|| provider_type.default_endpoint().to_string())
+        let settings = self.config.providers.get(&provider_type);
+        if let Some(custom) = settings.and_then(|s| s.endpoint.clone()) {
+            return custom;
+        }
+        if provider_type == AiProviderType::Zai {
+            return settings
+                .and_then(|s| s.billing_mode)
+                .unwrap_or_default()
+                .endpoint()
+                .to_string();
+        }
+        provider_type.default_endpoint().to_string()
     }
 
     /// Whether a request to `provider_type` is permitted by the security
@@ -827,7 +837,12 @@ impl AiService {
                     || ep.starts_with("https://127.0.0.1")
                     || ep.starts_with("https://[::1]")
             }
-            _ => false,
+            AiProviderType::OpenAi
+            | AiProviderType::Anthropic
+            | AiProviderType::GithubCopilot
+            | AiProviderType::GoogleGemini
+            | AiProviderType::Deepseek
+            | AiProviderType::Zai => false,
         }
     }
 
@@ -934,9 +949,7 @@ impl AiService {
                 } else {
                     None
                 },
-                endpoint: settings
-                    .and_then(|s| s.endpoint.clone())
-                    .unwrap_or_else(|| provider_type.default_endpoint().to_string()),
+                endpoint: self.endpoint_for(provider_type),
                 selected_model: settings.and_then(|s| s.model.clone()),
                 executable_path: settings.and_then(|s| s.executable_path.clone()),
                 billing_mode: if provider_type == AiProviderType::Zai {
@@ -979,7 +992,12 @@ impl AiService {
         let has_key = api_key.is_some();
 
         // Keyring first: if it fails, nothing changes and the error is surfaced.
-        let account = api_key_account(provider_type);
+        let current_billing_mode = self
+            .config
+            .providers
+            .get(&provider_type)
+            .and_then(|s| s.billing_mode);
+        let account = api_key_account_for(provider_type, current_billing_mode);
         match &api_key {
             Some(key) => self.secrets.set(&account, key),
             None => self.secrets.delete(&account),
@@ -997,6 +1015,59 @@ impl AiService {
 
         // Rebuild only the edited provider to preserve unrelated provider caches
         self.reinit_provider(provider_type);
+        self.save_config()
+    }
+
+    /// Set billing mode for Z.AI, switching endpoints and isolating keyring accounts per mode.
+    pub fn set_billing_mode(
+        &mut self,
+        provider_type: AiProviderType,
+        billing_mode: ZaiBillingMode,
+    ) -> Result<(), String> {
+        self.ensure_config_save_allowed()?;
+        if provider_type != AiProviderType::Zai {
+            return Err(format!(
+                "Billing mode is only supported for Z.AI, not {}",
+                provider_type.display_name()
+            ));
+        }
+
+        let account = api_key_account_for(AiProviderType::Zai, Some(billing_mode));
+        let reloaded_key = match self.secrets.get(&account) {
+            Ok(key) => {
+                self.config.key_errors.remove(&AiProviderType::Zai);
+                key.filter(|k| !k.trim().is_empty())
+            }
+            Err(err) => {
+                self.config.key_errors.insert(
+                    AiProviderType::Zai,
+                    format!(
+                        "Failed to read the {} API key from the OS keyring: {}",
+                        account, err
+                    ),
+                );
+                None
+            }
+        };
+
+        let settings = self
+            .config
+            .providers
+            .entry(AiProviderType::Zai)
+            .or_default();
+        settings.billing_mode = Some(billing_mode);
+        if let Some(ep) = settings.endpoint.as_deref() {
+            let trimmed = ep.trim_end_matches('/');
+            if trimmed == ZaiBillingMode::Standard.endpoint()
+                || trimmed == ZaiBillingMode::CodingPlan.endpoint()
+            {
+                settings.endpoint = None;
+            }
+        }
+        // Never reuse the previous billing mode's in-memory API key.
+        settings.api_key = reloaded_key;
+
+        self.reinit_provider(AiProviderType::Zai);
         self.save_config()
     }
 
@@ -1233,7 +1304,7 @@ impl AiService {
             .ok_or_else(|| format!("Provider {:?} not found", provider_type))?;
 
         provider.invalidate_cache().await;
-        Ok(provider.is_available().await)
+        provider.test_connection().await
     }
 
     /// Generate a commit message using the active (or `FastText` tier) provider
@@ -2641,6 +2712,315 @@ rl.on('line', (line) => {
             assert!(service.get_commit_prompt().is_none());
             let reloaded = AiConfig::load_with(dir.path(), store.as_ref()).unwrap();
             assert!(reloaded.commit_prompt.is_none());
+        }
+
+        #[tokio::test]
+        async fn zai_billing_mode_switches_endpoint_and_isolates_keyring_keys() {
+            let _policy = no_policy();
+            let dir = tempfile::tempdir().unwrap();
+            let store = Arc::new(MemorySecretStore::default());
+            let mut service = store_service(&dir, &store);
+
+            // Standard mode is default; saving a key stores under api-key:zai:standard.
+            assert_eq!(
+                service.endpoint_for(AiProviderType::Zai),
+                ZaiBillingMode::Standard.endpoint()
+            );
+            service
+                .set_api_key(AiProviderType::Zai, Some("std-key".to_string()))
+                .unwrap();
+            assert_eq!(
+                store
+                    .secrets
+                    .lock()
+                    .unwrap()
+                    .get("api-key:zai:standard")
+                    .map(String::as_str),
+                Some("std-key")
+            );
+
+            // Switching to CodingPlan must NOT reuse std-key in memory or keyring.
+            service
+                .set_billing_mode(AiProviderType::Zai, ZaiBillingMode::CodingPlan)
+                .unwrap();
+            assert_eq!(
+                service.endpoint_for(AiProviderType::Zai),
+                ZaiBillingMode::CodingPlan.endpoint()
+            );
+            assert!(service.config.providers[&AiProviderType::Zai]
+                .api_key
+                .is_none());
+
+            let snapshot = service.get_providers_snapshot().await;
+            let zai_info = snapshot
+                .iter()
+                .find(|p| p.provider_type == AiProviderType::Zai)
+                .unwrap();
+            assert_eq!(zai_info.billing_mode, Some(ZaiBillingMode::CodingPlan));
+            assert_eq!(zai_info.endpoint, ZaiBillingMode::CodingPlan.endpoint());
+            assert!(!zai_info.has_api_key);
+
+            // Saving CodingPlan key writes to api-key:zai:coding_plan without touching standard.
+            service
+                .set_api_key(AiProviderType::Zai, Some("coding-key".to_string()))
+                .unwrap();
+            {
+                let secrets = store.secrets.lock().unwrap();
+                assert_eq!(
+                    secrets.get("api-key:zai:standard").map(String::as_str),
+                    Some("std-key")
+                );
+                assert_eq!(
+                    secrets.get("api-key:zai:coding_plan").map(String::as_str),
+                    Some("coding-key")
+                );
+            }
+
+            // Switching back to Standard reloads std-key and restores Standard endpoint.
+            service
+                .set_billing_mode(AiProviderType::Zai, ZaiBillingMode::Standard)
+                .unwrap();
+            assert_eq!(
+                service.endpoint_for(AiProviderType::Zai),
+                ZaiBillingMode::Standard.endpoint()
+            );
+            assert_eq!(
+                service.config.providers[&AiProviderType::Zai]
+                    .api_key
+                    .as_deref(),
+                Some("std-key")
+            );
+
+            // Clearing key only deletes the active mode's keyring entry.
+            service.set_api_key(AiProviderType::Zai, None).unwrap();
+            {
+                let secrets = store.secrets.lock().unwrap();
+                assert!(!secrets.contains_key("api-key:zai:standard"));
+                assert_eq!(
+                    secrets.get("api-key:zai:coding_plan").map(String::as_str),
+                    Some("coding-key")
+                );
+            }
+        }
+
+        #[test]
+        fn set_billing_mode_rejects_non_zai_and_blocks_on_secret_error() {
+            let dir = tempfile::tempdir().unwrap();
+            let store = Arc::new(MemorySecretStore::default());
+            let mut service = store_service(&dir, &store);
+
+            let non_zai = service
+                .set_billing_mode(AiProviderType::Deepseek, ZaiBillingMode::CodingPlan)
+                .unwrap_err();
+            assert!(non_zai.contains("Z.AI"));
+
+            // Simulate legacy secret_error blocking config mutations.
+            let legacy = r#"{"activeProvider":"zai","providers":{"zai":{"enabled":true,"apiKey":"legacy-zai-key"}}}"#;
+            let blocked_dir = tempfile::tempdir().unwrap();
+            std::fs::write(blocked_dir.path().join("ai_config.json"), legacy).unwrap();
+            let failing_store = Arc::new(MemorySecretStore::default());
+            failing_store.fail.store(true, Ordering::SeqCst);
+            let mut blocked_service = store_service(&blocked_dir, &failing_store);
+
+            assert!(blocked_service
+                .set_billing_mode(AiProviderType::Zai, ZaiBillingMode::CodingPlan)
+                .is_err());
+            assert_eq!(
+                std::fs::read_to_string(blocked_dir.path().join("ai_config.json")).unwrap(),
+                legacy
+            );
+        }
+
+        #[test]
+        fn set_billing_mode_clears_default_mode_endpoint_but_keeps_custom_endpoint() {
+            let dir = tempfile::tempdir().unwrap();
+            let store = Arc::new(MemorySecretStore::default());
+            let mut service = store_service(&dir, &store);
+
+            service
+                .set_endpoint(
+                    AiProviderType::Zai,
+                    Some(ZaiBillingMode::Standard.endpoint().to_string()),
+                )
+                .unwrap();
+            service
+                .set_billing_mode(AiProviderType::Zai, ZaiBillingMode::CodingPlan)
+                .unwrap();
+            assert!(service.config.providers[&AiProviderType::Zai]
+                .endpoint
+                .is_none());
+            assert_eq!(
+                service.endpoint_for(AiProviderType::Zai),
+                ZaiBillingMode::CodingPlan.endpoint()
+            );
+
+            // Custom proxy endpoint should not be overwritten by billing mode switches.
+            service
+                .set_endpoint(
+                    AiProviderType::Zai,
+                    Some("https://proxy.example.test/v4".to_string()),
+                )
+                .unwrap();
+            service
+                .set_billing_mode(AiProviderType::Zai, ZaiBillingMode::Standard)
+                .unwrap();
+            assert_eq!(
+                service.endpoint_for(AiProviderType::Zai),
+                "https://proxy.example.test/v4"
+            );
+        }
+
+        #[tokio::test]
+        async fn deepseek_and_zai_respect_offline_mode_and_remote_allowlist() {
+            let dir = tempfile::tempdir().unwrap();
+            let store = Arc::new(MemorySecretStore::default());
+            let mut service = store_service(&dir, &store);
+            service
+                .set_api_key(AiProviderType::Deepseek, Some("ds-key".to_string()))
+                .unwrap();
+            service
+                .set_api_key(AiProviderType::Zai, Some("zai-key".to_string()))
+                .unwrap();
+
+            // Offline mode blocks both DeepSeek and Z.AI.
+            {
+                let _offline = crate::services::security::test_support::offline();
+                assert!(!service.provider_network_allowed(AiProviderType::Deepseek));
+                assert!(!service.provider_network_allowed(AiProviderType::Zai));
+                let ds_endpoint = service.endpoint_for(AiProviderType::Deepseek);
+                let zai_endpoint = service.endpoint_for(AiProviderType::Zai);
+                assert!(crate::services::security::guard_endpoint(&ds_endpoint).is_err());
+                assert!(crate::services::security::guard_endpoint(&zai_endpoint).is_err());
+
+                service
+                    .set_active_provider(AiProviderType::Deepseek)
+                    .unwrap();
+                let err = service.resolve_provider().await.err().unwrap();
+                assert!(err.contains("offline") || err.contains("security"), "{err}");
+            }
+
+            // Allowlist permits only matching hosts.
+            {
+                let _allow =
+                    crate::services::security::test_support::allowlist(&["api.deepseek.com"]);
+                assert!(service.provider_network_allowed(AiProviderType::Deepseek));
+                assert!(!service.provider_network_allowed(AiProviderType::Zai));
+            }
+
+            {
+                let _allow = crate::services::security::test_support::allowlist(&["api.z.ai"]);
+                assert!(!service.provider_network_allowed(AiProviderType::Deepseek));
+                assert!(service.provider_network_allowed(AiProviderType::Zai));
+                service
+                    .set_billing_mode(AiProviderType::Zai, ZaiBillingMode::CodingPlan)
+                    .unwrap();
+                assert!(service.provider_network_allowed(AiProviderType::Zai));
+            }
+        }
+
+        #[tokio::test]
+        async fn deepseek_and_zai_are_marked_cloud_in_routing_and_ledger() {
+            struct CloudStub(AiProviderType);
+
+            #[async_trait]
+            impl AiProvider for CloudStub {
+                fn provider_type(&self) -> AiProviderType {
+                    self.0
+                }
+                fn name(&self) -> &str {
+                    self.0.display_name()
+                }
+                async fn is_available(&self) -> bool {
+                    true
+                }
+                async fn list_models(&self) -> Result<Vec<String>, String> {
+                    Ok(vec![self.0.default_model().to_string()])
+                }
+                async fn generate_commit_message(
+                    &self,
+                    _diff: &str,
+                    _model: Option<&str>,
+                ) -> Result<GeneratedCommitMessage, String> {
+                    Ok(GeneratedCommitMessage {
+                        summary: "feat: cloud".to_string(),
+                        body: None,
+                    })
+                }
+                async fn generate_text(
+                    &self,
+                    _system_prompt: &str,
+                    _user_prompt: &str,
+                    _model: Option<&str>,
+                    _max_tokens: Option<u32>,
+                ) -> Result<String, String> {
+                    Ok("cloud response".to_string())
+                }
+            }
+
+            let _policy = no_policy();
+            let dir = tempfile::tempdir().unwrap();
+            let store = Arc::new(MemorySecretStore::default());
+            let mut service = store_service(&dir, &store);
+
+            assert!(!service.is_local_provider(AiProviderType::Deepseek));
+            assert!(!service.is_local_provider(AiProviderType::Zai));
+
+            service.providers.insert(
+                AiProviderType::Deepseek,
+                Arc::new(CloudStub(AiProviderType::Deepseek)),
+            );
+            service.providers.insert(
+                AiProviderType::Zai,
+                Arc::new(CloudStub(AiProviderType::Zai)),
+            );
+            service
+                .set_active_provider(AiProviderType::Deepseek)
+                .unwrap();
+            service
+                .set_task_route(
+                    AiTaskTier::CodeReview,
+                    Some(AiTaskRoute {
+                        provider: AiProviderType::Zai,
+                        model: Some("glm-4.5".to_string()),
+                    }),
+                )
+                .unwrap();
+
+            let fast_badge = service
+                .active_route_info(Some(AiTaskTier::FastText))
+                .await
+                .unwrap();
+            assert_eq!(fast_badge.provider_type, AiProviderType::Deepseek);
+            assert!(!fast_badge.is_local);
+
+            let review_badge = service
+                .active_route_info(Some(AiTaskTier::CodeReview))
+                .await
+                .unwrap();
+            assert_eq!(review_badge.provider_type, AiProviderType::Zai);
+            assert!(!review_badge.is_local);
+
+            service
+                .generate_commit_message("diff --git a/x b/x".to_string())
+                .await
+                .unwrap();
+            service
+                .generate_text_for_feature(
+                    "code_review",
+                    AiTaskTier::CodeReview,
+                    "sys",
+                    "user",
+                    Some(64),
+                )
+                .await
+                .unwrap();
+
+            let entries = service.get_ledger();
+            assert_eq!(entries.len(), 2);
+            assert_eq!(entries[0].provider_type, AiProviderType::Zai);
+            assert!(!entries[0].is_local);
+            assert_eq!(entries[1].provider_type, AiProviderType::Deepseek);
+            assert!(!entries[1].is_local);
         }
     }
 }
