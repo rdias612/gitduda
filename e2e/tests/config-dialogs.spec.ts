@@ -58,9 +58,7 @@ async function installStatefulConfigMock(page: Page, seed: StatefulConfigSeed = 
     const globalSettings: Record<string, string> = { ...(initial.globalSettings ?? {}) }
     const localSettings: Record<string, Record<string, string>> = { ...(initial.localSettings ?? {}) }
     const globalAliases: Array<{ name: string; command: string }> = [...(initial.globalAliases ?? [])]
-    const localAliases: Record<string, Array<{ name: string; command: string }>> = Object.fromEntries(
-      Object.entries(initial.localAliases ?? {}).map(([repo, list]) => [repo, [...list]]),
-    )
+    const localAliases: Record<string, Array<{ name: string; command: string }>> = Object.fromEntries(Object.entries(initial.localAliases ?? {}).map(([repo, list]) => [repo, [...list]]))
     const knownKeys = ['core.autocrlf', 'push.default', 'pull.rebase', 'core.editor']
 
     internals.invoke = async (command: string, rawArgs?: unknown) => {

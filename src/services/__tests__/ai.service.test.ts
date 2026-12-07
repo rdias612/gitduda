@@ -1,5 +1,18 @@
 import { expect } from '@open-wc/testing'
-import { getAiUnavailableReason, getProviderDisplayName, isCloudAiProvider, PROVIDER_DEFAULT_ENDPOINTS, providerRequiresApiKey, setAiBillingMode, suggestConflictResolution, type AiProviderInfo, type AiProviderType, type ConflictResolutionSuggestion, type GeneratedCommitMessage, type ZaiBillingMode } from '../ai.service.ts'
+import {
+  getAiUnavailableReason,
+  getProviderDisplayName,
+  isCloudAiProvider,
+  PROVIDER_DEFAULT_ENDPOINTS,
+  providerRequiresApiKey,
+  setAiBillingMode,
+  suggestConflictResolution,
+  type AiProviderInfo,
+  type AiProviderType,
+  type ConflictResolutionSuggestion,
+  type GeneratedCommitMessage,
+  type ZaiBillingMode,
+} from '../ai.service.ts'
 
 // Mock Tauri API
 const mockResults: Record<string, unknown> = {

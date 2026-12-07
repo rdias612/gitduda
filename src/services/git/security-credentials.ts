@@ -217,15 +217,7 @@ export async function deleteSshKey(keyName: string, force?: boolean): Promise<Co
   return invokeCommand<void>('delete_ssh_key', { keyName, force })
 }
 
-export type EffectiveCredentialSource =
-  | 'manual-core-ssh-command'
-  | 'repo-override-key'
-  | 'profile-ssh-key'
-  | 'ssh-config'
-  | 'ssh-agent'
-  | 'default-key'
-  | 'https-profile-token'
-  | 'none'
+export type EffectiveCredentialSource = 'manual-core-ssh-command' | 'repo-override-key' | 'profile-ssh-key' | 'ssh-config' | 'ssh-agent' | 'default-key' | 'https-profile-token' | 'none'
 
 export type TransportDecisionReason =
   | 'explicitSshOnlyPolicy'
@@ -282,11 +274,7 @@ export interface RemoteTransportUsedEvent {
  * Inspect effective transport, credential source, SSH config details, and
  * safe SSH/HTTPS conversion URLs for a repository remote (100% read-only local).
  */
-export async function inspectRemoteTransport(
-  repoPath: string,
-  remoteName: string,
-  hasProfileToken?: boolean,
-): Promise<CommandResult<RemoteTransportResolution>> {
+export async function inspectRemoteTransport(repoPath: string, remoteName: string, hasProfileToken?: boolean): Promise<CommandResult<RemoteTransportResolution>> {
   return invokeCommand<RemoteTransportResolution>('inspect_remote_transport', {
     repoPath,
     remoteName,

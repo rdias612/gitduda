@@ -5,19 +5,13 @@
 
 import { css, html, nothing } from 'lit'
 import { customElement, state } from 'lit/decorators.js'
-import { showConfirm } from '../../services/dialog.service.ts'
 import { hasAccountToken } from '../../services/credential.service.ts'
+import { showConfirm } from '../../services/dialog.service.ts'
 import * as gitService from '../../services/git.service.ts'
 import type { RemoteTransportResolution, SshKey } from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
 import * as unifiedProfileService from '../../services/unified-profile.service.ts'
-import {
-  getDefaultUnifiedProfile,
-  getRepositoryProfile,
-  selectDefaultGlobalAccount,
-  selectProfilePreferredAccount,
-  unifiedProfileStore,
-} from '../../stores/unified-profile.store.ts'
+import { getDefaultUnifiedProfile, getRepositoryProfile, selectDefaultGlobalAccount, selectProfilePreferredAccount, unifiedProfileStore } from '../../stores/unified-profile.store.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import type { Remote } from '../../types/git.types.ts'
 import type { IntegrationType, RemoteTransportPolicy } from '../../types/unified-profile.types.ts'
@@ -596,19 +590,12 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
    * write that is still landing in the closed repo's config.
    */
   protected override isCurrentRepoLoad(generation: number, targetRepoPath: string): boolean {
-    const activeRepo = this.open ? (this.pinnedRepoPath || this.repositoryPath) : this.repositoryPath
+    const activeRepo = this.open ? this.pinnedRepoPath || this.repositoryPath : this.repositoryPath
     return generation === this.loadGeneration && activeRepo === targetRepoPath
   }
 
   public get operationInFlight(): boolean {
-    return (
-      this.saving ||
-      this.savingTransport ||
-      this.convertingRemote !== null ||
-      this.pruningRemote !== null ||
-      this.removingRemote !== null ||
-      this.fetchingRemote !== null
-    )
+    return this.saving || this.savingTransport || this.convertingRemote !== null || this.pruningRemote !== null || this.removingRemote !== null || this.fetchingRemote !== null
   }
 
   override async updated(changedProps: Map<string, unknown>): Promise<void> {
@@ -642,11 +629,7 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
     this.error = null
 
     try {
-      const [remotesSettled, overrideSettled, sshKeysSettled] = await Promise.allSettled([
-        gitService.getRemotes(targetRepo),
-        unifiedProfileService.getRepoTransportOverride(targetRepo),
-        gitService.getSshKeys(),
-      ])
+      const [remotesSettled, overrideSettled, sshKeysSettled] = await Promise.allSettled([gitService.getRemotes(targetRepo), unifiedProfileService.getRepoTransportOverride(targetRepo), gitService.getSshKeys()])
       if (!this.isCurrentRepoLoad(gen, targetRepo) || (this.pinnedRepoPath && targetRepo !== this.pinnedRepoPath)) return
 
       if (remotesSettled.status === 'fulfilled') {
@@ -1029,9 +1012,7 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
     const provider = this.detectRemoteProvider(remote.url)
     if (!provider) return false
 
-    const account = profile
-      ? selectProfilePreferredAccount(profile.id, provider)
-      : selectDefaultGlobalAccount(provider)
+    const account = profile ? selectProfilePreferredAccount(profile.id, provider) : selectDefaultGlobalAccount(provider)
     if (!account) return false
 
     if (state.accountConnectionStatus[account.id]?.status === 'connected') {
@@ -1044,10 +1025,7 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
     }
   }
 
-  private async inspectRemotesInParallel(
-    targetRepo: string,
-    remotes: Remote[],
-  ): Promise<Record<string, RemoteTransportResolution>> {
+  private async inspectRemotesInParallel(targetRepo: string, remotes: Remote[]): Promise<Record<string, RemoteTransportResolution>> {
     const entries = await Promise.all(
       remotes.map(async remote => {
         try {
@@ -1124,21 +1102,13 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
           cssClass = 'https'
           break
         default:
-          label =
-            resolution.protocol === 'ssh'
-              ? 'SSH · Unconfigured'
-              : resolution.protocol === 'https'
-                ? 'HTTPS · No Token'
-                : 'Other'
+          label = resolution.protocol === 'ssh' ? 'SSH · Unconfigured' : resolution.protocol === 'https' ? 'HTTPS · No Token' : 'Other'
           cssClass = 'warn'
           break
       }
     }
 
-    const details: string[] = [
-      `Policy: ${this.formatPolicyLabel(resolution.policy)}`,
-      `Source: ${label}`,
-    ]
+    const details: string[] = [`Policy: ${this.formatPolicyLabel(resolution.policy)}`, `Source: ${label}`]
     if (resolution.sshHostDetails) {
       const { alias, hostname, port, user, proxyJump } = resolution.sshHostDetails
       const target = hostname ? `${hostname}${port ? `:${port}` : ''}` : ''
@@ -1163,11 +1133,7 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
     }
   }
 
-  private startConvertPreview(
-    remote: Remote,
-    resolution: RemoteTransportResolution,
-    direction: 'to-https' | 'to-ssh',
-  ): void {
+  private startConvertPreview(remote: Remote, resolution: RemoteTransportResolution, direction: 'to-https' | 'to-ssh'): void {
     const targetUrl = direction === 'to-https' ? resolution.canonicalHttpsUrl : resolution.suggestedSshUrl
     if (!targetUrl) return
     this.convertPreview = {
@@ -1201,10 +1167,7 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
         }
         await this.loadRemotes(targetRepo)
         this.dispatchRepoEvent('remotes-changed', targetRepo)
-        showToast(
-          `Converted remote "${remote.name}" to ${direction === 'to-https' ? 'HTTPS' : 'SSH'}`,
-          'success',
-        )
+        showToast(`Converted remote "${remote.name}" to ${direction === 'to-https' ? 'HTTPS' : 'SSH'}`, 'success')
       } else {
         showToast(`Failed to convert remote URL: ${result.error?.message ?? 'Unknown error'}`, 'error')
       }
@@ -1244,8 +1207,7 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
           <div>No remotes configured</div>
           <div style="font-size: var(--font-size-xs); margin-top: var(--spacing-xs);">Add a remote to push and pull changes</div>
         </div>
-        ${this.error ? html`<div class="error">${this.error}</div>` : nothing}
-        ${this.renderTransportPolicySection()}
+        ${this.error ? html`<div class="error">${this.error}</div>` : nothing} ${this.renderTransportPolicySection()}
       `
     }
 
@@ -1275,29 +1237,13 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
                 ${remote.pushUrl && remote.pushUrl !== remote.url ? html` <div class="remote-url" title="Push: ${remote.pushUrl}">Push: ${remote.pushUrl}</div> ` : nothing}
               </div>
               <div class="remote-actions">
-                ${canConvertToHttps
-                  ? html`
-                      <button
-                        class="convert-btn"
-                        title="Convert fetch URL to HTTPS"
-                        ?disabled=${this.convertingRemote !== null}
-                        @click=${() => this.startConvertPreview(remote, resolution!, 'to-https')}
-                      >
-                        → HTTPS
-                      </button>
-                    `
-                  : canConvertToSsh
-                    ? html`
-                        <button
-                          class="convert-btn"
-                          title="Convert fetch URL to SSH"
-                          ?disabled=${this.convertingRemote !== null}
-                          @click=${() => this.startConvertPreview(remote, resolution!, 'to-ssh')}
-                        >
-                          → SSH
-                        </button>
-                      `
-                    : nothing}
+                ${
+                  canConvertToHttps
+                    ? html` <button class="convert-btn" title="Convert fetch URL to HTTPS" ?disabled=${this.convertingRemote !== null} @click=${() => this.startConvertPreview(remote, resolution!, 'to-https')}>→ HTTPS</button> `
+                    : canConvertToSsh
+                      ? html` <button class="convert-btn" title="Convert fetch URL to SSH" ?disabled=${this.convertingRemote !== null} @click=${() => this.startConvertPreview(remote, resolution!, 'to-ssh')}>→ SSH</button> `
+                      : nothing
+                }
                 <button class="action-btn" title="Fetch" ?disabled=${this.fetchingRemote === remote.name} @click=${() => this.handleFetchRemote(remote)}>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <polyline points="8 17 12 21 16 17"></polyline>
@@ -1336,43 +1282,33 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
           `
         })}
       </div>
-      ${this.convertPreview
-        ? html`
-            <div class="convert-preview">
-              <div class="convert-preview-title">
-                Convert "${this.convertPreview.remote.name}" fetch URL to ${this.convertPreview.direction === 'to-https' ? 'HTTPS' : 'SSH'}
+      ${
+        this.convertPreview
+          ? html`
+              <div class="convert-preview">
+                <div class="convert-preview-title">Convert "${this.convertPreview.remote.name}" fetch URL to ${this.convertPreview.direction === 'to-https' ? 'HTTPS' : 'SSH'}</div>
+                <div class="convert-preview-urls">
+                  <div>From: ${this.convertPreview.remote.url}</div>
+                  <div>To: ${this.convertPreview.targetUrl}</div>
+                </div>
+                ${this.convertPreview.direction === 'to-ssh' && this.convertPreview.profileSshHostAlias ? html`<div class="convert-preview-alias">Uses Profile SSH host alias: ${this.convertPreview.profileSshHostAlias}</div>` : nothing}
+                ${this.convertPreview.preservesPushUrl ? html`<div class="convert-preview-note">Separate push URL will be preserved (${this.convertPreview.remote.pushUrl})</div>` : nothing}
+                <div class="convert-preview-actions">
+                  <button
+                    class="btn btn-secondary btn-sm"
+                    ?disabled=${this.convertingRemote !== null}
+                    @click=${() => {
+                      this.convertPreview = null
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button class="btn btn-primary btn-sm" ?disabled=${this.convertingRemote !== null} @click=${() => this.handleConfirmConvert()}>${this.convertingRemote !== null ? 'Converting...' : 'Confirm Convert'}</button>
+                </div>
               </div>
-              <div class="convert-preview-urls">
-                <div>From: ${this.convertPreview.remote.url}</div>
-                <div>To: ${this.convertPreview.targetUrl}</div>
-              </div>
-              ${this.convertPreview.direction === 'to-ssh' && this.convertPreview.profileSshHostAlias
-                ? html`<div class="convert-preview-alias">Uses Profile SSH host alias: ${this.convertPreview.profileSshHostAlias}</div>`
-                : nothing}
-              ${this.convertPreview.preservesPushUrl
-                ? html`<div class="convert-preview-note">Separate push URL will be preserved (${this.convertPreview.remote.pushUrl})</div>`
-                : nothing}
-              <div class="convert-preview-actions">
-                <button
-                  class="btn btn-secondary btn-sm"
-                  ?disabled=${this.convertingRemote !== null}
-                  @click=${() => {
-                    this.convertPreview = null
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  class="btn btn-primary btn-sm"
-                  ?disabled=${this.convertingRemote !== null}
-                  @click=${() => this.handleConfirmConvert()}
-                >
-                  ${this.convertingRemote !== null ? 'Converting...' : 'Confirm Convert'}
-                </button>
-              </div>
-            </div>
-          `
-        : nothing}
+            `
+          : nothing
+      }
       ${this.renderTransportPolicySection()}
     `
   }
@@ -1415,17 +1351,13 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
             >
               <option value="" ?selected=${this.transportSshKeyPath === ''}>Inherit from Profile / System default</option>
               ${hasUnknownSavedKey ? html`<option value=${this.transportSshKeyPath} selected>${this.transportSshKeyPath}</option>` : nothing}
-              ${this.sshKeys.map(
-                key => html`<option value=${key.path} ?selected=${this.transportSshKeyPath === key.path}>${key.name} (${key.keyType})</option>`,
-              )}
+              ${this.sshKeys.map(key => html`<option value=${key.path} ?selected=${this.transportSshKeyPath === key.path}>${key.name} (${key.keyType})</option>`)}
             </select>
           </div>
         </div>
         <div class="transport-actions">
           <span class="form-hint">Overrides the assigned profile for this repository without modifying .git/config.</span>
-          <button class="btn btn-secondary btn-sm" ?disabled=${this.savingTransport} @click=${() => this.handleSaveTransportPolicy()}>
-            ${this.savingTransport ? 'Saving...' : 'Save Transport'}
-          </button>
+          <button class="btn btn-secondary btn-sm" ?disabled=${this.savingTransport} @click=${() => this.handleSaveTransportPolicy()}>${this.savingTransport ? 'Saving...' : 'Save Transport'}</button>
         </div>
       </div>
     `

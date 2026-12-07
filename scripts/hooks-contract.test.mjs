@@ -30,11 +30,7 @@ test('setup-hooks configures core.hooksPath in a git repository', () => {
     execFileSync('git', ['init', '--quiet'], { cwd: temporaryRepo })
     mkdirSync(join(temporaryRepo, '.githooks'))
     setupHooks(temporaryRepo)
-    const hooksPath = execFileSync(
-      'git',
-      ['config', '--get', 'core.hooksPath'],
-      { cwd: temporaryRepo, encoding: 'utf8' },
-    ).trim()
+    const hooksPath = execFileSync('git', ['config', '--get', 'core.hooksPath'], { cwd: temporaryRepo, encoding: 'utf8' }).trim()
     assert.equal(hooksPath, '.githooks')
   } finally {
     rmSync(temporaryRepo, { recursive: true, force: true })

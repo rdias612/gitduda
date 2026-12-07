@@ -445,11 +445,7 @@ export class GnConfigDialog extends LitElement {
     this.error = null
 
     try {
-      const [identityResult, settingsResult, aliasesResult] = await Promise.all([
-        gitService.getUserIdentity(targetRepo, isGlobal),
-        gitService.getCommonSettings(targetRepo, isGlobal),
-        gitService.getAliases(targetRepo, isGlobal),
-      ])
+      const [identityResult, settingsResult, aliasesResult] = await Promise.all([gitService.getUserIdentity(targetRepo, isGlobal), gitService.getCommonSettings(targetRepo, isGlobal), gitService.getAliases(targetRepo, isGlobal)])
 
       if (pinned !== this.pinnedRepoPath || targetScope !== this.scope) return
 
@@ -580,9 +576,7 @@ export class GnConfigDialog extends LitElement {
     try {
       for (const [key, draft] of batch) {
         if (!this.open || this.scope !== scope || this.pinnedRepoPath !== pinned) break
-        const result = draft.operation === 'unset'
-          ? await gitService.unsetConfigValue(path, key, isGlobal)
-          : await gitService.setConfigValue(path, key, draft.value, isGlobal)
+        const result = draft.operation === 'unset' ? await gitService.unsetConfigValue(path, key, isGlobal) : await gitService.setConfigValue(path, key, draft.value, isGlobal)
         if (!result.success) {
           this.error = result.error?.message || 'Failed to apply setting'
           break
@@ -726,24 +720,18 @@ export class GnConfigDialog extends LitElement {
       <div class="form-group">
         <label> Name ${this.renderIdentityScopeBadge(nameScope)} </label>
         <input type="text" placeholder="Your Name" .value=${this.editName} @input=${(e: Event) => (this.editName = (e.target as HTMLInputElement).value)} />
-        <div class="hint">
-          ${isGlobal ? 'The default name that will appear in your commits across repositories (~/.gitconfig)' : 'The name that will appear in your commits for this repository (.git/config)'}
-        </div>
+        <div class="hint">${isGlobal ? 'The default name that will appear in your commits across repositories (~/.gitconfig)' : 'The name that will appear in your commits for this repository (.git/config)'}</div>
       </div>
 
       <div class="form-group">
         <label> Email ${this.renderIdentityScopeBadge(emailScope)} </label>
         <input type="email" placeholder="you@example.com" .value=${this.editEmail} @input=${(e: Event) => (this.editEmail = (e.target as HTMLInputElement).value)} />
-        <div class="hint">
-          ${isGlobal ? 'The default email that will appear in your commits across repositories (~/.gitconfig)' : 'The email that will appear in your commits for this repository (.git/config)'}
-        </div>
+        <div class="hint">${isGlobal ? 'The default email that will appear in your commits across repositories (~/.gitconfig)' : 'The email that will appear in your commits for this repository (.git/config)'}</div>
       </div>
 
       <div class="form-actions">
         <button class="btn btn-secondary" ?disabled=${this.saving || !identityChanged} @click=${this.handleDiscardIdentity}>Discard Changes</button>
-        <button class="btn btn-primary" ?disabled=${this.saving} @click=${this.handleSaveIdentity}>
-          ${this.saving ? 'Saving...' : isGlobal ? 'Save to global' : 'Save to repository'}
-        </button>
+        <button class="btn btn-primary" ?disabled=${this.saving} @click=${this.handleSaveIdentity}>${this.saving ? 'Saving...' : isGlobal ? 'Save to global' : 'Save to repository'}</button>
       </div>
     `
   }
@@ -805,9 +793,7 @@ export class GnConfigDialog extends LitElement {
       </div>
 
       <div class="form-group" style="margin-top: var(--spacing-md)">
-        <div class="hint">
-          Changes remain pending until confirmed. Confirm applies all pending settings to the selected scope.
-        </div>
+        <div class="hint">Changes remain pending until confirmed. Confirm applies all pending settings to the selected scope.</div>
       </div>
       <div class="form-actions">
         <button class="btn btn-secondary" ?disabled=${this.pendingSettings.size === 0 || this.applyingSettings} @click=${this.handleDiscardSettings}>Discard Changes</button>
@@ -838,12 +824,7 @@ export class GnConfigDialog extends LitElement {
                           git ${alias.name}
                           <span class="scope-badge">${aliasScope}</span>
                         </span>
-                        <button
-                          class="btn-icon danger"
-                          title=${canDelete ? 'Delete alias' : `Cannot delete ${aliasScope} alias from repository configuration`}
-                          ?disabled=${!canDelete}
-                          @click=${() => this.handleDeleteAlias(alias)}
-                        >
+                        <button class="btn-icon danger" title=${canDelete ? 'Delete alias' : `Cannot delete ${aliasScope} alias from repository configuration`} ?disabled=${!canDelete} @click=${() => this.handleDeleteAlias(alias)}>
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <polyline points="3 6 5 6 21 6"></polyline>
                             <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -870,17 +851,11 @@ export class GnConfigDialog extends LitElement {
           <input type="text" placeholder="Command (e.g., checkout)" .value=${this.newAliasCommand} ?disabled=${this.addingAlias} @input=${(e: Event) => (this.newAliasCommand = (e.target as HTMLInputElement).value)} />
         </div>
         <div class="hint" style="margin-top: var(--spacing-xs)">
-          ${
-            isGlobal
-              ? 'Example: name "co" with command "checkout" creates a global "git co" alias for "git checkout" (~/.gitconfig)'
-              : 'Example: name "co" with command "checkout" creates a repository "git co" alias for "git checkout" (.git/config)'
-          }
+          ${isGlobal ? 'Example: name "co" with command "checkout" creates a global "git co" alias for "git checkout" (~/.gitconfig)' : 'Example: name "co" with command "checkout" creates a repository "git co" alias for "git checkout" (.git/config)'}
         </div>
         <div class="form-actions">
           <button class="btn btn-secondary" ?disabled=${this.addingAlias || (!this.newAliasName && !this.newAliasCommand)} @click=${this.handleDiscardAlias}>Discard Changes</button>
-          <button class="btn btn-primary" ?disabled=${this.addingAlias || !this.newAliasName || !this.newAliasCommand} @click=${this.handleAddAlias}>
-            ${isGlobal ? 'Add global alias' : 'Add repository alias'}
-          </button>
+          <button class="btn btn-primary" ?disabled=${this.addingAlias || !this.newAliasName || !this.newAliasCommand} @click=${this.handleAddAlias}>${isGlobal ? 'Add global alias' : 'Add repository alias'}</button>
         </div>
       </div>
     `

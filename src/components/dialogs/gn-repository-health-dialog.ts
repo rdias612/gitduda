@@ -1266,49 +1266,53 @@ export class GnRepositoryHealthDialog extends LitElement {
           <span class="section-hint">Read-only local inspection</span>
         </div>
         <div class="transport-card">
-          ${transport
-            ? html`
-                <div class="transport-grid">
-                  <div class="transport-field">
-                    <span class="transport-label">Primary Remote</span>
-                    <span class="transport-value mono" title="${transport.remoteUrl}">${transport.remoteName} (${transport.protocol.toUpperCase()})</span>
+          ${
+            transport
+              ? html`
+                  <div class="transport-grid">
+                    <div class="transport-field">
+                      <span class="transport-label">Primary Remote</span>
+                      <span class="transport-value mono" title="${transport.remoteUrl}">${transport.remoteName} (${transport.protocol.toUpperCase()})</span>
+                    </div>
+                    <div class="transport-field">
+                      <span class="transport-label">Effective Policy</span>
+                      <span class="transport-value">${this.formatTransportPolicy(transport.policy)}</span>
+                    </div>
+                    <div class="transport-field">
+                      <span class="transport-label">Credential Source</span>
+                      <span class="transport-value" title="${transport.effectiveSshKeyPath ?? ''}">${this.formatCredentialSource(transport.credentialSource)}</span>
+                    </div>
+                    ${
+                      aliasText
+                        ? html`
+                            <div class="transport-field">
+                              <span class="transport-label">SSH Host Alias</span>
+                              <span class="transport-value mono" title="${aliasText}">${aliasText}</span>
+                            </div>
+                          `
+                        : html`
+                            <div class="transport-field">
+                              <span class="transport-label">Effective Transport</span>
+                              <span class="transport-value">${transport.effectiveTransport.toUpperCase()}</span>
+                            </div>
+                          `
+                    }
                   </div>
-                  <div class="transport-field">
-                    <span class="transport-label">Effective Policy</span>
-                    <span class="transport-value">${this.formatTransportPolicy(transport.policy)}</span>
-                  </div>
-                  <div class="transport-field">
-                    <span class="transport-label">Credential Source</span>
-                    <span class="transport-value" title="${transport.effectiveSshKeyPath ?? ''}">${this.formatCredentialSource(transport.credentialSource)}</span>
-                  </div>
-                  ${aliasText
-                    ? html`
-                        <div class="transport-field">
-                          <span class="transport-label">SSH Host Alias</span>
-                          <span class="transport-value mono" title="${aliasText}">${aliasText}</span>
-                        </div>
-                      `
-                    : html`
-                        <div class="transport-field">
-                          <span class="transport-label">Effective Transport</span>
-                          <span class="transport-value">${transport.effectiveTransport.toUpperCase()}</span>
-                        </div>
-                      `}
-                </div>
-                ${transport.blockingError ? html`<div class="transport-error">${transport.blockingError}</div>` : nothing}
-              `
-            : html`<div class="section-hint">No primary remote configured for transport inspection.</div>`}
+                  ${transport.blockingError ? html`<div class="transport-error">${transport.blockingError}</div>` : nothing}
+                `
+              : html`<div class="section-hint">No primary remote configured for transport inspection.</div>`
+          }
 
           <div class="transport-telemetry">
             <div class="transport-telemetry-text">
-              ${latestEvent
-                ? html`
-                    ${latestEvent.fallbackOccurred
-                      ? html`<span class="transport-fallback-badge">Fallback</span>`
-                      : nothing}
-                    Last ${latestEvent.operation} on ${latestEvent.remoteName}: ${latestEvent.effectiveTransport.toUpperCase()}${latestEvent.fallbackOccurred ? ` (${formatFallbackReason(latestEvent.fallbackReason)})` : ''}
-                  `
-                : html`No fetch/pull/push transport events recorded in this session.`}
+              ${
+                latestEvent
+                  ? html`
+                      ${latestEvent.fallbackOccurred ? html`<span class="transport-fallback-badge">Fallback</span>` : nothing} Last ${latestEvent.operation} on ${latestEvent.remoteName}:
+                      ${latestEvent.effectiveTransport.toUpperCase()}${latestEvent.fallbackOccurred ? ` (${formatFallbackReason(latestEvent.fallbackReason)})` : ''}
+                    `
+                  : html`No fetch/pull/push transport events recorded in this session.`
+              }
             </div>
             <button class="transport-manage-btn" @click=${() => this.handleManageRemotes()}>Manage Remotes</button>
           </div>

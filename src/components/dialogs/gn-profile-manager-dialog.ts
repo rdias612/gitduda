@@ -1747,11 +1747,7 @@ export class GnProfileManagerDialog extends LitElement {
               }}
             >
               <option value="" ?selected=${!this.editingProfile.sshKeyPath}>None / System default</option>
-              ${
-                this.editingProfile.sshKeyPath && !this.sshKeys.some(k => k.path === this.editingProfile?.sshKeyPath)
-                  ? html`<option value=${this.editingProfile.sshKeyPath} selected>${this.editingProfile.sshKeyPath}</option>`
-                  : nothing
-              }
+              ${this.editingProfile.sshKeyPath && !this.sshKeys.some(k => k.path === this.editingProfile?.sshKeyPath) ? html`<option value=${this.editingProfile.sshKeyPath} selected>${this.editingProfile.sshKeyPath}</option>` : nothing}
               ${this.sshKeys.map(key => html`<option value=${key.path} ?selected=${this.editingProfile?.sshKeyPath === key.path}>${key.name} (${key.keyType})</option>`)}
             </select>
             <div class="form-hint">SSH private key from ~/.ssh to use for repositories on this profile.</div>

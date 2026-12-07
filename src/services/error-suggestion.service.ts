@@ -175,22 +175,14 @@ export function getErrorSuggestion(errorMessage: string, context?: ErrorContext)
   }
 
   // Rule 1: Host key / MITM protection (fail-closed: no HTTPS fallback, no bypass button)
-  if (
-    msg.includes('host key verification failed') ||
-    msg.includes('remote host identification has changed') ||
-    /offending .* key in/.test(msg)
-  ) {
+  if (msg.includes('host key verification failed') || msg.includes('remote host identification has changed') || /offending .* key in/.test(msg)) {
     return {
       message: 'SSH host key verification failed. Confirm the remote server identity and verify ~/.ssh/known_hosts before retrying.',
     }
   }
 
   // Rule 2: SSH key passphrase required in non-interactive mode (BatchMode)
-  if (
-    msg.includes('enter passphrase') ||
-    msg.includes('load key') ||
-    (msg.includes('passphrase') && (msg.includes('ssh') || msg.includes('key') || msg.includes('batchmode')))
-  ) {
+  if (msg.includes('enter passphrase') || msg.includes('load key') || (msg.includes('passphrase') && (msg.includes('ssh') || msg.includes('key') || msg.includes('batchmode')))) {
     return {
       message: 'This SSH key requires a passphrase and cannot prompt in non-interactive mode. Load it into ssh-agent and retry.',
       action: {
@@ -223,12 +215,7 @@ export function getErrorSuggestion(errorMessage: string, context?: ErrorContext)
 
   // Rule 4: Unresolved remote host or SSH alias (libgit2 DNS failure, OpenSSH
   // hostname lookup failure, or localized Windows DNS messages like "este host").
-  if (
-    msg.includes('failed to resolve address') ||
-    msg.includes('could not resolve hostname') ||
-    msg.includes('este host') ||
-    msg.includes('host not found')
-  ) {
+  if (msg.includes('failed to resolve address') || msg.includes('could not resolve hostname') || msg.includes('este host') || msg.includes('host not found')) {
     return {
       message: 'Could not resolve the remote host. Check the remote URL or your SSH Host alias in ~/.ssh/config.',
       action: {

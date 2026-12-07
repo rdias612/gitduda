@@ -545,11 +545,7 @@ describe('error-suggestion.service', () => {
     }
 
     it('treats host key verification and MITM warnings as fail-closed without action or HTTPS fallback', () => {
-      for (const message of [
-        'Host key verification failed.',
-        'REMOTE HOST IDENTIFICATION HAS CHANGED!',
-        'Offending ED25519 key in /home/u/.ssh/known_hosts:12',
-      ]) {
+      for (const message of ['Host key verification failed.', 'REMOTE HOST IDENTIFICATION HAS CHANGED!', 'Offending ED25519 key in /home/u/.ssh/known_hosts:12']) {
         const result = getErrorSuggestion(message, { operation: 'fetch', repoPath: '/repo/mitm', remote: 'origin' })
         expect(result, `expected host-key warning for "${message}"`).to.not.be.null
         expect(result!.message).to.include('known_hosts')
@@ -559,11 +555,7 @@ describe('error-suggestion.service', () => {
     })
 
     it('routes publickey and missing identity errors to open-ssh-dialog with repoPath and remote', () => {
-      for (const message of [
-        'git@github.com: Permission denied (publickey).',
-        'no such identity: /home/u/.ssh/id_work',
-        'Failed to authenticate SSH session: Unable to open public key file',
-      ]) {
+      for (const message of ['git@github.com: Permission denied (publickey).', 'no such identity: /home/u/.ssh/id_work', 'Failed to authenticate SSH session: Unable to open public key file']) {
         const result = getErrorSuggestion(message, { operation: 'push', repoPath: '/repo/ssh', remote: 'upstream' })
         expect(result, `expected SSH key suggestion for "${message}"`).to.not.be.null
         expect(result!.action).to.not.be.undefined
@@ -597,11 +589,7 @@ describe('error-suggestion.service', () => {
     })
 
     it('routes unresolved host and SSH alias errors to open-remote-dialog with repoPath and remote', () => {
-      for (const message of [
-        'ssh: Could not resolve hostname github-work: Name or service not known',
-        'Não é possível resolver este host',
-        'Host not found',
-      ]) {
+      for (const message of ['ssh: Could not resolve hostname github-work: Name or service not known', 'Não é possível resolver este host', 'Host not found']) {
         const result = getErrorSuggestion(message, { operation: 'pull', repoPath: '/repo/host', remote: 'work' })
         expect(result, `expected unresolved host suggestion for "${message}"`).to.not.be.null
         expect(result!.action).to.not.be.undefined
@@ -628,10 +616,7 @@ describe('error-suggestion.service', () => {
         }),
       ).to.deep.equal({ section: 'security', repoPath: '/repo/sec' })
 
-      for (const allowlistMessage of [
-        'Remote "git@github.com:org/repo.git" is not in your allowlist',
-        'Could not determine the remote URL, and an allowlist is configured',
-      ]) {
+      for (const allowlistMessage of ['Remote "git@github.com:org/repo.git" is not in your allowlist', 'Could not determine the remote URL, and an allowlist is configured']) {
         const allowlistResult = getErrorSuggestion(allowlistMessage, {
           operation: 'push',
           repoPath: '/repo/sec',

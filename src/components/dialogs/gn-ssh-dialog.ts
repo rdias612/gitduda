@@ -528,9 +528,7 @@ export class GnSshDialog extends LitElement {
         if (usage.repositories.length > 0) {
           impactedSections.push(`Repositories:\n- ${usage.repositories.join('\n- ')}`)
         }
-        confirmMessage =
-          `The SSH key "${key.name}" is currently referenced by:\n\n${impactedSections.join('\n\n')}\n\n` +
-          `SSH operations for these items may fail after removal. Are you sure you want to delete both the private and public key files?`
+        confirmMessage = `The SSH key "${key.name}" is currently referenced by:\n\n${impactedSections.join('\n\n')}\n\n` + `SSH operations for these items may fail after removal. Are you sure you want to delete both the private and public key files?`
       }
 
       const confirmed = await showConfirm('Delete SSH Key', confirmMessage, 'warning')
@@ -580,14 +578,7 @@ export class GnSshDialog extends LitElement {
                   <span class="key-type">${key.keyType}</span>
                 </span>
                 <div class="key-actions">
-                  <button
-                    class="btn btn-secondary btn-sm"
-                    title="Add key to ssh-agent"
-                    ?disabled=${this.addingKey !== null}
-                    @click=${() => this.handleAddToAgent(key)}
-                  >
-                    ${this.addingKey === key.path ? 'Adding...' : 'Add to ssh-agent'}
-                  </button>
+                  <button class="btn btn-secondary btn-sm" title="Add key to ssh-agent" ?disabled=${this.addingKey !== null} @click=${() => this.handleAddToAgent(key)}>${this.addingKey === key.path ? 'Adding...' : 'Add to ssh-agent'}</button>
                   <button class="btn-icon" title="Copy public key" @click=${() => this.handleCopyPublicKey(key)}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>

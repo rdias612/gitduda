@@ -96,14 +96,7 @@ const ZAI_PRESET_MODELS = ['glm-4.5'] as const
 
 function getProviderModelOptions(provider: AiProviderInfo): string[] {
   const options: string[] = []
-  const sourceModels =
-    provider.models.length > 0
-      ? provider.models
-      : provider.providerType === 'deepseek'
-        ? [...DEEPSEEK_PRESET_MODELS]
-        : provider.providerType === 'zai'
-          ? [...ZAI_PRESET_MODELS]
-          : []
+  const sourceModels = provider.models.length > 0 ? provider.models : provider.providerType === 'deepseek' ? [...DEEPSEEK_PRESET_MODELS] : provider.providerType === 'zai' ? [...ZAI_PRESET_MODELS] : []
   for (const model of sourceModels) {
     const trimmed = model.trim()
     if (trimmed && !options.includes(trimmed)) {
@@ -2525,11 +2518,7 @@ export class GnSettingsDialog extends LitElement {
                           style="width: 180px;"
                         />
                         <button @click=${() => this.handleSaveApiKey(provider.providerType)} ?disabled=${!this.apiKeyInputs[provider.providerType]}>${msg('Save')}</button>
-                        ${
-                          provider.hasApiKey
-                            ? html`<button class="danger" id="ai-key-remove-${provider.providerType}" @click=${() => this.handleRemoveApiKey(provider.providerType)}>${msg('Remove')}</button>`
-                            : nothing
-                        }
+                        ${provider.hasApiKey ? html`<button class="danger" id="ai-key-remove-${provider.providerType}" @click=${() => this.handleRemoveApiKey(provider.providerType)}>${msg('Remove')}</button>` : nothing}
                         <button @click=${() => this.handleTestProvider(provider.providerType)} ?disabled=${isTesting || !provider.hasApiKey}>${isTesting ? msg('Testing...') : msg('Test')}</button>
                       </div>
                     </div>
@@ -2541,12 +2530,7 @@ export class GnSettingsDialog extends LitElement {
                                 <span class="setting-name">${msg('Z.AI Billing Mode')}</span>
                                 <span class="setting-description">${msg(str`Endpoint: ${provider.endpoint}`)}</span>
                               </div>
-                              <select
-                                id="zai-billing-mode-select"
-                                aria-label=${msg('Z.AI Billing Mode')}
-                                .value=${billingMode}
-                                @change=${(e: Event) => this.handleBillingModeChange('zai', (e.target as HTMLSelectElement).value as ZaiBillingMode)}
-                              >
+                              <select id="zai-billing-mode-select" aria-label=${msg('Z.AI Billing Mode')} .value=${billingMode} @change=${(e: Event) => this.handleBillingModeChange('zai', (e.target as HTMLSelectElement).value as ZaiBillingMode)}>
                                 <option value="standard" ?selected=${billingMode === 'standard'}>${msg('Pay-per-token')}</option>
                                 <option value="coding_plan" ?selected=${billingMode === 'coding_plan'}>${msg('Coding Plan')}</option>
                               </select>
@@ -2557,9 +2541,7 @@ export class GnSettingsDialog extends LitElement {
                     <div class="setting-row">
                       <div class="setting-label">
                         <span class="setting-name">${msg(str`${provider.name} Model`)}</span>
-                        <span class="setting-description">
-                          ${provider.models.length > 0 ? msg('Select a model from the provider or enter a custom model ID') : msg('Choose a suggested preset or enter a model ID manually')}
-                        </span>
+                        <span class="setting-description"> ${provider.models.length > 0 ? msg('Select a model from the provider or enter a custom model ID') : msg('Choose a suggested preset or enter a model ID manually')} </span>
                       </div>
                       <div class="setting-controls">
                         <select
@@ -2586,9 +2568,7 @@ export class GnSettingsDialog extends LitElement {
                           }}
                           style="width: 150px;"
                         />
-                        <button id="ai-model-save-${provider.providerType}" @click=${() => this.handleModelChange(provider.providerType, this.modelInputs[provider.providerType] ?? '')}>
-                          ${msg('Save')}
-                        </button>
+                        <button id="ai-model-save-${provider.providerType}" @click=${() => this.handleModelChange(provider.providerType, this.modelInputs[provider.providerType] ?? '')}>${msg('Save')}</button>
                       </div>
                     </div>
                   `

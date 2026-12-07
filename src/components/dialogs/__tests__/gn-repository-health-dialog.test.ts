@@ -1,8 +1,8 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
 import '../gn-repository-health-dialog.ts'
-import { uiStore } from '../../../stores/ui.store.ts'
 import { clearTransportTelemetry, recordTransportEvent } from '../../../services/transport-telemetry.service.ts'
+import { uiStore } from '../../../stores/ui.store.ts'
 import { releaseMaintenance, resetMaintenanceLocks, tryAcquireMaintenance } from '../../../utils/maintenance-confirms.ts'
 import { releaseRefOp, tryAcquireRefOp } from '../../../utils/ref-lock.ts'
 import type { GnRepositoryHealthDialog } from '../gn-repository-health-dialog.ts'

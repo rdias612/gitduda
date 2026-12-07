@@ -8,7 +8,19 @@
  */
 
 import { unifiedProfileStore } from '../stores/unified-profile.store.ts'
-import type { CachedUser, CurrentGitIdentity, IntegrationAccount, IntegrationType, MigrationBackupInfo, MigrationPreview, RepoTransportOverride, SaveProfileResult, UnifiedMigrationResult, UnifiedProfile, UnifiedProfilesConfig } from '../types/unified-profile.types.ts'
+import type {
+  CachedUser,
+  CurrentGitIdentity,
+  IntegrationAccount,
+  IntegrationType,
+  MigrationBackupInfo,
+  MigrationPreview,
+  RepoTransportOverride,
+  SaveProfileResult,
+  UnifiedMigrationResult,
+  UnifiedProfile,
+  UnifiedProfilesConfig,
+} from '../types/unified-profile.types.ts'
 import { loggers } from '../utils/logger.ts'
 import { AccountCredentials } from './credential.service.ts'
 import { checkAdoConnectionWithToken, checkBitbucketConnectionWithToken, checkGitHubConnectionWithToken, checkGitLabConnectionWithToken } from './git.service.ts'

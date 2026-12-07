@@ -269,9 +269,7 @@ describe('gn-remote-dialog', () => {
             policy: 'auto',
             credentialSource: currentFetchUrl.startsWith('https://') ? 'https-profile-token' : 'repo-override-key',
             decisionReason: currentFetchUrl.startsWith('https://') ? 'explicitHttpsProfilePolicy' : 'repoOverrideSshKey',
-            sshHostDetails: currentFetchUrl.startsWith('https://')
-              ? null
-              : { alias: 'github-work', hostname: 'github.com', port: 22, user: 'git', proxyJump: null },
+            sshHostDetails: currentFetchUrl.startsWith('https://') ? null : { alias: 'github-work', hostname: 'github.com', port: 22, user: 'git', proxyJump: null },
             effectiveSshKeyPath: currentFetchUrl.startsWith('https://') ? null : '/home/user/.ssh/id_work',
             canonicalHttpsUrl: 'https://github.com/acme/repo.git',
             suggestedSshUrl: currentFetchUrl.startsWith('https://') ? 'git@github-work:acme/repo.git' : null,

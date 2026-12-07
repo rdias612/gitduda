@@ -70,7 +70,18 @@ const PROVIDER_COMMANDS = new Set([
  * Studio, both on localhost. The setters and the active-provider read touch a
  * local config file.
  */
-const LOCAL_COMMANDS = new Set(['get_ai_providers', 'get_active_ai_provider', 'set_ai_provider', 'set_ai_api_key', 'set_ai_billing_mode', 'set_ai_model', 'get_ai_commit_prompt', 'set_ai_commit_prompt', 'set_ai_executable_path', 'auto_detect_ai_providers'])
+const LOCAL_COMMANDS = new Set([
+  'get_ai_providers',
+  'get_active_ai_provider',
+  'set_ai_provider',
+  'set_ai_api_key',
+  'set_ai_billing_mode',
+  'set_ai_model',
+  'get_ai_commit_prompt',
+  'set_ai_commit_prompt',
+  'set_ai_executable_path',
+  'auto_detect_ai_providers',
+])
 
 const CLOUD_PROVIDERS: AiProviderType[] = ['open_ai', 'anthropic', 'github_copilot', 'google_gemini', 'deepseek', 'zai']
 const LOCAL_PROVIDERS: AiProviderType[] = ['ollama', 'lm_studio']

@@ -1053,21 +1053,16 @@ export async function setupRemoteOperationListeners(): Promise<void> {
     remoteTransportUnlisten = await listenToEvent<RemoteTransportUsedEvent>('remote-transport-used', event => {
       recordTransportEvent(event)
       if (event.fallbackOccurred) {
-        showToast(
-          `${event.operation}: SSH fallback to Profile HTTPS for '${event.remoteName}' (${formatFallbackReason(event.fallbackReason)})`,
-          'info',
-          5000,
-          {
-            label: 'Configure',
-            callback: () => {
-              window.dispatchEvent(
-                new CustomEvent('open-remote-dialog', {
-                  detail: { repoPath: event.repoPath, remote: event.remoteName },
-                }),
-              )
-            },
+        showToast(`${event.operation}: SSH fallback to Profile HTTPS for '${event.remoteName}' (${formatFallbackReason(event.fallbackReason)})`, 'info', 5000, {
+          label: 'Configure',
+          callback: () => {
+            window.dispatchEvent(
+              new CustomEvent('open-remote-dialog', {
+                detail: { repoPath: event.repoPath, remote: event.remoteName },
+              }),
+            )
           },
-        )
+        })
       }
     })
   }

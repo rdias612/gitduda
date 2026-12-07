@@ -347,9 +347,7 @@ export class GnRepositoryCard extends LitElement {
                               />
                             </svg>
                             <span>${primaryRemote.name}</span>
-                            ${transportBadge
-                              ? html`<span class="transport-chip ${transportBadge.label.toLowerCase()}" title=${transportBadge.title}>${transportBadge.label}</span>`
-                              : nothing}
+                            ${transportBadge ? html`<span class="transport-chip ${transportBadge.label.toLowerCase()}" title=${transportBadge.title}>${transportBadge.label}</span>` : nothing}
                           </div>
                         `
                       : nothing

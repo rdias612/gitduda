@@ -9,15 +9,7 @@
 import { expect } from '@open-wc/testing'
 import { unifiedProfileStore } from '../../stores/unified-profile.store.ts'
 import { createEmptyIntegrationAccount, generateId, PROFILE_COLORS, type IntegrationAccount, type UnifiedProfile } from '../../types/unified-profile.types.ts'
-import {
-  applyUnifiedProfile,
-  getRepoTransportOverride,
-  loadUnifiedProfiles,
-  saveGlobalAccount,
-  saveUnifiedProfile,
-  setRepoTransportOverride,
-  updateGlobalAccountCachedUser,
-} from '../unified-profile.service.ts'
+import { applyUnifiedProfile, getRepoTransportOverride, loadUnifiedProfiles, saveGlobalAccount, saveUnifiedProfile, setRepoTransportOverride, updateGlobalAccountCachedUser } from '../unified-profile.service.ts'
 
 // Mock Tauri API
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>

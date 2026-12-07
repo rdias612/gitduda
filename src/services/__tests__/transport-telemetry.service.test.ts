@@ -1,13 +1,6 @@
 import { expect } from '@open-wc/testing'
 import type { RemoteTransportUsedEvent } from '../git/security-credentials.ts'
-import {
-  clearTransportTelemetry,
-  formatFallbackReason,
-  getLatestTransportEvent,
-  getRepoTransportEvents,
-  recordTransportEvent,
-  subscribeTransportTelemetry,
-} from '../transport-telemetry.service.ts'
+import { clearTransportTelemetry, formatFallbackReason, getLatestTransportEvent, getRepoTransportEvents, recordTransportEvent, subscribeTransportTelemetry } from '../transport-telemetry.service.ts'
 
 function makeEvent(overrides: Partial<RemoteTransportUsedEvent> = {}): RemoteTransportUsedEvent {
   return {

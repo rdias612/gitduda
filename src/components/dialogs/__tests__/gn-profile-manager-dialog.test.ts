@@ -2516,9 +2516,7 @@ describe('gn-profile-manager-dialog', () => {
       expect(policySelect.value).to.equal('sshOnly')
       expect(sshKeySelect.value).to.equal('/home/user/.ssh/id_work')
       // Must NOT expose a no-op SSH Host Alias input in Issue #40
-      const aliasInput = Array.from(el.shadowRoot!.querySelectorAll('input')).find(
-        inp => inp.id.toLowerCase().includes('alias') || inp.placeholder.toLowerCase().includes('alias'),
-      )
+      const aliasInput = Array.from(el.shadowRoot!.querySelectorAll('input')).find(inp => inp.id.toLowerCase().includes('alias') || inp.placeholder.toLowerCase().includes('alias'))
       expect(aliasInput).to.be.undefined
 
       // Change SSH key and save

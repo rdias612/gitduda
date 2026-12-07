@@ -754,12 +754,7 @@ describe('gn-config-dialog', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await (el as any).handleConfirmSettings()
     await el.updateComplete
-    expect(invokedCommands.filter(c => c.command === 'set_config_value').map(c => (c.args as { key: string }).key)).to.deep.equal([
-      'pull.rebase',
-      'push.default',
-      'push.default',
-      'core.editor',
-    ])
+    expect(invokedCommands.filter(c => c.command === 'set_config_value').map(c => (c.args as { key: string }).key)).to.deep.equal(['pull.rebase', 'push.default', 'push.default', 'core.editor'])
     expect(el.shadowRoot!.querySelectorAll('.pending-badge')).to.have.length(0)
   })
 
