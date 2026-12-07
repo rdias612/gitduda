@@ -5,10 +5,7 @@
 
 import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
-import * as gitService from '../../services/git.service.ts'
-import { showToast } from '../../services/notification.service.ts'
 import { clearLogEntries, getLogEntries, subscribeOutputLog, type OutputLogEntry } from '../../services/output-log.service.ts'
-import { dialogs } from '../../stores/dialog.store.ts'
 import { buttonStyles, sharedStyles } from '../../styles/shared-styles.ts'
 
 // The log store lives in output-log.service.ts (populated by the IPC layer);
@@ -89,7 +86,6 @@ export class GnOutputPanel extends LitElement {
         width: 160px;
       }
 
-      .terminal-btn,
       .clear-btn {
         font-size: var(--font-size-xs);
         padding: 2px 8px;
@@ -97,7 +93,6 @@ export class GnOutputPanel extends LitElement {
         color: var(--color-text-muted);
       }
 
-      .terminal-btn:hover,
       .clear-btn:hover {
         background: var(--color-bg-hover);
         color: var(--color-text-primary);
@@ -324,19 +319,6 @@ export class GnOutputPanel extends LitElement {
     this.expandedEntries = new Set()
   }
 
-  /** The built-in terminal is the default; the external app stays one click away. */
-  private handleShowEmbeddedTerminal(): void {
-    dialogs.open('terminalPanel')
-  }
-
-  private async handleOpenTerminal(): Promise<void> {
-    if (!this.repositoryPath) return
-    const result = await gitService.openTerminal(this.repositoryPath)
-    if (!result.success) {
-      showToast(result.error?.message ?? 'Failed to open terminal', 'error')
-    }
-  }
-
   private toggleEntry(id: number): void {
     const next = new Set(this.expandedEntries)
     if (next.has(id)) {
@@ -400,14 +382,6 @@ export class GnOutputPanel extends LitElement {
               this.filterText = (e.target as HTMLInputElement).value
             }}
           />
-          ${
-            this.repositoryPath
-              ? html`
-                  <button class="terminal-btn embedded-terminal-btn" title="Show the built-in terminal for this repository" @click=${this.handleShowEmbeddedTerminal}>Terminal</button>
-                  <button class="terminal-btn open-terminal-btn" title="Open the repository in your system terminal app" @click=${() => void this.handleOpenTerminal()}>External Terminal</button>
-                `
-              : nothing
-          }
           ${this.repoEntries.length > 0 ? html` <button class="clear-btn" @click=${this.handleClear}>Clear</button> ` : nothing}
           ${this.closable ? html` <button class="close-btn" title="Close output panel" aria-label="Close output panel" @click=${() => this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }))}>✕</button> ` : nothing}
         </div>

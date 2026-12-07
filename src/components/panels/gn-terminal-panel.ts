@@ -38,7 +38,7 @@ export class GnTerminalPanel extends LitElement {
         display: flex;
         align-items: center;
         gap: var(--spacing-xs);
-        padding: 0 var(--spacing-sm);
+        padding: 0 var(--spacing-md) 0 var(--spacing-sm);
         background: var(--color-bg-tertiary);
         border-bottom: 1px solid var(--color-border);
         flex-shrink: 0;
@@ -78,8 +78,10 @@ export class GnTerminalPanel extends LitElement {
         opacity: 0.7;
       }
 
-      .tab-close,
-      .icon-btn {
+      .tab-close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
         font-size: var(--font-size-xs);
         padding: 0 6px;
         border: none;
@@ -88,10 +90,38 @@ export class GnTerminalPanel extends LitElement {
         color: var(--color-text-muted);
         cursor: pointer;
         line-height: 18px;
+        min-height: 20px;
+      }
+
+      .icon-btn,
+      .close-panel-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: var(--font-size-xs);
+        line-height: 1.4;
+        padding: 2px 8px;
+        border: none;
+        border-radius: var(--radius-sm);
+        background: none;
+        color: var(--color-text-muted);
+        cursor: pointer;
+      }
+
+      .icon-btn svg {
+        width: 13px;
+        height: 13px;
+        pointer-events: none;
+      }
+
+      .new-terminal-btn svg {
+        width: 12px;
+        height: 12px;
       }
 
       .tab-close:hover,
-      .icon-btn:hover {
+      .icon-btn:hover,
+      .close-panel-btn:hover {
         background: var(--color-bg-hover);
         color: var(--color-text-primary);
       }
@@ -270,6 +300,15 @@ export class GnTerminalPanel extends LitElement {
     this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }))
   }
 
+  private async handleOpenExternalTerminal(): Promise<void> {
+    const targetPath = this.selectedCwd || this.repositoryPath
+    if (!targetPath) return
+    const result = await gitService.openTerminal(targetPath)
+    if (!result.success) {
+      showToast(result.error?.message ?? 'Failed to open terminal', 'error')
+    }
+  }
+
   private renderCwdPicker() {
     // Only worth showing when there is more than one place to open a shell.
     if (this.worktrees.length < 2) return nothing
@@ -312,8 +351,19 @@ export class GnTerminalPanel extends LitElement {
           )}
         </div>
         ${this.renderCwdPicker()}
-        <button class="icon-btn new-terminal-btn" aria-label="New terminal" title="New terminal" ?disabled=${this.creating} @click=${() => void this.newTerminal()}>+</button>
-        <button class="icon-btn close-panel-btn" aria-label="Hide terminal panel" title="Hide terminal panel (terminals keep running)" @click=${this.handleClose}>×</button>
+        <button class="icon-btn new-terminal-btn" aria-label="New terminal" title="New terminal" ?disabled=${this.creating} @click=${() => void this.newTerminal()}>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+            <path d="M8 2.5v11M2.5 8h11" />
+          </svg>
+        </button>
+        <button class="icon-btn open-external-terminal-btn" aria-label="External Terminal" title="External Terminal" ?disabled=${!this.repositoryPath} @click=${() => void this.handleOpenExternalTerminal()}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+            <polyline points="15 3 21 3 21 9"></polyline>
+            <line x1="10" y1="14" x2="21" y2="3"></line>
+          </svg>
+        </button>
+        <button class="close-panel-btn" aria-label="Hide terminal panel" title="Hide terminal panel (terminals keep running)" @click=${this.handleClose}>✕</button>
       </div>
       <div class="body">
         ${

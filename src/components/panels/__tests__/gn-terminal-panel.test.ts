@@ -13,6 +13,7 @@ type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 const invokeCalls: Array<{ command: string; args?: unknown }> = []
 let worktrees: unknown[] = []
 let spawnError: string | null = null
+let openTerminalError: string | null = null
 let nextPtyId = 1
 let cbId = 0
 
@@ -32,6 +33,9 @@ const mockInvoke: MockInvoke = (command, args) => {
         startedAt: 0,
       })
     }
+    case 'open_terminal':
+      if (openTerminalError) return Promise.reject(new Error(openTerminalError))
+      return Promise.resolve(null)
     case 'get_worktrees':
       return Promise.resolve(worktrees)
     case 'plugin:notification|is_permission_granted':
@@ -79,6 +83,7 @@ describe('gn-terminal-panel', () => {
     invokeCalls.length = 0
     worktrees = []
     spawnError = null
+    openTerminalError = null
     nextPtyId = 1
     uiStore.setState({ toasts: [] })
     openRepos(REPO, '/repo/other')
@@ -221,5 +226,26 @@ describe('gn-terminal-panel', () => {
     panel.shadowRoot!.querySelector<HTMLButtonElement>('.close-panel-btn')!.click()
     expect(closed).to.be.true
     expect(calls('pty_kill')).to.have.length(0)
+  })
+
+  it('opens an external terminal via icon button with tooltip and reports errors', async () => {
+    const panel = await renderPanel()
+    await waitUntil(() => tabs(panel).length === 1)
+
+    const btn = panel.shadowRoot!.querySelector<HTMLButtonElement>('.open-external-terminal-btn')!
+    expect(btn).to.exist
+    expect(btn.title).to.equal('External Terminal')
+    expect(btn.getAttribute('aria-label')).to.equal('External Terminal')
+    expect(btn.textContent!.trim()).to.equal('')
+    expect(btn.querySelector('svg')).to.exist
+
+    btn.click()
+    await waitUntil(() => calls('open_terminal').length === 1)
+    expect(calls('open_terminal')[0].args).to.deep.equal({ path: REPO })
+
+    openTerminalError = 'Terminal launch failed'
+    btn.click()
+    await waitUntil(() => uiStore.getState().toasts.some(t => t.type === 'error'))
+    expect(uiStore.getState().toasts.find(t => t.type === 'error')!.message).to.contain('Terminal launch failed')
   })
 })

@@ -114,12 +114,18 @@ test.describe('Embedded terminal', () => {
     await expect(panel(page).locator('.xterm-rows')).toContainText('permission denied')
   })
 
-  test('the Output panel opens the built-in terminal', async ({ page }) => {
+  test('the Output panel does not expose terminal buttons and Terminal opens external terminal via icon button', async ({ page }) => {
     await openViaCommandPalette(page, 'Toggle Output Panel')
-    await page.locator('gn-output-panel .embedded-terminal-btn').click()
+    await expect(page.locator('gn-output-panel .embedded-terminal-btn')).toHaveCount(0)
+    await expect(page.locator('gn-output-panel .open-terminal-btn')).toHaveCount(0)
 
-    await expect(panel(page).locator('.tab')).toHaveCount(1)
+    await openViaCommandPalette(page, 'Toggle Terminal')
     await waitForCommand(page, 'pty_spawn')
-    expect(await findCommand(page, 'open_terminal')).toHaveLength(0)
+
+    const externalBtn = panel(page).locator('.open-external-terminal-btn')
+    await expect(externalBtn).toBeVisible()
+    await expect(externalBtn).toHaveAttribute('title', 'External Terminal')
+    await externalBtn.click()
+    await waitForCommand(page, 'open_terminal')
   })
 })

@@ -1,34 +1,11 @@
 import { expect, fixture, html } from '@open-wc/testing'
 import '../gn-output-panel.ts'
 import { clearLogEntries, logGitCommand } from '../../../services/output-log.service.ts'
-import { uiStore } from '../../../stores/ui.store.ts'
 import type { GnOutputPanel } from '../gn-output-panel.ts'
-
-let invokeCalls: Array<{ command: string; args?: unknown }> = []
-let failOpenTerminal = false
-
-;(
-  globalThis as unknown as {
-    __TAURI_INTERNALS__: {
-      invoke: (command: string, args?: unknown) => Promise<unknown>
-    }
-  }
-).__TAURI_INTERNALS__ = {
-  invoke: async (command: string, args?: unknown) => {
-    invokeCalls.push({ command, args })
-    if (command === 'open_terminal' && failOpenTerminal) {
-      throw { code: 'TERMINAL_ERROR', message: 'Terminal launch failed' }
-    }
-    return null
-  },
-}
 
 describe('gn-output-panel', () => {
   beforeEach(() => {
     clearLogEntries()
-    invokeCalls = []
-    failOpenTerminal = false
-    uiStore.setState({ toasts: [] })
   })
 
   it('shows the empty state with no entries', async () => {
@@ -259,30 +236,15 @@ describe('gn-output-panel', () => {
     })
   })
 
-  describe('built-in terminal button', () => {
-    it('opens the embedded terminal panel', async () => {
-      const { dialogs } = await import('../../../stores/dialog.store.ts')
-      dialogs.close('terminalPanel')
+  describe('filter input', () => {
+    it('does not render terminal or external terminal buttons even with a repository open', async () => {
       const el = await fixture<GnOutputPanel>(html`<gn-output-panel .repositoryPath=${'/repo/a'}></gn-output-panel>`)
       await el.updateComplete
 
-      const btn = el.shadowRoot!.querySelector<HTMLButtonElement>('.embedded-terminal-btn')!
-      expect(btn.textContent!.trim()).to.equal('Terminal')
-      btn.click()
-
-      expect(dialogs.isOpen('terminalPanel')).to.be.true
-      expect(invokeCalls.some(c => c.command === 'open_terminal')).to.be.false
-      dialogs.close('terminalPanel')
-    })
-
-    it('is not offered without a repository', async () => {
-      const el = await fixture<GnOutputPanel>(html`<gn-output-panel></gn-output-panel>`)
-      await el.updateComplete
       expect(el.shadowRoot!.querySelector('.embedded-terminal-btn')).to.be.null
+      expect(el.shadowRoot!.querySelector('.open-terminal-btn')).to.be.null
     })
-  })
 
-  describe('filter input and Open in Terminal button', () => {
     it('filters entries by command and output text', async () => {
       const el = await fixture<GnOutputPanel>(html`<gn-output-panel></gn-output-panel>`)
       logGitCommand('checkout', 'Switched to branch main', true, {
@@ -305,31 +267,6 @@ describe('gn-output-panel', () => {
       const entries = el.shadowRoot!.querySelectorAll('.entry')
       expect(entries.length).to.equal(1)
       expect(entries[0].querySelector('.entry-command')!.textContent!.trim()).to.equal('git push origin main')
-    })
-
-    it('launches terminal when Open in Terminal button is clicked and shows toast on error', async () => {
-      const el = await fixture<GnOutputPanel>(html`<gn-output-panel .repositoryPath=${'/repo/a'}></gn-output-panel>`)
-      await el.updateComplete
-
-      const termBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('.open-terminal-btn')!
-      expect(termBtn).to.exist
-
-      termBtn.click()
-      await new Promise(r => setTimeout(r, 20))
-      await el.updateComplete
-
-      const openCall = invokeCalls.find(c => c.command === 'open_terminal')
-      expect(openCall).to.not.be.undefined
-      expect(openCall!.args).to.deep.equal({ path: '/repo/a' })
-
-      failOpenTerminal = true
-      termBtn.click()
-      await new Promise(r => setTimeout(r, 20))
-      await el.updateComplete
-
-      const errorToast = uiStore.getState().toasts.find(t => t.type === 'error')
-      expect(errorToast).to.not.be.undefined
-      expect(errorToast!.message).to.contain('Terminal launch failed')
     })
   })
 })
