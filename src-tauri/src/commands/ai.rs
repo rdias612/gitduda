@@ -1188,6 +1188,8 @@ mod tests {
             (AiProviderType::Anthropic, "\"anthropic\""),
             (AiProviderType::GithubCopilot, "\"github_copilot\""),
             (AiProviderType::GoogleGemini, "\"google_gemini\""),
+            (AiProviderType::Deepseek, "\"deepseek\""),
+            (AiProviderType::Zai, "\"zai\""),
         ];
 
         for (variant, wire) in expected {

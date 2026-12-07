@@ -38,13 +38,55 @@ impl SecretStore for KeyringSecretStore {
     }
 }
 
+/// Z.AI API billing mode determining default endpoint and keyring account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ZaiBillingMode {
+    #[default]
+    Standard,
+    CodingPlan,
+}
+
+impl ZaiBillingMode {
+    /// Default API base URL for this Z.AI billing mode.
+    pub fn endpoint(&self) -> &'static str {
+        match self {
+            Self::Standard => "https://api.z.ai/api/paas/v4",
+            Self::CodingPlan => "https://api.z.ai/api/coding/paas/v4",
+        }
+    }
+
+    /// Keyring account suffix distinguishing API keys across Z.AI billing modes.
+    pub fn keyring_suffix(&self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::CodingPlan => "coding_plan",
+        }
+    }
+}
+
 /// Keyring account name holding the API key of `provider`.
 pub fn api_key_account(provider: AiProviderType) -> String {
+    api_key_account_for(provider, None)
+}
+
+/// Keyring account name holding the API key of `provider` for an optional
+/// Z.AI billing mode.
+pub fn api_key_account_for(
+    provider: AiProviderType,
+    billing_mode: Option<ZaiBillingMode>,
+) -> String {
     let name = serde_json::to_value(provider)
         .ok()
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_default();
-    format!("api-key:{name}")
+    match provider {
+        AiProviderType::Zai => format!(
+            "api-key:{name}:{}",
+            billing_mode.unwrap_or_default().keyring_suffix()
+        ),
+        _ => format!("api-key:{name}"),
+    }
 }
 
 /// Why loading the configuration failed. A secret failure carries the parsed
@@ -87,6 +129,10 @@ pub struct ProviderSettings {
     /// Optional custom Copilot CLI executable path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub executable_path: Option<String>,
+
+    /// Billing mode for Z.AI (`standard` vs `coding_plan`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing_mode: Option<ZaiBillingMode>,
 
     /// API key for this provider. Held in memory only: it is persisted in the
     /// OS keyring, never serialized. It is still deserialized so that keys
@@ -188,7 +234,7 @@ impl AiConfig {
                 continue;
             }
 
-            let account = api_key_account(*provider);
+            let account = api_key_account_for(*provider, settings.billing_mode);
             match settings.api_key.take().filter(|k| !k.is_empty()) {
                 Some(legacy) => {
                     if let Err(e) = store.set(&account, &legacy) {
@@ -280,6 +326,7 @@ pub(crate) mod tests {
                 model: Some("llama3.2".to_string()),
                 api_key: None,
                 executable_path: None,
+                billing_mode: None,
             },
         );
 
@@ -554,5 +601,115 @@ pub(crate) mod tests {
         std::fs::write(dir.path().join(CONFIG_FILE), "{not json").unwrap();
         let err = AiConfig::load_with(dir.path(), &MemorySecretStore::default()).unwrap_err();
         assert!(matches!(err, ConfigLoadError::Parse(_)));
+    }
+
+    #[test]
+    fn test_zai_billing_mode_endpoints_and_keyring_accounts() {
+        assert_eq!(ZaiBillingMode::default(), ZaiBillingMode::Standard);
+        assert_eq!(
+            ZaiBillingMode::Standard.endpoint(),
+            "https://api.z.ai/api/paas/v4"
+        );
+        assert_eq!(
+            ZaiBillingMode::CodingPlan.endpoint(),
+            "https://api.z.ai/api/coding/paas/v4"
+        );
+        assert_eq!(
+            serde_json::to_string(&ZaiBillingMode::Standard).unwrap(),
+            "\"standard\""
+        );
+        assert_eq!(
+            serde_json::to_string(&ZaiBillingMode::CodingPlan).unwrap(),
+            "\"coding_plan\""
+        );
+
+        assert_eq!(
+            api_key_account_for(AiProviderType::Deepseek, None),
+            "api-key:deepseek"
+        );
+        assert_eq!(
+            api_key_account_for(AiProviderType::Zai, None),
+            "api-key:zai:standard"
+        );
+        assert_eq!(
+            api_key_account_for(AiProviderType::Zai, Some(ZaiBillingMode::Standard)),
+            "api-key:zai:standard"
+        );
+        assert_eq!(
+            api_key_account_for(AiProviderType::Zai, Some(ZaiBillingMode::CodingPlan)),
+            "api-key:zai:coding_plan"
+        );
+    }
+
+    #[test]
+    fn test_deepseek_and_zai_save_never_serializes_api_key() {
+        let dir = TempDir::new().unwrap();
+        let mut config = AiConfig::default();
+        config.providers.insert(
+            AiProviderType::Deepseek,
+            ProviderSettings {
+                enabled: true,
+                model: Some("deepseek-flash".to_string()),
+                api_key: Some("sk-deepseek-secret".to_string()),
+                ..Default::default()
+            },
+        );
+        config.providers.insert(
+            AiProviderType::Zai,
+            ProviderSettings {
+                enabled: false,
+                model: Some("glm-4.5".to_string()),
+                billing_mode: Some(ZaiBillingMode::CodingPlan),
+                api_key: Some("zai-coding-secret".to_string()),
+                ..Default::default()
+            },
+        );
+
+        config.save(dir.path()).unwrap();
+        let raw = std::fs::read_to_string(dir.path().join(CONFIG_FILE)).unwrap();
+        assert!(raw.contains("\"deepseek\""));
+        assert!(raw.contains("\"zai\""));
+        assert!(raw.contains("\"coding_plan\""));
+        assert!(!raw.contains("sk-deepseek-secret"));
+        assert!(!raw.contains("zai-coding-secret"));
+        assert!(!raw.to_lowercase().contains("apikey"));
+    }
+
+    #[test]
+    fn test_zai_billing_mode_keyring_isolation_and_migration() {
+        let dir = TempDir::new().unwrap();
+        let store = MemorySecretStore::default();
+        store
+            .set("api-key:zai:standard", "sk-zai-standard")
+            .unwrap();
+
+        let legacy_coding_json = r#"{"activeProvider":"zai","providers":{"zai":{"enabled":true,"billingMode":"coding_plan","apiKey":"sk-zai-coding-legacy"}}}"#;
+        std::fs::write(dir.path().join(CONFIG_FILE), legacy_coding_json).unwrap();
+
+        let loaded = AiConfig::load_with(dir.path(), &store).unwrap();
+        let settings = &loaded.providers[&AiProviderType::Zai];
+        assert_eq!(settings.billing_mode, Some(ZaiBillingMode::CodingPlan));
+        assert_eq!(settings.api_key.as_deref(), Some("sk-zai-coding-legacy"));
+        assert_eq!(
+            store.get("api-key:zai:coding_plan").unwrap().as_deref(),
+            Some("sk-zai-coding-legacy")
+        );
+        assert_eq!(
+            store.get("api-key:zai:standard").unwrap().as_deref(),
+            Some("sk-zai-standard")
+        );
+
+        let raw = std::fs::read_to_string(dir.path().join(CONFIG_FILE)).unwrap();
+        assert!(!raw.contains("sk-zai-coding-legacy"));
+        assert!(!raw.to_lowercase().contains("apikey"));
+
+        // Switching to standard reads the standard key without mixing keys.
+        let standard_json = r#"{"activeProvider":"zai","providers":{"zai":{"enabled":true,"billingMode":"standard"}}}"#;
+        std::fs::write(dir.path().join(CONFIG_FILE), standard_json).unwrap();
+        let reloaded = AiConfig::load_with(dir.path(), &store).unwrap();
+        assert_eq!(
+            reloaded.providers[&AiProviderType::Zai].api_key.as_deref(),
+            Some("sk-zai-standard")
+        );
     }
 }

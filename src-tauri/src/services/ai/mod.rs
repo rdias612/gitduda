@@ -19,7 +19,7 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 
 use config::{api_key_account, ConfigLoadError, KeyringSecretStore, SecretStore};
-pub use config::{AiConfig, AiTaskRoute, AiTaskTier, ProviderSettings};
+pub use config::{AiConfig, AiTaskRoute, AiTaskTier, ProviderSettings, ZaiBillingMode};
 pub use ledger::{AiLedger, AiLedgerEntry, AiPrivacySummary, NewAiLedgerEntry};
 pub use providers::{
     AnthropicProvider, GeminiProvider, GithubCopilotProvider, OllamaProvider,
@@ -36,6 +36,8 @@ pub enum AiProviderType {
     Anthropic,
     GithubCopilot,
     GoogleGemini,
+    Deepseek,
+    Zai,
 }
 
 impl AiProviderType {
@@ -47,6 +49,8 @@ impl AiProviderType {
             AiProviderType::Anthropic => "Anthropic Claude",
             AiProviderType::GithubCopilot => "GitHub Copilot CLI",
             AiProviderType::GoogleGemini => "Google Gemini",
+            AiProviderType::Deepseek => "DeepSeek",
+            AiProviderType::Zai => "Z.AI",
         }
     }
 
@@ -58,6 +62,8 @@ impl AiProviderType {
             AiProviderType::Anthropic => "https://api.anthropic.com",
             AiProviderType::GithubCopilot => "https://api.githubcopilot.com",
             AiProviderType::GoogleGemini => "https://generativelanguage.googleapis.com",
+            AiProviderType::Deepseek => "https://api.deepseek.com",
+            AiProviderType::Zai => "https://api.z.ai/api/paas/v4",
         }
     }
 
@@ -66,9 +72,11 @@ impl AiProviderType {
             AiProviderType::Ollama | AiProviderType::LmStudio | AiProviderType::GithubCopilot => {
                 false
             }
-            AiProviderType::OpenAi | AiProviderType::Anthropic | AiProviderType::GoogleGemini => {
-                true
-            }
+            AiProviderType::OpenAi
+            | AiProviderType::Anthropic
+            | AiProviderType::GoogleGemini
+            | AiProviderType::Deepseek
+            | AiProviderType::Zai => true,
         }
     }
 
@@ -80,6 +88,8 @@ impl AiProviderType {
             AiProviderType::Anthropic => "claude-haiku-4-5",
             AiProviderType::GithubCopilot => "auto",
             AiProviderType::GoogleGemini => "gemini-2.0-flash",
+            AiProviderType::Deepseek => "deepseek-flash",
+            AiProviderType::Zai => "glm-4.5",
         }
     }
 
@@ -91,6 +101,8 @@ impl AiProviderType {
             AiProviderType::Anthropic,
             AiProviderType::GithubCopilot,
             AiProviderType::GoogleGemini,
+            AiProviderType::Deepseek,
+            AiProviderType::Zai,
         ]
     }
 }
@@ -140,6 +152,8 @@ pub struct AiProviderInfo {
     pub executable_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cli_status: Option<CliProviderStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing_mode: Option<ZaiBillingMode>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -602,6 +616,7 @@ pub(crate) struct ProviderProbeTask {
     endpoint: String,
     selected_model: Option<String>,
     executable_path: Option<String>,
+    billing_mode: Option<ZaiBillingMode>,
 }
 
 impl ProviderProbeTask {
@@ -649,6 +664,7 @@ impl ProviderProbeTask {
             selected_model: self.selected_model,
             executable_path: self.executable_path,
             cli_status,
+            billing_mode: self.billing_mode,
         }
     }
 }
@@ -736,6 +752,18 @@ impl AiService {
             AiProviderType::GoogleGemini => {
                 Arc::new(GeminiProvider::new(endpoint, settings.api_key))
             }
+            AiProviderType::Deepseek => Arc::new(OpenAiCompatibleProvider::new(
+                AiProviderType::Deepseek,
+                "DeepSeek".to_string(),
+                endpoint,
+                settings.api_key,
+            )),
+            AiProviderType::Zai => Arc::new(OpenAiCompatibleProvider::new(
+                AiProviderType::Zai,
+                "Z.AI".to_string(),
+                endpoint,
+                settings.api_key,
+            )),
         }
     }
 
@@ -911,6 +939,11 @@ impl AiService {
                     .unwrap_or_else(|| provider_type.default_endpoint().to_string()),
                 selected_model: settings.and_then(|s| s.model.clone()),
                 executable_path: settings.and_then(|s| s.executable_path.clone()),
+                billing_mode: if provider_type == AiProviderType::Zai {
+                    Some(settings.and_then(|s| s.billing_mode).unwrap_or_default())
+                } else {
+                    None
+                },
             });
         }
         tasks
@@ -1588,6 +1621,8 @@ mod tests {
         assert_eq!(AiProviderType::Ollama.display_name(), "Ollama");
         assert_eq!(AiProviderType::OpenAi.display_name(), "OpenAI");
         assert_eq!(AiProviderType::Anthropic.display_name(), "Anthropic Claude");
+        assert_eq!(AiProviderType::Deepseek.display_name(), "DeepSeek");
+        assert_eq!(AiProviderType::Zai.display_name(), "Z.AI");
     }
 
     #[test]
@@ -1598,12 +1633,14 @@ mod tests {
         assert!(AiProviderType::OpenAi.requires_api_key());
         assert!(AiProviderType::Anthropic.requires_api_key());
         assert!(AiProviderType::GoogleGemini.requires_api_key());
+        assert!(AiProviderType::Deepseek.requires_api_key());
+        assert!(AiProviderType::Zai.requires_api_key());
     }
 
     #[test]
     fn test_all_providers() {
         let all = AiProviderType::all();
-        assert_eq!(all.len(), 6);
+        assert_eq!(all.len(), 8);
     }
 
     /// A provider that is always available and answers instantly, standing in
