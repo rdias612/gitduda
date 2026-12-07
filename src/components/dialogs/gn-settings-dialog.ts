@@ -27,7 +27,7 @@ import '../mcp/gn-mcp-write-settings.ts'
 import '../mcp/gn-mcp-clients.ts'
 import '../mcp/gn-mcp-external-servers.ts'
 import './gn-ai-routing-ledger.ts'
-import { providerNetworkBlockReason, type AiNetworkPolicy, type AiProviderInfo, type AiProviderType } from '../../services/ai.service.ts'
+import { providerNetworkBlockReason, type AiNetworkPolicy, type AiProviderInfo, type AiProviderType, type ZaiBillingMode } from '../../services/ai.service.ts'
 import * as gitService from '../../services/git.service.ts'
 import type { AvailableDiffTool, EditorInfo, MergeToolInfo } from '../../services/git.service.ts'
 import type { McpStatus } from '../../services/mcp.service.ts'
@@ -91,6 +91,32 @@ const settingsSections = Object.keys(settingsSectionTitles) as SettingsSection[]
  * naming a policy that is switched off would be the bug again, and calling it
  * "(Unavailable)" would tell the user their provider is broken.
  */
+const DEEPSEEK_PRESET_MODELS = ['deepseek-flash', 'deepseek-v4-pro'] as const
+const ZAI_PRESET_MODELS = ['glm-4.5'] as const
+
+function getProviderModelOptions(provider: AiProviderInfo): string[] {
+  const options: string[] = []
+  const sourceModels =
+    provider.models.length > 0
+      ? provider.models
+      : provider.providerType === 'deepseek'
+        ? [...DEEPSEEK_PRESET_MODELS]
+        : provider.providerType === 'zai'
+          ? [...ZAI_PRESET_MODELS]
+          : []
+  for (const model of sourceModels) {
+    const trimmed = model.trim()
+    if (trimmed && !options.includes(trimmed)) {
+      options.push(trimmed)
+    }
+  }
+  const selected = provider.selectedModel?.trim() || ''
+  if (selected && !options.includes(selected)) {
+    options.push(selected)
+  }
+  return options
+}
+
 export function providerStatusLabel(provider: AiProviderInfo, policy: AiNetworkPolicy = settingsStore.getState()): string {
   if (provider.requiresApiKey && !provider.hasApiKey) return msg('(API key required)')
   // Compared against `false` rather than truthiness so a payload without the
@@ -575,6 +601,7 @@ export class GnSettingsDialog extends LitElement {
   @state() private testingProvider: AiProviderType | null = null
   @state() private providerTestStatus: Record<string, 'untested' | 'success' | 'failed'> = {}
   @state() private apiKeyInputs: Record<string, string> = {}
+  @state() private modelInputs: Record<string, string> = {}
   @state() private copilotExecutableInput = ''
   @state() private commitPromptInput = ''
   @state() private defaultCommitPrompt = ''
@@ -695,6 +722,14 @@ export class GnSettingsDialog extends LitElement {
     this.syncSelectValue('#ai-provider-select', this.activeProvider)
     const copilotProvider = this.aiProviders.find(p => p.providerType === 'github_copilot')
     this.syncSelectValue('#copilot-model-select', copilotProvider?.selectedModel ?? null)
+    for (const provider of this.aiProviders) {
+      if (provider.requiresApiKey) {
+        this.syncSelectValue(`#ai-model-select-${provider.providerType}`, provider.selectedModel ?? null)
+      }
+      if (provider.providerType === 'zai') {
+        this.syncSelectValue('#zai-billing-mode-select', provider.billingMode ?? 'standard')
+      }
+    }
 
     if (this.pendingEditorFocus && !this.loadingEditor) {
       this.renderRoot.querySelector<HTMLSelectElement>('#external-editor-select:enabled')?.focus()
@@ -731,6 +766,13 @@ export class GnSettingsDialog extends LitElement {
 
       if (providersResult.success && providersResult.data) {
         this.aiProviders = providersResult.data
+        const nextModelInputs = { ...this.modelInputs }
+        for (const p of providersResult.data) {
+          if (p.requiresApiKey && nextModelInputs[p.providerType] === undefined) {
+            nextModelInputs[p.providerType] = p.selectedModel ?? ''
+          }
+        }
+        this.modelInputs = nextModelInputs
         const keyError = providersResult.data.find(p => p.keyError)?.keyError
         if (keyError) this.aiError = keyError
         const copilot = providersResult.data.find(p => p.providerType === 'github_copilot')
@@ -823,6 +865,32 @@ export class GnSettingsDialog extends LitElement {
     }
   }
 
+  private async handleRemoveApiKey(providerType: AiProviderType): Promise<void> {
+    this.aiError = null
+    const result = await aiService.setAiApiKey(providerType, null)
+    if (result.success) {
+      this.apiKeyInputs = { ...this.apiKeyInputs, [providerType]: '' }
+      this.providerTestStatus = { ...this.providerTestStatus, [providerType]: 'untested' }
+      await this.loadAiProviders({ probe: false })
+      window.dispatchEvent(new CustomEvent('ai-settings-changed'))
+    } else {
+      this.aiError = result.error?.message ?? msg('Failed to remove API key')
+    }
+  }
+
+  private async handleBillingModeChange(providerType: AiProviderType, billingMode: ZaiBillingMode): Promise<void> {
+    this.aiError = null
+    const result = await aiService.setAiBillingMode(providerType, billingMode)
+    if (result.success) {
+      this.apiKeyInputs = { ...this.apiKeyInputs, [providerType]: '' }
+      this.providerTestStatus = { ...this.providerTestStatus, [providerType]: 'untested' }
+      await this.loadAiProviders({ probe: false })
+      window.dispatchEvent(new CustomEvent('ai-settings-changed'))
+    } else {
+      this.aiError = result.error?.message ?? msg('Failed to update billing mode')
+    }
+  }
+
   private async handleSaveCopilotExecutablePath(): Promise<void> {
     this.aiError = null
     const result = await aiService.setAiExecutablePath('github_copilot', this.copilotExecutableInput.trim() || null)
@@ -867,8 +935,10 @@ export class GnSettingsDialog extends LitElement {
 
   private async handleModelChange(providerType: AiProviderType, model: string): Promise<void> {
     this.aiError = null
-    const result = await aiService.setAiModel(providerType, model || null)
+    const trimmed = model.trim()
+    const result = await aiService.setAiModel(providerType, trimmed || null)
     if (result.success) {
+      this.modelInputs = { ...this.modelInputs, [providerType]: trimmed }
       await this.loadAiProviders({ probe: false })
       window.dispatchEvent(new CustomEvent('ai-settings-changed'))
     } else {
@@ -902,9 +972,13 @@ export class GnSettingsDialog extends LitElement {
           this.aiError = msg(str`${displayName} requires authentication. Run copilot login in a terminal.`)
         } else if (cliStatus?.state === 'error' && cliStatus.message) {
           this.aiError = msg(str`${displayName} failed: ${cliStatus.message}`)
+        } else if (!result.success && result.error?.message) {
+          this.aiError = result.error.message
         } else {
           this.aiError = msg(str`${displayName} is not available. Install the CLI or run copilot login.`)
         }
+      } else if (!result.success && result.error?.message) {
+        this.aiError = result.error.message
       } else {
         this.aiError = msg(str`${displayName} is not available. Check your API key and try again.`)
       }
@@ -2193,7 +2267,7 @@ export class GnSettingsDialog extends LitElement {
               ${this.renderToggleRow(
                 msg('Offline Mode'),
                 msg(
-                  'Block every operation that leaves this machine — fetch, pull, push, clone, tag push, remote prune, LFS, submodules, auto-fetch, provider APIs (pull requests, issues, releases, CI), and cloud AI providers (OpenAI, Anthropic, Google Gemini, GitHub Copilot CLI). Local AI — Ollama and LM Studio — keeps working.',
+                  'Block every operation that leaves this machine — fetch, pull, push, clone, tag push, remote prune, LFS, submodules, auto-fetch, provider APIs (pull requests, issues, releases, CI), and cloud AI providers (OpenAI, Anthropic, Google Gemini, DeepSeek, Z.AI, GitHub Copilot CLI). Local AI — Ollama and LM Studio — keeps working.',
                 ),
                 this.offlineMode,
                 'offlineMode',
@@ -2408,6 +2482,10 @@ export class GnSettingsDialog extends LitElement {
                 .map(provider => {
                   const testStatus = this.providerTestStatus[provider.providerType]
                   const isTesting = this.testingProvider === provider.providerType
+                  const billingMode: ZaiBillingMode = provider.billingMode ?? 'standard'
+                  const selectedModel = provider.selectedModel?.trim() || ''
+                  const modelOptions = getProviderModelOptions(provider)
+                  const modelInputValue = this.modelInputs[provider.providerType] ?? selectedModel
                   return html`
                     <div class="setting-row">
                       <div class="setting-label">
@@ -2436,6 +2514,7 @@ export class GnSettingsDialog extends LitElement {
                                 : nothing
                           }
                         </div>
+                        ${provider.keyError ? html`<span class="error-text">${provider.keyError}</span>` : nothing}
                       </div>
                       <div class="setting-controls">
                         <input
@@ -2446,7 +2525,70 @@ export class GnSettingsDialog extends LitElement {
                           style="width: 180px;"
                         />
                         <button @click=${() => this.handleSaveApiKey(provider.providerType)} ?disabled=${!this.apiKeyInputs[provider.providerType]}>${msg('Save')}</button>
+                        ${
+                          provider.hasApiKey
+                            ? html`<button class="danger" id="ai-key-remove-${provider.providerType}" @click=${() => this.handleRemoveApiKey(provider.providerType)}>${msg('Remove')}</button>`
+                            : nothing
+                        }
                         <button @click=${() => this.handleTestProvider(provider.providerType)} ?disabled=${isTesting || !provider.hasApiKey}>${isTesting ? msg('Testing...') : msg('Test')}</button>
+                      </div>
+                    </div>
+                    ${
+                      provider.providerType === 'zai'
+                        ? html`
+                            <div class="setting-row">
+                              <div class="setting-label">
+                                <span class="setting-name">${msg('Z.AI Billing Mode')}</span>
+                                <span class="setting-description">${msg(str`Endpoint: ${provider.endpoint}`)}</span>
+                              </div>
+                              <select
+                                id="zai-billing-mode-select"
+                                aria-label=${msg('Z.AI Billing Mode')}
+                                .value=${billingMode}
+                                @change=${(e: Event) => this.handleBillingModeChange('zai', (e.target as HTMLSelectElement).value as ZaiBillingMode)}
+                              >
+                                <option value="standard" ?selected=${billingMode === 'standard'}>${msg('Pay-per-token')}</option>
+                                <option value="coding_plan" ?selected=${billingMode === 'coding_plan'}>${msg('Coding Plan')}</option>
+                              </select>
+                            </div>
+                          `
+                        : nothing
+                    }
+                    <div class="setting-row">
+                      <div class="setting-label">
+                        <span class="setting-name">${msg(str`${provider.name} Model`)}</span>
+                        <span class="setting-description">
+                          ${provider.models.length > 0 ? msg('Select a model from the provider or enter a custom model ID') : msg('Choose a suggested preset or enter a model ID manually')}
+                        </span>
+                      </div>
+                      <div class="setting-controls">
+                        <select
+                          id="ai-model-select-${provider.providerType}"
+                          aria-label=${msg(str`${provider.name} Model`)}
+                          .value=${selectedModel}
+                          @change=${(e: Event) => this.handleModelChange(provider.providerType, (e.target as HTMLSelectElement).value)}
+                        >
+                          <option value="">${msg('Default')}</option>
+                          ${modelOptions.map(model => html` <option value=${model} ?selected=${selectedModel === model}>${model}</option> `)}
+                        </select>
+                        <input
+                          type="text"
+                          id="ai-model-input-${provider.providerType}"
+                          aria-label=${msg(str`${provider.name} Custom Model`)}
+                          placeholder=${msg('Model ID...')}
+                          .value=${modelInputValue}
+                          @input=${(e: Event) => (this.modelInputs = { ...this.modelInputs, [provider.providerType]: (e.target as HTMLInputElement).value })}
+                          @keydown=${(e: KeyboardEvent) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault()
+                              void this.handleModelChange(provider.providerType, this.modelInputs[provider.providerType] ?? '')
+                            }
+                          }}
+                          style="width: 150px;"
+                        />
+                        <button id="ai-model-save-${provider.providerType}" @click=${() => this.handleModelChange(provider.providerType, this.modelInputs[provider.providerType] ?? '')}>
+                          ${msg('Save')}
+                        </button>
                       </div>
                     </div>
                   `

@@ -1561,10 +1561,6 @@
   <source><x id="0" equiv-text="${displayName}"/> is not available. Install the CLI or run copilot login.</source>
   <target><x id="0" equiv-text="${aiService.getProviderDisplayName(providerType)}"/> no está disponible. Instala el CLI o ejecuta copilot login.</target>
 </trans-unit>
-<trans-unit id="s7619b04e549d98fe">
-  <source>Block every operation that leaves this machine — fetch, pull, push, clone, tag push, remote prune, LFS, submodules, auto-fetch, provider APIs (pull requests, issues, releases, CI), and cloud AI providers (OpenAI, Anthropic, Google Gemini, GitHub Copilot CLI). Local AI — Ollama and LM Studio — keeps working.</source>
-  <target>Bloquea todas las operaciones que salen de este equipo: fetch, pull, push, clone, envío de etiquetas, poda de remotos, LFS, submódulos, fetch automático, API de proveedores (solicitudes de incorporación, incidencias, versiones, CI) y proveedores de IA en la nube (OpenAI, Anthropic, Google Gemini, GitHub Copilot CLI). La IA local (Ollama y LM Studio) sigue funcionando.</target>
-</trans-unit>
 <trans-unit id="s1f89a58aa6b81669">
   <source>Authenticated (<x id="0" equiv-text="${provider.cliStatus.accountLabel}"/>)</source>
   <target>Autenticado (<x id="0" equiv-text="${provider.cliStatus.accountLabel}"/>)</target>
@@ -1664,6 +1660,58 @@
 <trans-unit id="s6500c34c13309784">
   <source>Resize commit details</source>
   <target>Redimensionar detalles del commit</target>
+</trans-unit>
+<trans-unit id="s9e241c54755c1d10">
+  <source>Failed to remove API key</source>
+  <target>Error al eliminar la clave API</target>
+</trans-unit>
+<trans-unit id="sc95dfa3b836d98d8">
+  <source>Failed to update billing mode</source>
+  <target>Error al actualizar el modo de facturación</target>
+</trans-unit>
+<trans-unit id="s1a3e37c0e3348eb2">
+  <source>Block every operation that leaves this machine — fetch, pull, push, clone, tag push, remote prune, LFS, submodules, auto-fetch, provider APIs (pull requests, issues, releases, CI), and cloud AI providers (OpenAI, Anthropic, Google Gemini, DeepSeek, Z.AI, GitHub Copilot CLI). Local AI — Ollama and LM Studio — keeps working.</source>
+  <target>Bloquea todas las operaciones que salen de este equipo: fetch, pull, push, clone, envío de etiquetas, poda de remotos, LFS, submódulos, fetch automático, API de proveedores (solicitudes de incorporación, incidencias, versiones, CI) y proveedores de IA en la nube (OpenAI, Anthropic, Google Gemini, DeepSeek, Z.AI, GitHub Copilot CLI). La IA local (Ollama y LM Studio) sigue funcionando.</target>
+</trans-unit>
+<trans-unit id="sea4f08110bb8f15d">
+  <source>Remove</source>
+  <target>Eliminar</target>
+</trans-unit>
+<trans-unit id="s6cb5cec88f53218b">
+  <source>Z.AI Billing Mode</source>
+  <target>Modo de facturación de Z.AI</target>
+</trans-unit>
+<trans-unit id="s0884339032a503f8">
+  <source>Endpoint: <x id="0" equiv-text="${provider.endpoint}"/></source>
+  <target>Endpoint: <x id="0" equiv-text="${provider.endpoint}"/></target>
+</trans-unit>
+<trans-unit id="sabd7f1847f1383ff">
+  <source>Pay-per-token</source>
+  <target>Pay-per-token</target>
+</trans-unit>
+<trans-unit id="s4d2bb3c7c5cadd92">
+  <source>Coding Plan</source>
+  <target>Coding Plan</target>
+</trans-unit>
+<trans-unit id="s32a0514010a28230">
+  <source><x id="0" equiv-text="${provider.name}"/> Model</source>
+  <target>Modelo de <x id="0" equiv-text="${provider.name}"/></target>
+</trans-unit>
+<trans-unit id="s0d9507a04910711e">
+  <source>Select a model from the provider or enter a custom model ID</source>
+  <target>Selecciona un modelo del proveedor o introduce un ID de modelo personalizado</target>
+</trans-unit>
+<trans-unit id="sdaf248ed32fe25ae">
+  <source>Choose a suggested preset or enter a model ID manually</source>
+  <target>Elige un preajuste sugerido o introduce un ID de modelo manualmente</target>
+</trans-unit>
+<trans-unit id="s4effe2436523388d">
+  <source><x id="0" equiv-text="${provider.name}"/> Custom Model</source>
+  <target>Modelo personalizado de <x id="0" equiv-text="${provider.name}"/></target>
+</trans-unit>
+<trans-unit id="sd65ec22da20c6edf">
+  <source>Model ID...</source>
+  <target>ID del modelo...</target>
 </trans-unit>
 </body>
 </file>

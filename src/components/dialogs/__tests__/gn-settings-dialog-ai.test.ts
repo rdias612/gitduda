@@ -14,8 +14,9 @@ import { providerStatusLabel, type GnSettingsDialog } from '../gn-settings-dialo
 
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 
-/** Result returned by the mocked `test_ai_provider` command. */
+/** Result returned or thrown by the mocked `test_ai_provider` command. */
 let testProviderResult: unknown = null
+let testProviderError: string | null = null
 
 /**
  * Result returned by the mocked `get_ai_providers` command.
@@ -44,12 +45,17 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
     case 'get_active_ai_provider':
       return activeAiProviderResult
     case 'test_ai_provider':
+      if (testProviderError) {
+        throw new Error(testProviderError)
+      }
       return testProviderResult
     case 'set_ai_model':
       return null
     case 'set_ai_provider':
       return null
     case 'set_ai_api_key':
+      return null
+    case 'set_ai_billing_mode':
       return null
     case 'set_ai_executable_path':
       return null
@@ -119,6 +125,7 @@ describe('gn-settings-dialog AI events', () => {
 describe('gn-settings-dialog provider test feedback', () => {
   beforeEach(() => {
     testProviderResult = null
+    testProviderError = null
   })
 
   it('names the provider in the failure message', async () => {
@@ -583,6 +590,7 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
     }
     getAiProvidersHandler = null
     testProviderResult = null
+    testProviderError = null
   })
 
   afterEach(() => {
@@ -886,5 +894,202 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
       prompt: null,
     })
     expect(resetBtn.disabled).to.be.true
+  })
+})
+
+describe('gn-settings-dialog DeepSeek and Z.AI providers', () => {
+  afterEach(() => {
+    aiProvidersResult = []
+    activeAiProviderResult = null
+    getAiProvidersHandler = null
+    invokedCalls = []
+    testProviderResult = null
+    testProviderError = null
+  })
+
+  it('renders DeepSeek and Z.AI, switches Z.AI billing mode, clears typed API key, and updates endpoint', async () => {
+    let currentZaiBillingMode: 'standard' | 'coding_plan' = 'standard'
+    let currentZaiEndpoint = 'https://api.z.ai/api/paas/v4'
+    let currentZaiHasKey = true
+
+    getAiProvidersHandler = () => [
+      {
+        providerType: 'deepseek',
+        name: 'DeepSeek',
+        available: false,
+        probed: false,
+        requiresApiKey: true,
+        hasApiKey: false,
+        endpoint: 'https://api.deepseek.com',
+        models: [],
+        selectedModel: null,
+      },
+      {
+        providerType: 'zai',
+        name: 'Z.AI',
+        available: currentZaiHasKey,
+        probed: true,
+        requiresApiKey: true,
+        hasApiKey: currentZaiHasKey,
+        endpoint: currentZaiEndpoint,
+        models: [],
+        selectedModel: 'glm-4.5',
+        billingMode: currentZaiBillingMode,
+      },
+    ]
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+    await waitUntil(() => el.shadowRoot?.querySelector('#zai-billing-mode-select') !== null, 'Z.AI billing mode select did not render')
+    await el.updateComplete
+
+    const providerSelect = el.shadowRoot!.querySelector<HTMLSelectElement>('#ai-provider-select')!
+    expect(Array.from(providerSelect.options).map(o => o.value)).to.include.members(['deepseek', 'zai'])
+
+    const billingSelect = el.shadowRoot!.querySelector<HTMLSelectElement>('#zai-billing-mode-select')!
+    expect(billingSelect.value).to.equal('standard')
+    expect(el.shadowRoot!.textContent).to.include('Endpoint: https://api.z.ai/api/paas/v4')
+
+    const passwordInputs = el.shadowRoot!.querySelectorAll<HTMLInputElement>('#ai-features-section input[type="password"]')
+    expect(passwordInputs.length).to.equal(2)
+    passwordInputs[1].value = 'zai-standard-key'
+    passwordInputs[1].dispatchEvent(new Event('input'))
+    await el.updateComplete
+    expect(passwordInputs[1].value).to.equal('zai-standard-key')
+
+    invokedCalls = []
+    currentZaiBillingMode = 'coding_plan'
+    currentZaiEndpoint = 'https://api.z.ai/api/coding/paas/v4'
+    currentZaiHasKey = false
+
+    billingSelect.value = 'coding_plan'
+    billingSelect.dispatchEvent(new Event('change'))
+
+    await waitUntil(() => invokedCalls.some(c => c.command === 'set_ai_billing_mode'), 'set_ai_billing_mode was not invoked')
+    expect(invokedCalls.find(c => c.command === 'set_ai_billing_mode')?.args).to.deep.equal({
+      providerType: 'zai',
+      billingMode: 'coding_plan',
+    })
+
+    await waitUntil(() => el.shadowRoot?.textContent?.includes('Endpoint: https://api.z.ai/api/coding/paas/v4') ?? false, 'Z.AI endpoint did not update after billing mode change')
+    expect(passwordInputs[1].value).to.equal('')
+  })
+
+  it('supports DeepSeek preset selection, API model options, and manual custom model ID entry', async () => {
+    aiProvidersResult = [
+      {
+        providerType: 'deepseek',
+        name: 'DeepSeek',
+        available: true,
+        probed: true,
+        requiresApiKey: true,
+        hasApiKey: true,
+        endpoint: 'https://api.deepseek.com',
+        models: [],
+        selectedModel: null,
+      },
+      {
+        providerType: 'zai',
+        name: 'Z.AI',
+        available: true,
+        probed: true,
+        requiresApiKey: true,
+        hasApiKey: true,
+        endpoint: 'https://api.z.ai/api/paas/v4',
+        models: ['glm-4.5', 'glm-4.5-air'],
+        selectedModel: 'glm-4.5',
+        billingMode: 'standard',
+      },
+    ]
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+    await waitUntil(() => el.shadowRoot?.querySelector('#ai-model-select-deepseek') !== null, 'DeepSeek model select did not render')
+    await el.updateComplete
+
+    const deepseekSelect = el.shadowRoot!.querySelector<HTMLSelectElement>('#ai-model-select-deepseek')!
+    expect(Array.from(deepseekSelect.options).map(o => o.value)).to.deep.equal(['', 'deepseek-flash', 'deepseek-v4-pro'])
+
+    const zaiSelect = el.shadowRoot!.querySelector<HTMLSelectElement>('#ai-model-select-zai')!
+    expect(Array.from(zaiSelect.options).map(o => o.value)).to.deep.equal(['', 'glm-4.5', 'glm-4.5-air'])
+
+    invokedCalls = []
+    deepseekSelect.value = 'deepseek-v4-pro'
+    deepseekSelect.dispatchEvent(new Event('change'))
+    await waitUntil(() => invokedCalls.some(c => c.command === 'set_ai_model'), 'set_ai_model was not invoked on preset select')
+    expect(invokedCalls.find(c => c.command === 'set_ai_model')?.args).to.deep.equal({
+      providerType: 'deepseek',
+      model: 'deepseek-v4-pro',
+    })
+
+    invokedCalls = []
+    const manualInput = el.shadowRoot!.querySelector<HTMLInputElement>('#ai-model-input-deepseek')!
+    manualInput.value = 'deepseek-custom-r1'
+    manualInput.dispatchEvent(new Event('input'))
+    await el.updateComplete
+    el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-model-save-deepseek')!.click()
+
+    await waitUntil(() => invokedCalls.some(c => c.command === 'set_ai_model'), 'set_ai_model was not invoked on manual model save')
+    expect(invokedCalls.find(c => c.command === 'set_ai_model')?.args).to.deep.equal({
+      providerType: 'deepseek',
+      model: 'deepseek-custom-r1',
+    })
+  })
+
+  it('removes an API key via the Remove button and displays provider keyError', async () => {
+    aiProvidersResult = [
+      {
+        providerType: 'deepseek',
+        name: 'DeepSeek',
+        available: false,
+        probed: false,
+        requiresApiKey: true,
+        hasApiKey: true,
+        keyError: 'Keyring access denied',
+        endpoint: 'https://api.deepseek.com',
+        models: [],
+        selectedModel: null,
+      },
+    ]
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+    await waitUntil(() => el.shadowRoot?.querySelector('#ai-key-remove-deepseek') !== null, 'Remove API key button did not render')
+    await el.updateComplete
+
+    expect(el.shadowRoot!.textContent).to.include('Keyring access denied')
+
+    invokedCalls = []
+    el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-key-remove-deepseek')!.click()
+    await waitUntil(() => invokedCalls.some(c => c.command === 'set_ai_api_key'), 'set_ai_api_key was not invoked on Remove')
+    expect(invokedCalls.find(c => c.command === 'set_ai_api_key')?.args).to.deep.equal({
+      providerType: 'deepseek',
+      apiKey: null,
+    })
+  })
+
+  it('preserves specific backend error messages during handleTestProvider', async () => {
+    aiProvidersResult = [
+      {
+        providerType: 'deepseek',
+        name: 'DeepSeek',
+        available: false,
+        probed: true,
+        requiresApiKey: true,
+        hasApiKey: true,
+        endpoint: 'https://api.deepseek.com',
+        models: [],
+        selectedModel: null,
+      },
+    ]
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+    await el.updateComplete
+
+    testProviderError = 'DeepSeek insufficient balance (HTTP 402): Please top up your account.'
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (el as any).handleTestProvider('deepseek')
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((el as any).aiError).to.equal('DeepSeek insufficient balance (HTTP 402): Please top up your account.')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((el as any).providerTestStatus['deepseek']).to.equal('failed')
   })
 })

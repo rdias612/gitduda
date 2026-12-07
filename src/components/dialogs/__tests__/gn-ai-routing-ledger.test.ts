@@ -386,4 +386,135 @@ describe('gn-ai-routing-ledger', () => {
       route: { provider: 'github_copilot', model: 'claude-sonnet-4' },
     })
   })
+
+  it('supports DeepSeek and Z.AI in per-task routing and displays Cloud entries in the ledger', async () => {
+    mockResponses.get_ai_providers = [
+      {
+        providerType: 'ollama',
+        name: 'Ollama',
+        available: true,
+        probed: true,
+        requiresApiKey: false,
+        hasApiKey: false,
+        endpoint: 'http://localhost:11434',
+        models: ['qwen-2.5-coder-7b-q4km'],
+        selectedModel: 'qwen-2.5-coder-7b-q4km',
+      },
+      {
+        providerType: 'deepseek',
+        name: 'DeepSeek',
+        available: true,
+        probed: true,
+        requiresApiKey: true,
+        hasApiKey: true,
+        endpoint: 'https://api.deepseek.com',
+        models: [],
+        selectedModel: 'deepseek-flash',
+      },
+      {
+        providerType: 'zai',
+        name: 'Z.AI',
+        available: true,
+        probed: true,
+        requiresApiKey: true,
+        hasApiKey: true,
+        endpoint: 'https://api.z.ai/api/coding/paas/v4',
+        models: ['glm-4.5', 'glm-4.5-air'],
+        selectedModel: 'glm-4.5',
+        billingMode: 'coding_plan',
+      },
+    ]
+    mockResponses.get_active_ai_provider = 'deepseek'
+    mockResponses.get_ai_ledger = [
+      {
+        id: 10,
+        timestamp: 1710000100,
+        feature: 'commit_message',
+        taskTier: 'fast_text',
+        providerType: 'deepseek',
+        model: 'deepseek-flash',
+        isLocal: false,
+        promptBytes: 350,
+        responseBytes: 60,
+        estimatedTokens: 102,
+        durationMs: 310,
+        success: true,
+        errorMessage: null,
+        promptPreview: 'diff --git a/README.md b/README.md',
+      },
+      {
+        id: 11,
+        timestamp: 1710000200,
+        feature: 'vibe_check',
+        taskTier: 'code_review',
+        providerType: 'zai',
+        model: 'glm-4.5',
+        isLocal: false,
+        promptBytes: 500,
+        responseBytes: 120,
+        estimatedTokens: 155,
+        durationMs: 420,
+        success: true,
+        errorMessage: null,
+        promptPreview: 'review staged diff...',
+      },
+    ]
+    mockResponses.get_ai_privacy_summary = {
+      totalCalls: 2,
+      localCalls: 0,
+      cloudCalls: 2,
+      totalEstimatedTokens: 257,
+      localPercentage: 0,
+    }
+
+    const el = await fixture<GnAiRoutingLedger>(html`<gn-ai-routing-ledger></gn-ai-routing-ledger>`)
+    await el.refreshAll()
+    await el.updateComplete
+
+    const badge = el.shadowRoot!.querySelector('#privacy-guarantee-badge')!
+    expect(badge.textContent!.trim()).to.equal('Cloud Routing')
+
+    const ledgerRows = el.shadowRoot!.querySelectorAll('.ledger-row')
+    expect(ledgerRows.length).to.equal(2)
+    expect(ledgerRows[0].textContent).to.include('DeepSeek (deepseek-flash)')
+    expect(ledgerRows[0].querySelector('.route-pill.cloud')!.textContent!.trim()).to.equal('Cloud')
+    expect(ledgerRows[1].textContent).to.include('Z.AI (glm-4.5)')
+    expect(ledgerRows[1].querySelector('.route-pill.cloud')!.textContent!.trim()).to.equal('Cloud')
+
+    // Routing to DeepSeek without probed models renders manual model input with selectedModel placeholder
+    await el.handleTierProviderChange('fast_text', 'deepseek')
+    await el.updateComplete
+
+    const fastRow = el.shadowRoot!.querySelector<HTMLElement>('.tier-row[data-tier="fast_text"]')!
+    const deepseekInput = fastRow.querySelector<HTMLInputElement>('.tier-model-input')!
+    expect(deepseekInput).to.exist
+    expect(deepseekInput.placeholder).to.equal('Default (deepseek-flash)')
+
+    invokedCommands = []
+    deepseekInput.value = 'deepseek-v4-pro'
+    deepseekInput.dispatchEvent(new Event('change', { bubbles: true }))
+    await waitUntil(() => el.taskRoutes.fast_text?.model === 'deepseek-v4-pro')
+    expect(invokedCommands.find(c => c.command === 'set_ai_task_route')?.args).to.deep.equal({
+      tier: 'fast_text',
+      route: { provider: 'deepseek', model: 'deepseek-v4-pro' },
+    })
+
+    // Routing to Z.AI with probed models renders model select
+    await el.handleTierProviderChange('code_review', 'zai')
+    await el.updateComplete
+
+    const reviewRow = el.shadowRoot!.querySelector<HTMLElement>('.tier-row[data-tier="code_review"]')!
+    const zaiSelect = reviewRow.querySelector<HTMLSelectElement>('select.tier-model-select')!
+    expect(zaiSelect).to.exist
+    expect(Array.from(zaiSelect.options).map(o => o.textContent!.trim())).to.deep.equal(['Default (glm-4.5)', 'glm-4.5', 'glm-4.5-air'])
+
+    invokedCommands = []
+    zaiSelect.value = 'glm-4.5-air'
+    zaiSelect.dispatchEvent(new Event('change', { bubbles: true }))
+    await waitUntil(() => el.taskRoutes.code_review?.model === 'glm-4.5-air')
+    expect(invokedCommands.find(c => c.command === 'set_ai_task_route')?.args).to.deep.equal({
+      tier: 'code_review',
+      route: { provider: 'zai', model: 'glm-4.5-air' },
+    })
+  })
 })

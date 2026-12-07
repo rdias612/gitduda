@@ -573,7 +573,11 @@ export class GnAiRoutingLedger extends LitElement {
         ${(() => {
           const customCount = TASK_TIERS.filter(meta => Boolean(this.taskRoutes[meta.tier]?.provider)).length
           const activeProviderInfo = this.activeProvider ? this.providers.find(p => p.providerType === this.activeProvider) : undefined
-          const defaultOptionLabel = activeProviderInfo ? `Default (${activeProviderInfo.name})` : 'Default'
+          const defaultOptionLabel = activeProviderInfo
+            ? `Default (${activeProviderInfo.name || aiService.getProviderDisplayName(activeProviderInfo.providerType)})`
+            : this.activeProvider
+              ? `Default (${aiService.getProviderDisplayName(this.activeProvider)})`
+              : 'Default'
 
           return html`
             <div class="card-header">
@@ -609,7 +613,7 @@ export class GnAiRoutingLedger extends LitElement {
                   <div class="tier-controls">
                     <select class="tier-provider-select" data-tier=${meta.tier} aria-label="${meta.label} provider" .value=${selectedProvider} @change=${(e: Event) => this.handleTierProviderChange(meta.tier, (e.target as HTMLSelectElement).value)}>
                       <option value="" ?selected=${!selectedProvider}>${defaultOptionLabel}</option>
-                      ${this.providers.map(p => html` <option value=${p.providerType} ?selected=${selectedProvider === p.providerType}>${p.name}</option> `)}
+                      ${this.providers.map(p => html` <option value=${p.providerType} ?selected=${selectedProvider === p.providerType}>${p.name || aiService.getProviderDisplayName(p.providerType)}</option> `)}
                     </select>
                     ${
                       selectedProvider
@@ -633,7 +637,7 @@ export class GnAiRoutingLedger extends LitElement {
                                       type="text"
                                       class="tier-model-input"
                                       data-tier=${meta.tier}
-                                      placeholder="Model override (optional)"
+                                      placeholder=${selectedProviderInfo?.selectedModel ? `Default (${selectedProviderInfo.selectedModel})` : 'Model override (optional)'}
                                       .value=${selectedModel}
                                       @change=${(e: Event) => this.handleTierModelChange(meta.tier, (e.target as HTMLInputElement).value)}
                                     />
@@ -687,7 +691,7 @@ export class GnAiRoutingLedger extends LitElement {
                           <td>${this.formatTimestamp(entry.timestamp)}</td>
                           <td>${entry.feature}</td>
                           <td>${entry.taskTier}</td>
-                          <td>${aiService.getProviderDisplayName(entry.providerType)} (${entry.model})</td>
+                          <td>${entry.model ? `${aiService.getProviderDisplayName(entry.providerType)} (${entry.model})` : aiService.getProviderDisplayName(entry.providerType)}</td>
                           <td>
                             <span class="route-pill ${entry.isLocal ? 'local' : 'cloud'}"> ${entry.isLocal ? 'Local' : 'Cloud'} </span>
                           </td>
