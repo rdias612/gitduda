@@ -4,6 +4,7 @@ import { showConfirm } from '../../services/dialog.service.ts'
 import * as gitService from '../../services/git.service.ts'
 import type { SshConfig, SshKey, SshKeyUsage, SshTestResult } from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
+import * as unifiedProfileService from '../../services/unified-profile.service.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import './gn-modal.ts'
 
@@ -528,7 +529,9 @@ export class GnSshDialog extends LitElement {
         if (usage.repositories.length > 0) {
           impactedSections.push(`Repositories:\n- ${usage.repositories.join('\n- ')}`)
         }
-        confirmMessage = `The SSH key "${key.name}" is currently referenced by:\n\n${impactedSections.join('\n\n')}\n\n` + `SSH operations for these items may fail after removal. Are you sure you want to delete both the private and public key files?`
+        confirmMessage =
+          `The SSH key "${key.name}" is currently referenced by:\n\n${impactedSections.join('\n\n')}\n\n` +
+          `Deleting this key will automatically clear these SSH key references from the listed profiles and repository overrides while keeping the repositories themselves intact. Are you sure you want to delete both the private and public key files?`
       }
 
       const confirmed = await showConfirm('Delete SSH Key', confirmMessage, 'warning')
@@ -538,7 +541,7 @@ export class GnSshDialog extends LitElement {
 
       if (result.success) {
         showToast(`Deleted SSH key "${key.name}"`, 'success')
-        await this.loadData()
+        await Promise.all([unifiedProfileService.loadUnifiedProfiles(), this.loadData()])
       } else {
         this.error = result.error?.message || 'Failed to delete key'
       }

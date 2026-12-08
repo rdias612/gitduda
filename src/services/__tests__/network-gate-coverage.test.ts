@@ -630,6 +630,7 @@ const LOCAL_COMMANDS = new Set([
   'init_gitflow',
   'init_lfs',
   'init_repository',
+  'inspect_registered_repositories_auth',
   'inspect_remote_transport',
   'is_ancestor_of_head',
   'is_auto_fetch_running',

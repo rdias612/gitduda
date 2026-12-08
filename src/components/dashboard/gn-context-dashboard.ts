@@ -26,6 +26,7 @@ import {
   type UnifiedProfile,
 } from '../../types/unified-profile.types.ts'
 import { loggers } from '../../utils/index.ts'
+import { samePath } from '../../utils/path-compare.ts'
 import './gn-profile-card.ts'
 import './gn-integration-card.ts'
 import './gn-repository-card.ts'
@@ -893,7 +894,8 @@ export class GnContextDashboard extends LitElement {
     const repoPath = this.activeRepository.repository.path
 
     // Check if manually assigned
-    if (this.repositoryAssignments[repoPath] === this.activeProfile.id) {
+    const assignedProfileId = Object.entries(this.repositoryAssignments).find(([path]) => samePath(path, repoPath))?.[1]
+    if (assignedProfileId === this.activeProfile.id) {
       return 'manual'
     }
 

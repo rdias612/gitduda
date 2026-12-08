@@ -23,6 +23,7 @@ import type {
 } from '../types/unified-profile.types.ts'
 import { loggers } from '../utils/logger.ts'
 import { AccountCredentials } from './credential.service.ts'
+import type { RemoteTransportResolution } from './git/security-credentials.ts'
 import { checkAdoConnectionWithToken, checkBitbucketConnectionWithToken, checkGitHubConnectionWithToken, checkGitLabConnectionWithToken } from './git.service.ts'
 import { invokeCommand } from './tauri-api.ts'
 
@@ -386,6 +387,7 @@ export async function assignUnifiedProfileToRepository(path: string, profileId: 
   if (!result.success) {
     throw new Error(result.error?.message || 'Failed to assign profile')
   }
+  unifiedProfileStore.getState().setRepositoryAssignment(path, profileId)
 }
 
 /**
@@ -396,6 +398,7 @@ export async function unassignUnifiedProfileFromRepository(path: string): Promis
   if (!result.success) {
     throw new Error(result.error?.message || 'Failed to unassign profile')
   }
+  unifiedProfileStore.getState().removeRepositoryAssignment(path)
 }
 
 /**
@@ -457,6 +460,81 @@ export async function setRepoTransportOverride(repoPath: string, overrideConfig:
   }
 
   unifiedProfileStore.getState().setRepositoryTransportOverride(repoPath, overrideConfig)
+}
+
+export interface RegisteredRemoteAuthSummary extends RemoteTransportResolution {
+  hasProfileToken: boolean
+}
+
+export interface RegisteredRepositoryAuthSummary {
+  path: string
+  name: string
+  sources: string[]
+  existsOnDisk: boolean
+  isValidRepo: boolean
+  assignedProfileId: string | null
+  effectiveProfileId: string | null
+  effectiveProfileName: string | null
+  overrideConfig: RepoTransportOverride | null
+  remotes: RegisteredRemoteAuthSummary[]
+  error: string | null
+}
+
+/**
+ * Read-only batch inspection of authentication & transport settings across all
+ * registered repositories (open tabs, recent list, bookmarks, workspaces,
+ * assigned profiles, and repository transport overrides).
+ */
+export async function inspectRegisteredRepositoriesAuth(openRepoPaths: string[] = [], recentRepoPaths: string[] = []): Promise<RegisteredRepositoryAuthSummary[]> {
+  const safeOpenRepoPaths = Array.isArray(openRepoPaths) ? openRepoPaths : []
+  const safeRecentRepoPaths = Array.isArray(recentRepoPaths) ? recentRepoPaths : []
+  const { accounts, accountConnectionStatus } = unifiedProfileStore.getState()
+
+  const uniqueAccounts = new Map<string, IntegrationAccount>()
+  for (const account of accounts) {
+    if (!uniqueAccounts.has(account.id)) {
+      uniqueAccounts.set(account.id, account)
+    }
+  }
+
+  const connectedAccountIds: string[] = []
+  const accountsToCheck: IntegrationAccount[] = []
+
+  for (const account of uniqueAccounts.values()) {
+    if (accountConnectionStatus[account.id]?.status === 'connected') {
+      connectedAccountIds.push(account.id)
+    } else {
+      accountsToCheck.push(account)
+    }
+  }
+
+  if (accountsToCheck.length > 0) {
+    const checks = await Promise.all(
+      accountsToCheck.map(async account => {
+        try {
+          const hasToken = await AccountCredentials.hasToken(account.integrationType, account.id)
+          return hasToken ? account.id : null
+        } catch {
+          return null
+        }
+      }),
+    )
+    for (const id of checks) {
+      if (id) {
+        connectedAccountIds.push(id)
+      }
+    }
+  }
+
+  const result = await invokeCommand<RegisteredRepositoryAuthSummary[]>('inspect_registered_repositories_auth', {
+    openRepoPaths: safeOpenRepoPaths,
+    recentRepoPaths: safeRecentRepoPaths,
+    connectedAccountIds,
+  })
+  if (!result.success) {
+    throw new Error(result.error?.message || 'Failed to inspect registered repositories auth')
+  }
+  return result.data ?? []
 }
 
 // =============================================================================

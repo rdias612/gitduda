@@ -10,6 +10,18 @@
 
 import { createStore } from 'zustand/vanilla'
 import type { IntegrationAccount, IntegrationType, RepoTransportOverride, UnifiedProfile, UnifiedProfilesConfig } from '../types/unified-profile.types.ts'
+import { samePath } from '../utils/path-compare.ts'
+
+function omitEquivalentPathKeys<T>(record: Record<string, T> | undefined, repoPath: string): Record<string, T> {
+  if (!record) return {}
+  const next: Record<string, T> = {}
+  for (const [key, value] of Object.entries(record)) {
+    if (!samePath(key, repoPath)) {
+      next[key] = value
+    }
+  }
+  return next
+}
 
 export type ConnectionStatus = 'unknown' | 'checking' | 'connected' | 'disconnected'
 
@@ -54,6 +66,7 @@ export interface UnifiedProfileState {
 
   // Actions - Repository assignments
   setRepositoryAssignment: (repoPath: string, profileId: string) => void
+  removeRepositoryAssignment: (repoPath: string) => void
   setRepositoryTransportOverride: (repoPath: string, overrideConfig: RepoTransportOverride | null) => void
 
   // Actions - Global Accounts (v3)
@@ -157,9 +170,20 @@ export const unifiedProfileStore = createStore<UnifiedProfileState>()(set => ({
         ? {
             ...state.config,
             repositoryAssignments: {
-              ...state.config.repositoryAssignments,
+              ...omitEquivalentPathKeys(state.config.repositoryAssignments, repoPath),
               [repoPath]: profileId,
             },
+          }
+        : null,
+      error: null,
+    })),
+
+  removeRepositoryAssignment: repoPath =>
+    set(state => ({
+      config: state.config
+        ? {
+            ...state.config,
+            repositoryAssignments: omitEquivalentPathKeys(state.config.repositoryAssignments, repoPath),
           }
         : null,
       error: null,
@@ -171,13 +195,11 @@ export const unifiedProfileStore = createStore<UnifiedProfileState>()(set => ({
         return { error: null }
       }
 
-      const nextOverrides = { ...(state.config.repositoryTransportOverrides ?? {}) }
+      const nextOverrides = omitEquivalentPathKeys(state.config.repositoryTransportOverrides, repoPath)
       const policy = overrideConfig?.policy ?? null
       const sshKeyPath = typeof overrideConfig?.sshKeyPath === 'string' ? overrideConfig.sshKeyPath.trim() || null : null
 
-      if (!overrideConfig || (policy === null && sshKeyPath === null)) {
-        delete nextOverrides[repoPath]
-      } else {
+      if (overrideConfig && (policy !== null || sshKeyPath !== null)) {
         nextOverrides[repoPath] = { policy, sshKeyPath }
       }
 
@@ -361,8 +383,13 @@ export function getActiveProfilePreferredAccount(integrationType: IntegrationTyp
  * Get repository assignment
  */
 export function getRepositoryProfileAssignment(repoPath: string): string | undefined {
-  const { config } = unifiedProfileStore.getState()
-  return config?.repositoryAssignments[repoPath]
+  const assignments = unifiedProfileStore.getState().config?.repositoryAssignments
+  if (!assignments) return undefined
+  if (Object.prototype.hasOwnProperty.call(assignments, repoPath)) {
+    return assignments[repoPath]
+  }
+  const match = Object.entries(assignments).find(([key]) => samePath(key, repoPath))
+  return match?.[1]
 }
 
 /**

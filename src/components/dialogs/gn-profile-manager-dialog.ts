@@ -28,6 +28,7 @@ import {
 } from '../../types/unified-profile.types.ts'
 import { loggers } from '../../utils/logger.ts'
 import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
+import { samePath } from '../../utils/path-compare.ts'
 
 const log = loggers.profile
 
@@ -1184,7 +1185,8 @@ export class GnProfileManagerDialog extends LitElement {
         // If the open repo is assigned to the profile just saved, its
         // .git/config was rewritten by the save — refresh so listeners re-read
         // the identity now (same reason handleApply refreshes).
-        if (this.repositoryAssignments[this.repoPath] === profile.id) {
+        const assignedProfileId = Object.entries(this.repositoryAssignments).find(([path]) => samePath(path, this.repoPath!))?.[1]
+        if (assignedProfileId === profile.id) {
           window.dispatchEvent(new CustomEvent('repository-refresh'))
         }
       }

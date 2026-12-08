@@ -10,6 +10,7 @@ import { repositoryStore, uiStore, type OpenRepository } from './stores/index.ts
 import { buttonStyles, sharedStyles } from './styles/shared-styles.ts'
 import { loggers } from './utils/logger.ts'
 import { isOverlayOpen } from './utils/overlay-stack.ts'
+import { samePath } from './utils/path-compare.ts'
 import { isWindows } from './utils/platform.ts'
 import { rebasedOntoMessage } from './utils/rebase-messages.ts'
 import { sweepRepoScopedDialogs } from './utils/repo-scoped-dialogs.ts'
@@ -55,6 +56,7 @@ import './components/dialogs/gn-worktree-dialog.ts'
 import './components/dialogs/gn-lfs-dialog.ts'
 import './components/dialogs/gn-gpg-dialog.ts'
 import './components/dialogs/gn-ssh-dialog.ts'
+import './components/dialogs/gn-repo-auth-dialog.ts'
 import './components/dialogs/gn-config-dialog.ts'
 import './components/dialogs/gn-gitignore-dialog.ts'
 import './components/dialogs/gn-credentials-dialog.ts'
@@ -4958,7 +4960,7 @@ export class AppShell extends LitElement {
    * backgrounded.
    */
   refreshConflictDialogRepo(pinnedPath: string | null): void {
-    if (!pinnedPath || pinnedPath === this.activeRepository?.repository.path) {
+    if (!pinnedPath || (this.activeRepository && samePath(pinnedPath, this.activeRepository.repository.path))) {
       this.handleRefresh()
       return
     }
@@ -4968,11 +4970,11 @@ export class AppShell extends LitElement {
     // for the rest of the session, made a later reopen of the same path do a
     // spurious extra refresh, and grew without bound across close/reopen
     // cycles. Nothing to refresh either way once the tab is gone.
-    const isOpen = repositoryStore.getState().openRepositories.some(r => r.repository.path === pinnedPath)
-    if (!isOpen) return
+    const openMatch = repositoryStore.getState().openRepositories.find(r => samePath(r.repository.path, pinnedPath))
+    if (!openMatch) return
 
-    this.staleRepoPaths.add(pinnedPath)
-    this.scheduleBadgeHydration(pinnedPath)
+    this.staleRepoPaths.add(openMatch.repository.path)
+    this.scheduleBadgeHydration(openMatch.repository.path)
   }
 
   private handleResizeStart(e: MouseEvent, type: ResizePanel): void {
@@ -7582,6 +7584,15 @@ export class AppShell extends LitElement {
           dialogs.close('ssh')
         }}
       ></gn-ssh-dialog>
+
+      <gn-repo-auth-dialog
+        ?open=${dialogs.isOpen('repoAuth')}
+        @close=${() => {
+          dialogs.close('repoAuth')
+        }}
+        @remotes-changed=${(e: CustomEvent<{ repositoryPath?: string }>) => this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)}
+        @repo-auth-changed=${(e: CustomEvent<{ repositoryPath?: string }>) => this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)}
+      ></gn-repo-auth-dialog>
 
       <gn-config-dialog
         scope="global"
