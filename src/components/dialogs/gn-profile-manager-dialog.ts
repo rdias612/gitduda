@@ -11,6 +11,7 @@ import * as gitService from '../../services/git.service.ts'
 import type { SshKey } from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
 import * as unifiedProfileService from '../../services/unified-profile.service.ts'
+import type { RegisteredRepositoryAuthSummary } from '../../services/unified-profile.service.ts'
 import { repositoryStore, type RecentRepository } from '../../stores/repository.store.ts'
 import { unifiedProfileStore, type AccountConnectionStatus, type ConnectionStatus } from '../../stores/unified-profile.store.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
@@ -694,6 +695,8 @@ export class GnProfileManagerDialog extends LitElement {
   @state() private showBackupSection = false
   @state() private isRestoringBackup = false
   @state() private sshKeys: SshKey[] = []
+  @state() private sshHostAliases: string[] = []
+  @state() private registeredRepositories: RegisteredRepositoryAuthSummary[] | null = null
   // Tracks unsaved edits so we can warn before discarding them (back/close).
   @state() private profileFormDirty = false
   @state() private accountFormDirty = false
@@ -800,8 +803,8 @@ export class GnProfileManagerDialog extends LitElement {
 
   private async loadProfiles(): Promise<void> {
     await unifiedProfileService.loadUnifiedProfiles()
-    // Also load backup info and available SSH keys
-    await Promise.all([this.loadBackupInfo(), this.loadSshKeys()])
+    // Also load backup info, SSH keys/config aliases, and unified repository inventory
+    await Promise.all([this.loadBackupInfo(), this.loadSshKeys(), this.loadSshConfig(), this.loadRegisteredRepositories()])
   }
 
   private async loadSshKeys(): Promise<void> {
@@ -818,6 +821,32 @@ export class GnProfileManagerDialog extends LitElement {
     } catch (err) {
       log.warn('Failed to load SSH keys:', err)
       this.sshKeys = []
+    }
+  }
+
+  private async loadSshConfig(): Promise<void> {
+    try {
+      const result = await gitService.getSshConfig()
+      if (result.success && result.data) {
+        this.sshHostAliases = result.data.hostAliases ?? []
+      } else {
+        this.sshHostAliases = []
+      }
+    } catch (err) {
+      log.warn('Failed to load SSH config:', err)
+      this.sshHostAliases = []
+    }
+  }
+
+  private async loadRegisteredRepositories(): Promise<void> {
+    try {
+      const openRepoPaths = repositoryStore.getState().openRepositories.map(r => r.repository.path)
+      const recentRepoPaths = this.recentRepositories.map(r => r.path)
+      const result = await unifiedProfileService.inspectRegisteredRepositoriesAuth(openRepoPaths, recentRepoPaths)
+      this.registeredRepositories = result
+    } catch (err) {
+      log.warn('Failed to load registered repositories inventory:', err)
+      this.registeredRepositories = null
     }
   }
 
@@ -1755,6 +1784,25 @@ export class GnProfileManagerDialog extends LitElement {
             <div class="form-hint">SSH private key from ~/.ssh to use for repositories on this profile.</div>
           </div>
         </div>
+
+        <div class="form-group">
+          <label for="profile-ssh-host-alias">SSH Host Alias (optional)</label>
+          <input
+            type="text"
+            id="profile-ssh-host-alias"
+            list="profile-ssh-host-aliases"
+            placeholder="e.g., github-work (from ~/.ssh/config)"
+            .value=${this.editingProfile.sshHostAlias ?? ''}
+            @input=${(e: Event) => {
+              const val = (e.target as HTMLInputElement).value
+              this.updateEditingProfile('sshHostAlias', val || null)
+            }}
+          />
+          <datalist id="profile-ssh-host-aliases">
+            ${this.sshHostAliases.map(alias => html`<option value=${alias}></option>`)}
+          </datalist>
+          <div class="form-hint">Host alias from ~/.ssh/config used when converting HTTPS remotes to SSH or resolving profile patterns.</div>
+        </div>
       </div>
 
       <!-- Integration Accounts Section -->
@@ -1856,9 +1904,32 @@ export class GnProfileManagerDialog extends LitElement {
     `
   }
 
+  private getAssignableRepositories(): Array<{ path: string; name: string; existsOnDisk: boolean }> {
+    const items: Array<{ path: string; name: string; existsOnDisk: boolean }> = []
+    for (const repo of this.registeredRepositories ?? []) {
+      if (!items.some(existing => samePath(existing.path, repo.path))) {
+        items.push({
+          path: repo.path,
+          name: repo.name,
+          existsOnDisk: repo.existsOnDisk,
+        })
+      }
+    }
+    for (const recent of this.recentRepositories) {
+      if (!items.some(existing => samePath(existing.path, recent.path))) {
+        items.push({
+          path: recent.path,
+          name: recent.name,
+          existsOnDisk: true,
+        })
+      }
+    }
+    return items
+  }
+
   private renderRepoAssignment() {
     const assignedRepos = this.getAssignedRepositories(this.editingProfile?.id)
-    const availableRepos = this.recentRepositories.filter(repo => !assignedRepos.includes(repo.path))
+    const availableRepos = this.getAssignableRepositories().filter(repo => !assignedRepos.some(p => samePath(p, repo.path)))
 
     return html`
       <div class="form-content">
@@ -1886,7 +1957,10 @@ export class GnProfileManagerDialog extends LitElement {
                             <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
                           </svg>
                           <div class="account-info">
-                            <div class="account-name">${repo.name}</div>
+                            <div class="account-name">
+                              <span>${repo.name}</span>
+                              ${!repo.existsOnDisk ? html`<span class="type-badge" style="color: var(--color-error);">Missing on disk</span>` : nothing}
+                            </div>
                             <div class="account-detail">${repo.path}</div>
                           </div>
                         </label>

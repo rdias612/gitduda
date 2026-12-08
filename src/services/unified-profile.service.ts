@@ -537,6 +537,40 @@ export async function inspectRegisteredRepositoriesAuth(openRepoPaths: string[] 
   return result.data ?? []
 }
 
+export interface StaleRepositoryMappingsResult {
+  staleAssignmentPaths: string[]
+  staleOverridePaths: string[]
+  removedCount: number
+}
+
+/**
+ * Inspect or remove repository profile assignments and transport overrides whose
+ * paths no longer exist on disk.
+ */
+export async function pruneStaleRepositoryMappings(dryRun: boolean, paths?: string[]): Promise<StaleRepositoryMappingsResult> {
+  const safeDryRun = Boolean(dryRun)
+  const safePaths = Array.isArray(paths) ? paths : undefined
+  const result = await invokeCommand<StaleRepositoryMappingsResult>('prune_stale_repository_mappings', {
+    dryRun: safeDryRun,
+    ...(safePaths !== undefined ? { paths: safePaths } : {}),
+  })
+  if (!result.success) {
+    throw new Error(result.error?.message || 'Failed to prune stale repository mappings')
+  }
+
+  const summary: StaleRepositoryMappingsResult = result.data ?? {
+    staleAssignmentPaths: [],
+    staleOverridePaths: [],
+    removedCount: 0,
+  }
+
+  if (!safeDryRun && summary.removedCount > 0) {
+    await loadUnifiedProfiles()
+  }
+
+  return summary
+}
+
 // =============================================================================
 // Repository Account Helpers
 // =============================================================================

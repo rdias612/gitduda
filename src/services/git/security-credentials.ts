@@ -162,6 +162,7 @@ export interface SshConfig {
   sshVersion: string | null
   sshDir: string
   gitSshCommand: string | null
+  hostAliases?: string[]
 }
 
 export interface SshTestResult {

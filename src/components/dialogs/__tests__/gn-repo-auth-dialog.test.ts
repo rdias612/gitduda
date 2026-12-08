@@ -26,6 +26,17 @@ let failCommands: Set<string> = new Set()
 let mockRepos: unknown[] = []
 let mockSshKeys: unknown[] = []
 let mockKeyringTokens: Record<string, string | null> = {}
+let mockConfirmAnswer: 'Ok' | 'Cancel' = 'Ok'
+let mockPrunePreviewResult = {
+  staleAssignmentPaths: [] as string[],
+  staleOverridePaths: [] as string[],
+  removedCount: 0,
+}
+let mockPruneApplyResult = {
+  staleAssignmentPaths: [] as string[],
+  staleOverridePaths: [] as string[],
+  removedCount: 0,
+}
 const mockSshTestResult: unknown = {
   success: true,
   host: 'git@github.com',
@@ -61,6 +72,13 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
     }
     case 'test_ssh_connection':
       return mockSshTestResult
+    case 'prune_stale_repository_mappings': {
+      const dryRun = Boolean((args as { dryRun?: boolean } | undefined)?.dryRun)
+      return dryRun ? mockPrunePreviewResult : mockPruneApplyResult
+    }
+    case 'plugin:dialog|message':
+    case 'plugin:dialog|confirm':
+      return mockConfirmAnswer
     default:
       return null
   }
@@ -194,6 +212,9 @@ describe('gn-repo-auth-dialog', () => {
     mockRepos = []
     mockSshKeys = [...defaultKeys]
     mockKeyringTokens = { 'github_token_acc-check': 'secret-token' }
+    mockConfirmAnswer = 'Ok'
+    mockPrunePreviewResult = { staleAssignmentPaths: [], staleOverridePaths: [], removedCount: 0 }
+    mockPruneApplyResult = { staleAssignmentPaths: [], staleOverridePaths: [], removedCount: 0 }
     mockProfilesConfig = baseConfig as unknown as Record<string, unknown>
 
     repositoryStore.getState().reset()
@@ -515,5 +536,71 @@ describe('gn-repo-auth-dialog', () => {
     removeOverlay(upperOverlay)
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     expect(closedCount).to.equal(1)
+  })
+
+  it('shows orphan cleanup banner when repositories are missing on disk and prunes after preview and confirmation', async () => {
+    mockRepos = [
+      makeRepo({ path: '/repos/present', name: 'present', existsOnDisk: true }),
+      makeRepo({
+        path: '/repos/missing-gone',
+        name: 'missing-gone',
+        sources: ['assigned', 'override'],
+        existsOnDisk: false,
+        isValidRepo: false,
+        assignedProfileId: 'profile-work',
+        overrideConfig: { policy: 'sshOnly', sshKeyPath: null },
+        remotes: [],
+      }),
+    ]
+    mockPrunePreviewResult = {
+      staleAssignmentPaths: ['/repos/missing-gone'],
+      staleOverridePaths: ['/repos/missing-gone'],
+      removedCount: 0,
+    }
+    mockPruneApplyResult = {
+      staleAssignmentPaths: ['/repos/missing-gone'],
+      staleOverridePaths: ['/repos/missing-gone'],
+      removedCount: 2,
+    }
+
+    const el = await fixture<GnRepoAuthDialog>(html`<gn-repo-auth-dialog ?open=${true}></gn-repo-auth-dialog>`)
+    await flush()
+    await el.updateComplete
+
+    const banner = el.shadowRoot!.querySelector('.stale-cleanup-banner')
+    expect(banner).to.not.be.null
+    expect(banner!.textContent).to.include('1 registered repository is missing on disk')
+
+    // Cancelling confirmation must NOT execute destructive prune
+    mockConfirmAnswer = 'Cancel'
+    const previewBtn = el.shadowRoot!.querySelector('.preview-cleanup-btn') as HTMLButtonElement
+    previewBtn.click()
+    await flush()
+    await el.updateComplete
+
+    const pruneCallsAfterCancel = invokedCalls.filter(c => c.command === 'prune_stale_repository_mappings')
+    expect(pruneCallsAfterCancel).to.have.lengthOf(1)
+    expect(pruneCallsAfterCancel[0].args).to.deep.equal({ dryRun: true })
+
+    // Confirming executes non-dry-run prune, reloads profiles & inventory, and emits repo-auth-changed
+    mockConfirmAnswer = 'Ok'
+    mockRepos = [makeRepo({ path: '/repos/present', name: 'present', existsOnDisk: true })]
+    let authChangedCount = 0
+    el.addEventListener('repo-auth-changed', () => {
+      authChangedCount++
+    })
+
+    previewBtn.click()
+    await flush()
+    await el.updateComplete
+
+    const pruneCallsAfterConfirm = invokedCalls.filter(c => c.command === 'prune_stale_repository_mappings')
+    expect(pruneCallsAfterConfirm).to.have.lengthOf(3)
+    expect(pruneCallsAfterConfirm[1].args).to.deep.equal({ dryRun: true })
+    expect(pruneCallsAfterConfirm[2].args).to.deep.equal({ dryRun: false, paths: ['/repos/missing-gone'] })
+    expect(invokedCalls.filter(c => c.command === 'get_unified_profiles_config')).to.have.lengthOf(1)
+    expect(invokedCalls.filter(c => c.command === 'inspect_registered_repositories_auth')).to.have.lengthOf(2)
+    expect(authChangedCount).to.equal(1)
+    expect(el.shadowRoot!.querySelector('.stale-cleanup-banner')).to.be.null
   })
 })

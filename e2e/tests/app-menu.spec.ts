@@ -137,6 +137,26 @@ test.describe('Application menu — with no repository open', () => {
     await expect(page.locator('gn-workspace-manager-dialog[open]')).toBeVisible()
     await expect(page.locator('gn-toast-container .toast.warning')).toHaveCount(0)
   })
+
+  test('Git menu items open their dialogs without a repository open', async ({ page }) => {
+    await chooseMenuItem(page, 'git-config')
+    await expect(page.locator('gn-config-dialog[scope="global"] gn-modal[open]')).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    await chooseMenuItem(page, 'ssh-keys')
+    await expect(page.locator('gn-ssh-dialog gn-modal[open]')).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    await chooseMenuItem(page, 'repo-auth')
+    await expect(page.locator('gn-repo-auth-dialog[open] .dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    await chooseMenuItem(page, 'profiles')
+    await expect(page.locator('gn-profile-manager-dialog[open] .dialog')).toBeVisible()
+
+    await expect(page.locator('gn-toast-container .toast.warning')).toHaveCount(0)
+    await expect(page.locator('gn-toast-container .toast.error')).toHaveCount(0)
+  })
 })
 
 test.describe('Application menu — enabled state follows the open repository', () => {
@@ -174,6 +194,9 @@ test.describe('Application menu — enabled state follows the open repository', 
     expect(items.find(i => i.id === 'toggle-terminal')?.enabled).toBe(false)
     // Items that work without a repository stay clickable.
     expect(items.find(i => i.id === 'git-config')?.enabled).toBe(true)
+    expect(items.find(i => i.id === 'ssh-keys')?.enabled).toBe(true)
+    expect(items.find(i => i.id === 'repo-auth')?.enabled).toBe(true)
+    expect(items.find(i => i.id === 'profiles')?.enabled).toBe(true)
     expect(items.find(i => i.id === 'keyboard-shortcuts')?.enabled).toBe(true)
     expect(items.find(i => i.id === 'open-repository')?.enabled).toBe(true)
     expect(items.find(i => i.id === 'workspaces')?.enabled).toBe(true)

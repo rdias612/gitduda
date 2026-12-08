@@ -8,6 +8,7 @@
 
 import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
+import { showConfirm } from '../../services/dialog.service.ts'
 import * as gitService from '../../services/git.service.ts'
 import type { SshKey } from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
@@ -307,6 +308,12 @@ export class GnRepoAuthDialog extends LitElement {
         background: color-mix(in srgb, var(--color-success) 12%, transparent);
         border-color: color-mix(in srgb, var(--color-success) 35%, transparent);
         color: var(--color-success);
+      }
+
+      .banner.warning {
+        background: var(--color-warning-bg);
+        border-color: color-mix(in srgb, var(--color-warning) 35%, transparent);
+        color: var(--color-warning);
       }
 
       .loading-state,
@@ -678,6 +685,7 @@ export class GnRepoAuthDialog extends LitElement {
   @state() private convertingRepo: string | null = null
   @state() private testingRepo: string | null = null
   @state() private assigningRepo: string | null = null
+  @state() private pruningStale = false
 
   private loadGeneration = 0
   private unsubscribeProfileStore: (() => void) | null = null
@@ -1087,6 +1095,53 @@ export class GnRepoAuthDialog extends LitElement {
     }
   }
 
+  private async handlePreviewAndCleanUp(): Promise<void> {
+    if (this.pruningStale) return
+    this.pruningStale = true
+
+    try {
+      const preview = await unifiedProfileService.pruneStaleRepositoryMappings(true)
+      const uniquePaths = Array.from(new Set([...preview.staleAssignmentPaths, ...preview.staleOverridePaths]))
+
+      if (uniquePaths.length === 0) {
+        showToast('No stale profile assignments or transport overrides found for missing repositories.', 'info')
+        return
+      }
+
+      const details: string[] = []
+      if (preview.staleAssignmentPaths.length > 0) {
+        details.push(`Profile assignments (${preview.staleAssignmentPaths.length}):\n${preview.staleAssignmentPaths.map(p => `• ${p}`).join('\n')}`)
+      }
+      if (preview.staleOverridePaths.length > 0) {
+        details.push(`Transport overrides (${preview.staleOverridePaths.length}):\n${preview.staleOverridePaths.map(p => `• ${p}`).join('\n')}`)
+      }
+
+      const confirmed = await showConfirm(
+        'Clean Up Stale Repository Mappings',
+        `Remove ${uniquePaths.length} stale mapping${uniquePaths.length === 1 ? '' : 's'} for repositories missing on disk?\n\n${details.join('\n\n')}`,
+        'warning',
+      )
+      if (!confirmed) {
+        return
+      }
+
+      const result = await unifiedProfileService.pruneStaleRepositoryMappings(false, uniquePaths)
+      await this.loadData({ silent: true })
+      this.dispatchEvent(
+        new CustomEvent('repo-auth-changed', {
+          detail: { repositoryPath: null },
+          bubbles: true,
+          composed: true,
+        }),
+      )
+      showToast(`Cleaned up ${result.removedCount} stale repository mapping${result.removedCount === 1 ? '' : 's'}`, 'success')
+    } catch (err) {
+      showToast(`Failed to clean up stale mappings: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error')
+    } finally {
+      this.pruningStale = false
+    }
+  }
+
   private getAuthBadge(remote: RegisteredRemoteAuthSummary): { label: string; cssClass: string } {
     if (remote.blockingError) {
       return {
@@ -1471,9 +1526,23 @@ export class GnRepoAuthDialog extends LitElement {
       `
     }
 
+    const missingCount = this.repositories.filter(r => !r.existsOnDisk).length
+    const missingBanner =
+      missingCount > 0
+        ? html`
+            <div class="banner warning stale-cleanup-banner">
+              <span>${missingCount} registered ${missingCount === 1 ? 'repository is' : 'repositories are'} missing on disk.</span>
+              <button class="btn preview-cleanup-btn" ?disabled=${this.pruningStale} @click=${this.handlePreviewAndCleanUp}>
+                ${this.pruningStale ? 'Cleaning Up...' : 'Preview & Clean Up'}
+              </button>
+            </div>
+          `
+        : nothing
+
     const filtered = this.getFilteredRepositories()
     if (filtered.length === 0) {
       return html`
+        ${missingBanner}
         <div class="empty-state">
           <div>No repositories match the current search or filter.</div>
           <button
@@ -1489,7 +1558,10 @@ export class GnRepoAuthDialog extends LitElement {
       `
     }
 
-    return html`<div class="repo-list">${filtered.map(repo => this.renderRepositoryCard(repo))}</div>`
+    return html`
+      ${missingBanner}
+      <div class="repo-list">${filtered.map(repo => this.renderRepositoryCard(repo))}</div>
+    `
   }
 
   render() {

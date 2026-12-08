@@ -768,6 +768,18 @@ export function createMockHandler(mocks: typeof defaultMockData) {
       case 'get_repository_activity':
         return mocks.repositoryActivity
 
+      // SSH & Repository Auth Inventory commands
+      case 'inspect_registered_repositories_auth':
+        return []
+      case 'prune_stale_repository_mappings':
+        return { staleAssignmentPaths: [], staleOverridePaths: [], removedCount: 0 }
+      case 'get_ssh_keys':
+        return []
+      case 'get_ssh_config':
+        return { sshAvailable: true, sshVersion: 'OpenSSH_9.0p1', sshDir: '/home/user/.ssh', gitSshCommand: null, hostAliases: [] }
+      case 'list_agent_keys':
+        return []
+
       // Default - log unmocked commands
       default:
         console.warn(`[Tauri Mock] Unmocked command: ${command}`, args)
@@ -1399,6 +1411,18 @@ export async function setupTauriMocks(page: Page, customMocks?: Partial<typeof d
           }
           case 'open_in_configured_editor':
             return { success: true, message: 'Opened in editor' }
+
+          // SSH & Repository Auth Inventory commands
+          case 'inspect_registered_repositories_auth':
+            return []
+          case 'prune_stale_repository_mappings':
+            return { staleAssignmentPaths: [], staleOverridePaths: [], removedCount: 0 }
+          case 'get_ssh_keys':
+            return []
+          case 'get_ssh_config':
+            return { sshAvailable: true, sshVersion: 'OpenSSH_9.0p1', sshDir: '/home/user/.ssh', gitSshCommand: null, hostAliases: [] }
+          case 'list_agent_keys':
+            return []
 
           default:
             console.warn(`[Tauri Mock] Unmocked command: ${command}`, args)

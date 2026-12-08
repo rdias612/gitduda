@@ -1932,6 +1932,108 @@ pub async fn inspect_registered_repositories_auth(
     .await)
 }
 
+/// Result of inspecting or pruning stale repository mappings whose paths no
+/// longer exist on disk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaleRepositoryMappingsResult {
+    pub stale_assignment_paths: Vec<String>,
+    pub stale_override_paths: Vec<String>,
+    pub removed_count: usize,
+}
+
+fn prune_stale_repository_mappings_in_config(
+    config: &mut UnifiedProfilesConfig,
+    dry_run: bool,
+    paths: Option<&[String]>,
+) -> StaleRepositoryMappingsResult {
+    let filter_keys: Option<HashSet<String>> = paths.map(|items| {
+        items
+            .iter()
+            .map(|p| p.trim())
+            .filter(|p| !p.is_empty())
+            .map(crate::models::normalize_repo_path_key)
+            .collect()
+    });
+
+    let matches_filter = |stored_key: &str| -> bool {
+        match &filter_keys {
+            Some(keys) => keys.contains(&crate::models::normalize_repo_path_key(stored_key)),
+            None => true,
+        }
+    };
+
+    let mut stale_assignment_paths: Vec<String> = config
+        .repository_assignments
+        .keys()
+        .filter(|key| matches_filter(key) && !Path::new(key.as_str()).exists())
+        .cloned()
+        .collect();
+    stale_assignment_paths.sort();
+
+    let mut stale_override_paths: Vec<String> = config
+        .repository_transport_overrides
+        .keys()
+        .filter(|key| matches_filter(key) && !Path::new(key.as_str()).exists())
+        .cloned()
+        .collect();
+    stale_override_paths.sort();
+
+    if dry_run {
+        return StaleRepositoryMappingsResult {
+            stale_assignment_paths,
+            stale_override_paths,
+            removed_count: 0,
+        };
+    }
+
+    let stale_assignment_set: HashSet<&str> =
+        stale_assignment_paths.iter().map(String::as_str).collect();
+    config
+        .repository_assignments
+        .retain(|key, _| !stale_assignment_set.contains(key.as_str()));
+
+    let stale_override_set: HashSet<&str> =
+        stale_override_paths.iter().map(String::as_str).collect();
+    config
+        .repository_transport_overrides
+        .retain(|key, _| !stale_override_set.contains(key.as_str()));
+
+    let removed_count = stale_assignment_paths.len() + stale_override_paths.len();
+    StaleRepositoryMappingsResult {
+        stale_assignment_paths,
+        stale_override_paths,
+        removed_count,
+    }
+}
+
+fn prune_stale_repository_mappings_at_path(
+    config_path: &Path,
+    dry_run: bool,
+    paths: Option<&[String]>,
+) -> Result<StaleRepositoryMappingsResult> {
+    let _guard = UNIFIED_PROFILES_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut config = load_unified_profiles_config_from_path(config_path)?;
+    let result = prune_stale_repository_mappings_in_config(&mut config, dry_run, paths);
+    if !dry_run && result.removed_count > 0 {
+        save_unified_profiles_config_to_path(config_path, &config)?;
+    }
+    Ok(result)
+}
+
+/// Inspect or remove repository profile assignments and transport overrides
+/// pointing to repository directories that no longer exist on disk.
+#[command]
+pub async fn prune_stale_repository_mappings(
+    dry_run: bool,
+    paths: Option<Vec<String>>,
+) -> Result<StaleRepositoryMappingsResult> {
+    let path = get_unified_profiles_path()?;
+    prune_stale_repository_mappings_at_path(&path, dry_run, paths.as_deref())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2973,5 +3075,113 @@ mod tests {
         assert!(summary_b.exists_on_disk);
         assert!(summary_b.is_valid_repo);
         assert!(summary_b.override_config.is_some());
+    }
+
+    #[test]
+    fn test_prune_stale_repository_mappings_dry_run_filter_and_legacy_keys() {
+        let temp_dir = tempfile::tempdir().expect("create temp dir");
+        let existing_repo = temp_dir.path().join("existing-repo");
+        std::fs::create_dir_all(&existing_repo).expect("create existing repo");
+
+        let missing_a = temp_dir.path().join("missing-a");
+        let missing_b = temp_dir.path().join("missing-b");
+        let existing_str = existing_repo.to_string_lossy().into_owned();
+        let missing_a_str = missing_a.to_string_lossy().into_owned();
+        // Legacy unnormalized key (trailing slash) for missing_b
+        let missing_b_legacy = format!("{}/", missing_b.to_string_lossy());
+
+        let mut config = UnifiedProfilesConfig::default();
+        config
+            .repository_assignments
+            .insert(existing_str.clone(), "p1".to_string());
+        config
+            .repository_assignments
+            .insert(missing_a_str.clone(), "p1".to_string());
+        config
+            .repository_assignments
+            .insert(missing_b_legacy.clone(), "p2".to_string());
+        config.repository_transport_overrides.insert(
+            existing_str.clone(),
+            RepoTransportOverride {
+                policy: Some(crate::models::RemoteTransportPolicy::Auto),
+                ssh_key_path: None,
+            },
+        );
+        config.repository_transport_overrides.insert(
+            missing_b_legacy.clone(),
+            RepoTransportOverride {
+                policy: Some(crate::models::RemoteTransportPolicy::SshOnly),
+                ssh_key_path: None,
+            },
+        );
+
+        let config_path = temp_dir.path().join("unified_profiles.json");
+        save_unified_profiles_config_to_path(&config_path, &config).expect("save initial config");
+
+        // 1. Dry run without filter reports all stale mappings without mutating disk
+        let dry = prune_stale_repository_mappings_at_path(&config_path, true, None)
+            .expect("dry run succeeds");
+        assert_eq!(
+            dry.stale_assignment_paths,
+            vec![missing_a_str.clone(), missing_b_legacy.clone()]
+                .into_iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(dry.stale_override_paths, vec![missing_b_legacy.clone()]);
+        assert_eq!(dry.removed_count, 0);
+
+        let still_loaded = load_unified_profiles_config_from_path(&config_path).unwrap();
+        assert_eq!(still_loaded.repository_assignments.len(), 3);
+        assert_eq!(still_loaded.repository_transport_overrides.len(), 2);
+
+        // 2. Filtered prune targeting missing_b (without trailing slash) matches legacy key
+        let filtered_prune = prune_stale_repository_mappings_at_path(
+            &config_path,
+            false,
+            Some(&[missing_b.to_string_lossy().into_owned()]),
+        )
+        .expect("filtered prune succeeds");
+        assert_eq!(
+            filtered_prune.stale_assignment_paths,
+            vec![missing_b_legacy.clone()]
+        );
+        assert_eq!(
+            filtered_prune.stale_override_paths,
+            vec![missing_b_legacy.clone()]
+        );
+        assert_eq!(filtered_prune.removed_count, 2);
+
+        let after_filtered = load_unified_profiles_config_from_path(&config_path).unwrap();
+        assert!(!after_filtered
+            .repository_assignments
+            .contains_key(&missing_b_legacy));
+        assert!(!after_filtered
+            .repository_transport_overrides
+            .contains_key(&missing_b_legacy));
+        assert!(after_filtered
+            .repository_assignments
+            .contains_key(&missing_a_str));
+        assert!(after_filtered
+            .repository_assignments
+            .contains_key(&existing_str));
+
+        // 3. Full prune removes remaining missing_a and keeps existing_repo untouched
+        let full_prune = prune_stale_repository_mappings_at_path(&config_path, false, None)
+            .expect("full prune succeeds");
+        assert_eq!(full_prune.stale_assignment_paths, vec![missing_a_str]);
+        assert!(full_prune.stale_override_paths.is_empty());
+        assert_eq!(full_prune.removed_count, 1);
+
+        let after_full = load_unified_profiles_config_from_path(&config_path).unwrap();
+        assert_eq!(after_full.repository_assignments.len(), 1);
+        assert!(after_full
+            .repository_assignments
+            .contains_key(&existing_str));
+        assert_eq!(after_full.repository_transport_overrides.len(), 1);
+        assert!(after_full
+            .repository_transport_overrides
+            .contains_key(&existing_str));
     }
 }

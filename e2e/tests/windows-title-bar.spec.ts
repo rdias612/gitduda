@@ -39,7 +39,11 @@ test('navigates the menus by keyboard and follows repository availability', asyn
   await page.keyboard.press('F10')
   await expect(titleBar.getByRole('menuitem', { name: 'Open Repository' })).toBeFocused()
   await page.keyboard.press('ArrowRight')
+  await expect(gitMenu.getByRole('menuitem')).toHaveText(['Configuration', 'SSH Key Management', 'Repository Authentication', 'Profiles & Accounts'])
   await expect(gitMenu.getByRole('menuitem', { name: 'Configuration', exact: true })).toBeEnabled()
+  await expect(gitMenu.getByRole('menuitem', { name: 'SSH Key Management', exact: true })).toBeEnabled()
+  await expect(gitMenu.getByRole('menuitem', { name: 'Repository Authentication', exact: true })).toBeEnabled()
+  await expect(gitMenu.getByRole('menuitem', { name: 'Profiles & Accounts', exact: true })).toBeEnabled()
   await page.keyboard.press('ArrowRight')
   await expect(menu.getByRole('menuitem', { name: /Fetch/ })).toBeDisabled()
   await page.keyboard.press('Escape')
@@ -67,6 +71,35 @@ test('Open menu exposes Workspaces without a repository and omits Close Window',
 
   await openMenu.getByRole('menuitem', { name: 'Workspaces', exact: true }).click()
   await expect(page.locator('gn-workspace-manager-dialog[open]')).toBeVisible()
+})
+
+test('Git menu exposes all 4 auth and configuration items enabled without a repository and opens each dialog', async ({ page }) => {
+  const titleBar = page.locator('gn-title-bar')
+  const menubar = titleBar.getByRole('menubar')
+  const gitMenu = titleBar.getByRole('menu', { name: 'Git' })
+
+  await menubar.getByRole('menuitem', { name: 'Git', exact: true }).click()
+  await expect(gitMenu).toBeVisible()
+  await expect(gitMenu.getByRole('menuitem')).toHaveText(['Configuration', 'SSH Key Management', 'Repository Authentication', 'Profiles & Accounts'])
+
+  await gitMenu.getByRole('menuitem', { name: 'Configuration', exact: true }).click()
+  await expect(page.locator('gn-config-dialog[scope="global"] gn-modal[open]')).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  await menubar.getByRole('menuitem', { name: 'Git', exact: true }).click()
+  await gitMenu.getByRole('menuitem', { name: 'SSH Key Management', exact: true }).click()
+  await expect(page.locator('gn-ssh-dialog gn-modal[open]')).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  await menubar.getByRole('menuitem', { name: 'Git', exact: true }).click()
+  await gitMenu.getByRole('menuitem', { name: 'Repository Authentication', exact: true }).click()
+  await expect(page.locator('gn-repo-auth-dialog[open] .dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  await menubar.getByRole('menuitem', { name: 'Git', exact: true }).click()
+  await gitMenu.getByRole('menuitem', { name: 'Profiles & Accounts', exact: true }).click()
+  await expect(page.locator('gn-profile-manager-dialog[open] .dialog')).toBeVisible()
+  await expect(page.locator('gn-toast-container .toast.error')).toHaveCount(0)
 })
 
 test('keeps branch, Git actions and on-demand search reachable at minimum width', async ({ page }) => {

@@ -190,6 +190,7 @@ describe('gn-profile-manager-dialog', () => {
   afterEach(() => {
     // Reset store state
     unifiedProfileStore.getState().reset()
+    repositoryStore.getState().reset()
   })
 
   // ── Rendering ──────────────────────────────────────────────────────────
@@ -2461,7 +2462,7 @@ describe('gn-profile-manager-dialog', () => {
 
   // ── SSH Transport Preferences ──────────────────────────────────────────
   describe('SSH transport preferences', () => {
-    it('renders Default Transport Policy and Default SSH Key without an sshHostAlias input, and preserves sshHostAlias on save', async () => {
+    it('renders Default Transport Policy, Default SSH Key, and SSH Host Alias with datalist suggestions, and saves edits', async () => {
       const profileWithAlias = makeProfile({
         id: 'profile-ssh',
         name: 'SSH Work',
@@ -2497,6 +2498,14 @@ describe('gn-profile-manager-dialog', () => {
                 publicKey: null,
               },
             ]
+          case 'get_ssh_config':
+            return {
+              sshAvailable: true,
+              sshVersion: 'OpenSSH_9.0p1',
+              sshDir: '/home/user/.ssh',
+              gitSshCommand: null,
+              hostAliases: ['github-work', 'github-personal'],
+            }
           case 'save_unified_profile':
             return { profile: (args as { profile: UnifiedProfile }).profile, failedRepositories: [] }
           default:
@@ -2511,17 +2520,23 @@ describe('gn-profile-manager-dialog', () => {
 
       const policySelect = el.shadowRoot!.querySelector('#profile-transport-policy') as HTMLSelectElement
       const sshKeySelect = el.shadowRoot!.querySelector('#profile-ssh-key') as HTMLSelectElement
+      const aliasInput = el.shadowRoot!.querySelector('#profile-ssh-host-alias') as HTMLInputElement
+      const aliasDatalist = el.shadowRoot!.querySelector('#profile-ssh-host-aliases') as HTMLDataListElement
       expect(policySelect).to.not.be.null
       expect(sshKeySelect).to.not.be.null
+      expect(aliasInput).to.not.be.null
+      expect(aliasDatalist).to.not.be.null
       expect(policySelect.value).to.equal('sshOnly')
       expect(sshKeySelect.value).to.equal('/home/user/.ssh/id_work')
-      // Must NOT expose a no-op SSH Host Alias input in Issue #40
-      const aliasInput = Array.from(el.shadowRoot!.querySelectorAll('input')).find(inp => inp.id.toLowerCase().includes('alias') || inp.placeholder.toLowerCase().includes('alias'))
-      expect(aliasInput).to.be.undefined
+      expect(aliasInput.value).to.equal('github-work')
+      expect(aliasInput.getAttribute('list')).to.equal('profile-ssh-host-aliases')
+      expect(Array.from(aliasDatalist.querySelectorAll('option')).map(o => o.value)).to.deep.equal(['github-work', 'github-personal'])
 
-      // Change SSH key and save
+      // Change SSH key and SSH host alias and save
       sshKeySelect.value = '/home/user/.ssh/id_personal'
       sshKeySelect.dispatchEvent(new Event('change', { bubbles: true }))
+      aliasInput.value = 'github-personal'
+      aliasInput.dispatchEvent(new Event('input', { bubbles: true }))
       await el.updateComplete
 
       clearHistory()
@@ -2535,7 +2550,87 @@ describe('gn-profile-manager-dialog', () => {
       const savedProfile = (saveCalls[0].args as { profile: UnifiedProfile }).profile
       expect(savedProfile.defaultTransportMode).to.equal('sshOnly')
       expect(savedProfile.sshKeyPath).to.equal('/home/user/.ssh/id_personal')
-      expect(savedProfile.sshHostAlias).to.equal('github-work')
+      expect(savedProfile.sshHostAlias).to.equal('github-personal')
+    })
+
+    it('uses unified repository inventory with samePath deduplication and Missing on disk badge in repo assignment', async () => {
+      const config = {
+        version: 3,
+        profiles: [workProfile],
+        accounts: testAccounts,
+        repositoryAssignments: { 'c:/repo/work': 'profile-1' },
+      }
+      mockInvoke = async (command: string) => {
+        switch (command) {
+          case 'get_unified_profiles_config':
+            return config
+          case 'get_migration_backup_info':
+            return { hasBackup: false, backupDate: null, profilesCount: null, accountsCount: null }
+          case 'inspect_registered_repositories_auth':
+            return [
+              {
+                path: 'C:\\Repo\\Work',
+                name: 'Work Repo',
+                sources: ['open', 'assigned'],
+                existsOnDisk: true,
+                isValidRepo: true,
+                assignedProfileId: 'profile-1',
+                effectiveProfileId: 'profile-1',
+                effectiveProfileName: 'Work',
+                overrideConfig: null,
+                remotes: [],
+                error: null,
+              },
+              {
+                path: '/repos/bookmark-only',
+                name: 'Bookmarked App',
+                sources: ['bookmark'],
+                existsOnDisk: true,
+                isValidRepo: true,
+                assignedProfileId: null,
+                effectiveProfileId: null,
+                effectiveProfileName: null,
+                overrideConfig: null,
+                remotes: [],
+                error: null,
+              },
+              {
+                path: '/repos/gone-workspace',
+                name: 'Gone Repo',
+                sources: ['workspace'],
+                existsOnDisk: false,
+                isValidRepo: false,
+                assignedProfileId: null,
+                effectiveProfileId: null,
+                effectiveProfileName: null,
+                overrideConfig: null,
+                remotes: [],
+                error: null,
+              },
+            ]
+          default:
+            return null
+        }
+      }
+      repositoryStore.getState().reset()
+      unifiedProfileStore.getState().setConfig(config)
+      repositoryStore.getState().addRecentRepository('/repos/bookmark-only', 'Bookmarked App')
+
+      const el = await renderDialog()
+      ;(el.shadowRoot!.querySelectorAll('.profile-item')[0] as HTMLElement).click()
+      await el.updateComplete
+
+      const assignBtn = Array.from(el.shadowRoot!.querySelectorAll('.accounts-section .btn-sm')).find(b => b.textContent?.includes('Assign')) as HTMLButtonElement
+      assignBtn.click()
+      await el.updateComplete
+
+      const items = Array.from(el.shadowRoot!.querySelectorAll('.accounts-list .account-item'))
+      // C:\Repo\Work is excluded via samePath against c:/repo/work; /repos/bookmark-only is deduplicated; /repos/gone-workspace is included.
+      expect(items).to.have.lengthOf(2)
+      expect(items[0].textContent).to.include('Bookmarked App')
+      expect(items[0].textContent).to.not.include('Missing on disk')
+      expect(items[1].textContent).to.include('Gone Repo')
+      expect(items[1].textContent).to.include('Missing on disk')
     })
   })
 })

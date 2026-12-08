@@ -40,6 +40,8 @@ pub struct SshConfig {
     pub ssh_dir: String,
     /// Git's configured SSH command
     pub git_ssh_command: Option<String>,
+    /// Concrete `Host` aliases declared in `~/.ssh/config`
+    pub host_aliases: Vec<String>,
 }
 
 /// SSH connection test result
@@ -128,11 +130,15 @@ pub async fn get_ssh_config() -> Result<SshConfig> {
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .filter(|s| !s.is_empty());
 
+    let host_aliases =
+        crate::services::ssh_config::list_ssh_host_aliases(dirs::home_dir().as_deref());
+
     Ok(SshConfig {
         ssh_available,
         ssh_version,
         ssh_dir: ssh_dir.to_string_lossy().to_string(),
         git_ssh_command,
+        host_aliases,
     })
 }
 
@@ -1058,6 +1064,7 @@ mod tests {
             ssh_version: Some("OpenSSH_8.9".to_string()),
             ssh_dir: "/home/user/.ssh".to_string(),
             git_ssh_command: Some("ssh -i ~/.ssh/custom_key".to_string()),
+            host_aliases: vec!["github-work".to_string()],
         };
 
         let json = serde_json::to_string(&config).unwrap();
@@ -1065,6 +1072,8 @@ mod tests {
         assert!(json.contains("sshVersion"));
         assert!(json.contains("sshDir"));
         assert!(json.contains("gitSshCommand"));
+        assert!(json.contains("hostAliases"));
+        assert!(json.contains("github-work"));
     }
 
     #[test]
@@ -1074,11 +1083,13 @@ mod tests {
             ssh_version: None,
             ssh_dir: "/home/user/.ssh".to_string(),
             git_ssh_command: None,
+            host_aliases: Vec::new(),
         };
 
         let json = serde_json::to_string(&config).unwrap();
         assert!(json.contains("sshAvailable"));
         assert!(json.contains("false"));
+        assert!(json.contains("hostAliases"));
     }
 
     // ==========================================================================

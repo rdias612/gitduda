@@ -656,6 +656,7 @@ const LOCAL_COMMANDS = new Set([
   'preview_merge',
   'preview_rebase',
   'preview_unified_profiles_migration',
+  'prune_stale_repository_mappings',
   'prune_worktrees',
   'read_file_content',
   'rebase',

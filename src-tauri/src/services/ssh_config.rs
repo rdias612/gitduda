@@ -1583,6 +1583,32 @@ pub(crate) fn warm_ssh_config_cache(home_dir: Option<&Path>) {
     let _ = load_ssh_config(home_dir);
 }
 
+/// Lists concrete (non-wildcard, non-negated) `Host` aliases declared in
+/// `~/.ssh/config`, preserving declaration order without duplicates.
+pub(crate) fn list_ssh_host_aliases(home_dir: Option<&Path>) -> Vec<String> {
+    let blocks = load_ssh_config(home_dir);
+    let mut aliases = Vec::new();
+    let mut seen = HashSet::new();
+
+    for block in blocks {
+        for pattern in block.patterns {
+            let trimmed = pattern.trim();
+            if trimmed.is_empty()
+                || trimmed.contains('*')
+                || trimmed.contains('?')
+                || trimmed.contains('!')
+            {
+                continue;
+            }
+            if seen.insert(trimmed.to_string()) {
+                aliases.push(trimmed.to_string());
+            }
+        }
+    }
+
+    aliases
+}
+
 fn load_ssh_config_uncached(home_dir: Option<&Path>) -> LoadedSshConfig {
     let Some(home) = home_dir else {
         return LoadedSshConfig::default();
@@ -4211,5 +4237,41 @@ Host dir-host
             res_https_remote.suggested_ssh_url.as_deref(),
             Some("git@github-work:org/repo.git")
         );
+    }
+
+    #[test]
+    fn test_list_ssh_host_aliases_filters_wildcards_negations_and_duplicates() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let ssh_dir = home.join(".ssh");
+        fs::create_dir_all(&ssh_dir).unwrap();
+        fs::write(
+            ssh_dir.join("config"),
+            "\
+Host github-work github-work-alt
+    HostName github.com
+
+Host *.corp.example !bastion.corp.example github-personal ?short
+    HostName gitlab.corp.example
+
+Host github-work
+    User git
+
+Host *
+    AddKeysToAgent yes
+",
+        )
+        .unwrap();
+
+        let aliases = list_ssh_host_aliases(Some(home));
+        assert_eq!(
+            aliases,
+            vec![
+                "github-work".to_string(),
+                "github-work-alt".to_string(),
+                "github-personal".to_string(),
+            ]
+        );
+        assert!(list_ssh_host_aliases(None).is_empty());
     }
 }
