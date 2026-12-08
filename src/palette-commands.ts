@@ -458,6 +458,15 @@ export function buildPaletteCommands(shell: PaletteCommandHost): PaletteCommand[
       },
     },
     {
+      id: 'repo-auth',
+      label: 'Repository Authentication',
+      category: 'action',
+      icon: 'key',
+      action: () => {
+        dialogs.open('repoAuth')
+      },
+    },
+    {
       id: 'git-config',
       label: 'Git Configuration',
       category: 'action',

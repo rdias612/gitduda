@@ -10,7 +10,7 @@
 
 import { repositoryStore } from '../stores/index.ts'
 import { samePath } from '../utils/path-compare.ts'
-import { openRepository } from './git.service.ts'
+import { openRepository, recordRepoOpened } from './git.service.ts'
 import { showToast } from './notification.service.ts'
 import { searchIndexService } from './search-index.service.ts'
 
@@ -67,6 +67,7 @@ export async function openRepositoryPath(path: string, options?: { activate?: bo
     const result = await openRepository({ path })
     if (result.success && result.data) {
       store.addRepository(result.data, options)
+      void recordRepoOpened(result.data.path, result.data.name).catch(() => {})
       // Build the search index in the background (non-blocking).
       searchIndexService.buildIndex(result.data.path)
       return { path: result.data.path, status: 'opened', name: result.data.name }

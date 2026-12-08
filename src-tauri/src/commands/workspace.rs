@@ -244,7 +244,7 @@ fn get_workspaces_path() -> Result<std::path::PathBuf> {
 }
 
 /// Load workspaces config from disk
-fn load_workspaces_config() -> Result<WorkspacesConfig> {
+pub(crate) fn load_workspaces_config() -> Result<WorkspacesConfig> {
     let path = get_workspaces_path()?;
 
     if !path.exists() {

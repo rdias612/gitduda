@@ -58,6 +58,7 @@ export const DIALOG_REGISTRY = {
   commandPalette: { repoScoped: false },
   workspaceManager: { repoScoped: false },
   ssh: { repoScoped: false },
+  repoAuth: { repoScoped: false },
   profileManager: { repoScoped: false },
   /** Fires from checkUnifiedProfilesMigration on startup, before any repo. */
   migration: { repoScoped: false },

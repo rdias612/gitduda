@@ -1131,6 +1131,47 @@ pub fn inspect_remote_transport_plan(
     )
 }
 
+/// Variant of [`inspect_remote_transport_plan`] that reuses pre-loaded shared
+/// config and host-level environment flags across a batch of repositories.
+///
+/// Accepts `has_global_core_ssh_command: bool` (pre-computed once via
+/// `has_core_ssh_command(None)`) instead of a `git2::Config` handle so callers
+/// can move the shared inputs safely across `.await` and `spawn_blocking`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn inspect_remote_transport_plan_with_shared_env(
+    config: &UnifiedProfilesConfig,
+    repo_path: &Path,
+    remote_name: &str,
+    remote_url: &str,
+    push_url: Option<&str>,
+    has_profile_token: bool,
+    home_dir: Option<&Path>,
+    has_env_git_ssh_command: bool,
+    has_global_core_ssh_command: bool,
+    has_ssh_agent: bool,
+) -> RemoteTransportResolution {
+    let has_local_core_ssh_command = git2::Repository::open(repo_path)
+        .ok()
+        .and_then(|repo| repo.config().ok())
+        .and_then(|cfg| cfg.get_string("core.sshCommand").ok())
+        .is_some_and(|val| !val.trim().is_empty());
+    let has_core_ssh_cmd = has_local_core_ssh_command || has_global_core_ssh_command;
+
+    inspect_remote_transport_plan_with_env(
+        config,
+        repo_path,
+        remote_name,
+        remote_url,
+        push_url,
+        has_profile_token,
+        home_dir,
+        has_env_git_ssh_command,
+        has_core_ssh_cmd,
+        has_ssh_agent,
+        crate::services::security::guard_remote_url,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn inspect_remote_transport_plan_with_env(
     config: &UnifiedProfilesConfig,
@@ -1535,6 +1576,11 @@ fn load_ssh_config(home_dir: Option<&Path>) -> Vec<SshHostBlock> {
     SSH_CONFIG_CACHE
         .get_or_init(SshConfigCache::default)
         .load(home)
+}
+
+/// Pre-warms [`SSH_CONFIG_CACHE`] once before inspecting a batch of repositories.
+pub(crate) fn warm_ssh_config_cache(home_dir: Option<&Path>) {
+    let _ = load_ssh_config(home_dir);
 }
 
 fn load_ssh_config_uncached(home_dir: Option<&Path>) -> LoadedSshConfig {

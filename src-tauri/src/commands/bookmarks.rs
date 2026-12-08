@@ -4,6 +4,7 @@ use crate::error::{GitdudaError, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::{LazyLock, Mutex};
 use tauri::command;
 
 /// A bookmarked or recently opened repository
@@ -21,6 +22,10 @@ pub struct RepoBookmark {
 /// Maximum number of recent repos to keep
 const MAX_RECENT_REPOS: usize = 50;
 
+/// Synchronous mutex serializing read-modify-write cycles on `bookmarks.json`.
+/// Never held across `.await` points.
+static BOOKMARKS_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+
 /// Get the bookmarks file path
 fn get_bookmarks_path() -> Result<PathBuf> {
     let data_dir = dirs::data_dir().unwrap_or_else(std::env::temp_dir);
@@ -34,7 +39,7 @@ fn get_bookmarks_path() -> Result<PathBuf> {
 }
 
 /// Load bookmarks from file
-fn load_bookmarks() -> Result<Vec<RepoBookmark>> {
+pub(crate) fn load_bookmarks() -> Result<Vec<RepoBookmark>> {
     let path = get_bookmarks_path()?;
 
     if !path.exists() {
@@ -50,7 +55,7 @@ fn load_bookmarks() -> Result<Vec<RepoBookmark>> {
     })
 }
 
-/// Save bookmarks to file
+/// Save bookmarks to file atomically in the same directory
 fn save_bookmarks(bookmarks: &[RepoBookmark]) -> Result<()> {
     let path = get_bookmarks_path()?;
 
@@ -58,11 +63,37 @@ fn save_bookmarks(bookmarks: &[RepoBookmark]) -> Result<()> {
         GitdudaError::OperationFailed(format!("Failed to serialize bookmarks: {}", e))
     })?;
 
-    fs::write(&path, content).map_err(|e| {
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("bookmarks.json");
+    let tmp_path = path.with_file_name(format!("{}.tmp.{}", file_name, std::process::id()));
+
+    fs::write(&tmp_path, content).map_err(|e| {
+        let _ = fs::remove_file(&tmp_path);
         GitdudaError::OperationFailed(format!("Failed to write bookmarks file: {}", e))
     })?;
 
+    fs::rename(&tmp_path, &path).map_err(|e| {
+        let _ = fs::remove_file(&tmp_path);
+        GitdudaError::OperationFailed(format!("Failed to replace bookmarks file: {}", e))
+    })?;
+
     Ok(())
+}
+
+/// Run a synchronous read-modify-write operation on `bookmarks.json` under `BOOKMARKS_LOCK`.
+fn update_bookmarks<F, R>(f: F) -> Result<R>
+where
+    F: FnOnce(&mut Vec<RepoBookmark>) -> Result<R>,
+{
+    let _guard = BOOKMARKS_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut bookmarks = load_bookmarks()?;
+    let result = f(&mut bookmarks)?;
+    save_bookmarks(&bookmarks)?;
+    Ok(result)
 }
 
 /// Get all bookmarks
@@ -78,56 +109,54 @@ pub async fn add_bookmark(
     name: String,
     group: Option<String>,
 ) -> Result<Vec<RepoBookmark>> {
-    let mut bookmarks = load_bookmarks()?;
+    update_bookmarks(|bookmarks| {
+        // Check if bookmark already exists for this path
+        if bookmarks.iter().any(|b| b.path == path) {
+            return Err(GitdudaError::OperationFailed(format!(
+                "Bookmark already exists for path: {}",
+                path
+            )));
+        }
 
-    // Check if bookmark already exists for this path
-    if bookmarks.iter().any(|b| b.path == path) {
-        return Err(GitdudaError::OperationFailed(format!(
-            "Bookmark already exists for path: {}",
-            path
-        )));
-    }
+        let now = chrono::Utc::now().timestamp();
 
-    let now = chrono::Utc::now().timestamp();
+        bookmarks.push(RepoBookmark {
+            path,
+            name,
+            group,
+            pinned: false,
+            last_opened: now,
+            color: None,
+        });
 
-    bookmarks.push(RepoBookmark {
-        path,
-        name,
-        group,
-        pinned: false,
-        last_opened: now,
-        color: None,
-    });
-
-    save_bookmarks(&bookmarks)?;
-    Ok(bookmarks)
+        Ok(bookmarks.clone())
+    })
 }
 
 /// Remove a bookmark by path
 #[command]
 pub async fn remove_bookmark(path: String) -> Result<Vec<RepoBookmark>> {
-    let mut bookmarks = load_bookmarks()?;
-    bookmarks.retain(|b| b.path != path);
-    save_bookmarks(&bookmarks)?;
-    Ok(bookmarks)
+    update_bookmarks(|bookmarks| {
+        bookmarks.retain(|b| b.path != path);
+        Ok(bookmarks.clone())
+    })
 }
 
 /// Update an existing bookmark
 #[command]
 pub async fn update_bookmark(bookmark: RepoBookmark) -> Result<Vec<RepoBookmark>> {
-    let mut bookmarks = load_bookmarks()?;
+    update_bookmarks(|bookmarks| {
+        if let Some(pos) = bookmarks.iter().position(|b| b.path == bookmark.path) {
+            bookmarks[pos] = bookmark;
+        } else {
+            return Err(GitdudaError::OperationFailed(format!(
+                "Bookmark not found for path: {}",
+                bookmark.path
+            )));
+        }
 
-    if let Some(pos) = bookmarks.iter().position(|b| b.path == bookmark.path) {
-        bookmarks[pos] = bookmark;
-    } else {
-        return Err(GitdudaError::OperationFailed(format!(
-            "Bookmark not found for path: {}",
-            bookmark.path
-        )));
-    }
-
-    save_bookmarks(&bookmarks)?;
-    Ok(bookmarks)
+        Ok(bookmarks.clone())
+    })
 }
 
 /// Get recently opened repos sorted by last_opened (most recent first)
@@ -141,38 +170,39 @@ pub async fn get_recent_repos() -> Result<Vec<RepoBookmark>> {
 /// Record that a repo was opened (updates last_opened or creates a new entry)
 #[command]
 pub async fn record_repo_opened(path: String, name: String) -> Result<()> {
-    let mut bookmarks = load_bookmarks()?;
-    let now = chrono::Utc::now().timestamp();
+    update_bookmarks(|bookmarks| {
+        let now = chrono::Utc::now().timestamp();
 
-    if let Some(pos) = bookmarks.iter().position(|b| b.path == path) {
-        bookmarks[pos].last_opened = now;
-    } else {
-        bookmarks.push(RepoBookmark {
-            path,
-            name,
-            group: None,
-            pinned: false,
-            last_opened: now,
-            color: None,
-        });
-    }
+        if let Some(pos) = bookmarks.iter().position(|b| b.path == path) {
+            bookmarks[pos].last_opened = now;
+        } else {
+            bookmarks.push(RepoBookmark {
+                path,
+                name,
+                group: None,
+                pinned: false,
+                last_opened: now,
+                color: None,
+            });
+        }
 
-    // Trim to MAX_RECENT_REPOS, keeping pinned entries and the most recent
-    if bookmarks.len() > MAX_RECENT_REPOS {
-        // Separate pinned from unpinned
-        let (pinned, mut unpinned): (Vec<_>, Vec<_>) =
-            bookmarks.into_iter().partition(|b| b.pinned);
+        // Trim to MAX_RECENT_REPOS, keeping pinned entries and the most recent
+        if bookmarks.len() > MAX_RECENT_REPOS {
+            // Separate pinned from unpinned
+            let (pinned, mut unpinned): (Vec<_>, Vec<_>) = std::mem::take(bookmarks)
+                .into_iter()
+                .partition(|b| b.pinned);
 
-        // Sort unpinned by last_opened descending and truncate
-        unpinned.sort_by_key(|b| std::cmp::Reverse(b.last_opened));
-        let keep_count = MAX_RECENT_REPOS.saturating_sub(pinned.len());
-        unpinned.truncate(keep_count);
+            // Sort unpinned by last_opened descending and truncate
+            unpinned.sort_by_key(|b| std::cmp::Reverse(b.last_opened));
+            let keep_count = MAX_RECENT_REPOS.saturating_sub(pinned.len());
+            unpinned.truncate(keep_count);
 
-        bookmarks = pinned.into_iter().chain(unpinned).collect();
-    }
+            *bookmarks = pinned.into_iter().chain(unpinned).collect();
+        }
 
-    save_bookmarks(&bookmarks)?;
-    Ok(())
+        Ok(())
+    })
 }
 
 #[cfg(test)]

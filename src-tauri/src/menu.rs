@@ -102,7 +102,13 @@ pub const APP_MENU: &[MenuSection] = &[
     MenuSection {
         id: "git",
         label: "Git",
-        entries: &[item("git-config", "Configuration…")],
+        entries: &[
+            item("git-config", "Configuration…"),
+            MenuEntry::Separator,
+            item("ssh-keys", "SSH Key Management…"),
+            item("repo-auth", "Repository Authentication…"),
+            item("profiles", "Profiles & Accounts…"),
+        ],
     },
     MenuSection {
         id: "repository",

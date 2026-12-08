@@ -56,6 +56,9 @@ export const APP_MENU_ACTIONS: readonly AppMenuAction[] = [
   { id: 'close-repository-tab', shell: 'closeRepositoryTab', repositoryScoped: true },
   // Git
   { id: 'git-config', paletteId: 'git-config', repositoryScoped: false },
+  { id: 'ssh-keys', paletteId: 'ssh', repositoryScoped: false },
+  { id: 'repo-auth', paletteId: 'repo-auth', repositoryScoped: false },
+  { id: 'profiles', paletteId: 'profiles', repositoryScoped: false },
   // Repository
   { id: 'fetch', paletteId: 'fetch', shortcutId: 'fetch', repositoryScoped: true },
   { id: 'pull', paletteId: 'pull', shortcutId: 'pull', repositoryScoped: true },

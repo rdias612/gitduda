@@ -3,9 +3,11 @@
 //! Manage unified profiles that combine git identity with integration accounts.
 //! This replaces the separate profiles and integration_accounts commands.
 
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use tauri::command;
 
 use crate::error::{GitdudaError, Result};
@@ -1420,6 +1422,516 @@ pub async fn get_repository_account(
     }
 }
 
+// =============================================================================
+// Batch Repository Auth Inventory
+// =============================================================================
+
+/// Request payload for batch repository authentication inspection.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InspectRegisteredReposRequest {
+    #[serde(default)]
+    pub open_repo_paths: Vec<String>,
+    #[serde(default)]
+    pub recent_repo_paths: Vec<String>,
+    #[serde(default)]
+    pub connected_account_ids: Vec<String>,
+}
+
+/// Per-remote authentication inspection summary within a registered repository.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegisteredRemoteAuthSummary {
+    pub has_profile_token: bool,
+    #[serde(flatten)]
+    pub resolution: crate::services::ssh_config::RemoteTransportResolution,
+}
+
+/// Aggregated authentication & transport summary for a registered repository.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegisteredRepositoryAuthSummary {
+    pub path: String,
+    pub name: String,
+    pub sources: Vec<String>,
+    pub exists_on_disk: bool,
+    pub is_valid_repo: bool,
+    pub assigned_profile_id: Option<String>,
+    pub effective_profile_id: Option<String>,
+    pub effective_profile_name: Option<String>,
+    pub override_config: Option<RepoTransportOverride>,
+    pub remotes: Vec<RegisteredRemoteAuthSummary>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct AggregatedRepoEntry {
+    path: String,
+    name: String,
+    sources: Vec<String>,
+    has_preferred_path_case: bool,
+}
+
+fn push_registered_source(
+    index_by_key: &mut HashMap<String, usize>,
+    entries: &mut Vec<AggregatedRepoEntry>,
+    raw_path: &str,
+    name_hint: Option<&str>,
+    source: &str,
+    prefer_path_case: bool,
+) {
+    let trimmed_path = raw_path.trim();
+    if trimmed_path.is_empty() {
+        return;
+    }
+
+    let key = crate::models::normalize_repo_path_key(trimmed_path);
+    let trimmed_name = name_hint.map(str::trim).filter(|n| !n.is_empty());
+
+    if let Some(&idx) = index_by_key.get(&key) {
+        let entry = &mut entries[idx];
+        if !entry.sources.iter().any(|s| s == source) {
+            entry.sources.push(source.to_string());
+        }
+        if entry.name.is_empty() {
+            if let Some(name) = trimmed_name {
+                entry.name = name.to_string();
+            }
+        }
+        if prefer_path_case && !entry.has_preferred_path_case {
+            entry.path = trimmed_path.to_string();
+            entry.has_preferred_path_case = true;
+        }
+        return;
+    }
+
+    let idx = entries.len();
+    index_by_key.insert(key, idx);
+    entries.push(AggregatedRepoEntry {
+        path: trimmed_path.to_string(),
+        name: trimmed_name.unwrap_or_default().to_string(),
+        sources: vec![source.to_string()],
+        has_preferred_path_case: prefer_path_case,
+    });
+}
+
+fn collect_registered_repositories(
+    request: &InspectRegisteredReposRequest,
+    bookmarks: &[crate::commands::bookmarks::RepoBookmark],
+    workspaces: &crate::models::WorkspacesConfig,
+    config: &UnifiedProfilesConfig,
+) -> Vec<AggregatedRepoEntry> {
+    let mut index_by_key = HashMap::new();
+    let mut entries = Vec::new();
+
+    for path in &request.open_repo_paths {
+        push_registered_source(&mut index_by_key, &mut entries, path, None, "open", true);
+    }
+
+    for path in &request.recent_repo_paths {
+        push_registered_source(&mut index_by_key, &mut entries, path, None, "recent", true);
+    }
+
+    for bookmark in bookmarks {
+        push_registered_source(
+            &mut index_by_key,
+            &mut entries,
+            &bookmark.path,
+            Some(&bookmark.name),
+            "bookmark",
+            true,
+        );
+    }
+
+    for workspace in &workspaces.workspaces {
+        for repo in &workspace.repositories {
+            push_registered_source(
+                &mut index_by_key,
+                &mut entries,
+                &repo.path,
+                Some(&repo.name),
+                "workspace",
+                true,
+            );
+        }
+    }
+
+    let mut assigned_paths: Vec<&String> = config.repository_assignments.keys().collect();
+    assigned_paths.sort();
+    for path in assigned_paths {
+        push_registered_source(
+            &mut index_by_key,
+            &mut entries,
+            path,
+            None,
+            "assigned",
+            false,
+        );
+    }
+
+    let mut override_paths: Vec<&String> = config.repository_transport_overrides.keys().collect();
+    override_paths.sort();
+    for path in override_paths {
+        push_registered_source(
+            &mut index_by_key,
+            &mut entries,
+            path,
+            None,
+            "override",
+            false,
+        );
+    }
+
+    for entry in &mut entries {
+        if entry.name.is_empty() {
+            entry.name = Path::new(&entry.path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .filter(|n| !n.is_empty())
+                .unwrap_or(&entry.path)
+                .to_string();
+        }
+    }
+
+    entries
+}
+
+fn match_provider_in_url(url: &str) -> Option<IntegrationType> {
+    let lower = url.to_ascii_lowercase();
+    if lower.contains("github.com") {
+        Some(IntegrationType::GitHub)
+    } else if lower.contains("gitlab") {
+        Some(IntegrationType::GitLab)
+    } else if lower.contains("dev.azure.com") || lower.contains("visualstudio.com") {
+        Some(IntegrationType::AzureDevOps)
+    } else if lower.contains("bitbucket.org") {
+        Some(IntegrationType::Bitbucket)
+    } else {
+        None
+    }
+}
+
+fn detect_remote_provider(url: &str, home_dir: Option<&Path>) -> Option<IntegrationType> {
+    if let Some(provider) = match_provider_in_url(url) {
+        return Some(provider);
+    }
+    if crate::services::ssh_config::is_ssh_remote(url) {
+        if let Some(canonical_url) =
+            crate::services::ssh_config::resolve_canonical_https_url(url, home_dir)
+        {
+            return match_provider_in_url(&canonical_url);
+        }
+    }
+    None
+}
+
+#[allow(clippy::too_many_arguments)]
+fn inspect_single_registered_repository(
+    entry: AggregatedRepoEntry,
+    config: &UnifiedProfilesConfig,
+    connected_account_ids: &HashSet<String>,
+    home_dir: Option<&Path>,
+    has_env_git_ssh_command: bool,
+    has_global_core_ssh_command: bool,
+    has_ssh_agent: bool,
+) -> RegisteredRepositoryAuthSummary {
+    let repo_path = Path::new(&entry.path);
+    let exists_on_disk = repo_path.exists();
+    let assigned_profile = config.get_assigned_profile(&entry.path);
+    let assigned_profile_id = assigned_profile.map(|p| p.id.clone());
+    let override_config = config.get_repo_transport_override(&entry.path).cloned();
+
+    if !exists_on_disk {
+        let effective_profile = assigned_profile.or_else(|| config.get_default_profile());
+        return RegisteredRepositoryAuthSummary {
+            path: entry.path,
+            name: entry.name,
+            sources: entry.sources,
+            exists_on_disk: false,
+            is_valid_repo: false,
+            assigned_profile_id,
+            effective_profile_id: effective_profile.map(|p| p.id.clone()),
+            effective_profile_name: effective_profile.map(|p| p.name.clone()),
+            override_config,
+            remotes: Vec::new(),
+            error: None,
+        };
+    }
+
+    let repo = match git2::Repository::open(repo_path) {
+        Ok(repo) => repo,
+        Err(err) => {
+            let effective_profile = assigned_profile.or_else(|| config.get_default_profile());
+            let error = if err.code() == git2::ErrorCode::NotFound {
+                None
+            } else {
+                Some(err.message().to_string())
+            };
+            return RegisteredRepositoryAuthSummary {
+                path: entry.path,
+                name: entry.name,
+                sources: entry.sources,
+                exists_on_disk: true,
+                is_valid_repo: false,
+                assigned_profile_id,
+                effective_profile_id: effective_profile.map(|p| p.id.clone()),
+                effective_profile_name: effective_profile.map(|p| p.name.clone()),
+                override_config,
+                remotes: Vec::new(),
+                error,
+            };
+        }
+    };
+
+    let mut raw_remotes: Vec<(String, String, Option<String>)> = Vec::new();
+    match repo.remotes() {
+        Ok(remotes) => {
+            for remote_name in remotes.iter().filter_map(|s| s.ok().flatten()) {
+                if let Ok(remote) = repo.find_remote(remote_name) {
+                    let url = remote.url().unwrap_or("").to_string();
+                    let push_url = remote.pushurl().ok().flatten().map(|s| s.to_string());
+                    raw_remotes.push((remote_name.to_string(), url, push_url));
+                }
+            }
+        }
+        Err(err) => {
+            let effective_profile = assigned_profile.or_else(|| config.get_default_profile());
+            return RegisteredRepositoryAuthSummary {
+                path: entry.path,
+                name: entry.name,
+                sources: entry.sources,
+                exists_on_disk: true,
+                is_valid_repo: true,
+                assigned_profile_id,
+                effective_profile_id: effective_profile.map(|p| p.id.clone()),
+                effective_profile_name: effective_profile.map(|p| p.name.clone()),
+                override_config,
+                remotes: Vec::new(),
+                error: Some(err.message().to_string()),
+            };
+        }
+    }
+
+    // Order `origin` first, then all remaining remotes alphabetically.
+    raw_remotes.sort_by(|a, b| {
+        let a_is_origin = a.0 == "origin";
+        let b_is_origin = b.0 == "origin";
+        b_is_origin.cmp(&a_is_origin).then_with(|| a.0.cmp(&b.0))
+    });
+
+    let primary_remote_url = raw_remotes.first().map(|(_, url, _)| url.as_str());
+    let effective_profile =
+        detect_profile_for_remote_url(config, &entry.path, primary_remote_url, home_dir);
+    let effective_profile_id = effective_profile.as_ref().map(|p| p.id.clone());
+    let effective_profile_name = effective_profile.as_ref().map(|p| p.name.clone());
+
+    let remotes = raw_remotes
+        .into_iter()
+        .map(|(remote_name, remote_url, push_url)| {
+            let has_profile_token = if connected_account_ids.is_empty() {
+                false
+            } else if let Some(provider) = detect_remote_provider(&remote_url, home_dir) {
+                resolve_repository_preferred_account(
+                    config,
+                    effective_profile_id.as_deref().unwrap_or(""),
+                    &provider,
+                    Some(&remote_url),
+                    home_dir,
+                )
+                .is_some_and(|account| connected_account_ids.contains(&account.id))
+            } else {
+                false
+            };
+
+            let resolution =
+                crate::services::ssh_config::inspect_remote_transport_plan_with_shared_env(
+                    config,
+                    repo_path,
+                    &remote_name,
+                    &remote_url,
+                    push_url.as_deref(),
+                    has_profile_token,
+                    home_dir,
+                    has_env_git_ssh_command,
+                    has_global_core_ssh_command,
+                    has_ssh_agent,
+                );
+
+            RegisteredRemoteAuthSummary {
+                has_profile_token,
+                resolution,
+            }
+        })
+        .collect();
+
+    RegisteredRepositoryAuthSummary {
+        path: entry.path,
+        name: entry.name,
+        sources: entry.sources,
+        exists_on_disk: true,
+        is_valid_repo: true,
+        assigned_profile_id,
+        effective_profile_id,
+        effective_profile_name,
+        override_config,
+        remotes,
+        error: None,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn inspect_registered_repositories_auth_with_inputs(
+    request: InspectRegisteredReposRequest,
+    bookmarks: Vec<crate::commands::bookmarks::RepoBookmark>,
+    workspaces: crate::models::WorkspacesConfig,
+    config: UnifiedProfilesConfig,
+    home_dir: Option<std::path::PathBuf>,
+    has_env_git_ssh_command: bool,
+    has_global_core_ssh_command: bool,
+    has_ssh_agent: bool,
+) -> Vec<RegisteredRepositoryAuthSummary> {
+    const MAX_CONCURRENT_REPO_INSPECTIONS: usize = 8;
+
+    let entries = collect_registered_repositories(&request, &bookmarks, &workspaces, &config);
+    if entries.is_empty() {
+        return Vec::new();
+    }
+
+    crate::services::ssh_config::warm_ssh_config_cache(home_dir.as_deref());
+
+    let shared_config = Arc::new(config);
+    let shared_connected: Arc<HashSet<String>> =
+        Arc::new(request.connected_account_ids.into_iter().collect());
+    let shared_home = Arc::new(home_dir);
+    let semaphore = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_REPO_INSPECTIONS));
+
+    let mut handles = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let entry_path = entry.path.clone();
+        let entry_name = entry.name.clone();
+        let entry_sources = entry.sources.clone();
+        let permit_sem = Arc::clone(&semaphore);
+        let cfg = Arc::clone(&shared_config);
+        let connected = Arc::clone(&shared_connected);
+        let home = Arc::clone(&shared_home);
+
+        let handle = tokio::spawn(async move {
+            let Ok(_permit) = permit_sem.acquire_owned().await else {
+                return RegisteredRepositoryAuthSummary {
+                    path: entry_path,
+                    name: entry_name,
+                    sources: entry_sources,
+                    exists_on_disk: false,
+                    is_valid_repo: false,
+                    assigned_profile_id: None,
+                    effective_profile_id: None,
+                    effective_profile_name: None,
+                    override_config: None,
+                    remotes: Vec::new(),
+                    error: Some("Inspection semaphore closed".to_string()),
+                };
+            };
+
+            let fallback_path = entry.path.clone();
+            let fallback_name = entry.name.clone();
+            let fallback_sources = entry.sources.clone();
+
+            match tokio::task::spawn_blocking(move || {
+                inspect_single_registered_repository(
+                    entry,
+                    &cfg,
+                    &connected,
+                    home.as_deref(),
+                    has_env_git_ssh_command,
+                    has_global_core_ssh_command,
+                    has_ssh_agent,
+                )
+            })
+            .await
+            {
+                Ok(summary) => summary,
+                Err(err) => RegisteredRepositoryAuthSummary {
+                    path: fallback_path,
+                    name: fallback_name,
+                    sources: fallback_sources,
+                    exists_on_disk: false,
+                    is_valid_repo: false,
+                    assigned_profile_id: None,
+                    effective_profile_id: None,
+                    effective_profile_name: None,
+                    override_config: None,
+                    remotes: Vec::new(),
+                    error: Some(format!("Inspection task failed: {}", err)),
+                },
+            }
+        });
+        handles.push(handle);
+    }
+
+    let mut results = Vec::with_capacity(handles.len());
+    for handle in handles {
+        match handle.await {
+            Ok(summary) => results.push(summary),
+            Err(err) => results.push(RegisteredRepositoryAuthSummary {
+                path: String::new(),
+                name: String::new(),
+                sources: Vec::new(),
+                exists_on_disk: false,
+                is_valid_repo: false,
+                assigned_profile_id: None,
+                effective_profile_id: None,
+                effective_profile_name: None,
+                override_config: None,
+                remotes: Vec::new(),
+                error: Some(format!("Inspection join failed: {}", err)),
+            }),
+        }
+    }
+
+    results
+}
+
+/// Read-only batch inspection of authentication & transport settings across all
+/// registered repositories (open tabs, recent list, bookmarks, workspaces,
+/// assigned profiles, and repository transport overrides).
+///
+/// Pre-loads shared config, `~/.ssh/config` cache, `ssh-agent` status, and global
+/// `core.sshCommand` once before inspecting repositories in bounded parallel tasks,
+/// without querying the OS keyring per repository.
+#[command]
+pub async fn inspect_registered_repositories_auth(
+    open_repo_paths: Vec<String>,
+    recent_repo_paths: Vec<String>,
+    connected_account_ids: Vec<String>,
+) -> Result<Vec<RegisteredRepositoryAuthSummary>> {
+    let request = InspectRegisteredReposRequest {
+        open_repo_paths,
+        recent_repo_paths,
+        connected_account_ids,
+    };
+
+    let config = load_unified_profiles_config()?;
+    let bookmarks = crate::commands::bookmarks::load_bookmarks()?;
+    let workspaces = crate::commands::workspace::load_workspaces_config()?;
+    let home_dir = dirs::home_dir();
+    let has_env_git_ssh_command = std::env::var_os("GIT_SSH_COMMAND")
+        .is_some_and(|val| !val.to_string_lossy().trim().is_empty());
+    let has_global_core_ssh_command = crate::services::ssh_config::has_core_ssh_command(None);
+    let has_ssh_agent = crate::services::ssh_config::is_ssh_agent_available();
+
+    Ok(inspect_registered_repositories_auth_with_inputs(
+        request,
+        bookmarks,
+        workspaces,
+        config,
+        home_dir,
+        has_env_git_ssh_command,
+        has_global_core_ssh_command,
+        has_ssh_agent,
+    )
+    .await)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2330,5 +2842,136 @@ mod tests {
                 .expect("chmod 600");
         }
         assert!(validate_optional_ssh_key_path(valid_key.to_str()).is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_inspect_registered_repositories_auth_deduplicates_orders_remotes_and_checks_tokens(
+    ) {
+        let temp_home = tempfile::tempdir().expect("create temp home");
+        let repo_a = TestRepo::with_initial_commit();
+        let repo_b = TestRepo::with_initial_commit();
+
+        // Repo A: add two remotes so ordering (`origin` first, then alphabetical) is tested.
+        {
+            let git_repo = git2::Repository::open(&repo_a.path).expect("open repo a");
+            git_repo
+                .remote("upstream", "https://github.com/org/upstream.git")
+                .expect("add upstream");
+            git_repo
+                .remote("origin", "https://github.com/rdias612/app.git")
+                .expect("add origin");
+        }
+
+        let missing_path = temp_home
+            .path()
+            .join("missing-repo")
+            .to_string_lossy()
+            .into_owned();
+        let non_git_dir = temp_home.path().join("plain-folder");
+        std::fs::create_dir_all(&non_git_dir).expect("create plain folder");
+
+        let mut config = UnifiedProfilesConfig::default();
+        let mut default_github =
+            IntegrationAccount::new_github("Disconnected Default GitHub".to_string());
+        default_github.is_default = true;
+        config.save_account(default_github);
+
+        let mut account = IntegrationAccount::new_github("GitHub Account".to_string());
+        account.url_patterns = vec!["https://github.com/rdias612/*".to_string()];
+        let connected_account_id = account.id.clone();
+        config.save_account(account);
+
+        let profile = UnifiedProfile::new(
+            "Work".to_string(),
+            "Work User".to_string(),
+            "work@example.com".to_string(),
+        );
+        let profile_id = profile.id.clone();
+        config.save_profile(profile);
+        config.assign_profile(repo_a.path_str(), profile_id.clone());
+        config.set_repo_transport_override(
+            repo_b.path_str(),
+            Some(RepoTransportOverride {
+                policy: Some(crate::models::RemoteTransportPolicy::Auto),
+                ssh_key_path: None,
+            }),
+        );
+
+        let bookmarks = vec![crate::commands::bookmarks::RepoBookmark {
+            path: repo_a.path_str(),
+            name: "Repo A Bookmark".to_string(),
+            group: None,
+            pinned: true,
+            last_opened: 1,
+            color: None,
+        }];
+
+        let workspaces = crate::models::WorkspacesConfig {
+            workspaces: vec![crate::models::Workspace {
+                id: "ws-1".to_string(),
+                name: "WS".to_string(),
+                description: String::new(),
+                color: String::new(),
+                repositories: vec![crate::models::WorkspaceRepository {
+                    path: repo_b.path_str(),
+                    name: "Repo B Workspace".to_string(),
+                }],
+                created_at: chrono::Utc::now(),
+                last_opened: None,
+            }],
+        };
+
+        // Pass repo A with a trailing slash in recent_repo_paths to verify deduplication.
+        let request = InspectRegisteredReposRequest {
+            open_repo_paths: vec![repo_a.path_str()],
+            recent_repo_paths: vec![format!("{}/", repo_a.path_str()), missing_path.clone()],
+            connected_account_ids: vec![connected_account_id],
+        };
+
+        let results = inspect_registered_repositories_auth_with_inputs(
+            request,
+            bookmarks,
+            workspaces,
+            config,
+            Some(temp_home.path().to_path_buf()),
+            false,
+            false,
+            false,
+        )
+        .await;
+
+        // Expected unique repos: repo_a, missing_path, repo_b, plus non_git_dir? (non_git_dir wasn't registered)
+        assert_eq!(results.len(), 3);
+
+        let summary_a = &results[0];
+        assert_eq!(summary_a.name, "Repo A Bookmark");
+        assert_eq!(
+            summary_a.sources,
+            vec!["open", "recent", "bookmark", "assigned"]
+        );
+        assert!(summary_a.exists_on_disk);
+        assert!(summary_a.is_valid_repo);
+        assert_eq!(
+            summary_a.assigned_profile_id.as_deref(),
+            Some(profile_id.as_str())
+        );
+        assert_eq!(summary_a.remotes.len(), 2);
+        assert_eq!(summary_a.remotes[0].resolution.remote_name, "origin");
+        assert!(summary_a.remotes[0].has_profile_token);
+        assert_eq!(summary_a.remotes[1].resolution.remote_name, "upstream");
+        assert!(!summary_a.remotes[1].has_profile_token);
+
+        let summary_missing = &results[1];
+        assert_eq!(summary_missing.path, missing_path);
+        assert!(!summary_missing.exists_on_disk);
+        assert!(!summary_missing.is_valid_repo);
+        assert!(summary_missing.error.is_none());
+
+        let summary_b = &results[2];
+        assert_eq!(summary_b.name, "Repo B Workspace");
+        assert_eq!(summary_b.sources, vec!["workspace", "override"]);
+        assert!(summary_b.exists_on_disk);
+        assert!(summary_b.is_valid_repo);
+        assert!(summary_b.override_config.is_some());
     }
 }

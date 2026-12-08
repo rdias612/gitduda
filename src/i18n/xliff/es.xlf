@@ -1720,6 +1720,14 @@
   <source>Terminal</source>
   <target>Terminal</target>
 </trans-unit>
+<trans-unit id="s26f75bb6f86beb45">
+  <source>SSH Key Management</source>
+  <target>Gestión de claves SSH</target>
+</trans-unit>
+<trans-unit id="s9cb70fd634a6e1b3">
+  <source>Repository Authentication</source>
+  <target>Autenticación de repositorios</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

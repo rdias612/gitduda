@@ -618,6 +618,7 @@ pub fn run() {
             commands::unified_profiles::restore_migration_backup,
             commands::unified_profiles::delete_migration_backup,
             commands::unified_profiles::get_repository_account,
+            commands::unified_profiles::inspect_registered_repositories_auth,
             commands::credentials::get_credential_helpers,
             commands::credentials::set_credential_helper,
             commands::credentials::unset_credential_helper,
