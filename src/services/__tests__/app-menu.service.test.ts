@@ -135,7 +135,7 @@ describe('app-menu service', () => {
       ]) {
         expect(scoped.has(id), `"${id}" must be repository-scoped`).to.be.true
       }
-      for (const id of ['open-repository', 'clone-repository', 'init-repository', 'git-config', 'keyboard-shortcuts', 'about']) {
+      for (const id of ['open-repository', 'clone-repository', 'init-repository', 'workspaces', 'git-config', 'keyboard-shortcuts', 'about']) {
         expect(scoped.has(id), `"${id}" must work with no repository open`).to.be.false
       }
     })

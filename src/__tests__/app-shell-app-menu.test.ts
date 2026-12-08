@@ -208,7 +208,22 @@ describe('app-shell application menu routing', () => {
     expect(dialogs.isOpen('about')).to.be.true
   })
 
-  it('closes the active repository tab from File', () => {
+  it('opens Workspace Manager from the menu and command palette without a repository', () => {
+    const viaPalette = shell(null)
+    dialogs.reset()
+    paletteCommands(viaPalette)
+      .find(c => c.id === 'workspaces')!
+      .action()
+    expect(dialogs.isOpen('workspaceManager'), 'palette "workspaces" opens workspaceManager').to.be.true
+
+    const viaMenu = shell(null)
+    dialogs.reset()
+    runMenuAction(viaMenu, 'workspaces')
+    expect(dialogs.isOpen('workspaceManager'), 'menu "workspaces" opens workspaceManager').to.be.true
+    expect(toasts('warning')).to.have.lengthOf(0)
+  })
+
+  it('closes the active repository tab from Open', () => {
     const el = shell('/repo/active')
     repositoryStore.getState().addRepository(mockRepo('/repo/active', 'active'))
     repositoryStore.getState().addRepository(mockRepo('/repo/other', 'other'))
@@ -250,6 +265,7 @@ describe('app-shell application menu routing', () => {
     expect(items.find(i => i.id === 'fetch')!.enabled).to.be.false
     expect(items.find(i => i.id === 'config')!.enabled).to.be.false
     expect(items.find(i => i.id === 'git-config')!.enabled).to.be.true
+    expect(items.find(i => i.id === 'workspaces')!.enabled).to.be.true
     expect(items.find(i => i.id === 'about')!.enabled).to.be.true
 
     // Same state again: no IPC. The no-op guard returns before anything is
