@@ -564,19 +564,31 @@ impl UnifiedProfilesConfig {
 
     /// Get the profile assigned to a repository
     pub fn get_assigned_profile(&self, repo_path: &str) -> Option<&UnifiedProfile> {
+        let key = normalize_repo_path_key(repo_path);
         self.repository_assignments
-            .get(repo_path)
+            .get(&key)
+            .or_else(|| {
+                self.repository_assignments
+                    .iter()
+                    .find(|(k, _)| normalize_repo_path_key(k) == key)
+                    .map(|(_, v)| v)
+            })
             .and_then(|profile_id| self.get_profile(profile_id))
     }
 
     /// Assign a profile to a repository
     pub fn assign_profile(&mut self, repo_path: String, profile_id: String) {
-        self.repository_assignments.insert(repo_path, profile_id);
+        let key = normalize_repo_path_key(&repo_path);
+        self.repository_assignments
+            .retain(|k, _| normalize_repo_path_key(k) != key);
+        self.repository_assignments.insert(key, profile_id);
     }
 
     /// Remove profile assignment from a repository
     pub fn unassign_profile(&mut self, repo_path: &str) {
-        self.repository_assignments.remove(repo_path);
+        let key = normalize_repo_path_key(repo_path);
+        self.repository_assignments
+            .retain(|k, _| normalize_repo_path_key(k) != key);
     }
 
     // =========================================================================
@@ -585,7 +597,13 @@ impl UnifiedProfilesConfig {
 
     /// Get the transport override configured for a repository
     pub fn get_repo_transport_override(&self, repo_path: &str) -> Option<&RepoTransportOverride> {
-        self.repository_transport_overrides.get(repo_path)
+        let key = normalize_repo_path_key(repo_path);
+        self.repository_transport_overrides.get(&key).or_else(|| {
+            self.repository_transport_overrides
+                .iter()
+                .find(|(k, _)| normalize_repo_path_key(k) == key)
+                .map(|(_, v)| v)
+        })
     }
 
     /// Set or clear the transport override for a repository.
@@ -599,25 +617,28 @@ impl UnifiedProfilesConfig {
         repo_path: String,
         override_cfg: Option<RepoTransportOverride>,
     ) {
+        let key = normalize_repo_path_key(&repo_path);
+        self.repository_transport_overrides
+            .retain(|k, _| normalize_repo_path_key(k) != key);
+
         let Some(mut cfg) = override_cfg else {
-            self.repository_transport_overrides.remove(&repo_path);
             return;
         };
 
         cfg.ssh_key_path = non_empty_trimmed(cfg.ssh_key_path.as_deref());
 
-        if cfg.policy.is_none() && cfg.ssh_key_path.is_none() {
-            self.repository_transport_overrides.remove(&repo_path);
-        } else {
-            self.repository_transport_overrides.insert(repo_path, cfg);
+        if cfg.policy.is_some() || cfg.ssh_key_path.is_some() {
+            self.repository_transport_overrides.insert(key, cfg);
         }
     }
 
     /// Remove any transport override for a repository
     pub fn clear_repo_transport_override(&mut self, repo_path: &str) -> bool {
+        let key = normalize_repo_path_key(repo_path);
+        let before = self.repository_transport_overrides.len();
         self.repository_transport_overrides
-            .remove(repo_path)
-            .is_some()
+            .retain(|k, _| normalize_repo_path_key(k) != key);
+        self.repository_transport_overrides.len() < before
     }
 
     /// Resolve effective `(RemoteTransportPolicy, Option<ssh_key_path>)` for a repository.
@@ -688,6 +709,52 @@ impl UnifiedProfilesConfig {
             profiles,
             repositories,
         }
+    }
+
+    /// Clear all `ssh_key_path` references to `key_path` from profiles and
+    /// repository transport overrides (removing empty overrides).
+    pub fn clear_ssh_key_references(&mut self, key_path: &Path) -> bool {
+        self.clear_ssh_key_references_with_home(key_path, dirs::home_dir().as_deref())
+    }
+
+    /// Testable variant of [`Self::clear_ssh_key_references`] accepting an explicit `home_dir`.
+    pub(crate) fn clear_ssh_key_references_with_home(
+        &mut self,
+        key_path: &Path,
+        home_dir: Option<&Path>,
+    ) -> bool {
+        let target = normalize_key_path_with_home(&key_path.to_string_lossy(), home_dir);
+        if target.is_empty() {
+            return false;
+        }
+
+        let mut changed = false;
+
+        for profile in &mut self.profiles {
+            let matches = profile.ssh_key_path.as_deref().is_some_and(|p| {
+                !p.trim().is_empty() && normalize_key_path_with_home(p, home_dir) == target
+            });
+            if matches {
+                profile.ssh_key_path = None;
+                changed = true;
+            }
+        }
+
+        self.repository_transport_overrides
+            .retain(|_, override_cfg| {
+                let matches = override_cfg.ssh_key_path.as_deref().is_some_and(|p| {
+                    !p.trim().is_empty() && normalize_key_path_with_home(p, home_dir) == target
+                });
+                if matches {
+                    override_cfg.ssh_key_path = None;
+                    changed = true;
+                    override_cfg.policy.is_some()
+                } else {
+                    true
+                }
+            });
+
+        changed
     }
 
     // =========================================================================
@@ -924,6 +991,99 @@ fn non_empty_trimmed(opt: Option<&str>) -> Option<String> {
     opt.map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
+}
+
+/// Normalize a repository path into a canonical map key for
+/// `repository_assignments` and `repository_transport_overrides`.
+///
+/// - Uses best-effort `std::fs::canonicalize` (stripping Windows `\\?\` verbatim
+///   prefixes) with lexical fallback when the path does not exist on disk.
+/// - Normalizes `\` separators to `/`, collapses duplicate slashes (preserving
+///   UNC `//server/share` prefixes), and drops trailing slashes while keeping
+///   roots (`/` and `C:/`).
+/// - Applies ASCII case-folding for Windows-shaped paths (`^[a-zA-Z]:/` or `^//`).
+pub(crate) fn normalize_repo_path_key(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+
+    let candidate = std::fs::canonicalize(trimmed)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| trimmed.to_string());
+
+    normalize_repo_path_lexical(&candidate)
+}
+
+fn normalize_repo_path_lexical(raw: &str) -> String {
+    let mut normalized = raw.trim().replace('\\', "/");
+
+    if let Some(rest) = normalized.strip_prefix("//?/") {
+        if rest.len() >= 4 && rest[..4].eq_ignore_ascii_case("UNC/") {
+            normalized = format!("//{}", &rest[4..]);
+        } else {
+            let bytes = rest.as_bytes();
+            if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+                normalized = rest.to_string();
+            }
+        }
+    }
+
+    let is_unc =
+        normalized.starts_with("//") && normalized.as_bytes().get(2).is_some_and(|&b| b != b'/');
+    let body = if is_unc {
+        normalized.trim_start_matches('/')
+    } else {
+        normalized.as_str()
+    };
+
+    let mut collapsed = String::with_capacity(normalized.len());
+    if is_unc {
+        collapsed.push_str("//");
+    }
+    let mut prev_slash = false;
+    for ch in body.chars() {
+        if ch == '/' {
+            if !prev_slash {
+                collapsed.push('/');
+            }
+            prev_slash = true;
+        } else {
+            collapsed.push(ch);
+            prev_slash = false;
+        }
+    }
+
+    let stripped = if collapsed == "/" {
+        collapsed
+    } else {
+        let trimmed_end = collapsed.trim_end_matches('/');
+        let bytes = trimmed_end.as_bytes();
+        if bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            if collapsed.len() > 2 {
+                format!("{}/", trimmed_end)
+            } else {
+                trimmed_end.to_string()
+            }
+        } else if trimmed_end.is_empty() {
+            "/".to_string()
+        } else {
+            trimmed_end.to_string()
+        }
+    };
+
+    let bytes = stripped.as_bytes();
+    let is_windows_path = (bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && bytes[2] == b'/')
+        || stripped.starts_with("//");
+
+    if is_windows_path {
+        stripped.to_ascii_lowercase()
+    } else {
+        stripped
+    }
 }
 
 fn expand_tilde_str(raw: &str, home_dir: Option<&Path>) -> String {
@@ -2101,5 +2261,167 @@ mod tests {
         let usage = config.find_ssh_key_usage_with_home(&target, Some(home));
         assert_eq!(usage.profiles, vec!["Alpha", "Zeta"]);
         assert_eq!(usage.repositories, vec!["/repos/a-repo", "/repos/z-repo"]);
+    }
+
+    #[test]
+    fn test_normalize_repo_path_key_handles_windows_posix_roots_and_unc() {
+        assert_eq!(normalize_repo_path_key(""), "");
+        assert_eq!(normalize_repo_path_key("   "), "");
+        assert_eq!(normalize_repo_path_lexical("/"), "/");
+        assert_eq!(normalize_repo_path_lexical("///"), "/");
+        #[cfg(not(windows))]
+        assert_eq!(normalize_repo_path_key("/"), "/");
+        assert_eq!(normalize_repo_path_key(r"C:\"), "c:/");
+        assert_eq!(normalize_repo_path_key("c:///"), "c:/");
+        assert_eq!(normalize_repo_path_key(r"C:\Repo\"), "c:/repo");
+        assert_eq!(normalize_repo_path_key("c:/repo/"), "c:/repo");
+        assert_eq!(normalize_repo_path_key(r"\\?\C:\Repo\App\"), "c:/repo/app");
+        assert_eq!(
+            normalize_repo_path_key(r"\\?\UNC\Server\Share\Repo\"),
+            "//server/share/repo"
+        );
+        assert_eq!(
+            normalize_repo_path_key(r"\\Server\Share\Repo\"),
+            "//server/share/repo"
+        );
+        // POSIX paths stay case-sensitive
+        assert_eq!(
+            normalize_repo_path_key("/Users/Alice/MyRepo/"),
+            "/Users/Alice/MyRepo"
+        );
+    }
+
+    #[test]
+    fn test_repo_path_key_lookup_deduplicates_and_clears_legacy_entries() {
+        let mut config = UnifiedProfilesConfig::default();
+        let profile = UnifiedProfile::new(
+            "Work".to_string(),
+            "Alice".to_string(),
+            "alice@work.example".to_string(),
+        );
+        let profile_id = profile.id.clone();
+        config.save_profile(profile);
+
+        // Simulate legacy unnormalized keys on disk
+        config
+            .repository_assignments
+            .insert(r"C:\Work\Repo\".to_string(), profile_id.clone());
+        config.repository_transport_overrides.insert(
+            r"C:\Work\Repo\".to_string(),
+            RepoTransportOverride {
+                policy: Some(RemoteTransportPolicy::SshOnly),
+                ssh_key_path: None,
+            },
+        );
+
+        assert_eq!(
+            config.get_assigned_profile("c:/work/repo").map(|p| &p.id),
+            Some(&profile_id)
+        );
+        assert_eq!(
+            config
+                .get_repo_transport_override("c:/work/repo/")
+                .and_then(|o| o.policy),
+            Some(RemoteTransportPolicy::SshOnly)
+        );
+
+        // Overwriting with normalized path removes the legacy duplicate
+        config.assign_profile("c:/work/repo/".to_string(), profile_id.clone());
+        assert_eq!(config.repository_assignments.len(), 1);
+        assert!(config.repository_assignments.contains_key("c:/work/repo"));
+
+        config.set_repo_transport_override(
+            "c:/work/repo/".to_string(),
+            Some(RepoTransportOverride {
+                policy: Some(RemoteTransportPolicy::Auto),
+                ssh_key_path: None,
+            }),
+        );
+        assert_eq!(config.repository_transport_overrides.len(), 1);
+        assert!(config
+            .repository_transport_overrides
+            .contains_key("c:/work/repo"));
+
+        // Unassigning / clearing by any equivalent spelling removes the entry
+        config.unassign_profile(r"C:\Work\Repo");
+        assert!(config.repository_assignments.is_empty());
+        assert!(config.clear_repo_transport_override(r"C:\Work\Repo"));
+        assert!(config.repository_transport_overrides.is_empty());
+    }
+
+    #[test]
+    fn test_clear_ssh_key_references_preserves_explicit_policy_and_prunes_empty_overrides() {
+        let mut config = UnifiedProfilesConfig::default();
+        let home = if cfg!(windows) {
+            Path::new(r"C:\Users\Alice")
+        } else {
+            Path::new("/home/alice")
+        };
+
+        let mut p1 = UnifiedProfile::new(
+            "Work".to_string(),
+            "Alice".to_string(),
+            "alice@work.com".to_string(),
+        );
+        p1.ssh_key_path = Some("~/.ssh/id_deleted".to_string());
+        config.save_profile(p1);
+
+        let mut p2 = UnifiedProfile::new(
+            "Keep".to_string(),
+            "Alice".to_string(),
+            "alice@keep.com".to_string(),
+        );
+        p2.ssh_key_path = Some("~/.ssh/id_keep".to_string());
+        config.save_profile(p2);
+
+        // Override with policy + key -> key cleared, policy preserved
+        config.set_repo_transport_override(
+            "/repos/with-policy".to_string(),
+            Some(RepoTransportOverride {
+                policy: Some(RemoteTransportPolicy::SshOnly),
+                ssh_key_path: Some("~/.ssh/id_deleted".to_string()),
+            }),
+        );
+        // Override with key only -> entire override removed
+        config.set_repo_transport_override(
+            "/repos/key-only".to_string(),
+            Some(RepoTransportOverride {
+                policy: None,
+                ssh_key_path: Some("~/.ssh/id_deleted".to_string()),
+            }),
+        );
+        // Override with different key -> untouched
+        config.set_repo_transport_override(
+            "/repos/other-key".to_string(),
+            Some(RepoTransportOverride {
+                policy: None,
+                ssh_key_path: Some("~/.ssh/id_keep".to_string()),
+            }),
+        );
+
+        let deleted_path = home.join(".ssh").join("id_deleted");
+        assert!(config.clear_ssh_key_references_with_home(&deleted_path, Some(home)));
+
+        assert_eq!(config.profiles[0].ssh_key_path, None);
+        assert_eq!(
+            config.profiles[1].ssh_key_path.as_deref(),
+            Some("~/.ssh/id_keep")
+        );
+
+        let preserved = config
+            .get_repo_transport_override("/repos/with-policy")
+            .expect("override with explicit policy must remain");
+        assert_eq!(preserved.policy, Some(RemoteTransportPolicy::SshOnly));
+        assert_eq!(preserved.ssh_key_path, None);
+
+        assert!(config
+            .get_repo_transport_override("/repos/key-only")
+            .is_none());
+        assert_eq!(
+            config
+                .get_repo_transport_override("/repos/other-key")
+                .and_then(|o| o.ssh_key_path.as_deref()),
+            Some("~/.ssh/id_keep")
+        );
     }
 }

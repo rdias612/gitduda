@@ -5,6 +5,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::{LazyLock, Mutex};
 use tauri::command;
 
 use crate::error::{GitdudaError, Result};
@@ -38,15 +39,16 @@ fn get_legacy_accounts_path() -> Result<std::path::PathBuf> {
 // Config Loading/Saving
 // =============================================================================
 
-/// Load unified profiles config from disk
-pub(crate) fn load_unified_profiles_config() -> Result<UnifiedProfilesConfig> {
-    let path = get_unified_profiles_path()?;
+/// Synchronous mutex serializing read-modify-write cycles on `unified_profiles.json`.
+/// Never held across `.await` points.
+static UNIFIED_PROFILES_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
+fn load_unified_profiles_config_from_path(path: &Path) -> Result<UnifiedProfilesConfig> {
     if !path.exists() {
         return Ok(UnifiedProfilesConfig::default());
     }
 
-    let content = fs::read_to_string(&path).map_err(|e| {
+    let content = fs::read_to_string(path).map_err(|e| {
         GitdudaError::OperationFailed(format!("Failed to read unified profiles: {}", e))
     })?;
 
@@ -57,31 +59,112 @@ pub(crate) fn load_unified_profiles_config() -> Result<UnifiedProfilesConfig> {
     Ok(config)
 }
 
-/// Save unified profiles config to disk
-fn save_unified_profiles_config(config: &UnifiedProfilesConfig) -> Result<()> {
+/// Load unified profiles config from disk
+pub(crate) fn load_unified_profiles_config() -> Result<UnifiedProfilesConfig> {
     let path = get_unified_profiles_path()?;
+    load_unified_profiles_config_from_path(&path)
+}
+
+fn save_unified_profiles_config_to_path(path: &Path, config: &UnifiedProfilesConfig) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| {
+            GitdudaError::OperationFailed(format!(
+                "Failed to create unified profiles directory: {}",
+                e
+            ))
+        })?;
+    }
 
     let content = serde_json::to_string_pretty(config).map_err(|e| {
         GitdudaError::OperationFailed(format!("Failed to serialize unified profiles: {}", e))
     })?;
 
-    fs::write(&path, content).map_err(|e| {
-        GitdudaError::OperationFailed(format!("Failed to write unified profiles: {}", e))
-    })?;
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("unified_profiles.json");
+    let tmp_path = path.with_file_name(format!("{}.tmp.{}", file_name, std::process::id()));
 
     // M8: Restrict config file to owner-only (0600) so token secrets are not
     // world-readable.  The guard is compile-time only — Windows has no
     // meaningful Unix permission bits.
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let perms = std::fs::Permissions::from_mode(0o600);
-        fs::set_permissions(&path, perms).map_err(|e| {
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&tmp_path)
+            .map_err(|e| {
+                GitdudaError::OperationFailed(format!("Failed to write unified profiles: {}", e))
+            })?;
+        file.write_all(content.as_bytes()).map_err(|e| {
+            let _ = fs::remove_file(&tmp_path);
+            GitdudaError::OperationFailed(format!("Failed to write unified profiles: {}", e))
+        })?;
+        file.sync_all().map_err(|e| {
+            let _ = fs::remove_file(&tmp_path);
+            GitdudaError::OperationFailed(format!("Failed to sync unified profiles: {}", e))
+        })?;
+        let perms = fs::Permissions::from_mode(0o600);
+        fs::set_permissions(&tmp_path, perms).map_err(|e| {
+            let _ = fs::remove_file(&tmp_path);
             GitdudaError::OperationFailed(format!("Failed to set config file permissions: {}", e))
         })?;
     }
 
+    #[cfg(not(unix))]
+    {
+        fs::write(&tmp_path, content).map_err(|e| {
+            let _ = fs::remove_file(&tmp_path);
+            GitdudaError::OperationFailed(format!("Failed to write unified profiles: {}", e))
+        })?;
+    }
+
+    fs::rename(&tmp_path, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp_path);
+        GitdudaError::OperationFailed(format!("Failed to replace unified profiles: {}", e))
+    })?;
+
     Ok(())
+}
+
+/// Save unified profiles config to disk
+fn save_unified_profiles_config(config: &UnifiedProfilesConfig) -> Result<()> {
+    let _guard = UNIFIED_PROFILES_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let path = get_unified_profiles_path()?;
+    save_unified_profiles_config_to_path(&path, config)
+}
+
+/// Atomically run a read-modify-write update on `unified_profiles.json` under
+/// `UNIFIED_PROFILES_LOCK`.
+pub(crate) fn update_unified_profiles_config<F, R>(f: F) -> Result<R>
+where
+    F: FnOnce(&mut UnifiedProfilesConfig) -> Result<R>,
+{
+    let _guard = UNIFIED_PROFILES_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let path = get_unified_profiles_path()?;
+    let mut config = load_unified_profiles_config_from_path(&path)?;
+    let result = f(&mut config)?;
+    save_unified_profiles_config_to_path(&path, &config)?;
+    Ok(result)
+}
+
+/// Atomically clear all references to a deleted SSH key across profiles and
+/// repository transport overrides.
+pub(crate) fn clear_ssh_key_references(key_path: &Path) -> Result<UnifiedProfilesConfig> {
+    update_unified_profiles_config(|config| {
+        config.clear_ssh_key_references(key_path);
+        Ok(config.clone())
+    })
 }
 
 /// Load legacy profiles config (for migration)
@@ -262,9 +345,8 @@ pub async fn save_unified_profile(mut profile: UnifiedProfile) -> Result<SavePro
 
     validate_optional_ssh_key_path(profile.ssh_key_path.as_deref())?;
 
-    let mut config = load_unified_profiles_config()?;
-    let failed_repositories = save_and_reapply(&mut config, &profile);
-    save_unified_profiles_config(&config)?;
+    let failed_repositories =
+        update_unified_profiles_config(|config| Ok(save_and_reapply(config, &profile)))?;
     Ok(SaveProfileResult {
         profile,
         failed_repositories,
@@ -274,23 +356,21 @@ pub async fn save_unified_profile(mut profile: UnifiedProfile) -> Result<SavePro
 /// Delete a unified profile
 #[command]
 pub async fn delete_unified_profile(profile_id: String) -> Result<()> {
-    let mut config = load_unified_profiles_config()?;
-    config.delete_profile(&profile_id);
-    save_unified_profiles_config(&config)?;
-    Ok(())
+    update_unified_profiles_config(|config| {
+        config.delete_profile(&profile_id);
+        Ok(())
+    })
 }
 
 /// Set a profile as the default
 #[command]
 pub async fn set_default_unified_profile(profile_id: String) -> Result<()> {
-    let mut config = load_unified_profiles_config()?;
-
-    for profile in &mut config.profiles {
-        profile.is_default = profile.id == profile_id;
-    }
-
-    save_unified_profiles_config(&config)?;
-    Ok(())
+    update_unified_profiles_config(|config| {
+        for profile in &mut config.profiles {
+            profile.is_default = profile.id == profile_id;
+        }
+        Ok(())
+    })
 }
 
 // =============================================================================
@@ -327,19 +407,19 @@ pub async fn get_global_account(account_id: String) -> Result<Option<Integration
 /// Save a global account (create or update)
 #[command]
 pub async fn save_global_account(account: IntegrationAccount) -> Result<IntegrationAccount> {
-    let mut config = load_unified_profiles_config()?;
-    config.save_account(account.clone());
-    save_unified_profiles_config(&config)?;
-    Ok(account)
+    update_unified_profiles_config(|config| {
+        config.save_account(account.clone());
+        Ok(account)
+    })
 }
 
 /// Delete a global account
 #[command]
 pub async fn delete_global_account(account_id: String) -> Result<()> {
-    let mut config = load_unified_profiles_config()?;
-    config.delete_account(&account_id);
-    save_unified_profiles_config(&config)?;
-    Ok(())
+    update_unified_profiles_config(|config| {
+        config.delete_account(&account_id);
+        Ok(())
+    })
 }
 
 /// Set the default global account for an integration type
@@ -348,10 +428,10 @@ pub async fn set_default_global_account(
     integration_type: IntegrationType,
     account_id: String,
 ) -> Result<()> {
-    let mut config = load_unified_profiles_config()?;
-    config.set_default_account(&integration_type, &account_id);
-    save_unified_profiles_config(&config)?;
-    Ok(())
+    update_unified_profiles_config(|config| {
+        config.set_default_account(&integration_type, &account_id);
+        Ok(())
+    })
 }
 
 /// Set the default account for a profile (profile preference)
@@ -361,15 +441,14 @@ pub async fn set_profile_default_account(
     integration_type: IntegrationType,
     account_id: String,
 ) -> Result<()> {
-    let mut config = load_unified_profiles_config()?;
+    update_unified_profiles_config(|config| {
+        let profile = config
+            .get_profile_mut(&profile_id)
+            .ok_or_else(|| GitdudaError::OperationFailed("Profile not found".to_string()))?;
 
-    let profile = config
-        .get_profile_mut(&profile_id)
-        .ok_or_else(|| GitdudaError::OperationFailed("Profile not found".to_string()))?;
-
-    profile.set_default_account(integration_type, account_id);
-    save_unified_profiles_config(&config)?;
-    Ok(())
+        profile.set_default_account(integration_type, account_id);
+        Ok(())
+    })
 }
 
 /// Remove the default account preference for a profile
@@ -378,29 +457,27 @@ pub async fn remove_profile_default_account(
     profile_id: String,
     integration_type: IntegrationType,
 ) -> Result<()> {
-    let mut config = load_unified_profiles_config()?;
+    update_unified_profiles_config(|config| {
+        let profile = config
+            .get_profile_mut(&profile_id)
+            .ok_or_else(|| GitdudaError::OperationFailed("Profile not found".to_string()))?;
 
-    let profile = config
-        .get_profile_mut(&profile_id)
-        .ok_or_else(|| GitdudaError::OperationFailed("Profile not found".to_string()))?;
-
-    profile.remove_default_account(&integration_type);
-    save_unified_profiles_config(&config)?;
-    Ok(())
+        profile.remove_default_account(&integration_type);
+        Ok(())
+    })
 }
 
 /// Update cached user info for a global account
 #[command]
 pub async fn update_global_account_cached_user(account_id: String, user: CachedUser) -> Result<()> {
-    let mut config = load_unified_profiles_config()?;
+    update_unified_profiles_config(|config| {
+        let account = config
+            .get_account_mut(&account_id)
+            .ok_or_else(|| GitdudaError::OperationFailed("Account not found".to_string()))?;
 
-    let account = config
-        .get_account_mut(&account_id)
-        .ok_or_else(|| GitdudaError::OperationFailed("Account not found".to_string()))?;
-
-    account.update_cached_user(user);
-    save_unified_profiles_config(&config)?;
-    Ok(())
+        account.update_cached_user(user);
+        Ok(())
+    })
 }
 
 /// Get the profile's preferred account for an integration type
@@ -549,10 +626,7 @@ pub async fn get_assigned_unified_profile(path: String) -> Result<Option<Unified
 /// Manually assign a profile to a repository
 #[command]
 pub async fn assign_unified_profile_to_repository(path: String, profile_id: String) -> Result<()> {
-    let mut config = load_unified_profiles_config()?;
-    assign_and_apply(&mut config, path, profile_id)?;
-    save_unified_profiles_config(&config)?;
-    Ok(())
+    update_unified_profiles_config(|config| assign_and_apply(config, path, profile_id))
 }
 
 /// Get the transport policy / SSH key override configured for a repository
@@ -574,10 +648,10 @@ pub async fn set_repo_transport_override(
         validate_optional_ssh_key_path(cfg.ssh_key_path.as_deref())?;
     }
 
-    let mut config = load_unified_profiles_config()?;
-    config.set_repo_transport_override(repo_path, override_config);
-    save_unified_profiles_config(&config)?;
-    Ok(())
+    update_unified_profiles_config(|config| {
+        config.set_repo_transport_override(repo_path, override_config);
+        Ok(())
+    })
 }
 
 /// Record the assignment AND write the profile's identity into the repository's
@@ -631,9 +705,10 @@ fn clear_profile_git_config(repo_path: &Path) {
 /// Remove profile assignment from a repository
 #[command]
 pub async fn unassign_unified_profile_from_repository(path: String) -> Result<()> {
-    let mut config = load_unified_profiles_config()?;
-    config.unassign_profile(&path);
-    save_unified_profiles_config(&config)?;
+    update_unified_profiles_config(|config| {
+        config.unassign_profile(&path);
+        Ok(())
+    })?;
 
     // Assigning a profile WRITES the identity into .git/config, so unassigning
     // has to take it back out. Dropping only the mapping left the repository
@@ -757,22 +832,17 @@ fn save_and_reapply(config: &mut UnifiedProfilesConfig, profile: &UnifiedProfile
 /// Apply a profile to a repository (set git config)
 #[command]
 pub async fn apply_unified_profile(path: String, profile_id: String) -> Result<()> {
-    let mut config = load_unified_profiles_config()?;
+    update_unified_profiles_config(|config| {
+        let profile = config
+            .get_profile(&profile_id)
+            .ok_or_else(|| GitdudaError::OperationFailed("Profile not found".to_string()))?
+            .clone();
 
-    let profile = config
-        .get_profile(&profile_id)
-        .ok_or_else(|| GitdudaError::OperationFailed("Profile not found".to_string()))?
-        .clone();
-
-    let repo_path = Path::new(&path);
-
-    apply_profile_git_config(repo_path, &profile)?;
-
-    // Save the assignment
-    config.assign_profile(path, profile_id);
-    save_unified_profiles_config(&config)?;
-
-    Ok(())
+        let repo_path = Path::new(&path);
+        apply_profile_git_config(repo_path, &profile)?;
+        config.assign_profile(path, profile_id);
+        Ok(())
+    })
 }
 
 /// Get the current git identity for a repository
@@ -1354,6 +1424,7 @@ pub async fn get_repository_account(
 mod tests {
     use super::*;
     use crate::models::integration_accounts::LegacyIntegrationAccount;
+    use crate::models::normalize_repo_path_key;
     use crate::models::{
         workflow::GitProfile, IntegrationAccountsConfig, IntegrationConfig, ProfilesConfig,
     };
@@ -1417,7 +1488,9 @@ mod tests {
 
         // The mapping is recorded...
         assert_eq!(
-            config.repository_assignments.get(&repo_path),
+            config
+                .repository_assignments
+                .get(&normalize_repo_path_key(&repo_path)),
             Some(&profile_id)
         );
 
@@ -1585,7 +1658,7 @@ mod tests {
 
         let failed = save_and_reapply(&mut config, &edited);
 
-        assert_eq!(failed, vec![missing]);
+        assert_eq!(failed, vec![normalize_repo_path_key(&missing)]);
         // The live repository was still updated...
         assert_eq!(
             run_git_config(
@@ -2001,6 +2074,44 @@ mod tests {
             profiles[0].color, PROFILE_COLORS[0],
             "color must equal PROFILE_COLORS[0], not a hardcoded literal"
         );
+    }
+
+    #[test]
+    fn test_save_unified_profiles_config_to_path_is_atomic_and_replaces_existing() {
+        let dir = tempfile::tempdir().expect("failed to create temp dir");
+        let path = dir.path().join("unified_profiles.json");
+
+        let mut config = UnifiedProfilesConfig::default();
+        let profile = UnifiedProfile::new(
+            "Initial".to_string(),
+            "Alice".to_string(),
+            "alice@example.com".to_string(),
+        );
+        config.save_profile(profile);
+
+        save_unified_profiles_config_to_path(&path, &config).expect("initial atomic save");
+        assert!(path.exists());
+        assert!(
+            !dir.path()
+                .join(format!("unified_profiles.json.tmp.{}", std::process::id()))
+                .exists(),
+            "temp file must be renamed away after save"
+        );
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "atomically saved file must keep 0600 mode");
+        }
+
+        // Overwrite existing file atomically
+        config.profiles[0].name = "Updated".to_string();
+        save_unified_profiles_config_to_path(&path, &config).expect("overwrite atomic save");
+
+        let reloaded = load_unified_profiles_config_from_path(&path).expect("reload config");
+        assert_eq!(reloaded.profiles.len(), 1);
+        assert_eq!(reloaded.profiles[0].name, "Updated");
     }
 
     // =========================================================================

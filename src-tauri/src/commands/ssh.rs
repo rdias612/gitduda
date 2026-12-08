@@ -353,16 +353,50 @@ fn ssh_test_succeeded(message: &str, expected_pattern: &str, status_success: boo
         || status_success
 }
 
+fn expand_tilde_path(raw: &str) -> PathBuf {
+    let trimmed = raw.trim();
+    if let Some(home) = dirs::home_dir() {
+        if trimmed == "~" {
+            return home;
+        }
+        if let Some(rest) = trimmed
+            .strip_prefix("~/")
+            .or_else(|| trimmed.strip_prefix("~\\"))
+        {
+            return home.join(rest);
+        }
+    }
+    PathBuf::from(trimmed)
+}
+
+fn resolve_and_validate_identity_key(identity_key_path: Option<&str>) -> Result<Option<PathBuf>> {
+    let Some(raw) = identity_key_path.map(str::trim).filter(|p| !p.is_empty()) else {
+        return Ok(None);
+    };
+    let resolved = expand_tilde_path(raw);
+    crate::services::ssh_config::build_safe_ssh_command(&resolved)?;
+    Ok(Some(resolved))
+}
+
 /// The exact argument list `ssh` is invoked with for a connection test.
 ///
 /// Built in one place so a test can read it: the port reaches ssh ONLY through
 /// `-p`, and a target whose port went missing probes :22 with nothing in the
 /// invocation to show for it.
-fn ssh_probe_args(target: &SshTarget) -> Vec<String> {
+fn ssh_probe_args(
+    target: &SshTarget,
+    identity_key_path: Option<&std::path::Path>,
+    strict_host_key_checking: Option<bool>,
+) -> Vec<String> {
+    let host_key_checking = if strict_host_key_checking == Some(true) {
+        "StrictHostKeyChecking=yes"
+    } else {
+        "StrictHostKeyChecking=accept-new"
+    };
     let mut args: Vec<String> = [
         "-T",
         "-o",
-        "StrictHostKeyChecking=accept-new",
+        host_key_checking,
         "-o",
         "BatchMode=yes",
         "-o",
@@ -371,6 +405,12 @@ fn ssh_probe_args(target: &SshTarget) -> Vec<String> {
     .iter()
     .map(|arg| arg.to_string())
     .collect();
+    if let Some(key_path) = identity_key_path {
+        args.push("-i".to_string());
+        args.push(key_path.to_string_lossy().into_owned());
+        args.push("-o".to_string());
+        args.push("IdentitiesOnly=yes".to_string());
+    }
     if let Some(port) = &target.port {
         args.push("-p".to_string());
         args.push(port.clone());
@@ -381,7 +421,11 @@ fn ssh_probe_args(target: &SshTarget) -> Vec<String> {
 
 /// Test SSH connection to a host
 #[command]
-pub async fn test_ssh_connection(host: String) -> Result<SshTestResult> {
+pub async fn test_ssh_connection(
+    host: String,
+    identity_key_path: Option<String>,
+    strict_host_key_checking: Option<bool>,
+) -> Result<SshTestResult> {
     let target = resolve_ssh_target(&host);
     let expected_pattern = target.expected_pattern;
 
@@ -391,10 +435,16 @@ pub async fn test_ssh_connection(host: String) -> Result<SshTestResult> {
     // expansion on the resolved SSH target before spawning `ssh`.
     crate::services::security::guard_ssh_target(&host, &target.ssh_host)?;
 
+    let resolved_key = resolve_and_validate_identity_key(identity_key_path.as_deref())?;
+
     // Run ssh -T to test connection
     let mut command = create_command("ssh");
     let output = command
-        .args(ssh_probe_args(&target))
+        .args(ssh_probe_args(
+            &target,
+            resolved_key.as_deref(),
+            strict_host_key_checking,
+        ))
         .output()
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to run ssh: {}", e)))?;
 
@@ -522,7 +572,7 @@ fn delete_ssh_key_with_config(
     key_name: &str,
     force: Option<bool>,
     ssh_dir: &std::path::Path,
-    config: &crate::models::UnifiedProfilesConfig,
+    config: &mut crate::models::UnifiedProfilesConfig,
 ) -> Result<()> {
     let private_path = ssh_dir.join(key_name);
     let public_path = ssh_dir.join(format!("{}.pub", key_name));
@@ -553,6 +603,10 @@ fn delete_ssh_key_with_config(
         })?;
     }
 
+    if force == Some(true) {
+        config.clear_ssh_key_references(&private_path);
+    }
+
     Ok(())
 }
 
@@ -560,12 +614,17 @@ fn delete_ssh_key_with_config(
 #[command]
 pub async fn delete_ssh_key(key_name: String, force: Option<bool>) -> Result<()> {
     let ssh_dir = get_ssh_dir();
-    let config = if force == Some(true) {
+    let mut config = if force == Some(true) {
         crate::models::UnifiedProfilesConfig::default()
     } else {
         crate::commands::unified_profiles::load_unified_profiles_config()?
     };
-    delete_ssh_key_with_config(&key_name, force, &ssh_dir, &config)
+    delete_ssh_key_with_config(&key_name, force, &ssh_dir, &mut config)?;
+    if force == Some(true) {
+        let private_path = ssh_dir.join(&key_name);
+        crate::commands::unified_profiles::clear_ssh_key_references(&private_path)?;
+    }
+    Ok(())
 }
 
 /// Resolve an SSH remote URL (including `~/.ssh/config` `Host` aliases) into its
@@ -723,7 +782,7 @@ mod tests {
             assert_eq!(target.ssh_host, ssh_host, "destination for {}", input);
             assert_eq!(target.port.as_deref(), Some("443"), "port for {}", input);
 
-            let args = ssh_probe_args(&target);
+            let args = ssh_probe_args(&target, None, None);
             assert!(
                 args.windows(2)
                     .any(|pair| pair == ["-p".to_string(), "443".to_string()]),
@@ -751,7 +810,7 @@ mod tests {
     /// — the control for the 443 case above.
     #[test]
     fn test_ssh_probe_args_carry_only_a_port_that_was_given() {
-        let bare = ssh_probe_args(&resolve_ssh_target("github.com"));
+        let bare = ssh_probe_args(&resolve_ssh_target("github.com"), None, None);
         assert!(
             !bare.iter().any(|arg| arg == "-p"),
             "no port was given, so ssh must be left to its default: {:?}",
@@ -759,7 +818,7 @@ mod tests {
         );
         assert_eq!(bare.last().map(String::as_str), Some("git@github.com"));
 
-        let ported = ssh_probe_args(&resolve_ssh_target("git.example.com:2222"));
+        let ported = ssh_probe_args(&resolve_ssh_target("git.example.com:2222"), None, None);
         assert!(
             ported
                 .windows(2)
@@ -769,8 +828,88 @@ mod tests {
         );
 
         // An scp-form remote's path is not a port, so it adds no `-p`.
-        let scp = ssh_probe_args(&resolve_ssh_target("git@git.example.com:owner/repo.git"));
+        let scp = ssh_probe_args(
+            &resolve_ssh_target("git@git.example.com:owner/repo.git"),
+            None,
+            None,
+        );
         assert!(!scp.iter().any(|arg| arg == "-p"), "{:?}", scp);
+    }
+
+    #[test]
+    fn test_ssh_probe_args_include_identity_key_and_strict_host_key_checking() {
+        let target = resolve_ssh_target("github.com");
+        let key_path = std::path::Path::new("/home/alice/.ssh/id_work");
+
+        let with_key = ssh_probe_args(&target, Some(key_path), Some(true));
+        assert!(
+            with_key.iter().any(|a| a == "StrictHostKeyChecking=yes"),
+            "expected strict checking enabled: {:?}",
+            with_key
+        );
+        assert!(
+            with_key
+                .windows(2)
+                .any(|pair| pair == ["-i", "/home/alice/.ssh/id_work"]),
+            "expected -i <key>: {:?}",
+            with_key
+        );
+        assert!(
+            with_key
+                .windows(2)
+                .any(|pair| pair == ["-o", "IdentitiesOnly=yes"]),
+            "expected IdentitiesOnly=yes: {:?}",
+            with_key
+        );
+
+        let default_checking = ssh_probe_args(&target, None, Some(false));
+        assert!(
+            default_checking
+                .iter()
+                .any(|a| a == "StrictHostKeyChecking=accept-new"),
+            "expected accept-new by default: {:?}",
+            default_checking
+        );
+        assert!(
+            !default_checking.iter().any(|a| a == "-i"),
+            "expected no -i when key omitted: {:?}",
+            default_checking
+        );
+    }
+
+    #[test]
+    fn test_resolve_and_validate_identity_key_is_fail_closed() {
+        assert_eq!(
+            resolve_and_validate_identity_key(None).expect("None allowed"),
+            None
+        );
+        assert_eq!(
+            resolve_and_validate_identity_key(Some("   ")).expect("whitespace allowed as None"),
+            None
+        );
+
+        // Relative or nonexistent paths must fail closed before spawning ssh
+        assert!(resolve_and_validate_identity_key(Some("relative/id_ed25519")).is_err());
+        assert!(resolve_and_validate_identity_key(Some("/nonexistent/path/id_ed25519")).is_err());
+
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let key_path = temp_dir.path().join("id_test_ed25519");
+        fs::write(&key_path, "PRIVATE KEY").expect("write key");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&key_path, fs::Permissions::from_mode(0o644)).expect("chmod 644");
+            assert!(
+                resolve_and_validate_identity_key(Some(&key_path.to_string_lossy())).is_err(),
+                "overly permissive key must fail closed"
+            );
+            fs::set_permissions(&key_path, fs::Permissions::from_mode(0o600)).expect("chmod 600");
+        }
+
+        let resolved = resolve_and_validate_identity_key(Some(&key_path.to_string_lossy()))
+            .expect("valid key should pass");
+        assert_eq!(resolved.as_deref(), Some(key_path.as_path()));
     }
 
     /// The host handed to `ssh` must be the host the allowlist judged.
@@ -1171,8 +1310,15 @@ mod tests {
                 ssh_key_path: Some(private_path.to_string_lossy().to_string()),
             }),
         );
+        config.set_repo_transport_override(
+            "/repos/service-policy".to_string(),
+            Some(crate::models::RepoTransportOverride {
+                policy: Some(crate::models::RemoteTransportPolicy::SshOnly),
+                ssh_key_path: Some(private_path.to_string_lossy().to_string()),
+            }),
+        );
 
-        let blocked = delete_ssh_key_with_config(key_name, None, temp_dir.path(), &config);
+        let blocked = delete_ssh_key_with_config(key_name, None, temp_dir.path(), &mut config);
         assert!(
             blocked.is_err(),
             "expected referenced key deletion without force to fail"
@@ -1184,7 +1330,7 @@ mod tests {
             err_msg
         );
         assert!(
-            err_msg.contains("1 repository override(s)"),
+            err_msg.contains("2 repository override(s)"),
             "unexpected error: {}",
             err_msg
         );
@@ -1197,7 +1343,7 @@ mod tests {
             "public key must remain on disk when blocked"
         );
 
-        let forced = delete_ssh_key_with_config(key_name, Some(true), temp_dir.path(), &config);
+        let forced = delete_ssh_key_with_config(key_name, Some(true), temp_dir.path(), &mut config);
         assert!(
             forced.is_ok(),
             "expected forced key deletion to succeed: {:?}",
@@ -1211,6 +1357,27 @@ mod tests {
             !public_path.exists(),
             "public key should be removed when forced"
         );
+        assert!(
+            config.profiles[0].ssh_key_path.is_none(),
+            "profile ssh_key_path must be cleared after forced deletion"
+        );
+        assert!(
+            config
+                .get_repo_transport_override("/repos/service-api")
+                .is_none(),
+            "key-only override must be removed after forced deletion"
+        );
+        let preserved = config
+            .get_repo_transport_override("/repos/service-policy")
+            .expect("override with explicit policy must remain");
+        assert_eq!(
+            preserved.policy,
+            Some(crate::models::RemoteTransportPolicy::SshOnly)
+        );
+        assert_eq!(preserved.ssh_key_path, None);
+        let usage_after = config.find_ssh_key_usage(&private_path);
+        assert!(usage_after.profiles.is_empty());
+        assert!(usage_after.repositories.is_empty());
     }
 
     // ==========================================================================

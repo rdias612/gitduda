@@ -188,8 +188,15 @@ export async function generateSshKey(keyType: string, email: string, filename?: 
   })
 }
 
-export async function testSshConnection(host: string): Promise<CommandResult<SshTestResult>> {
-  return invokeProviderCommand<SshTestResult>('test_ssh_connection', { host })
+export async function testSshConnection(
+  host: string,
+  options?: { identityKeyPath?: string | null; strictHostKeyChecking?: boolean },
+): Promise<CommandResult<SshTestResult>> {
+  return invokeProviderCommand<SshTestResult>('test_ssh_connection', {
+    host,
+    ...(options?.identityKeyPath !== undefined ? { identityKeyPath: options.identityKeyPath } : {}),
+    ...(options?.strictHostKeyChecking !== undefined ? { strictHostKeyChecking: options.strictHostKeyChecking } : {}),
+  })
 }
 
 export async function addKeyToAgent(keyPath: string): Promise<CommandResult<void>> {

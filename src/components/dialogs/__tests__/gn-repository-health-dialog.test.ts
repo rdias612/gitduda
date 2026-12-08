@@ -2,7 +2,9 @@
 import { expect, fixture, html } from '@open-wc/testing'
 import '../gn-repository-health-dialog.ts'
 import { clearTransportTelemetry, recordTransportEvent } from '../../../services/transport-telemetry.service.ts'
+import { unifiedProfileStore } from '../../../stores/unified-profile.store.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
+import { UNIFIED_PROFILES_CONFIG_VERSION } from '../../../types/unified-profile.types.ts'
 import { releaseMaintenance, resetMaintenanceLocks, tryAcquireMaintenance } from '../../../utils/maintenance-confirms.ts'
 import { releaseRefOp, tryAcquireRefOp } from '../../../utils/ref-lock.ts'
 import type { GnRepositoryHealthDialog } from '../gn-repository-health-dialog.ts'
@@ -494,7 +496,87 @@ describe('gn-repository-health-dialog transport inspector', () => {
   afterEach(() => {
     resetMaintenanceLocks()
     clearTransportTelemetry()
+    unifiedProfileStore.getState().reset()
     mockInvoke = defaultMockInvoke
+  })
+
+  it('passes resolved hasProfileToken from unified profile store to inspect_remote_transport', async () => {
+    unifiedProfileStore.getState().setConfig({
+      version: UNIFIED_PROFILES_CONFIG_VERSION,
+      profiles: [
+        {
+          id: 'p-work',
+          name: 'Work',
+          gitName: 'Alice',
+          gitEmail: 'alice@work.example',
+          signingKey: null,
+          urlPatterns: [],
+          isDefault: true,
+          color: '#3b82f6',
+          defaultAccounts: { github: 'acc-gh' },
+        },
+      ],
+      accounts: [
+        {
+          id: 'acc-gh',
+          name: 'Work GitHub',
+          integrationType: 'github',
+          config: { type: 'github' },
+          color: null,
+          cachedUser: null,
+          urlPatterns: [],
+          isDefault: true,
+        },
+      ],
+      repositoryAssignments: { [REPO_PATH]: 'p-work' },
+    })
+
+    mockInvoke = async (command: string) => {
+      if (command === 'plugin:notification|is_permission_granted') return false
+      if (command === 'get_repository_stats') return { count: 100, loose: 5, sizeKb: 512 }
+      if (command === 'get_pack_info') return { packCount: 1, packSizeKb: 256 }
+      if (command === 'get_branches' || command === 'get_tags' || command === 'get_stashes') return []
+      if (command === 'get_repo_stats') return { totalCommits: 10, totalContributors: 2, firstCommitDate: 0, latestCommitDate: 0 }
+      if (command === 'get_remotes') {
+        return [{ name: 'origin', url: 'https://github.com/acme/repo.git', pushUrl: null }]
+      }
+      if (command === 'get_keyring_token') {
+        return 'ghp_test_token'
+      }
+      if (command === 'inspect_remote_transport') {
+        return {
+          remoteName: 'origin',
+          remoteUrl: 'https://github.com/acme/repo.git',
+          pushUrl: null,
+          hasSeparatePushUrl: false,
+          protocol: 'https',
+          effectiveTransport: 'https',
+          policy: 'auto',
+          credentialSource: 'https-profile-token',
+          decisionReason: 'noSshCredentialsUsingHttpsFallback',
+          sshHostDetails: null,
+          effectiveSshKeyPath: null,
+          canonicalHttpsUrl: 'https://github.com/acme/repo.git',
+          suggestedSshUrl: 'git@github.com:acme/repo.git',
+          profileSshHostAlias: null,
+          fallbackAvailable: false,
+          blockingError: null,
+        }
+      }
+      return null
+    }
+
+    const el = await render()
+    await new Promise(r => setTimeout(r, 20))
+    await el.updateComplete
+
+    const inspectCalls = findCommands('inspect_remote_transport')
+    expect(inspectCalls).to.have.length(1)
+    expect(inspectCalls[0].args).to.deep.equal({
+      repoPath: REPO_PATH,
+      remoteName: 'origin',
+      hasProfileToken: true,
+    })
   })
 
   it('displays read-only transport inspection, updates reactively on telemetry events, and dispatches open-remote-dialog for pinnedRepoPath', async () => {

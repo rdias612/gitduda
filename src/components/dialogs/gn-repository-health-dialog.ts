@@ -14,6 +14,7 @@ import { formatFallbackReason, getRepoTransportEvents, subscribeTransportTelemet
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import type { RemoteTransportPolicy } from '../../types/unified-profile.types.ts'
 import { confirmGarbageCollection, confirmPrune, isMaintenanceBlocked, isMaintenanceRunning, releaseMaintenance, summariseFsck, tryAcquireMaintenance, tryAcquireMaintenanceReadOnly } from '../../utils/maintenance-confirms.ts'
+import { resolveRepositoryHasProfileToken } from '../../utils/profile-token-resolution.ts'
 import { subscribeRefOps, warnRepositoryBusy } from '../../utils/ref-lock.ts'
 
 interface HealthStats {
@@ -850,7 +851,9 @@ export class GnRepositoryHealthDialog extends LitElement {
       let primaryTransport: RemoteTransportResolution | null = null
       if (primaryRemote) {
         try {
-          const transportResult = await gitService.inspectRemoteTransport(targetRepo, primaryRemote.name)
+          const hasToken = await resolveRepositoryHasProfileToken(targetRepo, primaryRemote.url)
+          if (targetRepo !== this.pinnedRepoPath) return
+          const transportResult = await gitService.inspectRemoteTransport(targetRepo, primaryRemote.name, hasToken)
           if (targetRepo !== this.pinnedRepoPath) return
           if (transportResult.success && transportResult.data) {
             primaryTransport = transportResult.data

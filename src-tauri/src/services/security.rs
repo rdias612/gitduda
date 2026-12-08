@@ -2911,7 +2911,8 @@ mod tests {
             "list_ado_organizations",
         );
         expect_blocked(
-            crate::commands::ssh::test_ssh_connection("git@github.com".to_string()).await,
+            crate::commands::ssh::test_ssh_connection("git@github.com".to_string(), None, None)
+                .await,
             "test_ssh_connection",
         );
         // `test_credentials` runs the same `ssh -T` handshake as the command

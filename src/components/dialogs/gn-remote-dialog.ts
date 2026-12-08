@@ -5,17 +5,16 @@
 
 import { css, html, nothing } from 'lit'
 import { customElement, state } from 'lit/decorators.js'
-import { hasAccountToken } from '../../services/credential.service.ts'
 import { showConfirm } from '../../services/dialog.service.ts'
 import * as gitService from '../../services/git.service.ts'
 import type { RemoteTransportResolution, SshKey } from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
 import * as unifiedProfileService from '../../services/unified-profile.service.ts'
-import { getDefaultUnifiedProfile, getRepositoryProfile, selectDefaultGlobalAccount, selectProfilePreferredAccount, unifiedProfileStore } from '../../stores/unified-profile.store.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import type { Remote } from '../../types/git.types.ts'
-import type { IntegrationType, RemoteTransportPolicy } from '../../types/unified-profile.types.ts'
+import type { RemoteTransportPolicy } from '../../types/unified-profile.types.ts'
 import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
+import { resolveRepositoryHasProfileToken } from '../../utils/profile-token-resolution.ts'
 import { GnRepoScopedDialogBase } from './gn-repo-scoped-dialog-base.ts'
 
 type DialogMode = 'list' | 'add' | 'edit' | 'rename'
@@ -994,42 +993,11 @@ export class GnRemoteDialog extends GnRepoScopedDialogBase {
     }
   }
 
-  private detectRemoteProvider(url: string): IntegrationType | null {
-    const lower = url.toLowerCase()
-    if (lower.includes('github.com')) return 'github'
-    if (lower.includes('gitlab')) return 'gitlab'
-    if (lower.includes('dev.azure.com') || lower.includes('visualstudio.com')) return 'azure-devops'
-    if (lower.includes('bitbucket.org')) return 'bitbucket'
-    return null
-  }
-
-  private async resolveHasProfileToken(targetRepo: string, remote: Remote): Promise<boolean | undefined> {
-    const state = unifiedProfileStore.getState()
-    if (state.accounts.length === 0) {
-      return undefined
-    }
-    const profile = getRepositoryProfile(targetRepo) ?? state.activeProfile ?? getDefaultUnifiedProfile()
-    const provider = this.detectRemoteProvider(remote.url)
-    if (!provider) return false
-
-    const account = profile ? selectProfilePreferredAccount(profile.id, provider) : selectDefaultGlobalAccount(provider)
-    if (!account) return false
-
-    if (state.accountConnectionStatus[account.id]?.status === 'connected') {
-      return true
-    }
-    try {
-      return await hasAccountToken(account.integrationType, account.id)
-    } catch {
-      return false
-    }
-  }
-
   private async inspectRemotesInParallel(targetRepo: string, remotes: Remote[]): Promise<Record<string, RemoteTransportResolution>> {
     const entries = await Promise.all(
       remotes.map(async remote => {
         try {
-          const hasToken = await this.resolveHasProfileToken(targetRepo, remote)
+          const hasToken = await resolveRepositoryHasProfileToken(targetRepo, remote.url)
           const res = await gitService.inspectRemoteTransport(targetRepo, remote.name, hasToken)
           if (res.success && res.data) {
             return [remote.name, res.data] as const
