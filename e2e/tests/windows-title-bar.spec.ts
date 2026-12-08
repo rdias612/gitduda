@@ -53,6 +53,22 @@ test('navigates the menus by keyboard and follows repository availability', asyn
   await expect(page.locator('gn-remote-dialog')).toBeVisible()
 })
 
+test('Open menu exposes Workspaces without a repository and omits Close Window', async ({ page }) => {
+  const titleBar = page.locator('gn-title-bar')
+  const menubar = titleBar.getByRole('menubar')
+  const openMenu = titleBar.getByRole('menu', { name: 'Open' })
+
+  await menubar.getByRole('menuitem', { name: 'Open', exact: true }).click()
+  await expect(openMenu).toBeVisible()
+  await expect(openMenu.getByRole('menuitem')).toHaveText(['Open Repository', 'Clone Repository', 'New Repository', 'Workspaces', 'Close Repository Tab'])
+  await expect(openMenu.getByRole('menuitem', { name: 'Workspaces', exact: true })).toBeEnabled()
+  await expect(openMenu.getByRole('menuitem', { name: 'Close Repository Tab', exact: true })).toBeDisabled()
+  await expect(openMenu.getByRole('menuitem', { name: 'Close Window' })).toHaveCount(0)
+
+  await openMenu.getByRole('menuitem', { name: 'Workspaces', exact: true }).click()
+  await expect(page.locator('gn-workspace-manager-dialog[open]')).toBeVisible()
+})
+
 test('keeps branch, Git actions and on-demand search reachable at minimum width', async ({ page }) => {
   await initializeRepositoryStore(page)
   const toolbar = page.locator('gn-toolbar')
@@ -70,7 +86,7 @@ test('opens settings from the title bar and changes theme inside settings', asyn
   const menubar = titleBar.getByRole('menubar')
   await expect(toolbar.getByRole('button', { name: 'More Tools' })).toHaveCount(0)
   await expect(toolbar.getByRole('button', { name: 'Settings' })).toHaveCount(0)
-  await expect(menubar.getByRole('menuitem')).toHaveText(['File', 'Git', 'Repository', 'Branch', 'Settings', 'Help'])
+  await expect(menubar.getByRole('menuitem')).toHaveText(['Open', 'Git', 'Repository', 'Branch', 'Settings', 'Help'])
 
   const settings = page.getByRole('dialog', { name: 'Settings' })
   const settingsItem = menubar.getByRole('menuitem', { name: 'Settings', exact: true })

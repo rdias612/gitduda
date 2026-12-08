@@ -87,7 +87,7 @@ test.describe('Application menu — with a repository open', () => {
     await expect(page.locator('gn-about-dialog')).toBeVisible()
   })
 
-  test('File ▸ Close Repository Tab closes the active tab', async ({ page }) => {
+  test('Open ▸ Close Repository Tab closes the active tab', async ({ page }) => {
     await expect(page.locator('gn-toolbar .tab')).toHaveCount(1)
 
     await chooseMenuItem(page, 'close-repository-tab')
@@ -125,10 +125,17 @@ test.describe('Application menu — with no repository open', () => {
     await expect(page.locator('gn-toast-container .toast.warning')).toHaveCount(0)
   })
 
-  test('File ▸ Clone Repository opens the clone dialog', async ({ page }) => {
+  test('Open ▸ Clone Repository opens the clone dialog', async ({ page }) => {
     await chooseMenuItem(page, 'clone-repository')
 
     await expect(page.locator('gn-clone-dialog gn-modal[open]')).toBeVisible()
+  })
+
+  test('Open ▸ Workspaces opens the workspace manager dialog', async ({ page }) => {
+    await chooseMenuItem(page, 'workspaces')
+
+    await expect(page.locator('gn-workspace-manager-dialog[open]')).toBeVisible()
+    await expect(page.locator('gn-toast-container .toast.warning')).toHaveCount(0)
   })
 })
 
@@ -169,6 +176,7 @@ test.describe('Application menu — enabled state follows the open repository', 
     expect(items.find(i => i.id === 'git-config')?.enabled).toBe(true)
     expect(items.find(i => i.id === 'keyboard-shortcuts')?.enabled).toBe(true)
     expect(items.find(i => i.id === 'open-repository')?.enabled).toBe(true)
+    expect(items.find(i => i.id === 'workspaces')?.enabled).toBe(true)
   })
 
   test('menu items carry the keyboard shortcut they are bound to', async ({ page }) => {
