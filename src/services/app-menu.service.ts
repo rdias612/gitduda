@@ -48,10 +48,11 @@ export interface AppMenuAction {
  * menu item can never be added on one side only.
  */
 export const APP_MENU_ACTIONS: readonly AppMenuAction[] = [
-  // File
+  // Open
   { id: 'open-repository', shell: 'openRepository', repositoryScoped: false },
   { id: 'clone-repository', shell: 'cloneRepository', repositoryScoped: false },
   { id: 'init-repository', shell: 'initRepository', repositoryScoped: false },
+  { id: 'workspaces', paletteId: 'workspaces', repositoryScoped: false },
   { id: 'close-repository-tab', shell: 'closeRepositoryTab', repositoryScoped: true },
   // Git
   { id: 'git-config', paletteId: 'git-config', repositoryScoped: false },

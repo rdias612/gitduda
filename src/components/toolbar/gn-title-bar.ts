@@ -19,14 +19,15 @@ function formatAccelerator(accelerator: string | null | undefined): string | nul
 function menuSections(openSettings: () => void): MenuSection[] {
   return [
     {
-      label: msg('File'),
+      label: msg('Open'),
       entries: [
         ['open-repository', msg('Open Repository')],
         ['clone-repository', msg('Clone Repository')],
         ['init-repository', msg('New Repository')],
         null,
+        ['workspaces', msg('Workspaces')],
+        null,
         ['close-repository-tab', msg('Close Repository Tab')],
-        ['close-window', msg('Close Window')],
       ],
     },
     {
@@ -390,10 +391,6 @@ export class GnTitleBar extends LitElement {
     if (!enabled) return
     if (restoreFocus) this.closeMenu()
     else this.dismiss()
-    if (action === 'close-window') {
-      void this.changeWindow('close')
-      return
-    }
     this.dispatchEvent(
       new CustomEvent('app-menu-select', {
         detail: action,
@@ -422,7 +419,7 @@ export class GnTitleBar extends LitElement {
           if (!entry) return html`<hr role="separator" />`
           const [action, label] = entry
           const update = updates.get(action)
-          const enabled = update?.enabled ?? action === 'close-window'
+          const enabled = update?.enabled ?? false
           const shortcut = formatAccelerator(update?.accelerator)
           return html` <button type="button" role="menuitem" tabindex="-1" aria-disabled=${!enabled} @click=${() => this.selectAction(action, enabled)}><span>${label}</span>${shortcut ? html`<kbd>${shortcut}</kbd>` : nothing}</button> `
         })}

@@ -54,7 +54,7 @@ pub enum MenuEntry {
     Separator,
 }
 
-/// A top-level menu (File, Repository, …).
+/// A top-level menu (Open, Repository, …).
 #[derive(Debug, Clone, Copy)]
 pub struct MenuSection {
     pub id: &'static str,
@@ -87,12 +87,14 @@ const fn repo_item(id: &'static str, label: &'static str) -> MenuEntry {
 /// the build when the two lists disagree.
 pub const APP_MENU: &[MenuSection] = &[
     MenuSection {
-        id: "file",
-        label: "File",
+        id: "open",
+        label: "Open",
         entries: &[
             item("open-repository", "Open Repository…"),
             item("clone-repository", "Clone Repository…"),
             item("init-repository", "New Repository…"),
+            MenuEntry::Separator,
+            item("workspaces", "Workspaces…"),
             MenuEntry::Separator,
             repo_item("close-repository-tab", "Close Repository Tab"),
         ],
@@ -293,17 +295,17 @@ pub fn init_app_menu(app: &AppHandle) -> tauri::Result<()> {
             }
         }
 
-        // Quit belongs to the application menu on macOS and to File everywhere
+        // Quit belongs to the application menu on macOS and to Open everywhere
         // else.
         #[cfg(not(target_os = "macos"))]
-        if section.id == "file" {
+        if section.id == "open" {
             submenu = submenu.separator().quit();
         }
 
         menu = menu.item(&submenu.build()?);
 
         #[cfg(target_os = "macos")]
-        if section.id == "file" {
+        if section.id == "open" {
             let edit_menu = SubmenuBuilder::new(app, "Edit")
                 .undo()
                 .redo()
@@ -403,7 +405,7 @@ mod tests {
     #[test]
     fn sections_are_the_conventional_desktop_set() {
         let ids: Vec<&str> = APP_MENU.iter().map(|s| s.id).collect();
-        assert_eq!(ids, vec!["file", "git", "repository", "branch", "help"]);
+        assert_eq!(ids, vec!["open", "git", "repository", "branch", "help"]);
     }
 
     #[test]
@@ -445,6 +447,7 @@ mod tests {
             "open-repository",
             "clone-repository",
             "init-repository",
+            "workspaces",
             "git-config",
             "keyboard-shortcuts",
             "about",

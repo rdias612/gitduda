@@ -102,9 +102,5 @@ test('repository-scoped flags agree on both sides', () => {
 test('the Windows title bar exposes the same application menu actions in order', () => {
   const source = readFileSync(WINDOWS_MENU, 'utf8')
   const ids = [...source.matchAll(/\['([a-z-]+)', msg\(/g)].map(match => match[1])
-  assert.equal(ids.filter(id => id === 'close-window').length, 1)
-  assert.deepEqual(
-    ids.filter(id => id !== 'close-window'),
-    rustItems.map(item => item.id),
-  )
+  assert.deepEqual(ids, rustItems.map(item => item.id))
 })
