@@ -34,6 +34,8 @@ pub struct SshKey {
 pub struct SshConfig {
     /// Whether SSH is available
     pub ssh_available: bool,
+    /// Whether ssh-agent is available
+    pub ssh_agent_available: bool,
     /// SSH version
     pub ssh_version: Option<String>,
     /// SSH directory path
@@ -132,9 +134,11 @@ pub async fn get_ssh_config() -> Result<SshConfig> {
 
     let host_aliases =
         crate::services::ssh_config::list_ssh_host_aliases(dirs::home_dir().as_deref());
+    let ssh_agent_available = crate::services::ssh_config::is_ssh_agent_available();
 
     Ok(SshConfig {
         ssh_available,
+        ssh_agent_available,
         ssh_version,
         ssh_dir: ssh_dir.to_string_lossy().to_string(),
         git_ssh_command,
@@ -212,7 +216,7 @@ pub async fn get_ssh_keys() -> Result<Vec<SshKey>> {
 #[command]
 pub async fn generate_ssh_key(
     key_type: String,
-    email: String,
+    email: Option<String>,
     filename: Option<String>,
     passphrase: Option<String>,
 ) -> Result<SshKey> {
@@ -237,13 +241,20 @@ pub async fn generate_ssh_key(
         )));
     }
 
+    let comment = email
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let comment_arg = comment.as_deref().unwrap_or("");
+
     // Build ssh-keygen command
     let mut cmd = create_command("ssh-keygen");
     cmd.args([
         "-t",
         &key_type.to_lowercase(),
         "-C",
-        &email,
+        comment_arg,
         "-f",
         &key_path.to_string_lossy(),
     ]);
@@ -281,7 +292,7 @@ pub async fn generate_ssh_key(
         public_path: public_path.to_string_lossy().to_string(),
         key_type: format!("ssh-{}", key_type.to_lowercase()),
         fingerprint,
-        comment: Some(email),
+        comment,
         public_key: public_content,
     })
 }
@@ -1061,6 +1072,7 @@ mod tests {
     fn test_ssh_config_serialization() {
         let config = SshConfig {
             ssh_available: true,
+            ssh_agent_available: true,
             ssh_version: Some("OpenSSH_8.9".to_string()),
             ssh_dir: "/home/user/.ssh".to_string(),
             git_ssh_command: Some("ssh -i ~/.ssh/custom_key".to_string()),
@@ -1069,6 +1081,7 @@ mod tests {
 
         let json = serde_json::to_string(&config).unwrap();
         assert!(json.contains("sshAvailable"));
+        assert!(json.contains("sshAgentAvailable"));
         assert!(json.contains("sshVersion"));
         assert!(json.contains("sshDir"));
         assert!(json.contains("gitSshCommand"));
@@ -1080,6 +1093,7 @@ mod tests {
     fn test_ssh_config_without_optional_fields() {
         let config = SshConfig {
             ssh_available: false,
+            ssh_agent_available: false,
             ssh_version: None,
             ssh_dir: "/home/user/.ssh".to_string(),
             git_ssh_command: None,
@@ -1088,6 +1102,7 @@ mod tests {
 
         let json = serde_json::to_string(&config).unwrap();
         assert!(json.contains("sshAvailable"));
+        assert!(json.contains("sshAgentAvailable"));
         assert!(json.contains("false"));
         assert!(json.contains("hostAliases"));
     }

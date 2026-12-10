@@ -3937,3 +3937,239 @@ pub async fn list_github_app_installations(
 
     github_app::list_installations(&jwt).await
 }
+
+// ============================================================================
+// GitHub User SSH Keys
+// ============================================================================
+
+/// GitHub SSH public key registered on a user account
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubSshKey {
+    pub id: u64,
+    pub key: String,
+    pub title: Option<String>,
+    #[serde(default, alias = "created_at")]
+    pub created_at: Option<String>,
+    #[serde(default, alias = "read_only")]
+    pub read_only: Option<bool>,
+}
+
+fn require_github_user_token(token: Option<String>) -> Result<String> {
+    match token {
+        Some(t) if !t.trim().is_empty() => Ok(t.trim().to_string()),
+        _ => Err(GitdudaError::OperationFailed(
+            "GitHub user token is missing. Connect a GitHub user account via OAuth or Personal Access Token to manage SSH keys.".to_string(),
+        )),
+    }
+}
+
+fn validate_github_ssh_key_title(title: &str) -> Result<String> {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        return Err(GitdudaError::OperationFailed(
+            "SSH key title cannot be empty".to_string(),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn validate_github_ssh_public_key(public_key: &str) -> Result<String> {
+    use base64::Engine as _;
+
+    let trimmed = public_key.trim();
+    if trimmed.to_ascii_uppercase().contains("PRIVATE KEY") || trimmed.contains("-----BEGIN") {
+        return Err(GitdudaError::OperationFailed(
+            "Refusing to upload private key material. Only SSH public keys (.pub) can be registered on GitHub.".to_string(),
+        ));
+    }
+
+    if trimmed.is_empty() || trimmed.contains('\n') || trimmed.contains('\r') {
+        return Err(GitdudaError::OperationFailed(
+            "Invalid SSH public key format: expected single-line '<type> <base64>[ comment]'."
+                .to_string(),
+        ));
+    }
+
+    let mut parts = trimmed.split_whitespace();
+    let key_type = parts.next().ok_or_else(|| {
+        GitdudaError::OperationFailed(
+            "Invalid SSH public key format: missing key type.".to_string(),
+        )
+    })?;
+    let key_data = parts.next().ok_or_else(|| {
+        GitdudaError::OperationFailed(
+            "Invalid SSH public key format: missing base64 key payload.".to_string(),
+        )
+    })?;
+
+    let valid_prefix = (key_type.starts_with("ssh-") && key_type.len() > "ssh-".len())
+        || (key_type.starts_with("ecdsa-sha2-") && key_type.len() > "ecdsa-sha2-".len())
+        || (key_type.starts_with("sk-") && key_type.len() > "sk-".len());
+    if !valid_prefix {
+        return Err(GitdudaError::OperationFailed(format!(
+            "Unsupported SSH public key type '{}'. Expected '<type> <base64>[ comment]'.",
+            key_type
+        )));
+    }
+
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(key_data)
+        .map_err(|_| {
+            GitdudaError::OperationFailed(
+                "Invalid SSH public key format: key payload is not valid base64.".to_string(),
+            )
+        })?;
+    if decoded.is_empty() {
+        return Err(GitdudaError::OperationFailed(
+            "Invalid SSH public key format: key payload is empty.".to_string(),
+        ));
+    }
+
+    Ok(trimmed.to_string())
+}
+
+fn extract_github_error_detail(error_body: &str) -> Option<String> {
+    let parsed: serde_json::Value = serde_json::from_str(error_body).ok()?;
+    let message = parsed
+        .get("message")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let field_errors: Vec<&str> = parsed
+        .get("errors")
+        .and_then(|v| v.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.get("message").and_then(|m| m.as_str()))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+
+    match (message, field_errors.is_empty()) {
+        (Some(msg), false) => Some(format!("{}: {}", msg, field_errors.join("; "))),
+        (Some(msg), true) => Some(msg.to_string()),
+        (None, false) => Some(field_errors.join("; ")),
+        (None, true) => None,
+    }
+}
+
+fn map_github_ssh_key_http_error(
+    status: reqwest::StatusCode,
+    error_body: &str,
+    action: &str,
+) -> GitdudaError {
+    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+        return GitdudaError::OperationFailed(format!(
+            "GitHub permission error ({}) while {} SSH keys. Re-authorize your account with the 'write:public_key' OAuth scope (or grant 'Git SSH keys: Read and write' for fine-grained Personal Access Tokens).",
+            status.as_u16(),
+            action
+        ));
+    }
+
+    if status == reqwest::StatusCode::UNPROCESSABLE_ENTITY {
+        if let Some(detail) = extract_github_error_detail(error_body) {
+            if detail.to_ascii_lowercase().contains("already in use") {
+                return GitdudaError::OperationFailed(
+                    "This SSH public key is already registered on GitHub (422).".to_string(),
+                );
+            }
+            return GitdudaError::OperationFailed(format!(
+                "GitHub rejected the SSH public key (422): {}",
+                detail
+            ));
+        }
+        return GitdudaError::OperationFailed(
+            "GitHub rejected the SSH public key as duplicate or invalid (422).".to_string(),
+        );
+    }
+
+    if let Some(detail) = extract_github_error_detail(error_body) {
+        GitdudaError::OperationFailed(format!("GitHub API error ({}): {}", status, detail))
+    } else {
+        GitdudaError::OperationFailed(format!("GitHub API error ({})", status))
+    }
+}
+
+/// List SSH public keys registered on the authenticated GitHub user account
+#[command]
+pub async fn list_github_ssh_keys(token: Option<String>) -> Result<Vec<GitHubSshKey>> {
+    let token = require_github_user_token(token)?;
+    let client = api_client()?;
+
+    let response = client
+        .get(format!("{}/user/keys?per_page=100", GITHUB_API_BASE))
+        .header("Authorization", format!("Bearer {}", token))
+        .header("User-Agent", GITHUB_USER_AGENT)
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .send()
+        .await
+        .map_err(|e| {
+            GitdudaError::OperationFailed(format!("Failed to list GitHub SSH keys: {}", e))
+        })?;
+
+    if !response.status().is_success() {
+        let status = response.status();
+        let error_body = response.text().await.unwrap_or_default();
+        return Err(map_github_ssh_key_http_error(
+            status,
+            &error_body,
+            "listing",
+        ));
+    }
+
+    response.json().await.map_err(|e| {
+        GitdudaError::OperationFailed(format!("Failed to parse GitHub SSH keys response: {}", e))
+    })
+}
+
+/// Register a new SSH public key on the authenticated GitHub user account
+#[command]
+pub async fn create_github_ssh_key(
+    title: String,
+    public_key: String,
+    token: Option<String>,
+) -> Result<GitHubSshKey> {
+    let token = require_github_user_token(token)?;
+    let trimmed_title = validate_github_ssh_key_title(&title)?;
+    let trimmed_key = validate_github_ssh_public_key(&public_key)?;
+    let client = api_client()?;
+
+    let response = client
+        .post(format!("{}/user/keys", GITHUB_API_BASE))
+        .header("Authorization", format!("Bearer {}", token))
+        .header("User-Agent", GITHUB_USER_AGENT)
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .json(&serde_json::json!({
+            "title": trimmed_title,
+            "key": trimmed_key,
+        }))
+        .send()
+        .await
+        .map_err(|e| {
+            GitdudaError::OperationFailed(format!("Failed to create GitHub SSH key: {}", e))
+        })?;
+
+    if !response.status().is_success() {
+        let status = response.status();
+        let error_body = response.text().await.unwrap_or_default();
+        return Err(map_github_ssh_key_http_error(
+            status,
+            &error_body,
+            "registering",
+        ));
+    }
+
+    response.json().await.map_err(|e| {
+        GitdudaError::OperationFailed(format!(
+            "Failed to parse created GitHub SSH key response: {}",
+            e
+        ))
+    })
+}

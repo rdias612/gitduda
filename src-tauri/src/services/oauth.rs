@@ -101,7 +101,7 @@ impl OAuthConfig {
             client_id: client_id.to_string(),
             authorize_url: "https://github.com/login/oauth/authorize".to_string(),
             token_url: "https://github.com/login/oauth/access_token".to_string(),
-            scopes: github_scopes(workflow_access)
+            scopes: github_scopes(workflow_access, false)
                 .split_whitespace()
                 .map(str::to_string)
                 .collect(),
@@ -205,11 +205,12 @@ impl OAuthConfig {
     }
 }
 
-pub(crate) fn github_scopes(workflow_access: bool) -> &'static str {
-    if workflow_access {
-        "repo read:user workflow"
-    } else {
-        "repo read:user"
+pub(crate) fn github_scopes(workflow_access: bool, ssh_key_access: bool) -> &'static str {
+    match (workflow_access, ssh_key_access) {
+        (false, false) => "repo read:user",
+        (true, false) => "repo read:user workflow",
+        (false, true) => "repo read:user write:public_key",
+        (true, true) => "repo read:user workflow write:public_key",
     }
 }
 

@@ -630,6 +630,7 @@ async fn github_device_request<T: serde::de::DeserializeOwned>(
 pub async fn oauth_start_github_device_flow(
     client_id: String,
     github_workflow_access: Option<bool>,
+    github_ssh_key_access: Option<bool>,
 ) -> Result<GitHubDeviceAuthorization> {
     github_device_request(
         GITHUB_DEVICE_CODE_URL,
@@ -637,7 +638,10 @@ pub async fn oauth_start_github_device_flow(
             ("client_id", &client_id),
             (
                 "scope",
-                github_scopes(github_workflow_access.unwrap_or(false)),
+                github_scopes(
+                    github_workflow_access.unwrap_or(false),
+                    github_ssh_key_access.unwrap_or(false),
+                ),
             ),
         ],
     )

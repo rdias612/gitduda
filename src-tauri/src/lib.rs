@@ -665,6 +665,8 @@ pub fn run() {
             commands::github::get_github_app_config,
             commands::github::remove_github_app_config,
             commands::github::list_github_app_installations,
+            commands::github::list_github_ssh_keys,
+            commands::github::create_github_ssh_key,
             // Azure DevOps integration
             commands::azure_devops::check_ado_connection,
             commands::azure_devops::detect_ado_repo,
