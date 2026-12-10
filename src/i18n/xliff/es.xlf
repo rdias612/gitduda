@@ -2228,14 +2228,6 @@
   <source>Failed to load "<x id="0" equiv-text="${key.name}"/>" into ssh-agent</source>
   <target>No se pudo cargar «<x id="0" equiv-text="${key.name}"/>» en ssh-agent</target>
 </trans-unit>
-<trans-unit id="sd986f756f7dffd6b">
-  <source>Are you sure you want to delete the SSH key "<x id="0" equiv-text="${key.name}"/>"?
-
-This will delete both the private and public key files.</source>
-  <target>¿Seguro que quieres eliminar la clave SSH «<x id="0" equiv-text="${key.name}"/>»?
-
-Esto eliminará tanto el archivo de clave privada como el de clave pública.</target>
-</trans-unit>
 <trans-unit id="s63dfc88e9dab443c">
   <source>Profiles:
 - <x id="0" equiv-text="${profileList}"/></source>
@@ -2247,18 +2239,6 @@ Esto eliminará tanto el archivo de clave privada como el de clave pública.</ta
 - <x id="0" equiv-text="${repoList}"/></source>
   <target>Repositorios:
 - <x id="0" equiv-text="${repoList}"/></target>
-</trans-unit>
-<trans-unit id="s4ad57e9b091ca14f">
-  <source>The SSH key "<x id="0" equiv-text="${key.name}"/>" is currently referenced by:
-
-<x id="1" equiv-text="${impactedList}"/>
-
-Deleting this key will automatically clear these SSH key references from the listed profiles and repository overrides while keeping the repositories themselves intact. Are you sure you want to delete both the private and public key files?</source>
-  <target>La clave SSH «<x id="0" equiv-text="${key.name}"/>» está referenciada actualmente por:
-
-<x id="1" equiv-text="${impactedList}"/>
-
-Al eliminar esta clave, se borrarán automáticamente estas referencias de clave SSH de los perfiles y anulaciones de repositorio listados, manteniendo intactos los repositorios. ¿Seguro que quieres eliminar ambos archivos de clave privada y pública?</target>
 </trans-unit>
 <trans-unit id="s66b9ac99df60bfa3">
   <source>Delete SSH Key</source>
@@ -2320,10 +2300,6 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
   <source>SSH Key Generated Successfully</source>
   <target>Clave SSH generada correctamente</target>
 </trans-unit>
-<trans-unit id="s447d044b67d6937c">
-  <source>Your new <x id="0" equiv-text="${this.generatedKey.keyType}"/> key has been created at:</source>
-  <target>Tu nueva clave <x id="0" equiv-text="${this.generatedKey.keyType}"/> se creó en:</target>
-</trans-unit>
 <trans-unit id="sc7d22efcbf01b5bf">
   <source>Public key:</source>
   <target>Clave pública:</target>
@@ -2356,14 +2332,6 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
   <source>Ed25519 is recommended for most users</source>
   <target>Ed25519 es el recomendado para la mayoría de los usuarios</target>
 </trans-unit>
-<trans-unit id="sd1f44f1a8bc20e67">
-  <source>Email</source>
-  <target>Correo electrónico</target>
-</trans-unit>
-<trans-unit id="s89d87d4365ab29d1">
-  <source>Used as a comment to identify the key</source>
-  <target>Se usa como comentario para identificar la clave</target>
-</trans-unit>
 <trans-unit id="s8892ed2744a3c00f">
   <source>Filename (optional)</source>
   <target>Nombre de archivo (opcional)</target>
@@ -2379,10 +2347,6 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
 <trans-unit id="s534008ceea3a37a3">
   <source>Leave empty for no passphrase</source>
   <target>Déjalo vacío para no usar frase de contraseña</target>
-</trans-unit>
-<trans-unit id="s06961154897f37a8">
-  <source>A passphrase adds extra security but requires entry on each use</source>
-  <target>Una frase de contraseña añade seguridad adicional, pero requiere ingresarla en cada uso</target>
 </trans-unit>
 <trans-unit id="s8bf481a0b5d8a689">
   <source>Generating...</source>
@@ -2588,6 +2552,163 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
   <source>Remove from Recents</source>
   <target>Quitar de recientes</target>
 </trans-unit>
+<trans-unit id="sef03623d51ce4bfa">
+  <source>GitHub sign-in failed</source>
+  <target>Error al iniciar sesión con GitHub</target></trans-unit>
+<trans-unit id="s91a44d8c12a2bc0d">
+  <source>Only the local files are removed — the key is not deleted from GitHub or unloaded from the ssh-agent.</source>
+  <target>Solo se eliminan los archivos locales: la clave no se borra de GitHub ni se descarga del ssh-agent.</target></trans-unit>
+<trans-unit id="sadc3951af69cab5f">
+  <source>Are you sure you want to delete the SSH key "<x id="0" equiv-text="${key.name}"/>"?
+
+This will delete both the private and public key files.
+
+<x id="1" equiv-text="${githubNote}"/></source>
+  <target>¿Seguro que quieres eliminar la clave SSH «<x id="0" equiv-text="${key.name}"/>»?
+
+Esto eliminará los archivos de clave privada y pública.
+
+<x id="1" equiv-text="${githubNote}"/></target>
+</trans-unit>
+<trans-unit id="sda2a3cf4174852e3">
+  <source>The SSH key "<x id="0" equiv-text="${key.name}"/>" is currently referenced by:
+
+<x id="1" equiv-text="${impactedList}"/>
+
+Deleting this key will automatically clear these SSH key references from the listed profiles and repository overrides while keeping the repositories themselves intact. Are you sure you want to delete both the private and public key files?
+
+<x id="2" equiv-text="${githubNote}"/></source>
+  <target>La clave SSH «<x id="0" equiv-text="${key.name}"/>» está referenciada actualmente por:
+
+<x id="1" equiv-text="${impactedList}"/>
+
+Al eliminar esta clave, se borrarán automáticamente estas referencias de clave SSH de los perfiles y anulaciones de repositorio listados, manteniendo intactos los repositorios. ¿Seguro que quieres eliminar ambos archivos de clave privada y pública?
+
+<x id="2" equiv-text="${githubNote}"/></target>
+</trans-unit>
+<trans-unit id="s1c441e8f6bb04e2f">
+  <source>This account is disconnected — its token is missing. Reauthorize it (or re-add its token) and try again.</source>
+  <target>Esta cuenta está desconectada: falta su token. Reautorízala (o vuelve a añadir su token) e inténtalo de nuevo.</target></trans-unit>
+<trans-unit id="s569ed2a318a9dc48">
+  <source>This key is already registered on the selected account.</source>
+  <target>Esta clave ya está registrada en la cuenta seleccionada.</target></trans-unit>
+<trans-unit id="sce6216434872d807">
+  <source>Registered "<x id="0" equiv-text="${key.name}"/>" on GitHub</source>
+  <target>Clave «<x id="0" equiv-text="${key.name}"/>» registrada en GitHub</target></trans-unit>
+<trans-unit id="s9ada9f9594cb606e">
+  <source>Failed to register the key on GitHub</source>
+  <target>Error al registrar la clave en GitHub</target></trans-unit>
+<trans-unit id="sb2e008b82fb7baca">
+  <source>GitHub OAuth is not configured, so this app cannot request SSH key access. Update the token manually with "write:public_key".</source>
+  <target>El OAuth de GitHub no está configurado, así que esta aplicación no puede solicitar acceso a claves SSH. Actualiza el token manualmente con "write:public_key".</target></trans-unit>
+<trans-unit id="sc618f69fba70569d">
+  <source>Failed to verify the reauthorized GitHub account.</source>
+  <target>Error al verificar la cuenta de GitHub reautorizada.</target></trans-unit>
+<trans-unit id="s93d8f7ad167e9014">
+  <source>GitHub did not grant SSH key access. Sign in again and approve the SSH key permission.</source>
+  <target>GitHub no concedió acceso a claves SSH. Inicia sesión de nuevo y aprueba el permiso de claves SSH.</target></trans-unit>
+<trans-unit id="sf949ef2d55d55afd">
+  <source>You signed in with a different GitHub account. Sign in again with the account you are reauthorizing.</source>
+  <target>Iniciaste sesión con una cuenta de GitHub distinta. Inicia sesión de nuevo con la cuenta que estás reautorizando.</target></trans-unit>
+<trans-unit id="s4075177a1938d0d6">
+  <source>GitHub account reauthorized for SSH keys</source>
+  <target>Cuenta de GitHub reautorizada para claves SSH</target></trans-unit>
+<trans-unit id="s81c82442b2802138">
+  <source>Failed to reauthorize the GitHub account.</source>
+  <target>Error al reautorizar la cuenta de GitHub.</target></trans-unit>
+<trans-unit id="s52ef77638862e5bc">
+  <source>Agent unavailable</source>
+  <target>Agente no disponible</target></trans-unit>
+<trans-unit id="sf643ba40dcdfb615">
+  <source>Loaded in ssh-agent</source>
+  <target>Cargada en el ssh-agent</target></trans-unit>
+<trans-unit id="s36952301466762df">
+  <source>Not loaded</source>
+  <target>Sin cargar</target></trans-unit>
+<trans-unit id="sb5b1c225bfe1d792">
+  <source>GitHub: @<x id="0" equiv-text="${status.login ?? status.accountName}"/></source>
+  <target>GitHub: @<x id="0" equiv-text="${status.login ?? status.accountName}"/></target></trans-unit>
+<trans-unit id="s2430613d0a16ab16">
+  <source>Not registered</source>
+  <target>Sin registrar</target></trans-unit>
+<trans-unit id="s2bd612432b70b189">
+  <source>Permission pending</source>
+  <target>Permiso pendiente</target></trans-unit>
+<trans-unit id="s86818aa4c3c76609">
+  <source>GitHub account</source>
+  <target>Cuenta de GitHub</target></trans-unit>
+<trans-unit id="sedb404bd66517da4">
+  <source>One account per registration — the key is sent only to the selected account</source>
+  <target>Una cuenta por registro: la clave se envía solo a la cuenta seleccionada</target></trans-unit>
+<trans-unit id="s3e62066bb8cf51b9">
+  <source>Title on GitHub</source>
+  <target>Título en GitHub</target></trans-unit>
+<trans-unit id="s6197a5075c168fea">
+  <source>Shown next to the key on github.com — editable before sending</source>
+  <target>Se muestra junto a la clave en github.com; editable antes de enviarla</target></trans-unit>
+<trans-unit id="s698ae7195b99e3b0">
+  <source>The public key file could not be read, so it cannot be registered on GitHub.</source>
+  <target>No se pudo leer el archivo de clave pública, por lo que no se puede registrar en GitHub.</target></trans-unit>
+<trans-unit id="se8f6531c361bae7d">
+  <source>Already registered on this account.</source>
+  <target>Ya registrada en esta cuenta.</target></trans-unit>
+<trans-unit id="sba2c1e9895ce3906">
+  <source>Not registered on this account yet.</source>
+  <target>Todavía no registrada en esta cuenta.</target></trans-unit>
+<trans-unit id="sc35e48a4108276fa">
+  <source>This account cannot manage SSH keys yet. Reauthorize it with the SSH key permission to continue.</source>
+  <target>Esta cuenta aún no puede gestionar claves SSH. Reautorízala con el permiso de claves SSH para continuar.</target></trans-unit>
+<trans-unit id="s6640a963eded3efc">
+  <source>This Personal Access Token cannot manage SSH keys. Edit it on github.com to include "Git SSH keys: Read and write" (fine-grained) or "write:public_key" (classic), then update the token in the GitHub account settings.</source>
+  <target>Este Personal Access Token no puede gestionar claves SSH. Edítalo en github.com para incluir "Git SSH keys: Read and write" (fine-grained) o "write:public_key" (classic), y actualiza el token en la configuración de la cuenta de GitHub.</target></trans-unit>
+<trans-unit id="s898c89fc95a4378b">
+  <source>This account is disconnected — its token is missing. Reauthorize it to reconnect.</source>
+  <target>Esta cuenta está desconectada: falta su token. Reautorízala para reconectarla.</target></trans-unit>
+<trans-unit id="s47558e28c6cb2bdb">
+  <source>This account is disconnected — its Personal Access Token is missing. Re-add the token from the GitHub account settings.</source>
+  <target>Esta cuenta está desconectada: falta su Personal Access Token. Vuelve a añadir el token desde la configuración de la cuenta de GitHub.</target></trans-unit>
+<trans-unit id="s1d03a751abc39ef2">
+  <source>Checking this account…</source>
+  <target>Comprobando esta cuenta…</target></trans-unit>
+<trans-unit id="s5f844027a9ca0855">
+  <source>Could not check this account — try again later.</source>
+  <target>No se pudo comprobar esta cuenta; inténtalo de nuevo más tarde.</target></trans-unit>
+<trans-unit id="s98702050e374a798">
+  <source>Enter this code on GitHub: <x id="0" equiv-text="${this.sshOauthState.deviceUserCode}"/></source>
+  <target>Introduce este código en GitHub: <x id="0" equiv-text="${this.sshOauthState.deviceUserCode}"/></target></trans-unit>
+<trans-unit id="s01b82919f760d435">
+  <source>Waiting for a GitHub sign-in code…</source>
+  <target>Esperando un código de inicio de sesión de GitHub…</target></trans-unit>
+<trans-unit id="s0dc78bcb0adfec83">
+  <source>Reauthorize account for SSH keys</source>
+  <target>Reautorizar cuenta para claves SSH</target></trans-unit>
+<trans-unit id="s238784fc1dc672ae">
+  <source>Registering...</source>
+  <target>Registrando...</target></trans-unit>
+<trans-unit id="sb4fd5e5734ba401f">
+  <source>Register Key</source>
+  <target>Registrar clave</target></trans-unit>
+<trans-unit id="s0b149a6868939efc">
+  <source>Add to GitHub</source>
+  <target>Añadir a GitHub</target></trans-unit>
+<trans-unit id="s965404cde522003b">
+  <source>Private key:</source>
+  <target>Clave privada:</target></trans-unit>
+<trans-unit id="sebe1f335cab91dd9">
+  <source>Your new <x id="0" equiv-text="${generatedKey.keyType}"/> key has been created:</source>
+  <target>Tu nueva clave <x id="0" equiv-text="${generatedKey.keyType}"/> se ha creado:</target></trans-unit>
+<trans-unit id="s2135fe01ed73149d">
+  <source>Comment (optional)</source>
+  <target>Comentario (opcional)</target></trans-unit>
+<trans-unit id="s99aa69f4ef14592e">
+  <source>Pre-filled with your profile email; used to identify the key</source>
+  <target>Prerrellenado con el email de tu perfil; se usa para identificar la clave</target></trans-unit>
+<trans-unit id="sb64941105351d6cb">
+  <source>Recommended — a passphrase protects the key if the file is ever copied</source>
+  <target>Recomendado: una frase de contraseña protege la clave si el archivo se copia</target></trans-unit>
+<trans-unit id="s222622ea8ad7fc97">
+  <source>Generating without a passphrase — the key file will be unprotected if copied.</source>
+  <target>Generando sin frase de contraseña: el archivo de la clave quedará desprotegido si se copia.</target></trans-unit>
 </body>
 </file>
 </xliff>

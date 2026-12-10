@@ -357,7 +357,19 @@ export async function startOAuth(provider: OAuthProvider, clientId: string, inst
 
 async function startGitHubDeviceFlow(clientId: string, githubWorkflowAccess?: boolean, githubSshKeyAccess?: boolean, source?: OAuthFlowSource): Promise<void> {
   const provider = 'github'
-  if (pendingAuthByProvider.has(provider)) return
+  if (pendingAuthByProvider.has(provider)) {
+    // Only a caller that names its surface gets told why nothing happened;
+    // source-less (legacy) callers keep the historical silent return.
+    if (source) {
+      notifyStateChange({
+        status: 'error',
+        provider,
+        error: 'A GitHub sign-in is already in progress. Finish or cancel it first.',
+        source,
+      })
+    }
+    return
+  }
 
   // A device flow has no callback state. Object identity guards against an
   // in-flight response from a cancelled or replaced sign-in.

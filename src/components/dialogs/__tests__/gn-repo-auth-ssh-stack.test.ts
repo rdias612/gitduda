@@ -384,9 +384,13 @@ describe('gn-repo-auth-dialog <-> gn-ssh-dialog stack', () => {
       o => (o as HTMLOptionElement).value,
     )
     expect(optionsAfterGenerate).to.include('/home/user/.ssh/id_generated')
-    expect(repoAuthDialog.shadowRoot!.querySelector('.use-generated-key-btn')?.textContent).to.include(
-      'Use id_generated in this repository',
-    )
+    // The generated key is pre-selected in the DRAFT of the target repository…
+    const selectAfterGenerate = repoAuthDialog.shadowRoot!.querySelector('.ssh-key-select') as HTMLSelectElement
+    expect(selectAfterGenerate.value).to.equal('/home/user/.ssh/id_generated')
+    // …and the suggestion button is gone (the key is already selected)…
+    expect(repoAuthDialog.shadowRoot!.querySelector('.use-generated-key-btn')).to.be.null
+    // …without any auto-save: the inspected override stays untouched until applied.
+    expect(mockRepos[0].overrideConfig).to.be.null
 
     // Re-open gn-ssh-dialog and delete id_generated
     manageLink.click()
@@ -407,5 +411,9 @@ describe('gn-repo-auth-dialog <-> gn-ssh-dialog stack', () => {
     )
     expect(optionsAfterDelete).to.not.include('/home/user/.ssh/id_generated')
     expect(optionsAfterDelete).to.include('/home/user/.ssh/id_work')
+    // The unsaved pre-selection does not cling to a deleted key: the draft
+    // reverts to its baseline while the surviving key stays selectable.
+    const selectAfterDelete = repoAuthDialog.shadowRoot!.querySelector('.ssh-key-select') as HTMLSelectElement
+    expect(selectAfterDelete.value).to.equal('')
   })
 })

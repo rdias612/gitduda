@@ -899,6 +899,8 @@ export class GnRepoAuthDialog extends LitElement {
   private pendingSilentRefreshAfterCurrent = false
   private modalObserver: MutationObserver | null = null
   private wasModalDemoted = false
+  /** A just-generated key waiting to be pre-selected into a repository's draft. */
+  private pendingGeneratedKeyPreselect: { repoPath: string; keyPath: string } | null = null
 
   private handleWindowSshKeysChanged = (e: Event): void => {
     this.handleSshKeysChanged((e as CustomEvent<SshKeysChangedDetail>).detail)
@@ -960,6 +962,7 @@ export class GnRepoAuthDialog extends LitElement {
         this.removalNotices = {}
         this.copiedItemId = null
         this.recentGeneratedKeys = {}
+        this.pendingGeneratedKeyPreselect = null
         this.wasModalDemoted = Boolean(this.shadowRoot?.querySelector('gn-modal')?.hasAttribute('demoted'))
         await this.loadData()
       } else {
@@ -980,6 +983,9 @@ export class GnRepoAuthDialog extends LitElement {
         }
         next[targetRepoPath] = detail.generatedKeyPath
         this.recentGeneratedKeys = next
+        // Pre-select in the target repository's draft once the silent refresh
+        // has loaded the new key into the selector (see applyGeneratedKeyPreselect).
+        this.pendingGeneratedKeyPreselect = { repoPath: targetRepoPath, keyPath: detail.generatedKeyPath }
       }
     }
     if (detail?.deletedKeyName) {
@@ -991,6 +997,12 @@ export class GnRepoAuthDialog extends LitElement {
         }
       }
       this.recentGeneratedKeys = next
+      if (
+        this.pendingGeneratedKeyPreselect &&
+        (this.pendingGeneratedKeyPreselect.keyPath.endsWith(`/${deletedName}`) || this.pendingGeneratedKeyPreselect.keyPath.endsWith(`\\${deletedName}`))
+      ) {
+        this.pendingGeneratedKeyPreselect = null
+      }
     }
     if (this.open) {
       this.scheduleSilentRefresh()
@@ -1005,6 +1017,28 @@ export class GnRepoAuthDialog extends LitElement {
       }
     }
     this.recentGeneratedKeys = next
+  }
+
+  /**
+   * Pre-select a just-generated key in the target repository's DRAFT only —
+   * no override is saved and no remote is touched until the user applies it.
+   * A draft with a manual, unsaved sshKeyPath edit wins over the pre-selection;
+   * the recent key then stays available through the "use generated key"
+   * suggestion fallback.
+   */
+  private applyGeneratedKeyPreselect(): void {
+    const preselect = this.pendingGeneratedKeyPreselect
+    if (!preselect) return
+    this.pendingGeneratedKeyPreselect = null
+    const repo = this.repositories.find(r => samePath(r.path, preselect.repoPath))
+    if (!repo || !this.sshKeys.some(k => k.path === preselect.keyPath)) return
+    const baseline = createRepoDraft(repo)
+    const draft = this.drafts[repo.path]
+    if (!draft || draft.sshKeyPath !== baseline.sshKeyPath) return
+    this.drafts = {
+      ...this.drafts,
+      [repo.path]: { ...draft, sshKeyPath: preselect.keyPath },
+    }
   }
 
   private scheduleSilentRefresh(): void {
@@ -1128,12 +1162,16 @@ export class GnRepoAuthDialog extends LitElement {
       this.lastSyncedSshRevision = syncedSshRevision
       this.lastSyncedProfilesRef = syncedProfilesRef
 
+      // Paths of keys that actually exist on disk right now. Null means the
+      // listing failed — stale-draft reverts are skipped rather than applied
+      // against an empty (falsely all-missing) set.
+      let availableKeyPaths: Set<string> | null = null
       if (sshKeysResult.status === 'fulfilled' && sshKeysResult.value.success && sshKeysResult.value.data) {
         this.sshKeys = sshKeysResult.value.data
-        const availablePaths = new Set(this.sshKeys.map(k => k.path))
+        availableKeyPaths = new Set(this.sshKeys.map(k => k.path))
         const filteredRecent: Record<string, string> = {}
         for (const [repoPath, keyPath] of Object.entries(this.recentGeneratedKeys)) {
-          if (availablePaths.has(keyPath)) {
+          if (availableKeyPaths.has(keyPath)) {
             filteredRecent[repoPath] = keyPath
           }
         }
@@ -1159,9 +1197,25 @@ export class GnRepoAuthDialog extends LitElement {
               existingDraft.sshKeyPath !== baselineDraft.sshKeyPath)
           const shouldReset = resetPaths.some(p => samePath(p, repo.path))
 
-          nextDrafts[repo.path] = options?.silent && hasUnsavedChanges && !shouldReset ? existingDraft : serverDraft
+          let draft = options?.silent && hasUnsavedChanges && !shouldReset ? existingDraft : serverDraft
+          // A pending sshKeyPath edit pointing at a key that no longer exists
+          // (deleted in the SSH dialog) reverts to the baseline so the draft
+          // can't cling to a missing file — other pending edits survive, and
+          // saved overrides keep surfacing via hasUnknownSavedKey.
+          if (
+            draft === existingDraft &&
+            existingDraft &&
+            availableKeyPaths !== null &&
+            existingDraft.sshKeyPath !== baselineDraft.sshKeyPath &&
+            existingDraft.sshKeyPath !== '' &&
+            !availableKeyPaths.has(existingDraft.sshKeyPath)
+          ) {
+            draft = { ...existingDraft, sshKeyPath: baselineDraft.sshKeyPath }
+          }
+          nextDrafts[repo.path] = draft
         }
         this.drafts = nextDrafts
+        this.applyGeneratedKeyPreselect()
 
         const activeRepoPath = this.getActiveRepoPath()
         const sorted = sortRepositories(reposResult.value, activeRepoPath)

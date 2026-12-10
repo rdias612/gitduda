@@ -1,16 +1,46 @@
 import { localized, msg, str } from '@lit/localize'
 import { css, html, LitElement } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
+import * as credentialService from '../../services/credential.service.ts'
 import { showConfirm } from '../../services/dialog.service.ts'
 import * as gitService from '../../services/git.service.ts'
-import type { SshConfig, SshKey, SshKeyUsage, SshTestResult } from '../../services/git.service.ts'
+import type { GitHubSshKey, SshConfig, SshKey, SshKeyUsage, SshTestResult } from '../../services/git.service.ts'
+import * as oauthService from '../../services/oauth.service.ts'
 import { showToast } from '../../services/notification.service.ts'
 import * as unifiedProfileService from '../../services/unified-profile.service.ts'
-import { unifiedProfileStore } from '../../stores/unified-profile.store.ts'
+import { getAccountsByType, unifiedProfileStore } from '../../stores/unified-profile.store.ts'
+import type { OAuthFlowSource, OAuthFlowState, OAuthTokenResponse } from '../../types/oauth.types.ts'
+import type { IntegrationAccount } from '../../types/unified-profile.types.ts'
+import { extractAgentFingerprints, matchKeyInGitHub } from '../../utils/ssh-key-matching.ts'
 import { animationStyles, sharedStyles } from '../../styles/shared-styles.ts'
 import './gn-modal.ts'
 
 type TabId = 'keys' | 'generate' | 'test'
+
+/** Host every GitHub REST call in this dialog targets (network-gated). */
+const GITHUB_API_HOST = 'https://api.github.com'
+
+/**
+ * Marker of the backend's mapped `401`/`403` error for the SSH key endpoints
+ * (`map_github_ssh_key_http_error` in `src-tauri/src/commands/github.rs`):
+ * it means the account token lacks `write:public_key`, not that the request
+ * itself failed — so it surfaces as "permission pending", never as a global
+ * error banner.
+ */
+const GITHUB_SSH_PERMISSION_ERROR = 'GitHub permission error'
+
+/** Per-account state of the GitHub SSH key lookup (`GET /user/keys`). */
+type GithubAccountKeyState = 'checking' | 'ok' | 'permission-pending' | 'disconnected' | 'error'
+
+interface GithubAccountKeys {
+  accountId: string
+  accountName: string
+  login: string | null
+  /** True when the account holds an OAuth bundle (reauthorization is possible). */
+  isOAuth: boolean
+  state: GithubAccountKeyState
+  keys: GitHubSshKey[] | null
+}
 
 /**
  * SSH Key Management Dialog
@@ -192,6 +222,109 @@ export class GnSshDialog extends LitElement {
       .key-comment {
         font-size: var(--font-size-xs);
         color: var(--color-text-muted);
+      }
+
+      .key-badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--spacing-xs);
+      }
+
+      .key-badge {
+        display: inline-flex;
+        align-items: center;
+        font-size: var(--font-size-xs);
+        padding: 2px 6px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--color-border);
+        background: var(--color-bg-secondary);
+        color: var(--color-text-secondary);
+      }
+
+      .key-badge.success {
+        color: var(--color-success);
+        border-color: var(--color-success);
+      }
+
+      .key-badge.warning {
+        color: var(--color-warning);
+        border-color: var(--color-warning);
+      }
+
+      .key-badge.muted {
+        color: var(--color-text-muted);
+      }
+
+      .key-paths {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .key-path {
+        font-size: var(--font-size-xs);
+        color: var(--color-text-muted);
+      }
+
+      .key-path code {
+        font-family: var(--font-family-mono);
+        color: var(--color-text-secondary);
+        word-break: break-all;
+      }
+
+      .github-add-panel {
+        margin-top: var(--spacing-sm);
+        padding: var(--spacing-sm);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-secondary);
+      }
+
+      .github-add-panel .form-group {
+        margin-bottom: var(--spacing-sm);
+      }
+
+      .github-add-panel .form-actions {
+        margin-top: var(--spacing-sm);
+      }
+
+      .inline-message {
+        padding: var(--spacing-xs) var(--spacing-sm);
+        border-radius: var(--radius-md);
+        font-size: var(--font-size-xs);
+        margin-top: var(--spacing-xs);
+      }
+
+      .inline-message.info {
+        background: var(--color-bg-tertiary);
+        color: var(--color-text-secondary);
+      }
+
+      .inline-message.warning {
+        background: var(--color-warning-bg);
+        color: var(--color-warning);
+      }
+
+      .inline-message.error {
+        background: var(--color-error-bg);
+        color: var(--color-error);
+      }
+
+      .ssh-oauth-inline {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--spacing-sm);
+        flex-wrap: wrap;
+      }
+
+      .passphrase-warning {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-xs);
+        font-size: var(--font-size-xs);
+        color: var(--color-warning);
+        margin-top: var(--spacing-xs);
       }
 
       .key-actions {
@@ -413,6 +546,27 @@ export class GnSshDialog extends LitElement {
   @state() private copiedKey: string | null = null
   @state() private addingKey: string | null = null
 
+  // ssh-agent badge state (`ssh-add -l` output lines)
+  @state() private agentKeys: string[] = []
+  @state() private agentKeysFailed = false
+
+  // Per-account GitHub SSH key status (empty while offline / no accounts)
+  @state() private githubAccounts: GithubAccountKeys[] = []
+  @state() private githubLookupBlocked = false
+
+  // Inline "Add to GitHub" panel
+  @state() private addGitHubKeyPath: string | null = null
+  @state() private addGitHubAccountId: string | null = null
+  @state() private addGitHubTitle = ''
+  @state() private addGitHubSubmitting = false
+  @state() private addGitHubError: string | null = null
+
+  // OAuth reauthorization started by this dialog (source: 'ssh-dialog')
+  @state() private sshOauthState: OAuthFlowState | null = null
+  private sshReauthTarget: { accountId: string; knownUserId: number | null } | null = null
+  private oauthUnsubscribe?: () => void
+  private boundSshOAuthComplete = this.handleSshOAuthComplete.bind(this)
+
   private loadGeneration = 0
   private copyTimer: number | null = null
 
@@ -426,10 +580,24 @@ export class GnSshDialog extends LitElement {
 
   async connectedCallback(): Promise<void> {
     super.connectedCallback()
+
+    // Only GitHub OAuth flows started by THIS dialog (source: 'ssh-dialog')
+    // are ours; sign-ins started elsewhere must not move this UI.
+    this.oauthUnsubscribe = oauthService.onOAuthStateChange(state => {
+      if (state.source !== 'ssh-dialog' || state.provider !== 'github') return
+      this.sshOauthState = state
+      if (state.status === 'error') {
+        this.sshReauthTarget = null
+        this.addGitHubError = state.error ?? msg('GitHub sign-in failed')
+      }
+    })
+    window.addEventListener('oauth-complete', this.boundSshOAuthComplete as unknown as EventListener)
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback()
+    this.oauthUnsubscribe?.()
+    window.removeEventListener('oauth-complete', this.boundSshOAuthComplete as unknown as EventListener)
     if (this.copyTimer !== null) {
       window.clearTimeout(this.copyTimer)
       this.copyTimer = null
@@ -441,6 +609,7 @@ export class GnSshDialog extends LitElement {
       if (this.open) {
         if (this.initialTab === 'keys' || this.initialTab === 'generate' || this.initialTab === 'test') {
           this.activeTab = this.initialTab
+          if (this.initialTab === 'generate') this.prefillGenerateComment()
         }
         this.loadData()
       } else {
@@ -463,6 +632,18 @@ export class GnSshDialog extends LitElement {
       this.setTabError(tab, null)
     }
     this.activeTab = tab
+    if (tab === 'generate') this.prefillGenerateComment()
+  }
+
+  /**
+   * Pre-fill the optional key comment with the active profile's email — but
+   * only while the field is empty, so a cleared/edited value is never
+   * stomped on re-entry.
+   */
+  private prefillGenerateComment(): void {
+    if (this.generateEmail) return
+    const email = unifiedProfileStore.getState().activeProfile?.gitEmail
+    if (email) this.generateEmail = email
   }
 
   private resetTransientState(): void {
@@ -486,6 +667,19 @@ export class GnSshDialog extends LitElement {
     this.testResult = null
     this.copiedKey = null
     this.addingKey = null
+    this.agentKeys = []
+    this.agentKeysFailed = false
+    this.githubAccounts = []
+    this.githubLookupBlocked = false
+    this.addGitHubKeyPath = null
+    this.addGitHubAccountId = null
+    this.addGitHubTitle = ''
+    this.addGitHubSubmitting = false
+    this.addGitHubError = null
+    this.sshOauthState = null
+    // `sshReauthTarget` deliberately survives a close: a reauthorization the
+    // user completes in the browser after closing this dialog must still have
+    // its token stored by `handleSshOAuthComplete`.
   }
 
   private async loadData(): Promise<void> {
@@ -494,7 +688,9 @@ export class GnSshDialog extends LitElement {
     this.globalError = null
 
     try {
-      const [configResult, keysResult] = await Promise.all([gitService.getSshConfig(), gitService.getSshKeys()])
+      // The agent listing is a badge input, not a load gate: a failure marks
+      // the agent as unavailable without breaking the dialog.
+      const [configResult, keysResult] = await Promise.all([gitService.getSshConfig(), gitService.getSshKeys(), this.reloadAgentKeys()])
       if (gen !== this.loadGeneration) return
 
       if (configResult.success && configResult.data) {
@@ -512,6 +708,10 @@ export class GnSshDialog extends LitElement {
           this.globalError = keysResult.error?.message || msg('Failed to load SSH keys')
         }
       }
+
+      // GitHub status is advisory: fire-and-forget so the modal opens fully
+      // usable offline, without accounts, or while the lookup is in flight.
+      void this.refreshGithubKeyStatus()
     } catch (e) {
       if (gen !== this.loadGeneration) return
       this.globalError = e instanceof Error ? e.message : msg('Failed to load SSH data')
@@ -522,6 +722,108 @@ export class GnSshDialog extends LitElement {
     }
   }
 
+  /** Refresh the `ssh-add -l` lines backing the ssh-agent badge. */
+  private async reloadAgentKeys(): Promise<void> {
+    const gen = this.loadGeneration
+    try {
+      const result = await gitService.listAgentKeys()
+      if (gen !== this.loadGeneration) return
+      if (result.success && result.data) {
+        this.agentKeys = result.data
+        this.agentKeysFailed = false
+      } else {
+        this.agentKeys = []
+        this.agentKeysFailed = true
+      }
+    } catch {
+      if (gen !== this.loadGeneration) return
+      this.agentKeys = []
+      this.agentKeysFailed = true
+    }
+  }
+
+  /**
+   * Query `GET /user/keys` for every eligible GitHub account (OAuth or PAT —
+   * GitHub App installations hold user-agnostic installation tokens and are
+   * not supported for user SSH keys) without blocking the dialog. Offline /
+   * allowlist refusals omit the badges entirely, and per-account permission
+   * failures surface as a neutral "permission pending" state instead of a
+   * global error banner.
+   */
+  private async refreshGithubKeyStatus(): Promise<void> {
+    const gen = this.loadGeneration
+    const blocked = await gitService.checkOutboundHostAllowed(GITHUB_API_HOST)
+    if (gen !== this.loadGeneration) return
+    this.githubLookupBlocked = blocked !== null
+    if (blocked) {
+      this.githubAccounts = []
+      return
+    }
+
+    const accounts = getAccountsByType('github').filter(account => !account.id.startsWith('github-app-'))
+    if (accounts.length === 0) {
+      this.githubAccounts = []
+      return
+    }
+
+    const bundles = await Promise.all(accounts.map(account => credentialService.getAccountOAuthToken('github', account.id)))
+    if (gen !== this.loadGeneration) return
+    this.githubAccounts = accounts.map((account, index) => ({
+      accountId: account.id,
+      accountName: account.name,
+      login: account.cachedUser?.username ?? null,
+      isOAuth: bundles[index] !== null,
+      state: 'checking',
+      keys: null,
+    }))
+
+    await Promise.all(accounts.map(account => this.queryGithubAccountKeys(account, gen)))
+  }
+
+  /** Token + `GET /user/keys` for one account, mapped onto its badge state. */
+  private async queryGithubAccountKeys(account: IntegrationAccount, gen: number): Promise<void> {
+    const token = await credentialService.getFreshTokenForAccount(account)
+    if (gen !== this.loadGeneration) return
+    if (!token) {
+      // No usable token — mark the account disconnected without any network call.
+      this.updateGithubAccount(account.id, { state: 'disconnected', keys: null })
+      return
+    }
+    const result = await gitService.listGitHubSshKeys(token)
+    if (gen !== this.loadGeneration) return
+    if (result.success && result.data) {
+      this.updateGithubAccount(account.id, { state: 'ok', keys: result.data })
+    } else if ((result.error?.message ?? '').includes(GITHUB_SSH_PERMISSION_ERROR)) {
+      this.updateGithubAccount(account.id, { state: 'permission-pending', keys: null })
+    } else {
+      this.updateGithubAccount(account.id, { state: 'error', keys: null })
+    }
+  }
+
+  /** Re-query one account's keys (e.g. after reauthorization or registration). */
+  private async refetchGithubAccountKeys(accountId: string): Promise<void> {
+    const account = getAccountsByType('github').find(a => a.id === accountId)
+    if (!account || account.id.startsWith('github-app-')) return
+    await this.queryGithubAccountKeys(account, this.loadGeneration)
+  }
+
+  private updateGithubAccount(accountId: string, patch: Partial<GithubAccountKeys>): void {
+    this.githubAccounts = this.githubAccounts.map(status => (status.accountId === accountId ? { ...status, ...patch } : status))
+  }
+
+  private get agentFingerprints(): string[] {
+    return extractAgentFingerprints(this.agentKeys)
+  }
+
+  /** True when the GitHub integration is usable at all (online + accounts). */
+  private get canUseGitHub(): boolean {
+    return !this.githubLookupBlocked && this.githubAccounts.length > 0
+  }
+
+  private get sshOauthPending(): boolean {
+    return this.sshOauthState?.status === 'pending' || this.sshOauthState?.status === 'exchanging'
+  }
+
   private handleClose = (e?: Event): void => {
     e?.stopPropagation()
     this.loadGeneration++
@@ -530,13 +832,12 @@ export class GnSshDialog extends LitElement {
   }
 
   private async handleGenerateKey(): Promise<void> {
-    if (!this.generateEmail) return
-
     this.generating = true
     this.setTabError('generate', null)
 
     try {
-      const result = await gitService.generateSshKey(this.generateKeyType, this.generateEmail, this.generateFilename || undefined, this.generatePassphrase || undefined)
+      // The comment is optional: an empty field generates a key with no comment.
+      const result = await gitService.generateSshKey(this.generateKeyType, this.generateEmail || undefined, this.generateFilename || undefined, this.generatePassphrase || undefined)
 
       if (result.success && result.data) {
         this.generatedKey = result.data
@@ -613,6 +914,8 @@ export class GnSshDialog extends LitElement {
       const result = await gitService.addKeyToAgent(key.path)
       if (result.success) {
         showToast(msg(str`Loaded "${key.name}" into ssh-agent`), 'success')
+        // Refresh the agent listing so the badge flips to "loaded" immediately.
+        void this.reloadAgentKeys()
       } else {
         this.setTabError(this.activeTab, result.error?.message || msg(str`Failed to load "${key.name}" into ssh-agent`))
       }
@@ -630,9 +933,8 @@ export class GnSshDialog extends LitElement {
       const usage: SshKeyUsage = usageResult.data ?? { profiles: [], repositories: [] }
       const hasUsage = usage.profiles.length > 0 || usage.repositories.length > 0
 
-      let confirmMessage = msg(
-        str`Are you sure you want to delete the SSH key "${key.name}"?\n\nThis will delete both the private and public key files.`,
-      )
+      const githubNote = msg('Only the local files are removed — the key is not deleted from GitHub or unloaded from the ssh-agent.')
+      let confirmMessage = msg(str`Are you sure you want to delete the SSH key "${key.name}"?\n\nThis will delete both the private and public key files.\n\n${githubNote}`)
       if (hasUsage) {
         const impactedSections: string[] = []
         if (usage.profiles.length > 0) {
@@ -645,7 +947,7 @@ export class GnSshDialog extends LitElement {
         }
         const impactedList = impactedSections.join('\n\n')
         confirmMessage = msg(
-          str`The SSH key "${key.name}" is currently referenced by:\n\n${impactedList}\n\nDeleting this key will automatically clear these SSH key references from the listed profiles and repository overrides while keeping the repositories themselves intact. Are you sure you want to delete both the private and public key files?`,
+          str`The SSH key "${key.name}" is currently referenced by:\n\n${impactedList}\n\nDeleting this key will automatically clear these SSH key references from the listed profiles and repository overrides while keeping the repositories themselves intact. Are you sure you want to delete both the private and public key files?\n\n${githubNote}`,
         )
       }
 
@@ -680,6 +982,163 @@ export class GnSshDialog extends LitElement {
     this.testHost = host
   }
 
+  // ========================================================================
+  // "Add to GitHub" — register a PUBLIC key (`.pub` content only) on one
+  // connected GitHub account per action. The private key is never read,
+  // displayed or transmitted by this flow.
+  // ========================================================================
+
+  /** `<key.name> (<hostname>)` from a `user@host` comment, else `<key.name> (Gitduda)`. */
+  private githubTitleSuffix(key: SshKey): string {
+    const match = /^[\w.-]+@([A-Za-z0-9][A-Za-z0-9-]*)$/.exec(key.comment ?? '')
+    return match ? match[1] : 'Gitduda'
+  }
+
+  private handleOpenAddToGitHub(key: SshKey): void {
+    if (this.addGitHubSubmitting || this.sshOauthPending) return
+    if (this.addGitHubKeyPath === key.path) {
+      this.addGitHubKeyPath = null
+      return
+    }
+    const accounts = this.githubAccounts
+    const preferred = accounts.find(status => status.state === 'ok') ?? accounts[0]
+    this.addGitHubKeyPath = key.path
+    this.addGitHubAccountId = preferred?.accountId ?? null
+    this.addGitHubTitle = `${key.name} (${this.githubTitleSuffix(key)})`
+    this.addGitHubError = null
+  }
+
+  private async handleAddToGitHubSubmit(key: SshKey): Promise<void> {
+    const status = this.githubAccounts.find(s => s.accountId === this.addGitHubAccountId)
+    if (!status || !key.publicKey) return
+    const title = this.addGitHubTitle.trim()
+    if (!title) return
+    const integration = getAccountsByType('github').find(a => a.id === status.accountId)
+    if (!integration) return
+
+    this.addGitHubSubmitting = true
+    this.addGitHubError = null
+    try {
+      const token = await credentialService.getFreshTokenForAccount(integration)
+      if (!token) {
+        this.updateGithubAccount(status.accountId, { state: 'disconnected', keys: null })
+        this.addGitHubError = msg('This account is disconnected — its token is missing. Reauthorize it (or re-add its token) and try again.')
+        return
+      }
+      // Re-check duplicates against the freshest list we have before sending.
+      if (status.keys && matchKeyInGitHub(key.publicKey, status.keys)) {
+        this.addGitHubError = msg('This key is already registered on the selected account.')
+        return
+      }
+      const result = await gitService.createGitHubSshKey(title, key.publicKey, token)
+      if (result.success && result.data) {
+        showToast(msg(str`Registered "${key.name}" on GitHub`), 'success')
+        this.addGitHubKeyPath = null
+        await this.refetchGithubAccountKeys(status.accountId)
+      } else {
+        this.addGitHubError = result.error?.message ?? msg('Failed to register the key on GitHub')
+        // A 401/403 from the write endpoint means the token lacks
+        // `write:public_key`: flip the account to "permission pending" so the
+        // panel offers the reauthorization / PAT guidance.
+        if ((result.error?.message ?? '').includes(GITHUB_SSH_PERMISSION_ERROR)) {
+          this.updateGithubAccount(status.accountId, { state: 'permission-pending' })
+        }
+      }
+    } catch (e) {
+      this.addGitHubError = e instanceof Error ? e.message : msg('Failed to register the key on GitHub')
+    } finally {
+      this.addGitHubSubmitting = false
+    }
+  }
+
+  /**
+   * Inline `write:public_key` reauthorization for the selected account. An
+   * existing `workflow` grant is preserved by re-requesting it, and the flow is
+   * tagged `source: 'ssh-dialog'` so the GitHub dialog ignores it entirely.
+   */
+  private async handleReauthorizeForSshKeys(): Promise<void> {
+    const status = this.githubAccounts.find(s => s.accountId === this.addGitHubAccountId)
+    if (!status || this.sshOauthPending) return
+    const clientId = oauthService.getClientId('github')
+    if (!clientId) {
+      this.addGitHubError = msg('GitHub OAuth is not configured, so this app cannot request SSH key access. Update the token manually with "write:public_key".')
+      return
+    }
+    const integration = getAccountsByType('github').find(a => a.id === status.accountId)
+    if (!integration) return
+
+    this.addGitHubError = null
+    let preserveWorkflowAccess = false
+    let knownUserId: number | null = null
+    const token = await credentialService.getFreshTokenForAccount(integration)
+    if (token) {
+      // Preserve an existing workflow grant so reauthorizing for SSH keys
+      // never silently drops it (GitHub returns the union of granted scopes).
+      const connection = await gitService.checkGitHubConnectionWithToken(token)
+      if (connection.success && connection.data?.connected) {
+        preserveWorkflowAccess = connection.data.scopes.includes('workflow')
+        knownUserId = connection.data.user?.id ?? null
+      }
+    }
+    this.sshReauthTarget = { accountId: status.accountId, knownUserId }
+    await oauthService.startOAuth('github', clientId, undefined, preserveWorkflowAccess, true, 'ssh-dialog')
+  }
+
+  private handleCancelSshOauth(): void {
+    oauthService.cancelOAuth('github')
+    this.sshReauthTarget = null
+    this.sshOauthState = null
+    this.addGitHubError = null
+  }
+
+  private async handleSshOAuthComplete(event: CustomEvent<{ provider: string; tokens: OAuthTokenResponse; source?: OAuthFlowSource }>): Promise<void> {
+    // Completions of flows started by another surface are not ours.
+    if (event.detail.source !== 'ssh-dialog' || event.detail.provider !== 'github') return
+    const target = this.sshReauthTarget
+    if (!target) return
+    this.sshReauthTarget = null
+
+    const { tokens } = event.detail
+    try {
+      const verify = await gitService.checkGitHubConnectionWithToken(tokens.accessToken)
+      if (!verify.success || !verify.data?.connected) {
+        this.sshOauthState = { status: 'idle' }
+        this.addGitHubError = verify.error?.message ?? msg('Failed to verify the reauthorized GitHub account.')
+        return
+      }
+      const grantedScopes = tokens.scope?.split(/[,\s]+/) ?? verify.data.scopes
+      if (!grantedScopes.includes('write:public_key')) {
+        this.sshOauthState = { status: 'idle' }
+        this.addGitHubError = msg('GitHub did not grant SSH key access. Sign in again and approve the SSH key permission.')
+        return
+      }
+      if (target.knownUserId !== null && verify.data.user?.id !== target.knownUserId) {
+        this.sshOauthState = { status: 'idle' }
+        this.addGitHubError = msg('You signed in with a different GitHub account. Sign in again with the account you are reauthorizing.')
+        return
+      }
+
+      await credentialService.storeAccountOAuthToken('github', target.accountId, tokens.accessToken, tokens.refreshToken, tokens.expiresIn)
+      if (verify.data.user) {
+        await unifiedProfileService.updateGlobalAccountCachedUser(target.accountId, {
+          username: verify.data.user.login,
+          displayName: verify.data.user.name ?? null,
+          email: verify.data.user.email ?? null,
+          avatarUrl: verify.data.user.avatarUrl ?? null,
+        })
+        unifiedProfileStore.getState().setAccountConnectionStatus(target.accountId, 'connected')
+      }
+      showToast(msg('GitHub account reauthorized for SSH keys'), 'success')
+      this.sshOauthState = { status: 'idle' }
+      this.addGitHubError = null
+      await this.refetchGithubAccountKeys(target.accountId)
+    } catch (e) {
+      this.sshOauthState = { status: 'idle' }
+      this.addGitHubError = e instanceof Error ? e.message : msg('Failed to reauthorize the GitHub account.')
+    }
+  }
+
+
   private handleTabKeyDown = (e: KeyboardEvent): void => {
     const tabIds: TabId[] = ['keys', 'generate', 'test']
     const currentIndex = tabIds.indexOf(this.activeTab)
@@ -704,6 +1163,116 @@ export class GnSshDialog extends LitElement {
       const btn = this.shadowRoot?.querySelector(`#ssh-tab-${nextTab}`) as HTMLElement | null
       btn?.focus()
     })
+  }
+
+  /** ssh-agent badge: unavailable wins over loaded/not-loaded. */
+  private renderAgentBadge(key: SshKey) {
+    if (!this.config?.sshAgentAvailable || this.agentKeysFailed) {
+      return html`<span class="key-badge muted">${msg('Agent unavailable')}</span>`
+    }
+    const loaded = key.fingerprint !== null && this.agentFingerprints.includes(key.fingerprint)
+    return loaded
+      ? html`<span class="key-badge success">${msg('Loaded in ssh-agent')}</span>`
+      : html`<span class="key-badge">${msg('Not loaded')}</span>`
+  }
+
+  /**
+   * GitHub badge per connected account. Omitted entirely while offline or
+   * without accounts; otherwise "registered on @login", "not registered", or
+   * "permission pending" when every eligible account lacks the scope.
+   */
+  private renderGithubBadge(key: SshKey) {
+    if (this.githubLookupBlocked || this.githubAccounts.length === 0) return ''
+    const registered = this.githubAccounts.filter(status => status.state === 'ok' && status.keys && matchKeyInGitHub(key.publicKey, status.keys))
+    if (registered.length > 0) {
+      return registered.map(status => html`<span class="key-badge success">${msg(str`GitHub: @${status.login ?? status.accountName}`)}</span>`)
+    }
+    if (this.githubAccounts.some(status => status.state === 'ok')) {
+      return html`<span class="key-badge">${msg('Not registered')}</span>`
+    }
+    if (this.githubAccounts.some(status => status.state === 'permission-pending')) {
+      return html`<span class="key-badge warning">${msg('Permission pending')}</span>`
+    }
+    return ''
+  }
+
+  private renderAddToGitHubPanel(key: SshKey) {
+    const selected = this.githubAccounts.find(status => status.accountId === this.addGitHubAccountId) ?? null
+    const duplicate = selected?.keys ? matchKeyInGitHub(key.publicKey, selected.keys) : null
+    const publicKeyAvailable = Boolean(key.publicKey)
+    const submitDisabled =
+      !selected ||
+      selected.state !== 'ok' ||
+      duplicate !== null ||
+      !publicKeyAvailable ||
+      !this.addGitHubTitle.trim() ||
+      this.addGitHubSubmitting ||
+      this.sshOauthPending
+    const needsReauthorize = selected !== null && (selected.state === 'permission-pending' || selected.state === 'disconnected') && selected.isOAuth
+
+    return html`
+      <div class="github-add-panel">
+        <div class="form-group">
+          <label for="ssh-github-account">${msg('GitHub account')}</label>
+          <select
+            id="ssh-github-account"
+            .value=${this.addGitHubAccountId ?? ''}
+            ?disabled=${this.sshOauthPending}
+            @change=${(e: Event) => {
+              this.addGitHubAccountId = (e.target as HTMLSelectElement).value || null
+              this.addGitHubError = null
+            }}
+          >
+            ${this.githubAccounts.map(status => html`<option value=${status.accountId} ?selected=${this.addGitHubAccountId === status.accountId}>${status.accountName}</option>`)}
+          </select>
+          <div class="hint">${msg('One account per registration — the key is sent only to the selected account')}</div>
+        </div>
+
+        <div class="form-group">
+          <label for="ssh-github-title">${msg('Title on GitHub')}</label>
+          <input id="ssh-github-title" type="text" .value=${this.addGitHubTitle} ?disabled=${this.sshOauthPending} @input=${(e: Event) => (this.addGitHubTitle = (e.target as HTMLInputElement).value)} />
+          <div class="hint">${msg('Shown next to the key on github.com — editable before sending')}</div>
+        </div>
+
+        ${!publicKeyAvailable ? html`<div class="inline-message warning">${msg('The public key file could not be read, so it cannot be registered on GitHub.')}</div>` : ''}
+        ${selected?.state === 'ok'
+          ? duplicate
+            ? html`<div class="inline-message info">${msg('Already registered on this account.')}</div>`
+            : html`<div class="inline-message info">${msg('Not registered on this account yet.')}</div>`
+          : ''}
+        ${selected?.state === 'permission-pending'
+          ? html`<div class="inline-message warning">
+              ${selected.isOAuth
+                ? msg('This account cannot manage SSH keys yet. Reauthorize it with the SSH key permission to continue.')
+                : msg(`This Personal Access Token cannot manage SSH keys. Edit it on github.com to include "Git SSH keys: Read and write" (fine-grained) or "write:public_key" (classic), then update the token in the GitHub account settings.`)}
+            </div>`
+          : ''}
+        ${selected?.state === 'disconnected'
+          ? html`<div class="inline-message warning">
+              ${selected.isOAuth
+                ? msg('This account is disconnected — its token is missing. Reauthorize it to reconnect.')
+                : msg('This account is disconnected — its Personal Access Token is missing. Re-add the token from the GitHub account settings.')}
+            </div>`
+          : ''}
+        ${selected?.state === 'checking' ? html`<div class="inline-message info">${msg('Checking this account…')}</div>` : ''}
+        ${selected?.state === 'error' ? html`<div class="inline-message info">${msg('Could not check this account — try again later.')}</div>` : ''}
+        ${this.addGitHubError ? html`<div class="inline-message error" role="alert">${this.addGitHubError}</div>` : ''}
+        ${this.sshOauthPending
+          ? html`<div class="inline-message info ssh-oauth-inline">
+              <span>${this.sshOauthState?.deviceUserCode ? msg(str`Enter this code on GitHub: ${this.sshOauthState.deviceUserCode}`) : msg('Waiting for a GitHub sign-in code…')}</span>
+              <button class="btn btn-sm" @click=${this.handleCancelSshOauth}>${msg('Cancel')}</button>
+            </div>`
+          : ''}
+
+        <div class="form-actions">
+          <button class="btn btn-secondary" ?disabled=${this.addGitHubSubmitting || this.sshOauthPending} @click=${() => (this.addGitHubKeyPath = null)}>${msg('Cancel')}</button>
+          ${needsReauthorize
+            ? html`<button class="btn btn-primary" ?disabled=${this.sshOauthPending || this.addGitHubSubmitting} @click=${() => this.handleReauthorizeForSshKeys()}>${msg('Reauthorize account for SSH keys')}</button>`
+            : ''}
+          <button class="btn btn-primary" ?disabled=${submitDisabled} @click=${() => this.handleAddToGitHubSubmit(key)}>${this.addGitHubSubmitting ? msg('Registering...') : msg('Register Key')}</button>
+        </div>
+      </div>
+    `
   }
 
   private renderKeysTab() {
@@ -740,6 +1309,9 @@ export class GnSshDialog extends LitElement {
                 </span>
                 <div class="key-actions">
                   <button class="btn btn-secondary btn-sm" title=${msg('Add key to ssh-agent')} ?disabled=${this.addingKey !== null} @click=${() => this.handleAddToAgent(key)}>${this.addingKey === key.path ? msg('Adding...') : msg('Add to ssh-agent')}</button>
+                  ${this.canUseGitHub && key.publicKey
+                    ? html`<button class="btn btn-secondary btn-sm" @click=${() => this.handleOpenAddToGitHub(key)}>${msg('Add to GitHub')}</button>`
+                    : ''}
                   <button class="btn-icon" title=${msg('Copy public key')} aria-label=${msg(str`Copy public key for ${key.name}`)} @click=${() => this.handleCopyPublicKey(key)}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
@@ -755,8 +1327,14 @@ export class GnSshDialog extends LitElement {
                   </button>
                 </div>
               </div>
+              <div class="key-badges">${this.renderAgentBadge(key)} ${this.renderGithubBadge(key)}</div>
+              <div class="key-paths">
+                <div class="key-path">${msg('Private key:')} <code>${key.path}</code></div>
+                <div class="key-path">${msg('Public key:')} <code>${key.publicPath}</code></div>
+              </div>
               ${key.fingerprint ? html`<span class="key-fingerprint">${key.fingerprint}</span>` : ''} ${key.comment ? html`<span class="key-comment">${key.comment}</span>` : ''}
               ${key.publicKey ? html`<div class="public-key-display">${key.publicKey}</div>` : ''}
+              ${this.addGitHubKeyPath === key.path ? this.renderAddToGitHubPanel(key) : ''}
             </div>
           `,
         )}
@@ -766,6 +1344,7 @@ export class GnSshDialog extends LitElement {
 
   private renderGenerateTab() {
     if (this.generatedKey) {
+      const generatedKey = this.generatedKey
       return html`
         <div class="test-result success">
           <div class="test-result-header success">
@@ -775,21 +1354,27 @@ export class GnSshDialog extends LitElement {
             </svg>
             ${msg('SSH Key Generated Successfully')}
           </div>
-          <p style="margin-bottom: var(--spacing-sm)">${msg(str`Your new ${this.generatedKey.keyType} key has been created at:`)}</p>
-          <code style="display: block; margin-bottom: var(--spacing-sm)"> ${this.generatedKey.path} </code>
+          <p style="margin-bottom: var(--spacing-sm)">${msg(str`Your new ${generatedKey.keyType} key has been created:`)}</p>
+          <div class="key-paths" style="margin-bottom: var(--spacing-sm)">
+            <div class="key-path">${msg('Private key:')} <code>${generatedKey.path}</code></div>
+            <div class="key-path">${msg('Public key:')} <code>${generatedKey.publicPath}</code></div>
+          </div>
           <p style="margin-bottom: var(--spacing-sm)">${msg('Public key:')}</p>
-          <div class="public-key-display">${this.generatedKey.publicKey}</div>
+          <div class="public-key-display">${generatedKey.publicKey ?? ''}</div>
           <div class="form-actions">
-            <button class="btn btn-secondary" @click=${() => this.handleCopyPublicKey(this.generatedKey!)}>
-              ${this.copiedKey === this.generatedKey.name ? msg('Copied!') : msg('Copy Public Key')}
+            ${this.canUseGitHub && generatedKey.publicKey
+              ? html`<button class="btn btn-secondary" ?disabled=${this.addGitHubSubmitting || this.sshOauthPending} @click=${() => this.handleOpenAddToGitHub(generatedKey)}>${msg('Add to GitHub')}</button>`
+              : ''}
+            <button class="btn btn-secondary" ?disabled=${this.addingKey !== null} @click=${() => this.handleAddToAgent(generatedKey)}>
+              ${this.addingKey === generatedKey.path ? msg('Adding...') : msg('Add to ssh-agent')}
             </button>
-            <button class="btn btn-secondary" ?disabled=${this.addingKey !== null} @click=${() => this.handleAddToAgent(this.generatedKey!)}>
-              ${this.addingKey === this.generatedKey.path ? msg('Adding...') : msg('Add to ssh-agent')}
+            <button class="btn btn-secondary" @click=${() => this.handleCopyPublicKey(generatedKey)}>
+              ${this.copiedKey === generatedKey.name ? msg('Copied!') : msg('Copy Public Key')}
             </button>
             <button
               class="btn btn-secondary"
               @click=${() => {
-                this.testKeyPath = this.generatedKey!.path
+                this.testKeyPath = generatedKey.path
                 this.switchTab('test')
               }}
             >
@@ -807,6 +1392,7 @@ export class GnSshDialog extends LitElement {
               ${msg('Generate Another')}
             </button>
           </div>
+          ${this.addGitHubKeyPath === generatedKey.path ? this.renderAddToGitHubPanel(generatedKey) : ''}
         </div>
       `
     }
@@ -823,9 +1409,9 @@ export class GnSshDialog extends LitElement {
       </div>
 
       <div class="form-group">
-        <label for="ssh-generate-email">${msg('Email')}</label>
-        <input id="ssh-generate-email" type="email" placeholder="you@example.com" .value=${this.generateEmail} @input=${(e: Event) => (this.generateEmail = (e.target as HTMLInputElement).value)} />
-        <div class="hint">${msg('Used as a comment to identify the key')}</div>
+        <label for="ssh-generate-email">${msg('Comment (optional)')}</label>
+        <input id="ssh-generate-email" type="text" placeholder="you@example.com" .value=${this.generateEmail} @input=${(e: Event) => (this.generateEmail = (e.target as HTMLInputElement).value)} />
+        <div class="hint">${msg('Pre-filled with your profile email; used to identify the key')}</div>
       </div>
 
       <div class="form-group">
@@ -837,12 +1423,15 @@ export class GnSshDialog extends LitElement {
       <div class="form-group">
         <label for="ssh-generate-passphrase">${msg('Passphrase (optional)')}</label>
         <input id="ssh-generate-passphrase" type="password" placeholder=${msg('Leave empty for no passphrase')} .value=${this.generatePassphrase} @input=${(e: Event) => (this.generatePassphrase = (e.target as HTMLInputElement).value)} />
-        <div class="hint">${msg('A passphrase adds extra security but requires entry on each use')}</div>
+        <div class="hint">${msg('Recommended — a passphrase protects the key if the file is ever copied')}</div>
       </div>
 
       <div class="form-actions">
-        <button class="btn btn-primary" ?disabled=${!this.generateEmail || this.generating} @click=${this.handleGenerateKey}>${this.generating ? msg('Generating...') : msg('Generate Key')}</button>
+        <button class="btn btn-primary" ?disabled=${this.generating} @click=${this.handleGenerateKey}>${this.generating ? msg('Generating...') : msg('Generate Key')}</button>
       </div>
+      ${!this.generating && !this.generatePassphrase
+        ? html`<div class="passphrase-warning">${msg('Generating without a passphrase — the key file will be unprotected if copied.')}</div>`
+        : ''}
     `
   }
 
