@@ -11,13 +11,33 @@ import { css, html, LitElement, nothing, type PropertyValues } from 'lit'
 import { customElement, property, query, state } from 'lit/decorators.js'
 import * as gitService from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
-import { attachTerminalSession, closeTerminalSession, createTerminalSession, fitTerminalSession, getTerminalSessions, subscribeTerminals, type TerminalSession } from '../../services/terminal.service.ts'
+import {
+  attachTerminalSession,
+  closeTerminalSession,
+  copyTerminalSelection,
+  createTerminalSession,
+  fitTerminalSession,
+  getTerminalSessions,
+  pasteClipboardIntoTerminal,
+  subscribeTerminals,
+  type TerminalSession,
+} from '../../services/terminal.service.ts'
 import { buttonStyles, sharedStyles } from '../../styles/shared-styles.ts'
 import { xtermStyles } from '../../styles/xterm-styles.ts'
+import { positionContextMenu } from '../../utils/context-menu-position.ts'
+import { isTopOverlay } from '../../utils/overlay-stack.ts'
 
 interface WorktreeOption {
   path: string
   label: string
+}
+
+interface TerminalContextMenuState {
+  visible: boolean
+  x: number
+  y: number
+  sessionKey: string | null
+  hasSelection: boolean
 }
 
 @customElement('gn-terminal-panel')
@@ -153,6 +173,34 @@ export class GnTerminalPanel extends LitElement {
         height: 100%;
       }
 
+      .terminal-context-menu {
+        position: fixed;
+        z-index: var(--z-dropdown, 100);
+        min-width: 140px;
+        padding: var(--spacing-xs) 0;
+        background: var(--color-bg-secondary);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        box-shadow: var(--shadow-lg);
+      }
+
+      .terminal-context-menu-item {
+        display: block;
+        width: 100%;
+        padding: var(--spacing-xs) var(--spacing-md);
+        border: none;
+        background: none;
+        color: var(--color-text-primary);
+        font-size: var(--font-size-sm);
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .terminal-context-menu-item:hover,
+      .terminal-context-menu-item:focus-visible {
+        background: var(--color-bg-hover);
+      }
+
       .empty-state {
         display: flex;
         flex-direction: column;
@@ -173,6 +221,13 @@ export class GnTerminalPanel extends LitElement {
   @state() private worktrees: WorktreeOption[] = []
   @state() private selectedCwd = ''
   @state() private creating = false
+  @state() private contextMenu: TerminalContextMenuState = {
+    visible: false,
+    x: 0,
+    y: 0,
+    sessionKey: null,
+    hasSelection: false,
+  }
 
   @query('.terminal-container') private container?: HTMLElement
 
@@ -186,16 +241,21 @@ export class GnTerminalPanel extends LitElement {
     super.connectedCallback()
     this.unsubscribe = subscribeTerminals(() => this.syncSessions())
     this.resizeObserver = new ResizeObserver(() => this.fitActive())
+    document.addEventListener('click', this.handleDocumentClick)
+    document.addEventListener('keydown', this.handleDocumentKeydown)
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback()
     this.unsubscribe?.()
     this.resizeObserver?.disconnect()
+    document.removeEventListener('click', this.handleDocumentClick)
+    document.removeEventListener('keydown', this.handleDocumentKeydown)
   }
 
   protected willUpdate(changed: PropertyValues<this>): void {
     if (changed.has('repositoryPath')) {
+      this.contextMenu = { ...this.contextMenu, visible: false }
       this.syncSessions()
       this.selectedCwd = this.repositoryPath
       void this.loadWorktrees()
@@ -218,6 +278,10 @@ export class GnTerminalPanel extends LitElement {
       if (active) {
         attachTerminalSession(active, this.container)
       }
+    }
+    if ((changed as Map<string, unknown>).has('contextMenu') && this.contextMenu.visible) {
+      const menu = this.renderRoot.querySelector<HTMLElement>('.terminal-context-menu')
+      if (menu) positionContextMenu(menu, this.contextMenu.x, this.contextMenu.y)
     }
   }
 
@@ -286,6 +350,7 @@ export class GnTerminalPanel extends LitElement {
   }
 
   private selectTab(key: string): void {
+    this.contextMenu = { ...this.contextMenu, visible: false }
     this.activeKey = key
     // Focus after the session has been attached by updated().
     void this.updateComplete.then(() => this.activeSession?.term.focus())
@@ -293,11 +358,78 @@ export class GnTerminalPanel extends LitElement {
 
   private async closeTab(e: Event, key: string): Promise<void> {
     e.stopPropagation()
+    this.contextMenu = { ...this.contextMenu, visible: false }
     await closeTerminalSession(key)
   }
 
   private handleClose(): void {
+    this.contextMenu = { ...this.contextMenu, visible: false }
     this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }))
+  }
+
+  private handleDocumentClick = (): void => {
+    if (this.contextMenu.visible) {
+      this.contextMenu = { ...this.contextMenu, visible: false }
+    }
+  }
+
+  private handleDocumentKeydown = (event: KeyboardEvent): void => {
+    if (!isTopOverlay(this)) return
+    if (event.key === 'Escape' && this.contextMenu.visible) {
+      this.contextMenu = { ...this.contextMenu, visible: false }
+    }
+  }
+
+  private handleTerminalContextMenu(event: MouseEvent): void {
+    const session = this.activeSession
+    if (!session) return
+
+    event.preventDefault()
+    event.stopPropagation()
+    this.contextMenu = {
+      visible: true,
+      x: event.clientX,
+      y: event.clientY,
+      sessionKey: session.key,
+      hasSelection: session.term.hasSelection(),
+    }
+    void this.updateComplete.then(() => {
+      this.renderRoot.querySelector<HTMLButtonElement>('.terminal-context-menu-item')?.focus()
+    })
+  }
+
+  private handleContextMenuKeydown(event: KeyboardEvent): void {
+    const items = Array.from(this.renderRoot.querySelectorAll<HTMLButtonElement>('.terminal-context-menu-item'))
+    const currentIndex = items.indexOf(event.target as HTMLButtonElement)
+
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const delta = event.key === 'ArrowDown' ? 1 : -1
+      items[(currentIndex + delta + items.length) % items.length]?.focus()
+    } else if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      this.contextMenu = { ...this.contextMenu, visible: false }
+      this.activeSession?.term.focus()
+    }
+  }
+
+  private contextMenuSession(): TerminalSession | undefined {
+    return this.sessions.find(session => session.key === this.contextMenu.sessionKey)
+  }
+
+  private handleContextCopy(): void {
+    const session = this.contextMenuSession()
+    this.contextMenu = { ...this.contextMenu, visible: false }
+    if (!session) return
+    void copyTerminalSelection(session).finally(() => session.term.focus())
+  }
+
+  private handleContextPaste(): void {
+    const session = this.contextMenuSession()
+    this.contextMenu = { ...this.contextMenu, visible: false }
+    if (!session) return
+    void pasteClipboardIntoTerminal(session).finally(() => session.term.focus())
   }
 
   private async handleOpenExternalTerminal(): Promise<void> {
@@ -307,6 +439,16 @@ export class GnTerminalPanel extends LitElement {
     if (!result.success) {
       showToast(result.error?.message ?? 'Failed to open terminal', 'error')
     }
+  }
+
+  private renderContextMenu() {
+    if (!this.contextMenu.visible) return nothing
+    return html`
+      <div class="terminal-context-menu" role="menu" aria-label="Terminal actions" @click=${(event: Event) => event.stopPropagation()} @keydown=${(event: KeyboardEvent) => this.handleContextMenuKeydown(event)}>
+        ${this.contextMenu.hasSelection ? html`<button class="terminal-context-menu-item copy-terminal-selection" role="menuitem" @click=${this.handleContextCopy}>Copy</button>` : nothing}
+        <button class="terminal-context-menu-item paste-into-terminal" role="menuitem" @click=${this.handleContextPaste}>Paste</button>
+      </div>
+    `
   }
 
   private renderCwdPicker() {
@@ -368,7 +510,7 @@ export class GnTerminalPanel extends LitElement {
       <div class="body">
         ${
           this.activeSession
-            ? html`<div class="terminal-container" role="tabpanel"></div>`
+            ? html`<div class="terminal-container" role="tabpanel" @contextmenu=${this.handleTerminalContextMenu}></div>`
             : html`
                 <div class="empty-state">
                   <span>No terminals open</span>
@@ -377,6 +519,7 @@ export class GnTerminalPanel extends LitElement {
               `
         }
       </div>
+      ${this.renderContextMenu()}
     `
   }
 }

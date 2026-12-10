@@ -56,13 +56,19 @@ describe('keyboard.service inside the embedded terminal', () => {
   it('leaves Ctrl combos to the shell', () => {
     register('test-reflog', 'r')
     register('test-left', 'b')
+    register('test-copy', 'c')
+    register('test-paste', 'v')
 
     const r = typeIn(helper, { key: 'r', ctrlKey: true })
     const b = typeIn(helper, { key: 'b', ctrlKey: true })
+    const c = typeIn(helper, { key: 'c', ctrlKey: true })
+    const v = typeIn(helper, { key: 'v', ctrlKey: true })
 
     expect(fired).to.be.empty
     expect(r.defaultPrevented, 'the shell must receive Ctrl+R').to.be.false
     expect(b.defaultPrevented).to.be.false
+    expect(c.defaultPrevented).to.be.false
+    expect(v.defaultPrevented).to.be.false
   })
 
   it('still runs the shortcut that toggles the terminal', () => {

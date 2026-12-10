@@ -65,6 +65,71 @@ test.describe('Embedded terminal', () => {
     expect(await isAppDialogOpen(page, 'reflog')).toBe(false)
   })
 
+  test('Ctrl+C without a selection sends SIGINT to the shell', async ({ page }) => {
+    await openViaCommandPalette(page, 'Toggle Terminal')
+    await expect(panel(page).locator('.xterm')).toBeVisible()
+    await waitForCommand(page, 'pty_spawn')
+    await panel(page).locator('.xterm').click()
+
+    await page.keyboard.press('Control+c')
+
+    await expect.poll(async () => (await findCommand(page, 'pty_write')).map(c => (c.args as { data: string }).data)).toContain('\x03')
+  })
+
+  test('copies a selection with Ctrl+C and pastes with Ctrl+V', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await openViaCommandPalette(page, 'Toggle Terminal')
+    await expect(panel(page).locator('.xterm')).toBeVisible()
+    await waitForCommand(page, 'pty_spawn')
+    await panel(page).evaluate(el => {
+      const terminalPanel = el as unknown as {
+        activeSession: { term: { hasSelection: () => boolean; getSelection: () => string } }
+      }
+      terminalPanel.activeSession.term.hasSelection = () => true
+      terminalPanel.activeSession.term.getSelection = () => 'selected terminal output'
+    })
+    await panel(page).locator('.xterm').click()
+
+    await page.keyboard.press('Control+c')
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('selected terminal output')
+    expect(await findCommand(page, 'pty_write')).toHaveLength(0)
+
+    await panel(page).evaluate(async el => {
+      const terminalPanel = el as unknown as {
+        activeSession: { term: { hasSelection: () => boolean } }
+      }
+      terminalPanel.activeSession.term.hasSelection = () => false
+      await navigator.clipboard.writeText('git status\r\n')
+    })
+    await page.keyboard.press('Control+v')
+
+    await expect.poll(async () => (await findCommand(page, 'pty_write')).map(c => (c.args as { data: string }).data).join('')).toContain('git status')
+  })
+
+  test('right-click menu copies and pastes terminal text', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await openViaCommandPalette(page, 'Toggle Terminal')
+    await expect(panel(page).locator('.xterm')).toBeVisible()
+    await waitForCommand(page, 'pty_spawn')
+    await panel(page).evaluate(el => {
+      const terminalPanel = el as unknown as {
+        activeSession: { term: { hasSelection: () => boolean; getSelection: () => string } }
+      }
+      terminalPanel.activeSession.term.hasSelection = () => true
+      terminalPanel.activeSession.term.getSelection = () => 'menu selection'
+    })
+
+    await panel(page).locator('.terminal-container').click({ button: 'right' })
+    await expect(panel(page).getByRole('menu', { name: 'Terminal actions' })).toBeVisible()
+    await panel(page).getByRole('menuitem', { name: 'Copy' }).click()
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('menu selection')
+
+    await page.evaluate(() => navigator.clipboard.writeText('menu paste'))
+    await panel(page).locator('.terminal-container').click({ button: 'right' })
+    await panel(page).getByRole('menuitem', { name: 'Paste' }).click()
+    await expect.poll(async () => (await findCommand(page, 'pty_write')).map(c => (c.args as { data: string }).data).join('')).toContain('menu paste')
+  })
+
   test('the process exiting is shown on the tab and in the terminal', async ({ page }) => {
     await openViaCommandPalette(page, 'Toggle Terminal')
     await waitForCommand(page, 'pty_spawn')

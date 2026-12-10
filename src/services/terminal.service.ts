@@ -15,6 +15,8 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import { repositoryStore } from '../stores/repository.store.ts'
+import { copyToClipboard } from './git/ai-workspace.ts'
+import { showToast } from './notification.service.ts'
 import { invokeCommand } from './tauri-api.ts'
 
 export type TerminalStatus = 'starting' | 'running' | 'exited' | 'failed'
@@ -82,9 +84,82 @@ let keyCounter = 0
 let eventUnlisteners: UnlistenFn[] = []
 let eventsStarting: Promise<void> | null = null
 let unsubscribeRepos: (() => void) | null = null
+const CLIPBOARD_READ_TIMEOUT_MS = 2000
 
 function notify(): void {
   for (const listener of listeners) listener()
+}
+
+function isPrimaryClipboardShortcut(event: KeyboardEvent): boolean {
+  return (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
+}
+
+/** Handle copy/paste before xterm or global shortcuts process the key. */
+export function handleTerminalClipboardKeyEvent(session: TerminalSession, event: KeyboardEvent): boolean {
+  if (event.type !== 'keydown' || !isPrimaryClipboardShortcut(event)) return true
+
+  const key = event.key.toLowerCase()
+  if (key === 'c' && session.term.hasSelection()) {
+    event.preventDefault()
+    event.stopPropagation()
+    void copyTerminalSelection(session)
+    return false
+  }
+  if (key === 'v') {
+    event.preventDefault()
+    event.stopPropagation()
+    void pasteClipboardIntoTerminal(session)
+    return false
+  }
+  return true
+}
+
+/** Copy the active xterm selection to the system clipboard. */
+export async function copyTerminalSelection(session: TerminalSession): Promise<boolean> {
+  if (!session.term.hasSelection()) return false
+  const selection = session.term.getSelection()
+  if (!selection) return false
+
+  const result = await copyToClipboard(selection)
+  if (!result.success) {
+    showToast(result.error?.message ?? 'Failed to copy terminal selection', 'error')
+    return false
+  }
+  return true
+}
+
+/** Read the system clipboard and paste it through xterm's paste pipeline. */
+export async function pasteClipboardIntoTerminal(session: TerminalSession): Promise<boolean> {
+  if (session.status !== 'running' || session.ptyId === null) {
+    showToast('The terminal is not running', 'error')
+    return false
+  }
+  if (typeof navigator === 'undefined' || !navigator.clipboard?.readText) {
+    showToast('Clipboard access is not available', 'error')
+    return false
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const text = await Promise.race<string | undefined>([
+      navigator.clipboard.readText(),
+      new Promise<undefined>(resolve => {
+        timer = setTimeout(() => resolve(undefined), CLIPBOARD_READ_TIMEOUT_MS)
+      }),
+    ])
+    if (text === undefined) {
+      showToast('Timed out while reading the clipboard', 'error')
+      return false
+    }
+    session.term.paste(text)
+    return true
+  } catch (error) {
+    const detail = error instanceof Error ? `: ${error.message}` : ''
+    showToast(`Failed to paste into terminal${detail}`, 'error')
+    return false
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
 }
 
 /** Subscribe to session list / status changes. Returns an unsubscribe. */
@@ -223,6 +298,7 @@ export async function createTerminalSession(options: CreateTerminalOptions): Pro
   sessions.push(session)
   notify()
 
+  term.attachCustomKeyEventHandler(event => handleTerminalClipboardKeyEvent(session, event))
   term.onData(data => {
     if (session.status !== 'running' || session.ptyId === null) return
     void invokeCommand<void>('pty_write', { id: session.ptyId, data })

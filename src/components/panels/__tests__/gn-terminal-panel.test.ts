@@ -16,6 +16,8 @@ let spawnError: string | null = null
 let openTerminalError: string | null = null
 let nextPtyId = 1
 let cbId = 0
+let clipboardText = ''
+const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
 
 const mockInvoke: MockInvoke = (command, args) => {
   invokeCalls.push({ command, args })
@@ -85,6 +87,17 @@ describe('gn-terminal-panel', () => {
     spawnError = null
     openTerminalError = null
     nextPtyId = 1
+    clipboardText = ''
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        readText: () => Promise.resolve(clipboardText),
+        writeText: (text: string) => {
+          clipboardText = text
+          return Promise.resolve()
+        },
+      },
+    })
     uiStore.setState({ toasts: [] })
     openRepos(REPO, '/repo/other')
   })
@@ -92,6 +105,14 @@ describe('gn-terminal-panel', () => {
   afterEach(() => {
     resetTerminalsForTests()
     openRepos()
+  })
+
+  after(() => {
+    if (originalClipboard) {
+      Object.defineProperty(navigator, 'clipboard', originalClipboard)
+    } else {
+      delete (navigator as { clipboard?: Clipboard }).clipboard
+    }
   })
 
   it('starts a first terminal in the repository root when opened', async () => {
@@ -226,6 +247,55 @@ describe('gn-terminal-panel', () => {
     panel.shadowRoot!.querySelector<HTMLButtonElement>('.close-panel-btn')!.click()
     expect(closed).to.be.true
     expect(calls('pty_kill')).to.have.length(0)
+  })
+
+  it('opens a terminal menu with Paste but not Copy when nothing is selected', async () => {
+    const panel = await renderPanel()
+    await waitUntil(() => tabs(panel).length === 1)
+    const container = panel.shadowRoot!.querySelector<HTMLElement>('.terminal-container')!
+
+    container.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true, clientX: 40, clientY: 60 }))
+    await panel.updateComplete
+
+    expect(panel.shadowRoot!.querySelector('.terminal-context-menu')).to.exist
+    expect(panel.shadowRoot!.querySelector('.copy-terminal-selection')).to.be.null
+    expect(panel.shadowRoot!.querySelector('.paste-into-terminal')?.textContent).to.equal('Paste')
+  })
+
+  it('copies selected terminal text from the context menu', async () => {
+    const panel = await renderPanel()
+    await waitUntil(() => tabs(panel).length === 1)
+    const [session] = getTerminalSessions(REPO)
+    session.term.hasSelection = () => true
+    session.term.getSelection = () => 'right-click copy'
+    const container = panel.shadowRoot!.querySelector<HTMLElement>('.terminal-container')!
+
+    container.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true }))
+    await panel.updateComplete
+    panel.shadowRoot!.querySelector<HTMLButtonElement>('.copy-terminal-selection')!.click()
+
+    await waitUntil(() => clipboardText === 'right-click copy')
+    expect(panel.shadowRoot!.querySelector('.terminal-context-menu')).to.be.null
+    expect(calls('pty_write')).to.have.length(0)
+  })
+
+  it('pastes into the terminal from the context menu', async () => {
+    const panel = await renderPanel()
+    await waitUntil(() => tabs(panel).length === 1)
+    clipboardText = 'echo pasted'
+    const container = panel.shadowRoot!.querySelector<HTMLElement>('.terminal-container')!
+
+    container.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true }))
+    await panel.updateComplete
+    panel.shadowRoot!.querySelector<HTMLButtonElement>('.paste-into-terminal')!.click()
+
+    await waitUntil(() => calls('pty_write').length > 0, 'paste did not reach the PTY')
+    expect(
+      calls('pty_write')
+        .map(c => (c.args as { data: string }).data)
+        .join(''),
+    ).to.equal('echo pasted')
+    expect(panel.shadowRoot!.querySelector('.terminal-context-menu')).to.be.null
   })
 
   it('opens an external terminal via icon button with tooltip and reports errors', async () => {

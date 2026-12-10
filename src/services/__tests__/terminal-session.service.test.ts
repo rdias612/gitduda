@@ -1,6 +1,6 @@
 import { expect, waitUntil } from '@open-wc/testing'
 import { repositoryStore, type OpenRepository } from '../../stores/repository.store.ts'
-import { attachTerminalSession, closeTerminalSession, createTerminalSession, getTerminalSessions, handlePtyExit, handlePtyOutput, resetTerminalsForTests, subscribeTerminals } from '../terminal.service.ts'
+import { attachTerminalSession, closeTerminalSession, createTerminalSession, getTerminalSessions, handlePtyExit, handlePtyOutput, handleTerminalClipboardKeyEvent, resetTerminalsForTests, subscribeTerminals } from '../terminal.service.ts'
 
 // Mock the Tauri IPC bridge before importing anything that reaches for it.
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
@@ -9,6 +9,8 @@ let spawnResult: unknown = null
 let spawnError: string | null = null
 let nextPtyId = 1
 let cbId = 0
+let clipboardText = ''
+const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
 
 const tauriInternals: { invoke: MockInvoke; transformCallback: () => number } = {
   invoke: (command: string, args?: unknown) => {
@@ -66,12 +68,31 @@ describe('terminal.service', () => {
     spawnResult = null
     spawnError = null
     nextPtyId = 1
+    clipboardText = ''
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        readText: () => Promise.resolve(clipboardText),
+        writeText: (text: string) => {
+          clipboardText = text
+          return Promise.resolve()
+        },
+      },
+    })
     openRepos('/repo/a', '/repo/b')
   })
 
   afterEach(() => {
     resetTerminalsForTests()
     openRepos()
+  })
+
+  after(() => {
+    if (originalClipboard) {
+      Object.defineProperty(navigator, 'clipboard', originalClipboard)
+    } else {
+      delete (navigator as { clipboard?: Clipboard }).clipboard
+    }
   })
 
   it('spawns a PTY in the repository root with camelCase options', async () => {
@@ -158,6 +179,44 @@ describe('terminal.service', () => {
     handlePtyExit({ id: session.ptyId!, exitCode: 0 })
     session.term.input('x')
     expect(calls('pty_write')).to.have.length(1)
+  })
+
+  it('copies a selected terminal range for Ctrl+C instead of sending SIGINT', async () => {
+    const session = await createTerminalSession({ repoPath: '/repo/a' })
+    session.term.hasSelection = () => true
+    session.term.getSelection = () => 'selected output'
+    const event = new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true, cancelable: true, composed: true })
+
+    expect(handleTerminalClipboardKeyEvent(session, event)).to.be.false
+    expect(event.defaultPrevented).to.be.true
+    await waitUntil(() => clipboardText === 'selected output')
+    expect(calls('pty_write')).to.have.length(0)
+  })
+
+  it('leaves Ctrl+C to xterm when there is no selection', async () => {
+    const session = await createTerminalSession({ repoPath: '/repo/a' })
+    const event = new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', ctrlKey: true, bubbles: true, cancelable: true, composed: true })
+
+    expect(handleTerminalClipboardKeyEvent(session, event)).to.be.true
+    expect(event.defaultPrevented).to.be.false
+
+    session.term.input('\x03')
+    expect(calls('pty_write')[0].args).to.deep.equal({ id: session.ptyId, data: '\x03' })
+  })
+
+  it('pastes clipboard text through xterm for Ctrl+V', async () => {
+    const session = await createTerminalSession({ repoPath: '/repo/a' })
+    clipboardText = 'git status\r\n'
+    const event = new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, bubbles: true, cancelable: true, composed: true })
+
+    expect(handleTerminalClipboardKeyEvent(session, event)).to.be.false
+    expect(event.defaultPrevented).to.be.true
+    await waitUntil(() => calls('pty_write').length > 0, 'clipboard was not pasted')
+    expect(
+      calls('pty_write')
+        .map(c => (c.args as { data: string }).data)
+        .join(''),
+    ).to.contain('git status')
   })
 
   it('kills a running session when it is closed', async () => {
