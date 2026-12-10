@@ -1051,6 +1051,76 @@ export class RepositoryHealthDialogPage extends BaseDialog {
 }
 
 /**
+ * Repository Authentication & SSH Dialog Page Object
+ */
+export class RepoAuthDialogPage extends BaseDialog {
+  readonly modal: Locator
+  readonly sshKeyManagementButton: Locator
+  readonly manageKeysLink: Locator
+  readonly refreshButton: Locator
+  readonly searchInput: Locator
+  readonly profileSelect: Locator
+  readonly policySelect: Locator
+  readonly sshKeySelect: Locator
+  readonly saveChangesButton: Locator
+  readonly discardChangesButton: Locator
+  readonly testSshButton: Locator
+  readonly repoItems: Locator
+
+  constructor(page: Page) {
+    super(page, 'gn-repo-auth-dialog gn-modal[open]')
+    this.modal = page.locator('gn-repo-auth-dialog gn-modal')
+    this.closeButton = this.modal.locator('.close-btn[aria-label="Close"]')
+    this.sshKeyManagementButton = page.locator('gn-repo-auth-dialog').getByRole('button', { name: 'SSH Key Management' }).first()
+    this.manageKeysLink = page.locator('gn-repo-auth-dialog .manage-ssh-keys-link')
+    this.refreshButton = page.locator('gn-repo-auth-dialog').getByRole('button', { name: 'Refresh' })
+    this.searchInput = page.locator('gn-repo-auth-dialog .search-input')
+    this.profileSelect = page.locator('gn-repo-auth-dialog .profile-select')
+    this.policySelect = page.locator('gn-repo-auth-dialog .policy-select')
+    this.sshKeySelect = page.locator('gn-repo-auth-dialog .ssh-key-select')
+    this.saveChangesButton = page.locator('gn-repo-auth-dialog .save-changes-btn')
+    this.discardChangesButton = page.locator('gn-repo-auth-dialog .discard-changes-btn')
+    this.testSshButton = page.locator('gn-repo-auth-dialog .test-ssh-btn')
+    this.repoItems = page.locator('gn-repo-auth-dialog .repo-list-item')
+  }
+}
+
+/**
+ * SSH Key Management Dialog Page Object
+ */
+export class SshDialogPage extends BaseDialog {
+  readonly modal: Locator
+  readonly backButton: Locator
+  readonly tablist: Locator
+  readonly keysTab: Locator
+  readonly generateTab: Locator
+  readonly testTab: Locator
+  readonly generateEmailInput: Locator
+  readonly generateFilenameInput: Locator
+  readonly generateButton: Locator
+  readonly testHostInput: Locator
+  readonly testIdentityKeySelect: Locator
+  readonly testConnectionButton: Locator
+
+  constructor(page: Page) {
+    super(page, 'gn-ssh-dialog gn-modal[open]')
+    this.modal = page.locator('gn-ssh-dialog gn-modal')
+    this.backButton = this.modal.getByRole('button', { name: 'Back' })
+    this.closeButton = this.modal.locator('.close-btn[aria-label="Close"]')
+    this.tablist = page.locator('gn-ssh-dialog').getByRole('tablist', { name: 'SSH Key Management' })
+    this.keysTab = page.locator('gn-ssh-dialog #ssh-tab-keys')
+    this.generateTab = page.locator('gn-ssh-dialog #ssh-tab-generate')
+    this.testTab = page.locator('gn-ssh-dialog #ssh-tab-test')
+    this.generateEmailInput = page.locator('gn-ssh-dialog #ssh-generate-email')
+    this.generateFilenameInput = page.locator('gn-ssh-dialog #ssh-generate-filename')
+    this.generateButton = page.locator('gn-ssh-dialog').getByRole('button', { name: 'Generate Key', exact: true })
+    this.testHostInput = page.locator('gn-ssh-dialog #ssh-test-host')
+    this.testIdentityKeySelect = page.locator('gn-ssh-dialog #ssh-test-identity-key')
+    this.testConnectionButton = page.locator('gn-ssh-dialog').getByRole('button', { name: 'Test Connection', exact: true })
+  }
+}
+
+/**
  * Dialogs Page Object - Factory for all dialogs
  */
 export class DialogsPage {
@@ -1122,5 +1192,13 @@ export class DialogsPage {
 
   get repositoryHealth(): RepositoryHealthDialogPage {
     return new RepositoryHealthDialogPage(this.page)
+  }
+
+  get repoAuth(): RepoAuthDialogPage {
+    return new RepoAuthDialogPage(this.page)
+  }
+
+  get ssh(): SshDialogPage {
+    return new SshDialogPage(this.page)
   }
 }

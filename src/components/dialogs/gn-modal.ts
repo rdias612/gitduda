@@ -166,6 +166,8 @@ export class GnModal extends LitElement {
     if (!isTopOverlay(this)) return
 
     if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopImmediatePropagation()
       this.close()
     }
 
