@@ -2,6 +2,7 @@
  * Pure helper utilities for Repository Authentication & SSH management.
  */
 
+import { msg, str } from '@lit/localize'
 import type { RegisteredRemoteAuthSummary, RegisteredRepositoryAuthSummary } from '../services/unified-profile.service.ts'
 import type { RemoteTransportPolicy, RepoTransportOverride, UnifiedProfile } from '../types/unified-profile.types.ts'
 import { samePath } from './path-compare.ts'
@@ -131,29 +132,29 @@ export function isHttpsForced(
 export function getAuthBadge(remote: RegisteredRemoteAuthSummary): AuthBadge {
   if (remote.blockingError) {
     return {
-      label: remote.effectiveTransport === 'https' ? 'HTTPS · Blocked' : 'SSH · Blocked',
+      label: remote.effectiveTransport === 'https' ? msg('HTTPS · Blocked') : msg('SSH · Blocked'),
       cssClass: 'error',
     }
   }
 
   switch (remote.credentialSource) {
     case 'repo-override-key':
-      return { label: 'SSH · Repo Key', cssClass: 'ssh' }
+      return { label: msg('SSH · Repo Key'), cssClass: 'ssh' }
     case 'profile-ssh-key':
-      return { label: 'SSH · Profile Key', cssClass: 'ssh' }
+      return { label: msg('SSH · Profile Key'), cssClass: 'ssh' }
     case 'ssh-config':
-      return { label: 'SSH · ~/.ssh/config', cssClass: 'ssh' }
+      return { label: msg('SSH · ~/.ssh/config'), cssClass: 'ssh' }
     case 'ssh-agent':
-      return { label: 'SSH · Agent', cssClass: 'ssh' }
+      return { label: msg('SSH · Agent'), cssClass: 'ssh' }
     case 'default-key':
-      return { label: 'SSH · Default Key', cssClass: 'ssh' }
+      return { label: msg('SSH · Default Key'), cssClass: 'ssh' }
     case 'manual-core-ssh-command':
-      return { label: 'SSH · Manual', cssClass: 'ssh' }
+      return { label: msg('SSH · Manual'), cssClass: 'ssh' }
     case 'https-profile-token':
-      return { label: 'HTTPS · Profile', cssClass: 'https' }
+      return { label: msg('HTTPS · Profile'), cssClass: 'https' }
     default:
       return {
-        label: remote.protocol === 'ssh' ? 'SSH · Unconfigured' : remote.protocol === 'https' ? 'HTTPS · No Token' : 'Other',
+        label: remote.protocol === 'ssh' ? msg('SSH · Unconfigured') : remote.protocol === 'https' ? msg('HTTPS · No Token') : msg('Other'),
         cssClass: 'warn',
       }
   }
@@ -161,41 +162,41 @@ export function getAuthBadge(remote: RegisteredRemoteAuthSummary): AuthBadge {
 
 export function getRepoSummaryBadge(repo: RegisteredRepositoryAuthSummary): AuthBadge {
   if (!repo.existsOnDisk) {
-    return { label: 'Missing', cssClass: 'error' }
+    return { label: msg('Missing'), cssClass: 'error' }
   }
   if (!repo.isValidRepo) {
-    return { label: 'Invalid Repo', cssClass: 'warn' }
+    return { label: msg('Invalid Repo'), cssClass: 'warn' }
   }
   if (repo.error) {
-    return { label: 'Error', cssClass: 'error' }
+    return { label: msg('Error'), cssClass: 'error' }
   }
   if (repo.remotes.length === 0) {
-    return { label: 'No Remotes', cssClass: 'warn' }
+    return { label: msg('No Remotes'), cssClass: 'warn' }
   }
   const targetRemote = repo.remotes.find(r => Boolean(r.blockingError)) ?? repo.remotes[0]
   return getAuthBadge(targetRemote)
 }
 
 export function describeInheritedOrigin(repo: RegisteredRepositoryAuthSummary | undefined): string {
-  if (!repo) return 'profile or system defaults'
+  if (!repo) return msg('profile or system defaults')
   const primary = repo.remotes[0]
   if (!primary) {
-    return repo.effectiveProfileName ? `profile "${repo.effectiveProfileName}"` : 'system SSH defaults'
+    return repo.effectiveProfileName ? msg(str`profile "${repo.effectiveProfileName}"`) : msg('system SSH defaults')
   }
   switch (primary.credentialSource) {
     case 'profile-ssh-key':
-      return repo.effectiveProfileName ? `profile "${repo.effectiveProfileName}" SSH key` : 'profile SSH key'
+      return repo.effectiveProfileName ? msg(str`profile "${repo.effectiveProfileName}" SSH key`) : msg('profile SSH key')
     case 'https-profile-token':
-      return repo.effectiveProfileName ? `profile "${repo.effectiveProfileName}" HTTPS token` : 'profile HTTPS token'
+      return repo.effectiveProfileName ? msg(str`profile "${repo.effectiveProfileName}" HTTPS token`) : msg('profile HTTPS token')
     case 'ssh-config':
       return '~/.ssh/config'
     case 'ssh-agent':
       return 'ssh-agent'
     case 'default-key':
-      return 'default ~/.ssh key'
+      return msg('default ~/.ssh key')
     case 'manual-core-ssh-command':
       return 'core.sshCommand / GIT_SSH_COMMAND'
     default:
-      return repo.effectiveProfileName ? `profile "${repo.effectiveProfileName}" or system defaults` : 'system defaults'
+      return repo.effectiveProfileName ? msg(str`profile "${repo.effectiveProfileName}" or system defaults`) : msg('system defaults')
   }
 }

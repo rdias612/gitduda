@@ -17,9 +17,12 @@ call site is here, and nothing else in `src/` has one.
 - `src/app-shell.ts` — repository view tabs and headings, the Settings and About modal titles, and the update confirmation dialog.
 - `src/components/dialogs/gn-about-dialog.ts` — application description, version label, and update check status and action.
 - `src/components/dialogs/gn-clone-dialog.ts` — the recursive submodule clone option.
+- `src/components/dialogs/gn-modal.ts` — modal back and close accessible labels.
+- `src/components/dialogs/gn-repo-auth-dialog.ts` — repository authentication and SSH inspector, controls, conversion previews, status messages, and accessible labels.
 - `src/components/dialogs/gn-settings-dialog.ts` — everything the dialog
   renders (section titles, setting names and descriptions, options, buttons,
   status text) plus the language picker's own error toast.
+- `src/components/dialogs/gn-ssh-dialog.ts` — SSH key management tabs, key generation, connection testing, confirmations, and status banners.
 - `src/components/dialogs/gn-sync-refs-dialog.ts` — branch and tag sync
   previews, risk warnings, and confirmation controls.
 - `src/components/dialogs/gn-tag-delete-dialog.ts` — local and remote tag deletion confirmations.
@@ -38,6 +41,7 @@ call site is here, and nothing else in `src/` has one.
   palette names (`getGraphColorSchemes()`), both built where the setting lives
   rather than frozen into a module-level constant at the startup locale.
 - `src/utils/remote-availability.ts` — the tooltip for operations without a configured remote.
+- `src/utils/repo-auth-utils.ts` — repository authentication badges and inherited credential origin descriptions.
 - `src/utils/format.ts` — relative timestamps.
 - `src/utils/avatar-policy.ts` — why the avatar setting is unavailable when a
   security setting has turned it off.

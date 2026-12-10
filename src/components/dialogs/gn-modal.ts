@@ -3,12 +3,14 @@
  * Provides a reusable modal overlay with customizable content
  */
 
+import { localized, msg } from '@lit/localize'
 import { css, html, LitElement, type PropertyValues } from 'lit'
 import { customElement, property } from 'lit/decorators.js'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import { containsDeepActiveElement, deepActiveElement } from '../../utils/focus.ts'
 import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
 
+@localized()
 @customElement('gn-modal')
 export class GnModal extends LitElement {
   static styles = [
@@ -306,7 +308,7 @@ export class GnModal extends LitElement {
             ${
               this.backButton
                 ? html`
-                    <button class="close-btn" @click=${this.close} aria-label="Back" title="Back">
+                    <button class="close-btn" @click=${this.close} aria-label=${msg('Back')} title=${msg('Back')}>
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <polyline points="15 18 9 12 15 6"></polyline>
                       </svg>
@@ -321,7 +323,7 @@ export class GnModal extends LitElement {
             ${
               this.showClose && !this.backButton
                 ? html`
-                    <button class="close-btn" @click=${this.close} aria-label="Close">
+                    <button class="close-btn" @click=${this.close} aria-label=${msg('Close')}>
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <line x1="18" y1="6" x2="6" y2="18"></line>
                         <line x1="6" y1="6" x2="18" y2="18"></line>

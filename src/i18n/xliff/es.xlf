@@ -1728,6 +1728,846 @@
   <source>Repository Authentication</source>
   <target>Autenticación de repositorios</target>
 </trans-unit>
+<trans-unit id="sc16e00a7a8b2fde2">
+  <source>Back</source>
+  <target>Atrás</target>
+</trans-unit>
+<trans-unit id="s5787e20cab57b383">
+  <source>Unknown error</source>
+  <target>Error desconocido</target>
+</trans-unit>
+<trans-unit id="sba2bb12a84e692bf">
+  <source>Failed to copy to clipboard: <x id="0" equiv-text="${reason}"/></source>
+  <target>No se pudo copiar al portapapeles: <x id="0" equiv-text="${reason}"/></target>
+</trans-unit>
+<trans-unit id="sc42b9e6cb833144e">
+  <source>SSH connection succeeded</source>
+  <target>Conexión SSH exitosa</target>
+</trans-unit>
+<trans-unit id="s7550058b21146ea8">
+  <source>SSH connection failed</source>
+  <target>Error en la conexión SSH</target>
+</trans-unit>
+<trans-unit id="sd9889ec79177dee7">
+  <source>testing draft key</source>
+  <target>probando clave en borrador</target>
+</trans-unit>
+<trans-unit id="s910f3e8442e39dab">
+  <source>as <x id="0" equiv-text="${testResult.username}"/></source>
+  <target>como <x id="0" equiv-text="${testResult.username}"/></target>
+</trans-unit>
+<trans-unit id="s23f908848a1e5d59">
+  <source>Failed to inspect repository authentication</source>
+  <target>No se pudo inspeccionar la autenticación del repositorio</target>
+</trans-unit>
+<trans-unit id="s0e7fad780e3d35f8">
+  <source>Saved authentication settings for <x id="0" equiv-text="${repo.name}"/></source>
+  <target>Configuración de autenticación guardada para <x id="0" equiv-text="${repo.name}"/></target>
+</trans-unit>
+<trans-unit id="saa9fca30cb47d53d">
+  <source>Failed to save authentication settings: <x id="0" equiv-text="${reason}"/></source>
+  <target>No se pudo guardar la configuración de autenticación: <x id="0" equiv-text="${reason}"/></target>
+</trans-unit>
+<trans-unit id="sb58028ea4531399a">
+  <source>Repository SSH key override cleared (files in ~/.ssh were not modified). Now inheriting from <x id="0" equiv-text="${inheritedOrigin}"/>.</source>
+  <target>Se borró la clave SSH anulada del repositorio (no se modificaron los archivos en ~/.ssh). Ahora se hereda de <x id="0" equiv-text="${inheritedOrigin}"/>.</target>
+</trans-unit>
+<trans-unit id="sc93da77a5f402aa9">
+  <source>Removed repository SSH key override for <x id="0" equiv-text="${repo.name}"/></source>
+  <target>Se eliminó la clave SSH anulada del repositorio para <x id="0" equiv-text="${repo.name}"/></target>
+</trans-unit>
+<trans-unit id="sc7a9636f4da3eca4">
+  <source>Failed to remove repository SSH key: <x id="0" equiv-text="${reason}"/></source>
+  <target>No se pudo eliminar la clave SSH del repositorio: <x id="0" equiv-text="${reason}"/></target>
+</trans-unit>
+<trans-unit id="s4f695cb164cccbeb">
+  <source>Settings saved, but failed to convert remote "<x id="0" equiv-text="${preview.remoteName}"/>": <x id="1" equiv-text="${reason}"/></source>
+  <target>Configuración guardada, pero no se pudo convertir el remoto «<x id="0" equiv-text="${preview.remoteName}"/>»: <x id="1" equiv-text="${reason}"/></target>
+</trans-unit>
+<trans-unit id="s18a8f84811cd8443">
+  <source>Saved settings and converted "<x id="0" equiv-text="${preview.remoteName}"/>" to <x id="1" equiv-text="${protocolLabel}"/></source>
+  <target>Configuración guardada y remoto «<x id="0" equiv-text="${preview.remoteName}"/>» convertido a <x id="1" equiv-text="${protocolLabel}"/></target>
+</trans-unit>
+<trans-unit id="s3699c9b4f53c93de">
+  <source>Failed to save and convert remote: <x id="0" equiv-text="${reason}"/></source>
+  <target>No se pudo guardar y convertir el remoto: <x id="0" equiv-text="${reason}"/></target>
+</trans-unit>
+<trans-unit id="sfd0668a2125c96ee">
+  <source>SSH connection test failed</source>
+  <target>Falló la prueba de conexión SSH</target>
+</trans-unit>
+<trans-unit id="s198912030e28be84">
+  <source>No stale profile assignments or transport overrides found for missing repositories.</source>
+  <target>No se encontraron asignaciones de perfil ni anulaciones de transporte obsoletas para repositorios ausentes.</target>
+</trans-unit>
+<trans-unit id="sfade806fe7242b41">
+  <source>Profile assignments (<x id="0" equiv-text="${preview.staleAssignmentPaths.length}"/>):
+<x id="1" equiv-text="${assignmentList}"/></source>
+  <target>Asignaciones de perfil (<x id="0" equiv-text="${preview.staleAssignmentPaths.length}"/>):
+<x id="1" equiv-text="${assignmentList}"/></target>
+</trans-unit>
+<trans-unit id="sb3bbf3faa1335ef4">
+  <source>Transport overrides (<x id="0" equiv-text="${preview.staleOverridePaths.length}"/>):
+<x id="1" equiv-text="${overrideList}"/></source>
+  <target>Anulaciones de transporte (<x id="0" equiv-text="${preview.staleOverridePaths.length}"/>):
+<x id="1" equiv-text="${overrideList}"/></target>
+</trans-unit>
+<trans-unit id="s44dc9e79ab29c865">
+  <source>Remove 1 stale mapping for repositories missing on disk?
+
+<x id="0" equiv-text="${detailsText}"/></source>
+  <target>¿Eliminar 1 asignación obsoleta para repositorios ausentes en el disco?
+
+<x id="0" equiv-text="${detailsText}"/></target>
+</trans-unit>
+<trans-unit id="s84b570913118dad5">
+  <source>Remove <x id="0" equiv-text="${uniquePaths.length}"/> stale mappings for repositories missing on disk?
+
+<x id="1" equiv-text="${detailsText}"/></source>
+  <target>¿Eliminar <x id="0" equiv-text="${uniquePaths.length}"/> asignaciones obsoletas para repositorios ausentes en el disco?
+
+<x id="1" equiv-text="${detailsText}"/></target>
+</trans-unit>
+<trans-unit id="sdeee6b73e93fa699">
+  <source>Clean Up Stale Repository Mappings</source>
+  <target>Limpiar asignaciones obsoletas de repositorios</target>
+</trans-unit>
+<trans-unit id="s523ba442dce4067c">
+  <source>Cleaned up 1 stale repository mapping</source>
+  <target>Se limpió 1 asignación obsoleta de repositorio</target>
+</trans-unit>
+<trans-unit id="saa0748fb58e612a4">
+  <source>Cleaned up <x id="0" equiv-text="${result.removedCount}"/> stale repository mappings</source>
+  <target>Se limpiaron <x id="0" equiv-text="${result.removedCount}"/> asignaciones obsoletas de repositorios</target>
+</trans-unit>
+<trans-unit id="s8556d3a5a1bd181d">
+  <source>Failed to clean up stale mappings: <x id="0" equiv-text="${reason}"/></source>
+  <target>No se pudieron limpiar las asignaciones obsoletas: <x id="0" equiv-text="${reason}"/></target>
+</trans-unit>
+<trans-unit id="s102a3cbfd38b7adc">
+  <source>Copy SSH key path</source>
+  <target>Copiar ruta de la clave SSH</target>
+</trans-unit>
+<trans-unit id="sf4de3bfbfaca12e5">
+  <source>Copied</source>
+  <target>Copiado</target>
+</trans-unit>
+<trans-unit id="s79eae632dd0a7cfe">
+  <source>Profile: <x id="0" equiv-text="${repo.effectiveProfileName}"/></source>
+  <target>Perfil: <x id="0" equiv-text="${repo.effectiveProfileName}"/></target>
+</trans-unit>
+<trans-unit id="s440a209e9a4b8753">
+  <source>Profiles &amp; Accounts…</source>
+  <target>Perfiles y cuentas…</target>
+</trans-unit>
+<trans-unit id="s1860bcdb04293521">
+  <source>No profile assigned</source>
+  <target>Sin perfil asignado</target>
+</trans-unit>
+<trans-unit id="sf49632f2eb74b929">
+  <source>Explicit</source>
+  <target>Explícita</target>
+</trans-unit>
+<trans-unit id="sf6e901daa377d79c">
+  <source>Repo Override Key</source>
+  <target>Clave anulada del repositorio</target>
+</trans-unit>
+<trans-unit id="s544887b9d1302a44">
+  <source>Inherited from profile <x id="0" equiv-text="${profileName}"/></source>
+  <target>Heredada del perfil <x id="0" equiv-text="${profileName}"/></target>
+</trans-unit>
+<trans-unit id="s1ed1083d6ebeb7d8">
+  <source>System: ~/.ssh/config</source>
+  <target>Sistema: ~/.ssh/config</target>
+</trans-unit>
+<trans-unit id="s7eaa6b2a85141478">
+  <source>System: ssh-agent</source>
+  <target>Sistema: ssh-agent</target>
+</trans-unit>
+<trans-unit id="sc5e6fa22ab4aba68">
+  <source>System: default key</source>
+  <target>Sistema: clave predeterminada</target>
+</trans-unit>
+<trans-unit id="sf96c6b31cfe64dbe">
+  <source>System: core.sshCommand</source>
+  <target>Sistema: core.sshCommand</target>
+</trans-unit>
+<trans-unit id="s837b00a6567d8192">
+  <source>System Fallback</source>
+  <target>Respaldo del sistema</target>
+</trans-unit>
+<trans-unit id="sce22e61b01c621c3">
+  <source>No active credential resolved</source>
+  <target>No se resolvió ninguna credencial activa</target>
+</trans-unit>
+<trans-unit id="sdfdbab6a7c178819">
+  <source>Host: <x id="0" equiv-text="${remote.sshHostDetails.alias}"/></source>
+  <target>Host: <x id="0" equiv-text="${remote.sshHostDetails.alias}"/></target>
+</trans-unit>
+<trans-unit id="sc7a196a689d53f24">
+  <source>(empty URL)</source>
+  <target>(URL vacía)</target>
+</trans-unit>
+<trans-unit id="sbde697c82bd4cd6d">
+  <source>Separate push URL</source>
+  <target>URL de push separada</target>
+</trans-unit>
+<trans-unit id="se965ccbccf13964c">
+  <source>Preview Conversion to SSH</source>
+  <target>Vista previa de conversión a SSH</target>
+</trans-unit>
+<trans-unit id="sf7071c0831dbd449">
+  <source>Testing SSH...</source>
+  <target>Probando SSH...</target>
+</trans-unit>
+<trans-unit id="s4a83ab99cdd47127">
+  <source>Test SSH</source>
+  <target>Probar SSH</target>
+</trans-unit>
+<trans-unit id="sdb127be19df1d217">
+  <source>→ SSH</source>
+  <target>→ SSH</target>
+</trans-unit>
+<trans-unit id="s3d900767bae720e4">
+  <source>→ HTTPS</source>
+  <target>→ HTTPS</target>
+</trans-unit>
+<trans-unit id="scd7e78d2c72c5b3b">
+  <source>Repository directory does not exist on disk.</source>
+  <target>El directorio del repositorio no existe en el disco.</target>
+</trans-unit>
+<trans-unit id="s55b5ef3db8efb3ea">
+  <source>Directory is not a valid Git repository.</source>
+  <target>El directorio no es un repositorio Git válido.</target>
+</trans-unit>
+<trans-unit id="s362a6fa118a77adc">
+  <source>No remote configured</source>
+  <target>No hay ningún remoto configurado</target>
+</trans-unit>
+<trans-unit id="sb89b436c1f4d6c61">
+  <source>Remotes (<x id="0" equiv-text="${repo.remotes.length}"/>)</source>
+  <target>Remotos (<x id="0" equiv-text="${repo.remotes.length}"/>)</target>
+</trans-unit>
+<trans-unit id="sebe8acffc20e8444">
+  <source>+1 additional remote</source>
+  <target>+1 remoto adicional</target>
+</trans-unit>
+<trans-unit id="sa05047dc9cd1fc3e">
+  <source>+<x id="0" equiv-text="${extraRemotes.length}"/> additional remotes</source>
+  <target>+<x id="0" equiv-text="${extraRemotes.length}"/> remotos adicionales</target>
+</trans-unit>
+<trans-unit id="s682d546797443008">
+  <source>Auto-detect (pending)</source>
+  <target>Detección automática (pendiente)</target>
+</trans-unit>
+<trans-unit id="s0e9a594df3885853">
+  <source>No profile</source>
+  <target>Sin perfil</target>
+</trans-unit>
+<trans-unit id="s6e6e4d288ea76fc4">
+  <source>Unsaved changes</source>
+  <target>Cambios sin guardar</target>
+</trans-unit>
+<trans-unit id="s00a84204340a1db4">
+  <source>Selected</source>
+  <target>Seleccionado</target>
+</trans-unit>
+<trans-unit id="s14664c70d997b6d4">
+  <source>Disabled because Transport Policy forces Profile HTTPS.</source>
+  <target>Deshabilitado porque la política de transporte fuerza HTTPS del perfil.</target>
+</trans-unit>
+<trans-unit id="sd5e0f3f646c8bca8">
+  <source>Disabled because profile "<x id="0" equiv-text="${profileName}"/>" uses Profile HTTPS.</source>
+  <target>Deshabilitado porque el perfil «<x id="0" equiv-text="${profileName}"/>» usa HTTPS del perfil.</target>
+</trans-unit>
+<trans-unit id="sc48cb27b1cbc3b81">
+  <source>using <x id="0" equiv-text="${repo.effectiveProfileName}"/></source>
+  <target>usando <x id="0" equiv-text="${repo.effectiveProfileName}"/></target>
+</trans-unit>
+<trans-unit id="sb9d71edaf7aacf84">
+  <source>automatic</source>
+  <target>automático</target>
+</trans-unit>
+<trans-unit id="sf808079f1bf68830">
+  <source>Identity &amp; Profile</source>
+  <target>Identidad y perfil</target>
+</trans-unit>
+<trans-unit id="s2657e365a043edcd">
+  <source>Missing on disk</source>
+  <target>Ausente en el disco</target>
+</trans-unit>
+<trans-unit id="s7e2d0803d675860b">
+  <source>Not a Git repository</source>
+  <target>No es un repositorio Git</target>
+</trans-unit>
+<trans-unit id="s5f07ab1c7f8b8398">
+  <source>Assigned Profile</source>
+  <target>Perfil asignado</target>
+</trans-unit>
+<trans-unit id="s2728d6a3538e9851">
+  <source>Assigned profile for <x id="0" equiv-text="${repo.name}"/></source>
+  <target>Perfil asignado para <x id="0" equiv-text="${repo.name}"/></target>
+</trans-unit>
+<trans-unit id="s5121ce1c3d7420db">
+  <source>Auto-detect (<x id="0" equiv-text="${autoDetectDetail}"/>)</source>
+  <target>Detección automática (<x id="0" equiv-text="${autoDetectDetail}"/>)</target>
+</trans-unit>
+<trans-unit id="sa26dc0b5a9b7f923">
+  <source>Inspection error: <x id="0" equiv-text="${repo.error}"/></source>
+  <target>Error de inspección: <x id="0" equiv-text="${repo.error}"/></target>
+</trans-unit>
+<trans-unit id="sca815009009ef14a">
+  <source>Effective Authentication</source>
+  <target>Autenticación efectiva</target>
+</trans-unit>
+<trans-unit id="s2a3500105527ae38">
+  <source>Transport Policy</source>
+  <target>Política de transporte</target>
+</trans-unit>
+<trans-unit id="sb19a9db0913b2a71">
+  <source>Transport policy for <x id="0" equiv-text="${repo.name}"/></source>
+  <target>Política de transporte para <x id="0" equiv-text="${repo.name}"/></target>
+</trans-unit>
+<trans-unit id="s11debe35670a1935">
+  <source>Inherit from Profile</source>
+  <target>Heredar del perfil</target>
+</trans-unit>
+<trans-unit id="sc6bdda67be94664d">
+  <source>Auto (SSH → Profile HTTPS)</source>
+  <target>Automático (SSH → HTTPS del perfil)</target>
+</trans-unit>
+<trans-unit id="s8c7123e15ca42083">
+  <source>SSH Only (Fail-Closed)</source>
+  <target>Solo SSH (estricto)</target>
+</trans-unit>
+<trans-unit id="s650ff69f87f7b058">
+  <source>Force Profile HTTPS</source>
+  <target>Forzar HTTPS del perfil</target>
+</trans-unit>
+<trans-unit id="s41e841eab88133c2">
+  <source>Repository SSH Key (~/.ssh)</source>
+  <target>Clave SSH del repositorio (~/.ssh)</target>
+</trans-unit>
+<trans-unit id="s385d3b109fbe60f4">
+  <source>Generate or manage keys…</source>
+  <target>Generar o gestionar claves…</target>
+</trans-unit>
+<trans-unit id="sb5b045f83a48f87d">
+  <source>Repository SSH key for <x id="0" equiv-text="${repo.name}"/></source>
+  <target>Clave SSH del repositorio para <x id="0" equiv-text="${repo.name}"/></target>
+</trans-unit>
+<trans-unit id="s37e63b1c3d3b5be4">
+  <source>Inherit from Profile / System default</source>
+  <target>Heredar del perfil / valor predeterminado del sistema</target>
+</trans-unit>
+<trans-unit id="s897414226e7b5235">
+  <source>Use <x id="0" equiv-text="${suggestedKey.name}"/> in this repository</source>
+  <target>Usar <x id="0" equiv-text="${suggestedKey.name}"/> en este repositorio</target>
+</trans-unit>
+<trans-unit id="sc509b640a8c2e3ea">
+  <source>Clear repository SSH key override without deleting files in ~/.ssh</source>
+  <target>Borrar la clave SSH anulada del repositorio sin eliminar los archivos en ~/.ssh</target>
+</trans-unit>
+<trans-unit id="s6210b400a0196334">
+  <source>Removing...</source>
+  <target>Eliminando...</target>
+</trans-unit>
+<trans-unit id="s895dfd2d980c9462">
+  <source>Remove Repo SSH Key</source>
+  <target>Quitar clave SSH del repo</target>
+</trans-unit>
+<trans-unit id="s82d2266777e1dff6">
+  <source>Remotes &amp; Conversion</source>
+  <target>Remotos y conversión</target>
+</trans-unit>
+<trans-unit id="sab19963ecf9e14c2">
+  <source>Remote "<x id="0" equiv-text="${conversionPreview.remoteName}"/>" uses HTTPS while SSH is selected or required. Convert fetch URL to SSH?</source>
+  <target>El remoto «<x id="0" equiv-text="${conversionPreview.remoteName}"/>» usa HTTPS mientras SSH está seleccionado o requerido. ¿Convertir la URL de fetch a SSH?</target>
+</trans-unit>
+<trans-unit id="s5476c4985b49ad7c">
+  <source>Convert remote "<x id="0" equiv-text="${conversionPreview.remoteName}"/>" fetch URL to HTTPS?</source>
+  <target>¿Convertir la URL de fetch del remoto «<x id="0" equiv-text="${conversionPreview.remoteName}"/>» a HTTPS?</target>
+</trans-unit>
+<trans-unit id="sab173329cb39629b">
+  <source>From: <x id="0" equiv-text="${conversionPreview.fromUrl}"/></source>
+  <target>De: <x id="0" equiv-text="${conversionPreview.fromUrl}"/></target>
+</trans-unit>
+<trans-unit id="s3d4aefe2d1b5f170">
+  <source>To: <x id="0" equiv-text="${conversionPreview.toUrl}"/></source>
+  <target>A: <x id="0" equiv-text="${conversionPreview.toUrl}"/></target>
+</trans-unit>
+<trans-unit id="s21f5db35ffcd4d58">
+  <source>Uses Profile SSH host alias: <x id="0" equiv-text="${conversionPreview.profileSshHostAlias}"/></source>
+  <target>Usa el alias de host SSH del perfil: <x id="0" equiv-text="${conversionPreview.profileSshHostAlias}"/></target>
+</trans-unit>
+<trans-unit id="sb8217520815a6f7d">
+  <source>Separate push URL will be preserved (<x id="0" equiv-text="${conversionPreview.pushUrl}"/>).</source>
+  <target>Se conservará la URL de push separada (<x id="0" equiv-text="${conversionPreview.pushUrl}"/>).</target>
+</trans-unit>
+<trans-unit id="sb28062947e158e2a">
+  <source>Separate push URL will be preserved.</source>
+  <target>Se conservará la URL de push separada.</target>
+</trans-unit>
+<trans-unit id="sd1964fa8b0e8ec56">
+  <source>Converting...</source>
+  <target>Convirtiendo...</target>
+</trans-unit>
+<trans-unit id="s3902973e5ee597ec">
+  <source>Save &amp; Convert Remote to SSH</source>
+  <target>Guardar y convertir remoto a SSH</target>
+</trans-unit>
+<trans-unit id="s4cce81af97244dbf">
+  <source>Save &amp; Convert Remote to HTTPS</source>
+  <target>Guardar y convertir remoto a HTTPS</target>
+</trans-unit>
+<trans-unit id="sce2f5229108aa92f">
+  <source>Copy SSH test result</source>
+  <target>Copiar resultado de la prueba SSH</target>
+</trans-unit>
+<trans-unit id="sb260d0b2e4c2d635">
+  <source>Copied Public Key</source>
+  <target>Clave pública copiada</target>
+</trans-unit>
+<trans-unit id="s9464e69c931c2be4">
+  <source>Open in SSH Key Management</source>
+  <target>Abrir en Gestión de claves SSH</target>
+</trans-unit>
+<trans-unit id="sc00a88b90cd60661">
+  <source>Discard</source>
+  <target>Descartar</target>
+</trans-unit>
+<trans-unit id="s717d4a2cd3f7d66f">
+  <source>Saving...</source>
+  <target>Guardando...</target>
+</trans-unit>
+<trans-unit id="s031945e67717bf79">
+  <source>Save Changes</source>
+  <target>Guardar cambios</target>
+</trans-unit>
+<trans-unit id="s06397e6046212ecc">
+  <source>Inspecting repository authentication settings...</source>
+  <target>Inspeccionando la configuración de autenticación de los repositorios...</target>
+</trans-unit>
+<trans-unit id="s5a9b1434c5ad232e">
+  <source>No registered repositories found yet.</source>
+  <target>Aún no se encontraron repositorios registrados.</target>
+</trans-unit>
+<trans-unit id="s92555ba29dafab05">
+  <source>Open or clone a repository to manage per-repository SSH keys, transport policies, and profile authentication here.</source>
+  <target>Abre o clona un repositorio para gestionar aquí las claves SSH por repositorio, políticas de transporte y autenticación de perfiles.</target>
+</trans-unit>
+<trans-unit id="sc5011c8d13f4427c">
+  <source>1 registered repository is missing on disk.</source>
+  <target>1 repositorio registrado falta en el disco.</target>
+</trans-unit>
+<trans-unit id="s7f97cd58219b5885">
+  <source><x id="0" equiv-text="${missingCount}"/> registered repositories are missing on disk.</source>
+  <target><x id="0" equiv-text="${missingCount}"/> repositorios registrados faltan en el disco.</target>
+</trans-unit>
+<trans-unit id="s188f93f2069794d7">
+  <source>Cleaning Up...</source>
+  <target>Limpiando...</target>
+</trans-unit>
+<trans-unit id="sad4796908023eecd">
+  <source>Preview &amp; Clean Up</source>
+  <target>Vista previa y limpieza</target>
+</trans-unit>
+<trans-unit id="sec6420b4c0c52800">
+  <source>No repositories match the current search or filter.</source>
+  <target>Ningún repositorio coincide con la búsqueda o el filtro actual.</target>
+</trans-unit>
+<trans-unit id="s533291cfab68a4a9">
+  <source>Clear Filters</source>
+  <target>Limpiar filtros</target>
+</trans-unit>
+<trans-unit id="sda09fa7b127764af">
+  <source>Registered repositories</source>
+  <target>Repositorios registrados</target>
+</trans-unit>
+<trans-unit id="s2832806b18df824f">
+  <source>Repository Authentication &amp; SSH</source>
+  <target>Autenticación de repositorios y SSH</target>
+</trans-unit>
+<trans-unit id="scbb536767b1bb9fa">
+  <source>Refreshing...</source>
+  <target>Actualizando...</target>
+</trans-unit>
+<trans-unit id="scacd2bd12aca18fc">
+  <source>Manage per-repository profiles, transport policies, SSH key overrides, and remote URL conversions</source>
+  <target>Gestiona perfiles por repositorio, políticas de transporte, anulaciones de claves SSH y conversiones de URL remotas</target>
+</trans-unit>
+<trans-unit id="s3903bcf5ec191eb0">
+  <source>Search repositories by name, path, or remote URL</source>
+  <target>Buscar repositorios por nombre, ruta o URL remota</target>
+</trans-unit>
+<trans-unit id="s5c1643aab94c3816">
+  <source>Search repositories by name, path, or remote URL...</source>
+  <target>Buscar repositorios por nombre, ruta o URL remota...</target>
+</trans-unit>
+<trans-unit id="sf61be79957b2f04d">
+  <source>All (<x id="0" equiv-text="${this.repositories.length}"/>)</source>
+  <target>Todos (<x id="0" equiv-text="${this.repositories.length}"/>)</target>
+</trans-unit>
+<trans-unit id="s832de49047b10c8d">
+  <source>Issues / Missing (<x id="0" equiv-text="${issuesCount}"/>)</source>
+  <target>Problemas / Ausentes (<x id="0" equiv-text="${issuesCount}"/>)</target>
+</trans-unit>
+<trans-unit id="s83ddc7c4f0eb3644">
+  <source>Issues / Missing</source>
+  <target>Problemas / Ausentes</target>
+</trans-unit>
+<trans-unit id="s8b543d28d27ec4e3">
+  <source>1 SSH key discovered in ~/.ssh</source>
+  <target>1 clave SSH encontrada en ~/.ssh</target>
+</trans-unit>
+<trans-unit id="sda69a3afd5a10b8b">
+  <source><x id="0" equiv-text="${this.sshKeys.length}"/> SSH keys discovered in ~/.ssh</source>
+  <target><x id="0" equiv-text="${this.sshKeys.length}"/> claves SSH encontradas en ~/.ssh</target>
+</trans-unit>
+<trans-unit id="sf971d264be7acbdb">
+  <source>Failed to load SSH configuration</source>
+  <target>No se pudo cargar la configuración SSH</target>
+</trans-unit>
+<trans-unit id="s07f0d4fb61e5e3eb">
+  <source>Failed to load SSH keys</source>
+  <target>No se pudieron cargar las claves SSH</target>
+</trans-unit>
+<trans-unit id="s5ba9b6f425f4fdab">
+  <source>Failed to load SSH data</source>
+  <target>No se pudieron cargar los datos SSH</target>
+</trans-unit>
+<trans-unit id="sc668963b3e5f4ab7">
+  <source>Failed to generate key</source>
+  <target>No se pudo generar la clave</target>
+</trans-unit>
+<trans-unit id="s28fc2a0a7a38ac1d">
+  <source>Failed to test connection</source>
+  <target>No se pudo probar la conexión</target>
+</trans-unit>
+<trans-unit id="s59bd3c23f58b0539">
+  <source>Failed to copy to clipboard</source>
+  <target>No se pudo copiar al portapapeles</target>
+</trans-unit>
+<trans-unit id="sc32384b19ad2641a">
+  <source>Loaded "<x id="0" equiv-text="${key.name}"/>" into ssh-agent</source>
+  <target>Se cargó «<x id="0" equiv-text="${key.name}"/>» en ssh-agent</target>
+</trans-unit>
+<trans-unit id="sbf153e35832691ef">
+  <source>Failed to load "<x id="0" equiv-text="${key.name}"/>" into ssh-agent</source>
+  <target>No se pudo cargar «<x id="0" equiv-text="${key.name}"/>» en ssh-agent</target>
+</trans-unit>
+<trans-unit id="sd986f756f7dffd6b">
+  <source>Are you sure you want to delete the SSH key "<x id="0" equiv-text="${key.name}"/>"?
+
+This will delete both the private and public key files.</source>
+  <target>¿Seguro que quieres eliminar la clave SSH «<x id="0" equiv-text="${key.name}"/>»?
+
+Esto eliminará tanto el archivo de clave privada como el de clave pública.</target>
+</trans-unit>
+<trans-unit id="s63dfc88e9dab443c">
+  <source>Profiles:
+- <x id="0" equiv-text="${profileList}"/></source>
+  <target>Perfiles:
+- <x id="0" equiv-text="${profileList}"/></target>
+</trans-unit>
+<trans-unit id="sd9dc35d52b077b3e">
+  <source>Repositories:
+- <x id="0" equiv-text="${repoList}"/></source>
+  <target>Repositorios:
+- <x id="0" equiv-text="${repoList}"/></target>
+</trans-unit>
+<trans-unit id="s4ad57e9b091ca14f">
+  <source>The SSH key "<x id="0" equiv-text="${key.name}"/>" is currently referenced by:
+
+<x id="1" equiv-text="${impactedList}"/>
+
+Deleting this key will automatically clear these SSH key references from the listed profiles and repository overrides while keeping the repositories themselves intact. Are you sure you want to delete both the private and public key files?</source>
+  <target>La clave SSH «<x id="0" equiv-text="${key.name}"/>» está referenciada actualmente por:
+
+<x id="1" equiv-text="${impactedList}"/>
+
+Al eliminar esta clave, se borrarán automáticamente estas referencias de clave SSH de los perfiles y anulaciones de repositorio listados, manteniendo intactos los repositorios. ¿Seguro que quieres eliminar ambos archivos de clave privada y pública?</target>
+</trans-unit>
+<trans-unit id="s66b9ac99df60bfa3">
+  <source>Delete SSH Key</source>
+  <target>Eliminar clave SSH</target>
+</trans-unit>
+<trans-unit id="sb8ce508cc30075fd">
+  <source>Deleted SSH key "<x id="0" equiv-text="${key.name}"/>"</source>
+  <target>Clave SSH «<x id="0" equiv-text="${key.name}"/>» eliminada</target>
+</trans-unit>
+<trans-unit id="s3f998caa37a64103">
+  <source>Failed to delete key</source>
+  <target>No se pudo eliminar la clave</target>
+</trans-unit>
+<trans-unit id="s82eadb313246a267">
+  <source>Loading SSH keys...</source>
+  <target>Cargando claves SSH...</target>
+</trans-unit>
+<trans-unit id="s5d7306b6c7e74585">
+  <source>No SSH keys found in <x id="0" equiv-text="${sshDir}"/></source>
+  <target>No se encontraron claves SSH en <x id="0" equiv-text="${sshDir}"/></target>
+</trans-unit>
+<trans-unit id="sf21e97506590f2ff">
+  <source>Generate New Key</source>
+  <target>Generar nueva clave</target>
+</trans-unit>
+<trans-unit id="s0fbde2075af5c15e">
+  <source>Add key to ssh-agent</source>
+  <target>Agregar clave a ssh-agent</target>
+</trans-unit>
+<trans-unit id="s16a24e14fe11d2fa">
+  <source>Adding...</source>
+  <target>Agregando...</target>
+</trans-unit>
+<trans-unit id="s8cf40b538ed99f3b">
+  <source>Add to ssh-agent</source>
+  <target>Agregar a ssh-agent</target>
+</trans-unit>
+<trans-unit id="sbc40bdb09644924e">
+  <source>Copy public key</source>
+  <target>Copiar clave pública</target>
+</trans-unit>
+<trans-unit id="sd8816ba48ae8377f">
+  <source>Copy public key for <x id="0" equiv-text="${key.name}"/></source>
+  <target>Copiar clave pública para <x id="0" equiv-text="${key.name}"/></target>
+</trans-unit>
+<trans-unit id="sdfb2b12b255de30c">
+  <source>Copied!</source>
+  <target>¡Copiado!</target>
+</trans-unit>
+<trans-unit id="s9c0aca1551241c65">
+  <source>Delete key</source>
+  <target>Eliminar clave</target>
+</trans-unit>
+<trans-unit id="sdb2846a53c638313">
+  <source>Delete key <x id="0" equiv-text="${key.name}"/></source>
+  <target>Eliminar clave <x id="0" equiv-text="${key.name}"/></target>
+</trans-unit>
+<trans-unit id="s5b3c4e7271b75e2c">
+  <source>SSH Key Generated Successfully</source>
+  <target>Clave SSH generada correctamente</target>
+</trans-unit>
+<trans-unit id="s447d044b67d6937c">
+  <source>Your new <x id="0" equiv-text="${this.generatedKey.keyType}"/> key has been created at:</source>
+  <target>Tu nueva clave <x id="0" equiv-text="${this.generatedKey.keyType}"/> se creó en:</target>
+</trans-unit>
+<trans-unit id="sc7d22efcbf01b5bf">
+  <source>Public key:</source>
+  <target>Clave pública:</target>
+</trans-unit>
+<trans-unit id="sbc4bb20e9cb4644e">
+  <source>Copy Public Key</source>
+  <target>Copiar clave pública</target>
+</trans-unit>
+<trans-unit id="s0701a550b06bbc97">
+  <source>Test Connection</source>
+  <target>Probar conexión</target>
+</trans-unit>
+<trans-unit id="se099f99c5e1d2001">
+  <source>Generate Another</source>
+  <target>Generar otra</target>
+</trans-unit>
+<trans-unit id="saec3f150011f252c">
+  <source>Key Type</source>
+  <target>Tipo de clave</target>
+</trans-unit>
+<trans-unit id="s233e9df1c3ecee94">
+  <source>Ed25519 (Recommended)</source>
+  <target>Ed25519 (Recomendado)</target>
+</trans-unit>
+<trans-unit id="s4a509384897dc219">
+  <source>RSA (4096 bits)</source>
+  <target>RSA (4096 bits)</target>
+</trans-unit>
+<trans-unit id="s262ecef5da5ee8c1">
+  <source>Ed25519 is recommended for most users</source>
+  <target>Ed25519 es el recomendado para la mayoría de los usuarios</target>
+</trans-unit>
+<trans-unit id="sd1f44f1a8bc20e67">
+  <source>Email</source>
+  <target>Correo electrónico</target>
+</trans-unit>
+<trans-unit id="s89d87d4365ab29d1">
+  <source>Used as a comment to identify the key</source>
+  <target>Se usa como comentario para identificar la clave</target>
+</trans-unit>
+<trans-unit id="s8892ed2744a3c00f">
+  <source>Filename (optional)</source>
+  <target>Nombre de archivo (opcional)</target>
+</trans-unit>
+<trans-unit id="s7c888aab62c5e193">
+  <source>Leave empty for default name based on key type</source>
+  <target>Déjalo vacío para usar el nombre predeterminado según el tipo de clave</target>
+</trans-unit>
+<trans-unit id="s8bcff6915827b8c0">
+  <source>Passphrase (optional)</source>
+  <target>Frase de contraseña (opcional)</target>
+</trans-unit>
+<trans-unit id="s534008ceea3a37a3">
+  <source>Leave empty for no passphrase</source>
+  <target>Déjalo vacío para no usar frase de contraseña</target>
+</trans-unit>
+<trans-unit id="s06961154897f37a8">
+  <source>A passphrase adds extra security but requires entry on each use</source>
+  <target>Una frase de contraseña añade seguridad adicional, pero requiere ingresarla en cada uso</target>
+</trans-unit>
+<trans-unit id="s8bf481a0b5d8a689">
+  <source>Generating...</source>
+  <target>Generando...</target>
+</trans-unit>
+<trans-unit id="s1a79f55c3115dc2d">
+  <source>Generate Key</source>
+  <target>Generar clave</target>
+</trans-unit>
+<trans-unit id="s6b05f9d8801fc14f">
+  <source>Host</source>
+  <target>Host</target>
+</trans-unit>
+<trans-unit id="s7bc23d0a4640cbce">
+  <source>Enter a hostname to test SSH connection</source>
+  <target>Ingresa un nombre de host para probar la conexión SSH</target>
+</trans-unit>
+<trans-unit id="sc59c2acde299114f">
+  <source>Identity Key (optional)</source>
+  <target>Clave de identidad (opcional)</target>
+</trans-unit>
+<trans-unit id="s618a87279e73f836">
+  <source>Default (~/.ssh/config or ssh-agent)</source>
+  <target>Predeterminada (~/.ssh/config o ssh-agent)</target>
+</trans-unit>
+<trans-unit id="se1c6ff77b5c8eaab">
+  <source>Optionally test authentication with a specific private key</source>
+  <target>Opcionalmente prueba la autenticación con una clave privada específica</target>
+</trans-unit>
+<trans-unit id="sa934f38201960bca">
+  <source>Connection Successful (as <x id="0" equiv-text="${this.testResult.username}"/>)</source>
+  <target>Conexión exitosa (como <x id="0" equiv-text="${this.testResult.username}"/>)</target>
+</trans-unit>
+<trans-unit id="sf575afe04c729cb9">
+  <source>Connection Successful</source>
+  <target>Conexión exitosa</target>
+</trans-unit>
+<trans-unit id="s8f6257cdae2c6d56">
+  <source>Connection Failed</source>
+  <target>Conexión fallida</target>
+</trans-unit>
+<trans-unit id="s3029039f2cbeaa8b">
+  <source>SSH Keys</source>
+  <target>Claves SSH</target>
+</trans-unit>
+<trans-unit id="sc7b182c86998b3cb">
+  <source>SSH is not available on this system</source>
+  <target>SSH no está disponible en este sistema</target>
+</trans-unit>
+<trans-unit id="s5e770c6334fd9c3a">
+  <source>SSH available</source>
+  <target>SSH disponible</target>
+</trans-unit>
+<trans-unit id="s727552b0bd492baf">
+  <source>HTTPS · Blocked</source>
+  <target>HTTPS · Bloqueado</target>
+</trans-unit>
+<trans-unit id="s9037d572962c8194">
+  <source>SSH · Blocked</source>
+  <target>SSH · Bloqueado</target>
+</trans-unit>
+<trans-unit id="s1a1fe5809753c9af">
+  <source>SSH · Repo Key</source>
+  <target>SSH · Clave del repo</target>
+</trans-unit>
+<trans-unit id="s5cbf022c7e45328a">
+  <source>SSH · Profile Key</source>
+  <target>SSH · Clave del perfil</target>
+</trans-unit>
+<trans-unit id="s3232646c0633169e">
+  <source>SSH · ~/.ssh/config</source>
+  <target>SSH · ~/.ssh/config</target>
+</trans-unit>
+<trans-unit id="s964f46189f38316d">
+  <source>SSH · Agent</source>
+  <target>SSH · Agente</target>
+</trans-unit>
+<trans-unit id="se77b2419b01a6d12">
+  <source>SSH · Default Key</source>
+  <target>SSH · Clave predeterminada</target>
+</trans-unit>
+<trans-unit id="s4fc89e5626432052">
+  <source>SSH · Manual</source>
+  <target>SSH · Manual</target>
+</trans-unit>
+<trans-unit id="se13472efdb31ca8a">
+  <source>HTTPS · Profile</source>
+  <target>HTTPS · Perfil</target>
+</trans-unit>
+<trans-unit id="s15ddb059f1c21987">
+  <source>SSH · Unconfigured</source>
+  <target>SSH · Sin configurar</target>
+</trans-unit>
+<trans-unit id="s15748b45e207301f">
+  <source>HTTPS · No Token</source>
+  <target>HTTPS · Sin token</target>
+</trans-unit>
+<trans-unit id="sc9e494c8346b7cb5">
+  <source>Other</source>
+  <target>Otro</target>
+</trans-unit>
+<trans-unit id="sb52f6b2e5a4bc127">
+  <source>Missing</source>
+  <target>Ausente</target>
+</trans-unit>
+<trans-unit id="sa6f0f42dd74efb6c">
+  <source>Invalid Repo</source>
+  <target>Repo inválido</target>
+</trans-unit>
+<trans-unit id="s5f343a43e7ea9f91">
+  <source>Error</source>
+  <target>Error</target>
+</trans-unit>
+<trans-unit id="sf0d33be3f902ffbd">
+  <source>No Remotes</source>
+  <target>Sin remotos</target>
+</trans-unit>
+<trans-unit id="s8525a4ec13e3a2fe">
+  <source>profile or system defaults</source>
+  <target>valores predeterminados del perfil o del sistema</target>
+</trans-unit>
+<trans-unit id="se25284d4f5f60db0">
+  <source>profile "<x id="0" equiv-text="${repo.effectiveProfileName}"/>"</source>
+  <target>perfil «<x id="0" equiv-text="${repo.effectiveProfileName}"/>»</target>
+</trans-unit>
+<trans-unit id="sdf12da91e1a8d03c">
+  <source>system SSH defaults</source>
+  <target>valores SSH predeterminados del sistema</target>
+</trans-unit>
+<trans-unit id="sb1b4e867e594663d">
+  <source>profile "<x id="0" equiv-text="${repo.effectiveProfileName}"/>" SSH key</source>
+  <target>clave SSH del perfil «<x id="0" equiv-text="${repo.effectiveProfileName}"/>»</target>
+</trans-unit>
+<trans-unit id="s79d2de8817b7064f">
+  <source>profile SSH key</source>
+  <target>clave SSH del perfil</target>
+</trans-unit>
+<trans-unit id="s1014bd39e80e6a38">
+  <source>profile "<x id="0" equiv-text="${repo.effectiveProfileName}"/>" HTTPS token</source>
+  <target>token HTTPS del perfil «<x id="0" equiv-text="${repo.effectiveProfileName}"/>»</target>
+</trans-unit>
+<trans-unit id="sb23f4c4ba3336f4e">
+  <source>profile HTTPS token</source>
+  <target>token HTTPS del perfil</target>
+</trans-unit>
+<trans-unit id="safad83373d0e182a">
+  <source>default ~/.ssh key</source>
+  <target>clave predeterminada de ~/.ssh</target>
+</trans-unit>
+<trans-unit id="sda32c4653fea8534">
+  <source>profile "<x id="0" equiv-text="${repo.effectiveProfileName}"/>" or system defaults</source>
+  <target>perfil «<x id="0" equiv-text="${repo.effectiveProfileName}"/>» o valores predeterminados del sistema</target>
+</trans-unit>
+<trans-unit id="s7a84e7f3c69aa4ee">
+  <source>system defaults</source>
+  <target>valores predeterminados del sistema</target>
+</trans-unit>
 </body>
 </file>
 </xliff>
