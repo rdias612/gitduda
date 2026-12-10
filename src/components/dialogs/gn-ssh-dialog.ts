@@ -357,7 +357,10 @@ export class GnSshDialog extends LitElement {
     `,
   ]
 
-  @property({ type: Boolean }) open = false
+  @property({ type: Boolean, reflect: true }) open = false
+  @property({ type: Boolean }) backButton = false
+  @property({ type: String }) initialTab: TabId = 'keys'
+  @property({ type: String }) targetRepoPath: string | null = null
 
   @state() private activeTab: TabId = 'keys'
   @state() private loading = false
@@ -388,6 +391,9 @@ export class GnSshDialog extends LitElement {
 
   updated(changedProperties: Map<string, unknown>): void {
     if (changedProperties.has('open') && this.open) {
+      if (this.initialTab === 'keys' || this.initialTab === 'generate' || this.initialTab === 'test') {
+        this.activeTab = this.initialTab
+      }
       this.loadData()
     }
   }
@@ -421,7 +427,8 @@ export class GnSshDialog extends LitElement {
     }
   }
 
-  private handleClose(): void {
+  private handleClose = (e?: Event): void => {
+    e?.stopPropagation()
     this.dispatchEvent(new CustomEvent('close'))
     // Reset state
     this.generatedKey = null
@@ -554,6 +561,32 @@ export class GnSshDialog extends LitElement {
     this.testHost = host
   }
 
+  private handleTabKeyDown = (e: KeyboardEvent): void => {
+    const tabIds: TabId[] = ['keys', 'generate', 'test']
+    const currentIndex = tabIds.indexOf(this.activeTab)
+    let nextIndex = -1
+
+    if (e.key === 'ArrowRight') {
+      nextIndex = (currentIndex + 1) % tabIds.length
+    } else if (e.key === 'ArrowLeft') {
+      nextIndex = (currentIndex - 1 + tabIds.length) % tabIds.length
+    } else if (e.key === 'Home') {
+      nextIndex = 0
+    } else if (e.key === 'End') {
+      nextIndex = tabIds.length - 1
+    }
+
+    if (nextIndex === -1) return
+
+    e.preventDefault()
+    const nextTab = tabIds[nextIndex]
+    this.activeTab = nextTab
+    this.updateComplete.then(() => {
+      const btn = this.shadowRoot?.querySelector(`#ssh-tab-${nextTab}`) as HTMLElement | null
+      btn?.focus()
+    })
+  }
+
   private renderKeysTab() {
     if (this.loading) {
       return html`<div class="loading-indicator">Loading SSH keys...</div>`
@@ -582,14 +615,14 @@ export class GnSshDialog extends LitElement {
                 </span>
                 <div class="key-actions">
                   <button class="btn btn-secondary btn-sm" title="Add key to ssh-agent" ?disabled=${this.addingKey !== null} @click=${() => this.handleAddToAgent(key)}>${this.addingKey === key.path ? 'Adding...' : 'Add to ssh-agent'}</button>
-                  <button class="btn-icon" title="Copy public key" @click=${() => this.handleCopyPublicKey(key)}>
+                  <button class="btn-icon" title="Copy public key" aria-label="Copy public key for ${key.name}" @click=${() => this.handleCopyPublicKey(key)}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
                       <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
                     </svg>
                   </button>
                   ${this.copiedKey === key.name ? html`<span class="copy-success">Copied!</span>` : ''}
-                  <button class="btn-icon danger" title="Delete key" @click=${() => this.handleDeleteKey(key)}>
+                  <button class="btn-icon danger" title="Delete key" aria-label="Delete key ${key.name}" @click=${() => this.handleDeleteKey(key)}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <polyline points="3 6 5 6 21 6"></polyline>
                       <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -641,8 +674,8 @@ export class GnSshDialog extends LitElement {
 
     return html`
       <div class="form-group">
-        <label>Key Type</label>
-        <select .value=${this.generateKeyType} @change=${(e: Event) => (this.generateKeyType = (e.target as HTMLSelectElement).value)}>
+        <label for="ssh-generate-key-type">Key Type</label>
+        <select id="ssh-generate-key-type" .value=${this.generateKeyType} @change=${(e: Event) => (this.generateKeyType = (e.target as HTMLSelectElement).value)}>
           <option value="ed25519">Ed25519 (Recommended)</option>
           <option value="rsa">RSA (4096 bits)</option>
           <option value="ecdsa">ECDSA</option>
@@ -651,20 +684,20 @@ export class GnSshDialog extends LitElement {
       </div>
 
       <div class="form-group">
-        <label>Email</label>
-        <input type="email" placeholder="you@example.com" .value=${this.generateEmail} @input=${(e: Event) => (this.generateEmail = (e.target as HTMLInputElement).value)} />
+        <label for="ssh-generate-email">Email</label>
+        <input id="ssh-generate-email" type="email" placeholder="you@example.com" .value=${this.generateEmail} @input=${(e: Event) => (this.generateEmail = (e.target as HTMLInputElement).value)} />
         <div class="hint">Used as a comment to identify the key</div>
       </div>
 
       <div class="form-group">
-        <label>Filename (optional)</label>
-        <input type="text" placeholder="id_ed25519" .value=${this.generateFilename} @input=${(e: Event) => (this.generateFilename = (e.target as HTMLInputElement).value)} />
+        <label for="ssh-generate-filename">Filename (optional)</label>
+        <input id="ssh-generate-filename" type="text" placeholder="id_ed25519" .value=${this.generateFilename} @input=${(e: Event) => (this.generateFilename = (e.target as HTMLInputElement).value)} />
         <div class="hint">Leave empty for default name based on key type</div>
       </div>
 
       <div class="form-group">
-        <label>Passphrase (optional)</label>
-        <input type="password" placeholder="Leave empty for no passphrase" .value=${this.generatePassphrase} @input=${(e: Event) => (this.generatePassphrase = (e.target as HTMLInputElement).value)} />
+        <label for="ssh-generate-passphrase">Passphrase (optional)</label>
+        <input id="ssh-generate-passphrase" type="password" placeholder="Leave empty for no passphrase" .value=${this.generatePassphrase} @input=${(e: Event) => (this.generatePassphrase = (e.target as HTMLInputElement).value)} />
         <div class="hint">A passphrase adds extra security but requires entry on each use</div>
       </div>
 
@@ -683,8 +716,8 @@ export class GnSshDialog extends LitElement {
       </div>
 
       <div class="form-group">
-        <label>Host</label>
-        <input type="text" placeholder="github.com" .value=${this.testHost} @input=${(e: Event) => (this.testHost = (e.target as HTMLInputElement).value)} @keydown=${(e: KeyboardEvent) => e.key === 'Enter' && this.handleTestConnection()} />
+        <label for="ssh-test-host">Host</label>
+        <input id="ssh-test-host" type="text" placeholder="github.com" .value=${this.testHost} @input=${(e: Event) => (this.testHost = (e.target as HTMLInputElement).value)} @keydown=${(e: KeyboardEvent) => e.key === 'Enter' && this.handleTestConnection()} />
         <div class="hint">Enter a hostname to test SSH connection</div>
       </div>
 
@@ -725,10 +758,14 @@ export class GnSshDialog extends LitElement {
   }
 
   render() {
-    if (!this.open) return null
+    const tabs: Array<{ id: TabId; label: string }> = [
+      { id: 'keys', label: 'SSH Keys' },
+      { id: 'generate', label: 'Generate Key' },
+      { id: 'test', label: 'Test Connection' },
+    ]
 
     return html`
-      <gn-modal modalTitle="SSH Key Management" open @close=${this.handleClose}>
+      <gn-modal modalTitle="SSH Key Management" ?open=${this.open} ?backButton=${this.backButton} @close=${this.handleClose}>
         <div class="content">
           ${
             this.config && !this.config.sshAvailable
@@ -769,13 +806,27 @@ export class GnSshDialog extends LitElement {
               : ''
           }
 
-          <div class="tabs">
-            <button class="tab ${this.activeTab === 'keys' ? 'active' : ''}" @click=${() => (this.activeTab = 'keys')}>SSH Keys</button>
-            <button class="tab ${this.activeTab === 'generate' ? 'active' : ''}" @click=${() => (this.activeTab = 'generate')}>Generate Key</button>
-            <button class="tab ${this.activeTab === 'test' ? 'active' : ''}" @click=${() => (this.activeTab = 'test')}>Test Connection</button>
+          <div class="tabs" role="tablist" aria-label="SSH Key Management" @keydown=${this.handleTabKeyDown}>
+            ${tabs.map(
+              tab => html`
+                <button
+                  id="ssh-tab-${tab.id}"
+                  class="tab ${this.activeTab === tab.id ? 'active' : ''}"
+                  role="tab"
+                  aria-selected=${this.activeTab === tab.id ? 'true' : 'false'}
+                  aria-controls="ssh-tabpanel-${tab.id}"
+                  tabindex=${this.activeTab === tab.id ? '0' : '-1'}
+                  @click=${() => (this.activeTab = tab.id)}
+                >
+                  ${tab.label}
+                </button>
+              `,
+            )}
           </div>
 
-          ${this.activeTab === 'keys' ? this.renderKeysTab() : this.activeTab === 'generate' ? this.renderGenerateTab() : this.renderTestTab()}
+          <div id="ssh-tabpanel-${this.activeTab}" role="tabpanel" aria-labelledby="ssh-tab-${this.activeTab}">
+            ${this.activeTab === 'keys' ? this.renderKeysTab() : this.activeTab === 'generate' ? this.renderGenerateTab() : this.renderTestTab()}
+          </div>
         </div>
       </gn-modal>
     `

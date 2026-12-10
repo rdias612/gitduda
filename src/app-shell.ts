@@ -7580,6 +7580,9 @@ export class AppShell extends LitElement {
 
       <gn-ssh-dialog
         ?open=${dialogs.isOpen('ssh')}
+        ?backButton=${dialogs.context('ssh')?.returnTo === 'repoAuth'}
+        .initialTab=${dialogs.context('ssh')?.initialTab ?? 'keys'}
+        .targetRepoPath=${dialogs.context('ssh')?.targetRepoPath ?? null}
         @close=${() => {
           dialogs.close('ssh')
         }}

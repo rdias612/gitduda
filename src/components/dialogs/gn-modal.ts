@@ -31,6 +31,11 @@ export class GnModal extends LitElement {
         justify-content: center;
       }
 
+      :host([demoted]) .overlay {
+        background: transparent;
+        backdrop-filter: none;
+      }
+
       .overlay {
         position: absolute;
         top: 0;
@@ -45,8 +50,9 @@ export class GnModal extends LitElement {
         position: relative;
         display: flex;
         flex-direction: column;
+        width: var(--gn-modal-width, auto);
         max-height: 90vh;
-        max-width: 90vw;
+        max-width: var(--gn-modal-max-width, 90vw);
         min-width: 400px;
         background: var(--color-bg-secondary);
         border: 1px solid var(--color-border);
@@ -68,6 +74,13 @@ export class GnModal extends LitElement {
         display: flex;
         align-items: center;
         gap: var(--spacing-sm);
+      }
+
+      .header-right {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-xs);
+        flex-shrink: 0;
       }
 
       .title {
@@ -120,6 +133,7 @@ export class GnModal extends LitElement {
   ]
 
   @property({ type: Boolean, reflect: true }) open = false
+  @property({ type: Boolean, reflect: true }) demoted = false
   @property({ type: String }) modalTitle = ''
   @property({ type: Boolean }) showClose = true
   /**
@@ -186,19 +200,26 @@ export class GnModal extends LitElement {
 
   private getFocusableElements(container: HTMLElement): HTMLElement[] {
     const selector = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-    const elements = Array.from(container.querySelectorAll(selector)) as HTMLElement[]
-    // Also check slotted content
-    const slots = container.querySelectorAll('slot')
-    for (const slot of slots) {
-      const assigned = slot.assignedElements({ flatten: true })
-      for (const el of assigned) {
-        if (el instanceof HTMLElement) {
-          if (el.matches(selector)) elements.push(el)
-          elements.push(...(Array.from(el.querySelectorAll(selector)) as HTMLElement[]))
+    const elements: HTMLElement[] = []
+
+    const walk = (root: Element) => {
+      for (const child of Array.from(root.children)) {
+        if (child instanceof HTMLSlotElement) {
+          for (const assigned of child.assignedElements({ flatten: true })) {
+            if (assigned instanceof HTMLElement) {
+              if (assigned.matches(selector)) elements.push(assigned)
+              elements.push(...(Array.from(assigned.querySelectorAll(selector)) as HTMLElement[]))
+            }
+          }
+        } else if (child instanceof HTMLElement) {
+          if (child.matches(selector)) elements.push(child)
+          walk(child)
         }
       }
     }
-    return elements.filter(el => !el.hasAttribute('disabled') && getComputedStyle(el).display !== 'none')
+
+    walk(container)
+    return elements.filter(el => !el.hasAttribute('disabled') && el.getAttribute('tabindex') !== '-1' && getComputedStyle(el).display !== 'none')
   }
 
   connectedCallback(): void {
@@ -210,14 +231,26 @@ export class GnModal extends LitElement {
     super.disconnectedCallback()
     document.removeEventListener('keydown', this.handleKeyDown)
     removeOverlay(this)
+    this.style.zIndex = ''
+    this.demoted = false
   }
 
   updated(changedProperties: PropertyValues): void {
     if (changedProperties.has('open')) {
       if (this.open) {
-        pushOverlay(this)
+        pushOverlay(this, (index, isTop) => {
+          if (index < 0) {
+            this.style.zIndex = ''
+            this.demoted = false
+            return
+          }
+          this.style.zIndex = String(200 + index)
+          this.demoted = !isTop
+        })
       } else {
         removeOverlay(this)
+        this.style.zIndex = ''
+        this.demoted = false
       }
       if (this.open) {
         // Save the currently focused element for restoration. Same shadow-DOM
@@ -281,18 +314,21 @@ export class GnModal extends LitElement {
             }
             <h2 class="title" id="modal-title">${this.modalTitle}</h2>
           </div>
-          ${
-            this.showClose && !this.backButton
-              ? html`
-                  <button class="close-btn" @click=${this.close} aria-label="Close">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <line x1="18" y1="6" x2="6" y2="18"></line>
-                      <line x1="6" y1="6" x2="18" y2="18"></line>
-                    </svg>
-                  </button>
-                `
-              : ''
-          }
+          <div class="header-right">
+            <slot name="header-actions"></slot>
+            ${
+              this.showClose && !this.backButton
+                ? html`
+                    <button class="close-btn" @click=${this.close} aria-label="Close">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                      </svg>
+                    </button>
+                  `
+                : ''
+            }
+          </div>
         </header>
         <div class="content" part="content">
           <slot></slot>

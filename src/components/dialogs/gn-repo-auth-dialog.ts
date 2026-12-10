@@ -19,8 +19,8 @@ import { repositoryStore } from '../../stores/repository.store.ts'
 import { unifiedProfileStore } from '../../stores/unified-profile.store.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import type { RemoteTransportPolicy, RepoTransportOverride, UnifiedProfile } from '../../types/unified-profile.types.ts'
-import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
 import { samePath } from '../../utils/path-compare.ts'
+import './gn-modal.ts'
 
 type FilterMode = 'all' | 'ssh' | 'https' | 'issues'
 
@@ -52,76 +52,35 @@ export class GnRepoAuthDialog extends LitElement {
   static styles = [
     sharedStyles,
     css`
-      :host {
-        display: none;
-        position: fixed;
-        inset: 0;
-        z-index: var(--z-modal, 200);
+      gn-modal {
+        --gn-modal-width: 960px;
+        --gn-modal-max-width: 94vw;
       }
 
-      :host([open]) {
-        display: flex;
-        align-items: center;
-        justify-content: center;
+      gn-modal::part(dialog) {
+        max-height: 88vh;
       }
 
-      .overlay {
-        position: absolute;
-        inset: 0;
-        background: rgba(0, 0, 0, 0.52);
-        backdrop-filter: blur(2px);
-      }
-
-      .dialog {
-        position: relative;
+      gn-modal::part(content) {
+        padding: 0;
         display: flex;
         flex-direction: column;
-        width: 960px;
-        max-width: 94vw;
-        max-height: 88vh;
-        background: var(--color-bg-secondary);
-        border: 1px solid var(--color-border);
-        border-radius: var(--radius-lg);
-        box-shadow: var(--shadow-lg);
         overflow: hidden;
       }
 
-      .header {
-        display: flex;
-        align-items: center;
+      gn-modal::part(footer) {
         justify-content: space-between;
-        gap: var(--spacing-md);
-        padding: var(--spacing-md) var(--spacing-lg);
+        padding: var(--spacing-sm) var(--spacing-lg);
+        font-size: var(--font-size-xs);
+        color: var(--color-text-secondary);
+      }
+
+      .dialog-subtitle {
+        padding: var(--spacing-xs) var(--spacing-lg);
+        font-size: var(--font-size-xs);
+        color: var(--color-text-secondary);
         border-bottom: 1px solid var(--color-border);
-        background: var(--color-bg-tertiary);
-      }
-
-      .header-left {
-        display: flex;
-        align-items: center;
-        gap: var(--spacing-sm);
-        min-width: 0;
-      }
-
-      .header-icon {
-        width: 20px;
-        height: 20px;
-        color: var(--color-primary);
-        flex-shrink: 0;
-      }
-
-      .title-wrap {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        min-width: 0;
-      }
-
-      .title {
-        font-size: var(--font-size-lg);
-        font-weight: var(--font-weight-semibold);
-        color: var(--color-text-primary);
-        margin: 0;
+        background: var(--color-bg-secondary);
       }
 
       .subtitle {
@@ -136,28 +95,11 @@ export class GnRepoAuthDialog extends LitElement {
         flex-shrink: 0;
       }
 
-      .close-btn {
+      .control-label-row {
         display: flex;
         align-items: center;
-        justify-content: center;
-        width: 28px;
-        height: 28px;
-        border: none;
-        border-radius: var(--radius-sm);
-        background: transparent;
-        color: var(--color-text-secondary);
-        cursor: pointer;
-        transition: all var(--transition-fast);
-      }
-
-      .close-btn:hover {
-        background: var(--color-bg-hover);
-        color: var(--color-text-primary);
-      }
-
-      .close-btn svg {
-        width: 16px;
-        height: 16px;
+        justify-content: space-between;
+        gap: var(--spacing-xs);
       }
 
       .toolbar {
@@ -649,18 +591,6 @@ export class GnRepoAuthDialog extends LitElement {
         border-color: color-mix(in srgb, var(--color-primary) 30%, transparent);
         color: var(--color-text-primary);
       }
-
-      .footer {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--spacing-sm);
-        padding: var(--spacing-sm) var(--spacing-lg);
-        border-top: 1px solid var(--color-border);
-        background: var(--color-bg-tertiary);
-        font-size: var(--font-size-xs);
-        color: var(--color-text-secondary);
-      }
     `,
   ]
 
@@ -692,7 +622,6 @@ export class GnRepoAuthDialog extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback()
-    document.addEventListener('keydown', this.handleKeyDown)
     this.profiles = unifiedProfileStore.getState().profiles
     this.unsubscribeProfileStore = unifiedProfileStore.subscribe(state => {
       this.profiles = state.profiles
@@ -701,41 +630,27 @@ export class GnRepoAuthDialog extends LitElement {
 
   disconnectedCallback(): void {
     super.disconnectedCallback()
-    document.removeEventListener('keydown', this.handleKeyDown)
     this.unsubscribeProfileStore?.()
     this.unsubscribeProfileStore = null
-    removeOverlay(this)
   }
 
   override async updated(changedProps: Map<string, unknown>): Promise<void> {
     if (changedProps.has('open')) {
       if (this.open) {
-        pushOverlay(this)
         this.error = null
         this.conversionPreviews = {}
         this.testResults = {}
         this.removalNotices = {}
         await this.loadData()
       } else {
-        removeOverlay(this)
         this.loadGeneration++
       }
     }
   }
 
-  private handleKeyDown = (e: KeyboardEvent): void => {
-    if (!this.open || !isTopOverlay(this)) return
-    if (e.key === 'Escape') {
-      e.preventDefault()
-      e.stopPropagation()
-      this.close()
-    }
-  }
-
-  private handleOverlayClick(e: MouseEvent): void {
-    if (e.target === e.currentTarget) {
-      this.close()
-    }
+  private handleModalClose = (e: Event): void => {
+    e.stopPropagation()
+    this.close()
   }
 
   private close(): void {
@@ -1317,7 +1232,7 @@ export class GnRepoAuthDialog extends LitElement {
     `
   }
 
-  private renderRepositoryCard(repo: RegisteredRepositoryAuthSummary) {
+  private renderRepositoryCard(repo: RegisteredRepositoryAuthSummary, repoIndex: number) {
     const draft = this.getDraft(repo)
     const isHttpsForced = draft.policy === 'httpsProfile'
     const hasUnknownSavedKey = Boolean(draft.sshKeyPath) && !this.sshKeys.some(k => k.path === draft.sshKeyPath)
@@ -1327,6 +1242,9 @@ export class GnRepoAuthDialog extends LitElement {
     const testResult = this.testResults[repo.path]
     const removalNotice = this.removalNotices[repo.path]
     const hasIssue = this.repoHasIssue(repo)
+    const profileSelectId = `repo-profile-${repoIndex}`
+    const policySelectId = `repo-policy-${repoIndex}`
+    const sshKeySelectId = `repo-ssh-key-${repoIndex}`
 
     return html`
       <article class="repo-card ${hasIssue ? 'has-issue' : ''}" data-repo-path=${repo.path}>
@@ -1341,8 +1259,9 @@ export class GnRepoAuthDialog extends LitElement {
           </div>
 
           <div class="profile-control">
-            <label class="control-label">Assigned Profile</label>
+            <label class="control-label" for=${profileSelectId}>Assigned Profile</label>
             <select
+              id=${profileSelectId}
               class="form-select profile-select"
               aria-label="Assigned profile for ${repo.name}"
               .value=${repo.assignedProfileId ?? ''}
@@ -1361,8 +1280,9 @@ export class GnRepoAuthDialog extends LitElement {
 
         <div class="auth-controls-grid">
           <div class="auth-field">
-            <label class="control-label">Transport Policy</label>
+            <label class="control-label" for=${policySelectId}>Transport Policy</label>
             <select
+              id=${policySelectId}
               class="form-select policy-select"
               aria-label="Transport policy for ${repo.name}"
               .value=${draft.policy}
@@ -1377,8 +1297,18 @@ export class GnRepoAuthDialog extends LitElement {
           </div>
 
           <div class="auth-field">
-            <label class="control-label">Repository SSH Key (~/.ssh)</label>
+            <div class="control-label-row">
+              <label class="control-label" for=${sshKeySelectId}>Repository SSH Key (~/.ssh)</label>
+              <button
+                type="button"
+                class="btn-link manage-ssh-keys-link"
+                @click=${() => dialogs.open('ssh', { returnTo: 'repoAuth', initialTab: 'keys', targetRepoPath: repo.path })}
+              >
+                Generate or manage keys…
+              </button>
+            </div>
             <select
+              id=${sshKeySelectId}
               class="form-select ssh-key-select"
               aria-label="Repository SSH key for ${repo.name}"
               .value=${draft.sshKeyPath}
@@ -1456,12 +1386,12 @@ export class GnRepoAuthDialog extends LitElement {
             : nothing
         }
 
-        ${removalNotice ? html`<div class="inline-message info">${removalNotice}</div>` : nothing}
+        ${removalNotice ? html`<div class="inline-message info" role="status" aria-live="polite">${removalNotice}</div>` : nothing}
 
         ${
           testResult
             ? html`
-                <div class="inline-message ${testResult.success ? 'success' : 'error'}">
+                <div class="inline-message ${testResult.success ? 'success' : 'error'}" role="status" aria-live="polite">
                   <strong>${testResult.success ? 'SSH connection succeeded' : 'SSH connection failed'}</strong>
                   (${testResult.remoteName} · ${testResult.target})${testResult.username ? ` as ${testResult.username}` : ''}: ${testResult.message}
                 </div>
@@ -1500,7 +1430,7 @@ export class GnRepoAuthDialog extends LitElement {
   private renderContent() {
     if (this.loading && this.repositories.length === 0) {
       return html`
-        <div class="loading-state">
+        <div class="loading-state" role="status" aria-live="polite">
           <div class="spinner"></div>
           <div>Inspecting repository authentication settings...</div>
         </div>
@@ -1521,7 +1451,7 @@ export class GnRepoAuthDialog extends LitElement {
         <div class="empty-state">
           <div>No registered repositories found yet.</div>
           <div class="subtitle">Open or clone a repository to manage per-repository SSH keys, transport policies, and profile authentication here.</div>
-          <button class="btn btn-primary" @click=${() => dialogs.open('ssh')}>SSH Key Management</button>
+          <button class="btn btn-primary" @click=${() => dialogs.open('ssh', { returnTo: 'repoAuth', initialTab: 'keys' })}>SSH Key Management</button>
         </div>
       `
     }
@@ -1560,45 +1490,27 @@ export class GnRepoAuthDialog extends LitElement {
 
     return html`
       ${missingBanner}
-      <div class="repo-list">${filtered.map(repo => this.renderRepositoryCard(repo))}</div>
+      <div class="repo-list">${filtered.map((repo, repoIndex) => this.renderRepositoryCard(repo, repoIndex))}</div>
     `
   }
 
   render() {
-    if (!this.open) return nothing
-
     const issuesCount = this.repositories.filter(r => this.repoHasIssue(r)).length
 
     return html`
-      <div class="overlay" @click=${this.handleOverlayClick}></div>
-      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="repo-auth-title">
-        <header class="header">
-          <div class="header-left">
-            <svg class="header-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-            </svg>
-            <div class="title-wrap">
-              <h2 class="title" id="repo-auth-title">Repository Authentication &amp; SSH</h2>
-              <span class="subtitle">Manage per-repository profiles, transport policies, SSH key overrides, and remote URL conversions</span>
-            </div>
-          </div>
-          <div class="header-actions">
-            <button class="btn" ?disabled=${this.loading} @click=${() => this.loadData()}>${this.loading ? 'Refreshing...' : 'Refresh'}</button>
-            <button class="btn" @click=${() => dialogs.open('ssh')}>SSH Key Management</button>
-            <button class="close-btn" aria-label="Close" @click=${this.close}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <line x1="18" y1="6" x2="6" y2="18"></line>
-                <line x1="6" y1="6" x2="18" y2="18"></line>
-              </svg>
-            </button>
-          </div>
-        </header>
+      <gn-modal ?open=${this.open} modalTitle="Repository Authentication & SSH" @close=${this.handleModalClose}>
+        <div slot="header-actions" class="header-actions">
+          <button class="btn" ?disabled=${this.loading} @click=${() => this.loadData()}>${this.loading ? 'Refreshing...' : 'Refresh'}</button>
+          <button class="btn" @click=${() => dialogs.open('ssh', { returnTo: 'repoAuth', initialTab: 'keys' })}>SSH Key Management</button>
+        </div>
+
+        <div class="dialog-subtitle">Manage per-repository profiles, transport policies, SSH key overrides, and remote URL conversions</div>
 
         <div class="toolbar">
           <input
             type="search"
             class="search-input"
+            aria-label="Search repositories by name, path, or remote URL"
             placeholder="Search repositories by name, path, or remote URL..."
             .value=${this.searchQuery}
             @input=${(e: Event) => {
@@ -1606,12 +1518,12 @@ export class GnRepoAuthDialog extends LitElement {
             }}
           />
           <div class="filter-chips">
-            <button class="filter-chip ${this.filterMode === 'all' ? 'active' : ''}" @click=${() => (this.filterMode = 'all')}>
+            <button class="filter-chip ${this.filterMode === 'all' ? 'active' : ''}" aria-pressed=${this.filterMode === 'all' ? 'true' : 'false'} @click=${() => (this.filterMode = 'all')}>
               All (${this.repositories.length})
             </button>
-            <button class="filter-chip ${this.filterMode === 'ssh' ? 'active' : ''}" @click=${() => (this.filterMode = 'ssh')}>SSH</button>
-            <button class="filter-chip ${this.filterMode === 'https' ? 'active' : ''}" @click=${() => (this.filterMode = 'https')}>HTTPS</button>
-            <button class="filter-chip ${this.filterMode === 'issues' ? 'active' : ''}" @click=${() => (this.filterMode = 'issues')}>
+            <button class="filter-chip ${this.filterMode === 'ssh' ? 'active' : ''}" aria-pressed=${this.filterMode === 'ssh' ? 'true' : 'false'} @click=${() => (this.filterMode = 'ssh')}>SSH</button>
+            <button class="filter-chip ${this.filterMode === 'https' ? 'active' : ''}" aria-pressed=${this.filterMode === 'https' ? 'true' : 'false'} @click=${() => (this.filterMode = 'https')}>HTTPS</button>
+            <button class="filter-chip ${this.filterMode === 'issues' ? 'active' : ''}" aria-pressed=${this.filterMode === 'issues' ? 'true' : 'false'} @click=${() => (this.filterMode = 'issues')}>
               Issues / Missing${issuesCount > 0 ? ` (${issuesCount})` : ''}
             </button>
           </div>
@@ -1619,11 +1531,9 @@ export class GnRepoAuthDialog extends LitElement {
 
         <div class="content">${this.renderContent()}</div>
 
-        <footer class="footer">
-          <span>${this.sshKeys.length} SSH key${this.sshKeys.length === 1 ? '' : 's'} discovered in ~/.ssh</span>
-          <button class="btn" @click=${this.close}>Close</button>
-        </footer>
-      </div>
+        <span slot="footer">${this.sshKeys.length} SSH key${this.sshKeys.length === 1 ? '' : 's'} discovered in ~/.ssh</span>
+        <button slot="footer" class="btn" @click=${this.close}>Close</button>
+      </gn-modal>
     `
   }
 }

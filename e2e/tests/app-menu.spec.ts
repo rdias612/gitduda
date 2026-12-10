@@ -148,7 +148,7 @@ test.describe('Application menu — with no repository open', () => {
     await page.keyboard.press('Escape')
 
     await chooseMenuItem(page, 'repo-auth')
-    await expect(page.locator('gn-repo-auth-dialog[open] .dialog')).toBeVisible()
+    await expect(page.locator('gn-repo-auth-dialog gn-modal[open]')).toBeVisible()
     await page.keyboard.press('Escape')
 
     await chooseMenuItem(page, 'profiles')

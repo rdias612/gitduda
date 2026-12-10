@@ -15,18 +15,37 @@
  * that opens twice without closing does not appear twice.
  */
 
-const stack: object[] = []
+export type OverlayStackChangeCallback = (index: number, isTop: boolean) => void
+
+interface OverlayEntry {
+  owner: object
+  onStackChange?: OverlayStackChangeCallback
+}
+
+const stack: OverlayEntry[] = []
+
+function notifyStack(): void {
+  const topIndex = stack.length - 1
+  for (let i = 0; i < stack.length; i++) {
+    stack[i].onStackChange?.(i, i === topIndex)
+  }
+}
 
 /** Mark `owner` as the topmost overlay. */
-export function pushOverlay(owner: object): void {
-  removeOverlay(owner)
-  stack.push(owner)
+export function pushOverlay(owner: object, onStackChange?: OverlayStackChangeCallback): void {
+  const i = stack.findIndex(entry => entry.owner === owner)
+  if (i !== -1) stack.splice(i, 1)
+  stack.push({ owner, onStackChange })
+  notifyStack()
 }
 
 /** Remove `owner` from the stack; the previous overlay regains the key. */
 export function removeOverlay(owner: object): void {
-  const i = stack.indexOf(owner)
-  if (i !== -1) stack.splice(i, 1)
+  const i = stack.findIndex(entry => entry.owner === owner)
+  if (i !== -1) {
+    stack.splice(i, 1)
+    notifyStack()
+  }
 }
 
 /**
@@ -35,7 +54,7 @@ export function removeOverlay(owner: object): void {
  * going silently dead.
  */
 export function isTopOverlay(owner: object): boolean {
-  return stack.length === 0 || stack[stack.length - 1] === owner
+  return stack.length === 0 || stack[stack.length - 1].owner === owner
 }
 
 /**
@@ -54,5 +73,9 @@ export function isOverlayOpen(): boolean {
 
 /** Test seam: drop all registrations. */
 export function resetOverlayStack(): void {
-  stack.length = 0
+  if (stack.length === 0) return
+  const removed = stack.splice(0)
+  for (const entry of removed) {
+    entry.onStackChange?.(-1, false)
+  }
 }

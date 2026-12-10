@@ -93,7 +93,7 @@ test('Git menu exposes all 4 auth and configuration items enabled without a repo
 
   await menubar.getByRole('menuitem', { name: 'Git', exact: true }).click()
   await gitMenu.getByRole('menuitem', { name: 'Repository Authentication', exact: true }).click()
-  await expect(page.locator('gn-repo-auth-dialog[open] .dialog')).toBeVisible()
+  await expect(page.locator('gn-repo-auth-dialog gn-modal[open]')).toBeVisible()
   await page.keyboard.press('Escape')
 
   await menubar.getByRole('menuitem', { name: 'Git', exact: true }).click()

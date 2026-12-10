@@ -158,6 +158,12 @@ export interface SettingsDialogContext {
   focusSection?: SettingsSection
 }
 
+export interface SshDialogContext {
+  returnTo?: 'repoAuth'
+  initialTab?: 'keys' | 'generate' | 'test'
+  targetRepoPath?: string
+}
+
 /**
  * Open-time payloads, by dialog.
  *
@@ -172,6 +178,7 @@ export interface DialogContexts {
   fileHistory: FileHistoryContext
   search: SearchDialogContext
   profileManager: ProfileManagerContext
+  ssh: SshDialogContext
 }
 
 export type DialogContextOf<Id extends DialogId> = Id extends keyof DialogContexts ? DialogContexts[Id] : never
