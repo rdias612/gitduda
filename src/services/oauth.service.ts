@@ -11,7 +11,7 @@
 import { listen } from '@tauri-apps/api/event'
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link'
 import { open } from '@tauri-apps/plugin-shell'
-import type { CallbackResponse, OAuthFlowState, OAuthProvider, OAuthTokenResponse, PendingOAuth, StartOAuthResponse } from '../types/oauth.types'
+import type { CallbackResponse, OAuthFlowSource, OAuthFlowState, OAuthProvider, OAuthTokenResponse, PendingOAuth, StartOAuthResponse } from '../types/oauth.types'
 import { loggers } from '../utils/logger.ts'
 import { checkOutboundHostAllowed } from './git.service.ts'
 import { invokeCommand } from './tauri-api.ts'
@@ -289,19 +289,19 @@ async function handleDeepLink(url: string): Promise<void> {
 /**
  * Start OAuth flow for a provider
  */
-export async function startOAuth(provider: OAuthProvider, clientId: string, instanceUrl?: string, githubWorkflowAccess?: boolean): Promise<void> {
+export async function startOAuth(provider: OAuthProvider, clientId: string, instanceUrl?: string, githubWorkflowAccess?: boolean, githubSshKeyAccess?: boolean, source?: OAuthFlowSource): Promise<void> {
   // Before anything else, and in particular before the browser is opened: an
   // authorisation the user cannot then complete is worse than a refusal, since
   // they have already granted a real account access to the app.
   const blocked = await oauthBlockedReason(provider, instanceUrl)
   if (blocked) {
     log.warn('OAuth sign-in refused by the security gate')
-    notifyStateChange({ status: 'error', error: blocked, provider })
+    notifyStateChange({ status: 'error', error: blocked, provider, ...(source ? { source } : {}) })
     return
   }
 
   if (provider === 'github') {
-    await startGitHubDeviceFlow(clientId, githubWorkflowAccess)
+    await startGitHubDeviceFlow(clientId, githubWorkflowAccess, githubSshKeyAccess, source)
     return
   }
 
@@ -355,13 +355,14 @@ export async function startOAuth(provider: OAuthProvider, clientId: string, inst
   }
 }
 
-async function startGitHubDeviceFlow(clientId: string, githubWorkflowAccess?: boolean): Promise<void> {
+async function startGitHubDeviceFlow(clientId: string, githubWorkflowAccess?: boolean, githubSshKeyAccess?: boolean, source?: OAuthFlowSource): Promise<void> {
   const provider = 'github'
   if (pendingAuthByProvider.has(provider)) return
 
   // A device flow has no callback state. Object identity guards against an
   // in-flight response from a cancelled or replaced sign-in.
-  const pending: PendingOAuth = { provider, state: '', startedAt: Date.now() }
+  const sourceField = source ? { source } : {}
+  const pending: PendingOAuth = { provider, state: '', startedAt: Date.now(), ...sourceField }
   pendingAuthByProvider.set(provider, pending)
   const fail = (error: unknown): void => {
     if (pendingAuthByProvider.get(provider) !== pending) return
@@ -370,14 +371,16 @@ async function startGitHubDeviceFlow(clientId: string, githubWorkflowAccess?: bo
       status: 'error',
       provider,
       error: error instanceof Error ? error.message : 'GitHub sign-in failed',
+      ...sourceField,
     })
   }
 
   try {
-    notifyStateChange({ status: 'pending', provider })
+    notifyStateChange({ status: 'pending', provider, ...sourceField })
     const result = await invokeCommand<GitHubDeviceAuthorization>('oauth_start_github_device_flow', {
       clientId,
       githubWorkflowAccess,
+      githubSshKeyAccess,
     })
     if (pendingAuthByProvider.get(provider) !== pending) return
     if (!result.success || !result.data) {
@@ -385,7 +388,7 @@ async function startGitHubDeviceFlow(clientId: string, githubWorkflowAccess?: bo
     }
     const authorization = result.data
     const expiresAt = performance.now() + authorization.expiresIn * 1000
-    notifyStateChange({ status: 'pending', provider, deviceUserCode: authorization.userCode })
+    notifyStateChange({ status: 'pending', provider, deviceUserCode: authorization.userCode, ...sourceField })
     await open(GITHUB_DEVICE_VERIFICATION_URL)
     void pollGitHubDeviceFlow(pending, clientId, authorization, expiresAt).catch(fail)
   } catch (error) {
@@ -395,6 +398,7 @@ async function startGitHubDeviceFlow(clientId: string, githubWorkflowAccess?: bo
 
 async function pollGitHubDeviceFlow(pending: PendingOAuth, clientId: string, authorization: GitHubDeviceAuthorization, expiresAt: number): Promise<void> {
   const { provider } = pending
+  const sourceField = pending.source ? { source: pending.source } : {}
   let intervalMs = Math.max(1, authorization.interval) * 1000
   while (pendingAuthByProvider.get(provider) === pending) {
     await new Promise(resolve => setTimeout(resolve, Math.max(0, Math.min(intervalMs, expiresAt - performance.now()))))
@@ -411,10 +415,10 @@ async function pollGitHubDeviceFlow(pending: PendingOAuth, clientId: string, aut
     }
     if (result.data.status === 'complete') {
       pendingAuthByProvider.delete(provider)
-      notifyStateChange({ status: 'success', provider })
+      notifyStateChange({ status: 'success', provider, ...sourceField })
       window.dispatchEvent(
         new CustomEvent('oauth-complete', {
-          detail: { provider, tokens: result.data.tokens },
+          detail: { provider, tokens: result.data.tokens, ...sourceField },
         }),
       )
       return
@@ -649,14 +653,17 @@ export function cancelOAuth(provider?: OAuthProvider): void {
   if (provider) {
     const pending = pendingAuthByProvider.get(provider)
     if (pending) {
-      notifyStateChange({ status: 'idle', provider })
+      // Carry the cancelled flow's source so a surface listening for its own
+      // flows (e.g. the SSH dialog) can clear its inline state, while other
+      // surfaces ignore a cancel that was never theirs.
+      notifyStateChange({ status: 'idle', provider, ...(pending.source ? { source: pending.source } : {}) })
       pendingAuthByProvider.delete(provider)
       releaseLoopbackServer(pending)
     }
   } else {
     const cancelled = [...pendingAuthByProvider.values()]
-    for (const [p] of pendingAuthByProvider) {
-      notifyStateChange({ status: 'idle', provider: p })
+    for (const [p, pending] of pendingAuthByProvider) {
+      notifyStateChange({ status: 'idle', provider: p, ...(pending.source ? { source: pending.source } : {}) })
     }
     pendingAuthByProvider.clear()
     cancelled.forEach(releaseLoopbackServer)

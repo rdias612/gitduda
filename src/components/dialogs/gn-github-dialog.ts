@@ -17,7 +17,7 @@ import { invokeCommand } from '../../services/tauri-api.ts'
 import * as unifiedProfileService from '../../services/unified-profile.service.ts'
 import { getAccountsByType, getActiveProfilePreferredAccount, selectDefaultGlobalAccount, unifiedProfileStore } from '../../stores/unified-profile.store.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
-import type { OAuthFlowState, OAuthTokenResponse } from '../../types/oauth.types.ts'
+import type { OAuthFlowSource, OAuthFlowState, OAuthTokenResponse } from '../../types/oauth.types.ts'
 import type { IntegrationAccount } from '../../types/unified-profile.types.ts'
 import { handleExternalLink, loggers } from '../../utils/index.ts'
 import { GnProviderDialogBase, providerDialogBaseStyles, type PrReviewComment } from './gn-provider-dialog-base.ts'
@@ -675,7 +675,7 @@ export class GnGitHubDialog extends GnProviderDialogBase<DetectedGitHubRepo, Git
   private oauthUnsubscribe?: () => void
   private oauthTargetAccountId: string | null | undefined
   private oauthTargetWasAddingAccount: boolean | undefined
-  private oauthPermissionRequest?: { workflowAccess: boolean; userId?: number }
+  private oauthPermissionRequest?: { workflowAccess: boolean; sshKeyAccess?: boolean; userId?: number }
   private boundOAuthComplete = this.handleOAuthComplete.bind(this)
 
   // Create PR form
@@ -707,6 +707,8 @@ export class GnGitHubDialog extends GnProviderDialogBase<DetectedGitHubRepo, Git
 
     // Subscribe to OAuth state changes
     this.oauthUnsubscribe = oauthService.onOAuthStateChange(state => {
+      // Flows started by another surface (e.g. the SSH dialog) are not ours.
+      if (state.source && state.source !== 'github-dialog') return
       if (state.provider === 'github') {
         this.oauthState = state
         // A failed/denied sign-in clears the pending spinner — surface the error
@@ -1244,13 +1246,14 @@ export class GnGitHubDialog extends GnProviderDialogBase<DetectedGitHubRepo, Git
     this.error = null
     this.oauthTargetAccountId = this.selectedAccountId
     this.oauthTargetWasAddingAccount = this.isAddingAccount
-    this.oauthPermissionRequest = {
+    const permissionRequest: { workflowAccess: boolean; sshKeyAccess?: boolean; userId?: number } = {
       workflowAccess: this.includeWorkflowAccess,
       userId: this.connectionStatus?.user?.id,
     }
+    this.oauthPermissionRequest = permissionRequest
     // `startOAuth` never rejects — it reports failure through the OAuth state
     // subscriber — so the pinned target is cleared there, not here.
-    await oauthService.startOAuth('github', clientId, undefined, this.includeWorkflowAccess)
+    await oauthService.startOAuth('github', clientId, undefined, permissionRequest.workflowAccess, permissionRequest.sshKeyAccess, 'github-dialog')
   }
 
   public async startWorkflowReauthorization(remote?: string): Promise<void> {
@@ -1298,7 +1301,9 @@ export class GnGitHubDialog extends GnProviderDialogBase<DetectedGitHubRepo, Git
     this.oauthPermissionRequest = undefined
   }
 
-  private async handleOAuthComplete(event: CustomEvent<{ provider: string; tokens: OAuthTokenResponse }>): Promise<void> {
+  private async handleOAuthComplete(event: CustomEvent<{ provider: string; tokens: OAuthTokenResponse; source?: OAuthFlowSource }>): Promise<void> {
+    // Completions of flows started by another surface (e.g. the SSH dialog) are not ours.
+    if (event.detail.source && event.detail.source !== 'github-dialog') return
     const { provider, tokens } = event.detail
     // Do not log token material (M5) — only presence, never any prefix/value.
     log.debug('OAuth complete event received', {
@@ -1360,6 +1365,8 @@ export class GnGitHubDialog extends GnProviderDialogBase<DetectedGitHubRepo, Git
           permissionError = 'You signed in with a different GitHub account. Sign in again with the account you are reconnecting.'
         } else if (permissionRequest.workflowAccess && !grantedScopes.includes('workflow')) {
           permissionError = 'GitHub did not grant workflow access. Sign in again and approve the workflow permission in GitHub.'
+        } else if (permissionRequest.sshKeyAccess && !grantedScopes.includes('write:public_key')) {
+          permissionError = 'GitHub did not grant SSH key access. Sign in again and approve the SSH key permission in GitHub.'
         } else if (!permissionRequest.workflowAccess && grantedScopes.includes('workflow')) {
           permissionError = 'GitHub still grants workflow access. Review GitDuda in your GitHub Authorized OAuth Apps settings, then sign in again.'
         }

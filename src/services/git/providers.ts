@@ -220,6 +220,31 @@ export async function checkGitHubConnectionWithToken(token: string | null): Prom
   })
 }
 
+// SSH Keys (GitHub account)
+export interface GitHubSshKey {
+  id: number
+  key: string
+  title: string | null
+  createdAt: string | null
+  readOnly: boolean | null
+}
+
+/** List the public SSH keys registered on the authenticated GitHub user account. */
+export async function listGitHubSshKeys(token: string | null): Promise<CommandResult<GitHubSshKey[]>> {
+  return invokeProviderCommand<GitHubSshKey[]>('list_github_ssh_keys', {
+    token,
+  })
+}
+
+/** Register a public SSH key (`.pub` content only) on the authenticated GitHub user account. */
+export async function createGitHubSshKey(title: string, publicKey: string, token: string | null): Promise<CommandResult<GitHubSshKey>> {
+  return invokeProviderCommand<GitHubSshKey>('create_github_ssh_key', {
+    title,
+    publicKey,
+    token,
+  })
+}
+
 // Repository Detection
 export async function detectGitHubRepo(path: string, remoteName?: string): Promise<CommandResult<DetectedGitHubRepo | null>> {
   return invokeCommand<DetectedGitHubRepo | null>('detect_github_repo', {

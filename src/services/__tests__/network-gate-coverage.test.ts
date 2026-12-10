@@ -164,6 +164,8 @@ const NETWORK_COMMANDS = new Set([
   // hosting-provider APIs
   'check_ado_connection',
   'check_github_connection',
+  'list_github_ssh_keys',
+  'create_github_ssh_key',
   'check_gitlab_connection',
   'create_ado_pull_request',
   'create_azure_devops_work_item',

@@ -163,6 +163,8 @@ export interface SshConfig {
   sshDir: string
   gitSshCommand: string | null
   hostAliases?: string[]
+  /** Whether an ssh-agent is reachable (distinguishes "unavailable" from "running with no keys"). */
+  sshAgentAvailable?: boolean
 }
 
 export interface SshTestResult {
@@ -180,7 +182,7 @@ export async function getSshKeys(): Promise<CommandResult<SshKey[]>> {
   return invokeCommand<SshKey[]>('get_ssh_keys', {})
 }
 
-export async function generateSshKey(keyType: string, email: string, filename?: string, passphrase?: string): Promise<CommandResult<SshKey>> {
+export async function generateSshKey(keyType: string, email?: string, filename?: string, passphrase?: string): Promise<CommandResult<SshKey>> {
   return invokeCommand<SshKey>('generate_ssh_key', {
     keyType,
     email,

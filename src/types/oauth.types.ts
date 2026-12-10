@@ -47,12 +47,17 @@ export interface OAuthCredential {
   provider: OAuthProvider
 }
 
+/** UI surface that initiated an OAuth flow, used to isolate listeners */
+export type OAuthFlowSource = 'github-dialog' | 'ssh-dialog'
+
 /** OAuth flow state */
 export interface OAuthFlowState {
   status: 'idle' | 'pending' | 'exchanging' | 'success' | 'error'
   error?: string
   provider?: OAuthProvider
   deviceUserCode?: string
+  /** UI surface that started the flow (absent = legacy/unscoped). */
+  source?: OAuthFlowSource
 }
 
 /** Pending OAuth authentication (the PKCE verifier lives server-side, keyed by `state`) */
@@ -62,4 +67,5 @@ export interface PendingOAuth {
   instanceUrl?: string
   loopbackPort?: number
   startedAt: number
+  source?: OAuthFlowSource
 }

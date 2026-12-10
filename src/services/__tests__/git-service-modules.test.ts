@@ -322,6 +322,8 @@ describe('git service domain modules', () => {
       'getGitHubToken',
       'deleteGitHubToken',
       'checkGitHubConnection',
+      'listGitHubSshKeys',
+      'createGitHubSshKey',
       'detectGitHubRepo',
       'listPullRequests',
       'createPullRequest',
