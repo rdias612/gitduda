@@ -5,6 +5,7 @@ import * as gitService from '../../services/git.service.ts'
 import type { SshConfig, SshKey, SshKeyUsage, SshTestResult } from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
 import * as unifiedProfileService from '../../services/unified-profile.service.ts'
+import { unifiedProfileStore } from '../../stores/unified-profile.store.ts'
 import { animationStyles, sharedStyles } from '../../styles/shared-styles.ts'
 import './gn-modal.ts'
 
@@ -241,6 +242,7 @@ export class GnSshDialog extends LitElement {
       .form-actions {
         display: flex;
         justify-content: flex-end;
+        flex-wrap: wrap;
         gap: var(--spacing-sm);
         margin-top: var(--spacing-lg);
       }
@@ -401,6 +403,7 @@ export class GnSshDialog extends LitElement {
 
   // Test connection state
   @state() private testHost = ''
+  @state() private testKeyPath = ''
   @state() private testing = false
   @state() private testResult: SshTestResult | null = null
 
@@ -476,6 +479,7 @@ export class GnSshDialog extends LitElement {
     this.generatePassphrase = ''
     this.generating = false
     this.testHost = ''
+    this.testKeyPath = ''
     this.testing = false
     this.testResult = null
     this.copiedKey = null
@@ -535,6 +539,17 @@ export class GnSshDialog extends LitElement {
       if (result.success && result.data) {
         this.generatedKey = result.data
         await this.loadData() // Refresh key list
+        unifiedProfileStore.getState().bumpSshCatalogRevision()
+        this.dispatchEvent(
+          new CustomEvent('ssh-keys-changed', {
+            detail: {
+              generatedKeyPath: result.data.path,
+              targetRepoPath: this.targetRepoPath ?? undefined,
+            },
+            bubbles: true,
+            composed: true,
+          }),
+        )
       } else {
         this.setTabError('generate', result.error?.message || 'Failed to generate key')
       }
@@ -553,7 +568,9 @@ export class GnSshDialog extends LitElement {
     this.testResult = null
 
     try {
-      const result = await gitService.testSshConnection(this.testHost)
+      const result = await gitService.testSshConnection(this.testHost, {
+        identityKeyPath: this.testKeyPath || undefined,
+      })
 
       if (result.success && result.data) {
         this.testResult = result.data
@@ -632,7 +649,18 @@ export class GnSshDialog extends LitElement {
 
       if (result.success) {
         showToast(`Deleted SSH key "${key.name}"`, 'success')
+        if (this.testKeyPath === key.path) {
+          this.testKeyPath = ''
+        }
         await Promise.all([unifiedProfileService.loadUnifiedProfiles(), this.loadData()])
+        unifiedProfileStore.getState().bumpSshCatalogRevision()
+        this.dispatchEvent(
+          new CustomEvent('ssh-keys-changed', {
+            detail: { deletedKeyName: key.name },
+            bubbles: true,
+            composed: true,
+          }),
+        )
       } else {
         this.setTabError('keys', result.error?.message || 'Failed to delete key')
       }
@@ -744,7 +772,21 @@ export class GnSshDialog extends LitElement {
           <p style="margin-bottom: var(--spacing-sm)">Public key:</p>
           <div class="public-key-display">${this.generatedKey.publicKey}</div>
           <div class="form-actions">
-            <button class="btn btn-secondary" @click=${() => this.handleCopyPublicKey(this.generatedKey!)}>Copy Public Key</button>
+            <button class="btn btn-secondary" @click=${() => this.handleCopyPublicKey(this.generatedKey!)}>
+              ${this.copiedKey === this.generatedKey.name ? 'Copied!' : 'Copy Public Key'}
+            </button>
+            <button class="btn btn-secondary" ?disabled=${this.addingKey !== null} @click=${() => this.handleAddToAgent(this.generatedKey!)}>
+              ${this.addingKey === this.generatedKey.path ? 'Adding...' : 'Add to ssh-agent'}
+            </button>
+            <button
+              class="btn btn-secondary"
+              @click=${() => {
+                this.testKeyPath = this.generatedKey!.path
+                this.switchTab('test')
+              }}
+            >
+              Test Connection
+            </button>
             <button
               class="btn btn-primary"
               @click=${() => {
@@ -797,6 +839,8 @@ export class GnSshDialog extends LitElement {
   }
 
   private renderTestTab() {
+    const selectedTestKey = this.testKeyPath ? this.keys.find(k => k.path === this.testKeyPath) ?? null : null
+
     return html`
       <div class="quick-hosts">
         <button class="quick-host-btn" @click=${() => this.setQuickHost('github.com')}>GitHub</button>
@@ -808,6 +852,21 @@ export class GnSshDialog extends LitElement {
         <label for="ssh-test-host">Host</label>
         <input id="ssh-test-host" type="text" placeholder="github.com" .value=${this.testHost} @input=${(e: Event) => (this.testHost = (e.target as HTMLInputElement).value)} @keydown=${(e: KeyboardEvent) => e.key === 'Enter' && this.handleTestConnection()} />
         <div class="hint">Enter a hostname to test SSH connection</div>
+      </div>
+
+      <div class="form-group">
+        <label for="ssh-test-identity-key">Identity Key (optional)</label>
+        <select
+          id="ssh-test-identity-key"
+          .value=${this.testKeyPath}
+          @change=${(e: Event) => {
+            this.testKeyPath = (e.target as HTMLSelectElement).value
+          }}
+        >
+          <option value="" ?selected=${this.testKeyPath === ''}>Default (~/.ssh/config or ssh-agent)</option>
+          ${this.keys.map(key => html`<option value=${key.path} ?selected=${this.testKeyPath === key.path}>${key.name} (${key.keyType})</option>`)}
+        </select>
+        <div class="hint">Optionally test authentication with a specific private key</div>
       </div>
 
       <div class="form-actions">
@@ -839,6 +898,26 @@ export class GnSshDialog extends LitElement {
                   }
                 </div>
                 <div class="test-result-message">${this.testResult.message}</div>
+                ${
+                  !this.testResult.success && selectedTestKey
+                    ? html`
+                        <div class="form-actions" style="margin-top: var(--spacing-sm); justify-content: flex-start;">
+                          <button class="btn btn-secondary btn-sm" ?disabled=${this.addingKey !== null} @click=${() => this.handleAddToAgent(selectedTestKey)}>
+                            ${this.addingKey === selectedTestKey.path ? 'Adding...' : 'Add to ssh-agent'}
+                          </button>
+                          ${
+                            selectedTestKey.publicKey
+                              ? html`
+                                  <button class="btn btn-secondary btn-sm" @click=${() => this.handleCopyPublicKey(selectedTestKey)}>
+                                    ${this.copiedKey === selectedTestKey.name ? 'Copied!' : 'Copy Public Key'}
+                                  </button>
+                                `
+                              : ''
+                          }
+                        </div>
+                      `
+                    : ''
+                }
               </div>
             `
           : ''

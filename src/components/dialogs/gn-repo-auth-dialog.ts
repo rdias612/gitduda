@@ -46,6 +46,14 @@ interface InlineSshTestState {
   success: boolean
   message: string
   username?: string | null
+  testedKeyPath?: string | null
+  testingDraftKey?: boolean
+}
+
+export interface SshKeysChangedDetail {
+  generatedKeyPath?: string | null
+  deletedKeyName?: string | null
+  targetRepoPath?: string | null
 }
 
 @customElement('gn-repo-auth-dialog')
@@ -640,6 +648,18 @@ export class GnRepoAuthDialog extends LitElement {
         word-break: break-word;
       }
 
+      .inline-message-actions {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-xs);
+        flex-wrap: wrap;
+        flex-shrink: 0;
+      }
+
+      .quick-key-suggestion {
+        margin-top: 4px;
+      }
+
       .inline-message.error {
         background: var(--color-error-bg);
         border-color: color-mix(in srgb, var(--color-error) 35%, transparent);
@@ -679,23 +699,64 @@ export class GnRepoAuthDialog extends LitElement {
   @state() private pendingOps: Record<string, Partial<Record<RepoPendingOp, boolean>>> = {}
   @state() private pruningStale = false
   @state() private copiedItemId: string | null = null
+  @state() private recentGeneratedKeys: Record<string, string> = {}
 
   private loadGeneration = 0
   private copyFeedbackTimer: number | null = null
   private unsubscribeProfileStore: (() => void) | null = null
+  private lastSyncedSshRevision = unifiedProfileStore.getState().sshCatalogRevision
+  private lastSyncedProfilesRef: UnifiedProfile[] = unifiedProfileStore.getState().profiles
+  private isBootstrappingProfiles = false
+  private silentRefreshScheduled = false
+  private silentRefreshPromise: Promise<void> | null = null
+  private pendingSilentRefreshAfterCurrent = false
+  private modalObserver: MutationObserver | null = null
+  private wasModalDemoted = false
+
+  private handleWindowSshKeysChanged = (e: Event): void => {
+    this.handleSshKeysChanged((e as CustomEvent<SshKeysChangedDetail>).detail)
+  }
 
   connectedCallback(): void {
     super.connectedCallback()
-    this.profiles = unifiedProfileStore.getState().profiles
+    const initialStoreState = unifiedProfileStore.getState()
+    this.profiles = initialStoreState.profiles
+    this.lastSyncedSshRevision = initialStoreState.sshCatalogRevision
+    this.lastSyncedProfilesRef = initialStoreState.profiles
     this.unsubscribeProfileStore = unifiedProfileStore.subscribe(state => {
       this.profiles = state.profiles
+      if (!this.open || this.isBootstrappingProfiles) return
+      if (state.sshCatalogRevision !== this.lastSyncedSshRevision || state.profiles !== this.lastSyncedProfilesRef) {
+        this.scheduleSilentRefresh()
+      }
     })
+    window.addEventListener('ssh-keys-changed', this.handleWindowSshKeysChanged)
+    this.addEventListener('ssh-keys-changed', this.handleWindowSshKeysChanged)
+  }
+
+  firstUpdated(): void {
+    const modal = this.shadowRoot?.querySelector('gn-modal')
+    if (modal) {
+      this.wasModalDemoted = modal.hasAttribute('demoted')
+      this.modalObserver = new MutationObserver(() => {
+        const isDemoted = modal.hasAttribute('demoted')
+        if (this.wasModalDemoted && !isDemoted && this.open) {
+          this.scheduleSilentRefresh()
+        }
+        this.wasModalDemoted = isDemoted
+      })
+      this.modalObserver.observe(modal, { attributes: true, attributeFilter: ['demoted'] })
+    }
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback()
     this.unsubscribeProfileStore?.()
     this.unsubscribeProfileStore = null
+    this.modalObserver?.disconnect()
+    this.modalObserver = null
+    window.removeEventListener('ssh-keys-changed', this.handleWindowSshKeysChanged)
+    this.removeEventListener('ssh-keys-changed', this.handleWindowSshKeysChanged)
     if (this.copyFeedbackTimer !== null) {
       window.clearTimeout(this.copyFeedbackTimer)
       this.copyFeedbackTimer = null
@@ -710,11 +771,76 @@ export class GnRepoAuthDialog extends LitElement {
         this.testResults = {}
         this.removalNotices = {}
         this.copiedItemId = null
+        this.recentGeneratedKeys = {}
+        this.wasModalDemoted = Boolean(this.shadowRoot?.querySelector('gn-modal')?.hasAttribute('demoted'))
         await this.loadData()
       } else {
         this.loadGeneration++
       }
     }
+  }
+
+  public handleSshKeysChanged(detail?: SshKeysChangedDetail): void {
+    if (detail?.generatedKeyPath) {
+      const targetRepoPath = detail.targetRepoPath ?? dialogs.context('ssh')?.targetRepoPath ?? null
+      if (targetRepoPath) {
+        const next: Record<string, string> = {}
+        for (const [repoPath, keyPath] of Object.entries(this.recentGeneratedKeys)) {
+          if (!samePath(repoPath, targetRepoPath)) {
+            next[repoPath] = keyPath
+          }
+        }
+        next[targetRepoPath] = detail.generatedKeyPath
+        this.recentGeneratedKeys = next
+      }
+    }
+    if (detail?.deletedKeyName) {
+      const deletedName = detail.deletedKeyName
+      const next: Record<string, string> = {}
+      for (const [repoPath, keyPath] of Object.entries(this.recentGeneratedKeys)) {
+        if (!keyPath.endsWith(`/${deletedName}`) && !keyPath.endsWith(`\\${deletedName}`)) {
+          next[repoPath] = keyPath
+        }
+      }
+      this.recentGeneratedKeys = next
+    }
+    if (this.open) {
+      this.scheduleSilentRefresh()
+    }
+  }
+
+  private clearRecentGeneratedKey(repoPath: string): void {
+    const next: Record<string, string> = {}
+    for (const [p, keyPath] of Object.entries(this.recentGeneratedKeys)) {
+      if (!samePath(p, repoPath)) {
+        next[p] = keyPath
+      }
+    }
+    this.recentGeneratedKeys = next
+  }
+
+  private scheduleSilentRefresh(): void {
+    if (!this.open) return
+    if (this.silentRefreshPromise) {
+      this.pendingSilentRefreshAfterCurrent = true
+      return
+    }
+    if (this.silentRefreshScheduled) return
+    this.silentRefreshScheduled = true
+    queueMicrotask(() => {
+      this.silentRefreshScheduled = false
+      if (!this.open) return
+      const run = this.loadData({ silent: true }).finally(() => {
+        if (this.silentRefreshPromise === run) {
+          this.silentRefreshPromise = null
+        }
+        if (this.pendingSilentRefreshAfterCurrent && this.open) {
+          this.pendingSilentRefreshAfterCurrent = false
+          this.scheduleSilentRefresh()
+        }
+      })
+      this.silentRefreshPromise = run
+    })
   }
 
   private handleModalClose = (e: Event): void => {
@@ -772,8 +898,9 @@ export class GnRepoAuthDialog extends LitElement {
 
   private formatTestResultForCopy(testResult: InlineSshTestState): string {
     const prefix = testResult.success ? 'SSH connection succeeded' : 'SSH connection failed'
+    const draftPart = testResult.testingDraftKey ? ' (testing draft key)' : ''
     const userPart = testResult.username ? ` as ${testResult.username}` : ''
-    return `${prefix} (${testResult.remoteName} · ${testResult.target})${userPart}: ${testResult.message}`
+    return `${prefix} (${testResult.remoteName} · ${testResult.target})${draftPart}${userPart}: ${testResult.message}`
   }
 
   private async loadData(options?: { silent?: boolean; resetDraftsForPaths?: string[] }): Promise<void> {
@@ -785,11 +912,19 @@ export class GnRepoAuthDialog extends LitElement {
 
     try {
       if (!unifiedProfileStore.getState().config) {
-        await unifiedProfileService.loadUnifiedProfiles().catch(() => {})
+        this.isBootstrappingProfiles = true
+        try {
+          await unifiedProfileService.loadUnifiedProfiles().catch(() => {})
+        } finally {
+          this.isBootstrappingProfiles = false
+        }
       }
       if (gen !== this.loadGeneration) return
 
-      this.profiles = unifiedProfileStore.getState().profiles
+      const storeState = unifiedProfileStore.getState()
+      this.profiles = storeState.profiles
+      const syncedSshRevision = storeState.sshCatalogRevision
+      const syncedProfilesRef = storeState.profiles
 
       const openRepoPaths = repositoryStore.getState().openRepositories.map(r => r.repository.path)
       const recentRepoPaths = repositoryStore.getState().recentRepositories.map(r => r.path)
@@ -801,8 +936,19 @@ export class GnRepoAuthDialog extends LitElement {
 
       if (gen !== this.loadGeneration) return
 
+      this.lastSyncedSshRevision = syncedSshRevision
+      this.lastSyncedProfilesRef = syncedProfilesRef
+
       if (sshKeysResult.status === 'fulfilled' && sshKeysResult.value.success && sshKeysResult.value.data) {
         this.sshKeys = sshKeysResult.value.data
+        const availablePaths = new Set(this.sshKeys.map(k => k.path))
+        const filteredRecent: Record<string, string> = {}
+        for (const [repoPath, keyPath] of Object.entries(this.recentGeneratedKeys)) {
+          if (availablePaths.has(keyPath)) {
+            filteredRecent[repoPath] = keyPath
+          }
+        }
+        this.recentGeneratedKeys = filteredRecent
       } else {
         this.sshKeys = []
       }
@@ -1098,10 +1244,17 @@ export class GnRepoAuthDialog extends LitElement {
     const sshTarget = remote.protocol === 'ssh' ? remote.remoteUrl : remote.suggestedSshUrl
     if (!sshTarget) return
 
+    const draft = this.getDraft(repo)
+    const isHttpsForced = draft.policy === 'httpsProfile'
+    const draftKeyPath = draft.sshKeyPath.trim()
+    const savedOverrideKeyPath = (repo.overrideConfig?.sshKeyPath ?? '').trim()
+    const identityKeyPath = isHttpsForced ? remote.effectiveSshKeyPath : (draftKeyPath || remote.effectiveSshKeyPath)
+    const testingDraftKey = !isHttpsForced && Boolean(draftKeyPath) && draftKeyPath !== savedOverrideKeyPath
+
     this.setPendingOp(repo.path, 'testing', true)
     try {
       const result = await gitService.testSshConnection(sshTarget, {
-        identityKeyPath: remote.effectiveSshKeyPath,
+        identityKeyPath,
       })
 
       if (result.success && result.data) {
@@ -1113,6 +1266,8 @@ export class GnRepoAuthDialog extends LitElement {
             success: result.data.success,
             message: result.data.message,
             username: result.data.username,
+            testedKeyPath: identityKeyPath ?? null,
+            testingDraftKey,
           },
         }
       } else {
@@ -1123,6 +1278,8 @@ export class GnRepoAuthDialog extends LitElement {
             target: sshTarget,
             success: false,
             message: result.error?.message || 'SSH connection test failed',
+            testedKeyPath: identityKeyPath ?? null,
+            testingDraftKey,
           },
         }
       }
@@ -1134,6 +1291,8 @@ export class GnRepoAuthDialog extends LitElement {
           target: sshTarget,
           success: false,
           message: err instanceof Error ? err.message : 'SSH connection test failed',
+          testedKeyPath: identityKeyPath ?? null,
+          testingDraftKey,
         },
       }
     } finally {
@@ -1307,6 +1466,7 @@ export class GnRepoAuthDialog extends LitElement {
     const canTestSsh = repo.existsOnDisk && repo.isValidRepo && (remote.protocol === 'ssh' || Boolean(remote.suggestedSshUrl))
     const isTesting = this.isOpPending(repo.path, 'testing')
     const isMutatingOverride = this.hasAnyPendingOp(repo.path, ['saving', 'removingKey', 'converting'])
+    const isBlockedHttpsSshOnly = Boolean(remote.blockingError) && remote.protocol === 'https' && remote.policy === 'sshOnly' && Boolean(remote.suggestedSshUrl)
 
     return html`
       <div class="remote-row">
@@ -1327,12 +1487,36 @@ export class GnRepoAuthDialog extends LitElement {
                 `
               : nothing
           }
-          ${remote.blockingError ? html`<div class="inline-message error">${remote.blockingError}</div>` : nothing}
+          ${
+            remote.blockingError
+              ? html`
+                  <div class="inline-message error ${isBlockedHttpsSshOnly ? 'inline-message-row' : ''}">
+                    <span class="inline-message-body">${remote.blockingError}</span>
+                    ${
+                      isBlockedHttpsSshOnly
+                        ? html`
+                            <div class="inline-message-actions">
+                              <button
+                                type="button"
+                                class="btn-compact preview-convert-ssh-btn"
+                                ?disabled=${isMutatingOverride}
+                                @click=${() => this.startConversionPreview(repo, remote, 'to-ssh')}
+                              >
+                                Preview Conversion to SSH
+                              </button>
+                            </div>
+                          `
+                        : nothing
+                    }
+                  </div>
+                `
+              : nothing
+          }
         </div>
         <div class="remote-actions">
           ${
             canTestSsh
-              ? html`<button class="btn remote-test-ssh-btn" ?disabled=${isTesting} @click=${() => this.handleTestSsh(repo, remote)}>Test SSH</button>`
+              ? html`<button class="btn remote-test-ssh-btn test-ssh-btn" ?disabled=${isTesting} @click=${() => this.handleTestSsh(repo, remote)}>${isTesting ? 'Testing SSH...' : 'Test SSH'}</button>`
               : nothing
           }
           ${
@@ -1393,10 +1577,20 @@ export class GnRepoAuthDialog extends LitElement {
     const hasUnknownSavedKey = Boolean(draft.sshKeyPath) && !this.sshKeys.some(k => k.path === draft.sshKeyPath)
     const hasExplicitRepoSshKey = Boolean(repo.overrideConfig?.sshKeyPath)
     const conversionPreview = repo.existsOnDisk && repo.isValidRepo ? this.getGuidedConversionTarget(repo) : null
-    const testableRemote = repo.existsOnDisk && repo.isValidRepo ? this.getTestableRemote(repo) : null
     const testResult = this.testResults[repo.path]
     const removalNotice = this.removalNotices[repo.path]
     const hasIssue = this.repoHasIssue(repo)
+    const suggestedKeyPath = Object.entries(this.recentGeneratedKeys).find(([p]) => samePath(p, repo.path))?.[1] ?? null
+    const suggestedKey = suggestedKeyPath ? this.sshKeys.find(k => k.path === suggestedKeyPath) ?? null : null
+    const findSshKey = (keyPath?: string | null): SshKey | undefined =>
+      keyPath ? this.sshKeys.find(k => k.path === keyPath) : undefined
+
+    const testedKey = testResult
+      ? findSshKey(testResult.testedKeyPath) ??
+        findSshKey(draft.sshKeyPath.trim()) ??
+        findSshKey(repo.remotes.find(r => r.remoteName === testResult.remoteName)?.effectiveSshKeyPath) ??
+        null
+      : null
     const profileSelectId = `repo-profile-${repoIndex}`
     const policySelectId = `repo-policy-${repoIndex}`
     const sshKeySelectId = `repo-ssh-key-${repoIndex}`
@@ -1404,7 +1598,6 @@ export class GnRepoAuthDialog extends LitElement {
     const isSaving = this.isOpPending(repo.path, 'saving')
     const isRemovingKey = this.isOpPending(repo.path, 'removingKey')
     const isConverting = this.isOpPending(repo.path, 'converting')
-    const isTesting = this.isOpPending(repo.path, 'testing')
     const isMutatingOverride = this.hasAnyPendingOp(repo.path, ['saving', 'removingKey', 'converting'])
 
     return html`
@@ -1480,6 +1673,25 @@ export class GnRepoAuthDialog extends LitElement {
               ${hasUnknownSavedKey ? html`<option value=${draft.sshKeyPath} selected>${draft.sshKeyPath}</option>` : nothing}
               ${this.sshKeys.map(key => html`<option value=${key.path} ?selected=${draft.sshKeyPath === key.path}>${key.name} (${key.keyType})</option>`)}
             </select>
+            ${
+              suggestedKey && draft.sshKeyPath !== suggestedKey.path
+                ? html`
+                    <div class="inline-message info quick-key-suggestion" role="status" aria-live="polite">
+                      <button
+                        type="button"
+                        class="btn-link use-generated-key-btn"
+                        ?disabled=${isMutatingOverride || isHttpsForced}
+                        @click=${() => {
+                          this.updateDraft(repo, { sshKeyPath: suggestedKey.path })
+                          this.clearRecentGeneratedKey(repo.path)
+                        }}
+                      >
+                        Use ${suggestedKey.name} in this repository
+                      </button>
+                    </div>
+                  `
+                : nothing
+            }
           </div>
         </div>
 
@@ -1555,17 +1767,45 @@ export class GnRepoAuthDialog extends LitElement {
                 <div class="inline-message inline-message-row ${testResult.success ? 'success' : 'error'}" role="status" aria-live="polite">
                   <div class="inline-message-body">
                     <strong>${testResult.success ? 'SSH connection succeeded' : 'SSH connection failed'}</strong>
-                    (${testResult.remoteName} · ${testResult.target})${testResult.username ? ` as ${testResult.username}` : ''}: ${testResult.message}
+                    (${testResult.remoteName} · ${testResult.target})${testResult.testingDraftKey ? ' (testing draft key)' : ''}${testResult.username ? ` as ${testResult.username}` : ''}: ${testResult.message}
                   </div>
-                  <button
-                    type="button"
-                    class="btn-compact copy-test-result-btn"
-                    aria-label="Copy SSH test result"
-                    title="Copy SSH test result"
-                    @click=${() => this.copyText(this.formatTestResultForCopy(testResult), `test:${repo.path}`)}
-                  >
-                    ${this.copiedItemId === `test:${repo.path}` ? 'Copied' : 'Copy'}
-                  </button>
+                  <div class="inline-message-actions">
+                    <button
+                      type="button"
+                      class="btn-compact copy-test-result-btn"
+                      aria-label="Copy SSH test result"
+                      title="Copy SSH test result"
+                      @click=${() => this.copyText(this.formatTestResultForCopy(testResult), `test:${repo.path}`)}
+                    >
+                      ${this.copiedItemId === `test:${repo.path}` ? 'Copied' : 'Copy'}
+                    </button>
+                    ${
+                      !testResult.success && testedKey?.publicKey
+                        ? html`
+                            <button
+                              type="button"
+                              class="btn-compact copy-test-public-key-btn"
+                              @click=${() => this.copyText(testedKey.publicKey!, `pubkey:${repo.path}`)}
+                            >
+                              ${this.copiedItemId === `pubkey:${repo.path}` ? 'Copied Public Key' : 'Copy Public Key'}
+                            </button>
+                          `
+                        : nothing
+                    }
+                    ${
+                      !testResult.success
+                        ? html`
+                            <button
+                              type="button"
+                              class="btn-compact open-ssh-management-btn"
+                              @click=${() => dialogs.open('ssh', { returnTo: 'repoAuth', initialTab: 'keys', targetRepoPath: repo.path })}
+                            >
+                              Open in SSH Key Management
+                            </button>
+                          `
+                        : nothing
+                    }
+                  </div>
                 </div>
               `
             : nothing
@@ -1583,15 +1823,6 @@ export class GnRepoAuthDialog extends LitElement {
               @click=${() => this.handleRemoveRepoSshKey(repo)}
             >
               ${isRemovingKey ? 'Removing...' : 'Remove Repo SSH Key'}
-            </button>
-          </div>
-          <div class="action-group">
-            <button
-              class="btn test-ssh-btn"
-              ?disabled=${!testableRemote || isTesting}
-              @click=${() => this.handleTestSsh(repo, testableRemote ?? undefined)}
-            >
-              ${isTesting ? 'Testing SSH...' : 'Test SSH'}
             </button>
           </div>
         </div>

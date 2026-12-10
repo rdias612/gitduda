@@ -7583,6 +7583,9 @@ export class AppShell extends LitElement {
         ?backButton=${dialogs.context('ssh')?.returnTo === 'repoAuth'}
         .initialTab=${dialogs.context('ssh')?.initialTab ?? 'keys'}
         .targetRepoPath=${dialogs.context('ssh')?.targetRepoPath ?? null}
+        @ssh-keys-changed=${(e: CustomEvent<{ generatedKeyPath?: string | null; deletedKeyName?: string | null; targetRepoPath?: string | null }>) => {
+          this.shadowRoot?.querySelector('gn-repo-auth-dialog')?.handleSshKeysChanged(e.detail)
+        }}
         @close=${() => {
           dialogs.close('ssh')
         }}

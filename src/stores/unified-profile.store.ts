@@ -49,6 +49,9 @@ export interface UnifiedProfileState {
   isLoading: boolean
   error: string | null
 
+  // SSH key catalog revision (monotonically bumped on key generation/deletion)
+  sshCatalogRevision: number
+
   // Migration state
   needsMigration: boolean
   isMigrating: boolean
@@ -86,6 +89,9 @@ export interface UnifiedProfileState {
   // Actions - Connection status
   setAccountConnectionStatus: (accountId: string, status: ConnectionStatus) => void
 
+  // Actions - SSH Catalog Revision
+  bumpSshCatalogRevision: () => void
+
   // Actions - Reset
   reset: () => void
 }
@@ -99,6 +105,7 @@ const initialState = {
   accountConnectionStatus: {} as Record<string, AccountConnectionStatus>,
   isLoading: false,
   error: null as string | null,
+  sshCatalogRevision: 0,
   needsMigration: false,
   isMigrating: false,
 }
@@ -293,8 +300,11 @@ export const unifiedProfileStore = createStore<UnifiedProfileState>()(set => ({
       },
     })),
 
+  // SSH Catalog Revision
+  bumpSshCatalogRevision: () => set(state => ({ sshCatalogRevision: state.sshCatalogRevision + 1 })),
+
   // Reset
-  reset: () => set(initialState),
+  reset: () => set(state => ({ ...initialState, sshCatalogRevision: state.sshCatalogRevision + 1 })),
 }))
 
 // =============================================================================
