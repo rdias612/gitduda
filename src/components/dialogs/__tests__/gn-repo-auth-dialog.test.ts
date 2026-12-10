@@ -11,6 +11,15 @@ import { uiStore } from '../../../stores/ui.store.ts'
 import { unifiedProfileStore } from '../../../stores/unified-profile.store.ts'
 import { UNIFIED_PROFILES_CONFIG_VERSION, type UnifiedProfilesConfig } from '../../../types/unified-profile.types.ts'
 import { pushOverlay, removeOverlay } from '../../../utils/overlay-stack.ts'
+import {
+  describeInheritedOrigin,
+  filterRepositories,
+  getAuthBadge,
+  isDraftDirty,
+  isHttpsForced,
+  repoHasIssue,
+  sortRepositories,
+} from '../../../utils/repo-auth-utils.ts'
 import type { GnRepoAuthDialog } from '../gn-repo-auth-dialog.ts'
 
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
@@ -328,34 +337,46 @@ describe('gn-repo-auth-dialog', () => {
     await flush()
     await el.updateComplete
 
-    const cards = el.shadowRoot!.querySelectorAll('.repo-card')
-    expect(cards).to.have.lengthOf(3)
+    const listItems = el.shadowRoot!.querySelectorAll('.repo-list-item')
+    expect(listItems).to.have.lengthOf(3)
 
-    // Multi-remote card shows separate pushUrl warning and +1 toggle
-    const multiCard = cards[0]
-    expect(multiCard.textContent).to.include('Separate push URL')
-    expect(multiCard.textContent).to.include('git@github.com:acme/multi-push.git')
-    const expandBtn = multiCard.querySelector('button[aria-expanded]') as HTMLButtonElement
-    expect(expandBtn.textContent?.trim()).to.equal('+1')
-    expect(multiCard.textContent).to.not.include('upstream')
+    // Sorted with issues first (no-remotes, gone), then multi
+    expect(listItems[0].getAttribute('data-repo-path')).to.equal('/repos/gone')
+    expect(listItems[1].getAttribute('data-repo-path')).to.equal('/repos/no-remotes')
+    expect(listItems[2].getAttribute('data-repo-path')).to.equal('/repos/multi')
 
-    expandBtn.click()
+    // Missing on disk (selected initially as first sorted item)
+    expect(el.shadowRoot!.querySelector('.repo-inspector')!.textContent).to.include('Missing on disk')
+
+    // Click no-remotes in master list -> inspector updates to show 0 remotes & per-row error
+    ;(listItems[1] as HTMLButtonElement).click()
     await el.updateComplete
-    expect(multiCard.textContent).to.include('upstream')
+    const noRemotesInspector = el.shadowRoot!.querySelector('.repo-inspector')!
+    expect(noRemotesInspector.textContent).to.include('No remote configured')
+    expect(noRemotesInspector.textContent).to.include('Partial inspection warning')
 
-    // 0 remotes & per-row error
-    expect(cards[1].textContent).to.include('No remote configured')
-    expect(cards[1].textContent).to.include('Partial inspection warning')
+    // Click multi in master list -> inspector shows separate pushUrl warning and <details> for extra remotes
+    ;(listItems[2] as HTMLButtonElement).click()
+    await el.updateComplete
+    const multiInspector = el.shadowRoot!.querySelector('.repo-inspector')!
+    expect(multiInspector.textContent).to.include('Separate push URL')
+    expect(multiInspector.textContent).to.include('git@github.com:acme/multi-push.git')
+    const extraDetails = multiInspector.querySelector('.extra-remotes-details') as HTMLDetailsElement
+    expect(extraDetails).to.not.be.null
+    expect(extraDetails.open).to.be.false
+    expect(extraDetails.querySelector('summary')?.textContent?.trim()).to.equal('+1 additional remote')
 
-    // Missing on disk
-    expect(cards[2].textContent).to.include('Missing on disk')
+    extraDetails.querySelector('summary')!.click()
+    await el.updateComplete
+    expect(extraDetails.open).to.be.true
+    expect(extraDetails.textContent).to.include('upstream')
 
     // Filter to Issues / Missing
     const chips = Array.from(el.shadowRoot!.querySelectorAll('.filter-chip')) as HTMLButtonElement[]
     const issuesChip = chips.find(c => c.textContent?.includes('Issues / Missing'))!
     issuesChip.click()
     await el.updateComplete
-    expect(el.shadowRoot!.querySelectorAll('.repo-card')).to.have.lengthOf(2)
+    expect(el.shadowRoot!.querySelectorAll('.repo-list-item')).to.have.lengthOf(2)
 
     // Filter back to All and search
     chips[0].click()
@@ -364,7 +385,8 @@ describe('gn-repo-auth-dialog', () => {
     searchInput.value = 'upstream'
     searchInput.dispatchEvent(new Event('input'))
     await el.updateComplete
-    expect(el.shadowRoot!.querySelectorAll('.repo-card')).to.have.lengthOf(1)
+    expect(el.shadowRoot!.querySelectorAll('.repo-list-item')).to.have.lengthOf(1)
+    expect(el.shadowRoot!.querySelector('.repo-inspector')?.getAttribute('data-repo-path')).to.equal('/repos/multi')
   })
 
   it('removes repo SSH key override while preserving explicit policy and never deleting ~/.ssh files', async () => {
@@ -403,7 +425,8 @@ describe('gn-repo-auth-dialog', () => {
     })
     expect(invokedCalls.some(c => c.command === 'delete_ssh_key')).to.be.false
     expect(authChangedPaths).to.deep.equal(['/repos/app'])
-    expect(el.shadowRoot!.querySelector('.repo-card')!.textContent).to.include('files in ~/.ssh were not modified')
+    expect(el.shadowRoot!.querySelector('.repo-inspector')!.textContent).to.include('files in ~/.ssh were not modified')
+    expect(el.shadowRoot!.querySelector('.remove-repo-key-btn')).to.be.null
   })
 
   it('shows guided HTTPS to SSH conversion preview without mutating .git/config until explicitly clicked, then preserves pushUrl and emits events', async () => {
@@ -483,7 +506,7 @@ describe('gn-repo-auth-dialog', () => {
     ])
   })
 
-  it('tests SSH connection using the resolved effectiveSshKeyPath and updates store on profile assignment', async () => {
+  it('tests SSH connection using the resolved effectiveSshKeyPath and persists profile + override via unified Save Changes', async () => {
     mockRepos = [
       makeRepo({
         path: '/repos/ssh-repo',
@@ -505,17 +528,127 @@ describe('gn-repo-auth-dialog', () => {
       host: 'git@github.com:acme/app.git',
       identityKeyPath: '/home/user/.ssh/id_work',
     })
-    expect(el.shadowRoot!.querySelector('.repo-card')!.textContent).to.include('SSH connection succeeded')
-    expect(el.shadowRoot!.querySelector('.repo-card')!.textContent).to.include('octocat')
+    expect(el.shadowRoot!.querySelector('.repo-inspector')!.textContent).to.include('SSH connection succeeded')
+    expect(el.shadowRoot!.querySelector('.repo-inspector')!.textContent).to.include('octocat')
+    expect(el.shadowRoot!.querySelector('.inspector-dirty-bar')).to.be.null
 
-    // Assign profile and verify store update
+    // Changing profile marks draft dirty without auto-saving
     const profileSelect = el.shadowRoot!.querySelector('.profile-select') as HTMLSelectElement
     profileSelect.value = 'profile-personal'
     profileSelect.dispatchEvent(new Event('change'))
+    await el.updateComplete
+
+    expect(invokedCalls.some(c => c.command === 'assign_unified_profile_to_repository')).to.be.false
+    expect(unifiedProfileStore.getState().config?.repositoryAssignments['/repos/ssh-repo']).to.be.undefined
+    expect(el.shadowRoot!.querySelector('.dirty-indicator')).to.not.be.null
+    const dirtyBar = el.shadowRoot!.querySelector('.inspector-dirty-bar')
+    expect(dirtyBar).to.not.be.null
+    expect(dirtyBar!.textContent).to.include('Unsaved changes')
+
+    // Discard restores clean state
+    const discardBtn = el.shadowRoot!.querySelector('.discard-changes-btn') as HTMLButtonElement
+    discardBtn.click()
+    await el.updateComplete
+    expect(el.shadowRoot!.querySelector('.inspector-dirty-bar')).to.be.null
+    expect((el.shadowRoot!.querySelector('.profile-select') as HTMLSelectElement).value).to.equal('')
+
+    // Change profile again and click Save Changes to persist
+    profileSelect.value = 'profile-personal'
+    profileSelect.dispatchEvent(new Event('change'))
+    await el.updateComplete
+
+    mockRepos = [
+      makeRepo({
+        path: '/repos/ssh-repo',
+        name: 'ssh-repo',
+        assignedProfileId: 'profile-personal',
+        effectiveProfileId: 'profile-personal',
+        effectiveProfileName: 'Personal',
+      }),
+    ]
+
+    const saveBtn = el.shadowRoot!.querySelector('.save-changes-btn') as HTMLButtonElement
+    saveBtn.click()
     await flush()
     await el.updateComplete
 
     expect(unifiedProfileStore.getState().config?.repositoryAssignments['/repos/ssh-repo']).to.equal('profile-personal')
+    expect(invokedCalls.some(c => c.command === 'set_repo_transport_override')).to.be.false
+    expect(el.shadowRoot!.querySelector('.inspector-dirty-bar')).to.be.null
+  })
+
+  it('disables SSH key selector with hint when inherited profile forces HTTPS and initializes selection on active workspace repo', async () => {
+    const httpsProfileConfig: UnifiedProfilesConfig = {
+      ...baseConfig,
+      profiles: [
+        ...baseConfig.profiles,
+        {
+          id: 'profile-https',
+          name: 'Corporate HTTPS',
+          gitName: 'Corp User',
+          gitEmail: 'corp@example.com',
+          signingKey: null,
+          urlPatterns: [],
+          isDefault: false,
+          color: '#f59e0b',
+          defaultAccounts: {},
+          sshKeyPath: null,
+          defaultTransportMode: 'httpsProfile',
+        },
+      ],
+    }
+    unifiedProfileStore.getState().setConfig(httpsProfileConfig)
+    mockProfilesConfig = httpsProfileConfig as unknown as Record<string, unknown>
+
+    repositoryStore.getState().addRepository(
+      {
+        path: '/repos/beta',
+        name: 'beta',
+        isValid: true,
+        isBare: false,
+        headRef: 'main',
+        detachedHeadOid: null,
+        state: 'clean',
+        isShallow: false,
+        isPartialClone: false,
+        cloneFilter: null,
+      },
+      { activate: true },
+    )
+
+    mockRepos = [
+      makeRepo({ path: '/repos/alpha', name: 'alpha' }),
+      makeRepo({
+        path: '/repos/beta',
+        name: 'beta',
+        assignedProfileId: 'profile-https',
+        effectiveProfileId: 'profile-https',
+        effectiveProfileName: 'Corporate HTTPS',
+      }),
+    ]
+
+    const el = await fixture<GnRepoAuthDialog>(html`<gn-repo-auth-dialog ?open=${true}></gn-repo-auth-dialog>`)
+    await flush()
+    await el.updateComplete
+
+    // Active repo (/repos/beta) is selected initially even though alpha comes first alphabetically
+    expect(el.shadowRoot!.querySelector('.repo-inspector')?.getAttribute('data-repo-path')).to.equal('/repos/beta')
+
+    // Inherited defaultTransportMode === 'httpsProfile' disables SSH key select and renders hint
+    const sshKeySelect = el.shadowRoot!.querySelector('.ssh-key-select') as HTMLSelectElement
+    expect(sshKeySelect.disabled).to.be.true
+    const hint = el.shadowRoot!.querySelector('.ssh-forced-https-hint')
+    expect(hint).to.not.be.null
+    expect(hint!.textContent).to.include('Corporate HTTPS')
+
+    // Switching draft policy to 'auto' re-enables SSH key select and removes hint
+    const policySelect = el.shadowRoot!.querySelector('.policy-select') as HTMLSelectElement
+    policySelect.value = 'auto'
+    policySelect.dispatchEvent(new Event('change'))
+    await el.updateComplete
+
+    expect((el.shadowRoot!.querySelector('.ssh-key-select') as HTMLSelectElement).disabled).to.be.false
+    expect(el.shadowRoot!.querySelector('.ssh-forced-https-hint')).to.be.null
   })
 
   it('closes on Escape only when it is the top overlay', async () => {
@@ -602,5 +735,54 @@ describe('gn-repo-auth-dialog', () => {
     expect(invokedCalls.filter(c => c.command === 'inspect_registered_repositories_auth')).to.have.lengthOf(2)
     expect(authChangedCount).to.equal(1)
     expect(el.shadowRoot!.querySelector('.stale-cleanup-banner')).to.be.null
+  })
+})
+
+describe('repo-auth-utils', () => {
+  it('evaluates issues, filters, sorts (issues > active > alphabetical), dirty state, and inherited HTTPS forcing', () => {
+    const cleanA = makeRepo({ path: '/repos/a', name: 'alpha' })
+    const cleanB = makeRepo({ path: '/repos/b', name: 'beta' })
+    const brokenZ = makeRepo({
+      path: '/repos/z',
+      name: 'zeta',
+      remotes: [
+        {
+          ...makeRepo().remotes[0],
+          blockingError: 'Blocked HTTPS',
+          credentialSource: 'none',
+        },
+      ],
+    })
+
+    expect(repoHasIssue(cleanA)).to.be.false
+    expect(repoHasIssue(brokenZ)).to.be.true
+
+    const sorted = sortRepositories([cleanA, cleanB, brokenZ], '/repos/b')
+    expect(sorted.map(r => r.name)).to.deep.equal(['zeta', 'beta', 'alpha'])
+
+    expect(filterRepositories([cleanA, brokenZ], 'issues', '').map(r => r.name)).to.deep.equal(['zeta'])
+    expect(filterRepositories([cleanA, cleanB], 'all', 'bet').map(r => r.name)).to.deep.equal(['beta'])
+
+    expect(isDraftDirty(cleanA, { assignedProfileId: '', policy: '', sshKeyPath: '' })).to.be.false
+    expect(isDraftDirty(cleanA, { assignedProfileId: 'profile-work', policy: '', sshKeyPath: '' })).to.be.true
+
+    const httpsProfile = {
+      id: 'p-https',
+      name: 'HTTPS',
+      gitName: 'User',
+      gitEmail: 'u@example.com',
+      signingKey: null,
+      urlPatterns: [],
+      isDefault: false,
+      color: '#000',
+      defaultAccounts: {},
+      defaultTransportMode: 'httpsProfile' as const,
+    }
+    expect(isHttpsForced({ policy: '' }, httpsProfile)).to.be.true
+    expect(isHttpsForced({ policy: 'auto' }, httpsProfile)).to.be.false
+    expect(isHttpsForced({ policy: 'httpsProfile' }, null)).to.be.true
+
+    expect(getAuthBadge(brokenZ.remotes[0]).cssClass).to.equal('error')
+    expect(describeInheritedOrigin(cleanA)).to.equal('profile "Work" SSH key')
   })
 })
