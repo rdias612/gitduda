@@ -130,7 +130,7 @@ const createEmptyRepoData = (repo: Repository): OpenRepository => ({
 function toPersistedOpenRepo(repo: Repository): PersistedOpenRepo {
   return {
     path: repo.path,
-    name: repo.name || repo.path.split('/').pop() || repo.path,
+    name: repo.name || repo.path.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() || repo.path,
   }
 }
 

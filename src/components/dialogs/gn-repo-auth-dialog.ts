@@ -115,13 +115,6 @@ export class GnRepoAuthDialog extends LitElement {
         flex-shrink: 0;
       }
 
-      .control-label-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--spacing-xs);
-      }
-
       .toolbar {
         display: flex;
         flex-wrap: wrap;
@@ -717,6 +710,7 @@ export class GnRepoAuthDialog extends LitElement {
       .auth-controls-grid {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-items: start;
         gap: var(--spacing-sm);
       }
 
@@ -724,6 +718,13 @@ export class GnRepoAuthDialog extends LitElement {
         display: flex;
         flex-direction: column;
         gap: 4px;
+      }
+
+      .manage-ssh-keys-link {
+        align-self: flex-start;
+        padding: 2px 0;
+        text-align: left;
+        white-space: nowrap;
       }
 
       .origin-row {
@@ -773,16 +774,6 @@ export class GnRepoAuthDialog extends LitElement {
       .btn-compact:hover {
         background: var(--color-bg-hover);
         color: var(--color-text-primary);
-      }
-
-      .repo-actions-bar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--spacing-sm);
-        flex-wrap: wrap;
-        padding-top: var(--spacing-xs);
-        border-top: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
       }
 
       .action-group {
@@ -1847,16 +1838,7 @@ export class GnRepoAuthDialog extends LitElement {
             </div>
 
             <div class="auth-field">
-              <div class="control-label-row">
-                <label class="control-label" for=${sshKeySelectId}>${msg('Repository SSH Key (~/.ssh)')}</label>
-                <button
-                  type="button"
-                  class="btn-link manage-ssh-keys-link"
-                  @click=${() => dialogs.open('ssh', { returnTo: 'repoAuth', initialTab: 'keys', targetRepoPath: repo.path })}
-                >
-                  ${msg('Generate or manage keys…')}
-                </button>
-              </div>
+              <label class="control-label" for=${sshKeySelectId}>${msg('Repository SSH Key (~/.ssh)')}</label>
               <select
                 id=${sshKeySelectId}
                 class="form-select ssh-key-select"
@@ -1869,6 +1851,13 @@ export class GnRepoAuthDialog extends LitElement {
                 ${hasUnknownSavedKey ? html`<option value=${draft.sshKeyPath} selected>${draft.sshKeyPath}</option>` : nothing}
                 ${this.sshKeys.map(key => html`<option value=${key.path} ?selected=${draft.sshKeyPath === key.path}>${key.name} (${key.keyType})</option>`)}
               </select>
+              <button
+                type="button"
+                class="btn-link manage-ssh-keys-link"
+                @click=${() => dialogs.open('ssh', { returnTo: 'repoAuth', initialTab: 'keys', targetRepoPath: repo.path })}
+              >
+                ${msg('Generate or manage keys…')}
+              </button>
               ${httpsForced ? html`<div class="field-hint ssh-forced-https-hint">${httpsForcedHint}</div>` : nothing}
               ${
                 suggestedKey && draft.sshKeyPath !== suggestedKey.path

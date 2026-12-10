@@ -1583,17 +1583,24 @@ fn collect_registered_repositories(
     }
 
     for entry in &mut entries {
-        if entry.name.is_empty() {
-            entry.name = Path::new(&entry.path)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .filter(|n| !n.is_empty())
-                .unwrap_or(&entry.path)
-                .to_string();
-        }
+        entry.name = derive_repo_display_name(&entry.name, &entry.path);
     }
 
     entries
+}
+
+fn derive_repo_display_name(raw_name: &str, raw_path: &str) -> String {
+    let trimmed_name = raw_name.trim();
+    if !trimmed_name.is_empty() && !trimmed_name.contains('/') && !trimmed_name.contains('\\') {
+        return trimmed_name.to_string();
+    }
+
+    raw_path
+        .trim()
+        .split(['/', '\\'])
+        .rfind(|segment| !segment.is_empty())
+        .unwrap_or_else(|| raw_path.trim())
+        .to_string()
 }
 
 fn match_provider_in_url(url: &str) -> Option<IntegrationType> {
@@ -3183,5 +3190,24 @@ mod tests {
         assert!(after_full
             .repository_transport_overrides
             .contains_key(&existing_str));
+    }
+
+    #[test]
+    fn test_derive_repo_display_name_handles_windows_paths_and_custom_names() {
+        assert_eq!(
+            derive_repo_display_name(
+                r"C:\Users\Rian\Documents\GitHub\gitduda",
+                r"C:\Users\Rian\Documents\GitHub\gitduda",
+            ),
+            "gitduda"
+        );
+        assert_eq!(
+            derive_repo_display_name("", r"C:\Users\Rian\Documents\GitHub\sudoku\"),
+            "sudoku"
+        );
+        assert_eq!(
+            derive_repo_display_name("My Custom Repo", r"C:\Users\Rian\Documents\GitHub\racha",),
+            "My Custom Repo"
+        );
     }
 }
