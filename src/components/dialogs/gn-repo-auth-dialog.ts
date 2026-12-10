@@ -1455,16 +1455,31 @@ export class GnRepoAuthDialog extends LitElement {
     }
   }
 
+  private async handleRemoveMissingRecent(repo: RegisteredRepositoryAuthSummary): Promise<void> {
+    const store = repositoryStore.getState()
+    const matches = store.recentRepositories.filter(r => samePath(r.path, repo.path))
+    for (const entry of matches) {
+      store.removeRecentRepository(entry.path)
+    }
+    await this.loadData({ silent: true })
+    showToast(msg(str`Removed "${repo.name}" from recent repositories`), 'success')
+  }
+
   private async handlePreviewAndCleanUp(): Promise<void> {
     if (this.pruningStale) return
     this.pruningStale = true
 
     try {
       const preview = await unifiedProfileService.pruneStaleRepositoryMappings(true)
-      const uniquePaths = Array.from(new Set([...preview.staleAssignmentPaths, ...preview.staleOverridePaths]))
+      const uniqueMappingPaths = Array.from(new Set([...preview.staleAssignmentPaths, ...preview.staleOverridePaths]))
+      const missingRepos = this.repositories.filter(r => !r.existsOnDisk)
+      const recentState = repositoryStore.getState().recentRepositories
+      const staleRecentPaths = recentState.filter(rec => missingRepos.some(m => samePath(m.path, rec.path))).map(rec => rec.path)
+      const staleBookmarkPaths = missingRepos.filter(m => m.sources.includes('bookmark')).map(m => m.path)
 
-      if (uniquePaths.length === 0) {
-        showToast(msg('No stale profile assignments or transport overrides found for missing repositories.'), 'info')
+      const totalItems = uniqueMappingPaths.length + staleRecentPaths.length + staleBookmarkPaths.length
+      if (totalItems === 0) {
+        showToast(msg('No stale mappings, recents, or bookmarks found for missing repositories.'), 'info')
         return
       }
 
@@ -1477,18 +1492,44 @@ export class GnRepoAuthDialog extends LitElement {
         const overrideList = preview.staleOverridePaths.map(p => `• ${p}`).join('\n')
         details.push(msg(str`Transport overrides (${preview.staleOverridePaths.length}):\n${overrideList}`))
       }
+      if (staleRecentPaths.length > 0) {
+        const recentList = staleRecentPaths.map(p => `• ${p}`).join('\n')
+        details.push(msg(str`Recent repositories (${staleRecentPaths.length}):\n${recentList}`))
+      }
+      if (staleBookmarkPaths.length > 0) {
+        const bookmarkList = staleBookmarkPaths.map(p => `• ${p}`).join('\n')
+        details.push(msg(str`Bookmarks (${staleBookmarkPaths.length}):\n${bookmarkList}`))
+      }
 
       const detailsText = details.join('\n\n')
       const confirmBody =
-        uniquePaths.length === 1
-          ? msg(str`Remove 1 stale mapping for repositories missing on disk?\n\n${detailsText}`)
-          : msg(str`Remove ${uniquePaths.length} stale mappings for repositories missing on disk?\n\n${detailsText}`)
+        totalItems === 1
+          ? msg(str`Remove 1 stale entry for repositories missing on disk?\n\n${detailsText}`)
+          : msg(str`Remove ${totalItems} stale entries for repositories missing on disk?\n\n${detailsText}`)
       const confirmed = await showConfirm(msg('Clean Up Stale Repository Mappings'), confirmBody, 'warning')
       if (!confirmed) {
         return
       }
 
-      const result = await unifiedProfileService.pruneStaleRepositoryMappings(false, uniquePaths)
+      let removedCount = 0
+      if (uniqueMappingPaths.length > 0) {
+        const result = await unifiedProfileService.pruneStaleRepositoryMappings(false, uniqueMappingPaths)
+        removedCount += result.removedCount
+      }
+      if (staleRecentPaths.length > 0) {
+        const store = repositoryStore.getState()
+        for (const path of staleRecentPaths) {
+          store.removeRecentRepository(path)
+        }
+        removedCount += staleRecentPaths.length
+      }
+      for (const path of staleBookmarkPaths) {
+        const res = await gitService.removeBookmark(path)
+        if (res.success) {
+          removedCount += 1
+        }
+      }
+
       await this.loadData({ silent: true })
       this.dispatchEvent(
         new CustomEvent('repo-auth-changed', {
@@ -1498,9 +1539,9 @@ export class GnRepoAuthDialog extends LitElement {
         }),
       )
       showToast(
-        result.removedCount === 1
-          ? msg('Cleaned up 1 stale repository mapping')
-          : msg(str`Cleaned up ${result.removedCount} stale repository mappings`),
+        removedCount === 1
+          ? msg('Cleaned up 1 stale repository entry')
+          : msg(str`Cleaned up ${removedCount} stale repository entries`),
         'success',
       )
     } catch (err) {
@@ -1794,6 +1835,17 @@ export class GnRepoAuthDialog extends LitElement {
                 ${!repo.existsOnDisk ? html`<span class="badge error">${msg('Missing on disk')}</span>` : !repo.isValidRepo ? html`<span class="badge warn">${msg('Not a Git repository')}</span>` : nothing}
               </div>
               <div class="repo-path">${repo.path}</div>
+              ${
+                !repo.existsOnDisk && repo.sources.includes('recent')
+                  ? html`
+                      <div>
+                        <button type="button" class="btn btn-compact remove-recent-btn" @click=${() => this.handleRemoveMissingRecent(repo)}>
+                          ${msg('Remove from Recents')}
+                        </button>
+                      </div>
+                    `
+                  : nothing
+              }
             </div>
 
             <div class="profile-control">

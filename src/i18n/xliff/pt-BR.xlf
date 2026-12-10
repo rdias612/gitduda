@@ -1796,10 +1796,6 @@
   <source>SSH connection test failed</source>
   <target>Falha no teste de conexão SSH</target>
 </trans-unit>
-<trans-unit id="s198912030e28be84">
-  <source>No stale profile assignments or transport overrides found for missing repositories.</source>
-  <target>Nenhuma atribuição de perfil ou sobrescrita de transporte obsoleta encontrada para repositórios ausentes.</target>
-</trans-unit>
 <trans-unit id="sfade806fe7242b41">
   <source>Profile assignments (<x id="0" equiv-text="${preview.staleAssignmentPaths.length}"/>):
 <x id="1" equiv-text="${assignmentList}"/></source>
@@ -1812,33 +1808,9 @@
   <target>Sobrescritas de transporte (<x id="0" equiv-text="${preview.staleOverridePaths.length}"/>):
 <x id="1" equiv-text="${overrideList}"/></target>
 </trans-unit>
-<trans-unit id="s44dc9e79ab29c865">
-  <source>Remove 1 stale mapping for repositories missing on disk?
-
-<x id="0" equiv-text="${detailsText}"/></source>
-  <target>Remover 1 mapeamento obsoleto de repositórios ausentes no disco?
-
-<x id="0" equiv-text="${detailsText}"/></target>
-</trans-unit>
-<trans-unit id="s84b570913118dad5">
-  <source>Remove <x id="0" equiv-text="${uniquePaths.length}"/> stale mappings for repositories missing on disk?
-
-<x id="1" equiv-text="${detailsText}"/></source>
-  <target>Remover <x id="0" equiv-text="${uniquePaths.length}"/> mapeamentos obsoletos de repositórios ausentes no disco?
-
-<x id="1" equiv-text="${detailsText}"/></target>
-</trans-unit>
 <trans-unit id="sdeee6b73e93fa699">
   <source>Clean Up Stale Repository Mappings</source>
   <target>Limpar mapeamentos obsoletos de repositórios</target>
-</trans-unit>
-<trans-unit id="s523ba442dce4067c">
-  <source>Cleaned up 1 stale repository mapping</source>
-  <target>1 mapeamento obsoleto de repositório foi limpo</target>
-</trans-unit>
-<trans-unit id="saa0748fb58e612a4">
-  <source>Cleaned up <x id="0" equiv-text="${result.removedCount}"/> stale repository mappings</source>
-  <target><x id="0" equiv-text="${result.removedCount}"/> mapeamentos obsoletos de repositórios foram limpos</target>
 </trans-unit>
 <trans-unit id="s8556d3a5a1bd181d">
   <source>Failed to clean up stale mappings: <x id="0" equiv-text="${reason}"/></source>
@@ -2567,6 +2539,54 @@ Excluir esta chave limpará automaticamente essas referências de chave SSH dos 
 <trans-unit id="s7a84e7f3c69aa4ee">
   <source>system defaults</source>
   <target>padrões do sistema</target>
+</trans-unit>
+<trans-unit id="s4797f6bcfda5172e">
+  <source>Removed "<x id="0" equiv-text="${repo.name}"/>" from recent repositories</source>
+  <target>"<x id="0" equiv-text="${repo.name}"/>" removido dos repositórios recentes</target>
+</trans-unit>
+<trans-unit id="s29ecc8ff5bbbfca3">
+  <source>No stale mappings, recents, or bookmarks found for missing repositories.</source>
+  <target>Nenhum mapeamento, recente ou favorito obsoleto encontrado para repositórios ausentes.</target>
+</trans-unit>
+<trans-unit id="sc443e8711ebe570b">
+  <source>Recent repositories (<x id="0" equiv-text="${staleRecentPaths.length}"/>):
+<x id="1" equiv-text="${recentList}"/></source>
+  <target>Repositórios recentes (<x id="0" equiv-text="${staleRecentPaths.length}"/>):
+<x id="1" equiv-text="${recentList}"/></target>
+</trans-unit>
+<trans-unit id="seaf6995a085f8f07">
+  <source>Bookmarks (<x id="0" equiv-text="${staleBookmarkPaths.length}"/>):
+<x id="1" equiv-text="${bookmarkList}"/></source>
+  <target>Favoritos (<x id="0" equiv-text="${staleBookmarkPaths.length}"/>):
+<x id="1" equiv-text="${bookmarkList}"/></target>
+</trans-unit>
+<trans-unit id="s79503981471a0aab">
+  <source>Remove 1 stale entry for repositories missing on disk?
+
+<x id="0" equiv-text="${detailsText}"/></source>
+  <target>Remover 1 entrada obsoleta de repositórios ausentes no disco?
+
+<x id="0" equiv-text="${detailsText}"/></target>
+</trans-unit>
+<trans-unit id="s574d8d71f348151c">
+  <source>Remove <x id="0" equiv-text="${totalItems}"/> stale entries for repositories missing on disk?
+
+<x id="1" equiv-text="${detailsText}"/></source>
+  <target>Remover <x id="0" equiv-text="${totalItems}"/> entradas obsoletas de repositórios ausentes no disco?
+
+<x id="1" equiv-text="${detailsText}"/></target>
+</trans-unit>
+<trans-unit id="s1acddcd72f9a5292">
+  <source>Cleaned up 1 stale repository entry</source>
+  <target>1 entrada obsoleta de repositório foi limpa</target>
+</trans-unit>
+<trans-unit id="s9b44dae3e96f8bb9">
+  <source>Cleaned up <x id="0" equiv-text="${removedCount}"/> stale repository entries</source>
+  <target><x id="0" equiv-text="${removedCount}"/> entradas obsoletas de repositórios foram limpas</target>
+</trans-unit>
+<trans-unit id="s662b428ed52b7d2b">
+  <source>Remove from Recents</source>
+  <target>Remover dos recentes</target>
 </trans-unit>
 </body>
 </file>

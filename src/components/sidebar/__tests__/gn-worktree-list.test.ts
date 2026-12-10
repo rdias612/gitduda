@@ -218,13 +218,16 @@ describe('gn-worktree-list & first-class worktree support', () => {
       expect(invokedCommands.some(c => c.command === 'open_repository')).to.be.false
     })
 
-    it('closes an open tab and prunes persistence when closeRemovedWorktreeTab is called', async () => {
+    it('closes an open tab and prunes persistence and recents when closeRemovedWorktreeTab is called', async () => {
       await openOrSwitchWorktreeTab(REPO_WT_1)
+      repositoryStore.getState().addRecentRepository(REPO_WT_1, 'repo-wt-1')
       expect(repositoryStore.getState().openRepositories.length).to.equal(2)
+      expect(repositoryStore.getState().recentRepositories.some(r => r.path === REPO_WT_1)).to.be.true
 
       closeRemovedWorktreeTab(REPO_WT_1)
       expect(repositoryStore.getState().openRepositories.length).to.equal(1)
       expect(repositoryStore.getState().openRepositories.some(r => r.repository.path === REPO_WT_1)).to.be.false
+      expect(repositoryStore.getState().recentRepositories.some(r => r.path === REPO_WT_1)).to.be.false
     })
 
     it('clears worktrees and emits count 0 when get_worktrees fails on repo switch', async () => {

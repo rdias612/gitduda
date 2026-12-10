@@ -38,6 +38,10 @@ export function closeRemovedWorktreeTab(worktreePath: string): void {
   for (const p of persistedMatches) {
     store.prunePersistedRepo(p.path)
   }
+  const recentMatches = store.recentRepositories.filter(r => samePath(r.path, worktreePath))
+  for (const recent of recentMatches) {
+    store.removeRecentRepository(recent.path)
+  }
 }
 
 /**

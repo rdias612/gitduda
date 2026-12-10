@@ -736,6 +736,56 @@ describe('gn-repo-auth-dialog', () => {
     expect(authChangedCount).to.equal(1)
     expect(el.shadowRoot!.querySelector('.stale-cleanup-banner')).to.be.null
   })
+
+  it('cleans missing recent and bookmark entries in Preview & Clean Up and supports direct Remove from Recents', async () => {
+    repositoryStore.getState().addRecentRepository('C:\\Users\\Rian\\Documents\\GitHub\\gitduda-issue-11', 'gitduda-issue-11')
+    repositoryStore.getState().addRecentRepository('C:\\Users\\Rian\\Documents\\GitHub\\gitduda-issue-32', 'gitduda-issue-32')
+
+    mockRepos = [
+      makeRepo({ path: '/repos/present', name: 'present', existsOnDisk: true }),
+      makeRepo({
+        path: 'C:/Users/Rian/Documents/GitHub/gitduda-issue-11',
+        name: 'gitduda-issue-11',
+        sources: ['recent'],
+        existsOnDisk: false,
+        isValidRepo: false,
+        remotes: [],
+      }),
+      makeRepo({
+        path: 'C:/Users/Rian/Documents/GitHub/gitduda-issue-32',
+        name: 'gitduda-issue-32',
+        sources: ['recent', 'bookmark'],
+        existsOnDisk: false,
+        isValidRepo: false,
+        remotes: [],
+      }),
+    ]
+
+    const el = await fixture<GnRepoAuthDialog>(html`<gn-repo-auth-dialog ?open=${true}></gn-repo-auth-dialog>`)
+    await flush()
+    await el.updateComplete
+
+    // Direct Remove from Recents button on missing recent item (issue-11 selected first as issue)
+    const removeRecentBtn = el.shadowRoot!.querySelector('.remove-recent-btn') as HTMLButtonElement
+    expect(removeRecentBtn).to.not.be.null
+    removeRecentBtn.click()
+    await flush()
+    await el.updateComplete
+
+    expect(repositoryStore.getState().recentRepositories.some(r => r.name === 'gitduda-issue-11')).to.be.false
+    expect(repositoryStore.getState().recentRepositories.some(r => r.name === 'gitduda-issue-32')).to.be.true
+
+    // Preview & Clean Up cleans remaining missing recent + bookmark even when stale assignments/overrides are empty
+    mockConfirmAnswer = 'Ok'
+    mockRepos = [makeRepo({ path: '/repos/present', name: 'present', existsOnDisk: true })]
+    const previewBtn = el.shadowRoot!.querySelector('.preview-cleanup-btn') as HTMLButtonElement
+    previewBtn.click()
+    await flush()
+    await el.updateComplete
+
+    expect(repositoryStore.getState().recentRepositories).to.have.lengthOf(0)
+    expect(invokedCalls.some(c => c.command === 'remove_bookmark' && (c.args as { path?: string }).path === 'C:/Users/Rian/Documents/GitHub/gitduda-issue-32')).to.be.true
+  })
 })
 
 describe('repo-auth-utils', () => {
