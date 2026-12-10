@@ -5,7 +5,7 @@ import * as gitService from '../../services/git.service.ts'
 import type { SshConfig, SshKey, SshKeyUsage, SshTestResult } from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
 import * as unifiedProfileService from '../../services/unified-profile.service.ts'
-import { sharedStyles } from '../../styles/shared-styles.ts'
+import { animationStyles, sharedStyles } from '../../styles/shared-styles.ts'
 import './gn-modal.ts'
 
 type TabId = 'keys' | 'generate' | 'test'
@@ -18,6 +18,7 @@ type TabId = 'keys' | 'generate' | 'test'
 export class GnSshDialog extends LitElement {
   static styles = [
     sharedStyles,
+    animationStyles,
     css`
       .content {
         padding: var(--spacing-md);
@@ -117,6 +118,17 @@ export class GnSshDialog extends LitElement {
       .status-banner.error {
         background: var(--color-error-bg);
         color: var(--color-error);
+      }
+
+      .status-banner.global-error-banner {
+        justify-content: space-between;
+      }
+
+      .status-banner-content {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-sm);
+        min-width: 0;
       }
 
       .status-icon {
@@ -315,8 +327,18 @@ export class GnSshDialog extends LitElement {
         display: flex;
         align-items: center;
         justify-content: center;
+        gap: var(--spacing-sm);
         padding: var(--spacing-lg);
         color: var(--color-text-muted);
+      }
+
+      .spinner {
+        width: 18px;
+        height: 18px;
+        border: 2px solid var(--color-border);
+        border-top-color: var(--color-primary);
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
       }
 
       .copy-success {
@@ -366,7 +388,8 @@ export class GnSshDialog extends LitElement {
   @state() private loading = false
   @state() private config: SshConfig | null = null
   @state() private keys: SshKey[] = []
-  @state() private error: string | null = null
+  @state() private globalError: string | null = null
+  @state() private tabErrors: Partial<Record<TabId, string | null>> = {}
 
   // Generate form state
   @state() private generateKeyType = 'ed25519'
@@ -385,70 +408,126 @@ export class GnSshDialog extends LitElement {
   @state() private copiedKey: string | null = null
   @state() private addingKey: string | null = null
 
+  private loadGeneration = 0
+  private copyTimer: number | null = null
+
+  private get error(): string | null {
+    return this.globalError ?? this.tabErrors[this.activeTab] ?? null
+  }
+
+  private set error(value: string | null) {
+    this.globalError = value
+  }
+
   async connectedCallback(): Promise<void> {
     super.connectedCallback()
   }
 
-  updated(changedProperties: Map<string, unknown>): void {
-    if (changedProperties.has('open') && this.open) {
-      if (this.initialTab === 'keys' || this.initialTab === 'generate' || this.initialTab === 'test') {
-        this.activeTab = this.initialTab
-      }
-      this.loadData()
+  disconnectedCallback(): void {
+    super.disconnectedCallback()
+    if (this.copyTimer !== null) {
+      window.clearTimeout(this.copyTimer)
+      this.copyTimer = null
     }
   }
 
+  updated(changedProperties: Map<string, unknown>): void {
+    if (changedProperties.has('open')) {
+      if (this.open) {
+        if (this.initialTab === 'keys' || this.initialTab === 'generate' || this.initialTab === 'test') {
+          this.activeTab = this.initialTab
+        }
+        this.loadData()
+      } else {
+        this.loadGeneration++
+        this.resetTransientState()
+      }
+    }
+  }
+
+  private setTabError(tab: TabId, message: string | null): void {
+    this.tabErrors = {
+      ...this.tabErrors,
+      [tab]: message,
+    }
+  }
+
+  private switchTab(tab: TabId): void {
+    if (this.activeTab !== tab) {
+      this.setTabError(this.activeTab, null)
+      this.setTabError(tab, null)
+    }
+    this.activeTab = tab
+  }
+
+  private resetTransientState(): void {
+    if (this.copyTimer !== null) {
+      window.clearTimeout(this.copyTimer)
+      this.copyTimer = null
+    }
+    this.activeTab = 'keys'
+    this.loading = false
+    this.globalError = null
+    this.tabErrors = {}
+    this.generatedKey = null
+    this.generateKeyType = 'ed25519'
+    this.generateEmail = ''
+    this.generateFilename = ''
+    this.generatePassphrase = ''
+    this.generating = false
+    this.testHost = ''
+    this.testing = false
+    this.testResult = null
+    this.copiedKey = null
+    this.addingKey = null
+  }
+
   private async loadData(): Promise<void> {
+    const gen = ++this.loadGeneration
     this.loading = true
-    this.error = null
+    this.globalError = null
 
     try {
       const [configResult, keysResult] = await Promise.all([gitService.getSshConfig(), gitService.getSshKeys()])
+      if (gen !== this.loadGeneration) return
 
       if (configResult.success && configResult.data) {
         this.config = configResult.data
       } else if (!configResult.success) {
         this.config = null
-        this.error = configResult.error?.message || 'Failed to load SSH configuration'
+        this.globalError = configResult.error?.message || 'Failed to load SSH configuration'
       }
 
       if (keysResult.success && keysResult.data) {
         this.keys = keysResult.data
       } else if (!keysResult.success) {
         this.keys = []
-        if (!this.error) {
-          this.error = keysResult.error?.message || 'Failed to load SSH keys'
+        if (!this.globalError) {
+          this.globalError = keysResult.error?.message || 'Failed to load SSH keys'
         }
       }
     } catch (e) {
-      this.error = e instanceof Error ? e.message : 'Failed to load SSH data'
+      if (gen !== this.loadGeneration) return
+      this.globalError = e instanceof Error ? e.message : 'Failed to load SSH data'
     } finally {
-      this.loading = false
+      if (gen === this.loadGeneration) {
+        this.loading = false
+      }
     }
   }
 
   private handleClose = (e?: Event): void => {
     e?.stopPropagation()
+    this.loadGeneration++
+    this.resetTransientState()
     this.dispatchEvent(new CustomEvent('close'))
-    // Reset state
-    this.generatedKey = null
-    this.generateKeyType = 'ed25519'
-    this.generateEmail = ''
-    this.generateFilename = ''
-    this.generatePassphrase = ''
-    this.testHost = ''
-    this.testResult = null
-    this.copiedKey = null
-    this.addingKey = null
-    this.error = null
-    this.activeTab = 'keys'
   }
 
   private async handleGenerateKey(): Promise<void> {
     if (!this.generateEmail) return
 
     this.generating = true
-    this.error = null
+    this.setTabError('generate', null)
 
     try {
       const result = await gitService.generateSshKey(this.generateKeyType, this.generateEmail, this.generateFilename || undefined, this.generatePassphrase || undefined)
@@ -457,10 +536,10 @@ export class GnSshDialog extends LitElement {
         this.generatedKey = result.data
         await this.loadData() // Refresh key list
       } else {
-        this.error = result.error?.message || 'Failed to generate key'
+        this.setTabError('generate', result.error?.message || 'Failed to generate key')
       }
     } catch (e) {
-      this.error = e instanceof Error ? e.message : 'Failed to generate key'
+      this.setTabError('generate', e instanceof Error ? e.message : 'Failed to generate key')
     } finally {
       this.generating = false
     }
@@ -470,7 +549,7 @@ export class GnSshDialog extends LitElement {
     if (!this.testHost) return
 
     this.testing = true
-    this.error = null
+    this.setTabError('test', null)
     this.testResult = null
 
     try {
@@ -479,10 +558,10 @@ export class GnSshDialog extends LitElement {
       if (result.success && result.data) {
         this.testResult = result.data
       } else {
-        this.error = result.error?.message || 'Failed to test connection'
+        this.setTabError('test', result.error?.message || 'Failed to test connection')
       }
     } catch (e) {
-      this.error = e instanceof Error ? e.message : 'Failed to test connection'
+      this.setTabError('test', e instanceof Error ? e.message : 'Failed to test connection')
     } finally {
       this.testing = false
     }
@@ -492,12 +571,16 @@ export class GnSshDialog extends LitElement {
     if (key.publicKey) {
       try {
         await navigator.clipboard.writeText(key.publicKey)
+        if (this.copyTimer !== null) {
+          window.clearTimeout(this.copyTimer)
+        }
         this.copiedKey = key.name
-        setTimeout(() => {
+        this.copyTimer = window.setTimeout(() => {
           this.copiedKey = null
+          this.copyTimer = null
         }, 2000)
-      } catch {
-        this.error = 'Failed to copy to clipboard'
+      } catch (e) {
+        this.setTabError(this.activeTab, e instanceof Error ? e.message : 'Failed to copy to clipboard')
       }
     }
   }
@@ -505,23 +588,24 @@ export class GnSshDialog extends LitElement {
   private async handleAddToAgent(key: SshKey): Promise<void> {
     if (this.addingKey) return
     this.addingKey = key.path
-    this.error = null
+    this.setTabError(this.activeTab, null)
 
     try {
       const result = await gitService.addKeyToAgent(key.path)
       if (result.success) {
         showToast(`Loaded "${key.name}" into ssh-agent`, 'success')
       } else {
-        this.error = result.error?.message || `Failed to load "${key.name}" into ssh-agent`
+        this.setTabError(this.activeTab, result.error?.message || `Failed to load "${key.name}" into ssh-agent`)
       }
     } catch (e) {
-      this.error = e instanceof Error ? e.message : `Failed to load "${key.name}" into ssh-agent`
+      this.setTabError(this.activeTab, e instanceof Error ? e.message : `Failed to load "${key.name}" into ssh-agent`)
     } finally {
       this.addingKey = null
     }
   }
 
   private async handleDeleteKey(key: SshKey): Promise<void> {
+    this.setTabError('keys', null)
     try {
       const usageResult = await gitService.getSshKeyUsage(key.name)
       const usage: SshKeyUsage = usageResult.data ?? { profiles: [], repositories: [] }
@@ -550,10 +634,10 @@ export class GnSshDialog extends LitElement {
         showToast(`Deleted SSH key "${key.name}"`, 'success')
         await Promise.all([unifiedProfileService.loadUnifiedProfiles(), this.loadData()])
       } else {
-        this.error = result.error?.message || 'Failed to delete key'
+        this.setTabError('keys', result.error?.message || 'Failed to delete key')
       }
     } catch (e) {
-      this.error = e instanceof Error ? e.message : 'Failed to delete key'
+      this.setTabError('keys', e instanceof Error ? e.message : 'Failed to delete key')
     }
   }
 
@@ -580,7 +664,7 @@ export class GnSshDialog extends LitElement {
 
     e.preventDefault()
     const nextTab = tabIds[nextIndex]
-    this.activeTab = nextTab
+    this.switchTab(nextTab)
     this.updateComplete.then(() => {
       const btn = this.shadowRoot?.querySelector(`#ssh-tab-${nextTab}`) as HTMLElement | null
       btn?.focus()
@@ -589,7 +673,12 @@ export class GnSshDialog extends LitElement {
 
   private renderKeysTab() {
     if (this.loading) {
-      return html`<div class="loading-indicator">Loading SSH keys...</div>`
+      return html`
+        <div class="loading-indicator" role="status" aria-live="polite">
+          <div class="spinner"></div>
+          <span>Loading SSH keys...</span>
+        </div>
+      `
     }
 
     if (this.keys.length === 0) {
@@ -597,7 +686,7 @@ export class GnSshDialog extends LitElement {
         <div class="empty-state">
           <p>No SSH keys found in ${this.config?.sshDir || '~/.ssh'}</p>
           <p style="margin-top: var(--spacing-sm)">
-            <button class="btn btn-primary" @click=${() => (this.activeTab = 'generate')}>Generate New Key</button>
+            <button class="btn btn-primary" @click=${() => this.switchTab('generate')}>Generate New Key</button>
           </p>
         </div>
       `
@@ -763,6 +852,7 @@ export class GnSshDialog extends LitElement {
       { id: 'generate', label: 'Generate Key' },
       { id: 'test', label: 'Test Connection' },
     ]
+    const activeTabError = this.tabErrors[this.activeTab]
 
     return html`
       <gn-modal modalTitle="SSH Key Management" ?open=${this.open} ?backButton=${this.backButton} @close=${this.handleClose}>
@@ -792,15 +882,18 @@ export class GnSshDialog extends LitElement {
                 : ''
           }
           ${
-            this.error
+            this.globalError
               ? html`
-                  <div class="status-banner error">
-                    <svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <circle cx="12" cy="12" r="10"></circle>
-                      <line x1="15" y1="9" x2="9" y2="15"></line>
-                      <line x1="9" y1="9" x2="15" y2="15"></line>
-                    </svg>
-                    ${this.error}
+                  <div class="status-banner error global-error-banner" role="alert">
+                    <div class="status-banner-content">
+                      <svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <line x1="15" y1="9" x2="9" y2="15"></line>
+                        <line x1="9" y1="9" x2="15" y2="15"></line>
+                      </svg>
+                      <span>${this.globalError}</span>
+                    </div>
+                    <button class="btn btn-sm" @click=${() => this.loadData()}>Retry</button>
                   </div>
                 `
               : ''
@@ -816,7 +909,7 @@ export class GnSshDialog extends LitElement {
                   aria-selected=${this.activeTab === tab.id ? 'true' : 'false'}
                   aria-controls="ssh-tabpanel-${tab.id}"
                   tabindex=${this.activeTab === tab.id ? '0' : '-1'}
-                  @click=${() => (this.activeTab = tab.id)}
+                  @click=${() => this.switchTab(tab.id)}
                 >
                   ${tab.label}
                 </button>
@@ -825,6 +918,22 @@ export class GnSshDialog extends LitElement {
           </div>
 
           <div id="ssh-tabpanel-${this.activeTab}" role="tabpanel" aria-labelledby="ssh-tab-${this.activeTab}">
+            ${
+              activeTabError
+                ? html`
+                    <div class="status-banner error tab-error-banner" role="alert">
+                      <div class="status-banner-content">
+                        <svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                          <circle cx="12" cy="12" r="10"></circle>
+                          <line x1="15" y1="9" x2="9" y2="15"></line>
+                          <line x1="9" y1="9" x2="15" y2="15"></line>
+                        </svg>
+                        <span>${activeTabError}</span>
+                      </div>
+                    </div>
+                  `
+                : ''
+            }
             ${this.activeTab === 'keys' ? this.renderKeysTab() : this.activeTab === 'generate' ? this.renderGenerateTab() : this.renderTestTab()}
           </div>
         </div>
