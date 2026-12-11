@@ -15,7 +15,7 @@ export function normalizePublicKeyMaterial(pubKey: string | null | undefined): s
   if (!pubKey) return null
   const [keyType, material] = pubKey.trim().split(/\s+/)
   if (!keyType || !material) return null
-  if (!/^[A-Za-z0-9@.-]+$/.test(keyType) || !/^[A-Za-z0-9+/]+=*$/.test(material)) return null
+  if (!/^(ssh-|ecdsa-sha2-|sk-)[A-Za-z0-9@.-]+$/.test(keyType) || !/^[A-Za-z0-9+/]+=*$/.test(material)) return null
   return `${keyType} ${material}`
 }
 

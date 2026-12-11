@@ -583,6 +583,28 @@ mod tests {
     }
 
     #[test]
+    fn test_github_scopes_default_never_grants_ssh_key_access() {
+        // The legacy pattern must hold exactly: repo + read:user, plus the
+        // opt-in workflow scope — and never write:public_key on its own.
+        assert_eq!(github_scopes(false, false), "repo read:user");
+        assert_eq!(github_scopes(true, false), "repo read:user workflow");
+        let config = OAuthConfig::github("test-client-id", 12345, true);
+        assert!(!config.scopes.contains(&"write:public_key".to_string()));
+    }
+
+    #[test]
+    fn test_github_scopes_ssh_key_access_is_opt_in() {
+        assert_eq!(
+            github_scopes(false, true),
+            "repo read:user write:public_key"
+        );
+        assert_eq!(
+            github_scopes(true, true),
+            "repo read:user workflow write:public_key"
+        );
+    }
+
+    #[test]
     fn test_gitlab_config_default_instance() {
         let config = OAuthConfig::gitlab("test-client-id", None, 8080);
 

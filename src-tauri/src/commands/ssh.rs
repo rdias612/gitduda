@@ -212,6 +212,17 @@ pub async fn get_ssh_keys() -> Result<Vec<SshKey>> {
     Ok(keys)
 }
 
+/// The optional `-C` comment for a generated key: trimmed, and `None` when
+/// absent or blank so `SshKey.comment` stays absent for comment-less keys
+/// (mirroring what `parse_public_key` derives from `.pub` files).
+fn resolve_key_comment(email: Option<String>) -> Option<String> {
+    email
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
 /// Generate a new SSH key
 #[command]
 pub async fn generate_ssh_key(
@@ -241,11 +252,7 @@ pub async fn generate_ssh_key(
         )));
     }
 
-    let comment = email
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
+    let comment = resolve_key_comment(email);
     let comment_arg = comment.as_deref().unwrap_or("");
 
     // Build ssh-keygen command
@@ -1302,6 +1309,22 @@ mod tests {
             // Just verify the type string is processed (lowercase conversion)
             assert_eq!(key_type.to_lowercase(), key_type.to_lowercase());
         }
+    }
+
+    #[test]
+    fn test_resolve_key_comment_trims_and_keeps_nonempty() {
+        assert_eq!(
+            resolve_key_comment(Some("  user@example.com ".to_string())).as_deref(),
+            Some("user@example.com")
+        );
+    }
+
+    #[test]
+    fn test_resolve_key_comment_none_when_missing_or_blank() {
+        // A comment-less key must round-trip as `comment: None`, never "".
+        assert_eq!(resolve_key_comment(None), None);
+        assert_eq!(resolve_key_comment(Some(String::new())), None);
+        assert_eq!(resolve_key_comment(Some("   ".to_string())), None);
     }
 
     #[tokio::test]

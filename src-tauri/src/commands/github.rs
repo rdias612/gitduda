@@ -3776,6 +3776,139 @@ mod tests {
         );
         assert!(unmatched.is_none());
     }
+
+    // ==========================================================================
+    // SSH Key Registration Tests (fail-closed public-key-only handling)
+    // ==========================================================================
+
+    #[test]
+    fn test_require_github_user_token_rejects_missing_or_blank() {
+        // Fails closed with an actionable message — no GitHub App fallback.
+        let missing = require_github_user_token(None).unwrap_err().to_string();
+        assert!(missing.contains("GitHub user token is missing"));
+        assert!(require_github_user_token(Some(String::new())).is_err());
+        assert!(require_github_user_token(Some("   ".to_string())).is_err());
+        assert_eq!(
+            require_github_user_token(Some("  tok  ".to_string())).unwrap(),
+            "tok"
+        );
+    }
+
+    #[test]
+    fn test_validate_github_ssh_key_title_requires_nonempty() {
+        assert!(validate_github_ssh_key_title("").is_err());
+        assert!(validate_github_ssh_key_title("   ").is_err());
+        assert_eq!(
+            validate_github_ssh_key_title("  laptop (Gitduda) ").unwrap(),
+            "laptop (Gitduda)"
+        );
+    }
+
+    #[test]
+    fn test_validate_github_ssh_public_key_accepts_public_material() {
+        let with_comment = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 user@host";
+        assert_eq!(
+            validate_github_ssh_public_key(with_comment).unwrap(),
+            with_comment
+        );
+        // The trailing comment is optional.
+        assert!(validate_github_ssh_public_key("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5").is_ok());
+        // ECDSA and security-key (FIDO2) types are valid OpenSSH key types.
+        assert!(validate_github_ssh_public_key("ecdsa-sha2-nistp256 AAAAC3NzaC1lZDI1NTE5").is_ok());
+        assert!(
+            validate_github_ssh_public_key("sk-ssh-ed25519@openssh.com AAAAC3NzaC1lZDI1NTE5")
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn test_validate_github_ssh_public_key_rejects_private_material() {
+        let pem = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----";
+        let err = validate_github_ssh_public_key(pem).unwrap_err().to_string();
+        assert!(err.contains("private key material"), "got: {err}");
+        // Any "PRIVATE KEY" marker is refused even without PEM headers.
+        assert!(validate_github_ssh_public_key(
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 PRIVATE KEY lookalike"
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn test_validate_github_ssh_public_key_rejects_bad_format() {
+        assert!(validate_github_ssh_public_key("").is_err());
+        // Missing base64 payload.
+        assert!(validate_github_ssh_public_key("ssh-ed25519").is_err());
+        // Unsupported key type.
+        assert!(validate_github_ssh_public_key("notakey AAAAC3NzaC1lZDI1NTE5").is_err());
+        // Payload is not valid base64.
+        assert!(validate_github_ssh_public_key("ssh-ed25519 !!!not-base64!!!").is_err());
+        // Multiline input is refused — one single-line key per request.
+        assert!(validate_github_ssh_public_key(
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5"
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn test_map_github_ssh_key_http_error_points_at_write_public_key_scope() {
+        let unauthorized =
+            map_github_ssh_key_http_error(reqwest::StatusCode::UNAUTHORIZED, "", "listing")
+                .to_string();
+        assert!(
+            unauthorized.contains("write:public_key"),
+            "got: {unauthorized}"
+        );
+        assert!(unauthorized.contains("Git SSH keys: Read and write"));
+
+        let forbidden =
+            map_github_ssh_key_http_error(reqwest::StatusCode::FORBIDDEN, "", "registering")
+                .to_string();
+        assert!(forbidden.contains("write:public_key"), "got: {forbidden}");
+    }
+
+    #[test]
+    fn test_map_github_ssh_key_http_error_translates_duplicate_422() {
+        let duplicate = map_github_ssh_key_http_error(
+            reqwest::StatusCode::UNPROCESSABLE_ENTITY,
+            r#"{"message":"key is already in use"}"#,
+            "registering",
+        )
+        .to_string();
+        assert!(duplicate.contains("already registered"), "got: {duplicate}");
+
+        let detailed = map_github_ssh_key_http_error(
+            reqwest::StatusCode::UNPROCESSABLE_ENTITY,
+            r#"{"message":"Validation Failed","errors":[{"message":"key is invalid"}]}"#,
+            "registering",
+        )
+        .to_string();
+        assert!(detailed.contains("Validation Failed"), "got: {detailed}");
+        assert!(detailed.contains("key is invalid"));
+
+        let generic = map_github_ssh_key_http_error(
+            reqwest::StatusCode::UNPROCESSABLE_ENTITY,
+            "not json",
+            "registering",
+        )
+        .to_string();
+        assert!(generic.contains("duplicate or invalid"), "got: {generic}");
+    }
+
+    #[test]
+    fn test_map_github_ssh_key_http_error_keeps_other_statuses_generic() {
+        let internal = map_github_ssh_key_http_error(
+            reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+            r#"{"message":"boom"}"#,
+            "listing",
+        )
+        .to_string();
+        assert!(internal.contains("500"), "got: {internal}");
+        assert!(internal.contains("boom"));
+
+        let bare = map_github_ssh_key_http_error(reqwest::StatusCode::BAD_GATEWAY, "", "listing")
+            .to_string();
+        assert!(bare.contains("502"), "got: {bare}");
+    }
 }
 
 // ========================================================================

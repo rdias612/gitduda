@@ -416,4 +416,53 @@ describe('gn-repo-auth-dialog <-> gn-ssh-dialog stack', () => {
     const selectAfterDelete = repoAuthDialog.shadowRoot!.querySelector('.ssh-key-select') as HTMLSelectElement
     expect(selectAfterDelete.value).to.equal('')
   })
+
+  it('keeps a conflicting manual sshKeyPath edit and offers .use-generated-key-btn fallback without auto-saving', async () => {
+    const host = await fixture<RepoAuthSshStackHost>(html`<repo-auth-ssh-stack-host></repo-auth-ssh-stack-host>`)
+    dialogs.open('repoAuth')
+    const { sshDialog, repoAuthDialog } = await settleStack(host)
+
+    // Conflicting manual edit in the draft before opening SSH Key Management
+    const initialSelect = repoAuthDialog.shadowRoot!.querySelector('.ssh-key-select') as HTMLSelectElement
+    initialSelect.value = '/home/user/.ssh/id_work'
+    initialSelect.dispatchEvent(new Event('change'))
+    await repoAuthDialog.updateComplete
+    expect(initialSelect.value).to.equal('/home/user/.ssh/id_work')
+
+    const manageLink = repoAuthDialog.shadowRoot!.querySelector('.manage-ssh-keys-link') as HTMLButtonElement
+    manageLink.click()
+    await settleStack(host)
+
+    const generateTabBtn = sshDialog.shadowRoot!.querySelector('#ssh-tab-generate') as HTMLButtonElement
+    generateTabBtn.click()
+    await settleStack(host)
+
+    const filenameInput = sshDialog.shadowRoot!.querySelector('#ssh-generate-filename') as HTMLInputElement
+    filenameInput.value = 'id_generated'
+    filenameInput.dispatchEvent(new Event('input'))
+    await sshDialog.updateComplete
+
+    const generateSubmitBtn = sshDialog.shadowRoot!.querySelector(
+      '.form-actions button.btn-primary',
+    ) as HTMLButtonElement
+    generateSubmitBtn.click()
+    await settleStack(host)
+
+    dispatchEscape()
+    await settleStack(host)
+
+    // Manual edit wins; fallback suggestion button lets the user opt into the new key
+    const selectAfterReturn = repoAuthDialog.shadowRoot!.querySelector('.ssh-key-select') as HTMLSelectElement
+    expect(selectAfterReturn.value).to.equal('/home/user/.ssh/id_work')
+    const suggestionBtn = repoAuthDialog.shadowRoot!.querySelector('.use-generated-key-btn') as HTMLButtonElement
+    expect(suggestionBtn).to.not.be.null
+    expect(suggestionBtn.textContent).to.include('id_generated')
+
+    suggestionBtn.click()
+    await repoAuthDialog.updateComplete
+
+    expect(selectAfterReturn.value).to.equal('/home/user/.ssh/id_generated')
+    expect(repoAuthDialog.shadowRoot!.querySelector('.use-generated-key-btn')).to.be.null
+    expect(mockRepos[0].overrideConfig).to.be.null
+  })
 })
