@@ -39,6 +39,7 @@ let mockKeyring: Map<string, string> = new Map()
 let mockGithubKeysByToken: Map<string, GitHubSshKey[]> = new Map()
 let mockGithubPermissionErrorTokens: Set<string> = new Set()
 let mockGithubStatusByToken: Map<string, GitHubConnectionStatus> = new Map()
+let listGithubHandler: ((token: string | null) => GitHubSshKey[]) | null = null
 let mockPollTokens: OAuthTokenResponse = {
   accessToken: 'reauth-token-123',
   tokenType: 'bearer',
@@ -120,6 +121,9 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
     case 'list_github_ssh_keys': {
       const token = (args as { token?: string | null } | undefined)?.token ?? null
       listGithubCalls.push(token)
+      if (listGithubHandler) {
+        return listGithubHandler(token)
+      }
       if (token && mockGithubPermissionErrorTokens.has(token)) {
         throw {
           code: 'OPERATION_FAILED',
@@ -273,6 +277,7 @@ describe('gn-ssh-dialog', () => {
     mockGithubKeysByToken = new Map()
     mockGithubPermissionErrorTokens = new Set()
     mockGithubStatusByToken = new Map()
+    listGithubHandler = null
     mockPollTokens = {
       accessToken: 'reauth-token-123',
       tokenType: 'bearer',
@@ -711,5 +716,47 @@ describe('gn-ssh-dialog', () => {
     expect(invokedCommands).to.include('add_key_to_agent')
     const badges = Array.from(el.shadowRoot!.querySelectorAll('.key-badges .key-badge')).map(b => b.textContent?.trim())
     expect(badges).to.deep.equal(['Loaded in ssh-agent'])
+  })
+
+  it('surfaces the lookup error detail and Retry button when checking GitHub keys fails', async () => {
+    seedGithubAccount({ id: 'gh-1', login: 'octocat', oauthToken: 'tok-1' })
+
+    let attempts = 0
+    listGithubHandler = () => {
+      attempts++
+      if (attempts === 1) {
+        throw new Error('GitHub API error (502 Bad Gateway)')
+      }
+      return []
+    }
+
+    const el = await fixture<GnSshDialog>(html`<gn-ssh-dialog ?open=${true}></gn-ssh-dialog>`)
+    await flush(50)
+    await el.updateComplete
+
+    const addBtn = Array.from(el.shadowRoot!.querySelectorAll('.key-actions button')).find(
+      b => b.textContent?.trim() === 'Add to GitHub',
+    ) as HTMLButtonElement
+    addBtn.click()
+    await flush()
+    await el.updateComplete
+
+    const panel = el.shadowRoot!.querySelector('.github-add-panel')!
+    expect((panel.textContent ?? '').replace(/\s+/g, ' ')).to.include('GitHub API error (502 Bad Gateway)')
+    const registerBtn = Array.from(panel.querySelectorAll('button')).find(
+      b => b.textContent?.trim() === 'Register Key',
+    ) as HTMLButtonElement
+    expect(registerBtn.disabled).to.be.true
+
+    const retryBtn = Array.from(panel.querySelectorAll('button')).find(
+      b => b.textContent?.trim() === 'Retry',
+    ) as HTMLButtonElement
+    expect(retryBtn).to.exist
+    retryBtn.click()
+    await flush(50)
+    await el.updateComplete
+
+    expect(attempts).to.equal(2)
+    expect(registerBtn.disabled).to.be.false
   })
 })

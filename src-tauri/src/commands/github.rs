@@ -3864,6 +3864,15 @@ mod tests {
             map_github_ssh_key_http_error(reqwest::StatusCode::FORBIDDEN, "", "registering")
                 .to_string();
         assert!(forbidden.contains("write:public_key"), "got: {forbidden}");
+
+        let not_found =
+            map_github_ssh_key_http_error(reqwest::StatusCode::NOT_FOUND, "", "listing")
+                .to_string();
+        assert!(
+            not_found.contains("GitHub permission error"),
+            "got: {not_found}"
+        );
+        assert!(not_found.contains("write:public_key"), "got: {not_found}");
     }
 
     #[test]
@@ -4196,7 +4205,12 @@ fn map_github_ssh_key_http_error(
     error_body: &str,
     action: &str,
 ) -> GitdudaError {
-    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+    // GitHub REST API returns 404 Not Found on `/user/keys` when an OAuth token
+    // or PAT lacks `read:public_key` / `write:public_key`.
+    if status == reqwest::StatusCode::UNAUTHORIZED
+        || status == reqwest::StatusCode::FORBIDDEN
+        || status == reqwest::StatusCode::NOT_FOUND
+    {
         return GitdudaError::OperationFailed(format!(
             "GitHub permission error ({}) while {} SSH keys. Re-authorize your account with the 'write:public_key' OAuth scope (or grant 'Git SSH keys: Read and write' for fine-grained Personal Access Tokens).",
             status.as_u16(),

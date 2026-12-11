@@ -40,6 +40,7 @@ interface GithubAccountKeys {
   isOAuth: boolean
   state: GithubAccountKeyState
   keys: GitHubSshKey[] | null
+  errorMessage?: string | null
 }
 
 /**
@@ -786,17 +787,21 @@ export class GnSshDialog extends LitElement {
     if (gen !== this.loadGeneration) return
     if (!token) {
       // No usable token — mark the account disconnected without any network call.
-      this.updateGithubAccount(account.id, { state: 'disconnected', keys: null })
+      this.updateGithubAccount(account.id, { state: 'disconnected', keys: null, errorMessage: null })
       return
     }
     const result = await gitService.listGitHubSshKeys(token)
     if (gen !== this.loadGeneration) return
     if (result.success && result.data) {
-      this.updateGithubAccount(account.id, { state: 'ok', keys: result.data })
+      this.updateGithubAccount(account.id, { state: 'ok', keys: result.data, errorMessage: null })
     } else if ((result.error?.message ?? '').includes(GITHUB_SSH_PERMISSION_ERROR)) {
-      this.updateGithubAccount(account.id, { state: 'permission-pending', keys: null })
+      this.updateGithubAccount(account.id, { state: 'permission-pending', keys: null, errorMessage: null })
     } else {
-      this.updateGithubAccount(account.id, { state: 'error', keys: null })
+      this.updateGithubAccount(account.id, {
+        state: 'error',
+        keys: null,
+        errorMessage: result.error?.message || null,
+      })
     }
   }
 
@@ -804,6 +809,7 @@ export class GnSshDialog extends LitElement {
   private async refetchGithubAccountKeys(accountId: string): Promise<void> {
     const account = getAccountsByType('github').find(a => a.id === accountId)
     if (!account || account.id.startsWith('github-app-')) return
+    this.updateGithubAccount(accountId, { state: 'checking', errorMessage: null })
     await this.queryGithubAccountKeys(account, this.loadGeneration)
   }
 
@@ -1255,7 +1261,12 @@ export class GnSshDialog extends LitElement {
             </div>`
           : ''}
         ${selected?.state === 'checking' ? html`<div class="inline-message info">${msg('Checking this account…')}</div>` : ''}
-        ${selected?.state === 'error' ? html`<div class="inline-message info">${msg('Could not check this account — try again later.')}</div>` : ''}
+        ${selected?.state === 'error'
+          ? html`<div class="inline-message info">
+              <span>${msg('Could not check this account — try again later.')}${selected.errorMessage ? html` ${selected.errorMessage}` : ''}</span>
+              <button class="btn btn-sm" @click=${() => this.refetchGithubAccountKeys(selected.accountId)}>${msg('Retry')}</button>
+            </div>`
+          : ''}
         ${this.addGitHubError ? html`<div class="inline-message error" role="alert">${this.addGitHubError}</div>` : ''}
         ${this.sshOauthPending
           ? html`<div class="inline-message info ssh-oauth-inline">
