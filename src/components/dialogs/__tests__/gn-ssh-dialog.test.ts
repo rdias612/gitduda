@@ -556,8 +556,14 @@ describe('gn-ssh-dialog', () => {
     expect(el.shadowRoot!.querySelector('.github-add-panel')).to.be.null
     badges = Array.from(el.shadowRoot!.querySelectorAll('.key-badges .key-badge')).map(b => b.textContent?.trim())
     expect(badges).to.include('GitHub: @octocat')
+    const addGithubBtnAfterRegister = Array.from(el.shadowRoot!.querySelectorAll('.key-actions button')).find(
+      b => b.textContent?.trim() === 'Add to GitHub',
+    )
+    expect(addGithubBtnAfterRegister).to.be.undefined
 
-    // Re-opening Add to GitHub detects duplicate even if the GitHub key has a different comment
+    // With a second unregistered GitHub account, Add to GitHub remains available and
+    // selecting the first account detects duplicates even with a different comment
+    seedGithubAccount({ id: 'gh-2', login: 'work-octo', oauthToken: 'tok-2' })
     mockGithubKeysByToken.set('tok-1', [
       {
         id: 9001,
@@ -567,9 +573,17 @@ describe('gn-ssh-dialog', () => {
         readOnly: false,
       },
     ])
+    mockGithubKeysByToken.set('tok-2', [])
+    el.open = false
+    await el.updateComplete
+    el.open = true
+    await flush(50)
+    await el.updateComplete
+
     const addGithubBtnAgain = Array.from(el.shadowRoot!.querySelectorAll('.key-actions button')).find(
       b => b.textContent?.trim() === 'Add to GitHub',
     ) as HTMLButtonElement
+    expect(addGithubBtnAgain).to.not.be.undefined
     addGithubBtnAgain.click()
     await el.updateComplete
 
@@ -716,6 +730,8 @@ describe('gn-ssh-dialog', () => {
     expect(invokedCommands).to.include('add_key_to_agent')
     const badges = Array.from(el.shadowRoot!.querySelectorAll('.key-badges .key-badge')).map(b => b.textContent?.trim())
     expect(badges).to.deep.equal(['Loaded in ssh-agent'])
+    const addAgentBtnAfter = el.shadowRoot!.querySelector('button[title="Add key to ssh-agent"]')
+    expect(addAgentBtnAfter).to.be.null
   })
 
   it('surfaces the lookup error detail and Retry button when checking GitHub keys fails', async () => {

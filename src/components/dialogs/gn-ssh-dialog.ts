@@ -1171,13 +1171,28 @@ export class GnSshDialog extends LitElement {
     })
   }
 
+  private isKeyLoadedInAgent(key: SshKey): boolean {
+    return Boolean(
+      this.config?.sshAgentAvailable &&
+        !this.agentKeysFailed &&
+        key.fingerprint !== null &&
+        this.agentFingerprints.includes(key.fingerprint),
+    )
+  }
+
+  private isKeyRegisteredOnAllGitHubAccounts(key: SshKey): boolean {
+    return (
+      this.githubAccounts.length > 0 &&
+      this.githubAccounts.every(status => status.state === 'ok' && Boolean(status.keys && matchKeyInGitHub(key.publicKey, status.keys)))
+    )
+  }
+
   /** ssh-agent badge: unavailable wins over loaded/not-loaded. */
   private renderAgentBadge(key: SshKey) {
     if (!this.config?.sshAgentAvailable || this.agentKeysFailed) {
       return html`<span class="key-badge muted">${msg('Agent unavailable')}</span>`
     }
-    const loaded = key.fingerprint !== null && this.agentFingerprints.includes(key.fingerprint)
-    return loaded
+    return this.isKeyLoadedInAgent(key)
       ? html`<span class="key-badge success">${msg('Loaded in ssh-agent')}</span>`
       : html`<span class="key-badge">${msg('Not loaded')}</span>`
   }
@@ -1319,8 +1334,10 @@ export class GnSshDialog extends LitElement {
                   <span class="key-type">${key.keyType}</span>
                 </span>
                 <div class="key-actions">
-                  <button class="btn btn-secondary btn-sm" title=${msg('Add key to ssh-agent')} ?disabled=${this.addingKey !== null} @click=${() => this.handleAddToAgent(key)}>${this.addingKey === key.path ? msg('Adding...') : msg('Add to ssh-agent')}</button>
-                  ${this.canUseGitHub && key.publicKey
+                  ${!this.isKeyLoadedInAgent(key)
+                    ? html`<button class="btn btn-secondary btn-sm" title=${msg('Add key to ssh-agent')} ?disabled=${this.addingKey !== null} @click=${() => this.handleAddToAgent(key)}>${this.addingKey === key.path ? msg('Adding...') : msg('Add to ssh-agent')}</button>`
+                    : ''}
+                  ${this.canUseGitHub && key.publicKey && !this.isKeyRegisteredOnAllGitHubAccounts(key)
                     ? html`<button class="btn btn-secondary btn-sm" @click=${() => this.handleOpenAddToGitHub(key)}>${msg('Add to GitHub')}</button>`
                     : ''}
                   <button class="btn-icon" title=${msg('Copy public key')} aria-label=${msg(str`Copy public key for ${key.name}`)} @click=${() => this.handleCopyPublicKey(key)}>
@@ -1373,12 +1390,14 @@ export class GnSshDialog extends LitElement {
           <p style="margin-bottom: var(--spacing-sm)">${msg('Public key:')}</p>
           <div class="public-key-display">${generatedKey.publicKey ?? ''}</div>
           <div class="form-actions">
-            ${this.canUseGitHub && generatedKey.publicKey
+            ${this.canUseGitHub && generatedKey.publicKey && !this.isKeyRegisteredOnAllGitHubAccounts(generatedKey)
               ? html`<button class="btn btn-secondary" ?disabled=${this.addGitHubSubmitting || this.sshOauthPending} @click=${() => this.handleOpenAddToGitHub(generatedKey)}>${msg('Add to GitHub')}</button>`
               : ''}
-            <button class="btn btn-secondary" ?disabled=${this.addingKey !== null} @click=${() => this.handleAddToAgent(generatedKey)}>
-              ${this.addingKey === generatedKey.path ? msg('Adding...') : msg('Add to ssh-agent')}
-            </button>
+            ${!this.isKeyLoadedInAgent(generatedKey)
+              ? html`<button class="btn btn-secondary" ?disabled=${this.addingKey !== null} @click=${() => this.handleAddToAgent(generatedKey)}>
+                  ${this.addingKey === generatedKey.path ? msg('Adding...') : msg('Add to ssh-agent')}
+                </button>`
+              : ''}
             <button class="btn btn-secondary" @click=${() => this.handleCopyPublicKey(generatedKey)}>
               ${this.copiedKey === generatedKey.name ? msg('Copied!') : msg('Copy Public Key')}
             </button>
@@ -1510,9 +1529,13 @@ export class GnSshDialog extends LitElement {
                   !this.testResult.success && selectedTestKey
                     ? html`
                         <div class="form-actions" style="margin-top: var(--spacing-sm); justify-content: flex-start;">
-                          <button class="btn btn-secondary btn-sm" ?disabled=${this.addingKey !== null} @click=${() => this.handleAddToAgent(selectedTestKey)}>
-                            ${this.addingKey === selectedTestKey.path ? msg('Adding...') : msg('Add to ssh-agent')}
-                          </button>
+                          ${!this.isKeyLoadedInAgent(selectedTestKey)
+                            ? html`
+                                <button class="btn btn-secondary btn-sm" ?disabled=${this.addingKey !== null} @click=${() => this.handleAddToAgent(selectedTestKey)}>
+                                  ${this.addingKey === selectedTestKey.path ? msg('Adding...') : msg('Add to ssh-agent')}
+                                </button>
+                              `
+                            : ''}
                           ${
                             selectedTestKey.publicKey
                               ? html`
