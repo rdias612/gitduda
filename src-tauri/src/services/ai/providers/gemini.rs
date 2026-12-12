@@ -58,8 +58,8 @@ struct CandidateContent {
 
 /// Available Gemini models
 const GEMINI_MODELS: &[&str] = &[
-    "gemini-2.0-flash",
-    "gemini-2.0-flash-lite",
+    "gemini-4-hydrogen",
+    "gemini-4-hydrogen-lite",
     "gemini-1.5-pro",
     "gemini-1.5-flash",
 ];
@@ -302,9 +302,9 @@ mod tests {
 
     #[test]
     fn test_gemini_models() {
-        assert!(GEMINI_MODELS.contains(&"gemini-2.0-flash"));
+        assert!(GEMINI_MODELS.contains(&"gemini-4-hydrogen"));
         assert!(GEMINI_MODELS.contains(&"gemini-1.5-pro"));
-        assert!(GEMINI_MODELS.contains(&"gemini-2.0-flash-lite"));
+        assert!(GEMINI_MODELS.contains(&"gemini-4-hydrogen-lite"));
         assert!(GEMINI_MODELS.contains(&"gemini-1.5-flash"));
     }
 
@@ -341,9 +341,9 @@ mod tests {
             "http://generativelanguage.googleapis.com".to_string(),
             Some("test-key".to_string()),
         );
-        let url = provider.generate_url("gemini-2.0-flash");
+        let url = provider.generate_url("gemini-4-hydrogen");
         assert!(url.starts_with("https://"));
-        assert!(url.contains("gemini-2.0-flash"));
+        assert!(url.contains("gemini-4-hydrogen"));
         // API key is not in the URL — it's added via .query() at request time
         assert!(!url.contains("test-key"));
     }

@@ -625,7 +625,7 @@ mod tests {
                     id: "cogview-3".to_string(),
                 },
                 ModelInfo {
-                    id: "glm-4.5".to_string(),
+                    id: "glm-5.3-flash".to_string(),
                 },
                 ModelInfo {
                     id: "glm-4-plus".to_string(),
@@ -634,7 +634,7 @@ mod tests {
         };
         assert_eq!(
             OpenAiCompatibleProvider::sort_model_ids(AiProviderType::Zai, zai_models),
-            vec!["glm-4-plus", "glm-4.5", "cogview-3"]
+            vec!["glm-4-plus", "glm-5.3-flash", "cogview-3"]
         );
 
         let openai_models = ModelsResponse {
@@ -797,7 +797,7 @@ mod tests {
         let (endpoint, handle) = spawn_mock_http_server(vec![
             (
                 "200 OK",
-                r#"{"data":[{"id":"other-model"},{"id":"glm-4.5"}]}"#.to_string(),
+                r#"{"data":[{"id":"other-model"},{"id":"glm-5.3-flash"}]}"#.to_string(),
             ),
             (
                 "200 OK",
@@ -821,7 +821,7 @@ mod tests {
         );
 
         let models = provider.list_models().await.unwrap();
-        assert_eq!(models, vec!["glm-4.5", "other-model"]);
+        assert_eq!(models, vec!["glm-5.3-flash", "other-model"]);
 
         let commit = provider
             .generate_commit_message("diff --git a/a b/a", None)
@@ -830,7 +830,7 @@ mod tests {
         assert_eq!(commit.summary, "feat: support zai");
 
         let chat_err = provider
-            .generate_text("sys", "user", Some("glm-4.5"), Some(64))
+            .generate_text("sys", "user", Some("glm-5.3-flash"), Some(64))
             .await
             .unwrap_err();
         assert!(chat_err.contains("429"));

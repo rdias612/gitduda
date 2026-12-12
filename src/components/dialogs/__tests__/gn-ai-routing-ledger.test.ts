@@ -42,8 +42,8 @@ describe('gn-ai-routing-ledger', () => {
           requiresApiKey: true,
           hasApiKey: true,
           endpoint: 'https://api.anthropic.com',
-          models: ['claude-haiku-4-5'],
-          selectedModel: 'claude-haiku-4-5',
+          models: ['claude-haiku-5-5'],
+          selectedModel: 'claude-haiku-5-5',
         },
       ],
       get_active_ai_provider: 'ollama',
@@ -202,9 +202,9 @@ describe('gn-ai-routing-ledger', () => {
     const modelInput = tierRows[0].querySelector<HTMLInputElement>('.tier-model-input')!
     expect(modelInput).to.exist
     expect(modelInput.getBoundingClientRect().right).to.be.at.most(cardRect.right + 1)
-    modelInput.value = 'gpt-4o-mini'
+    modelInput.value = 'gpt-6-luna'
     modelInput.dispatchEvent(new Event('change', { bubbles: true }))
-    await waitUntil(() => el.taskRoutes.fast_text?.model === 'gpt-4o-mini')
+    await waitUntil(() => el.taskRoutes.fast_text?.model === 'gpt-6-luna')
 
     const rowResetBtn = tierRows[0].querySelector<HTMLButtonElement>('.tier-reset-btn')!
     expect(rowResetBtn).to.exist
@@ -419,8 +419,8 @@ describe('gn-ai-routing-ledger', () => {
         requiresApiKey: true,
         hasApiKey: true,
         endpoint: 'https://api.z.ai/api/coding/paas/v4',
-        models: ['glm-4.5', 'glm-4.5-air'],
-        selectedModel: 'glm-4.5',
+        models: ['glm-5.3-flash', 'glm-5.3-flash-air'],
+        selectedModel: 'glm-5.3-flash',
         billingMode: 'coding_plan',
       },
     ]
@@ -448,7 +448,7 @@ describe('gn-ai-routing-ledger', () => {
         feature: 'vibe_check',
         taskTier: 'code_review',
         providerType: 'zai',
-        model: 'glm-4.5',
+        model: 'glm-5.3-flash',
         isLocal: false,
         promptBytes: 500,
         responseBytes: 120,
@@ -478,7 +478,7 @@ describe('gn-ai-routing-ledger', () => {
     expect(ledgerRows.length).to.equal(2)
     expect(ledgerRows[0].textContent).to.include('DeepSeek (deepseek-flash)')
     expect(ledgerRows[0].querySelector('.route-pill.cloud')!.textContent!.trim()).to.equal('Cloud')
-    expect(ledgerRows[1].textContent).to.include('Z.AI (glm-4.5)')
+    expect(ledgerRows[1].textContent).to.include('Z.AI (glm-5.3-flash)')
     expect(ledgerRows[1].querySelector('.route-pill.cloud')!.textContent!.trim()).to.equal('Cloud')
 
     // Routing to DeepSeek without probed models renders manual model input with selectedModel placeholder
@@ -506,15 +506,15 @@ describe('gn-ai-routing-ledger', () => {
     const reviewRow = el.shadowRoot!.querySelector<HTMLElement>('.tier-row[data-tier="code_review"]')!
     const zaiSelect = reviewRow.querySelector<HTMLSelectElement>('select.tier-model-select')!
     expect(zaiSelect).to.exist
-    expect(Array.from(zaiSelect.options).map(o => o.textContent!.trim())).to.deep.equal(['Default (glm-4.5)', 'glm-4.5', 'glm-4.5-air'])
+    expect(Array.from(zaiSelect.options).map(o => o.textContent!.trim())).to.deep.equal(['Default (glm-5.3-flash)', 'glm-5.3-flash', 'glm-5.3-flash-air'])
 
     invokedCommands = []
-    zaiSelect.value = 'glm-4.5-air'
+    zaiSelect.value = 'glm-5.3-flash-air'
     zaiSelect.dispatchEvent(new Event('change', { bubbles: true }))
-    await waitUntil(() => el.taskRoutes.code_review?.model === 'glm-4.5-air')
+    await waitUntil(() => el.taskRoutes.code_review?.model === 'glm-5.3-flash-air')
     expect(invokedCommands.find(c => c.command === 'set_ai_task_route')?.args).to.deep.equal({
       tier: 'code_review',
-      route: { provider: 'zai', model: 'glm-4.5-air' },
+      route: { provider: 'zai', model: 'glm-5.3-flash-air' },
     })
   })
 })

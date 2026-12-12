@@ -84,12 +84,12 @@ impl AiProviderType {
         match self {
             AiProviderType::Ollama => "llama3.2",
             AiProviderType::LmStudio => "local-model",
-            AiProviderType::OpenAi => "gpt-4o-mini",
-            AiProviderType::Anthropic => "claude-haiku-4-5",
+            AiProviderType::OpenAi => "gpt-6-luna",
+            AiProviderType::Anthropic => "claude-haiku-5-5",
             AiProviderType::GithubCopilot => "auto",
-            AiProviderType::GoogleGemini => "gemini-2.0-flash",
+            AiProviderType::GoogleGemini => "gemini-4-hydrogen",
             AiProviderType::Deepseek => "deepseek-flash",
-            AiProviderType::Zai => "glm-4.5",
+            AiProviderType::Zai => "glm-5.3-flash",
         }
     }
 
@@ -2625,7 +2625,7 @@ rl.on('line', (line) => {
             service
                 .set_model(
                     AiProviderType::GithubCopilot,
-                    Some("  claude-haiku-4.5  ".to_string()),
+                    Some("  claude-haiku-5.5  ".to_string()),
                 )
                 .unwrap();
 
@@ -2634,7 +2634,7 @@ rl.on('line', (line) => {
                 loaded.providers[&AiProviderType::GithubCopilot]
                     .model
                     .as_deref(),
-                Some("claude-haiku-4.5")
+                Some("claude-haiku-5.5")
             );
 
             let snapshot = service.get_providers_snapshot().await;
@@ -2642,7 +2642,7 @@ rl.on('line', (line) => {
                 .iter()
                 .find(|p| p.provider_type == AiProviderType::GithubCopilot)
                 .unwrap();
-            assert_eq!(copilot.selected_model.as_deref(), Some("claude-haiku-4.5"));
+            assert_eq!(copilot.selected_model.as_deref(), Some("claude-haiku-5.5"));
 
             service
                 .set_model(AiProviderType::GithubCopilot, Some("   ".to_string()))
@@ -2981,7 +2981,7 @@ rl.on('line', (line) => {
                     AiTaskTier::CodeReview,
                     Some(AiTaskRoute {
                         provider: AiProviderType::Zai,
-                        model: Some("glm-4.5".to_string()),
+                        model: Some("glm-5.3-flash".to_string()),
                     }),
                 )
                 .unwrap();

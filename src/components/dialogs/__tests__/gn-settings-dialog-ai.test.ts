@@ -776,8 +776,8 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
       makeCopilot({
         available: true,
         probed: true,
-        models: ['auto', 'claude-sonnet-5.5', 'claude-haiku-4.5'],
-        selectedModel: 'claude-haiku-4.5',
+        models: ['auto', 'claude-sonnet-5.5', 'claude-haiku-5.5'],
+        selectedModel: 'claude-haiku-5.5',
       }),
     ]
 
@@ -787,8 +787,8 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
 
     const select = el.shadowRoot!.querySelector<HTMLSelectElement>('#copilot-model-select')
     expect(select).to.exist
-    expect(Array.from(select!.options).map(o => o.value)).to.deep.equal(['', 'auto', 'claude-sonnet-5.5', 'claude-haiku-4.5'])
-    expect(select!.value).to.equal('claude-haiku-4.5')
+    expect(Array.from(select!.options).map(o => o.value)).to.deep.equal(['', 'auto', 'claude-sonnet-5.5', 'claude-haiku-5.5'])
+    expect(select!.value).to.equal('claude-haiku-5.5')
   })
 
   it('preserves saved Copilot CLI selectedModel in #copilot-model-select before probing', async () => {
@@ -815,7 +815,7 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
       makeCopilot({
         available: true,
         probed: true,
-        models: ['auto', 'claude-haiku-4.5'],
+        models: ['auto', 'claude-haiku-5.5'],
         selectedModel: null,
       }),
     ]
@@ -831,14 +831,14 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
     }
     window.addEventListener('ai-settings-changed', listener)
     try {
-      select.value = 'claude-haiku-4.5'
+      select.value = 'claude-haiku-5.5'
       select.dispatchEvent(new Event('change'))
 
       await waitUntil(() => settingsChangedCount === 1, 'ai-settings-changed was not dispatched after setting Copilot model')
       const setCall = invokedCalls.find(c => c.command === 'set_ai_model')
       expect(setCall?.args).to.deep.equal({
         providerType: 'github_copilot',
-        model: 'claude-haiku-4.5',
+        model: 'claude-haiku-5.5',
       })
 
       invokedCalls = []
@@ -933,7 +933,7 @@ describe('gn-settings-dialog DeepSeek and Z.AI providers', () => {
         hasApiKey: currentZaiHasKey,
         endpoint: currentZaiEndpoint,
         models: [],
-        selectedModel: 'glm-4.5',
+        selectedModel: 'glm-5.3-flash',
         billingMode: currentZaiBillingMode,
       },
     ]
@@ -995,8 +995,8 @@ describe('gn-settings-dialog DeepSeek and Z.AI providers', () => {
         requiresApiKey: true,
         hasApiKey: true,
         endpoint: 'https://api.z.ai/api/paas/v4',
-        models: ['glm-4.5', 'glm-4.5-air'],
-        selectedModel: 'glm-4.5',
+        models: ['glm-5.3-flash', 'glm-5.3-flash-air'],
+        selectedModel: 'glm-5.3-flash',
         billingMode: 'standard',
       },
     ]
@@ -1009,7 +1009,7 @@ describe('gn-settings-dialog DeepSeek and Z.AI providers', () => {
     expect(Array.from(deepseekSelect.options).map(o => o.value)).to.deep.equal(['', 'deepseek-flash', 'deepseek-v4-pro'])
 
     const zaiSelect = el.shadowRoot!.querySelector<HTMLSelectElement>('#ai-model-select-zai')!
-    expect(Array.from(zaiSelect.options).map(o => o.value)).to.deep.equal(['', 'glm-4.5', 'glm-4.5-air'])
+    expect(Array.from(zaiSelect.options).map(o => o.value)).to.deep.equal(['', 'glm-5.3-flash', 'glm-5.3-flash-air'])
 
     invokedCalls = []
     deepseekSelect.value = 'deepseek-v4-pro'

@@ -92,7 +92,7 @@ const settingsSections = Object.keys(settingsSectionTitles) as SettingsSection[]
  * "(Unavailable)" would tell the user their provider is broken.
  */
 const DEEPSEEK_PRESET_MODELS = ['deepseek-flash', 'deepseek-v4-pro'] as const
-const ZAI_PRESET_MODELS = ['glm-4.5'] as const
+const ZAI_PRESET_MODELS = ['glm-5.3-flash'] as const
 
 function getProviderModelOptions(provider: AiProviderInfo): string[] {
   const options: string[] = []

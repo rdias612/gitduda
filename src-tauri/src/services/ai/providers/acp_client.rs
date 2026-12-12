@@ -1076,14 +1076,14 @@ rl.on('line', (line) => {
                     { "modelId": "auto", "name": "Auto" },
                     { "modelId": " claude-sonnet-5.5 ", "name": "Claude Sonnet 5.5" },
                     { "modelId": "   ", "name": "Ignored" },
-                    { "modelId": "claude-haiku-4.5", "name": "Claude Haiku 4.5" }
+                    { "modelId": "claude-haiku-5.5", "name": "Claude Haiku 5.5" }
                 ]
             }
         });
 
         assert_eq!(
             extract_models(&payload),
-            vec!["auto", "claude-sonnet-5.5", "claude-haiku-4.5"]
+            vec!["auto", "claude-sonnet-5.5", "claude-haiku-5.5"]
         );
     }
 
@@ -1115,7 +1115,7 @@ rl.on('line', (line) => {
         let payload = json!({
             "models": [
                 "gpt-4o",
-                { "id": "gpt-4o-mini", "name": "GPT-4o mini" },
+                { "id": "gpt-6-luna", "name": "GPT-4o mini" },
                 { "name": "o1-mini" },
                 "gpt-4o"
             ]
@@ -1123,7 +1123,7 @@ rl.on('line', (line) => {
 
         assert_eq!(
             extract_models(&payload),
-            vec!["gpt-4o", "gpt-4o-mini", "o1-mini"]
+            vec!["gpt-4o", "gpt-6-luna", "o1-mini"]
         );
     }
 
@@ -1188,12 +1188,12 @@ rl.on('line', (line) => {
         };
 
         let mut with_model = config(executable.clone(), temp.path().to_path_buf(), 5000);
-        with_model.model = Some("claude-haiku-4.5".to_string());
+        with_model.model = Some("claude-haiku-5.5".to_string());
         let with_model_res = prompt(with_model, "", "Hello", None).await.unwrap();
         let argv_with_model: Vec<String> = serde_json::from_str(&with_model_res.text).unwrap();
         assert!(argv_with_model
             .windows(2)
-            .any(|pair| pair == ["--model", "claude-haiku-4.5"]));
+            .any(|pair| pair == ["--model", "claude-haiku-5.5"]));
 
         let without_model = config(executable, temp.path().to_path_buf(), 5000);
         let without_model_res = prompt(without_model, "", "Hello", None).await.unwrap();

@@ -32,7 +32,7 @@ function stripComments(source) {
     const ch = source[i]
     const next = source[i + 1]
 
-    if (ch === '\'' || ch === '"' || ch === '`') {
+    if (ch === "'" || ch === '"' || ch === '`') {
       const quote = ch
       out += ch
       i += 1
@@ -151,7 +151,7 @@ function parsePaletteCommands(source) {
 
   while (i < cleaned.length && arrayDepth > 0) {
     const ch = cleaned[i]
-    if (ch === '\'' || ch === '"' || ch === '`') {
+    if (ch === "'" || ch === '"' || ch === '`') {
       const quote = ch
       i += 1
       while (i < cleaned.length) {
@@ -250,7 +250,10 @@ test('repository-scoped flags agree on both sides', () => {
 test('the Windows title bar exposes the same application menu actions in order', () => {
   const source = readFileSync(WINDOWS_MENU, 'utf8')
   const ids = [...source.matchAll(/\['([a-z-]+)', msg\(/g)].map(match => match[1])
-  assert.deepEqual(ids, rustItems.map(item => item.id))
+  assert.deepEqual(
+    ids,
+    rustItems.map(item => item.id),
+  )
 })
 
 test('every paletteId in APP_MENU_ACTIONS exists in palette-commands and matches repositoryScoped / DIALOG_REGISTRY', () => {
@@ -260,22 +263,11 @@ test('every paletteId in APP_MENU_ACTIONS exists in palette-commands and matches
     if (!item.paletteId) continue
     const command = paletteById.get(item.paletteId)
     assert.ok(command, `${TS_MENU}: menu item "${item.id}" points to missing paletteId "${item.paletteId}" in ${PALETTE_COMMANDS}`)
-    assert.equal(
-      command.requiresRepository,
-      item.repositoryScoped,
-      `"${item.id}" has repositoryScoped=${item.repositoryScoped} in ${TS_MENU}, but palette command "${item.paletteId}" has requiresRepository=${command.requiresRepository}`,
-    )
+    assert.equal(command.requiresRepository, item.repositoryScoped, `"${item.id}" has repositoryScoped=${item.repositoryScoped} in ${TS_MENU}, but palette command "${item.paletteId}" has requiresRepository=${command.requiresRepository}`)
 
     for (const dialogId of command.dialogIds) {
-      assert.ok(
-        dialogRegistry.has(dialogId),
-        `${PALETTE_COMMANDS}: command "${command.id}" opens unknown dialog "${dialogId}" not declared in ${DIALOG_STORE}`,
-      )
-      assert.equal(
-        dialogRegistry.get(dialogId),
-        item.repositoryScoped,
-        `menu item "${item.id}" (repositoryScoped=${item.repositoryScoped}) opens dialog "${dialogId}" with repoScoped=${dialogRegistry.get(dialogId)} in ${DIALOG_STORE}`,
-      )
+      assert.ok(dialogRegistry.has(dialogId), `${PALETTE_COMMANDS}: command "${command.id}" opens unknown dialog "${dialogId}" not declared in ${DIALOG_STORE}`)
+      assert.equal(dialogRegistry.get(dialogId), item.repositoryScoped, `menu item "${item.id}" (repositoryScoped=${item.repositoryScoped}) opens dialog "${dialogId}" with repoScoped=${dialogRegistry.get(dialogId)} in ${DIALOG_STORE}`)
     }
   }
 })
@@ -283,10 +275,7 @@ test('every paletteId in APP_MENU_ACTIONS exists in palette-commands and matches
 test('every dialogs.open() in palette-commands matches DIALOG_REGISTRY repoScoped', () => {
   for (const command of paletteCommands) {
     for (const dialogId of command.dialogIds) {
-      assert.ok(
-        dialogRegistry.has(dialogId),
-        `${PALETTE_COMMANDS}: command "${command.id}" opens unknown dialog "${dialogId}" not declared in ${DIALOG_STORE}`,
-      )
+      assert.ok(dialogRegistry.has(dialogId), `${PALETTE_COMMANDS}: command "${command.id}" opens unknown dialog "${dialogId}" not declared in ${DIALOG_STORE}`)
       assert.equal(
         dialogRegistry.get(dialogId),
         command.requiresRepository,

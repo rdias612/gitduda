@@ -67,8 +67,8 @@ let cbId = 0
           requiresApiKey: true,
           hasApiKey: true,
           endpoint: 'https://api.openai.com/v1',
-          models: ['gpt-4o-mini'],
-          selectedModel: 'gpt-4o-mini',
+          models: ['gpt-6-luna'],
+          selectedModel: 'gpt-6-luna',
         },
       ]
     }

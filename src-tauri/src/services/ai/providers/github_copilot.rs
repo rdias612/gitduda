@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
-const COPILOT_MODELS: &[&str] = &["gpt-4o", "gpt-4o-mini", "o1-mini", "o1-preview"];
+const COPILOT_MODELS: &[&str] = &["gpt-4o", "gpt-6-luna", "o1-mini", "o1-preview"];
 const PROBE_TTL: Duration = Duration::from_secs(60);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(25);
 
@@ -517,7 +517,7 @@ rl.on('line', (line) => {
     #[test]
     fn test_copilot_models() {
         assert!(COPILOT_MODELS.contains(&"gpt-4o"));
-        assert!(COPILOT_MODELS.contains(&"gpt-4o-mini"));
+        assert!(COPILOT_MODELS.contains(&"gpt-6-luna"));
     }
 
     #[test]

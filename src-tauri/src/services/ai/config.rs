@@ -658,7 +658,7 @@ pub(crate) mod tests {
             AiProviderType::Zai,
             ProviderSettings {
                 enabled: false,
-                model: Some("glm-4.5".to_string()),
+                model: Some("glm-5.3-flash".to_string()),
                 billing_mode: Some(ZaiBillingMode::CodingPlan),
                 api_key: Some("zai-coding-secret".to_string()),
                 ..Default::default()
