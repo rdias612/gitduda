@@ -11,15 +11,7 @@ import { uiStore } from '../../../stores/ui.store.ts'
 import { unifiedProfileStore } from '../../../stores/unified-profile.store.ts'
 import { UNIFIED_PROFILES_CONFIG_VERSION, type UnifiedProfilesConfig } from '../../../types/unified-profile.types.ts'
 import { pushOverlay, removeOverlay } from '../../../utils/overlay-stack.ts'
-import {
-  describeInheritedOrigin,
-  filterRepositories,
-  getAuthBadge,
-  isDraftDirty,
-  isHttpsForced,
-  repoHasIssue,
-  sortRepositories,
-} from '../../../utils/repo-auth-utils.ts'
+import { describeInheritedOrigin, filterRepositories, getAuthBadge, isDraftDirty, isHttpsForced, repoHasIssue, sortRepositories } from '../../../utils/repo-auth-utils.ts'
 import type { GnRepoAuthDialog } from '../gn-repo-auth-dialog.ts'
 
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>

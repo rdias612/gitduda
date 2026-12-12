@@ -1798,9 +1798,7 @@ export class GnProfileManagerDialog extends LitElement {
               this.updateEditingProfile('sshHostAlias', val || null)
             }}
           />
-          <datalist id="profile-ssh-host-aliases">
-            ${this.sshHostAliases.map(alias => html`<option value=${alias}></option>`)}
-          </datalist>
+          <datalist id="profile-ssh-host-aliases">${this.sshHostAliases.map(alias => html`<option value=${alias}></option>`)}</datalist>
           <div class="form-hint">Host alias from ~/.ssh/config used when converting HTTPS remotes to SSH or resolving profile patterns.</div>
         </div>
       </div>

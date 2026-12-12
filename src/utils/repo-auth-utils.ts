@@ -38,19 +38,10 @@ export function buildOverridePayload(draft: Pick<RepoDraft, 'policy' | 'sshKeyPa
 }
 
 export function repoHasIssue(repo: RegisteredRepositoryAuthSummary): boolean {
-  return (
-    !repo.existsOnDisk ||
-    !repo.isValidRepo ||
-    Boolean(repo.error) ||
-    repo.remotes.some(remote => Boolean(remote.blockingError) || remote.credentialSource === 'none')
-  )
+  return !repo.existsOnDisk || !repo.isValidRepo || Boolean(repo.error) || repo.remotes.some(remote => Boolean(remote.blockingError) || remote.credentialSource === 'none')
 }
 
-export function filterRepositories(
-  repositories: RegisteredRepositoryAuthSummary[],
-  filterMode: FilterMode,
-  searchQuery: string,
-): RegisteredRepositoryAuthSummary[] {
+export function filterRepositories(repositories: RegisteredRepositoryAuthSummary[], filterMode: FilterMode, searchQuery: string): RegisteredRepositoryAuthSummary[] {
   const query = searchQuery.trim().toLowerCase()
 
   return repositories.filter(repo => {
@@ -70,19 +61,11 @@ export function filterRepositories(
       return true
     }
 
-    return repo.remotes.some(
-      r =>
-        r.remoteName.toLowerCase().includes(query) ||
-        r.remoteUrl.toLowerCase().includes(query) ||
-        (r.pushUrl?.toLowerCase().includes(query) ?? false),
-    )
+    return repo.remotes.some(r => r.remoteName.toLowerCase().includes(query) || r.remoteUrl.toLowerCase().includes(query) || (r.pushUrl?.toLowerCase().includes(query) ?? false))
   })
 }
 
-export function sortRepositories(
-  repositories: RegisteredRepositoryAuthSummary[],
-  activeRepoPath: string | null = null,
-): RegisteredRepositoryAuthSummary[] {
+export function sortRepositories(repositories: RegisteredRepositoryAuthSummary[], activeRepoPath: string | null = null): RegisteredRepositoryAuthSummary[] {
   return [...repositories].sort((a, b) => {
     const aIssue = repoHasIssue(a) ? 1 : 0
     const bIssue = repoHasIssue(b) ? 1 : 0
@@ -101,18 +84,10 @@ export function sortRepositories(
 export function isDraftDirty(repo: RegisteredRepositoryAuthSummary, draft: RepoDraft | undefined): boolean {
   if (!draft) return false
   const baseline = createRepoDraft(repo)
-  return (
-    draft.assignedProfileId !== baseline.assignedProfileId ||
-    draft.policy !== baseline.policy ||
-    draft.sshKeyPath !== baseline.sshKeyPath
-  )
+  return draft.assignedProfileId !== baseline.assignedProfileId || draft.policy !== baseline.policy || draft.sshKeyPath !== baseline.sshKeyPath
 }
 
-export function resolveSelectedProfile(
-  repo: RegisteredRepositoryAuthSummary,
-  draft: Pick<RepoDraft, 'assignedProfileId'>,
-  profiles: UnifiedProfile[],
-): UnifiedProfile | undefined {
+export function resolveSelectedProfile(repo: RegisteredRepositoryAuthSummary, draft: Pick<RepoDraft, 'assignedProfileId'>, profiles: UnifiedProfile[]): UnifiedProfile | undefined {
   if (draft.assignedProfileId) {
     return profiles.find(p => p.id === draft.assignedProfileId)
   }
@@ -122,10 +97,7 @@ export function resolveSelectedProfile(
   return undefined
 }
 
-export function isHttpsForced(
-  draft: Pick<RepoDraft, 'policy'>,
-  selectedProfile?: UnifiedProfile | null,
-): boolean {
+export function isHttpsForced(draft: Pick<RepoDraft, 'policy'>, selectedProfile?: UnifiedProfile | null): boolean {
   return draft.policy === 'httpsProfile' || (draft.policy === '' && selectedProfile?.defaultTransportMode === 'httpsProfile')
 }
 

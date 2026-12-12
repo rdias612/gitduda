@@ -277,9 +277,7 @@ describe('gn-repo-auth-dialog <-> gn-ssh-dialog stack', () => {
     // DOM order mirrors app-shell: <gn-ssh-dialog> precedes <gn-repo-auth-dialog>
     expect(sshDialog.compareDocumentPosition(repoAuthDialog) & Node.DOCUMENT_POSITION_FOLLOWING).to.not.equal(0)
 
-    const sshTriggerBtn = Array.from(repoAuthDialog.shadowRoot!.querySelectorAll('button')).find(
-      btn => btn.textContent?.trim() === 'SSH Key Management',
-    ) as HTMLButtonElement
+    const sshTriggerBtn = Array.from(repoAuthDialog.shadowRoot!.querySelectorAll('button')).find(btn => btn.textContent?.trim() === 'SSH Key Management') as HTMLButtonElement
     expect(sshTriggerBtn).to.not.be.undefined
 
     sshTriggerBtn.focus()
@@ -341,9 +339,7 @@ describe('gn-repo-auth-dialog <-> gn-ssh-dialog stack', () => {
     dialogs.open('repoAuth')
     const { sshDialog, repoAuthDialog } = await settleStack(host)
 
-    const initialOptions = Array.from(repoAuthDialog.shadowRoot!.querySelectorAll('.ssh-key-select option')).map(
-      o => (o as HTMLOptionElement).value,
-    )
+    const initialOptions = Array.from(repoAuthDialog.shadowRoot!.querySelectorAll('.ssh-key-select option')).map(o => (o as HTMLOptionElement).value)
     expect(initialOptions).to.include('/home/user/.ssh/id_work')
     expect(initialOptions).to.not.include('/home/user/.ssh/id_generated')
 
@@ -367,9 +363,7 @@ describe('gn-repo-auth-dialog <-> gn-ssh-dialog stack', () => {
     filenameInput.dispatchEvent(new Event('input'))
     await sshDialog.updateComplete
 
-    const generateSubmitBtn = sshDialog.shadowRoot!.querySelector(
-      '.form-actions button.btn-primary',
-    ) as HTMLButtonElement
+    const generateSubmitBtn = sshDialog.shadowRoot!.querySelector('.form-actions button.btn-primary') as HTMLButtonElement
     generateSubmitBtn.click()
     await settleStack(host)
 
@@ -380,9 +374,7 @@ describe('gn-repo-auth-dialog <-> gn-ssh-dialog stack', () => {
     expect(dialogs.isOpen('ssh')).to.be.false
     expect(deepActiveElement()).to.equal(manageLink)
 
-    const optionsAfterGenerate = Array.from(repoAuthDialog.shadowRoot!.querySelectorAll('.ssh-key-select option')).map(
-      o => (o as HTMLOptionElement).value,
-    )
+    const optionsAfterGenerate = Array.from(repoAuthDialog.shadowRoot!.querySelectorAll('.ssh-key-select option')).map(o => (o as HTMLOptionElement).value)
     expect(optionsAfterGenerate).to.include('/home/user/.ssh/id_generated')
     // The generated key is pre-selected in the DRAFT of the target repository…
     const selectAfterGenerate = repoAuthDialog.shadowRoot!.querySelector('.ssh-key-select') as HTMLSelectElement
@@ -396,9 +388,7 @@ describe('gn-repo-auth-dialog <-> gn-ssh-dialog stack', () => {
     manageLink.click()
     await settleStack(host)
 
-    const deleteGeneratedBtn = sshDialog.shadowRoot!.querySelector(
-      'button[aria-label="Delete key id_generated"]',
-    ) as HTMLButtonElement
+    const deleteGeneratedBtn = sshDialog.shadowRoot!.querySelector('button[aria-label="Delete key id_generated"]') as HTMLButtonElement
     expect(deleteGeneratedBtn).to.not.be.null
     deleteGeneratedBtn.click()
     await settleStack(host)
@@ -406,9 +396,7 @@ describe('gn-repo-auth-dialog <-> gn-ssh-dialog stack', () => {
     dispatchEscape()
     await settleStack(host)
 
-    const optionsAfterDelete = Array.from(repoAuthDialog.shadowRoot!.querySelectorAll('.ssh-key-select option')).map(
-      o => (o as HTMLOptionElement).value,
-    )
+    const optionsAfterDelete = Array.from(repoAuthDialog.shadowRoot!.querySelectorAll('.ssh-key-select option')).map(o => (o as HTMLOptionElement).value)
     expect(optionsAfterDelete).to.not.include('/home/user/.ssh/id_generated')
     expect(optionsAfterDelete).to.include('/home/user/.ssh/id_work')
     // The unsaved pre-selection does not cling to a deleted key: the draft
@@ -442,9 +430,7 @@ describe('gn-repo-auth-dialog <-> gn-ssh-dialog stack', () => {
     filenameInput.dispatchEvent(new Event('input'))
     await sshDialog.updateComplete
 
-    const generateSubmitBtn = sshDialog.shadowRoot!.querySelector(
-      '.form-actions button.btn-primary',
-    ) as HTMLButtonElement
+    const generateSubmitBtn = sshDialog.shadowRoot!.querySelector('.form-actions button.btn-primary') as HTMLButtonElement
     generateSubmitBtn.click()
     await settleStack(host)
 

@@ -5,14 +5,14 @@ import * as credentialService from '../../services/credential.service.ts'
 import { showConfirm } from '../../services/dialog.service.ts'
 import * as gitService from '../../services/git.service.ts'
 import type { GitHubSshKey, SshConfig, SshKey, SshKeyUsage, SshTestResult } from '../../services/git.service.ts'
-import * as oauthService from '../../services/oauth.service.ts'
 import { showToast } from '../../services/notification.service.ts'
+import * as oauthService from '../../services/oauth.service.ts'
 import * as unifiedProfileService from '../../services/unified-profile.service.ts'
 import { getAccountsByType, unifiedProfileStore } from '../../stores/unified-profile.store.ts'
+import { animationStyles, sharedStyles } from '../../styles/shared-styles.ts'
 import type { OAuthFlowSource, OAuthFlowState, OAuthTokenResponse } from '../../types/oauth.types.ts'
 import type { IntegrationAccount } from '../../types/unified-profile.types.ts'
 import { extractAgentFingerprints, matchKeyInGitHub } from '../../utils/ssh-key-matching.ts'
-import { animationStyles, sharedStyles } from '../../styles/shared-styles.ts'
 import './gn-modal.ts'
 
 type TabId = 'keys' | 'generate' | 'test'
@@ -1144,7 +1144,6 @@ export class GnSshDialog extends LitElement {
     }
   }
 
-
   private handleTabKeyDown = (e: KeyboardEvent): void => {
     const tabIds: TabId[] = ['keys', 'generate', 'test']
     const currentIndex = tabIds.indexOf(this.activeTab)
@@ -1172,19 +1171,11 @@ export class GnSshDialog extends LitElement {
   }
 
   private isKeyLoadedInAgent(key: SshKey): boolean {
-    return Boolean(
-      this.config?.sshAgentAvailable &&
-        !this.agentKeysFailed &&
-        key.fingerprint !== null &&
-        this.agentFingerprints.includes(key.fingerprint),
-    )
+    return Boolean(this.config?.sshAgentAvailable && !this.agentKeysFailed && key.fingerprint !== null && this.agentFingerprints.includes(key.fingerprint))
   }
 
   private isKeyRegisteredOnAllGitHubAccounts(key: SshKey): boolean {
-    return (
-      this.githubAccounts.length > 0 &&
-      this.githubAccounts.every(status => status.state === 'ok' && Boolean(status.keys && matchKeyInGitHub(key.publicKey, status.keys)))
-    )
+    return this.githubAccounts.length > 0 && this.githubAccounts.every(status => status.state === 'ok' && Boolean(status.keys && matchKeyInGitHub(key.publicKey, status.keys)))
   }
 
   /** ssh-agent badge: unavailable wins over loaded/not-loaded. */
@@ -1192,9 +1183,7 @@ export class GnSshDialog extends LitElement {
     if (!this.config?.sshAgentAvailable || this.agentKeysFailed) {
       return html`<span class="key-badge muted">${msg('Agent unavailable')}</span>`
     }
-    return this.isKeyLoadedInAgent(key)
-      ? html`<span class="key-badge success">${msg('Loaded in ssh-agent')}</span>`
-      : html`<span class="key-badge">${msg('Not loaded')}</span>`
+    return this.isKeyLoadedInAgent(key) ? html`<span class="key-badge success">${msg('Loaded in ssh-agent')}</span>` : html`<span class="key-badge">${msg('Not loaded')}</span>`
   }
 
   /**
@@ -1221,14 +1210,7 @@ export class GnSshDialog extends LitElement {
     const selected = this.githubAccounts.find(status => status.accountId === this.addGitHubAccountId) ?? null
     const duplicate = selected?.keys ? matchKeyInGitHub(key.publicKey, selected.keys) : null
     const publicKeyAvailable = Boolean(key.publicKey)
-    const submitDisabled =
-      !selected ||
-      selected.state !== 'ok' ||
-      duplicate !== null ||
-      !publicKeyAvailable ||
-      !this.addGitHubTitle.trim() ||
-      this.addGitHubSubmitting ||
-      this.sshOauthPending
+    const submitDisabled = !selected || selected.state !== 'ok' || duplicate !== null || !publicKeyAvailable || !this.addGitHubTitle.trim() || this.addGitHubSubmitting || this.sshOauthPending
     const needsReauthorize = selected !== null && (selected.state === 'permission-pending' || selected.state === 'disconnected') && selected.isOAuth
 
     return html`
@@ -1256,45 +1238,51 @@ export class GnSshDialog extends LitElement {
         </div>
 
         ${!publicKeyAvailable ? html`<div class="inline-message warning">${msg('The public key file could not be read, so it cannot be registered on GitHub.')}</div>` : ''}
-        ${selected?.state === 'ok'
-          ? duplicate
-            ? html`<div class="inline-message info">${msg('Already registered on this account.')}</div>`
-            : html`<div class="inline-message info">${msg('Not registered on this account yet.')}</div>`
-          : ''}
-        ${selected?.state === 'permission-pending'
-          ? html`<div class="inline-message warning">
-              ${selected.isOAuth
-                ? msg('This account cannot manage SSH keys yet. Reauthorize it with the SSH key permission to continue.')
-                : msg(`This Personal Access Token cannot manage SSH keys. Edit it on github.com to include "Git SSH keys: Read and write" (fine-grained) or "write:public_key" (classic), then update the token in the GitHub account settings.`)}
-            </div>`
-          : ''}
-        ${selected?.state === 'disconnected'
-          ? html`<div class="inline-message warning">
-              ${selected.isOAuth
-                ? msg('This account is disconnected — its token is missing. Reauthorize it to reconnect.')
-                : msg('This account is disconnected — its Personal Access Token is missing. Re-add the token from the GitHub account settings.')}
-            </div>`
-          : ''}
+        ${selected?.state === 'ok' ? (duplicate ? html`<div class="inline-message info">${msg('Already registered on this account.')}</div>` : html`<div class="inline-message info">${msg('Not registered on this account yet.')}</div>`) : ''}
+        ${
+          selected?.state === 'permission-pending'
+            ? html`<div class="inline-message warning">
+                ${
+                  selected.isOAuth
+                    ? msg('This account cannot manage SSH keys yet. Reauthorize it with the SSH key permission to continue.')
+                    : msg(`This Personal Access Token cannot manage SSH keys. Edit it on github.com to include "Git SSH keys: Read and write" (fine-grained) or "write:public_key" (classic), then update the token in the GitHub account settings.`)
+                }
+              </div>`
+            : ''
+        }
+        ${
+          selected?.state === 'disconnected'
+            ? html`<div class="inline-message warning">
+                ${
+                  selected.isOAuth
+                    ? msg('This account is disconnected — its token is missing. Reauthorize it to reconnect.')
+                    : msg('This account is disconnected — its Personal Access Token is missing. Re-add the token from the GitHub account settings.')
+                }
+              </div>`
+            : ''
+        }
         ${selected?.state === 'checking' ? html`<div class="inline-message info">${msg('Checking this account…')}</div>` : ''}
-        ${selected?.state === 'error'
-          ? html`<div class="inline-message info">
-              <span>${msg('Could not check this account — try again later.')}${selected.errorMessage ? html` ${selected.errorMessage}` : ''}</span>
-              <button class="btn btn-sm" @click=${() => this.refetchGithubAccountKeys(selected.accountId)}>${msg('Retry')}</button>
-            </div>`
-          : ''}
+        ${
+          selected?.state === 'error'
+            ? html`<div class="inline-message info">
+                <span>${msg('Could not check this account — try again later.')}${selected.errorMessage ? html` ${selected.errorMessage}` : ''}</span>
+                <button class="btn btn-sm" @click=${() => this.refetchGithubAccountKeys(selected.accountId)}>${msg('Retry')}</button>
+              </div>`
+            : ''
+        }
         ${this.addGitHubError ? html`<div class="inline-message error" role="alert">${this.addGitHubError}</div>` : ''}
-        ${this.sshOauthPending
-          ? html`<div class="inline-message info ssh-oauth-inline">
-              <span>${this.sshOauthState?.deviceUserCode ? msg(str`Enter this code on GitHub: ${this.sshOauthState.deviceUserCode}`) : msg('Waiting for a GitHub sign-in code…')}</span>
-              <button class="btn btn-sm" @click=${this.handleCancelSshOauth}>${msg('Cancel')}</button>
-            </div>`
-          : ''}
+        ${
+          this.sshOauthPending
+            ? html`<div class="inline-message info ssh-oauth-inline">
+                <span>${this.sshOauthState?.deviceUserCode ? msg(str`Enter this code on GitHub: ${this.sshOauthState.deviceUserCode}`) : msg('Waiting for a GitHub sign-in code…')}</span>
+                <button class="btn btn-sm" @click=${this.handleCancelSshOauth}>${msg('Cancel')}</button>
+              </div>`
+            : ''
+        }
 
         <div class="form-actions">
           <button class="btn btn-secondary" ?disabled=${this.addGitHubSubmitting || this.sshOauthPending} @click=${() => (this.addGitHubKeyPath = null)}>${msg('Cancel')}</button>
-          ${needsReauthorize
-            ? html`<button class="btn btn-primary" ?disabled=${this.sshOauthPending || this.addGitHubSubmitting} @click=${() => this.handleReauthorizeForSshKeys()}>${msg('Reauthorize account for SSH keys')}</button>`
-            : ''}
+          ${needsReauthorize ? html`<button class="btn btn-primary" ?disabled=${this.sshOauthPending || this.addGitHubSubmitting} @click=${() => this.handleReauthorizeForSshKeys()}>${msg('Reauthorize account for SSH keys')}</button>` : ''}
           <button class="btn btn-primary" ?disabled=${submitDisabled} @click=${() => this.handleAddToGitHubSubmit(key)}>${this.addGitHubSubmitting ? msg('Registering...') : msg('Register Key')}</button>
         </div>
       </div>
@@ -1334,12 +1322,14 @@ export class GnSshDialog extends LitElement {
                   <span class="key-type">${key.keyType}</span>
                 </span>
                 <div class="key-actions">
-                  ${!this.isKeyLoadedInAgent(key)
-                    ? html`<button class="btn btn-secondary btn-sm" title=${msg('Add key to ssh-agent')} ?disabled=${this.addingKey !== null} @click=${() => this.handleAddToAgent(key)}>${this.addingKey === key.path ? msg('Adding...') : msg('Add to ssh-agent')}</button>`
-                    : ''}
-                  ${this.canUseGitHub && key.publicKey && !this.isKeyRegisteredOnAllGitHubAccounts(key)
-                    ? html`<button class="btn btn-secondary btn-sm" @click=${() => this.handleOpenAddToGitHub(key)}>${msg('Add to GitHub')}</button>`
-                    : ''}
+                  ${
+                    !this.isKeyLoadedInAgent(key)
+                      ? html`<button class="btn btn-secondary btn-sm" title=${msg('Add key to ssh-agent')} ?disabled=${this.addingKey !== null} @click=${() => this.handleAddToAgent(key)}>
+                          ${this.addingKey === key.path ? msg('Adding...') : msg('Add to ssh-agent')}
+                        </button>`
+                      : ''
+                  }
+                  ${this.canUseGitHub && key.publicKey && !this.isKeyRegisteredOnAllGitHubAccounts(key) ? html`<button class="btn btn-secondary btn-sm" @click=${() => this.handleOpenAddToGitHub(key)}>${msg('Add to GitHub')}</button>` : ''}
                   <button class="btn-icon" title=${msg('Copy public key')} aria-label=${msg(str`Copy public key for ${key.name}`)} @click=${() => this.handleCopyPublicKey(key)}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
@@ -1361,8 +1351,7 @@ export class GnSshDialog extends LitElement {
                 <div class="key-path">${msg('Public key:')} <code>${key.publicPath}</code></div>
               </div>
               ${key.fingerprint ? html`<span class="key-fingerprint">${key.fingerprint}</span>` : ''} ${key.comment ? html`<span class="key-comment">${key.comment}</span>` : ''}
-              ${key.publicKey ? html`<div class="public-key-display">${key.publicKey}</div>` : ''}
-              ${this.addGitHubKeyPath === key.path ? this.renderAddToGitHubPanel(key) : ''}
+              ${key.publicKey ? html`<div class="public-key-display">${key.publicKey}</div>` : ''} ${this.addGitHubKeyPath === key.path ? this.renderAddToGitHubPanel(key) : ''}
             </div>
           `,
         )}
@@ -1390,17 +1379,17 @@ export class GnSshDialog extends LitElement {
           <p style="margin-bottom: var(--spacing-sm)">${msg('Public key:')}</p>
           <div class="public-key-display">${generatedKey.publicKey ?? ''}</div>
           <div class="form-actions">
-            ${this.canUseGitHub && generatedKey.publicKey && !this.isKeyRegisteredOnAllGitHubAccounts(generatedKey)
-              ? html`<button class="btn btn-secondary" ?disabled=${this.addGitHubSubmitting || this.sshOauthPending} @click=${() => this.handleOpenAddToGitHub(generatedKey)}>${msg('Add to GitHub')}</button>`
-              : ''}
-            ${!this.isKeyLoadedInAgent(generatedKey)
-              ? html`<button class="btn btn-secondary" ?disabled=${this.addingKey !== null} @click=${() => this.handleAddToAgent(generatedKey)}>
-                  ${this.addingKey === generatedKey.path ? msg('Adding...') : msg('Add to ssh-agent')}
-                </button>`
-              : ''}
-            <button class="btn btn-secondary" @click=${() => this.handleCopyPublicKey(generatedKey)}>
-              ${this.copiedKey === generatedKey.name ? msg('Copied!') : msg('Copy Public Key')}
-            </button>
+            ${
+              this.canUseGitHub && generatedKey.publicKey && !this.isKeyRegisteredOnAllGitHubAccounts(generatedKey)
+                ? html`<button class="btn btn-secondary" ?disabled=${this.addGitHubSubmitting || this.sshOauthPending} @click=${() => this.handleOpenAddToGitHub(generatedKey)}>${msg('Add to GitHub')}</button>`
+                : ''
+            }
+            ${
+              !this.isKeyLoadedInAgent(generatedKey)
+                ? html`<button class="btn btn-secondary" ?disabled=${this.addingKey !== null} @click=${() => this.handleAddToAgent(generatedKey)}>${this.addingKey === generatedKey.path ? msg('Adding...') : msg('Add to ssh-agent')}</button>`
+                : ''
+            }
+            <button class="btn btn-secondary" @click=${() => this.handleCopyPublicKey(generatedKey)}>${this.copiedKey === generatedKey.name ? msg('Copied!') : msg('Copy Public Key')}</button>
             <button
               class="btn btn-secondary"
               @click=${() => {
@@ -1459,14 +1448,12 @@ export class GnSshDialog extends LitElement {
       <div class="form-actions">
         <button class="btn btn-primary" ?disabled=${this.generating} @click=${this.handleGenerateKey}>${this.generating ? msg('Generating...') : msg('Generate Key')}</button>
       </div>
-      ${!this.generating && !this.generatePassphrase
-        ? html`<div class="passphrase-warning">${msg('Generating without a passphrase — the key file will be unprotected if copied.')}</div>`
-        : ''}
+      ${!this.generating && !this.generatePassphrase ? html`<div class="passphrase-warning">${msg('Generating without a passphrase — the key file will be unprotected if copied.')}</div>` : ''}
     `
   }
 
   private renderTestTab() {
-    const selectedTestKey = this.testKeyPath ? this.keys.find(k => k.path === this.testKeyPath) ?? null : null
+    const selectedTestKey = this.testKeyPath ? (this.keys.find(k => k.path === this.testKeyPath) ?? null) : null
 
     return html`
       <div class="quick-hosts">
@@ -1477,7 +1464,14 @@ export class GnSshDialog extends LitElement {
 
       <div class="form-group">
         <label for="ssh-test-host">${msg('Host')}</label>
-        <input id="ssh-test-host" type="text" placeholder="github.com" .value=${this.testHost} @input=${(e: Event) => (this.testHost = (e.target as HTMLInputElement).value)} @keydown=${(e: KeyboardEvent) => e.key === 'Enter' && this.handleTestConnection()} />
+        <input
+          id="ssh-test-host"
+          type="text"
+          placeholder="github.com"
+          .value=${this.testHost}
+          @input=${(e: Event) => (this.testHost = (e.target as HTMLInputElement).value)}
+          @keydown=${(e: KeyboardEvent) => e.key === 'Enter' && this.handleTestConnection()}
+        />
         <div class="hint">${msg('Enter a hostname to test SSH connection')}</div>
       </div>
 
@@ -1529,20 +1523,18 @@ export class GnSshDialog extends LitElement {
                   !this.testResult.success && selectedTestKey
                     ? html`
                         <div class="form-actions" style="margin-top: var(--spacing-sm); justify-content: flex-start;">
-                          ${!this.isKeyLoadedInAgent(selectedTestKey)
-                            ? html`
-                                <button class="btn btn-secondary btn-sm" ?disabled=${this.addingKey !== null} @click=${() => this.handleAddToAgent(selectedTestKey)}>
-                                  ${this.addingKey === selectedTestKey.path ? msg('Adding...') : msg('Add to ssh-agent')}
-                                </button>
-                              `
-                            : ''}
                           ${
-                            selectedTestKey.publicKey
+                            !this.isKeyLoadedInAgent(selectedTestKey)
                               ? html`
-                                  <button class="btn btn-secondary btn-sm" @click=${() => this.handleCopyPublicKey(selectedTestKey)}>
-                                    ${this.copiedKey === selectedTestKey.name ? msg('Copied!') : msg('Copy Public Key')}
+                                  <button class="btn btn-secondary btn-sm" ?disabled=${this.addingKey !== null} @click=${() => this.handleAddToAgent(selectedTestKey)}>
+                                    ${this.addingKey === selectedTestKey.path ? msg('Adding...') : msg('Add to ssh-agent')}
                                   </button>
                                 `
+                              : ''
+                          }
+                          ${
+                            selectedTestKey.publicKey
+                              ? html` <button class="btn btn-secondary btn-sm" @click=${() => this.handleCopyPublicKey(selectedTestKey)}>${this.copiedKey === selectedTestKey.name ? msg('Copied!') : msg('Copy Public Key')}</button> `
                               : ''
                           }
                         </div>

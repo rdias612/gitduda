@@ -1,11 +1,5 @@
 import { hasAccountToken } from '../services/credential.service.ts'
-import {
-  getDefaultUnifiedProfile,
-  getRepositoryProfile,
-  selectDefaultGlobalAccount,
-  selectProfilePreferredAccount,
-  unifiedProfileStore,
-} from '../stores/unified-profile.store.ts'
+import { getDefaultUnifiedProfile, getRepositoryProfile, selectDefaultGlobalAccount, selectProfilePreferredAccount, unifiedProfileStore } from '../stores/unified-profile.store.ts'
 import type { IntegrationType } from '../types/unified-profile.types.ts'
 
 export function detectRemoteProvider(url: string): IntegrationType | null {

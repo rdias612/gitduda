@@ -29,13 +29,7 @@ describe('ssh-key-matching', () => {
 
   describe('extractAgentFingerprints', () => {
     it('extracts SHA256 fingerprints from ssh-add -l lines and skips non-key lines', () => {
-      const lines = [
-        '256 SHA256:abcDEF123+/= user@laptop (ED25519)',
-        '4096 SHA256:xyz987+0/1== (RSA)',
-        'The agent has no identities.',
-        '2048 MD5:01:23:45:67 user@legacy (RSA)',
-        '',
-      ]
+      const lines = ['256 SHA256:abcDEF123+/= user@laptop (ED25519)', '4096 SHA256:xyz987+0/1== (RSA)', 'The agent has no identities.', '2048 MD5:01:23:45:67 user@legacy (RSA)', '']
       expect(extractAgentFingerprints(lines)).to.deep.equal(['SHA256:abcDEF123+/=', 'SHA256:xyz987+0/1=='])
       expect(extractAgentFingerprints([])).to.deep.equal([])
     })
@@ -70,10 +64,7 @@ describe('ssh-key-matching', () => {
     it('returns null when there is no match or local key is invalid', () => {
       expect(matchKeyInGitHub('ssh-ed25519 AAAAC3UnknownKey user@pc', githubKeys)).to.be.null
       expect(matchKeyInGitHub('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIWorkKey', [])).to.be.null
-      expect(matchKeyInGitHub(null, [
-        ...githubKeys,
-        { id: 103, key: 'not-a-valid-key', title: 'Broken', createdAt: null, readOnly: null },
-      ])).to.be.null
+      expect(matchKeyInGitHub(null, [...githubKeys, { id: 103, key: 'not-a-valid-key', title: 'Broken', createdAt: null, readOnly: null }])).to.be.null
     })
   })
 })

@@ -220,13 +220,7 @@ function makeGithubAccount(id: string, login: string, name = `GitHub (${login})`
   }
 }
 
-function seedGithubAccount(options: {
-  id: string
-  login: string
-  name?: string
-  oauthToken?: string
-  patToken?: string
-}): IntegrationAccount {
+function seedGithubAccount(options: { id: string; login: string; name?: string; oauthToken?: string; patToken?: string }): IntegrationAccount {
   const account = makeGithubAccount(options.id, options.login, options.name)
   mockProfilesConfig = {
     ...mockProfilesConfig,
@@ -525,9 +519,7 @@ describe('gn-ssh-dialog', () => {
     let badges = Array.from(el.shadowRoot!.querySelectorAll('.key-badges .key-badge')).map(b => b.textContent?.trim())
     expect(badges).to.include('Not registered')
 
-    const addGithubBtn = Array.from(el.shadowRoot!.querySelectorAll('.key-actions button')).find(
-      b => b.textContent?.trim() === 'Add to GitHub',
-    ) as HTMLButtonElement
+    const addGithubBtn = Array.from(el.shadowRoot!.querySelectorAll('.key-actions button')).find(b => b.textContent?.trim() === 'Add to GitHub') as HTMLButtonElement
     expect(addGithubBtn).to.not.be.undefined
     addGithubBtn.click()
     await el.updateComplete
@@ -538,9 +530,7 @@ describe('gn-ssh-dialog', () => {
     expect(titleInput.value).to.equal('id_work (laptop)')
     expect(panel.textContent).to.include('Not registered on this account yet.')
 
-    const registerBtn = Array.from(panel.querySelectorAll('button')).find(
-      b => b.textContent?.trim() === 'Register Key',
-    ) as HTMLButtonElement
+    const registerBtn = Array.from(panel.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Register Key') as HTMLButtonElement
     expect(registerBtn.disabled).to.be.false
     registerBtn.click()
     await flush(50)
@@ -556,9 +546,7 @@ describe('gn-ssh-dialog', () => {
     expect(el.shadowRoot!.querySelector('.github-add-panel')).to.be.null
     badges = Array.from(el.shadowRoot!.querySelectorAll('.key-badges .key-badge')).map(b => b.textContent?.trim())
     expect(badges).to.include('GitHub: @octocat')
-    const addGithubBtnAfterRegister = Array.from(el.shadowRoot!.querySelectorAll('.key-actions button')).find(
-      b => b.textContent?.trim() === 'Add to GitHub',
-    )
+    const addGithubBtnAfterRegister = Array.from(el.shadowRoot!.querySelectorAll('.key-actions button')).find(b => b.textContent?.trim() === 'Add to GitHub')
     expect(addGithubBtnAfterRegister).to.be.undefined
 
     // With a second unregistered GitHub account, Add to GitHub remains available and
@@ -580,18 +568,14 @@ describe('gn-ssh-dialog', () => {
     await flush(50)
     await el.updateComplete
 
-    const addGithubBtnAgain = Array.from(el.shadowRoot!.querySelectorAll('.key-actions button')).find(
-      b => b.textContent?.trim() === 'Add to GitHub',
-    ) as HTMLButtonElement
+    const addGithubBtnAgain = Array.from(el.shadowRoot!.querySelectorAll('.key-actions button')).find(b => b.textContent?.trim() === 'Add to GitHub') as HTMLButtonElement
     expect(addGithubBtnAgain).to.not.be.undefined
     addGithubBtnAgain.click()
     await el.updateComplete
 
     const dupPanel = el.shadowRoot!.querySelector('.github-add-panel')!
     expect(dupPanel.textContent).to.include('Already registered on this account.')
-    const dupRegisterBtn = Array.from(dupPanel.querySelectorAll('button')).find(
-      b => b.textContent?.trim() === 'Register Key',
-    ) as HTMLButtonElement
+    const dupRegisterBtn = Array.from(dupPanel.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Register Key') as HTMLButtonElement
     expect(dupRegisterBtn.disabled).to.be.true
   })
 
@@ -624,16 +608,12 @@ describe('gn-ssh-dialog', () => {
       let badges = Array.from(el.shadowRoot!.querySelectorAll('.key-badges .key-badge')).map(b => b.textContent?.trim())
       expect(badges).to.include('Permission pending')
 
-      const addGithubBtn = Array.from(el.shadowRoot!.querySelectorAll('.key-actions button')).find(
-        b => b.textContent?.trim() === 'Add to GitHub',
-      ) as HTMLButtonElement
+      const addGithubBtn = Array.from(el.shadowRoot!.querySelectorAll('.key-actions button')).find(b => b.textContent?.trim() === 'Add to GitHub') as HTMLButtonElement
       addGithubBtn.click()
       await el.updateComplete
 
       const panel = el.shadowRoot!.querySelector('.github-add-panel')!
-      const reauthBtn = Array.from(panel.querySelectorAll('button')).find(b =>
-        b.textContent?.includes('Reauthorize account for SSH keys'),
-      ) as HTMLButtonElement
+      const reauthBtn = Array.from(panel.querySelectorAll('button')).find(b => b.textContent?.includes('Reauthorize account for SSH keys')) as HTMLButtonElement
       expect(reauthBtn).to.not.be.undefined
 
       reauthBtn.click()
@@ -679,9 +659,7 @@ describe('gn-ssh-dialog', () => {
     await elAppOnly.updateComplete
 
     expect(listGithubCalls).to.deep.equal([])
-    const appAddBtn = Array.from(elAppOnly.shadowRoot!.querySelectorAll('.key-actions button')).find(
-      b => b.textContent?.trim() === 'Add to GitHub',
-    )
+    const appAddBtn = Array.from(elAppOnly.shadowRoot!.querySelectorAll('.key-actions button')).find(b => b.textContent?.trim() === 'Add to GitHub')
     expect(appAddBtn).to.be.undefined
 
     // Eligible account with missing token (null) must not call list_github_ssh_keys
@@ -691,18 +669,14 @@ describe('gn-ssh-dialog', () => {
     await elMissingToken.updateComplete
 
     expect(listGithubCalls).to.deep.equal([])
-    const addBtn = Array.from(elMissingToken.shadowRoot!.querySelectorAll('.key-actions button')).find(
-      b => b.textContent?.trim() === 'Add to GitHub',
-    ) as HTMLButtonElement
+    const addBtn = Array.from(elMissingToken.shadowRoot!.querySelectorAll('.key-actions button')).find(b => b.textContent?.trim() === 'Add to GitHub') as HTMLButtonElement
     expect(addBtn).to.not.be.undefined
     addBtn.click()
     await elMissingToken.updateComplete
 
     const panel = elMissingToken.shadowRoot!.querySelector('.github-add-panel')!
     expect((panel.textContent ?? '').replace(/\s+/g, ' ')).to.include('Token is missing')
-    const registerBtn = Array.from(panel.querySelectorAll('button')).find(
-      b => b.textContent?.trim() === 'Register Key',
-    ) as HTMLButtonElement
+    const registerBtn = Array.from(panel.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Register Key') as HTMLButtonElement
     expect(registerBtn.disabled).to.be.true
   })
 
@@ -717,9 +691,7 @@ describe('gn-ssh-dialog', () => {
     expect(listGithubCalls).to.deep.equal([])
     expect(el.shadowRoot!.querySelector('.key-paths')?.textContent).to.include('/home/user/.ssh/id_ed25519')
     expect(el.shadowRoot!.querySelector('.key-paths')?.textContent).to.include('/home/user/.ssh/id_ed25519.pub')
-    const addGithubBtn = Array.from(el.shadowRoot!.querySelectorAll('.key-actions button')).find(
-      b => b.textContent?.trim() === 'Add to GitHub',
-    )
+    const addGithubBtn = Array.from(el.shadowRoot!.querySelectorAll('.key-actions button')).find(b => b.textContent?.trim() === 'Add to GitHub')
     expect(addGithubBtn).to.be.undefined
 
     const addAgentBtn = el.shadowRoot!.querySelector('button[title="Add key to ssh-agent"]') as HTMLButtonElement
@@ -750,23 +722,17 @@ describe('gn-ssh-dialog', () => {
     await flush(50)
     await el.updateComplete
 
-    const addBtn = Array.from(el.shadowRoot!.querySelectorAll('.key-actions button')).find(
-      b => b.textContent?.trim() === 'Add to GitHub',
-    ) as HTMLButtonElement
+    const addBtn = Array.from(el.shadowRoot!.querySelectorAll('.key-actions button')).find(b => b.textContent?.trim() === 'Add to GitHub') as HTMLButtonElement
     addBtn.click()
     await flush()
     await el.updateComplete
 
     const panel = el.shadowRoot!.querySelector('.github-add-panel')!
     expect((panel.textContent ?? '').replace(/\s+/g, ' ')).to.include('GitHub API error (502 Bad Gateway)')
-    const registerBtn = Array.from(panel.querySelectorAll('button')).find(
-      b => b.textContent?.trim() === 'Register Key',
-    ) as HTMLButtonElement
+    const registerBtn = Array.from(panel.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Register Key') as HTMLButtonElement
     expect(registerBtn.disabled).to.be.true
 
-    const retryBtn = Array.from(panel.querySelectorAll('button')).find(
-      b => b.textContent?.trim() === 'Retry',
-    ) as HTMLButtonElement
+    const retryBtn = Array.from(panel.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Retry') as HTMLButtonElement
     expect(retryBtn).to.exist
     retryBtn.click()
     await flush(50)

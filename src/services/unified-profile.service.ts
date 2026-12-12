@@ -23,8 +23,8 @@ import type {
 } from '../types/unified-profile.types.ts'
 import { loggers } from '../utils/logger.ts'
 import { AccountCredentials } from './credential.service.ts'
-import type { RemoteTransportResolution } from './git/security-credentials.ts'
 import { checkAdoConnectionWithToken, checkBitbucketConnectionWithToken, checkGitHubConnectionWithToken, checkGitLabConnectionWithToken } from './git.service.ts'
+import type { RemoteTransportResolution } from './git/security-credentials.ts'
 import { invokeCommand } from './tauri-api.ts'
 
 const log = loggers.profile
