@@ -3095,5 +3095,30 @@ describe('gn-diff-view', () => {
       expect([...view.selectedLines]).to.have.members(['0-2', '0-4'])
       expect(findCommands('stage_hunk').length).to.equal(0)
     })
+
+    it('dispatches status-refresh when loading a working diff reports "not found in diff"', async () => {
+      mockInvoke = async (command: string) => {
+        if (command === 'get_file_diff') {
+          throw {
+            code: 'COMMAND_ERROR',
+            message: "File 'README.md' not found in diff. Staged: true. Found 0 files: []",
+          }
+        }
+        if (command === 'get_diff_tool') return { tool: null }
+        return null
+      }
+
+      const refreshedPaths: Array<string | undefined> = []
+      const onStatusRefresh = (e: Event) => {
+        refreshedPaths.push((e as CustomEvent<{ repoPath?: string }>).detail?.repoPath)
+      }
+      window.addEventListener('status-refresh', onStatusRefresh)
+      try {
+        await renderDiffView({ file: makeStatusEntry({ path: 'README.md', isStaged: true }) })
+        expect(refreshedPaths).to.deep.equal([REPO_PATH])
+      } finally {
+        window.removeEventListener('status-refresh', onStatusRefresh)
+      }
+    })
   })
 })

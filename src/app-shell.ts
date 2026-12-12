@@ -1720,7 +1720,7 @@ export class AppShell extends LitElement {
   // refresh happens when their tab activates) and refresh just their tab
   // badge data so the dirty dot / ahead-behind stay live.
   private handleWatcherEvent = (event: watcherService.FileChangeEvent): void => {
-    if (event.repoPath !== this.activeRepository?.repository.path) {
+    if (!this.activeRepository || !samePath(event.repoPath, this.activeRepository.repository.path)) {
       if (this.watchedRepoPaths.has(event.repoPath)) {
         this.staleRepoPaths.add(event.repoPath)
         this.scheduleBadgeHydration(event.repoPath)
@@ -5451,6 +5451,7 @@ export class AppShell extends LitElement {
         }),
       )
       if (refreshingPath) {
+        window.dispatchEvent(new CustomEvent('status-refresh', { detail: { repoPath: refreshingPath } }))
         await this.ensureAutoFetchRunning(refreshingPath)
       }
     } finally {

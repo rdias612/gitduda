@@ -1280,6 +1280,32 @@ describe('app-shell multi-repo behavior', () => {
         el.remove()
       }
     })
+
+    it('dispatches status-refresh pinned to the refreshed repository', async () => {
+      repositoryStore.getState().addRepository(mockRepo('/repo/a', 'a'))
+      repositoryStore.getState().setActiveIndex(0)
+
+      const el = createAppShell()
+      document.body.appendChild(el)
+      const statusRefreshRepos: Array<string | undefined> = []
+      const onStatusRefresh = (e: Event) => {
+        statusRefreshRepos.push((e as CustomEvent<{ repoPath?: string }>).detail?.repoPath)
+      }
+      window.addEventListener('status-refresh', onStatusRefresh)
+      try {
+        ;(el as any).activeRepository = { repository: mockRepo('/repo/a', 'a') }
+        mockResponses['open_repository'] = () => mockRepo('/repo/a', 'a')
+        mockResponses['get_remotes'] = () => []
+        mockResponses['get_status'] = () => []
+
+        await (el as any).handleRefresh()
+
+        expect(statusRefreshRepos).to.include('/repo/a')
+      } finally {
+        window.removeEventListener('status-refresh', onStatusRefresh)
+        el.remove()
+      }
+    })
   })
 
   describe('describe → create-tag handoff', () => {

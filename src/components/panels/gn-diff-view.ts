@@ -1353,10 +1353,16 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
         this.loadedWorkingDiffContext = { repositoryPath, filePath, isStaged }
       } else {
         this.error = result.error?.message ?? 'Failed to load diff'
+        if (this.error.includes('not found in diff')) {
+          window.dispatchEvent(new CustomEvent('status-refresh', { detail: { repoPath: repositoryPath } }))
+        }
       }
     } catch (err) {
       if (requestId !== this.diffRequestId) return
       this.error = err instanceof Error ? err.message : 'Unknown error'
+      if (this.error.includes('not found in diff')) {
+        window.dispatchEvent(new CustomEvent('status-refresh', { detail: { repoPath: repositoryPath } }))
+      }
     } finally {
       if (requestId === this.diffRequestId) this.loading = false
     }

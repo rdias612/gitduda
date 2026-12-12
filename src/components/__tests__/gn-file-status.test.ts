@@ -1750,6 +1750,36 @@ describe('gn-file-status', () => {
       expect(findCommands('get_status').length).to.equal(1)
     })
 
+    it('reloads status on refs-changed watcher events for its repo (external commit)', async () => {
+      setupDefaultMocks()
+      const el = await renderFileStatus()
+      clearHistory()
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      ;(el as any).handleWatcherEvent({
+        repoPath: REPO_PATH,
+        eventType: 'refs-changed',
+        paths: [],
+      })
+      await new Promise(r => setTimeout(r, 400))
+
+      expect(findCommands('get_status').length).to.equal(1)
+    })
+
+    it('filters status-refresh by repoPath when detail.repoPath is provided', async () => {
+      setupDefaultMocks()
+      await renderFileStatus()
+      clearHistory()
+
+      window.dispatchEvent(new CustomEvent('status-refresh', { detail: { repoPath: '/other/repo' } }))
+      await new Promise(r => setTimeout(r, 20))
+      expect(findCommands('get_status').length).to.equal(0)
+
+      window.dispatchEvent(new CustomEvent('status-refresh', { detail: { repoPath: REPO_PATH } }))
+      await new Promise(r => setTimeout(r, 20))
+      expect(findCommands('get_status').length).to.equal(1)
+    })
+
     it('discards against the origin repo even if the user switches tabs during the confirm', async () => {
       // Discard is irreversible. The confirm is an OS dialog wrapper whose
       // await can yield; a tab switch during it rebinds this.repositoryPath.

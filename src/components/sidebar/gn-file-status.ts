@@ -12,6 +12,7 @@ import { sharedStyles } from '../../styles/shared-styles.ts'
 import type { FileStatus, StatusEntry } from '../../types/git.types.ts'
 import { positionContextMenu } from '../../utils/context-menu-position.ts'
 import { isTopOverlay } from '../../utils/overlay-stack.ts'
+import { samePath } from '../../utils/path-compare.ts'
 import { isRefOpRunning, releaseRefOp, subscribeRefOps, tryAcquireRefOp, tryAcquireRefOpOrWarn } from '../../utils/ref-lock.ts'
 
 interface FileContextMenuState {
@@ -1059,9 +1060,9 @@ export class GnFileStatus extends LitElement {
     document.addEventListener('click', this.handleDocumentClick)
     document.addEventListener('keydown', this.handleKeydownForContextMenu)
 
-    // Subscribe to file change events with debouncing
-    // Note: refs-changed is handled globally by app-shell to ensure it works
-    // even when the right panel (and this component) is hidden
+    // Subscribe to file change events with debouncing (including refs-changed,
+    // so external commits/checkouts/resets refresh staged changes even when
+    // no working-tree file changed or index-changed was coalesced/missed)
     this.unsubscribeWatcher = watcherService.onFileChange(this.handleWatcherEvent)
 
     // Listen for global stage-all, unstage-all, and refresh events
@@ -1069,7 +1070,11 @@ export class GnFileStatus extends LitElement {
     // see handleStageAllShown for why every surface must agree.
     this.boundHandleStageAllEvent = () => this.handleStageAllShown()
     this.boundHandleUnstageAllEvent = () => this.handleUnstageAllShown()
-    this.boundHandleRefreshEvent = () => this.refresh()
+    this.boundHandleRefreshEvent = (e: Event) => {
+      const repoPath = (e as CustomEvent<{ repoPath?: string }>).detail?.repoPath
+      if (repoPath && !samePath(repoPath, this.repositoryPath)) return
+      this.refresh()
+    }
     this.boundMarkStatusDirty = () => {
       this.statusDirtySeq++
     }
@@ -1267,7 +1272,7 @@ export class GnFileStatus extends LitElement {
 
   private boundHandleStageAllEvent: (() => void) | null = null
   private boundHandleUnstageAllEvent: (() => void) | null = null
-  private boundHandleRefreshEvent: (() => void) | null = null
+  private boundHandleRefreshEvent: ((e: Event) => void) | null = null
   private boundMarkStatusDirty: (() => void) | null = null
 
   disconnectedCallback(): void {
@@ -1313,12 +1318,10 @@ export class GnFileStatus extends LitElement {
    * Route file-watcher events. Every open repo is watched — only THIS
    * panel's repo may trigger a status reload here; background repos are
    * routed to staleness by app-shell and refresh when their tab activates.
-   * (refs-changed stays global in app-shell so it works while this panel is
-   * hidden.)
    */
   private handleWatcherEvent = (event: watcherService.FileChangeEvent): void => {
-    if (event.repoPath !== this.repositoryPath) return
-    if (event.eventType === 'workdir-changed' || event.eventType === 'index-changed') {
+    if (!samePath(event.repoPath, this.repositoryPath)) return
+    if (event.eventType === 'workdir-changed' || event.eventType === 'index-changed' || event.eventType === 'refs-changed') {
       this.debouncedLoadStatus()
     }
   }
@@ -1447,6 +1450,10 @@ export class GnFileStatus extends LitElement {
 
   private async runLoadStatus(): Promise<void> {
     if (!this.repositoryPath) return
+    if (this.statusRefreshTimeout) {
+      clearTimeout(this.statusRefreshTimeout)
+      this.statusRefreshTimeout = null
+    }
     // Captured before the await so a mid-flight tab switch still writes the
     // result to the repo it was loaded FROM
     const loadedPath = this.repositoryPath
