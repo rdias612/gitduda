@@ -49,7 +49,7 @@ Native Tauri 2.0 speed. Zero telemetry. No accounts or subscriptions.
 ### Pluggable AI & On-Device Semantic Search
 
 - **100% on-device semantic search** — Pure-Rust **Candle** + **`sqlite-vec`** semantic commit search with automatic CPU fallback (and Metal GPU acceleration on Apple Silicon source builds).
-- **8 pluggable AI providers** — Generate commit messages, 3-way conflict suggestions, commit explanations, and changelogs using local models (**Ollama**, **LM Studio**) or cloud providers (**OpenAI**, **Anthropic**, **GitHub Copilot CLI** via ACP, **Google Gemini**, **DeepSeek**, **Z.AI**). See the [AI Providers guide](docs/ai-providers.md) and [GitHub Copilot CLI guide](docs/github-copilot-cli.md) for setup and security details.
+- **8 pluggable AI providers** — Generate commit messages, 3-way conflict suggestions, commit explanations, and changelogs using local models (**Ollama**, **LM Studio**) or cloud providers (**OpenAI**, **Anthropic**, **GitHub Copilot CLI** via ACP, **Google Gemini**, **DeepSeek**, **Z.AI**). See the [AI Providers guide](docs/ai-providers.md) for setup and security details.
 
 ### Built-in MCP Server & Forge Integrations
 
@@ -226,7 +226,7 @@ npm run lint:backend      # Mesmo fmt/clippy usado no CI do backend
 
 - [Contributing Guide](CONTRIBUTING.md) — Repository hooks and verification workflow
 - [MCP Server Reference](docs/mcp-server.md) — 36-tool catalog, consent events, HTTP & stdio setup
-- [GitHub Copilot CLI Integration](docs/github-copilot-cli.md) — ACP transport setup, authentication, and security policies
+- [AI Providers](docs/ai-providers.md) — Setup, keys, endpoints, and security policies for every provider, including GitHub Copilot CLI (ACP)
 - [SSH & Transport Policy Guide](docs/ssh-and-transport.md) — OpenSSH config parsing, transport policies, fail-closed anti-MITM, and local diagnostics
 - [Packaging & Release Automation](docs/packaging.md) — winget, Scoop, Homebrew, and CI release pipelines
 - [Microsoft Store Web Installer](docs/microsoft-store-web-installer.md) — MSIX packaging and Partner Center distribution
