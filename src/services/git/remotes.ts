@@ -20,7 +20,7 @@ import type { IntegrationType } from '../../types/unified-profile.types.ts'
 import { showErrorWithSuggestion } from '../error-suggestion.service.ts'
 import { showToast } from '../notification.service.ts'
 import { invokeCommand, listenToEvent } from '../tauri-api.ts'
-import { formatFallbackReason, recordTransportEvent } from '../transport-telemetry.service.ts'
+import { formatFallbackReason, recordTransportEvent } from '../transport-history.service.ts'
 import type { RemoteTransportUsedEvent } from './security-credentials.ts'
 import {
   adoUrlOrganization,

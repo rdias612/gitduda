@@ -1,7 +1,7 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
 import '../gn-repository-health-dialog.ts'
-import { clearTransportTelemetry, recordTransportEvent } from '../../../services/transport-telemetry.service.ts'
+import { clearTransportHistory, recordTransportEvent } from '../../../services/transport-history.service.ts'
 import { unifiedProfileStore } from '../../../stores/unified-profile.store.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
 import { UNIFIED_PROFILES_CONFIG_VERSION } from '../../../types/unified-profile.types.ts'
@@ -489,13 +489,13 @@ describe('gn-repository-health-dialog compact layout', () => {
 describe('gn-repository-health-dialog transport inspector', () => {
   beforeEach(() => {
     resetMaintenanceLocks()
-    clearTransportTelemetry()
+    clearTransportHistory()
     invokeHistory.length = 0
   })
 
   afterEach(() => {
     resetMaintenanceLocks()
-    clearTransportTelemetry()
+    clearTransportHistory()
     unifiedProfileStore.getState().reset()
     mockInvoke = defaultMockInvoke
   })
@@ -579,7 +579,7 @@ describe('gn-repository-health-dialog transport inspector', () => {
     })
   })
 
-  it('displays read-only transport inspection, updates reactively on telemetry events, and dispatches open-remote-dialog for pinnedRepoPath', async () => {
+  it('displays read-only transport inspection, updates reactively on history events, and dispatches open-remote-dialog for pinnedRepoPath', async () => {
     mockInvoke = async (command: string) => {
       if (command === 'plugin:notification|is_permission_granted') return false
       if (command === 'get_repository_stats') return { count: 100, loose: 5, sizeKb: 512 }
@@ -655,7 +655,7 @@ describe('gn-repository-health-dialog transport inspector', () => {
       window.removeEventListener('open-remote-dialog', onOpenRemote)
     }
 
-    // Disconnecting unsubscribes from telemetry without throwing on subsequent events
+    // Disconnecting unsubscribes from history updates without throwing on subsequent events
     el.remove()
     recordTransportEvent({
       repoPath: REPO_PATH,

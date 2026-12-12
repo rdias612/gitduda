@@ -10,7 +10,7 @@ import { getAppLocale } from '../../i18n/index.ts'
 import * as gitService from '../../services/git.service.ts'
 import type { EffectiveCredentialSource, RemoteTransportResolution, RemoteTransportUsedEvent } from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
-import { formatFallbackReason, getRepoTransportEvents, subscribeTransportTelemetry } from '../../services/transport-telemetry.service.ts'
+import { formatFallbackReason, getRepoTransportEvents, subscribeTransportHistory } from '../../services/transport-history.service.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import type { RemoteTransportPolicy } from '../../types/unified-profile.types.ts'
 import { confirmGarbageCollection, confirmPrune, isMaintenanceBlocked, isMaintenanceRunning, releaseMaintenance, summariseFsck, tryAcquireMaintenance, tryAcquireMaintenanceReadOnly } from '../../utils/maintenance-confirms.ts'
@@ -618,7 +618,7 @@ export class GnRepositoryHealthDialog extends LitElement {
         padding-top: 2px;
       }
 
-      .transport-telemetry {
+      .transport-history {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -630,7 +630,7 @@ export class GnRepositoryHealthDialog extends LitElement {
         color: var(--color-text-secondary);
       }
 
-      .transport-telemetry-text {
+      .transport-history-text {
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -802,7 +802,7 @@ export class GnRepositoryHealthDialog extends LitElement {
       this.refOpsVersion++
     })
     this.pinnedRepoPath = this.repositoryPath
-    this.unsubscribeTransport = subscribeTransportTelemetry(() => {
+    this.unsubscribeTransport = subscribeTransportHistory(() => {
       if (this.pinnedRepoPath) {
         this.recentTransportEvents = getRepoTransportEvents(this.pinnedRepoPath)
       }
@@ -1306,8 +1306,8 @@ export class GnRepositoryHealthDialog extends LitElement {
               : html`<div class="section-hint">No primary remote configured for transport inspection.</div>`
           }
 
-          <div class="transport-telemetry">
-            <div class="transport-telemetry-text">
+          <div class="transport-history">
+            <div class="transport-history-text">
               ${
                 latestEvent
                   ? html`

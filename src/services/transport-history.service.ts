@@ -1,5 +1,5 @@
 /**
- * In-memory local transport telemetry store.
+ * In-memory local transport history store.
  *
  * Records `remote-transport-used` events per repository strictly in memory
  * (capped at 10 events per repo, zero disk persistence, zero outbound network).
@@ -26,7 +26,7 @@ function notifyListeners(): void {
     try {
       listener()
     } catch (err) {
-      console.error('Transport telemetry listener failed:', err)
+      console.error('Transport history listener failed:', err)
     }
   }
 }
@@ -72,9 +72,9 @@ export function getRepoTransportEvents(repoPath: string): RemoteTransportUsedEve
 }
 
 /**
- * Subscribe to telemetry store updates. Returns an unsubscribe function.
+ * Subscribe to history store updates. Returns an unsubscribe function.
  */
-export function subscribeTransportTelemetry(listener: () => void): () => void {
+export function subscribeTransportHistory(listener: () => void): () => void {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)
@@ -84,7 +84,7 @@ export function subscribeTransportTelemetry(listener: () => void): () => void {
 /**
  * Clear recorded in-memory transport events (all repositories or a specific repository).
  */
-export function clearTransportTelemetry(repoPath?: string): void {
+export function clearTransportHistory(repoPath?: string): void {
   if (repoPath !== undefined) {
     const key = normalizeRepoPath(repoPath)
     if (!key || !eventsByRepo.has(key)) return

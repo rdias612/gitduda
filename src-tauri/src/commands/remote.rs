@@ -42,7 +42,7 @@ use crate::services::transfer_monitor::{OperationProgress, ProgressSink, Transfe
 #[cfg(test)]
 use crate::utils::create_command;
 
-/// 100% local telemetry event emitted after an SSH/fallback remote transport operation succeeds.
+/// Local transport history event emitted after an SSH/fallback remote transport operation succeeds.
 /// Never carries tokens, passwords, private keys, or raw stderr.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

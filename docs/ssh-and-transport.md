@@ -160,9 +160,9 @@ This post-expansion check is enforced consistently across Git remote operations,
 
 ---
 
-## UI Surfaces, Local Telemetry & Error Actions
+## UI Surfaces, Local Transport History & Error Actions
 
-### IPC Commands & In-Memory Telemetry
+### IPC Commands & In-Memory Transport History
 
 | Surface / IPC | Purpose |
 | :--- | :--- |
@@ -171,7 +171,7 @@ This post-expansion check is enforced consistently across Git remote operations,
 | `get_repo_transport_override`, `set_repo_transport_override` | Read or save per-repository `RepoTransportOverride` |
 | `remote-transport-used` event | Local Tauri event (`RemoteTransportUsedEvent`: `repoPath`, `remoteName`, `operation`, `effectiveTransport`, `fallbackOccurred`, `fallbackReason`, `decisionReason`, `timestampMs`) |
 
-`src/services/transport-telemetry.service.ts` keeps up to `MAX_EVENTS_PER_REPO = 10` `remote-transport-used` events strictly in memory per session (zero disk writes, zero outbound network, and zero tokens, passwords, private keys, or raw `stderr`). Valid `fallbackReason` codes are `"publickey_denied"`, `"no_ssh_credentials"`, and `"explicit_https_profile_policy"`.
+`src/services/transport-history.service.ts` keeps up to `MAX_EVENTS_PER_REPO = 10` `remote-transport-used` events strictly in memory per session (zero disk writes, zero outbound network, and zero tokens, passwords, private keys, or raw `stderr`). Valid `fallbackReason` codes are `"publickey_denied"`, `"no_ssh_credentials"`, and `"explicit_https_profile_policy"`.
 
 ### Where to Configure & Inspect Transport in the UI
 

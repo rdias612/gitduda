@@ -1,6 +1,6 @@
 import { expect } from '@open-wc/testing'
 import type { RemoteTransportUsedEvent } from '../git/security-credentials.ts'
-import { clearTransportTelemetry, formatFallbackReason, getLatestTransportEvent, getRepoTransportEvents, recordTransportEvent, subscribeTransportTelemetry } from '../transport-telemetry.service.ts'
+import { clearTransportHistory, formatFallbackReason, getLatestTransportEvent, getRepoTransportEvents, recordTransportEvent, subscribeTransportHistory } from '../transport-history.service.ts'
 
 function makeEvent(overrides: Partial<RemoteTransportUsedEvent> = {}): RemoteTransportUsedEvent {
   return {
@@ -16,13 +16,13 @@ function makeEvent(overrides: Partial<RemoteTransportUsedEvent> = {}): RemoteTra
   }
 }
 
-describe('transport-telemetry.service', () => {
+describe('transport-history.service', () => {
   beforeEach(() => {
-    clearTransportTelemetry()
+    clearTransportHistory()
   })
 
   afterEach(() => {
-    clearTransportTelemetry()
+    clearTransportHistory()
   })
 
   it('normalizes Windows and POSIX repo paths consistently', () => {
@@ -72,14 +72,14 @@ describe('transport-telemetry.service', () => {
 
   it('notifies subscribers on updates and stops after unsubscribe', () => {
     let calls = 0
-    const unsubscribe = subscribeTransportTelemetry(() => {
+    const unsubscribe = subscribeTransportHistory(() => {
       calls++
     })
 
     recordTransportEvent(makeEvent({ timestampMs: 1 }))
     expect(calls).to.equal(1)
 
-    clearTransportTelemetry('c:/users/dev/repos/sample')
+    clearTransportHistory('c:/users/dev/repos/sample')
     expect(calls).to.equal(2)
 
     unsubscribe()
