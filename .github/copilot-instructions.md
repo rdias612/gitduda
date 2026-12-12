@@ -134,11 +134,14 @@ npm run typecheck
 # Lint TypeScript code
 npm run lint
 
-# Lint and auto-fix issues
+# Lint and auto-fix issues (prompts to commit)
 npm run lint:fix
 
-# Format code with Prettier
+# Format code with Prettier (prompts to commit)
 npm run format
+
+# Lint, format, and commit fixes automatically
+npm run lint:format:commit
 
 # Check formatting without modifying files
 npm run format:check
