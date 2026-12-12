@@ -114,13 +114,13 @@ npm run tauri:dev
 npm test
 
 # Run unit tests in watch mode (for TDD)
-npm run test:watch
+npx web-test-runner --watch
 
 # Run end-to-end tests
 npm run test:e2e
 
 # Run E2E tests interactively
-npm run test:e2e:ui
+npm run test:e2e -- --ui
 
 # Type check without emitting files
 npm run typecheck

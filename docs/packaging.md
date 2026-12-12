@@ -134,6 +134,16 @@ WebView2 in the unlikely case it is missing. The manifest also carries
 `checkver`/`autoupdate` metadata so it could be adopted into a community
 bucket (e.g. Extras) unchanged.
 
+## Preparing a release
+
+Before triggering [`build.yml`](../.github/workflows/build.yml) with `release=true`, bump and synchronize the version across `package.json`, `package-lock.json`, `mcp-server/package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`:
+
+```bash
+npm run release:prepare -- patch   # or minor / major (interactive prompt if omitted)
+```
+
+This checks for clean version files, runs `npm run test:contract`, updates and stages all version metadata, verifies `scripts/version-sync.test.mjs`, prints the diff, and optionally creates the version commit.
+
 ## Assets must not change after publishing
 
 Every channel records the SHA-256 of the assets at the moment the release is
