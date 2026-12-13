@@ -188,7 +188,8 @@ fn map_output_config(effort: Option<AiReasoningEffort>) -> Option<OutputConfig> 
         None | Some(AiReasoningEffort::None) => return None,
         Some(AiReasoningEffort::Minimal | AiReasoningEffort::Low) => "low",
         Some(AiReasoningEffort::Medium) => "medium",
-        Some(AiReasoningEffort::High | AiReasoningEffort::Xhigh) => "high",
+        Some(AiReasoningEffort::High) => "high",
+        Some(AiReasoningEffort::Xhigh) => "xhigh",
         Some(AiReasoningEffort::Max) => "max",
     };
 
@@ -382,7 +383,7 @@ mod tests {
             (AiReasoningEffort::Low, "low"),
             (AiReasoningEffort::Medium, "medium"),
             (AiReasoningEffort::High, "high"),
-            (AiReasoningEffort::Xhigh, "high"),
+            (AiReasoningEffort::Xhigh, "xhigh"),
             (AiReasoningEffort::Max, "max"),
         ] {
             let req = build_commit_request(

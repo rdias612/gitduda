@@ -1086,7 +1086,7 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
     }
   })
 
-  it('renders #ai-effort-select-<provider> for API key providers (OpenAI, Anthropic, Gemini) and persists changes', async () => {
+  it('renders #ai-effort-select-<provider> for API key providers (OpenAI, Anthropic, Gemini, Z.AI, DeepSeek) and persists changes', async () => {
     aiProvidersResult = [
       makeProvider({
         providerType: 'open_ai',
@@ -1114,23 +1114,49 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
         endpoint: 'https://generativelanguage.googleapis.com',
         selectedReasoningEffort: 'minimal',
       }),
+      makeProvider({
+        providerType: 'zai',
+        name: 'Z.AI',
+        available: true,
+        probed: true,
+        hasApiKey: true,
+        endpoint: 'https://api.z.ai/api/paas/v4',
+        selectedReasoningEffort: 'high',
+      }),
+      makeProvider({
+        providerType: 'deepseek',
+        name: 'DeepSeek',
+        available: true,
+        probed: true,
+        hasApiKey: true,
+        endpoint: 'https://api.deepseek.com',
+        selectedReasoningEffort: 'max',
+      }),
     ]
 
     const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
-    await waitUntil(() => el.shadowRoot?.querySelector('#ai-effort-select-google_gemini') !== null, 'API key effort selects did not render')
+    await waitUntil(() => el.shadowRoot?.querySelector('#ai-effort-select-deepseek') !== null, 'API key effort selects did not render')
     await el.updateComplete
 
     const openAiEffort = el.shadowRoot!.querySelector<HTMLSelectElement>('#ai-effort-select-open_ai')!
-    expect(Array.from(openAiEffort.options).map(o => o.value)).to.deep.equal(['', 'low', 'medium', 'high'])
+    expect(Array.from(openAiEffort.options).map(o => o.value)).to.deep.equal(['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh'])
     expect(openAiEffort.value).to.equal('high')
 
     const anthropicEffort = el.shadowRoot!.querySelector<HTMLSelectElement>('#ai-effort-select-anthropic')!
-    expect(Array.from(anthropicEffort.options).map(o => o.value)).to.deep.equal(['', 'low', 'medium', 'high', 'max'])
+    expect(Array.from(anthropicEffort.options).map(o => o.value)).to.deep.equal(['', 'low', 'medium', 'high', 'xhigh', 'max'])
     expect(anthropicEffort.value).to.equal('max')
 
     const geminiEffort = el.shadowRoot!.querySelector<HTMLSelectElement>('#ai-effort-select-google_gemini')!
-    expect(Array.from(geminiEffort.options).map(o => o.value)).to.deep.equal(['', 'none', 'minimal', 'low', 'medium', 'high'])
+    expect(Array.from(geminiEffort.options).map(o => o.value)).to.deep.equal(['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh'])
     expect(geminiEffort.value).to.equal('minimal')
+
+    const zaiEffort = el.shadowRoot!.querySelector<HTMLSelectElement>('#ai-effort-select-zai')!
+    expect(Array.from(zaiEffort.options).map(o => o.value)).to.deep.equal(['', 'low', 'high', 'max'])
+    expect(zaiEffort.value).to.equal('high')
+
+    const deepseekEffort = el.shadowRoot!.querySelector<HTMLSelectElement>('#ai-effort-select-deepseek')!
+    expect(Array.from(deepseekEffort.options).map(o => o.value)).to.deep.equal(['', 'none', 'low', 'high', 'max'])
+    expect(deepseekEffort.value).to.equal('max')
 
     let settingsChangedCount = 0
     const listener = () => {

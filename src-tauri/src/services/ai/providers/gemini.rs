@@ -236,12 +236,14 @@ fn map_thinking_config(effort: Option<AiReasoningEffort>) -> Option<ThinkingConf
             thinking_budget: None,
             thinking_level: Some("MEDIUM".to_string()),
         }),
-        AiReasoningEffort::High | AiReasoningEffort::Xhigh | AiReasoningEffort::Max => {
-            Some(ThinkingConfig {
-                thinking_budget: None,
-                thinking_level: Some("HIGH".to_string()),
-            })
-        }
+        AiReasoningEffort::High => Some(ThinkingConfig {
+            thinking_budget: None,
+            thinking_level: Some("HIGH".to_string()),
+        }),
+        AiReasoningEffort::Xhigh | AiReasoningEffort::Max => Some(ThinkingConfig {
+            thinking_budget: None,
+            thinking_level: Some("XHIGH".to_string()),
+        }),
     }
 }
 
@@ -477,8 +479,8 @@ mod tests {
             (AiReasoningEffort::Low, "LOW"),
             (AiReasoningEffort::Medium, "MEDIUM"),
             (AiReasoningEffort::High, "HIGH"),
-            (AiReasoningEffort::Xhigh, "HIGH"),
-            (AiReasoningEffort::Max, "HIGH"),
+            (AiReasoningEffort::Xhigh, "XHIGH"),
+            (AiReasoningEffort::Max, "XHIGH"),
         ] {
             let req = build_commit_request(
                 "diff",
@@ -505,7 +507,7 @@ mod tests {
         );
         let text_json = serde_json::to_value(&text_req).unwrap();
         let text_cfg = &text_json["generationConfig"];
-        assert_eq!(text_cfg["thinkingConfig"]["thinkingLevel"], "HIGH");
+        assert_eq!(text_cfg["thinkingConfig"]["thinkingLevel"], "XHIGH");
         assert_eq!(text_cfg["maxOutputTokens"], 768);
     }
 }

@@ -393,7 +393,7 @@ impl AiProvider for OpenAiCompatibleProvider {
         options: AiRequestOptions<'_>,
     ) -> Result<GeneratedCommitMessage, String> {
         let model_name = options.model.unwrap_or(self.provider_type.default_model());
-        let request_body = build_commit_request(model_name, diff, options);
+        let request_body = build_commit_request(self.provider_type, model_name, diff, options);
         let content = self
             .send_chat_completion(&request_body, Duration::from_secs(60))
             .await?;
@@ -427,7 +427,13 @@ impl AiProvider for OpenAiCompatibleProvider {
         options: AiRequestOptions<'_>,
     ) -> Result<String, String> {
         let model_name = options.model.unwrap_or(self.provider_type.default_model());
-        let request_body = build_text_request(model_name, system_prompt, user_prompt, options);
+        let request_body = build_text_request(
+            self.provider_type,
+            model_name,
+            system_prompt,
+            user_prompt,
+            options,
+        );
         let content = self
             .send_chat_completion(&request_body, Duration::from_secs(120))
             .await?;
@@ -436,24 +442,58 @@ impl AiProvider for OpenAiCompatibleProvider {
     }
 }
 
-fn map_reasoning_effort(effort: Option<AiReasoningEffort>) -> Option<String> {
-    match effort {
-        None | Some(AiReasoningEffort::None) => None,
-        Some(AiReasoningEffort::Minimal | AiReasoningEffort::Low) => Some("low".to_string()),
-        Some(AiReasoningEffort::Medium) => Some("medium".to_string()),
-        Some(AiReasoningEffort::High | AiReasoningEffort::Xhigh | AiReasoningEffort::Max) => {
-            Some("high".to_string())
-        }
-    }
+fn map_reasoning_effort(
+    provider_type: AiProviderType,
+    effort: Option<AiReasoningEffort>,
+) -> Option<String> {
+    let effort = effort?;
+    let mapped = match provider_type {
+        AiProviderType::Zai => match effort {
+            AiReasoningEffort::None => return None,
+            AiReasoningEffort::Minimal | AiReasoningEffort::Low => "low",
+            AiReasoningEffort::Medium | AiReasoningEffort::High | AiReasoningEffort::Xhigh => {
+                "high"
+            }
+            AiReasoningEffort::Max => "max",
+        },
+        AiProviderType::Deepseek => match effort {
+            AiReasoningEffort::None => "none",
+            AiReasoningEffort::Minimal | AiReasoningEffort::Low => "low",
+            AiReasoningEffort::Medium | AiReasoningEffort::High | AiReasoningEffort::Xhigh => {
+                "high"
+            }
+            AiReasoningEffort::Max => "max",
+        },
+        AiProviderType::OpenAi => match effort {
+            AiReasoningEffort::None => "none",
+            AiReasoningEffort::Minimal => "minimal",
+            AiReasoningEffort::Low => "low",
+            AiReasoningEffort::Medium => "medium",
+            AiReasoningEffort::High => "high",
+            AiReasoningEffort::Xhigh | AiReasoningEffort::Max => "xhigh",
+        },
+        _ => match effort {
+            AiReasoningEffort::None => return None,
+            AiReasoningEffort::Minimal | AiReasoningEffort::Low => "low",
+            AiReasoningEffort::Medium => "medium",
+            AiReasoningEffort::High | AiReasoningEffort::Xhigh | AiReasoningEffort::Max => "high",
+        },
+    };
+
+    Some(mapped.to_string())
 }
 
 fn build_commit_request(
+    provider_type: AiProviderType,
     model_name: &str,
     diff: &str,
     options: AiRequestOptions<'_>,
 ) -> ChatCompletionRequest {
-    let reasoning_effort = map_reasoning_effort(options.reasoning_effort);
-    let default_max_tokens = if reasoning_effort.is_some() {
+    let reasoning_effort = map_reasoning_effort(provider_type, options.reasoning_effort);
+    let default_max_tokens = if !matches!(
+        options.reasoning_effort,
+        None | Some(AiReasoningEffort::None)
+    ) {
         2048
     } else {
         256
@@ -478,6 +518,7 @@ fn build_commit_request(
 }
 
 fn build_text_request(
+    provider_type: AiProviderType,
     model_name: &str,
     system_prompt: &str,
     user_prompt: &str,
@@ -497,7 +538,7 @@ fn build_text_request(
         ],
         max_tokens: options.max_tokens.unwrap_or(2048),
         temperature: 0.2,
-        reasoning_effort: map_reasoning_effort(options.reasoning_effort),
+        reasoning_effort: map_reasoning_effort(provider_type, options.reasoning_effort),
     }
 }
 
@@ -883,56 +924,116 @@ mod tests {
 
     #[test]
     fn test_request_serialization_reasoning_effort_and_max_tokens() {
-        let req_none = build_commit_request("gpt-5", "diff", AiRequestOptions::default());
+        let req_none = build_commit_request(
+            AiProviderType::OpenAi,
+            "gpt-5",
+            "diff",
+            AiRequestOptions::default(),
+        );
         let json_none = serde_json::to_value(&req_none).unwrap();
         assert!(json_none.get("reasoning_effort").is_none());
         assert_eq!(json_none["max_tokens"], 256);
 
-        let req_disabled = build_commit_request(
-            "gpt-5",
-            "diff",
-            AiRequestOptions {
-                reasoning_effort: Some(AiReasoningEffort::None),
-                ..Default::default()
-            },
-        );
-        let json_disabled = serde_json::to_value(&req_disabled).unwrap();
-        assert!(json_disabled.get("reasoning_effort").is_none());
-        assert_eq!(json_disabled["max_tokens"], 256);
-
-        for (effort, expected) in [
-            (AiReasoningEffort::Minimal, "low"),
-            (AiReasoningEffort::Low, "low"),
-            (AiReasoningEffort::Medium, "medium"),
-            (AiReasoningEffort::High, "high"),
-            (AiReasoningEffort::Xhigh, "high"),
-            (AiReasoningEffort::Max, "high"),
+        for (provider, expected_none) in [
+            (AiProviderType::OpenAi, Some("none")),
+            (AiProviderType::Deepseek, Some("none")),
+            (AiProviderType::Zai, None),
+            (AiProviderType::LmStudio, None),
         ] {
-            let req = build_commit_request(
-                "gpt-5",
+            let req_disabled = build_commit_request(
+                provider,
+                "model",
                 "diff",
                 AiRequestOptions {
-                    reasoning_effort: Some(effort),
+                    reasoning_effort: Some(AiReasoningEffort::None),
                     ..Default::default()
                 },
             );
-            let json = serde_json::to_value(&req).unwrap();
-            assert_eq!(json["reasoning_effort"], expected);
-            assert_eq!(json["max_tokens"], 2048);
+            let json_disabled = serde_json::to_value(&req_disabled).unwrap();
+            assert_eq!(
+                json_disabled
+                    .get("reasoning_effort")
+                    .and_then(|v| v.as_str()),
+                expected_none
+            );
+            assert_eq!(json_disabled["max_tokens"], 256);
+        }
+
+        for (provider, cases) in [
+            (
+                AiProviderType::OpenAi,
+                [
+                    (AiReasoningEffort::Minimal, "minimal"),
+                    (AiReasoningEffort::Low, "low"),
+                    (AiReasoningEffort::Medium, "medium"),
+                    (AiReasoningEffort::High, "high"),
+                    (AiReasoningEffort::Xhigh, "xhigh"),
+                    (AiReasoningEffort::Max, "xhigh"),
+                ],
+            ),
+            (
+                AiProviderType::Zai,
+                [
+                    (AiReasoningEffort::Minimal, "low"),
+                    (AiReasoningEffort::Low, "low"),
+                    (AiReasoningEffort::Medium, "high"),
+                    (AiReasoningEffort::High, "high"),
+                    (AiReasoningEffort::Xhigh, "high"),
+                    (AiReasoningEffort::Max, "max"),
+                ],
+            ),
+            (
+                AiProviderType::Deepseek,
+                [
+                    (AiReasoningEffort::Minimal, "low"),
+                    (AiReasoningEffort::Low, "low"),
+                    (AiReasoningEffort::Medium, "high"),
+                    (AiReasoningEffort::High, "high"),
+                    (AiReasoningEffort::Xhigh, "high"),
+                    (AiReasoningEffort::Max, "max"),
+                ],
+            ),
+            (
+                AiProviderType::LmStudio,
+                [
+                    (AiReasoningEffort::Minimal, "low"),
+                    (AiReasoningEffort::Low, "low"),
+                    (AiReasoningEffort::Medium, "medium"),
+                    (AiReasoningEffort::High, "high"),
+                    (AiReasoningEffort::Xhigh, "high"),
+                    (AiReasoningEffort::Max, "high"),
+                ],
+            ),
+        ] {
+            for (effort, expected) in cases {
+                let req = build_commit_request(
+                    provider,
+                    "model",
+                    "diff",
+                    AiRequestOptions {
+                        reasoning_effort: Some(effort),
+                        ..Default::default()
+                    },
+                );
+                let json = serde_json::to_value(&req).unwrap();
+                assert_eq!(json["reasoning_effort"], expected);
+                assert_eq!(json["max_tokens"], 2048);
+            }
         }
 
         let text_req = build_text_request(
+            AiProviderType::OpenAi,
             "gpt-5",
             "sys",
             "usr",
             AiRequestOptions {
-                reasoning_effort: Some(AiReasoningEffort::Medium),
+                reasoning_effort: Some(AiReasoningEffort::Xhigh),
                 max_tokens: Some(512),
                 ..Default::default()
             },
         );
         let text_json = serde_json::to_value(&text_req).unwrap();
-        assert_eq!(text_json["reasoning_effort"], "medium");
+        assert_eq!(text_json["reasoning_effort"], "xhigh");
         assert_eq!(text_json["max_tokens"], 512);
     }
 }

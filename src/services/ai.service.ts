@@ -788,15 +788,18 @@ export function providerRequiresApiKey(providerType: AiProviderType): boolean {
  */
 export function getEffortPresetsForProvider(providerType: AiProviderType): AiReasoningEffort[] {
   switch (providerType) {
-    case 'open_ai':
-    case 'deepseek':
     case 'zai':
+      return ['low', 'high', 'max']
+    case 'deepseek':
+      return ['none', 'low', 'high', 'max']
+    case 'open_ai':
+      return ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']
+    case 'anthropic':
+      return ['low', 'medium', 'high', 'xhigh', 'max']
+    case 'google_gemini':
+      return ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']
     case 'lm_studio':
       return ['low', 'medium', 'high']
-    case 'anthropic':
-      return ['low', 'medium', 'high', 'max']
-    case 'google_gemini':
-      return ['none', 'minimal', 'low', 'medium', 'high']
     case 'ollama':
     case 'github_copilot':
       return []
