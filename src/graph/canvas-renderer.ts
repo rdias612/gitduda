@@ -53,6 +53,8 @@ export interface RenderConfig {
   refsColumnWidth: number
   /** Width of the stats column in pixels (default 80) */
   statsColumnWidth: number
+  /** Show the commit-hash column */
+  showHashColumn: boolean
   /** Show the author-name column */
   showAuthorColumn: boolean
   /** Show the absolute-date column */
@@ -145,6 +147,7 @@ const DEFAULT_CONFIG: RenderConfig = {
   refsColumnWidth: 160,
   statsColumnWidth: 80,
   graphColumnWidth: null,
+  showHashColumn: false,
   showAuthorColumn: false,
   showDateColumn: false,
 }

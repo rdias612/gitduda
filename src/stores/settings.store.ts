@@ -93,6 +93,7 @@ export interface SettingsState {
   // Graph settings
   showAvatars: boolean
   showCommitSize: boolean
+  showHashColumn: boolean
   showAuthorColumn: boolean
   showDateColumn: boolean
   showMinimap: boolean
@@ -162,6 +163,7 @@ export interface SettingsState {
   setDefaultClonePath: (path: string) => void
   setShowAvatars: (show: boolean) => void
   setShowCommitSize: (show: boolean) => void
+  setShowHashColumn: (show: boolean) => void
   setShowAuthorColumn: (show: boolean) => void
   setShowDateColumn: (show: boolean) => void
   setShowMinimap: (show: boolean) => void
@@ -205,6 +207,7 @@ const defaultSettings = {
   // Existing installs keep whatever they had — see the v5 migration below.
   showAvatars: false,
   showCommitSize: true,
+  showHashColumn: false,
   showAuthorColumn: false,
   showDateColumn: false,
   showMinimap: true,
@@ -430,6 +433,8 @@ export const settingsStore = createStore<SettingsState>()(
       setShowAvatars: showAvatars => set({ showAvatars }),
 
       setShowCommitSize: showCommitSize => set({ showCommitSize }),
+
+      setShowHashColumn: showHashColumn => set({ showHashColumn }),
 
       setShowAuthorColumn: showAuthorColumn => set({ showAuthorColumn }),
 

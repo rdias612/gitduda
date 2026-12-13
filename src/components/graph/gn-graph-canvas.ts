@@ -721,8 +721,9 @@ export class GnGraphCanvas extends LitElement {
     return Math.max(0, containerRect.right - buttonRect.right)
   }
 
-  // Optional columns (author name, absolute date) — persisted in settingsStore
+  // Optional columns (commit hash, author name, absolute date) — persisted in settingsStore
   @state() private showColumnsMenu = false
+  @state() private showHashColumn = false
   @state() private showAuthorColumn = false
   @state() private showDateColumn = false
 
@@ -859,7 +860,8 @@ export class GnGraphCanvas extends LitElement {
     this.loadColumnWidths()
     this.loadHiddenBranches()
     this.loadZoomLevel()
-    const { showAuthorColumn, showDateColumn, showMinimap } = settingsStore.getState()
+    const { showHashColumn, showAuthorColumn, showDateColumn, showMinimap } = settingsStore.getState()
+    this.showHashColumn = showHashColumn
     this.showAuthorColumn = showAuthorColumn
     this.showDateColumn = showDateColumn
     this.showMinimap = showMinimap
@@ -878,9 +880,12 @@ export class GnGraphCanvas extends LitElement {
     }
   }
 
-  /** Toggle the optional author/date columns */
-  public toggleOptionalColumn(column: 'author' | 'date'): void {
-    if (column === 'author') {
+  /** Toggle the optional hash/author/date columns */
+  public toggleOptionalColumn(column: 'hash' | 'author' | 'date'): void {
+    if (column === 'hash') {
+      this.showHashColumn = !this.showHashColumn
+      settingsStore.getState().setShowHashColumn(this.showHashColumn)
+    } else if (column === 'author') {
       this.showAuthorColumn = !this.showAuthorColumn
       settingsStore.getState().setShowAuthorColumn(this.showAuthorColumn)
     } else {
@@ -888,6 +893,7 @@ export class GnGraphCanvas extends LitElement {
       settingsStore.getState().setShowDateColumn(this.showDateColumn)
     }
     this.renderer?.setConfig({
+      showHashColumn: this.showHashColumn,
       showAuthorColumn: this.showAuthorColumn,
       showDateColumn: this.showDateColumn,
     })
@@ -1142,6 +1148,7 @@ export class GnGraphCanvas extends LitElement {
         statsColumnWidth: this.statsColumnWidth,
         graphColumnWidth: this.graphColumnWidth,
         showAvatars: settingsStore.getState().showAvatars,
+        showHashColumn: this.showHashColumn,
         showAuthorColumn: this.showAuthorColumn,
         showDateColumn: this.showDateColumn,
         // The "Show Avatars" app setting controls whether author avatars
@@ -1162,6 +1169,7 @@ export class GnGraphCanvas extends LitElement {
     // flag, so switching Offline Mode on stops further avatar loads immediately.
     this.settingsUnsubscribe = settingsStore.subscribe(state => {
       const minimapChanged = state.showMinimap !== this.showMinimap
+      this.showHashColumn = state.showHashColumn
       this.showAuthorColumn = state.showAuthorColumn
       this.showDateColumn = state.showDateColumn
       this.showMinimap = state.showMinimap
@@ -1169,6 +1177,7 @@ export class GnGraphCanvas extends LitElement {
         fetchAvatars: shouldFetchAvatars(state),
         scaleNodesByCommitSize: state.showCommitSize,
         showAvatars: state.showAvatars,
+        showHashColumn: state.showHashColumn,
         showAuthorColumn: state.showAuthorColumn,
         showDateColumn: state.showDateColumn,
       })
@@ -3527,6 +3536,7 @@ export class GnGraphCanvas extends LitElement {
         statsColumnWidth: this.statsColumnWidth,
         graphColumnWidth: Math.max((this.layout.maxLane + 1) * this.LANE_WIDTH, this.graphColumnWidth ?? 0),
         showAvatars: settingsStore.getState().showAvatars,
+        showHashColumn: this.showHashColumn,
         showAuthorColumn: this.showAuthorColumn,
         showDateColumn: this.showDateColumn,
         scaleNodesByCommitSize: settingsStore.getState().showCommitSize,
@@ -3833,6 +3843,10 @@ export class GnGraphCanvas extends LitElement {
   private renderColumnsMenu() {
     return html`
       <div class="export-menu columns-menu" style=${this.columnsMenuRight !== null ? `right: ${this.columnsMenuRight}px` : ''}>
+        <label class="branch-item">
+          <input type="checkbox" .checked=${this.showHashColumn} @change=${() => this.toggleOptionalColumn('hash')} />
+          <span class="branch-name">Hash</span>
+        </label>
         <label class="branch-item">
           <input type="checkbox" .checked=${this.showAuthorColumn} @change=${() => this.toggleOptionalColumn('author')} />
           <span class="branch-name">Author</span>

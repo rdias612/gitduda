@@ -1287,6 +1287,7 @@ export class GnSettingsDialog extends LitElement {
   @state() private defaultClonePath = ''
   @state() private showAvatars = false
   @state() private showCommitSize = true
+  @state() private showHashColumn = false
   @state() private showAuthorColumn = false
   @state() private showDateColumn = false
   @state() private showMinimap = true
@@ -1400,6 +1401,7 @@ export class GnSettingsDialog extends LitElement {
       this.graphColorScheme = state.graphColorScheme
       this.graphColorSchemeAuto = state.graphColorSchemeAuto
       this.systemHighContrast = state.systemHighContrast
+      this.showHashColumn = state.showHashColumn
       this.showAuthorColumn = state.showAuthorColumn
       this.showDateColumn = state.showDateColumn
       this.showMinimap = state.showMinimap
@@ -1786,6 +1788,7 @@ export class GnSettingsDialog extends LitElement {
     this.defaultClonePath = settings.defaultClonePath
     this.showAvatars = settings.showAvatars
     this.showCommitSize = settings.showCommitSize
+    this.showHashColumn = settings.showHashColumn
     this.showAuthorColumn = settings.showAuthorColumn
     this.showDateColumn = settings.showDateColumn
     this.showMinimap = settings.showMinimap
@@ -2327,6 +2330,10 @@ export class GnSettingsDialog extends LitElement {
       case 'showCommitSize':
         this.showCommitSize = value
         store.setShowCommitSize(value)
+        break
+      case 'showHashColumn':
+        this.showHashColumn = value
+        store.setShowHashColumn(value)
         break
       case 'showAuthorColumn':
         this.showAuthorColumn = value
@@ -3490,6 +3497,7 @@ export class GnSettingsDialog extends LitElement {
             'graph',
             html`
               ${this.renderShowAvatarsRow()} ${this.renderToggleRow(msg('Show Commit Size'), msg('Scale node size based on changes'), this.showCommitSize, 'showCommitSize')}
+              ${this.renderToggleRow(msg('Show Hash Column'), msg('Display the commit hash column in the commit graph by default'), this.showHashColumn, 'showHashColumn')}
               ${this.renderToggleRow(msg('Show Author Column'), msg('Display the author column in the commit graph by default'), this.showAuthorColumn, 'showAuthorColumn')}
               ${this.renderToggleRow(msg('Show Date Column'), msg('Display the date column in the commit graph by default'), this.showDateColumn, 'showDateColumn')}
               ${this.renderToggleRow(msg('Show Minimap'), msg('Display the minimap overview strip in the commit graph'), this.showMinimap, 'showMinimap')}
