@@ -855,6 +855,311 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
     }
   })
 
+  it('renders #copilot-effort-select and #copilot-context-select dynamically using defaultModel and disables them for unsupported models', async () => {
+    const capabilities = {
+      'claude-sonnet-4.6': {
+        effortLevels: [
+          { value: 'low', name: 'Low' },
+          { value: 'medium', name: 'Medium' },
+          { value: 'high', name: 'High' },
+        ],
+        contextTiers: [
+          { value: '200k', name: '200K' },
+          { value: '936k', name: '936K' },
+          { value: '1m', name: '1M' },
+        ],
+      },
+      auto: {
+        effortLevels: [],
+        contextTiers: [],
+      },
+      'claude-haiku-4.5': {
+        effortLevels: [],
+        contextTiers: [],
+      },
+    }
+
+    aiProvidersResult = [
+      makeCopilot({
+        available: true,
+        probed: true,
+        models: ['auto', 'claude-sonnet-4.6', 'claude-haiku-4.5'],
+        selectedModel: null,
+        defaultModel: 'claude-sonnet-4.6',
+        modelCapabilities: capabilities,
+      }),
+    ]
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+    await waitUntil(() => el.shadowRoot?.querySelector('#copilot-effort-select') !== null, '#copilot-effort-select never rendered')
+    await el.updateComplete
+
+    const effortSelect = el.shadowRoot!.querySelector<HTMLSelectElement>('#copilot-effort-select')!
+    const contextSelect = el.shadowRoot!.querySelector<HTMLSelectElement>('#copilot-context-select')!
+    expect(effortSelect.disabled).to.be.false
+    expect(Array.from(effortSelect.options).map(o => o.value)).to.deep.equal(['', 'low', 'medium', 'high'])
+    expect(contextSelect.disabled).to.be.false
+    expect(Array.from(contextSelect.options).map(o => o.value)).to.deep.equal(['', '200k', '936k', '1m'])
+    expect(Array.from(contextSelect.options).map(o => o.textContent!.trim())).to.deep.equal(['Default', '200K', '936K', '1M'])
+
+    for (const unsupportedModel of ['auto', 'claude-haiku-4.5']) {
+      aiProvidersResult = [
+        makeCopilot({
+          available: true,
+          probed: true,
+          models: ['auto', 'claude-sonnet-4.6', 'claude-haiku-4.5'],
+          selectedModel: unsupportedModel,
+          defaultModel: 'claude-sonnet-4.6',
+          modelCapabilities: capabilities,
+        }),
+      ]
+      const unsupportedEl = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+      await waitUntil(() => unsupportedEl.shadowRoot?.querySelector('#copilot-effort-select') !== null, '#copilot-effort-select never rendered')
+      await unsupportedEl.updateComplete
+
+      const disabledEffort = unsupportedEl.shadowRoot!.querySelector<HTMLSelectElement>('#copilot-effort-select')!
+      const disabledContext = unsupportedEl.shadowRoot!.querySelector<HTMLSelectElement>('#copilot-context-select')!
+      expect(disabledEffort.disabled).to.be.true
+      expect(Array.from(disabledEffort.options).map(o => o.value)).to.deep.equal([''])
+      expect(disabledContext.disabled).to.be.true
+      expect(Array.from(disabledContext.options).map(o => o.value)).to.deep.equal([''])
+    }
+  })
+
+  it('persists Copilot CLI reasoning effort and context tier changes via IPC and resets to null on Default', async () => {
+    aiProvidersResult = [
+      makeCopilot({
+        available: true,
+        probed: true,
+        models: ['claude-sonnet-4.6'],
+        selectedModel: 'claude-sonnet-4.6',
+        modelCapabilities: {
+          'claude-sonnet-4.6': {
+            effortLevels: [
+              { value: 'low', name: 'Low' },
+              { value: 'high', name: 'High' },
+            ],
+            contextTiers: [
+              { value: '200k', name: '200K' },
+              { value: '936k', name: '936K' },
+            ],
+          },
+        },
+      }),
+    ]
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+    await waitUntil(() => el.shadowRoot?.querySelector('#copilot-effort-select') !== null, '#copilot-effort-select never rendered')
+    await el.updateComplete
+
+    let settingsChangedCount = 0
+    const listener = () => {
+      settingsChangedCount += 1
+    }
+    window.addEventListener('ai-settings-changed', listener)
+    try {
+      const effortSelect = el.shadowRoot!.querySelector<HTMLSelectElement>('#copilot-effort-select')!
+      effortSelect.value = 'high'
+      effortSelect.dispatchEvent(new Event('change'))
+      await waitUntil(() => settingsChangedCount === 1, 'ai-settings-changed was not dispatched after setting Copilot effort')
+      expect(invokedCalls.find(c => c.command === 'set_ai_reasoning_effort')?.args).to.deep.equal({
+        providerType: 'github_copilot',
+        effort: 'high',
+      })
+
+      invokedCalls = []
+      effortSelect.value = ''
+      effortSelect.dispatchEvent(new Event('change'))
+      await waitUntil(() => settingsChangedCount === 2, 'ai-settings-changed was not dispatched after resetting Copilot effort')
+      expect(invokedCalls.find(c => c.command === 'set_ai_reasoning_effort')?.args).to.deep.equal({
+        providerType: 'github_copilot',
+        effort: null,
+      })
+
+      invokedCalls = []
+      const contextSelect = el.shadowRoot!.querySelector<HTMLSelectElement>('#copilot-context-select')!
+      contextSelect.value = '936k'
+      contextSelect.dispatchEvent(new Event('change'))
+      await waitUntil(() => settingsChangedCount === 3, 'ai-settings-changed was not dispatched after setting Copilot context tier')
+      expect(invokedCalls.find(c => c.command === 'set_ai_context_tier')?.args).to.deep.equal({
+        providerType: 'github_copilot',
+        contextTier: '936k',
+      })
+
+      invokedCalls = []
+      contextSelect.value = ''
+      contextSelect.dispatchEvent(new Event('change'))
+      await waitUntil(() => settingsChangedCount === 4, 'ai-settings-changed was not dispatched after resetting Copilot context tier')
+      expect(invokedCalls.find(c => c.command === 'set_ai_context_tier')?.args).to.deep.equal({
+        providerType: 'github_copilot',
+        contextTier: null,
+      })
+    } finally {
+      window.removeEventListener('ai-settings-changed', listener)
+    }
+  })
+
+  it('preserves Copilot CLI effort and context tier pre-probe and clears incompatible values post-probe on model switch', async () => {
+    aiProvidersResult = [
+      makeCopilot({
+        probed: false,
+        models: [],
+        selectedModel: 'claude-opus-4.6',
+        selectedReasoningEffort: 'xhigh',
+        selectedContextTier: '1m',
+      }),
+    ]
+
+    const preProbeEl = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+    await waitUntil(() => preProbeEl.shadowRoot?.querySelector('#copilot-effort-select') !== null, '#copilot-effort-select never rendered pre-probe')
+    await preProbeEl.updateComplete
+
+    const preEffort = preProbeEl.shadowRoot!.querySelector<HTMLSelectElement>('#copilot-effort-select')!
+    const preContext = preProbeEl.shadowRoot!.querySelector<HTMLSelectElement>('#copilot-context-select')!
+    expect(preEffort.disabled).to.be.true
+    expect(Array.from(preEffort.options).map(o => o.value)).to.deep.equal(['', 'xhigh'])
+    expect(preEffort.value).to.equal('xhigh')
+    expect(preContext.disabled).to.be.true
+    expect(Array.from(preContext.options).map(o => o.value)).to.deep.equal(['', '1m'])
+    expect(preContext.value).to.equal('1m')
+
+    invokedCalls = []
+    await (preProbeEl as unknown as { handleModelChange: (providerType: string, model: string) => Promise<void> }).handleModelChange('github_copilot', 'claude-haiku-4.5')
+    expect(invokedCalls.find(c => c.command === 'set_ai_model')?.args).to.deep.equal({
+      providerType: 'github_copilot',
+      model: 'claude-haiku-4.5',
+    })
+    expect(invokedCalls.some(c => c.command === 'set_ai_reasoning_effort')).to.be.false
+    expect(invokedCalls.some(c => c.command === 'set_ai_context_tier')).to.be.false
+
+    aiProvidersResult = [
+      makeCopilot({
+        available: true,
+        probed: true,
+        models: ['claude-opus-4.6', 'claude-haiku-4.5'],
+        selectedModel: 'claude-opus-4.6',
+        selectedReasoningEffort: 'xhigh',
+        selectedContextTier: '1m',
+        modelCapabilities: {
+          'claude-opus-4.6': {
+            effortLevels: [{ value: 'xhigh', name: 'Extra High' }],
+            contextTiers: [{ value: '1m', name: '1M' }],
+          },
+          'claude-haiku-4.5': {
+            effortLevels: [],
+            contextTiers: [],
+          },
+        },
+      }),
+    ]
+
+    const probedEl = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+    await waitUntil(() => probedEl.shadowRoot?.querySelector('#copilot-model-select option[value="claude-haiku-4.5"]') !== null, 'Copilot model options never rendered')
+    await probedEl.updateComplete
+
+    invokedCalls = []
+    let settingsChanged = false
+    const listener = () => {
+      settingsChanged = true
+    }
+    window.addEventListener('ai-settings-changed', listener, { once: true })
+    try {
+      const modelSelect = probedEl.shadowRoot!.querySelector<HTMLSelectElement>('#copilot-model-select')!
+      modelSelect.value = 'claude-haiku-4.5'
+      modelSelect.dispatchEvent(new Event('change'))
+
+      await waitUntil(() => settingsChanged, 'ai-settings-changed was not dispatched on post-probe model switch')
+      expect(invokedCalls.find(c => c.command === 'set_ai_model')?.args).to.deep.equal({
+        providerType: 'github_copilot',
+        model: 'claude-haiku-4.5',
+      })
+      expect(invokedCalls.find(c => c.command === 'set_ai_reasoning_effort')?.args).to.deep.equal({
+        providerType: 'github_copilot',
+        effort: null,
+      })
+      expect(invokedCalls.find(c => c.command === 'set_ai_context_tier')?.args).to.deep.equal({
+        providerType: 'github_copilot',
+        contextTier: null,
+      })
+    } finally {
+      window.removeEventListener('ai-settings-changed', listener)
+    }
+  })
+
+  it('renders #ai-effort-select-<provider> for API key providers (OpenAI, Anthropic, Gemini) and persists changes', async () => {
+    aiProvidersResult = [
+      makeProvider({
+        providerType: 'open_ai',
+        name: 'OpenAI',
+        available: true,
+        probed: true,
+        hasApiKey: true,
+        selectedReasoningEffort: 'high',
+      }),
+      makeProvider({
+        providerType: 'anthropic',
+        name: 'Anthropic Claude',
+        available: true,
+        probed: true,
+        hasApiKey: true,
+        endpoint: 'https://api.anthropic.com',
+        selectedReasoningEffort: 'max',
+      }),
+      makeProvider({
+        providerType: 'google_gemini',
+        name: 'Google Gemini',
+        available: true,
+        probed: true,
+        hasApiKey: true,
+        endpoint: 'https://generativelanguage.googleapis.com',
+        selectedReasoningEffort: 'minimal',
+      }),
+    ]
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+    await waitUntil(() => el.shadowRoot?.querySelector('#ai-effort-select-google_gemini') !== null, 'API key effort selects did not render')
+    await el.updateComplete
+
+    const openAiEffort = el.shadowRoot!.querySelector<HTMLSelectElement>('#ai-effort-select-open_ai')!
+    expect(Array.from(openAiEffort.options).map(o => o.value)).to.deep.equal(['', 'low', 'medium', 'high'])
+    expect(openAiEffort.value).to.equal('high')
+
+    const anthropicEffort = el.shadowRoot!.querySelector<HTMLSelectElement>('#ai-effort-select-anthropic')!
+    expect(Array.from(anthropicEffort.options).map(o => o.value)).to.deep.equal(['', 'low', 'medium', 'high', 'max'])
+    expect(anthropicEffort.value).to.equal('max')
+
+    const geminiEffort = el.shadowRoot!.querySelector<HTMLSelectElement>('#ai-effort-select-google_gemini')!
+    expect(Array.from(geminiEffort.options).map(o => o.value)).to.deep.equal(['', 'none', 'minimal', 'low', 'medium', 'high'])
+    expect(geminiEffort.value).to.equal('minimal')
+
+    let settingsChangedCount = 0
+    const listener = () => {
+      settingsChangedCount += 1
+    }
+    window.addEventListener('ai-settings-changed', listener)
+    try {
+      invokedCalls = []
+      anthropicEffort.value = 'medium'
+      anthropicEffort.dispatchEvent(new Event('change'))
+      await waitUntil(() => settingsChangedCount === 1, 'ai-settings-changed was not dispatched for Anthropic effort')
+      expect(invokedCalls.find(c => c.command === 'set_ai_reasoning_effort')?.args).to.deep.equal({
+        providerType: 'anthropic',
+        effort: 'medium',
+      })
+
+      invokedCalls = []
+      openAiEffort.value = ''
+      openAiEffort.dispatchEvent(new Event('change'))
+      await waitUntil(() => settingsChangedCount === 2, 'ai-settings-changed was not dispatched for OpenAI effort reset')
+      expect(invokedCalls.find(c => c.command === 'set_ai_reasoning_effort')?.args).to.deep.equal({
+        providerType: 'open_ai',
+        effort: null,
+      })
+    } finally {
+      window.removeEventListener('ai-settings-changed', listener)
+    }
+  })
+
   it('pre-fills default commit prompt, saves edits, and resets to default in AI Features settings', async () => {
     commitPromptResult = {
       prompt: 'Generate a concise git commit message for the following diff.',

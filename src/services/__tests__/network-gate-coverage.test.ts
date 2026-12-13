@@ -370,6 +370,8 @@ const LOCAL_COMMANDS = new Set([
   'set_ai_api_key',
   'set_ai_billing_mode',
   'set_ai_model',
+  'set_ai_reasoning_effort',
+  'set_ai_context_tier',
   'get_ai_commit_prompt',
   'set_ai_commit_prompt',
   'set_ai_executable_path',

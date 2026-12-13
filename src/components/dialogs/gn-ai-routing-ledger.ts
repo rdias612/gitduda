@@ -3,8 +3,37 @@ import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
 import { getAppLocale } from '../../i18n/index.ts'
 import * as aiService from '../../services/ai.service.ts'
-import type { AiLedgerEntry, AiPrivacySummary, AiProviderInfo, AiProviderType, AiTaskRoute, AiTaskTier } from '../../services/ai.service.ts'
+import { getEffortPresetsForProvider, type AcpConfigChoice, type AiLedgerEntry, type AiPrivacySummary, type AiProviderInfo, type AiProviderType, type AiReasoningEffort, type AiTaskRoute, type AiTaskTier } from '../../services/ai.service.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
+
+function formatAcpChoiceLabel(choice: AcpConfigChoice): string {
+  const name = choice.name.trim()
+  const value = choice.value.trim()
+  if (!name) return value
+  if (!value || name.toLowerCase() === value.toLowerCase()) return name
+  return `${name} (${value})`
+}
+
+function formatEffortLabel(effort: string): string {
+  switch (effort) {
+    case 'none':
+      return 'None'
+    case 'minimal':
+      return 'Minimal'
+    case 'low':
+      return 'Low'
+    case 'medium':
+      return 'Medium'
+    case 'high':
+      return 'High'
+    case 'xhigh':
+      return 'Extra High'
+    case 'max':
+      return 'Max'
+    default:
+      return effort
+  }
+}
 
 interface TierMetadata {
   tier: AiTaskTier
@@ -179,7 +208,9 @@ export class GnAiRoutingLedger extends LitElement {
       }
 
       .tier-provider-select,
-      .tier-model-select {
+      .tier-model-select,
+      .tier-effort-select,
+      .tier-context-select {
         padding: 5px 8px;
         background: var(--color-bg-tertiary);
         border: 1px solid var(--color-border);
@@ -196,8 +227,15 @@ export class GnAiRoutingLedger extends LitElement {
         max-width: 240px;
       }
 
+      .tier-effort-select,
+      .tier-context-select {
+        max-width: 160px;
+      }
+
       .tier-provider-select:focus,
       .tier-model-select:focus,
+      .tier-effort-select:focus,
+      .tier-context-select:focus,
       input[type='text']:focus {
         outline: none;
         border-color: var(--color-primary);
@@ -428,6 +466,40 @@ export class GnAiRoutingLedger extends LitElement {
     return configuredProviders.every(p => aiService.isLocalProvider(p))
   }
 
+  protected override updated(): void {
+    for (const meta of TASK_TIERS) {
+      const route = this.taskRoutes[meta.tier]
+      const row = this.shadowRoot?.querySelector<HTMLElement>(`.tier-row[data-tier="${meta.tier}"]`)
+      if (!row) continue
+      this.syncSelectValue(row, 'select.tier-provider-select', route?.provider ?? '')
+      this.syncSelectValue(row, 'select.tier-model-select', route?.model ?? '')
+      this.syncSelectValue(row, 'select.tier-effort-select', route?.reasoningEffort ?? '')
+      this.syncSelectValue(row, 'select.tier-context-select', route?.contextTier ?? '')
+    }
+  }
+
+  private syncSelectValue(container: Element, selector: string, value: string): void {
+    const select = container.querySelector<HTMLSelectElement>(selector)
+    if (select && select.value !== value) {
+      select.value = value
+    }
+  }
+
+  private getEffectiveModel(providerInfo: AiProviderInfo | undefined, selectedModel: string | null | undefined): string {
+    return selectedModel?.trim() || providerInfo?.selectedModel?.trim() || providerInfo?.defaultModel?.trim() || ''
+  }
+
+  private buildTaskRoute(provider: AiProviderType, model: string | null, reasoningEffort?: AiReasoningEffort | null, contextTier?: string | null): AiTaskRoute {
+    const route: AiTaskRoute = { provider, model }
+    if (reasoningEffort) {
+      route.reasoningEffort = reasoningEffort
+    }
+    if (contextTier) {
+      route.contextTier = contextTier
+    }
+    return route
+  }
+
   public async handleTierProviderChange(tier: AiTaskTier, providerValue: string): Promise<void> {
     const normalized = providerValue.startsWith('route:') ? providerValue.slice('route:'.length) : providerValue
     if (!normalized) {
@@ -441,8 +513,28 @@ export class GnAiRoutingLedger extends LitElement {
     }
 
     const provider = normalized as AiProviderType
-    const existingModel = this.taskRoutes[tier]?.model ?? null
-    const route: AiTaskRoute = { provider, model: existingModel }
+    const existing = this.taskRoutes[tier]
+    const existingModel = existing?.model ?? null
+    let nextEffort: AiReasoningEffort | null = provider === 'ollama' ? null : (existing?.reasoningEffort ?? null)
+    let nextContext: string | null = provider === 'github_copilot' ? (existing?.contextTier ?? null) : null
+
+    if (provider === 'github_copilot') {
+      const providerInfo = this.providers.find(p => p.providerType === 'github_copilot')
+      if (providerInfo?.probed === true) {
+        const effectiveModel = this.getEffectiveModel(providerInfo, existingModel)
+        const capabilities = effectiveModel ? providerInfo.modelCapabilities?.[effectiveModel] : undefined
+        if (capabilities) {
+          if (nextEffort && !capabilities.effortLevels?.some(choice => choice.value === nextEffort)) {
+            nextEffort = null
+          }
+          if (nextContext && !capabilities.contextTiers?.some(choice => choice.value === nextContext)) {
+            nextContext = null
+          }
+        }
+      }
+    }
+
+    const route = this.buildTaskRoute(provider, existingModel, nextEffort, nextContext)
     const res = await aiService.setAiTaskRoute(tier, route)
     if (res.success) {
       this.taskRoutes = { ...this.taskRoutes, [tier]: route }
@@ -453,10 +545,51 @@ export class GnAiRoutingLedger extends LitElement {
     const current = this.taskRoutes[tier]
     if (!current) return
     const trimmed = modelValue.trim()
-    const route: AiTaskRoute = {
-      provider: current.provider,
-      model: trimmed.length > 0 ? trimmed : null,
+    const nextModel = trimmed.length > 0 ? trimmed : null
+    let nextEffort = current.reasoningEffort ?? null
+    let nextContext = current.contextTier ?? null
+
+    if (current.provider === 'github_copilot') {
+      const providerInfo = this.providers.find(p => p.providerType === 'github_copilot')
+      if (providerInfo?.probed === true) {
+        const nextEffectiveModel = this.getEffectiveModel(providerInfo, nextModel)
+        const nextCapabilities = nextEffectiveModel ? providerInfo.modelCapabilities?.[nextEffectiveModel] : undefined
+        if (nextCapabilities) {
+          if (nextEffort && !nextCapabilities.effortLevels?.some(choice => choice.value === nextEffort)) {
+            nextEffort = null
+          }
+          if (nextContext && !nextCapabilities.contextTiers?.some(choice => choice.value === nextContext)) {
+            nextContext = null
+          }
+        }
+      }
     }
+
+    const route = this.buildTaskRoute(current.provider, nextModel, nextEffort, nextContext)
+    const res = await aiService.setAiTaskRoute(tier, route)
+    if (res.success) {
+      this.taskRoutes = { ...this.taskRoutes, [tier]: route }
+    }
+  }
+
+  public async handleTierEffortChange(tier: AiTaskTier, effortValue: string): Promise<void> {
+    const current = this.taskRoutes[tier]
+    if (!current) return
+    const trimmed = effortValue.trim()
+    const nextEffort = (trimmed.length > 0 ? trimmed : null) as AiReasoningEffort | null
+    const route = this.buildTaskRoute(current.provider, current.model, nextEffort, current.contextTier)
+    const res = await aiService.setAiTaskRoute(tier, route)
+    if (res.success) {
+      this.taskRoutes = { ...this.taskRoutes, [tier]: route }
+    }
+  }
+
+  public async handleTierContextChange(tier: AiTaskTier, contextValue: string): Promise<void> {
+    const current = this.taskRoutes[tier]
+    if (!current) return
+    const trimmed = contextValue.trim()
+    const nextContext = trimmed.length > 0 ? trimmed : null
+    const route = this.buildTaskRoute(current.provider, current.model, current.reasoningEffort, nextContext)
     const res = await aiService.setAiTaskRoute(tier, route)
     if (res.success) {
       this.taskRoutes = { ...this.taskRoutes, [tier]: route }
@@ -594,6 +727,7 @@ export class GnAiRoutingLedger extends LitElement {
               const selectedModel = route?.model ?? ''
               const selectedProviderInfo = selectedProvider ? this.providers.find(p => p.providerType === selectedProvider) : undefined
               const trimmedSelectedModel = selectedModel.trim()
+              const effectiveModel = this.getEffectiveModel(selectedProviderInfo, trimmedSelectedModel)
               const availableModels: string[] = []
               for (const model of selectedProviderInfo?.models ?? []) {
                 const trimmed = model.trim()
@@ -604,6 +738,29 @@ export class GnAiRoutingLedger extends LitElement {
               if (trimmedSelectedModel && !availableModels.includes(trimmedSelectedModel)) {
                 availableModels.push(trimmedSelectedModel)
               }
+
+              const selectedEffort = route?.reasoningEffort?.trim() || ''
+              const selectedContext = route?.contextTier?.trim() || ''
+              const isCopilot = selectedProvider === 'github_copilot'
+              const isProbed = selectedProviderInfo?.probed === true
+              const copilotCapabilities = isCopilot && effectiveModel ? selectedProviderInfo?.modelCapabilities?.[effectiveModel] : undefined
+              const copilotEffortChoices: AcpConfigChoice[] = copilotCapabilities?.effortLevels ?? []
+              const copilotContextChoices: AcpConfigChoice[] = copilotCapabilities?.contextTiers ?? []
+              const staticEffortPresets = selectedProvider && selectedProvider !== 'ollama' && !isCopilot ? getEffortPresetsForProvider(selectedProvider) : []
+              const staticEffortOptions: string[] = [...staticEffortPresets]
+              if (selectedEffort && staticEffortOptions.length > 0 && !staticEffortOptions.includes(selectedEffort)) {
+                staticEffortOptions.push(selectedEffort)
+              }
+
+              const showCopilotEffort = isCopilot && (copilotEffortChoices.length > 0 || (!isProbed && Boolean(selectedEffort)))
+              const showStaticEffort = Boolean(selectedProvider) && selectedProvider !== 'ollama' && !isCopilot && staticEffortOptions.length > 0
+              const showEffortSelect = showCopilotEffort || showStaticEffort
+              const showContextSelect = isCopilot && (copilotContextChoices.length > 0 || (!isProbed && Boolean(selectedContext)))
+              const hasSelectedCopilotEffort = Boolean(selectedEffort && copilotEffortChoices.some(c => c.value === selectedEffort))
+              const hasSelectedCopilotContext = Boolean(selectedContext && copilotContextChoices.some(c => c.value === selectedContext))
+              const defaultEffortLabel = selectedProviderInfo?.selectedReasoningEffort ? `Default (${formatEffortLabel(selectedProviderInfo.selectedReasoningEffort)})` : 'Default effort'
+              const defaultContextLabel = selectedProviderInfo?.selectedContextTier ? `Default (${selectedProviderInfo.selectedContextTier})` : 'Default context'
+
               return html`
                 <div class="tier-row" data-tier=${meta.tier}>
                   <div class="tier-info">
@@ -642,6 +799,46 @@ export class GnAiRoutingLedger extends LitElement {
                                       @change=${(e: Event) => this.handleTierModelChange(meta.tier, (e.target as HTMLInputElement).value)}
                                     />
                                   `
+                            }
+                            ${
+                              showEffortSelect
+                                ? html`
+                                    <select
+                                      class="tier-effort-select"
+                                      data-tier=${meta.tier}
+                                      aria-label="${meta.label} reasoning effort"
+                                      .value=${selectedEffort}
+                                      @change=${(e: Event) => this.handleTierEffortChange(meta.tier, (e.target as HTMLSelectElement).value)}
+                                    >
+                                      <option value="" ?selected=${!selectedEffort}>${defaultEffortLabel}</option>
+                                      ${
+                                        isCopilot
+                                          ? html`
+                                              ${copilotEffortChoices.map(choice => html` <option value=${choice.value} ?selected=${selectedEffort === choice.value}>${formatAcpChoiceLabel(choice)}</option> `)}
+                                              ${selectedEffort && !hasSelectedCopilotEffort ? html` <option value=${selectedEffort} selected>${formatEffortLabel(selectedEffort)}</option> ` : nothing}
+                                            `
+                                          : staticEffortOptions.map(effort => html` <option value=${effort} ?selected=${selectedEffort === effort}>${formatEffortLabel(effort)}</option> `)
+                                      }
+                                    </select>
+                                  `
+                                : nothing
+                            }
+                            ${
+                              showContextSelect
+                                ? html`
+                                    <select
+                                      class="tier-context-select"
+                                      data-tier=${meta.tier}
+                                      aria-label="${meta.label} context window"
+                                      .value=${selectedContext}
+                                      @change=${(e: Event) => this.handleTierContextChange(meta.tier, (e.target as HTMLSelectElement).value)}
+                                    >
+                                      <option value="" ?selected=${!selectedContext}>${defaultContextLabel}</option>
+                                      ${copilotContextChoices.map(choice => html` <option value=${choice.value} ?selected=${selectedContext === choice.value}>${formatAcpChoiceLabel(choice)}</option> `)}
+                                      ${selectedContext && !hasSelectedCopilotContext ? html` <option value=${selectedContext} selected>${selectedContext}</option> ` : nothing}
+                                    </select>
+                                  `
+                                : nothing
                             }
                             <button type="button" class="small-btn tier-reset-btn" data-tier=${meta.tier} title="Reset to Default" aria-label="Reset ${meta.label} to Default" @click=${() => this.handleTierProviderChange(meta.tier, '')}>Reset</button>
                           `

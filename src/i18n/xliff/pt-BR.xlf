@@ -2709,6 +2709,69 @@ Excluir esta chave limpará automaticamente essas referências de chave SSH dos 
 <trans-unit id="s222622ea8ad7fc97">
   <source>Generating without a passphrase — the key file will be unprotected if copied.</source>
   <target>Gerando sem frase secreta — o arquivo da chave ficará desprotegido se for copiado.</target></trans-unit>
+<trans-unit id="seb91cd68d48b6430">
+  <source>Minimal</source>
+  <target>Mínimo</target></trans-unit>
+<trans-unit id="s24f3a319b88552c1">
+  <source>Low</source>
+  <target>Baixo</target></trans-unit>
+<trans-unit id="s9deeefd89ca8a81d">
+  <source>High</source>
+  <target>Alto</target></trans-unit>
+<trans-unit id="s6f2102f5b707c7a7">
+  <source>Extra High</source>
+  <target>Extra alto</target></trans-unit>
+<trans-unit id="s1e187119b5262c59">
+  <source>Max</source>
+  <target>Máximo</target></trans-unit>
+<trans-unit id="sb3e4f087878776f5">
+  <source>Failed to clear incompatible reasoning effort</source>
+  <target>Falha ao limpar esforço de raciocínio incompatível</target></trans-unit>
+<trans-unit id="s12740021ea84b532">
+  <source>Failed to clear incompatible context window</source>
+  <target>Falha ao limpar janela de contexto incompatível</target></trans-unit>
+<trans-unit id="s9dd6a806b83e4721">
+  <source>Failed to set reasoning effort</source>
+  <target>Falha ao definir esforço de raciocínio</target></trans-unit>
+<trans-unit id="s4e5ec8f5a065d14e">
+  <source>Failed to set context window</source>
+  <target>Falha ao definir janela de contexto</target></trans-unit>
+<trans-unit id="se8acd7921b27c962">
+  <source>Click Test to detect supported reasoning effort levels for this model</source>
+  <target>Clique em Testar para detectar os níveis de esforço de raciocínio suportados para este modelo</target></trans-unit>
+<trans-unit id="s62bec70bec01695b">
+  <source>Select a model or click Test to detect supported reasoning effort levels</source>
+  <target>Selecione um modelo ou clique em Testar para detectar os níveis de esforço de raciocínio suportados</target></trans-unit>
+<trans-unit id="s3e9d29da793a0e2e">
+  <source>Model <x id="0" equiv-text="${effectiveModel}"/> does not report configurable reasoning effort levels</source>
+  <target>O modelo <x id="0" equiv-text="${effectiveModel}"/> não informa níveis de esforço de raciocínio configuráveis</target></trans-unit>
+<trans-unit id="safc012c0537088e7">
+  <source>Control how much reasoning Copilot CLI uses for this model</source>
+  <target>Controle quanto raciocínio o Copilot CLI usa para este modelo</target></trans-unit>
+<trans-unit id="sa3449075c0156e5f">
+  <source>Click Test to detect supported context window tiers for this model</source>
+  <target>Clique em Testar para detectar os níveis de janela de contexto suportados para este modelo</target></trans-unit>
+<trans-unit id="sa7f8a29ae100498e">
+  <source>Select a model or click Test to detect supported context window tiers</source>
+  <target>Selecione um modelo ou clique em Testar para detectar os níveis de janela de contexto suportados</target></trans-unit>
+<trans-unit id="s64aa3c72b965b409">
+  <source>Model <x id="0" equiv-text="${effectiveModel}"/> does not report configurable context window tiers</source>
+  <target>O modelo <x id="0" equiv-text="${effectiveModel}"/> não informa níveis de janela de contexto configuráveis</target></trans-unit>
+<trans-unit id="sac948eae1ec28bbb">
+  <source>Choose the context window size used by Copilot CLI for this model</source>
+  <target>Escolha o tamanho da janela de contexto usado pelo Copilot CLI para este modelo</target></trans-unit>
+<trans-unit id="sdfb9e5b6fce1dca9">
+  <source>Copilot CLI Reasoning Effort</source>
+  <target>Esforço de raciocínio do Copilot CLI</target></trans-unit>
+<trans-unit id="sf51c52c10d353fc6">
+  <source>Copilot CLI Context Window</source>
+  <target>Janela de contexto do Copilot CLI</target></trans-unit>
+<trans-unit id="sa0542723a7f8ebd5">
+  <source><x id="0" equiv-text="${provider.name}"/> Reasoning Effort</source>
+  <target>Esforço de raciocínio de <x id="0" equiv-text="${provider.name}"/></target></trans-unit>
+<trans-unit id="seba47e4e894701dc">
+  <source>Control reasoning depth for supported models</source>
+  <target>Controle a profundidade de raciocínio para os modelos suportados</target></trans-unit>
 </body>
 </file>
 </xliff>

@@ -2709,6 +2709,69 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
 <trans-unit id="s222622ea8ad7fc97">
   <source>Generating without a passphrase — the key file will be unprotected if copied.</source>
   <target>Generando sin frase de contraseña: el archivo de la clave quedará desprotegido si se copia.</target></trans-unit>
+<trans-unit id="seb91cd68d48b6430">
+  <source>Minimal</source>
+  <target>Mínimo</target></trans-unit>
+<trans-unit id="s24f3a319b88552c1">
+  <source>Low</source>
+  <target>Bajo</target></trans-unit>
+<trans-unit id="s9deeefd89ca8a81d">
+  <source>High</source>
+  <target>Alto</target></trans-unit>
+<trans-unit id="s6f2102f5b707c7a7">
+  <source>Extra High</source>
+  <target>Muy alto</target></trans-unit>
+<trans-unit id="s1e187119b5262c59">
+  <source>Max</source>
+  <target>Máximo</target></trans-unit>
+<trans-unit id="sb3e4f087878776f5">
+  <source>Failed to clear incompatible reasoning effort</source>
+  <target>No se pudo borrar el nivel de esfuerzo de razonamiento incompatible</target></trans-unit>
+<trans-unit id="s12740021ea84b532">
+  <source>Failed to clear incompatible context window</source>
+  <target>No se pudo borrar la ventana de contexto incompatible</target></trans-unit>
+<trans-unit id="s9dd6a806b83e4721">
+  <source>Failed to set reasoning effort</source>
+  <target>No se pudo establecer el esfuerzo de razonamiento</target></trans-unit>
+<trans-unit id="s4e5ec8f5a065d14e">
+  <source>Failed to set context window</source>
+  <target>No se pudo establecer la ventana de contexto</target></trans-unit>
+<trans-unit id="se8acd7921b27c962">
+  <source>Click Test to detect supported reasoning effort levels for this model</source>
+  <target>Haz clic en Probar para detectar los niveles de esfuerzo de razonamiento compatibles con este modelo</target></trans-unit>
+<trans-unit id="s62bec70bec01695b">
+  <source>Select a model or click Test to detect supported reasoning effort levels</source>
+  <target>Selecciona un modelo o haz clic en Probar para detectar los niveles de esfuerzo de razonamiento compatibles</target></trans-unit>
+<trans-unit id="s3e9d29da793a0e2e">
+  <source>Model <x id="0" equiv-text="${effectiveModel}"/> does not report configurable reasoning effort levels</source>
+  <target>El modelo <x id="0" equiv-text="${effectiveModel}"/> no informa niveles de esfuerzo de razonamiento configurables</target></trans-unit>
+<trans-unit id="safc012c0537088e7">
+  <source>Control how much reasoning Copilot CLI uses for this model</source>
+  <target>Controla cuánto razonamiento usa Copilot CLI para este modelo</target></trans-unit>
+<trans-unit id="sa3449075c0156e5f">
+  <source>Click Test to detect supported context window tiers for this model</source>
+  <target>Haz clic en Probar para detectar los niveles de ventana de contexto compatibles con este modelo</target></trans-unit>
+<trans-unit id="sa7f8a29ae100498e">
+  <source>Select a model or click Test to detect supported context window tiers</source>
+  <target>Selecciona un modelo o haz clic en Probar para detectar los niveles de ventana de contexto compatibles</target></trans-unit>
+<trans-unit id="s64aa3c72b965b409">
+  <source>Model <x id="0" equiv-text="${effectiveModel}"/> does not report configurable context window tiers</source>
+  <target>El modelo <x id="0" equiv-text="${effectiveModel}"/> no informa niveles de ventana de contexto configurables</target></trans-unit>
+<trans-unit id="sac948eae1ec28bbb">
+  <source>Choose the context window size used by Copilot CLI for this model</source>
+  <target>Elige el tamaño de la ventana de contexto que usa Copilot CLI para este modelo</target></trans-unit>
+<trans-unit id="sdfb9e5b6fce1dca9">
+  <source>Copilot CLI Reasoning Effort</source>
+  <target>Esfuerzo de razonamiento de Copilot CLI</target></trans-unit>
+<trans-unit id="sf51c52c10d353fc6">
+  <source>Copilot CLI Context Window</source>
+  <target>Ventana de contexto de Copilot CLI</target></trans-unit>
+<trans-unit id="sa0542723a7f8ebd5">
+  <source><x id="0" equiv-text="${provider.name}"/> Reasoning Effort</source>
+  <target>Esfuerzo de razonamiento de <x id="0" equiv-text="${provider.name}"/></target></trans-unit>
+<trans-unit id="seba47e4e894701dc">
+  <source>Control reasoning depth for supported models</source>
+  <target>Controla la profundidad de razonamiento para los modelos compatibles</target></trans-unit>
 </body>
 </file>
 </xliff>

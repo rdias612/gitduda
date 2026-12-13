@@ -517,4 +517,225 @@ describe('gn-ai-routing-ledger', () => {
       route: { provider: 'zai', model: 'glm-5.3-flash-air' },
     })
   })
+
+  it('supports per-tier effort and context window selection for Copilot CLI and omits null keys in AiTaskRoute', async () => {
+    mockResponses.get_ai_providers = [
+      {
+        providerType: 'ollama',
+        name: 'Ollama',
+        available: true,
+        probed: true,
+        requiresApiKey: false,
+        hasApiKey: false,
+        endpoint: 'http://localhost:11434',
+        models: ['qwen-2.5-coder-7b-q4km'],
+        selectedModel: 'qwen-2.5-coder-7b-q4km',
+      },
+      {
+        providerType: 'anthropic',
+        name: 'Anthropic Claude',
+        available: true,
+        probed: true,
+        requiresApiKey: true,
+        hasApiKey: true,
+        endpoint: 'https://api.anthropic.com',
+        models: ['claude-sonnet-4-6'],
+        selectedModel: 'claude-sonnet-4-6',
+      },
+      {
+        providerType: 'github_copilot',
+        name: 'GitHub Copilot CLI',
+        available: true,
+        probed: true,
+        requiresApiKey: false,
+        hasApiKey: false,
+        endpoint: 'https://api.githubcopilot.com',
+        models: ['claude-sonnet-4.6', 'claude-haiku-4.5'],
+        selectedModel: null,
+        defaultModel: 'claude-sonnet-4.6',
+        modelCapabilities: {
+          'claude-sonnet-4.6': {
+            effortLevels: [
+              { value: 'low', name: 'Low' },
+              { value: 'high', name: 'High' },
+            ],
+            contextTiers: [
+              { value: '200k', name: '200K' },
+              { value: '936k', name: '936K' },
+              { value: '1m', name: '1M' },
+            ],
+          },
+          'claude-haiku-4.5': {
+            effortLevels: [],
+            contextTiers: [],
+          },
+        },
+      },
+    ]
+
+    const el = await fixture<GnAiRoutingLedger>(html`<gn-ai-routing-ledger></gn-ai-routing-ledger>`)
+    await el.refreshAll()
+    await el.updateComplete
+
+    // Ollama does not render effort or context selectors
+    await el.handleTierProviderChange('fast_text', 'ollama')
+    await el.updateComplete
+    const fastRow = el.shadowRoot!.querySelector<HTMLElement>('.tier-row[data-tier="fast_text"]')!
+    expect(fastRow.querySelector('select.tier-effort-select')).to.be.null
+    expect(fastRow.querySelector('select.tier-context-select')).to.be.null
+
+    // Copilot with selectedModel=null uses defaultModel capabilities
+    await el.handleTierProviderChange('reasoning_merge', 'github_copilot')
+    await el.updateComplete
+    const reasoningRow = el.shadowRoot!.querySelector<HTMLElement>('.tier-row[data-tier="reasoning_merge"]')!
+    const effortSelect = reasoningRow.querySelector<HTMLSelectElement>('select.tier-effort-select')!
+    const contextSelect = reasoningRow.querySelector<HTMLSelectElement>('select.tier-context-select')!
+    expect(effortSelect).to.exist
+    expect(contextSelect).to.exist
+    expect(Array.from(effortSelect.options).map(o => o.value)).to.deep.equal(['', 'low', 'high'])
+    expect(Array.from(contextSelect.options).map(o => o.value)).to.deep.equal(['', '200k', '936k', '1m'])
+    expect(Array.from(contextSelect.options).map(o => o.textContent!.trim())).to.deep.equal(['Default context', '200K', '936K', '1M'])
+
+    // Persist effort selection
+    invokedCommands = []
+    effortSelect.value = 'high'
+    effortSelect.dispatchEvent(new Event('change', { bubbles: true }))
+    await waitUntil(() => el.taskRoutes.reasoning_merge?.reasoningEffort === 'high')
+    let routeCall = invokedCommands.find(c => c.command === 'set_ai_task_route')!
+    expect(routeCall.args).to.deep.equal({
+      tier: 'reasoning_merge',
+      route: { provider: 'github_copilot', model: null, reasoningEffort: 'high' },
+    })
+    expect('contextTier' in (routeCall.args as { route: Record<string, unknown> }).route).to.be.false
+
+    // Persist context tier selection
+    invokedCommands = []
+    contextSelect.value = '1m'
+    contextSelect.dispatchEvent(new Event('change', { bubbles: true }))
+    await waitUntil(() => el.taskRoutes.reasoning_merge?.contextTier === '1m')
+    routeCall = invokedCommands.find(c => c.command === 'set_ai_task_route')!
+    expect(routeCall.args).to.deep.equal({
+      tier: 'reasoning_merge',
+      route: { provider: 'github_copilot', model: null, reasoningEffort: 'high', contextTier: '1m' },
+    })
+
+    // Switching to an incompatible model clears effort & context and omits null keys
+    invokedCommands = []
+    await el.handleTierModelChange('reasoning_merge', 'claude-haiku-4.5')
+    await el.updateComplete
+    routeCall = invokedCommands.find(c => c.command === 'set_ai_task_route')!
+    expect(routeCall.args).to.deep.equal({
+      tier: 'reasoning_merge',
+      route: { provider: 'github_copilot', model: 'claude-haiku-4.5' },
+    })
+    expect('reasoningEffort' in (routeCall.args as { route: Record<string, unknown> }).route).to.be.false
+    expect('contextTier' in (routeCall.args as { route: Record<string, unknown> }).route).to.be.false
+    expect(reasoningRow.querySelector('select.tier-effort-select')).to.be.null
+    expect(reasoningRow.querySelector('select.tier-context-select')).to.be.null
+  })
+
+  it('clears contextTier when switching away from Copilot CLI, clears effort for Ollama, and preserves pre-probe Copilot values', async () => {
+    mockResponses.get_ai_providers = [
+      {
+        providerType: 'ollama',
+        name: 'Ollama',
+        available: true,
+        probed: true,
+        requiresApiKey: false,
+        hasApiKey: false,
+        endpoint: 'http://localhost:11434',
+        models: ['qwen-2.5-coder-7b-q4km'],
+        selectedModel: 'qwen-2.5-coder-7b-q4km',
+      },
+      {
+        providerType: 'anthropic',
+        name: 'Anthropic Claude',
+        available: true,
+        probed: true,
+        requiresApiKey: true,
+        hasApiKey: true,
+        endpoint: 'https://api.anthropic.com',
+        models: ['claude-sonnet-4-6'],
+        selectedModel: 'claude-sonnet-4-6',
+      },
+      {
+        providerType: 'github_copilot',
+        name: 'GitHub Copilot CLI',
+        available: false,
+        probed: false,
+        requiresApiKey: false,
+        hasApiKey: false,
+        endpoint: 'https://api.githubcopilot.com',
+        models: [],
+        selectedModel: null,
+      },
+    ]
+    mockResponses.get_ai_task_routes = {
+      code_review: {
+        provider: 'github_copilot',
+        model: 'claude-opus-4.6',
+        reasoningEffort: 'xhigh',
+        contextTier: '1m',
+      },
+    }
+
+    const el = await fixture<GnAiRoutingLedger>(html`<gn-ai-routing-ledger></gn-ai-routing-ledger>`)
+    await el.refreshAll()
+    await el.updateComplete
+
+    const reviewRow = el.shadowRoot!.querySelector<HTMLElement>('.tier-row[data-tier="code_review"]')!
+    const preEffort = reviewRow.querySelector<HTMLSelectElement>('select.tier-effort-select')!
+    const preContext = reviewRow.querySelector<HTMLSelectElement>('select.tier-context-select')!
+    expect(preEffort).to.exist
+    expect(preEffort.value).to.equal('xhigh')
+    expect(preContext).to.exist
+    expect(preContext.value).to.equal('1m')
+
+    // Changing model pre-probe preserves saved effort and contextTier
+    invokedCommands = []
+    await el.handleTierModelChange('code_review', 'claude-sonnet-4.6')
+    await el.updateComplete
+    expect(invokedCommands.find(c => c.command === 'set_ai_task_route')?.args).to.deep.equal({
+      tier: 'code_review',
+      route: {
+        provider: 'github_copilot',
+        model: 'claude-sonnet-4.6',
+        reasoningEffort: 'xhigh',
+        contextTier: '1m',
+      },
+    })
+
+    // Switching from github_copilot to anthropic clears contextTier while preserving reasoningEffort
+    invokedCommands = []
+    await el.handleTierProviderChange('code_review', 'anthropic')
+    await el.updateComplete
+    const anthropicCall = invokedCommands.find(c => c.command === 'set_ai_task_route')!
+    expect(anthropicCall.args).to.deep.equal({
+      tier: 'code_review',
+      route: {
+        provider: 'anthropic',
+        model: 'claude-sonnet-4.6',
+        reasoningEffort: 'xhigh',
+      },
+    })
+    expect('contextTier' in (anthropicCall.args as { route: Record<string, unknown> }).route).to.be.false
+    expect(reviewRow.querySelector('select.tier-context-select')).to.be.null
+    expect(reviewRow.querySelector<HTMLSelectElement>('select.tier-effort-select')!.value).to.equal('xhigh')
+
+    // Switching to ollama clears reasoningEffort as well and omits null keys
+    invokedCommands = []
+    await el.handleTierProviderChange('code_review', 'ollama')
+    await el.updateComplete
+    const ollamaCall = invokedCommands.find(c => c.command === 'set_ai_task_route')!
+    expect(ollamaCall.args).to.deep.equal({
+      tier: 'code_review',
+      route: {
+        provider: 'ollama',
+        model: 'claude-sonnet-4.6',
+      },
+    })
+    expect('reasoningEffort' in (ollamaCall.args as { route: Record<string, unknown> }).route).to.be.false
+    expect('contextTier' in (ollamaCall.args as { route: Record<string, unknown> }).route).to.be.false
+    expect(reviewRow.querySelector('select.tier-effort-select')).to.be.null
+  })
 })

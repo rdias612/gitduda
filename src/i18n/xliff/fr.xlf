@@ -2709,6 +2709,69 @@ La suppression de cette clé effacera automatiquement ces références de clé S
 <trans-unit id="s222622ea8ad7fc97">
   <source>Generating without a passphrase — the key file will be unprotected if copied.</source>
   <target>Génération sans phrase secrète — le fichier de la clé restera non protégé s’il est copié.</target></trans-unit>
+<trans-unit id="seb91cd68d48b6430">
+  <source>Minimal</source>
+  <target>Minimal</target></trans-unit>
+<trans-unit id="s24f3a319b88552c1">
+  <source>Low</source>
+  <target>Faible</target></trans-unit>
+<trans-unit id="s9deeefd89ca8a81d">
+  <source>High</source>
+  <target>Élevé</target></trans-unit>
+<trans-unit id="s6f2102f5b707c7a7">
+  <source>Extra High</source>
+  <target>Très élevé</target></trans-unit>
+<trans-unit id="s1e187119b5262c59">
+  <source>Max</source>
+  <target>Maximum</target></trans-unit>
+<trans-unit id="sb3e4f087878776f5">
+  <source>Failed to clear incompatible reasoning effort</source>
+  <target>Échec de l’effacement du niveau de raisonnement incompatible</target></trans-unit>
+<trans-unit id="s12740021ea84b532">
+  <source>Failed to clear incompatible context window</source>
+  <target>Échec de l’effacement de la fenêtre de contexte incompatible</target></trans-unit>
+<trans-unit id="s9dd6a806b83e4721">
+  <source>Failed to set reasoning effort</source>
+  <target>Échec de la définition de l’effort de raisonnement</target></trans-unit>
+<trans-unit id="s4e5ec8f5a065d14e">
+  <source>Failed to set context window</source>
+  <target>Échec de la définition de la fenêtre de contexte</target></trans-unit>
+<trans-unit id="se8acd7921b27c962">
+  <source>Click Test to detect supported reasoning effort levels for this model</source>
+  <target>Cliquez sur Tester pour détecter les niveaux d’effort de raisonnement pris en charge par ce modèle</target></trans-unit>
+<trans-unit id="s62bec70bec01695b">
+  <source>Select a model or click Test to detect supported reasoning effort levels</source>
+  <target>Sélectionnez un modèle ou cliquez sur Tester pour détecter les niveaux d’effort de raisonnement pris en charge</target></trans-unit>
+<trans-unit id="s3e9d29da793a0e2e">
+  <source>Model <x id="0" equiv-text="${effectiveModel}"/> does not report configurable reasoning effort levels</source>
+  <target>Le modèle <x id="0" equiv-text="${effectiveModel}"/> ne signale aucun niveau d’effort de raisonnement configurable</target></trans-unit>
+<trans-unit id="safc012c0537088e7">
+  <source>Control how much reasoning Copilot CLI uses for this model</source>
+  <target>Contrôlez le niveau de raisonnement utilisé par Copilot CLI pour ce modèle</target></trans-unit>
+<trans-unit id="sa3449075c0156e5f">
+  <source>Click Test to detect supported context window tiers for this model</source>
+  <target>Cliquez sur Tester pour détecter les paliers de fenêtre de contexte pris en charge par ce modèle</target></trans-unit>
+<trans-unit id="sa7f8a29ae100498e">
+  <source>Select a model or click Test to detect supported context window tiers</source>
+  <target>Sélectionnez un modèle ou cliquez sur Tester pour détecter les paliers de fenêtre de contexte pris en charge</target></trans-unit>
+<trans-unit id="s64aa3c72b965b409">
+  <source>Model <x id="0" equiv-text="${effectiveModel}"/> does not report configurable context window tiers</source>
+  <target>Le modèle <x id="0" equiv-text="${effectiveModel}"/> ne signale aucun palier de fenêtre de contexte configurable</target></trans-unit>
+<trans-unit id="sac948eae1ec28bbb">
+  <source>Choose the context window size used by Copilot CLI for this model</source>
+  <target>Choisissez la taille de la fenêtre de contexte utilisée par Copilot CLI pour ce modèle</target></trans-unit>
+<trans-unit id="sdfb9e5b6fce1dca9">
+  <source>Copilot CLI Reasoning Effort</source>
+  <target>Effort de raisonnement de Copilot CLI</target></trans-unit>
+<trans-unit id="sf51c52c10d353fc6">
+  <source>Copilot CLI Context Window</source>
+  <target>Fenêtre de contexte de Copilot CLI</target></trans-unit>
+<trans-unit id="sa0542723a7f8ebd5">
+  <source><x id="0" equiv-text="${provider.name}"/> Reasoning Effort</source>
+  <target>Effort de raisonnement de <x id="0" equiv-text="${provider.name}"/></target></trans-unit>
+<trans-unit id="seba47e4e894701dc">
+  <source>Control reasoning depth for supported models</source>
+  <target>Contrôlez la profondeur de raisonnement pour les modèles pris en charge</target></trans-unit>
 </body>
 </file>
 </xliff>
