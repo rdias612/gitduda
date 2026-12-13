@@ -7,6 +7,24 @@ use super::{parse_iso8601_to_git_time, should_sign_commit, signature_with_date};
 use crate::error::{GitdudaError, Result};
 use crate::models::Commit;
 
+/// Returns true when the staged index tree is identical to HEAD's tree,
+/// meaning an amend only changes the commit message or metadata (no file changes).
+pub(super) fn is_message_only_amend(repo: &git2::Repository) -> bool {
+    let Ok(head) = repo.head() else {
+        return false;
+    };
+    let Ok(head_commit) = head.peel_to_commit() else {
+        return false;
+    };
+    let Ok(mut index) = repo.index() else {
+        return false;
+    };
+    let Ok(tree_oid) = index.write_tree() else {
+        return false;
+    };
+    head_commit.tree_id() == tree_oid
+}
+
 /// Create a new commit
 ///
 /// If `sign_commit` is Some(true), the commit will be GPG signed.
@@ -38,15 +56,19 @@ pub async fn create_commit(
     // merge silently dropped from the history, and the repository still in
     // MERGING state with the banner stuck on. Checked before the CLI dispatch
     // so signed and allow-empty amends refuse with the same message.
-    if amend.unwrap_or(false) {
-        let state = git2::Repository::open(Path::new(&path))?.state();
-        if let Some(what) = crate::commands::branch::in_progress_operation(state) {
+    let is_amend = amend.unwrap_or(false);
+    let message_only_amend = if is_amend {
+        let repo = git2::Repository::open(Path::new(&path))?;
+        if let Some(what) = crate::commands::branch::in_progress_operation(repo.state()) {
             return Err(GitdudaError::OperationFailed(format!(
                 "Cannot amend while a {} is in progress. Finish or abort it first.",
                 what
             )));
         }
-    }
+        is_message_only_amend(&repo)
+    } else {
+        false
+    };
 
     // Check if we need to sign via git CLI
     let should_sign = should_sign_commit(&path, sign_commit)?;
@@ -56,11 +78,14 @@ pub async fn create_commit(
         return create_commit_with_git_cli(
             &path,
             &message,
-            amend.unwrap_or(false),
-            should_sign,
-            is_allow_empty,
-            author_date.as_deref(),
-            committer_date.as_deref(),
+            GitCliCommitOptions {
+                amend: is_amend,
+                sign: should_sign,
+                allow_empty: is_allow_empty,
+                skip_hooks: message_only_amend,
+                author_date: author_date.as_deref(),
+                committer_date: committer_date.as_deref(),
+            },
         )
         .await;
     }
@@ -99,7 +124,11 @@ pub async fn create_commit(
         // Run client-side hooks like canonical git does — the git2 commit path
         // otherwise bypasses them entirely. pre-commit can veto the commit;
         // commit-msg can veto or rewrite the message.
-        crate::commands::hooks::run_hook_blocking(&repo, "pre-commit", &[], None)?;
+        // Skip pre-commit for message-only amends (no staged tree changes vs HEAD),
+        // matching `reword` semantics while keeping commit-msg validation active.
+        if !message_only_amend {
+            crate::commands::hooks::run_hook_blocking(&repo, "pre-commit", &[], None)?;
+        }
         let message = crate::commands::hooks::run_commit_msg_hook(&repo, &message)?;
 
         let default_signature = repo.signature()?;
@@ -238,27 +267,36 @@ pub async fn create_commit(
     .await
 }
 
+struct GitCliCommitOptions<'a> {
+    amend: bool,
+    sign: bool,
+    allow_empty: bool,
+    skip_hooks: bool,
+    author_date: Option<&'a str>,
+    committer_date: Option<&'a str>,
+}
+
 /// Create a commit using git CLI (supports GPG signing, allow-empty, and custom dates)
 async fn create_commit_with_git_cli(
     path: &str,
     message: &str,
-    amend: bool,
-    sign: bool,
-    allow_empty: bool,
-    author_date: Option<&str>,
-    committer_date: Option<&str>,
+    opts: GitCliCommitOptions<'_>,
 ) -> Result<Commit> {
     let mut args = vec!["commit", "-m", message];
 
-    if sign {
+    if opts.sign {
         args.push("-S");
     }
 
-    if amend {
+    if opts.amend {
         args.push("--amend");
     }
 
-    if allow_empty {
+    if opts.skip_hooks {
+        args.push("--no-verify");
+    }
+
+    if opts.allow_empty {
         args.push("--allow-empty");
     }
 
@@ -266,10 +304,10 @@ async fn create_commit_with_git_cli(
     cmd.current_dir(path).args(&args);
 
     // Set date environment variables if provided
-    if let Some(ad) = author_date {
+    if let Some(ad) = opts.author_date {
         cmd.env("GIT_AUTHOR_DATE", ad);
     }
-    if let Some(cd) = committer_date {
+    if let Some(cd) = opts.committer_date {
         cmd.env("GIT_COMMITTER_DATE", cd);
     }
 
@@ -315,19 +353,37 @@ pub async fn amend_commit(
     reset_author: Option<bool>,
     sign_amend: Option<bool>,
 ) -> Result<AmendResult> {
+    amend_commit_impl(path, message, reset_author, sign_amend, false).await
+}
+
+async fn amend_commit_impl(
+    path: String,
+    message: Option<String>,
+    reset_author: Option<bool>,
+    sign_amend: Option<bool>,
+    skip_pre_commit: bool,
+) -> Result<AmendResult> {
     // Check if we need to sign via git CLI
     let should_sign = should_sign_commit(&path, sign_amend)?;
 
     if should_sign {
-        return amend_commit_with_git_cli(&path, message.as_deref(), reset_author.unwrap_or(false))
-            .await;
+        return amend_commit_with_git_cli(
+            &path,
+            message.as_deref(),
+            reset_author.unwrap_or(false),
+            skip_pre_commit,
+        )
+        .await;
     }
 
     crate::utils::blocking_git(move || {
         let repo = git2::Repository::open(Path::new(&path))?;
 
         // git runs pre-commit for `git commit --amend`; the git2 path bypasses it.
-        crate::commands::hooks::run_hook_blocking(&repo, "pre-commit", &[], None)?;
+        // Message-only rewording skips pre-commit while preserving commit-msg.
+        if !skip_pre_commit {
+            crate::commands::hooks::run_hook_blocking(&repo, "pre-commit", &[], None)?;
+        }
 
         let head_commit = repo
             .head()?
@@ -411,6 +467,7 @@ async fn amend_commit_with_git_cli(
     path: &str,
     message: Option<&str>,
     reset_author: bool,
+    skip_pre_commit: bool,
 ) -> Result<AmendResult> {
     // Get the old OID before amending
     let repo = git2::Repository::open(Path::new(path))?;
@@ -418,6 +475,10 @@ async fn amend_commit_with_git_cli(
     drop(repo);
 
     let mut args = vec!["commit", "--amend", "-S"];
+
+    if skip_pre_commit {
+        args.push("--no-verify");
+    }
 
     if let Some(msg) = message {
         args.push("-m");
@@ -920,7 +981,7 @@ pub async fn reword_commit(path: String, oid: String, message: String) -> Result
 
     // Now we can safely await since all git2 objects are dropped
     if is_head {
-        return amend_commit(path, Some(message), None, None).await;
+        return amend_commit_impl(path, Some(message), None, None, true).await;
     }
 
     let parent_oid = parent_oid.expect("parent_oid should be set for non-HEAD commits");

@@ -1044,5 +1044,41 @@ describe('gn-interactive-rebase-dialog (fixture)', () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       expect((el as any).fullMessage({ summary: 'Only a subject', body: '' })).to.equal('Only a subject')
     })
+
+    it('emits --no-verify when rewording a commit message so pre-commit hooks do not block message-only edits', async () => {
+      const withBody = [
+        {
+          oid: 'aaa111bbb222',
+          shortId: 'aaa111b',
+          summary: 'Original subject',
+          body: 'Original body',
+          action: 'pick',
+        },
+      ]
+      setupDefaultMocks(withBody)
+      const el = await createDialog()
+      await el.open('main', { rewordCommitOid: 'aaa111bbb222' })
+      await el.updateComplete
+      await new Promise(r => setTimeout(r, 50))
+      await el.updateComplete
+
+      const textarea = el.shadowRoot!.querySelector('.reword-input') as HTMLTextAreaElement
+      textarea.value = 'Original subject\n\nOriginal body\n\nrefs #55'
+      textarea.dispatchEvent(new Event('input', { bubbles: true }))
+      await el.updateComplete
+      clearHistory()
+
+      const executeBtn = el.shadowRoot!.querySelector('.btn-primary') as HTMLButtonElement
+      executeBtn.click()
+      await new Promise(r => setTimeout(r, 100))
+      await el.updateComplete
+
+      const execCalls = findCommands('execute_interactive_rebase')
+      expect(execCalls.length).to.equal(1)
+      const args = execCalls[0].args as { todo: string }
+      expect(args.todo).to.include('pick aaa111b Original subject')
+      expect(args.todo).to.include('exec git commit --amend --no-verify -m ')
+      expect(args.todo).to.include('refs #55')
+    })
   })
 })

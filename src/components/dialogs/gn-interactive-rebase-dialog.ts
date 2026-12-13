@@ -922,7 +922,9 @@ export class GnInteractiveRebaseDialog extends LitElement {
           // Single quotes around printf arg prevent shell expansion
           // '\'' escapes a single quote within single-quoted string
           const escapedMessage = c.newMessage.replace(/\\/g, '\\\\').replace(/'/g, "'\\''").replace(/\r\n/g, '\\n').replace(/\r/g, '\\n').replace(/\n/g, '\\n')
-          todoLines.push(`exec git commit --amend -m "$(printf '%b' '${escapedMessage}')"`)
+          // Reword only changes the commit message (never the tree), so skip
+          // pre-commit hooks — matching native `git rebase -i` `reword`.
+          todoLines.push(`exec git commit --amend --no-verify -m "$(printf '%b' '${escapedMessage}')"`)
         } else if (c.action === 'reword') {
           // Reword without message change - keep as pick (no point in reword)
           todoLines.push(`pick ${c.shortId} ${sanitizedSummary}`)

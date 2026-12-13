@@ -2838,4 +2838,95 @@ mod tests {
         );
         assert_eq!(nested_commits[0].oid, nested_oid.to_string());
     }
+
+    #[test]
+    fn test_is_message_only_amend_discerns_index_vs_head_tree() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_commit("base", &[("tracked.txt", "v1\n")]);
+
+        assert!(
+            amend_create::is_message_only_amend(&repo.repo()),
+            "clean index matches HEAD tree"
+        );
+
+        // Unstaged working-tree changes do not alter the index tree.
+        repo.create_file("tracked.txt", "v2 unstaged\n");
+        assert!(
+            amend_create::is_message_only_amend(&repo.repo()),
+            "unstaged changes must still count as message-only amend"
+        );
+
+        // Staging changes alters the index tree relative to HEAD.
+        repo.stage_file("tracked.txt");
+        assert!(
+            !amend_create::is_message_only_amend(&repo.repo()),
+            "staged changes must not count as message-only amend"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_create_commit_amend_skips_pre_commit_only_when_tree_is_unchanged() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_commit("base", &[("tracked.txt", "v1\n")]);
+        repo.install_hook("pre-commit", "#!/bin/sh\necho blocked 1>&2\nexit 1\n");
+        repo.install_hook(
+            "commit-msg",
+            "#!/bin/sh\nprintf '\\nEdited-by: hook' >> \"$1\"\n",
+        );
+
+        // Message-only amend (no staged changes): pre-commit is skipped, commit-msg still runs.
+        let amended = create_commit(
+            repo.path_str(),
+            "reworded message".to_string(),
+            Some(true),
+            Some(false),
+            None,
+            None,
+            None,
+        )
+        .await
+        .expect("message-only amend should not be blocked by pre-commit");
+
+        let full = get_commit_message(repo.path_str(), amended.oid)
+            .await
+            .unwrap();
+        assert!(
+            full.contains("Edited-by: hook"),
+            "commit-msg must still run for message-only amend"
+        );
+
+        // Amend with staged changes: pre-commit must still run and abort.
+        repo.create_file("tracked.txt", "v2\n");
+        repo.stage_file("tracked.txt");
+        let err = create_commit(
+            repo.path_str(),
+            "code + message change".to_string(),
+            Some(true),
+            Some(false),
+            None,
+            None,
+            None,
+        )
+        .await
+        .expect_err("amend with staged changes must honor pre-commit");
+        assert!(err.to_string().contains("blocked"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_reword_head_commit_skips_pre_commit() {
+        let repo = TestRepo::with_initial_commit();
+        repo.install_hook("pre-commit", "#!/bin/sh\nexit 1\n");
+
+        let result = reword_commit(
+            repo.path_str(),
+            repo.head_oid().to_string(),
+            "reworded head".to_string(),
+        )
+        .await
+        .expect("rewording HEAD must skip pre-commit");
+        assert!(result.success);
+        assert_eq!(history(&repo), vec!["reworded head"]);
+    }
 }
