@@ -35,12 +35,17 @@ export class GnInteractiveRebaseDialog extends LitElement {
   static styles = [
     sharedStyles,
     css`
+      :host {
+        --gn-modal-width: min(1120px, 92vw);
+        --gn-modal-max-width: 94vw;
+      }
+
       .form {
         display: flex;
         flex-direction: column;
         gap: var(--spacing-md);
-        min-width: 800px;
-        max-width: 1000px;
+        width: 100%;
+        min-width: 0;
       }
 
       .header-row {
@@ -96,7 +101,7 @@ export class GnInteractiveRebaseDialog extends LitElement {
 
       .main-content {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
         gap: var(--spacing-md);
       }
 
@@ -109,6 +114,15 @@ export class GnInteractiveRebaseDialog extends LitElement {
         display: flex;
         flex-direction: column;
         gap: var(--spacing-xs);
+        min-width: 0;
+      }
+
+      .section-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--spacing-sm);
+        min-height: 24px;
       }
 
       .section-title {
@@ -119,11 +133,41 @@ export class GnInteractiveRebaseDialog extends LitElement {
         letter-spacing: 0.05em;
       }
 
+      .help-toggle {
+        min-width: 22px;
+        height: 22px;
+        padding: 0 6px;
+        font-weight: var(--font-weight-semibold);
+        line-height: 1;
+      }
+
+      .help-panel {
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-xs);
+        padding: var(--spacing-sm) var(--spacing-md);
+        background: var(--color-bg-tertiary);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        font-size: var(--font-size-xs);
+        color: var(--color-text-muted);
+      }
+
+      .help-actions-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--spacing-xs) var(--spacing-md);
+      }
+
+      .help-action-item strong {
+        color: var(--color-text-secondary);
+      }
+
       .commits-list {
         display: flex;
         flex-direction: column;
         gap: var(--spacing-xs);
-        max-height: 350px;
+        max-height: max(120px, calc(90vh - 280px));
         overflow-y: auto;
         border: 1px solid var(--color-border);
         border-radius: var(--radius-md);
@@ -174,11 +218,47 @@ export class GnInteractiveRebaseDialog extends LitElement {
       .drag-handle {
         color: var(--color-text-muted);
         cursor: grab;
+        padding-top: 2px;
       }
 
       .drag-handle svg {
         width: 16px;
         height: 16px;
+      }
+
+      .reorder-buttons {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        flex-shrink: 0;
+      }
+
+      .reorder-btn {
+        width: 20px;
+        height: 14px;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid var(--color-border);
+        border-radius: 3px;
+        background: var(--color-bg-primary);
+        color: var(--color-text-secondary);
+        font-size: 10px;
+        line-height: 1;
+        cursor: pointer;
+        transition: all var(--transition-fast);
+      }
+
+      .reorder-btn:hover:not(:disabled) {
+        background: var(--color-bg-hover);
+        color: var(--color-text-primary);
+        border-color: var(--color-primary);
+      }
+
+      .reorder-btn:disabled {
+        opacity: 0.35;
+        cursor: not-allowed;
       }
 
       .action-select {
@@ -258,7 +338,7 @@ export class GnInteractiveRebaseDialog extends LitElement {
         display: flex;
         flex-direction: column;
         gap: var(--spacing-xs);
-        max-height: 350px;
+        max-height: max(120px, calc(90vh - 280px));
         overflow-y: auto;
         border: 1px solid var(--color-border);
         border-radius: var(--radius-md);
@@ -387,31 +467,17 @@ export class GnInteractiveRebaseDialog extends LitElement {
         font-size: var(--font-size-sm);
       }
 
-      .help-section {
-        display: flex;
-        gap: var(--spacing-lg);
-      }
-
-      .help-text {
-        font-size: var(--font-size-xs);
-        color: var(--color-text-muted);
-        line-height: 1.5;
-        flex: 1;
-      }
-
-      .help-text ul {
-        margin: var(--spacing-xs) 0 0 var(--spacing-md);
-        padding: 0;
-      }
-
       .keyboard-hints {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--spacing-sm);
         font-size: var(--font-size-xs);
         color: var(--color-text-muted);
       }
 
       .keyboard-hints kbd {
         padding: 1px 4px;
-        background: var(--color-bg-tertiary);
+        background: var(--color-bg-secondary);
         border: 1px solid var(--color-border);
         border-radius: 3px;
         font-family: var(--font-mono);
@@ -503,6 +569,8 @@ export class GnInteractiveRebaseDialog extends LitElement {
   @state() private draggedIndex: number | null = null
   @state() private dropTargetIndex: number | null = null
   @state() private showPreview = true
+  @state() private showHelp = false
+  private dragBlockedByControl = false
   /** Repo captured at open. This dialog is long-lived (open → reorder →
    * a separate Execute click); the reactive `repositoryPath` prop rebinds
    * the moment the user Ctrl+Tabs to another repo, so loadCommits AND the
@@ -622,6 +690,8 @@ export class GnInteractiveRebaseDialog extends LitElement {
     this.draggedIndex = null
     this.dropTargetIndex = null
     this.showPreview = true
+    this.showHelp = false
+    this.dragBlockedByControl = false
   }
 
   private async loadCommits(): Promise<void> {
@@ -853,7 +923,50 @@ export class GnInteractiveRebaseDialog extends LitElement {
     this.showPreview = !this.showPreview
   }
 
+  private toggleHelp(): void {
+    this.showHelp = !this.showHelp
+  }
+
+  private formatOntoLabel(onto: string): string {
+    const match = onto.match(/^([0-9a-f]{40})(\^)?$/i)
+    if (!match) return onto
+    const caret = match[2] ?? ''
+    return `${onto.slice(0, 7)}${caret}`
+  }
+
+  private moveCommit(index: number, delta: -1 | 1): void {
+    if (this.executing) return
+    const targetIndex = index + delta
+    if (targetIndex < 0 || targetIndex >= this.commits.length) return
+    const newCommits = [...this.commits]
+    const [moved] = newCommits.splice(index, 1)
+    newCommits.splice(targetIndex, 0, moved)
+    this.commits = newCommits
+  }
+
+  private handleRowPointerDown(e: PointerEvent): void {
+    const target = e.target as HTMLElement | null
+    this.dragBlockedByControl = Boolean(target?.closest('input, textarea, select, button'))
+  }
+
+  private handleFormPointerUp(): void {
+    this.dragBlockedByControl = false
+  }
+
+  private handleFormKeyDown(e: KeyboardEvent): void {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      if (this.canExecute && !this.lock.busy) {
+        e.preventDefault()
+        this.handleExecute()
+      }
+    }
+  }
+
   private handleDragStart(index: number, e: DragEvent): void {
+    if (this.dragBlockedByControl) {
+      e.preventDefault()
+      return
+    }
     this.draggedIndex = index
     if (e.dataTransfer) {
       e.dataTransfer.effectAllowed = 'move'
@@ -886,6 +999,7 @@ export class GnInteractiveRebaseDialog extends LitElement {
   private handleDragEnd(): void {
     this.draggedIndex = null
     this.dropTargetIndex = null
+    this.dragBlockedByControl = false
   }
 
   private async handleExecute(): Promise<void> {
@@ -1024,6 +1138,7 @@ export class GnInteractiveRebaseDialog extends LitElement {
       <div
         class="commit-row ${isDragging ? 'dragging' : ''} ${isDropTarget ? 'drop-target' : ''} ${actionClass}"
         draggable="true"
+        @pointerdown=${(e: PointerEvent) => this.handleRowPointerDown(e)}
         @dragstart=${(e: DragEvent) => this.handleDragStart(index, e)}
         @dragover=${(e: DragEvent) => this.handleDragOver(index, e)}
         @dragleave=${this.handleDragLeave}
@@ -1038,13 +1153,36 @@ export class GnInteractiveRebaseDialog extends LitElement {
           </svg>
         </div>
 
+        <div class="reorder-buttons">
+          <button
+            type="button"
+            class="reorder-btn"
+            aria-label="Move commit up"
+            title="Move commit up"
+            @click=${() => this.moveCommit(index, -1)}
+            ?disabled=${index === 0 || this.executing}
+          >
+            ↑
+          </button>
+          <button
+            type="button"
+            class="reorder-btn"
+            aria-label="Move commit down"
+            title="Move commit down"
+            @click=${() => this.moveCommit(index, 1)}
+            ?disabled=${index === this.commits.length - 1 || this.executing}
+          >
+            ↓
+          </button>
+        </div>
+
         <select class="action-select" .value=${commit.action} @change=${(e: Event) => this.handleActionChange(index, e)} ?disabled=${this.executing}>
-          <option value="pick">pick</option>
-          <option value="reword">reword</option>
-          <option value="edit">edit</option>
-          <option value="squash">squash</option>
-          <option value="fixup">fixup</option>
-          <option value="drop">drop</option>
+          <option value="pick" title="pick — use commit as-is">pick</option>
+          <option value="reword" title="reword — edit commit message">reword</option>
+          <option value="edit" title="edit — pause to amend commit">edit</option>
+          <option value="squash" title="squash — meld into previous commit">squash</option>
+          <option value="fixup" title="fixup — meld into previous commit, discard message">fixup</option>
+          <option value="drop" title="drop — remove commit">drop</option>
         </select>
 
         <div class="commit-content">
@@ -1114,10 +1252,10 @@ export class GnInteractiveRebaseDialog extends LitElement {
 
     return html`
       <gn-modal modalTitle="Interactive Rebase" @close=${this.handleModalClose}>
-        <div class="form">
+        <div class="form" @pointerup=${this.handleFormPointerUp} @keydown=${this.handleFormKeyDown}>
           <div class="header-row">
             <div class="header-info">
-              Rebasing current branch onto <strong>${this.onto}</strong>
+              Rebasing current branch onto <strong title=${this.onto}>${this.formatOntoLabel(this.onto)}</strong>
               ${this.commits.length > 0 ? html` <span class="commit-count"> (${this.commits.length} commit${this.commits.length !== 1 ? 's' : ''}) </span> ` : nothing}
             </div>
             <div class="header-actions">
@@ -1143,7 +1281,38 @@ export class GnInteractiveRebaseDialog extends LitElement {
                 : html`
                     <div class="main-content ${!this.showPreview ? 'preview-hidden' : ''}">
                       <div class="editor-section">
-                        <div class="section-title">Rebase Plan</div>
+                        <div class="section-header">
+                          <div class="section-title">Rebase Plan</div>
+                          <button
+                            type="button"
+                            class="btn-small help-toggle ${this.showHelp ? 'active' : ''}"
+                            aria-expanded=${this.showHelp}
+                            @click=${this.toggleHelp}
+                            title="Show rebase action guide"
+                          >
+                            ?
+                          </button>
+                        </div>
+                        ${
+                          this.showHelp
+                            ? html`
+                                <div class="help-panel">
+                                  <div class="help-actions-grid">
+                                    <span class="help-action-item"><strong>pick</strong> — use commit as-is</span>
+                                    <span class="help-action-item"><strong>reword</strong> — edit commit message</span>
+                                    <span class="help-action-item"><strong>edit</strong> — pause to amend commit</span>
+                                    <span class="help-action-item"><strong>squash</strong> — meld into previous commit</span>
+                                    <span class="help-action-item"><strong>fixup</strong> — like squash, discard message</span>
+                                    <span class="help-action-item"><strong>drop</strong> — remove commit</span>
+                                  </div>
+                                  <div class="keyboard-hints">
+                                    <span>Drag or <kbd>↑</kbd>/<kbd>↓</kbd> to reorder</span>
+                                    <span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> to start</span>
+                                  </div>
+                                </div>
+                              `
+                            : nothing
+                        }
                         <div class="commits-list">${this.commits.map((commit, index) => this.renderCommitRow(commit, index))}</div>
                       </div>
 
@@ -1151,7 +1320,9 @@ export class GnInteractiveRebaseDialog extends LitElement {
                         this.showPreview
                           ? html`
                               <div class="preview-section">
-                                <div class="section-title">Preview Result</div>
+                                <div class="section-header">
+                                  <div class="section-title">Preview Result</div>
+                                </div>
                                 <div class="preview-list">${this.renderPreview()}</div>
                               </div>
                             `
@@ -1197,22 +1368,6 @@ export class GnInteractiveRebaseDialog extends LitElement {
                     </div>
                   `
           }
-
-          <div class="help-section">
-            <div class="help-text">
-              <ul>
-                <li><strong>pick</strong> - use commit as-is</li>
-                <li><strong>reword</strong> - use commit, but edit message</li>
-                <li><strong>edit</strong> - pause to amend commit</li>
-                <li><strong>squash</strong> - meld into previous commit</li>
-                <li><strong>fixup</strong> - like squash, but discard message</li>
-                <li><strong>drop</strong> - remove commit</li>
-              </ul>
-            </div>
-            <div class="keyboard-hints">
-              <div>Drag rows to reorder commits</div>
-            </div>
-          </div>
 
           ${
             this.mergeCountInRange > 0 && !this.rewordRefused
