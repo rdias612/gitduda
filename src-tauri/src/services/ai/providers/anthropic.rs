@@ -1,10 +1,12 @@
 //! Anthropic Claude AI provider
 
 use crate::services::ai::{
-    AiProvider, AiProviderType, GeneratedCommitMessage, COMMIT_MESSAGE_PROMPT,
+    AiProvider, AiProviderType, AiReasoningEffort, AiRequestOptions, GeneratedCommitMessage,
+    COMMIT_MESSAGE_PROMPT,
 };
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 
@@ -16,6 +18,14 @@ struct MessagesRequest {
     messages: Vec<Message>,
     #[serde(skip_serializing_if = "Option::is_none")]
     system: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output_config: Option<OutputConfig>,
+}
+
+/// Output configuration for Anthropic effort control
+#[derive(Serialize)]
+struct OutputConfig {
+    effort: String,
 }
 
 /// Message in the conversation
@@ -38,7 +48,12 @@ struct ContentBlock {
 }
 
 /// Available Anthropic models
-const ANTHROPIC_MODELS: &[&str] = &["claude-sonnet-5.5", "claude-opus-5.5", "claude-haiku-5-5", "claude-fable-5-2"];
+const ANTHROPIC_MODELS: &[&str] = &[
+    "claude-sonnet-5.5",
+    "claude-opus-5.5",
+    "claude-haiku-5-5",
+    "claude-fable-5-2",
+];
 
 /// Anthropic Claude provider implementation
 pub struct AnthropicProvider {
@@ -95,53 +110,34 @@ impl AiProvider for AnthropicProvider {
         diff: &str,
         model: Option<&str>,
     ) -> Result<GeneratedCommitMessage, String> {
+        self.generate_commit_message_with_options(
+            diff,
+            AiRequestOptions {
+                model,
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    async fn generate_commit_message_with_options(
+        &self,
+        diff: &str,
+        options: AiRequestOptions<'_>,
+    ) -> Result<GeneratedCommitMessage, String> {
         let api_key = self
             .api_key
             .as_ref()
             .ok_or("Anthropic API key not configured")?;
 
-        let model_name = model.unwrap_or(AiProviderType::Anthropic.default_model());
+        let model_name = options
+            .model
+            .unwrap_or(AiProviderType::Anthropic.default_model());
+        let request_body = build_commit_request(model_name, diff, options);
+        let content = self
+            .send_messages_request(api_key, &request_body, Duration::from_secs(60))
+            .await?;
 
-        let request_body = MessagesRequest {
-            model: model_name.to_string(),
-            max_tokens: 256,
-            messages: vec![Message {
-                role: "user".to_string(),
-                content: format!("{}{}", COMMIT_MESSAGE_PROMPT, diff),
-            }],
-            system: None,
-        };
-
-        let response = self
-            .client
-            .post(self.messages_url())
-            .header("x-api-key", api_key)
-            .header("anthropic-version", ANTHROPIC_VERSION)
-            .header("content-type", "application/json")
-            .json(&request_body)
-            .timeout(std::time::Duration::from_secs(60))
-            .send()
-            .await
-            .map_err(|e| format!("Failed to connect to Anthropic: {}", e))?;
-
-        if !response.status().is_success() {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            return Err(format!("Anthropic API error ({}): {}", status, body));
-        }
-
-        let result: MessagesResponse = response
-            .json()
-            .await
-            .map_err(|e| format!("Failed to parse Anthropic response: {}", e))?;
-
-        let content = result
-            .content
-            .first()
-            .and_then(|c| c.text.clone())
-            .ok_or("No response from Claude")?;
-
-        // Parse the response
         parse_commit_message(&content)
     }
 
@@ -152,31 +148,108 @@ impl AiProvider for AnthropicProvider {
         model: Option<&str>,
         max_tokens: Option<u32>,
     ) -> Result<String, String> {
+        self.generate_text_with_options(
+            system_prompt,
+            user_prompt,
+            AiRequestOptions {
+                model,
+                max_tokens,
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    async fn generate_text_with_options(
+        &self,
+        system_prompt: &str,
+        user_prompt: &str,
+        options: AiRequestOptions<'_>,
+    ) -> Result<String, String> {
         let api_key = self
             .api_key
             .as_ref()
             .ok_or("Anthropic API key not configured")?;
 
-        let model_name = model.unwrap_or(AiProviderType::Anthropic.default_model());
+        let model_name = options
+            .model
+            .unwrap_or(AiProviderType::Anthropic.default_model());
+        let request_body = build_text_request(model_name, system_prompt, user_prompt, options);
+        let content = self
+            .send_messages_request(api_key, &request_body, Duration::from_secs(120))
+            .await?;
 
-        let request_body = MessagesRequest {
-            model: model_name.to_string(),
-            max_tokens: max_tokens.unwrap_or(2048),
-            messages: vec![Message {
-                role: "user".to_string(),
-                content: user_prompt.to_string(),
-            }],
-            system: Some(system_prompt.to_string()),
-        };
+        Ok(content.trim().to_string())
+    }
+}
 
+fn map_output_config(effort: Option<AiReasoningEffort>) -> Option<OutputConfig> {
+    let mapped = match effort {
+        None | Some(AiReasoningEffort::None) => return None,
+        Some(AiReasoningEffort::Minimal | AiReasoningEffort::Low) => "low",
+        Some(AiReasoningEffort::Medium) => "medium",
+        Some(AiReasoningEffort::High | AiReasoningEffort::Xhigh) => "high",
+        Some(AiReasoningEffort::Max) => "max",
+    };
+
+    Some(OutputConfig {
+        effort: mapped.to_string(),
+    })
+}
+
+fn build_commit_request(
+    model_name: &str,
+    diff: &str,
+    options: AiRequestOptions<'_>,
+) -> MessagesRequest {
+    let output_config = map_output_config(options.reasoning_effort);
+    let default_max_tokens = if output_config.is_some() { 2048 } else { 256 };
+
+    MessagesRequest {
+        model: model_name.to_string(),
+        max_tokens: options.max_tokens.unwrap_or(default_max_tokens),
+        messages: vec![Message {
+            role: "user".to_string(),
+            content: format!("{}{}", COMMIT_MESSAGE_PROMPT, diff),
+        }],
+        system: None,
+        output_config,
+    }
+}
+
+fn build_text_request(
+    model_name: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+    options: AiRequestOptions<'_>,
+) -> MessagesRequest {
+    MessagesRequest {
+        model: model_name.to_string(),
+        max_tokens: options.max_tokens.unwrap_or(2048),
+        messages: vec![Message {
+            role: "user".to_string(),
+            content: user_prompt.to_string(),
+        }],
+        system: Some(system_prompt.to_string()),
+        output_config: map_output_config(options.reasoning_effort),
+    }
+}
+
+impl AnthropicProvider {
+    async fn send_messages_request(
+        &self,
+        api_key: &str,
+        request_body: &MessagesRequest,
+        timeout: Duration,
+    ) -> Result<String, String> {
         let response = self
             .client
             .post(self.messages_url())
             .header("x-api-key", api_key)
             .header("anthropic-version", ANTHROPIC_VERSION)
             .header("content-type", "application/json")
-            .json(&request_body)
-            .timeout(std::time::Duration::from_secs(120))
+            .json(request_body)
+            .timeout(timeout)
             .send()
             .await
             .map_err(|e| format!("Failed to connect to Anthropic: {}", e))?;
@@ -196,7 +269,6 @@ impl AiProvider for AnthropicProvider {
             .content
             .first()
             .and_then(|c| c.text.clone())
-            .map(|t| t.trim().to_string())
             .ok_or_else(|| "No response from Claude".to_string())
     }
 }
@@ -283,5 +355,61 @@ mod tests {
         let result = parse_commit_message("fix: correct typo in readme").unwrap();
         assert_eq!(result.summary, "fix: correct typo in readme");
         assert!(result.body.is_none());
+    }
+
+    #[test]
+    fn test_request_serialization_output_config_and_max_tokens() {
+        let req_none =
+            build_commit_request("claude-sonnet-5.5", "diff", AiRequestOptions::default());
+        let json_none = serde_json::to_value(&req_none).unwrap();
+        assert!(json_none.get("output_config").is_none());
+        assert_eq!(json_none["max_tokens"], 256);
+
+        let req_disabled = build_commit_request(
+            "claude-sonnet-5.5",
+            "diff",
+            AiRequestOptions {
+                reasoning_effort: Some(AiReasoningEffort::None),
+                ..Default::default()
+            },
+        );
+        let json_disabled = serde_json::to_value(&req_disabled).unwrap();
+        assert!(json_disabled.get("output_config").is_none());
+        assert_eq!(json_disabled["max_tokens"], 256);
+
+        for (effort, expected) in [
+            (AiReasoningEffort::Minimal, "low"),
+            (AiReasoningEffort::Low, "low"),
+            (AiReasoningEffort::Medium, "medium"),
+            (AiReasoningEffort::High, "high"),
+            (AiReasoningEffort::Xhigh, "high"),
+            (AiReasoningEffort::Max, "max"),
+        ] {
+            let req = build_commit_request(
+                "claude-sonnet-5.5",
+                "diff",
+                AiRequestOptions {
+                    reasoning_effort: Some(effort),
+                    ..Default::default()
+                },
+            );
+            let json = serde_json::to_value(&req).unwrap();
+            assert_eq!(json["output_config"]["effort"], expected);
+            assert_eq!(json["max_tokens"], 2048);
+        }
+
+        let text_req = build_text_request(
+            "claude-sonnet-5.5",
+            "sys",
+            "usr",
+            AiRequestOptions {
+                reasoning_effort: Some(AiReasoningEffort::Max),
+                max_tokens: Some(1024),
+                ..Default::default()
+            },
+        );
+        let text_json = serde_json::to_value(&text_req).unwrap();
+        assert_eq!(text_json["output_config"]["effort"], "max");
+        assert_eq!(text_json["max_tokens"], 1024);
     }
 }

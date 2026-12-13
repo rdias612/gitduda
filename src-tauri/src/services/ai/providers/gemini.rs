@@ -1,10 +1,12 @@
 //! Google Gemini AI provider
 
 use crate::services::ai::{
-    AiProvider, AiProviderType, GeneratedCommitMessage, COMMIT_MESSAGE_PROMPT,
+    AiProvider, AiProviderType, AiReasoningEffort, AiRequestOptions, GeneratedCommitMessage,
+    COMMIT_MESSAGE_PROMPT,
 };
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
 /// Gemini generateContent request
 #[derive(Serialize)]
@@ -36,6 +38,18 @@ struct GenerationConfig {
     max_output_tokens: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     temperature: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thinking_config: Option<ThinkingConfig>,
+}
+
+/// Thinking configuration for Gemini models
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ThinkingConfig {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thinking_budget: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thinking_level: Option<String>,
 }
 
 /// Gemini generateContent response
@@ -136,49 +150,28 @@ impl AiProvider for GeminiProvider {
         diff: &str,
         model: Option<&str>,
     ) -> Result<GeneratedCommitMessage, String> {
-        let model_name = model.unwrap_or(AiProviderType::GoogleGemini.default_model());
+        self.generate_commit_message_with_options(
+            diff,
+            AiRequestOptions {
+                model,
+                ..Default::default()
+            },
+        )
+        .await
+    }
 
-        let request_body = GenerateContentRequest {
-            contents: vec![Content {
-                parts: vec![Part {
-                    text: format!("{}{}", COMMIT_MESSAGE_PROMPT, diff),
-                }],
-            }],
-            system_instruction: None,
-            generation_config: Some(GenerationConfig {
-                max_output_tokens: 256,
-                temperature: None,
-            }),
-        };
-
-        let response = self
-            .build_request(model_name)
-            .json(&request_body)
-            .timeout(std::time::Duration::from_secs(60))
-            .send()
-            .await
-            .map_err(|e| format!("Failed to connect to Gemini: {}", e))?;
-
-        if !response.status().is_success() {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            return Err(format!("Gemini API error ({}): {}", status, body));
-        }
-
-        let result: GenerateContentResponse = response
-            .json()
-            .await
-            .map_err(|e| format!("Failed to parse Gemini response: {}", e))?;
-
-        let content = result
-            .candidates
-            .as_ref()
-            .and_then(|c| c.first())
-            .and_then(|c| c.content.as_ref())
-            .and_then(|c| c.parts.as_ref())
-            .and_then(|p| p.first())
-            .map(|p| p.text.clone())
-            .ok_or("No response from Gemini")?;
+    async fn generate_commit_message_with_options(
+        &self,
+        diff: &str,
+        options: AiRequestOptions<'_>,
+    ) -> Result<GeneratedCommitMessage, String> {
+        let model_name = options
+            .model
+            .unwrap_or(AiProviderType::GoogleGemini.default_model());
+        let request_body = build_commit_request(diff, options);
+        let content = self
+            .send_generate_content(model_name, &request_body, Duration::from_secs(60))
+            .await?;
 
         parse_commit_message(&content)
     }
@@ -190,29 +183,125 @@ impl AiProvider for GeminiProvider {
         model: Option<&str>,
         max_tokens: Option<u32>,
     ) -> Result<String, String> {
-        let model_name = model.unwrap_or(AiProviderType::GoogleGemini.default_model());
+        self.generate_text_with_options(
+            system_prompt,
+            user_prompt,
+            AiRequestOptions {
+                model,
+                max_tokens,
+                ..Default::default()
+            },
+        )
+        .await
+    }
 
-        let request_body = GenerateContentRequest {
-            contents: vec![Content {
-                parts: vec![Part {
-                    text: user_prompt.to_string(),
-                }],
+    async fn generate_text_with_options(
+        &self,
+        system_prompt: &str,
+        user_prompt: &str,
+        options: AiRequestOptions<'_>,
+    ) -> Result<String, String> {
+        let model_name = options
+            .model
+            .unwrap_or(AiProviderType::GoogleGemini.default_model());
+        let request_body = build_text_request(system_prompt, user_prompt, options);
+        let content = self
+            .send_generate_content(model_name, &request_body, Duration::from_secs(120))
+            .await?;
+
+        Ok(content.trim().to_string())
+    }
+}
+
+fn has_active_reasoning_effort(effort: Option<AiReasoningEffort>) -> bool {
+    !matches!(effort, None | Some(AiReasoningEffort::None))
+}
+
+fn map_thinking_config(effort: Option<AiReasoningEffort>) -> Option<ThinkingConfig> {
+    let effort = effort?;
+    match effort {
+        AiReasoningEffort::None => Some(ThinkingConfig {
+            thinking_budget: Some(0),
+            thinking_level: None,
+        }),
+        AiReasoningEffort::Minimal => Some(ThinkingConfig {
+            thinking_budget: None,
+            thinking_level: Some("MINIMAL".to_string()),
+        }),
+        AiReasoningEffort::Low => Some(ThinkingConfig {
+            thinking_budget: None,
+            thinking_level: Some("LOW".to_string()),
+        }),
+        AiReasoningEffort::Medium => Some(ThinkingConfig {
+            thinking_budget: None,
+            thinking_level: Some("MEDIUM".to_string()),
+        }),
+        AiReasoningEffort::High | AiReasoningEffort::Xhigh | AiReasoningEffort::Max => {
+            Some(ThinkingConfig {
+                thinking_budget: None,
+                thinking_level: Some("HIGH".to_string()),
+            })
+        }
+    }
+}
+
+fn build_commit_request(diff: &str, options: AiRequestOptions<'_>) -> GenerateContentRequest {
+    let default_max_tokens = if has_active_reasoning_effort(options.reasoning_effort) {
+        2048
+    } else {
+        256
+    };
+
+    GenerateContentRequest {
+        contents: vec![Content {
+            parts: vec![Part {
+                text: format!("{}{}", COMMIT_MESSAGE_PROMPT, diff),
             }],
-            system_instruction: Some(Content {
-                parts: vec![Part {
-                    text: system_prompt.to_string(),
-                }],
-            }),
-            generation_config: Some(GenerationConfig {
-                max_output_tokens: max_tokens.unwrap_or(2048),
-                temperature: None,
-            }),
-        };
+        }],
+        system_instruction: None,
+        generation_config: Some(GenerationConfig {
+            max_output_tokens: options.max_tokens.unwrap_or(default_max_tokens),
+            temperature: None,
+            thinking_config: map_thinking_config(options.reasoning_effort),
+        }),
+    }
+}
 
+fn build_text_request(
+    system_prompt: &str,
+    user_prompt: &str,
+    options: AiRequestOptions<'_>,
+) -> GenerateContentRequest {
+    GenerateContentRequest {
+        contents: vec![Content {
+            parts: vec![Part {
+                text: user_prompt.to_string(),
+            }],
+        }],
+        system_instruction: Some(Content {
+            parts: vec![Part {
+                text: system_prompt.to_string(),
+            }],
+        }),
+        generation_config: Some(GenerationConfig {
+            max_output_tokens: options.max_tokens.unwrap_or(2048),
+            temperature: None,
+            thinking_config: map_thinking_config(options.reasoning_effort),
+        }),
+    }
+}
+
+impl GeminiProvider {
+    async fn send_generate_content(
+        &self,
+        model_name: &str,
+        request_body: &GenerateContentRequest,
+        timeout: Duration,
+    ) -> Result<String, String> {
         let response = self
             .build_request(model_name)
-            .json(&request_body)
-            .timeout(std::time::Duration::from_secs(120))
+            .json(request_body)
+            .timeout(timeout)
             .send()
             .await
             .map_err(|e| format!("Failed to connect to Gemini: {}", e))?;
@@ -235,7 +324,7 @@ impl AiProvider for GeminiProvider {
             .and_then(|c| c.content.as_ref())
             .and_then(|c| c.parts.as_ref())
             .and_then(|p| p.first())
-            .map(|p| p.text.trim().to_string())
+            .map(|p| p.text.clone())
             .ok_or_else(|| "No response from Gemini".to_string())
     }
 }
@@ -358,5 +447,65 @@ mod tests {
         assert!(url.starts_with("https://"));
         assert!(url.contains("gemini-1.5-pro"));
         assert!(!url.contains("my-key"));
+    }
+
+    #[test]
+    fn test_request_serialization_thinking_config_and_max_output_tokens() {
+        let req_none = build_commit_request("diff", AiRequestOptions::default());
+        let json_none = serde_json::to_value(&req_none).unwrap();
+        let cfg_none = &json_none["generationConfig"];
+        assert!(cfg_none.get("thinkingConfig").is_none());
+        assert_eq!(cfg_none["maxOutputTokens"], 256);
+
+        let req_disabled = build_commit_request(
+            "diff",
+            AiRequestOptions {
+                reasoning_effort: Some(AiReasoningEffort::None),
+                ..Default::default()
+            },
+        );
+        let json_disabled = serde_json::to_value(&req_disabled).unwrap();
+        let cfg_disabled = &json_disabled["generationConfig"];
+        assert_eq!(cfg_disabled["thinkingConfig"]["thinkingBudget"], 0);
+        assert!(cfg_disabled["thinkingConfig"]
+            .get("thinkingLevel")
+            .is_none());
+        assert_eq!(cfg_disabled["maxOutputTokens"], 256);
+
+        for (effort, expected) in [
+            (AiReasoningEffort::Minimal, "MINIMAL"),
+            (AiReasoningEffort::Low, "LOW"),
+            (AiReasoningEffort::Medium, "MEDIUM"),
+            (AiReasoningEffort::High, "HIGH"),
+            (AiReasoningEffort::Xhigh, "HIGH"),
+            (AiReasoningEffort::Max, "HIGH"),
+        ] {
+            let req = build_commit_request(
+                "diff",
+                AiRequestOptions {
+                    reasoning_effort: Some(effort),
+                    ..Default::default()
+                },
+            );
+            let json = serde_json::to_value(&req).unwrap();
+            let cfg = &json["generationConfig"];
+            assert!(cfg["thinkingConfig"].get("thinkingBudget").is_none());
+            assert_eq!(cfg["thinkingConfig"]["thinkingLevel"], expected);
+            assert_eq!(cfg["maxOutputTokens"], 2048);
+        }
+
+        let text_req = build_text_request(
+            "sys",
+            "usr",
+            AiRequestOptions {
+                reasoning_effort: Some(AiReasoningEffort::Xhigh),
+                max_tokens: Some(768),
+                ..Default::default()
+            },
+        );
+        let text_json = serde_json::to_value(&text_req).unwrap();
+        let text_cfg = &text_json["generationConfig"];
+        assert_eq!(text_cfg["thinkingConfig"]["thinkingLevel"], "HIGH");
+        assert_eq!(text_cfg["maxOutputTokens"], 768);
     }
 }

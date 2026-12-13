@@ -3,7 +3,7 @@
 //! Supports locally running Ollama at localhost:11434
 
 use crate::services::ai::{
-    AiProvider, AiProviderType, GeneratedCommitMessage, COMMIT_MESSAGE_PROMPT,
+    AiProvider, AiProviderType, AiRequestOptions, GeneratedCommitMessage, COMMIT_MESSAGE_PROMPT,
 };
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -138,40 +138,29 @@ impl AiProvider for OllamaProvider {
         diff: &str,
         model: Option<&str>,
     ) -> Result<GeneratedCommitMessage, String> {
-        let model_name = model.unwrap_or(AiProviderType::Ollama.default_model());
-        let url = format!("{}/api/generate", self.endpoint);
+        self.generate_commit_message_with_options(
+            diff,
+            AiRequestOptions {
+                model,
+                ..Default::default()
+            },
+        )
+        .await
+    }
 
+    async fn generate_commit_message_with_options(
+        &self,
+        diff: &str,
+        options: AiRequestOptions<'_>,
+    ) -> Result<GeneratedCommitMessage, String> {
+        let model_name = options
+            .model
+            .unwrap_or(AiProviderType::Ollama.default_model());
         let prompt = format!("{}{}\n\nCommit message:", COMMIT_MESSAGE_PROMPT, diff);
-
-        let request = OllamaGenerateRequest {
-            model: model_name.to_string(),
-            prompt,
-            stream: false,
-        };
-
-        let response = self
-            .client
-            .post(&url)
-            .json(&request)
-            .timeout(std::time::Duration::from_secs(60))
-            .send()
-            .await
-            .map_err(|e| format!("Failed to connect to Ollama: {}", e))?;
-
-        if !response.status().is_success() {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            return Err(format!("Ollama error ({}): {}", status, body));
-        }
-
-        let result: OllamaGenerateResponse = response
-            .json()
-            .await
-            .map_err(|e| format!("Failed to parse Ollama response: {}", e))?;
-
-        // Parse the response into summary and optional body
-        let text = result.response.trim();
-        parse_commit_message(text)
+        let text = self
+            .send_generate(model_name, prompt, Duration::from_secs(60))
+            .await?;
+        parse_commit_message(text.trim())
     }
 
     async fn generate_text(
@@ -179,13 +168,45 @@ impl AiProvider for OllamaProvider {
         system_prompt: &str,
         user_prompt: &str,
         model: Option<&str>,
-        _max_tokens: Option<u32>,
+        max_tokens: Option<u32>,
     ) -> Result<String, String> {
-        let model_name = model.unwrap_or(AiProviderType::Ollama.default_model());
-        let url = format!("{}/api/generate", self.endpoint);
+        self.generate_text_with_options(
+            system_prompt,
+            user_prompt,
+            AiRequestOptions {
+                model,
+                max_tokens,
+                ..Default::default()
+            },
+        )
+        .await
+    }
 
+    async fn generate_text_with_options(
+        &self,
+        system_prompt: &str,
+        user_prompt: &str,
+        options: AiRequestOptions<'_>,
+    ) -> Result<String, String> {
+        let model_name = options
+            .model
+            .unwrap_or(AiProviderType::Ollama.default_model());
         let prompt = format!("{}\n\n{}", system_prompt, user_prompt);
+        let text = self
+            .send_generate(model_name, prompt, Duration::from_secs(120))
+            .await?;
+        Ok(text.trim().to_string())
+    }
+}
 
+impl OllamaProvider {
+    async fn send_generate(
+        &self,
+        model_name: &str,
+        prompt: String,
+        timeout: Duration,
+    ) -> Result<String, String> {
+        let url = format!("{}/api/generate", self.endpoint);
         let request = OllamaGenerateRequest {
             model: model_name.to_string(),
             prompt,
@@ -196,7 +217,7 @@ impl AiProvider for OllamaProvider {
             .client
             .post(&url)
             .json(&request)
-            .timeout(std::time::Duration::from_secs(120))
+            .timeout(timeout)
             .send()
             .await
             .map_err(|e| format!("Failed to connect to Ollama: {}", e))?;
@@ -212,7 +233,7 @@ impl AiProvider for OllamaProvider {
             .await
             .map_err(|e| format!("Failed to parse Ollama response: {}", e))?;
 
-        Ok(result.response.trim().to_string())
+        Ok(result.response)
     }
 }
 

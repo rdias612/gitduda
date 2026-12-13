@@ -3,7 +3,8 @@
 //! This provider works with OpenAI API and compatible services like LM Studio
 
 use crate::services::ai::{
-    AiProvider, AiProviderType, GeneratedCommitMessage, COMMIT_MESSAGE_PROMPT,
+    AiProvider, AiProviderType, AiReasoningEffort, AiRequestOptions, GeneratedCommitMessage,
+    COMMIT_MESSAGE_PROMPT,
 };
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,8 @@ struct ChatCompletionRequest {
     messages: Vec<ChatMessage>,
     max_tokens: u32,
     temperature: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<String>,
 }
 
 /// Chat message
@@ -374,68 +377,27 @@ impl AiProvider for OpenAiCompatibleProvider {
         diff: &str,
         model: Option<&str>,
     ) -> Result<GeneratedCommitMessage, String> {
-        let model_name = model.unwrap_or(self.provider_type.default_model());
-
-        let messages = vec![
-            ChatMessage {
-                role: "system".to_string(),
-                content: "You are a helpful assistant that generates concise git commit messages. Follow conventional commit format.".to_string(),
+        self.generate_commit_message_with_options(
+            diff,
+            AiRequestOptions {
+                model,
+                ..Default::default()
             },
-            ChatMessage {
-                role: "user".to_string(),
-                content: format!("{}{}", COMMIT_MESSAGE_PROMPT, diff),
-            },
-        ];
+        )
+        .await
+    }
 
-        let request_body = ChatCompletionRequest {
-            model: model_name.to_string(),
-            messages,
-            max_tokens: 256,
-            temperature: 0.3,
-        };
+    async fn generate_commit_message_with_options(
+        &self,
+        diff: &str,
+        options: AiRequestOptions<'_>,
+    ) -> Result<GeneratedCommitMessage, String> {
+        let model_name = options.model.unwrap_or(self.provider_type.default_model());
+        let request_body = build_commit_request(model_name, diff, options);
+        let content = self
+            .send_chat_completion(&request_body, Duration::from_secs(60))
+            .await?;
 
-        let mut request = self
-            .client
-            .post(self.chat_url())
-            .json(&request_body)
-            .timeout(std::time::Duration::from_secs(60));
-
-        if let Some(key) = &self.api_key {
-            request = request.header("Authorization", format!("Bearer {}", key));
-        }
-
-        let response = request.send().await.map_err(|e| {
-            format!(
-                "Failed to connect: {}",
-                redact_secrets(&e.to_string(), self.api_key.as_deref())
-            )
-        })?;
-
-        if !response.status().is_success() {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            return Err(sanitize_and_format_api_error(
-                self.provider_type,
-                status,
-                &body,
-                self.api_key.as_deref(),
-            ));
-        }
-
-        let result: ChatCompletionResponse = response.json().await.map_err(|e| {
-            format!(
-                "Failed to parse response: {}",
-                redact_secrets(&e.to_string(), self.api_key.as_deref())
-            )
-        })?;
-
-        let content = result
-            .choices
-            .first()
-            .map(|c| c.message.content.clone())
-            .ok_or("No response from AI")?;
-
-        // Parse the response
         parse_commit_message(&content)
     }
 
@@ -446,9 +408,84 @@ impl AiProvider for OpenAiCompatibleProvider {
         model: Option<&str>,
         max_tokens: Option<u32>,
     ) -> Result<String, String> {
-        let model_name = model.unwrap_or(self.provider_type.default_model());
+        self.generate_text_with_options(
+            system_prompt,
+            user_prompt,
+            AiRequestOptions {
+                model,
+                max_tokens,
+                ..Default::default()
+            },
+        )
+        .await
+    }
 
-        let messages = vec![
+    async fn generate_text_with_options(
+        &self,
+        system_prompt: &str,
+        user_prompt: &str,
+        options: AiRequestOptions<'_>,
+    ) -> Result<String, String> {
+        let model_name = options.model.unwrap_or(self.provider_type.default_model());
+        let request_body = build_text_request(model_name, system_prompt, user_prompt, options);
+        let content = self
+            .send_chat_completion(&request_body, Duration::from_secs(120))
+            .await?;
+
+        Ok(content.trim().to_string())
+    }
+}
+
+fn map_reasoning_effort(effort: Option<AiReasoningEffort>) -> Option<String> {
+    match effort {
+        None | Some(AiReasoningEffort::None) => None,
+        Some(AiReasoningEffort::Minimal | AiReasoningEffort::Low) => Some("low".to_string()),
+        Some(AiReasoningEffort::Medium) => Some("medium".to_string()),
+        Some(AiReasoningEffort::High | AiReasoningEffort::Xhigh | AiReasoningEffort::Max) => {
+            Some("high".to_string())
+        }
+    }
+}
+
+fn build_commit_request(
+    model_name: &str,
+    diff: &str,
+    options: AiRequestOptions<'_>,
+) -> ChatCompletionRequest {
+    let reasoning_effort = map_reasoning_effort(options.reasoning_effort);
+    let default_max_tokens = if reasoning_effort.is_some() {
+        2048
+    } else {
+        256
+    };
+
+    ChatCompletionRequest {
+        model: model_name.to_string(),
+        messages: vec![
+            ChatMessage {
+                role: "system".to_string(),
+                content: "You are a helpful assistant that generates concise git commit messages. Follow conventional commit format.".to_string(),
+            },
+            ChatMessage {
+                role: "user".to_string(),
+                content: format!("{}{}", COMMIT_MESSAGE_PROMPT, diff),
+            },
+        ],
+        max_tokens: options.max_tokens.unwrap_or(default_max_tokens),
+        temperature: 0.3,
+        reasoning_effort,
+    }
+}
+
+fn build_text_request(
+    model_name: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+    options: AiRequestOptions<'_>,
+) -> ChatCompletionRequest {
+    ChatCompletionRequest {
+        model: model_name.to_string(),
+        messages: vec![
             ChatMessage {
                 role: "system".to_string(),
                 content: system_prompt.to_string(),
@@ -457,20 +494,24 @@ impl AiProvider for OpenAiCompatibleProvider {
                 role: "user".to_string(),
                 content: user_prompt.to_string(),
             },
-        ];
+        ],
+        max_tokens: options.max_tokens.unwrap_or(2048),
+        temperature: 0.2,
+        reasoning_effort: map_reasoning_effort(options.reasoning_effort),
+    }
+}
 
-        let request_body = ChatCompletionRequest {
-            model: model_name.to_string(),
-            messages,
-            max_tokens: max_tokens.unwrap_or(2048),
-            temperature: 0.2,
-        };
-
+impl OpenAiCompatibleProvider {
+    async fn send_chat_completion(
+        &self,
+        request_body: &ChatCompletionRequest,
+        timeout: Duration,
+    ) -> Result<String, String> {
         let mut request = self
             .client
             .post(self.chat_url())
-            .json(&request_body)
-            .timeout(std::time::Duration::from_secs(120));
+            .json(request_body)
+            .timeout(timeout);
 
         if let Some(key) = &self.api_key {
             request = request.header("Authorization", format!("Bearer {}", key));
@@ -504,7 +545,7 @@ impl AiProvider for OpenAiCompatibleProvider {
         result
             .choices
             .first()
-            .map(|c| c.message.content.trim().to_string())
+            .map(|c| c.message.content.clone())
             .ok_or_else(|| "No response from AI".to_string())
     }
 }
@@ -838,5 +879,60 @@ mod tests {
         assert!(chat_err.contains("[REDACTED]"));
 
         handle.await.unwrap();
+    }
+
+    #[test]
+    fn test_request_serialization_reasoning_effort_and_max_tokens() {
+        let req_none = build_commit_request("gpt-5", "diff", AiRequestOptions::default());
+        let json_none = serde_json::to_value(&req_none).unwrap();
+        assert!(json_none.get("reasoning_effort").is_none());
+        assert_eq!(json_none["max_tokens"], 256);
+
+        let req_disabled = build_commit_request(
+            "gpt-5",
+            "diff",
+            AiRequestOptions {
+                reasoning_effort: Some(AiReasoningEffort::None),
+                ..Default::default()
+            },
+        );
+        let json_disabled = serde_json::to_value(&req_disabled).unwrap();
+        assert!(json_disabled.get("reasoning_effort").is_none());
+        assert_eq!(json_disabled["max_tokens"], 256);
+
+        for (effort, expected) in [
+            (AiReasoningEffort::Minimal, "low"),
+            (AiReasoningEffort::Low, "low"),
+            (AiReasoningEffort::Medium, "medium"),
+            (AiReasoningEffort::High, "high"),
+            (AiReasoningEffort::Xhigh, "high"),
+            (AiReasoningEffort::Max, "high"),
+        ] {
+            let req = build_commit_request(
+                "gpt-5",
+                "diff",
+                AiRequestOptions {
+                    reasoning_effort: Some(effort),
+                    ..Default::default()
+                },
+            );
+            let json = serde_json::to_value(&req).unwrap();
+            assert_eq!(json["reasoning_effort"], expected);
+            assert_eq!(json["max_tokens"], 2048);
+        }
+
+        let text_req = build_text_request(
+            "gpt-5",
+            "sys",
+            "usr",
+            AiRequestOptions {
+                reasoning_effort: Some(AiReasoningEffort::Medium),
+                max_tokens: Some(512),
+                ..Default::default()
+            },
+        );
+        let text_json = serde_json::to_value(&text_req).unwrap();
+        assert_eq!(text_json["reasoning_effort"], "medium");
+        assert_eq!(text_json["max_tokens"], 512);
     }
 }
