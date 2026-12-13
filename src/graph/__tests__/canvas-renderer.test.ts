@@ -1053,7 +1053,7 @@ describe('CanvasRenderer GRAPH header centering and node labels', () => {
     const column = renderer.getGraphColumnLayout(99, LEFT_PADDING)
     const hiddenLeft = (column.fullLaneWidth - column.width) / LANE
     // Lane at the far-left visible edge of the home window sits under the left hint
-    const leftmostVisibleLane = (column.width / LANE) - 1
+    const leftmostVisibleLane = column.width / LANE - 1
 
     let graphX = -1
     let graphWidth = 0
