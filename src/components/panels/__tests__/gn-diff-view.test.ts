@@ -3255,10 +3255,7 @@ describe('gn-diff-view', () => {
             oldLines: 3,
             newStart: 10,
             newLines: 4,
-            lines: [
-              makeDiffLine({ content: 'after discard ctx', origin: 'context', oldLineNo: 10, newLineNo: 10 }),
-              makeDiffLine({ content: 'remaining addition', origin: 'addition', oldLineNo: null, newLineNo: 11 }),
-            ],
+            lines: [makeDiffLine({ content: 'after discard ctx', origin: 'context', oldLineNo: 10, newLineNo: 10 }), makeDiffLine({ content: 'remaining addition', origin: 'addition', oldLineNo: null, newLineNo: 11 })],
           }),
         ],
       })
@@ -3454,9 +3451,7 @@ describe('gn-diff-view', () => {
         path: 'src/other.ts',
         hunks: [
           makeDiffHunk({
-            lines: [
-              makeDiffLine({ content: 'other repo line', origin: 'addition', oldLineNo: null, newLineNo: 1 }),
-            ],
+            lines: [makeDiffLine({ content: 'other repo line', origin: 'addition', oldLineNo: null, newLineNo: 1 })],
           }),
         ],
       })
@@ -3521,10 +3516,7 @@ describe('gn-diff-view', () => {
         path: 'src/first.ts',
         hunks: [
           makeDiffHunk({
-            lines: [
-              makeDiffLine({ content: 'old first', origin: 'deletion', oldLineNo: 1, newLineNo: null }),
-              makeDiffLine({ content: 'new first', origin: 'addition', oldLineNo: null, newLineNo: 1 }),
-            ],
+            lines: [makeDiffLine({ content: 'old first', origin: 'deletion', oldLineNo: 1, newLineNo: null }), makeDiffLine({ content: 'new first', origin: 'addition', oldLineNo: null, newLineNo: 1 })],
           }),
         ],
       })
@@ -3532,9 +3524,7 @@ describe('gn-diff-view', () => {
         path: 'src/second.ts',
         hunks: [
           makeDiffHunk({
-            lines: [
-              makeDiffLine({ content: 'second file content', origin: 'addition', oldLineNo: null, newLineNo: 1 }),
-            ],
+            lines: [makeDiffLine({ content: 'second file content', origin: 'addition', oldLineNo: null, newLineNo: 1 })],
           }),
         ],
       })

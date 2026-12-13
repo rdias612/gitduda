@@ -1356,26 +1356,8 @@ export class GnInteractiveRebaseDialog extends LitElement {
         </div>
 
         <div class="reorder-buttons">
-          <button
-            type="button"
-            class="reorder-btn"
-            aria-label="Move commit up"
-            title="Move commit up"
-            @click=${() => this.moveCommit(index, -1)}
-            ?disabled=${index === 0 || this.executing}
-          >
-            ↑
-          </button>
-          <button
-            type="button"
-            class="reorder-btn"
-            aria-label="Move commit down"
-            title="Move commit down"
-            @click=${() => this.moveCommit(index, 1)}
-            ?disabled=${index === this.commits.length - 1 || this.executing}
-          >
-            ↓
-          </button>
+          <button type="button" class="reorder-btn" aria-label="Move commit up" title="Move commit up" @click=${() => this.moveCommit(index, -1)} ?disabled=${index === 0 || this.executing}>↑</button>
+          <button type="button" class="reorder-btn" aria-label="Move commit down" title="Move commit down" @click=${() => this.moveCommit(index, 1)} ?disabled=${index === this.commits.length - 1 || this.executing}>↓</button>
         </div>
 
         <select class="action-select" .value=${commit.action} @change=${(e: Event) => this.handleActionChange(index, e)} ?disabled=${this.executing}>
@@ -1412,21 +1394,7 @@ export class GnInteractiveRebaseDialog extends LitElement {
           <label class="reword-field-label">Subject</label>
           <div class="reword-meta">
             <span class="reword-subject-counter ${isOverLimit ? 'over-limit' : ''}">${subject.length}/${subjectLimit}</span>
-            ${
-              isModified
-                ? html`
-                    <button
-                      type="button"
-                      class="btn-small reword-reset-btn"
-                      @click=${() => this.resetRewordMessage(index)}
-                      ?disabled=${this.executing}
-                      title="Reset commit message to original"
-                    >
-                      Reset
-                    </button>
-                  `
-                : nothing
-            }
+            ${isModified ? html` <button type="button" class="btn-small reword-reset-btn" @click=${() => this.resetRewordMessage(index)} ?disabled=${this.executing} title="Reset commit message to original">Reset</button> ` : nothing}
           </div>
         </div>
         <textarea
@@ -1440,15 +1408,7 @@ export class GnInteractiveRebaseDialog extends LitElement {
           ?disabled=${this.executing}
         ></textarea>
         ${isSubjectEmpty ? html`<div class="reword-field-error">Commit message subject cannot be empty</div>` : nothing}
-        <textarea
-          class="reword-body-input"
-          rows="3"
-          placeholder="Body (optional)"
-          aria-label="New commit body for ${commit.shortId}"
-          .value=${body}
-          @input=${(e: Event) => this.handleRewordBodyChange(index, e)}
-          ?disabled=${this.executing}
-        ></textarea>
+        <textarea class="reword-body-input" rows="3" placeholder="Body (optional)" aria-label="New commit body for ${commit.shortId}" .value=${body} @input=${(e: Event) => this.handleRewordBodyChange(index, e)} ?disabled=${this.executing}></textarea>
       </div>
     `
   }
@@ -1483,7 +1443,8 @@ export class GnInteractiveRebaseDialog extends LitElement {
           <div class="preview-commit ${commit.isSquashed ? 'squashed' : ''} ${commit.error ? 'error' : ''}">
             <span class="preview-hash">${commit.shortId}</span>
             <span class="preview-message" title="${commit.error || commit.summary}"> ${commit.error ? commit.error : commit.summary} </span>
-            ${commit.isModified ? html` <span class="modified-badge">Modified</span> ` : nothing} ${commit.squashedFrom ? html` <span class="squash-badge">+${commit.squashedFrom.length} squashed</span> ` : nothing} ${commit.error ? html` <span class="error-badge">Error</span> ` : nothing}
+            ${commit.isModified ? html` <span class="modified-badge">Modified</span> ` : nothing} ${commit.squashedFrom ? html` <span class="squash-badge">+${commit.squashedFrom.length} squashed</span> ` : nothing}
+            ${commit.error ? html` <span class="error-badge">Error</span> ` : nothing}
           </div>
         `,
       )}
@@ -1526,15 +1487,7 @@ export class GnInteractiveRebaseDialog extends LitElement {
                       <div class="editor-section">
                         <div class="section-header">
                           <div class="section-title">Rebase Plan</div>
-                          <button
-                            type="button"
-                            class="btn-small help-toggle ${this.showHelp ? 'active' : ''}"
-                            aria-expanded=${this.showHelp}
-                            @click=${this.toggleHelp}
-                            title="Show rebase action guide"
-                          >
-                            ?
-                          </button>
+                          <button type="button" class="btn-small help-toggle ${this.showHelp ? 'active' : ''}" aria-expanded=${this.showHelp} @click=${this.toggleHelp} title="Show rebase action guide">?</button>
                         </div>
                         ${
                           this.showHelp
@@ -1611,7 +1564,6 @@ export class GnInteractiveRebaseDialog extends LitElement {
                     </div>
                   `
           }
-
           ${
             this.mergeCountInRange > 0 && !this.rewordRefused
               ? html`<div class="warning-message">

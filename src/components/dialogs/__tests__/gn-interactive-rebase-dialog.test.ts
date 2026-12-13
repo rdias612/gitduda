@@ -1,7 +1,7 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
 import { clampCommitSubjectLimit, settingsStore } from '../../../stores/settings.store.ts'
-import { composeCommitMessage, type GnInteractiveRebaseDialog, splitCommitMessage } from '../gn-interactive-rebase-dialog.ts'
+import { composeCommitMessage, splitCommitMessage, type GnInteractiveRebaseDialog } from '../gn-interactive-rebase-dialog.ts'
 // Import the actual component — registers <gn-interactive-rebase-dialog>
 import '../gn-interactive-rebase-dialog.ts'
 

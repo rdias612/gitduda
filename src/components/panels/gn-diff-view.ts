@@ -13,7 +13,7 @@ import type { DiffWhitespaceMode } from '../../types/api.types.ts'
 import type { DiffFile, DiffHunk, DiffLine, StatusEntry } from '../../types/git.types.ts'
 import { positionContextMenu } from '../../utils/context-menu-position.ts'
 import { computeInlineWhitespaceDiff, findWhitespaceOnlyPairs, isWhitespaceOnlyChange, type InlineDiffSegment } from '../../utils/diff-utils.ts'
-import { RefLockController, isRefOpRunning, releaseRefOp, tryAcquireRefOpOrWarn } from '../../utils/ref-lock.ts'
+import { isRefOpRunning, RefLockController, releaseRefOp, tryAcquireRefOpOrWarn } from '../../utils/ref-lock.ts'
 import './gn-image-diff.ts'
 import { DIFF_LINE_HEIGHT, DiffVirtualScrollManager, type VisibleRange } from './diff-virtual-scroll.ts'
 
@@ -1300,14 +1300,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     if (!this.isStillOnAppliedFile(context)) return
     const notFoundInDiff = Boolean(this.error?.includes('not found in diff'))
     const emptyUnfilteredDiff =
-      this.ignoreWhitespace === 'none' &&
-      this.diff !== null &&
-      !this.diff.isBinary &&
-      !this.diff.isImage &&
-      this.diff.status === 'modified' &&
-      this.diff.hunks.length === 0 &&
-      this.diff.additions === 0 &&
-      this.diff.deletions === 0
+      this.ignoreWhitespace === 'none' && this.diff !== null && !this.diff.isBinary && !this.diff.isImage && this.diff.status === 'modified' && this.diff.hunks.length === 0 && this.diff.additions === 0 && this.diff.deletions === 0
     if (!notFoundInDiff && !emptyUnfilteredDiff) return
     this.error = null
     this.diff = null
