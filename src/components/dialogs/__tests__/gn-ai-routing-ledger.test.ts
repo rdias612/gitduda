@@ -781,4 +781,51 @@ describe('gn-ai-routing-ledger', () => {
     expect(el.shadowRoot!.querySelector('#per-task-routing-card')).to.be.null
     expect(el.shadowRoot!.querySelector('#privacy-guarantee-card')).to.be.null
   })
+
+  it('keeps fine-tuning controls collapsed behind Options button and expands one tier at a time', async () => {
+    mockResponses.get_ai_providers = [
+      {
+        providerType: 'anthropic',
+        name: 'Anthropic Claude',
+        available: true,
+        probed: true,
+        requiresApiKey: true,
+        hasApiKey: true,
+        endpoint: 'https://api.anthropic.com',
+        models: ['claude-sonnet-4-6'],
+        selectedModel: 'claude-sonnet-4-6',
+        selectedReasoningEffort: 'high',
+      },
+    ]
+    mockResponses.get_ai_task_routes = {
+      fast_text: { provider: 'anthropic', model: 'claude-sonnet-4-6', reasoningEffort: 'low' },
+      code_review: { provider: 'anthropic', model: null },
+    }
+
+    const el = await fixture<GnAiRoutingLedger>(html`<gn-ai-routing-ledger .viewMode=${'routing'}></gn-ai-routing-ledger>`)
+    await el.refreshAll()
+    await el.updateComplete
+
+    const fastRow = el.shadowRoot!.querySelector<HTMLElement>('.tier-row[data-tier="fast_text"]')!
+    const reviewRow = el.shadowRoot!.querySelector<HTMLElement>('.tier-row[data-tier="code_review"]')!
+    const fastPanel = fastRow.querySelector<HTMLElement>('#tier-tuning-fast_text')!
+    const reviewPanel = reviewRow.querySelector<HTMLElement>('#tier-tuning-code_review')!
+
+    expect(fastRow.querySelector('.tier-active-summary')?.textContent).to.include('claude-sonnet-4-6 · Low')
+    expect(fastPanel.getAttribute('data-open')).to.equal('false')
+    expect(fastPanel.hasAttribute('inert')).to.be.true
+
+    fastRow.querySelector<HTMLButtonElement>('.tier-tune-btn')!.click()
+    await el.updateComplete
+    expect(fastPanel.getAttribute('data-open')).to.equal('true')
+    expect(fastPanel.hasAttribute('inert')).to.be.false
+    expect(reviewPanel.getAttribute('data-open')).to.equal('false')
+
+    reviewRow.querySelector<HTMLButtonElement>('.tier-tune-btn')!.click()
+    await el.updateComplete
+    expect(fastPanel.getAttribute('data-open')).to.equal('false')
+    expect(fastPanel.hasAttribute('inert')).to.be.true
+    expect(reviewPanel.getAttribute('data-open')).to.equal('true')
+    expect(reviewPanel.hasAttribute('inert')).to.be.false
+  })
 })

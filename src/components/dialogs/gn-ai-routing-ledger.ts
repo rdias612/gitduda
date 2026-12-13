@@ -253,10 +253,8 @@ export class GnAiRoutingLedger extends LitElement {
 
       .tier-row {
         display: flex;
-        flex-wrap: wrap;
-        justify-content: space-between;
-        align-items: center;
-        gap: var(--spacing-sm) var(--spacing-md);
+        flex-direction: column;
+        gap: 0;
         padding: 12px 0;
         border-bottom: 1px solid var(--color-border);
       }
@@ -266,12 +264,27 @@ export class GnAiRoutingLedger extends LitElement {
         padding-bottom: 0;
       }
 
+      .tier-main {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: var(--spacing-sm) var(--spacing-md);
+      }
+
       .tier-info {
         display: flex;
         flex-direction: column;
-        gap: 2px;
+        gap: 3px;
         flex: 1 1 220px;
         min-width: 0;
+      }
+
+      .tier-title-row {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
       }
 
       .tier-name {
@@ -281,19 +294,56 @@ export class GnAiRoutingLedger extends LitElement {
         line-height: var(--line-height-tight);
       }
 
+      .tier-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 6px;
+        border-radius: var(--radius-sm);
+        background: var(--color-bg-tertiary);
+        border: 1px solid var(--color-border);
+        font-family: var(--font-mono, monospace);
+        font-size: 10px;
+        color: var(--color-text-secondary);
+        white-space: nowrap;
+      }
+
       .tier-desc {
         font-size: var(--font-size-xs);
         color: var(--color-text-secondary);
         line-height: var(--line-height-normal);
       }
 
+      .tier-active-summary {
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 2px;
+        font-family: var(--font-mono, monospace);
+        font-size: 11px;
+        color: var(--color-text-secondary);
+      }
+
+      .tier-active-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: var(--radius-full);
+        background: var(--color-primary);
+        flex-shrink: 0;
+      }
+
       .tier-controls {
         display: flex;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         align-items: center;
         gap: 6px;
         min-width: 0;
         max-width: 100%;
+      }
+
+      .tier-provider-select {
+        min-width: 155px;
+        max-width: 210px;
       }
 
       .tier-provider-select,
@@ -311,14 +361,114 @@ export class GnAiRoutingLedger extends LitElement {
         cursor: pointer;
       }
 
-      .tier-model-select {
-        min-width: 180px;
-        max-width: 240px;
+      .tier-tune-btn,
+      .tier-reset-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 5px 8px;
+        border-radius: var(--radius-sm);
+        font-size: var(--font-size-xs);
+        cursor: pointer;
+        white-space: nowrap;
       }
 
-      .tier-effort-select,
-      .tier-context-select {
-        max-width: 160px;
+      .tier-tune-btn {
+        background: transparent;
+        border: 1px solid var(--color-border);
+        color: var(--color-text-secondary);
+      }
+
+      .tier-tune-btn:hover {
+        background: var(--color-bg-hover);
+        color: var(--color-text-primary);
+      }
+
+      .tier-tune-btn[aria-expanded='true'] {
+        background: var(--color-primary-bg, rgba(59, 130, 246, 0.12));
+        border-color: var(--color-primary);
+        color: var(--color-primary);
+      }
+
+      .tier-tune-dot {
+        width: 5px;
+        height: 5px;
+        border-radius: var(--radius-full);
+        background: var(--color-primary);
+      }
+
+      .tier-tune-chevron {
+        width: 12px;
+        height: 12px;
+        transition: transform 0.18s ease;
+      }
+
+      .tier-tune-btn[aria-expanded='true'] .tier-tune-chevron {
+        transform: rotate(180deg);
+      }
+
+      .tier-reset-btn {
+        background: transparent;
+        border: 1px solid transparent;
+        color: var(--color-text-muted);
+      }
+
+      .tier-reset-btn:hover {
+        background: var(--color-bg-hover);
+        border-color: var(--color-border);
+        color: var(--color-text-primary);
+      }
+
+      .tier-tuning-panel {
+        display: grid;
+        grid-template-rows: 0fr;
+        transition: grid-template-rows 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .tier-tuning-panel[data-open='true'] {
+        grid-template-rows: 1fr;
+      }
+
+      .tier-tuning-inner {
+        overflow: hidden;
+        min-width: 0;
+      }
+
+      .tier-tuning-card {
+        margin-top: 10px;
+        padding: 12px;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+        background: var(--color-bg-tertiary);
+      }
+
+      .tier-tuning-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+        gap: 10px 12px;
+      }
+
+      .tier-field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+      }
+
+      .tier-field-label {
+        font-size: 11px;
+        font-weight: var(--font-weight-medium);
+        color: var(--color-text-secondary);
+      }
+
+      .tier-tuning-grid .tier-model-select,
+      .tier-tuning-grid .tier-effort-select,
+      .tier-tuning-grid .tier-context-select,
+      .tier-tuning-grid .tier-model-input {
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+        background: var(--color-bg-primary);
       }
 
       .tier-provider-select:focus,
@@ -506,6 +656,7 @@ export class GnAiRoutingLedger extends LitElement {
   @state() private entryTabs: Record<number, 'prompt' | 'response'> = {}
   @state() private copiedEntryId: number | null = null
   @state() private routingLoaded = false
+  @state() private expandedTier: AiTaskTier | null = null
 
   private readonly handleExternalUpdate = (event: Event): void => {
     const detail = (event as CustomEvent<{ source?: GnAiRoutingLedger; kind?: 'routing' | 'ledger' }>).detail
@@ -668,6 +819,9 @@ export class GnAiRoutingLedger extends LitElement {
   public async handleTierProviderChange(tier: AiTaskTier, providerValue: string): Promise<void> {
     const normalized = providerValue.startsWith('route:') ? providerValue.slice('route:'.length) : providerValue
     if (!normalized) {
+      if (this.expandedTier === tier) {
+        this.expandedTier = null
+      }
       const res = await aiService.setAiTaskRoute(tier, null)
       if (res.success) {
         const updated = { ...this.taskRoutes }
@@ -955,91 +1109,162 @@ export class GnAiRoutingLedger extends LitElement {
               const hasSelectedCopilotContext = Boolean(selectedContext && copilotContextChoices.some(c => c.value === selectedContext))
               const defaultEffortLabel = selectedProviderInfo?.selectedReasoningEffort ? `Default (${formatEffortLabel(selectedProviderInfo.selectedReasoningEffort)})` : 'Default effort'
               const defaultContextLabel = selectedProviderInfo?.selectedContextTier ? `Default (${selectedProviderInfo.selectedContextTier})` : 'Default context'
+              const isExpanded = Boolean(selectedProvider) && this.expandedTier === meta.tier
+              const hasFineTuningOverrides = Boolean(trimmedSelectedModel || selectedEffort || selectedContext)
+              const summaryParts: string[] = []
+              if (effectiveModel) summaryParts.push(effectiveModel)
+              if (showEffortSelect) {
+                const eff = selectedEffort || selectedProviderInfo?.selectedReasoningEffort || ''
+                if (eff) summaryParts.push(formatEffortLabel(eff))
+              }
+              if (showContextSelect) {
+                const ctx = selectedContext || selectedProviderInfo?.selectedContextTier || ''
+                if (ctx) summaryParts.push(ctx)
+              }
 
               return html`
-                <div class="tier-row" data-tier=${meta.tier}>
-                  <div class="tier-info">
-                    <span class="tier-name">${meta.label}</span>
-                    <span class="tier-desc">${meta.description}</span>
+                <div class="tier-row" data-tier=${meta.tier} data-expanded=${isExpanded ? 'true' : 'false'}>
+                  <div class="tier-main">
+                    <div class="tier-info">
+                      <div class="tier-title-row">
+                        <span class="tier-name">${meta.label}</span>
+                        <span class="tier-badge">${meta.tier}</span>
+                      </div>
+                      <span class="tier-desc">${meta.description}</span>
+                      ${
+                        selectedProvider
+                          ? html`
+                              <span class="tier-active-summary">
+                                <span class="tier-active-dot"></span>
+                                ${summaryParts.length > 0 ? summaryParts.join(' · ') : 'Using provider defaults'}
+                              </span>
+                            `
+                          : nothing
+                      }
+                    </div>
+                    <div class="tier-controls">
+                      <select class="tier-provider-select" data-tier=${meta.tier} aria-label="${meta.label} provider" .value=${selectedProvider} @change=${(e: Event) => this.handleTierProviderChange(meta.tier, (e.target as HTMLSelectElement).value)}>
+                        <option value="" ?selected=${!selectedProvider}>${defaultOptionLabel}</option>
+                        ${this.providers.map(p => html` <option value=${p.providerType} ?selected=${selectedProvider === p.providerType}>${p.name || aiService.getProviderDisplayName(p.providerType)}</option> `)}
+                      </select>
+                      ${
+                        selectedProvider
+                          ? html`
+                              <button
+                                type="button"
+                                class="tier-tune-btn"
+                                data-tier=${meta.tier}
+                                aria-expanded=${isExpanded ? 'true' : 'false'}
+                                aria-controls=${`tier-tuning-${meta.tier}`}
+                                title="Configure model, reasoning effort, and context window"
+                                @click=${() => {
+                                  this.expandedTier = isExpanded ? null : meta.tier
+                                }}
+                              >
+                                ${hasFineTuningOverrides ? html`<span class="tier-tune-dot" aria-hidden="true"></span>` : nothing}
+                                <span>Options</span>
+                                <svg class="tier-tune-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                  <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+                                </svg>
+                              </button>
+                              <button type="button" class="tier-reset-btn" data-tier=${meta.tier} title="Reset to Default" aria-label="Reset ${meta.label} to Default" @click=${() => this.handleTierProviderChange(meta.tier, '')}>Reset</button>
+                            `
+                          : nothing
+                      }
+                    </div>
                   </div>
-                  <div class="tier-controls">
-                    <select class="tier-provider-select" data-tier=${meta.tier} aria-label="${meta.label} provider" .value=${selectedProvider} @change=${(e: Event) => this.handleTierProviderChange(meta.tier, (e.target as HTMLSelectElement).value)}>
-                      <option value="" ?selected=${!selectedProvider}>${defaultOptionLabel}</option>
-                      ${this.providers.map(p => html` <option value=${p.providerType} ?selected=${selectedProvider === p.providerType}>${p.name || aiService.getProviderDisplayName(p.providerType)}</option> `)}
-                    </select>
-                    ${
-                      selectedProvider
-                        ? html`
-                            ${
-                              availableModels.length > 0
-                                ? html`
-                                    <select
-                                      class="tier-model-select"
-                                      data-tier=${meta.tier}
-                                      aria-label="${meta.label} model"
-                                      .value=${selectedModel}
-                                      @change=${(e: Event) => this.handleTierModelChange(meta.tier, (e.target as HTMLSelectElement).value)}
-                                    >
-                                      <option value="" ?selected=${!selectedModel}>${selectedProviderInfo?.selectedModel ? `Default (${selectedProviderInfo.selectedModel})` : 'Default model'}</option>
-                                      ${availableModels.map(model => html` <option value=${model} ?selected=${selectedModel === model}>${model}</option> `)}
-                                    </select>
-                                  `
-                                : html`
-                                    <input
-                                      type="text"
-                                      class="tier-model-input"
-                                      data-tier=${meta.tier}
-                                      placeholder=${selectedProviderInfo?.selectedModel ? `Default (${selectedProviderInfo.selectedModel})` : 'Model override (optional)'}
-                                      .value=${selectedModel}
-                                      @change=${(e: Event) => this.handleTierModelChange(meta.tier, (e.target as HTMLInputElement).value)}
-                                    />
-                                  `
-                            }
-                            ${
-                              showEffortSelect
-                                ? html`
-                                    <select
-                                      class="tier-effort-select"
-                                      data-tier=${meta.tier}
-                                      aria-label="${meta.label} reasoning effort"
-                                      .value=${selectedEffort}
-                                      @change=${(e: Event) => this.handleTierEffortChange(meta.tier, (e.target as HTMLSelectElement).value)}
-                                    >
-                                      <option value="" ?selected=${!selectedEffort}>${defaultEffortLabel}</option>
-                                      ${
-                                        isCopilot
-                                          ? html`
-                                              ${copilotEffortChoices.map(choice => html` <option value=${choice.value} ?selected=${selectedEffort === choice.value}>${formatAcpChoiceLabel(choice)}</option> `)}
-                                              ${selectedEffort && !hasSelectedCopilotEffort ? html` <option value=${selectedEffort} selected>${formatEffortLabel(selectedEffort)}</option> ` : nothing}
-                                            `
-                                          : staticEffortOptions.map(effort => html` <option value=${effort} ?selected=${selectedEffort === effort}>${formatEffortLabel(effort)}</option> `)
-                                      }
-                                    </select>
-                                  `
-                                : nothing
-                            }
-                            ${
-                              showContextSelect
-                                ? html`
-                                    <select
-                                      class="tier-context-select"
-                                      data-tier=${meta.tier}
-                                      aria-label="${meta.label} context window"
-                                      .value=${selectedContext}
-                                      @change=${(e: Event) => this.handleTierContextChange(meta.tier, (e.target as HTMLSelectElement).value)}
-                                    >
-                                      <option value="" ?selected=${!selectedContext}>${defaultContextLabel}</option>
-                                      ${copilotContextChoices.map(choice => html` <option value=${choice.value} ?selected=${selectedContext === choice.value}>${formatAcpChoiceLabel(choice)}</option> `)}
-                                      ${selectedContext && !hasSelectedCopilotContext ? html` <option value=${selectedContext} selected>${selectedContext}</option> ` : nothing}
-                                    </select>
-                                  `
-                                : nothing
-                            }
-                            <button type="button" class="small-btn tier-reset-btn" data-tier=${meta.tier} title="Reset to Default" aria-label="Reset ${meta.label} to Default" @click=${() => this.handleTierProviderChange(meta.tier, '')}>Reset</button>
-                          `
-                        : nothing
-                    }
-                  </div>
+                  ${
+                    selectedProvider
+                      ? html`
+                          <div class="tier-tuning-panel" id=${`tier-tuning-${meta.tier}`} data-open=${isExpanded ? 'true' : 'false'} aria-hidden=${isExpanded ? 'false' : 'true'} ?inert=${!isExpanded}>
+                            <div class="tier-tuning-inner">
+                              <div class="tier-tuning-card">
+                                <div class="tier-tuning-grid">
+                                  <div class="tier-field">
+                                    <label class="tier-field-label" for=${`tier-model-${meta.tier}`}>Model</label>
+                                    ${
+                                      availableModels.length > 0
+                                        ? html`
+                                            <select
+                                              id=${`tier-model-${meta.tier}`}
+                                              class="tier-model-select"
+                                              data-tier=${meta.tier}
+                                              aria-label="${meta.label} model"
+                                              .value=${selectedModel}
+                                              @change=${(e: Event) => this.handleTierModelChange(meta.tier, (e.target as HTMLSelectElement).value)}
+                                            >
+                                              <option value="" ?selected=${!selectedModel}>${selectedProviderInfo?.selectedModel ? `Default (${selectedProviderInfo.selectedModel})` : 'Default model'}</option>
+                                              ${availableModels.map(model => html` <option value=${model} ?selected=${selectedModel === model}>${model}</option> `)}
+                                            </select>
+                                          `
+                                        : html`
+                                            <input
+                                              id=${`tier-model-${meta.tier}`}
+                                              type="text"
+                                              class="tier-model-input"
+                                              data-tier=${meta.tier}
+                                              placeholder=${selectedProviderInfo?.selectedModel ? `Default (${selectedProviderInfo.selectedModel})` : 'Model override (optional)'}
+                                              .value=${selectedModel}
+                                              @change=${(e: Event) => this.handleTierModelChange(meta.tier, (e.target as HTMLInputElement).value)}
+                                            />
+                                          `
+                                    }
+                                  </div>
+                                  ${
+                                    showEffortSelect
+                                      ? html`
+                                          <div class="tier-field">
+                                            <label class="tier-field-label" for=${`tier-effort-${meta.tier}`}>Reasoning Effort</label>
+                                            <select
+                                              id=${`tier-effort-${meta.tier}`}
+                                              class="tier-effort-select"
+                                              data-tier=${meta.tier}
+                                              aria-label="${meta.label} reasoning effort"
+                                              .value=${selectedEffort}
+                                              @change=${(e: Event) => this.handleTierEffortChange(meta.tier, (e.target as HTMLSelectElement).value)}
+                                            >
+                                              <option value="" ?selected=${!selectedEffort}>${defaultEffortLabel}</option>
+                                              ${
+                                                isCopilot
+                                                  ? html`
+                                                      ${copilotEffortChoices.map(choice => html` <option value=${choice.value} ?selected=${selectedEffort === choice.value}>${formatAcpChoiceLabel(choice)}</option> `)}
+                                                      ${selectedEffort && !hasSelectedCopilotEffort ? html` <option value=${selectedEffort} selected>${formatEffortLabel(selectedEffort)}</option> ` : nothing}
+                                                    `
+                                                  : staticEffortOptions.map(effort => html` <option value=${effort} ?selected=${selectedEffort === effort}>${formatEffortLabel(effort)}</option> `)
+                                              }
+                                            </select>
+                                          </div>
+                                        `
+                                      : nothing
+                                  }
+                                  ${
+                                    showContextSelect
+                                      ? html`
+                                          <div class="tier-field">
+                                            <label class="tier-field-label" for=${`tier-context-${meta.tier}`}>Context Window</label>
+                                            <select
+                                              id=${`tier-context-${meta.tier}`}
+                                              class="tier-context-select"
+                                              data-tier=${meta.tier}
+                                              aria-label="${meta.label} context window"
+                                              .value=${selectedContext}
+                                              @change=${(e: Event) => this.handleTierContextChange(meta.tier, (e.target as HTMLSelectElement).value)}
+                                            >
+                                              <option value="" ?selected=${!selectedContext}>${defaultContextLabel}</option>
+                                              ${copilotContextChoices.map(choice => html` <option value=${choice.value} ?selected=${selectedContext === choice.value}>${formatAcpChoiceLabel(choice)}</option> `)}
+                                              ${selectedContext && !hasSelectedCopilotContext ? html` <option value=${selectedContext} selected>${selectedContext}</option> ` : nothing}
+                                            </select>
+                                          </div>
+                                        `
+                                      : nothing
+                                  }
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        `
+                      : nothing
+                  }
                 </div>
               `
             })}
