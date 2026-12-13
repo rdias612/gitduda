@@ -6,6 +6,7 @@ use tauri::command;
 
 use serde::{Deserialize, Serialize};
 
+use crate::commands::path_utils::validate_path_within_repo;
 use crate::error::{GitdudaError, Result};
 
 /// Result of a copy operation
@@ -188,16 +189,17 @@ pub async fn get_file_path_for_copy(
         return Err(GitdudaError::InvalidPath(path));
     }
 
+    let validated_path = validate_path_within_repo(repo_path, &file_path)?;
+
     let format_enum = FilePathFormat::from(format);
 
     let text = match format_enum {
         FilePathFormat::Relative => file_path,
         FilePathFormat::Absolute => {
-            let full_path = repo_path.join(&file_path);
-            // Canonicalize if possible, otherwise use joined path
-            full_path
+            // Canonicalize if possible, otherwise use validated path
+            validated_path
                 .canonicalize()
-                .unwrap_or(full_path)
+                .unwrap_or(validated_path)
                 .to_string_lossy()
                 .to_string()
         }
