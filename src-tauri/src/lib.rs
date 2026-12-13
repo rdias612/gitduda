@@ -152,6 +152,7 @@ pub fn run() {
         .manage(CancellationRegistry::default())
         .manage(RemoteOpRegistry::default())
         .manage(services::pty::PtyRegistry::default())
+        .manage(services::SystemCliLoginRegistry::default())
         .manage(SharedCommitIndex::default())
         // Offline mode and the remote allowlist, enforced backend-side. The
         // same handle `services::security::global()` hands the guards, so a
@@ -633,6 +634,17 @@ pub fn run() {
             commands::credentials::get_keyring_token,
             commands::credentials::delete_keyring_token,
             commands::credentials::detect_credential_manager,
+            // System Git accounts & global HTTPS credentials
+            commands::system_accounts::list_system_cli_providers,
+            commands::system_accounts::switch_system_cli_account,
+            commands::system_accounts::login_system_cli_with_token,
+            commands::system_accounts::start_system_cli_web_login,
+            commands::system_accounts::cancel_system_cli_login,
+            commands::system_accounts::logout_system_cli_account,
+            commands::system_accounts::get_system_git_credential_overview,
+            commands::system_accounts::inspect_system_git_credential,
+            commands::system_accounts::save_system_git_credential,
+            commands::system_accounts::erase_system_git_credential,
             // GitHub integration
             commands::github::check_github_connection,
             commands::github::detect_github_repo,
