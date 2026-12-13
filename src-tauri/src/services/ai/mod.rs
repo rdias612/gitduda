@@ -19,7 +19,9 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 
 use config::{api_key_account_for, ConfigLoadError, KeyringSecretStore, SecretStore};
-pub use config::{AiConfig, AiTaskRoute, AiTaskTier, ProviderSettings, ZaiBillingMode};
+pub use config::{
+    AiConfig, AiReasoningEffort, AiTaskRoute, AiTaskTier, ProviderSettings, ZaiBillingMode,
+};
 pub use ledger::{AiLedger, AiLedgerEntry, AiPrivacySummary, NewAiLedgerEntry};
 pub use providers::{
     AnthropicProvider, GeminiProvider, GithubCopilotProvider, OllamaProvider,
@@ -123,6 +125,46 @@ pub struct ConflictResolutionSuggestion {
     pub explanation: String,
 }
 
+/// A selectable option value exposed by an ACP provider capability.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcpConfigChoice {
+    pub value: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// Model-specific capabilities reported by an ACP provider.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcpModelCapabilities {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effort_levels: Vec<AcpConfigChoice>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context_tiers: Vec<AcpConfigChoice>,
+}
+
+/// Snapshot of ACP capabilities discovered during probing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcpCapabilitiesSnapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_model: Option<String>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub model_capabilities: HashMap<String, AcpModelCapabilities>,
+}
+
+/// Per-request execution options passed to [`AiProvider`] methods.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AiRequestOptions<'a> {
+    pub model: Option<&'a str>,
+    pub reasoning_effort: Option<AiReasoningEffort>,
+    pub context_tier: Option<&'a str>,
+    pub max_tokens: Option<u32>,
+    pub cwd: Option<&'a std::path::Path>,
+}
+
 /// Information about an AI provider
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -148,6 +190,14 @@ pub struct AiProviderInfo {
     pub endpoint: String,
     pub models: Vec<String>,
     pub selected_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_reasoning_effort: Option<AiReasoningEffort>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_context_tier: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_model: Option<String>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub model_capabilities: HashMap<String, AcpModelCapabilities>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub executable_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -235,6 +285,11 @@ pub trait AiProvider: Send + Sync {
         None
     }
 
+    /// Return cached ACP capabilities without opening sockets or spawning processes.
+    async fn cached_capabilities(&self) -> Option<AcpCapabilitiesSnapshot> {
+        None
+    }
+
     /// Return Copilot CLI availability metadata without requiring an API key.
     async fn cli_status(&self) -> Option<CliProviderStatus> {
         None
@@ -280,6 +335,33 @@ pub trait AiProvider: Send + Sync {
     ) -> Result<String, String> {
         self.generate_text(system_prompt, user_prompt, model, max_tokens)
             .await
+    }
+
+    /// Generate a commit message with full request options.
+    async fn generate_commit_message_with_options(
+        &self,
+        diff: &str,
+        options: AiRequestOptions<'_>,
+    ) -> Result<GeneratedCommitMessage, String> {
+        self.generate_commit_message_in_dir(diff, options.model, options.cwd)
+            .await
+    }
+
+    /// Generate free-form text with full request options.
+    async fn generate_text_with_options(
+        &self,
+        system_prompt: &str,
+        user_prompt: &str,
+        options: AiRequestOptions<'_>,
+    ) -> Result<String, String> {
+        self.generate_text_in_dir(
+            system_prompt,
+            user_prompt,
+            options.model,
+            options.max_tokens,
+            options.cwd,
+        )
+        .await
     }
 }
 
@@ -608,6 +690,15 @@ User request: {query}
 Reflog:
 "#;
 
+/// Resolved provider, model, and execution options for a task tier.
+struct ResolvedAiRoute<'a> {
+    provider: &'a dyn AiProvider,
+    provider_type: AiProviderType,
+    model: Option<String>,
+    reasoning_effort: Option<AiReasoningEffort>,
+    context_tier: Option<String>,
+}
+
 /// Owned probe task for evaluating a provider without holding [`AiService`] locks.
 pub(crate) struct ProviderProbeTask {
     provider_type: AiProviderType,
@@ -620,6 +711,8 @@ pub(crate) struct ProviderProbeTask {
     key_error: Option<String>,
     endpoint: String,
     selected_model: Option<String>,
+    selected_reasoning_effort: Option<AiReasoningEffort>,
+    selected_context_tier: Option<String>,
     executable_path: Option<String>,
     billing_mode: Option<ZaiBillingMode>,
 }
@@ -636,6 +729,15 @@ impl ProviderProbeTask {
                 Some((available, models)) => (true, available, models),
                 None => (false, false, Vec::new()),
             }
+        };
+
+        let (default_model, model_capabilities) = if probed {
+            match self.provider.cached_capabilities().await {
+                Some(snapshot) => (snapshot.default_model, snapshot.model_capabilities),
+                None => (None, HashMap::new()),
+            }
+        } else {
+            (None, HashMap::new())
         };
 
         let cli_status = if self.provider_type == AiProviderType::GithubCopilot {
@@ -667,11 +769,21 @@ impl ProviderProbeTask {
             endpoint: self.endpoint,
             models,
             selected_model: self.selected_model,
+            selected_reasoning_effort: self.selected_reasoning_effort,
+            selected_context_tier: self.selected_context_tier,
+            default_model,
+            model_capabilities,
             executable_path: self.executable_path,
             cli_status,
             billing_mode: self.billing_mode,
         }
     }
+}
+
+fn normalize_optional_string(value: Option<String>) -> Option<String> {
+    value
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 /// AI Service managing providers and configuration
@@ -859,7 +971,15 @@ impl AiService {
     ) -> Result<(), String> {
         self.ensure_config_save_allowed()?;
         match route {
-            Some(r) => {
+            Some(mut r) => {
+                r.model = normalize_optional_string(r.model);
+                r.context_tier = normalize_optional_string(r.context_tier);
+                if r.context_tier.is_some() && r.provider != AiProviderType::GithubCopilot {
+                    return Err(format!(
+                        "Context tier is only supported for GitHub Copilot CLI, not {}",
+                        r.provider.display_name()
+                    ));
+                }
                 self.config.task_routes.insert(tier, r);
             }
             None => {
@@ -951,6 +1071,8 @@ impl AiService {
                 },
                 endpoint: self.endpoint_for(provider_type),
                 selected_model: settings.and_then(|s| s.model.clone()),
+                selected_reasoning_effort: settings.and_then(|s| s.reasoning_effort),
+                selected_context_tier: settings.and_then(|s| s.context_tier.clone()),
                 executable_path: settings.and_then(|s| s.executable_path.clone()),
                 billing_mode: if provider_type == AiProviderType::Zai {
                     Some(settings.and_then(|s| s.billing_mode).unwrap_or_default())
@@ -1078,11 +1200,40 @@ impl AiService {
         model: Option<String>,
     ) -> Result<(), String> {
         self.ensure_config_save_allowed()?;
-        let model = model
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty());
+        let model = normalize_optional_string(model);
         let settings = self.config.providers.entry(provider_type).or_default();
         settings.model = model;
+        self.save_config()
+    }
+
+    /// Set or clear the reasoning effort level for a provider.
+    pub fn set_reasoning_effort(
+        &mut self,
+        provider_type: AiProviderType,
+        effort: Option<AiReasoningEffort>,
+    ) -> Result<(), String> {
+        self.ensure_config_save_allowed()?;
+        let settings = self.config.providers.entry(provider_type).or_default();
+        settings.reasoning_effort = effort;
+        self.save_config()
+    }
+
+    /// Set or clear the context window tier for a provider (GitHub Copilot CLI only).
+    pub fn set_context_tier(
+        &mut self,
+        provider_type: AiProviderType,
+        context_tier: Option<String>,
+    ) -> Result<(), String> {
+        self.ensure_config_save_allowed()?;
+        let context_tier = normalize_optional_string(context_tier);
+        if context_tier.is_some() && provider_type != AiProviderType::GithubCopilot {
+            return Err(format!(
+                "Context tier is only supported for GitHub Copilot CLI, not {}",
+                provider_type.display_name()
+            ));
+        }
+        let settings = self.config.providers.entry(provider_type).or_default();
+        settings.context_tier = context_tier;
         self.save_config()
     }
 
@@ -1225,6 +1376,64 @@ impl AiService {
         self.resolve_provider().await.ok()
     }
 
+    async fn resolve_route_for_tier(
+        &self,
+        tier: AiTaskTier,
+    ) -> Result<ResolvedAiRoute<'_>, String> {
+        if let Some(route) = self.config.task_routes.get(&tier) {
+            let pt = route.provider;
+            if crate::services::security::guard_endpoint(&self.endpoint_for(pt)).is_ok() {
+                if let Some(provider) = self.providers.get(&pt) {
+                    if provider.is_available().await {
+                        let provider_settings = self.config.providers.get(&pt);
+                        let model = route
+                            .model
+                            .clone()
+                            .filter(|m| !m.trim().is_empty())
+                            .or_else(|| {
+                                provider_settings
+                                    .and_then(|s| s.model.clone())
+                                    .filter(|m| !m.trim().is_empty())
+                            });
+                        let reasoning_effort = route
+                            .reasoning_effort
+                            .or_else(|| provider_settings.and_then(|s| s.reasoning_effort));
+                        let context_tier = route
+                            .context_tier
+                            .clone()
+                            .filter(|c| !c.trim().is_empty())
+                            .or_else(|| {
+                                provider_settings
+                                    .and_then(|s| s.context_tier.clone())
+                                    .filter(|c| !c.trim().is_empty())
+                            });
+                        return Ok(ResolvedAiRoute {
+                            provider: provider.as_ref(),
+                            provider_type: pt,
+                            model,
+                            reasoning_effort,
+                            context_tier,
+                        });
+                    }
+                }
+            }
+        }
+
+        let (provider, pt) = self.resolve_provider().await?;
+        let provider_settings = self.config.providers.get(&pt);
+        Ok(ResolvedAiRoute {
+            provider,
+            provider_type: pt,
+            model: provider_settings
+                .and_then(|s| s.model.clone())
+                .filter(|m| !m.trim().is_empty()),
+            reasoning_effort: provider_settings.and_then(|s| s.reasoning_effort),
+            context_tier: provider_settings
+                .and_then(|s| s.context_tier.clone())
+                .filter(|c| !c.trim().is_empty()),
+        })
+    }
+
     /// Resolve the provider and model for a specific [`AiTaskTier`].
     ///
     /// Checks if `config.task_routes` has an override for `tier` whose provider
@@ -1234,27 +1443,8 @@ impl AiService {
         &self,
         tier: AiTaskTier,
     ) -> Result<(&dyn AiProvider, AiProviderType, Option<String>), String> {
-        if let Some(route) = self.config.task_routes.get(&tier) {
-            let pt = route.provider;
-            if crate::services::security::guard_endpoint(&self.endpoint_for(pt)).is_ok() {
-                if let Some(provider) = self.providers.get(&pt) {
-                    if provider.is_available().await {
-                        let model = route
-                            .model
-                            .clone()
-                            .filter(|m| !m.trim().is_empty())
-                            .or_else(|| {
-                                self.config.providers.get(&pt).and_then(|s| s.model.clone())
-                            });
-                        return Ok((provider.as_ref(), pt, model));
-                    }
-                }
-            }
-        }
-
-        let (provider, pt) = self.resolve_provider().await?;
-        let model = self.config.providers.get(&pt).and_then(|s| s.model.clone());
-        Ok((provider, pt, model))
+        let resolved = self.resolve_route_for_tier(tier).await?;
+        Ok((resolved.provider, resolved.provider_type, resolved.model))
     }
 
     /// Return privacy & routing badge information for the active route (or for
@@ -1321,8 +1511,10 @@ impl AiService {
         diff: String,
         cwd: Option<&std::path::Path>,
     ) -> Result<GeneratedCommitMessage, String> {
-        let (provider, provider_type, model_override) =
-            self.resolve_provider_for_tier(AiTaskTier::FastText).await?;
+        let resolved = self.resolve_route_for_tier(AiTaskTier::FastText).await?;
+        let provider = resolved.provider;
+        let provider_type = resolved.provider_type;
+        let model_override = resolved.model;
 
         // Truncate diff if too long
         let truncated_diff = if diff.len() > MAX_DIFF_BYTES {
@@ -1349,12 +1541,16 @@ impl AiService {
             let user_prompt = format!("{custom}\n\nDiff:\n{truncated_diff}");
             let start = std::time::Instant::now();
             let raw_result = provider
-                .generate_text_in_dir(
+                .generate_text_with_options(
                     "You are a helpful assistant that generates concise git commit messages.",
                     &user_prompt,
-                    model_override.as_deref(),
-                    Some(1000),
-                    cwd,
+                    AiRequestOptions {
+                        model: model_override.as_deref(),
+                        reasoning_effort: resolved.reasoning_effort,
+                        context_tier: resolved.context_tier.as_deref(),
+                        max_tokens: Some(1000),
+                        cwd,
+                    },
                 )
                 .await
                 .and_then(|text| parse_commit_message_text(&text));
@@ -1366,7 +1562,16 @@ impl AiService {
             let full_prompt = format!("{COMMIT_MESSAGE_PROMPT}{truncated_diff}");
             let start = std::time::Instant::now();
             let msg_result = provider
-                .generate_commit_message_in_dir(&truncated_diff, model_override.as_deref(), cwd)
+                .generate_commit_message_with_options(
+                    &truncated_diff,
+                    AiRequestOptions {
+                        model: model_override.as_deref(),
+                        reasoning_effort: resolved.reasoning_effort,
+                        context_tier: resolved.context_tier.as_deref(),
+                        max_tokens: None,
+                        cwd,
+                    },
+                )
                 .await;
             (
                 full_prompt,
@@ -1453,8 +1658,10 @@ impl AiService {
         max_tokens: Option<u32>,
         cwd: Option<&std::path::Path>,
     ) -> Result<String, String> {
-        let (provider, provider_type, model_override) =
-            self.resolve_provider_for_tier(tier).await?;
+        let resolved = self.resolve_route_for_tier(tier).await?;
+        let provider = resolved.provider;
+        let provider_type = resolved.provider_type;
+        let model_override = resolved.model;
 
         let model_name = model_override
             .clone()
@@ -1469,12 +1676,16 @@ impl AiService {
         let start = std::time::Instant::now();
 
         let result = provider
-            .generate_text_in_dir(
+            .generate_text_with_options(
                 system_prompt,
                 user_prompt,
-                model_override.as_deref(),
-                max_tokens,
-                cwd,
+                AiRequestOptions {
+                    model: model_override.as_deref(),
+                    reasoning_effort: resolved.reasoning_effort,
+                    context_tier: resolved.context_tier.as_deref(),
+                    max_tokens,
+                    cwd,
+                },
             )
             .await;
 
@@ -2094,6 +2305,8 @@ rl.on('line', (line) => {
                 Some(AiTaskRoute {
                     provider: AiProviderType::GoogleGemini,
                     model: Some("gemini-2.5-flash".to_string()),
+                    reasoning_effort: None,
+                    context_tier: None,
                 }),
             )
             .unwrap();
@@ -2119,6 +2332,8 @@ rl.on('line', (line) => {
                 Some(AiTaskRoute {
                     provider: AiProviderType::OpenAi, // no API key configured
                     model: None,
+                    reasoning_effort: None,
+                    context_tier: None,
                 }),
             )
             .unwrap();
@@ -2288,6 +2503,8 @@ rl.on('line', (line) => {
                 Some(AiTaskRoute {
                     provider: AiProviderType::GithubCopilot,
                     model: None,
+                    reasoning_effort: None,
+                    context_tier: None,
                 }),
             )
             .unwrap();
@@ -2603,6 +2820,8 @@ rl.on('line', (line) => {
                     Some(AiTaskRoute {
                         provider: AiProviderType::Ollama,
                         model: None,
+                        reasoning_effort: None,
+                        context_tier: None,
                     })
                 )
                 .is_err());
@@ -2982,6 +3201,8 @@ rl.on('line', (line) => {
                     Some(AiTaskRoute {
                         provider: AiProviderType::Zai,
                         model: Some("glm-5.3-flash".to_string()),
+                        reasoning_effort: None,
+                        context_tier: None,
                     }),
                 )
                 .unwrap();
@@ -3021,6 +3242,344 @@ rl.on('line', (line) => {
             assert!(!entries[0].is_local);
             assert_eq!(entries[1].provider_type, AiProviderType::Deepseek);
             assert!(!entries[1].is_local);
+        }
+
+        #[tokio::test]
+        async fn context_tier_rejected_outside_copilot_and_normalized() {
+            let _policy = no_policy();
+            let dir = tempfile::tempdir().unwrap();
+            let store = Arc::new(MemorySecretStore::default());
+            let mut service = store_service(&dir, &store);
+
+            // Reject non-empty context_tier on non-Copilot provider
+            let err = service
+                .set_context_tier(AiProviderType::OpenAi, Some("1m".to_string()))
+                .unwrap_err();
+            assert!(err.contains("GitHub Copilot CLI"));
+
+            // Whitespace normalizes to None and succeeds even on non-Copilot
+            service
+                .set_context_tier(AiProviderType::OpenAi, Some("   ".to_string()))
+                .unwrap();
+            assert!(service
+                .config
+                .providers
+                .get(&AiProviderType::OpenAi)
+                .and_then(|s| s.context_tier.as_ref())
+                .is_none());
+
+            // Copilot accepts and trims context_tier, and reasoning_effort persists
+            service
+                .set_context_tier(AiProviderType::GithubCopilot, Some("  200k  ".to_string()))
+                .unwrap();
+            service
+                .set_reasoning_effort(
+                    AiProviderType::GithubCopilot,
+                    Some(AiReasoningEffort::Xhigh),
+                )
+                .unwrap();
+
+            let loaded = AiConfig::load_with(dir.path(), store.as_ref()).unwrap();
+            let copilot = &loaded.providers[&AiProviderType::GithubCopilot];
+            assert_eq!(copilot.context_tier.as_deref(), Some("200k"));
+            assert_eq!(copilot.reasoning_effort, Some(AiReasoningEffort::Xhigh));
+
+            // set_task_route also rejects context_tier for non-Copilot providers
+            let route_err = service
+                .set_task_route(
+                    AiTaskTier::CodeReview,
+                    Some(AiTaskRoute {
+                        provider: AiProviderType::Anthropic,
+                        model: Some("  claude-sonnet-4.6  ".to_string()),
+                        reasoning_effort: Some(AiReasoningEffort::High),
+                        context_tier: Some("1m".to_string()),
+                    }),
+                )
+                .unwrap_err();
+            assert!(route_err.contains("GitHub Copilot CLI"));
+            assert!(!service
+                .config
+                .task_routes
+                .contains_key(&AiTaskTier::CodeReview));
+
+            // set_task_route normalizes whitespace model/context_tier and accepts Copilot context_tier
+            service
+                .set_task_route(
+                    AiTaskTier::CodeReview,
+                    Some(AiTaskRoute {
+                        provider: AiProviderType::Anthropic,
+                        model: Some("   ".to_string()),
+                        reasoning_effort: Some(AiReasoningEffort::Medium),
+                        context_tier: Some("   ".to_string()),
+                    }),
+                )
+                .unwrap();
+            let saved_route = &service.config.task_routes[&AiTaskTier::CodeReview];
+            assert_eq!(saved_route.model, None);
+            assert_eq!(saved_route.context_tier, None);
+            assert_eq!(
+                saved_route.reasoning_effort,
+                Some(AiReasoningEffort::Medium)
+            );
+
+            service
+                .set_task_route(
+                    AiTaskTier::ReasoningMerge,
+                    Some(AiTaskRoute {
+                        provider: AiProviderType::GithubCopilot,
+                        model: Some("  gpt-5  ".to_string()),
+                        reasoning_effort: Some(AiReasoningEffort::High),
+                        context_tier: Some("  1m  ".to_string()),
+                    }),
+                )
+                .unwrap();
+            let copilot_route = &service.config.task_routes[&AiTaskTier::ReasoningMerge];
+            assert_eq!(copilot_route.model.as_deref(), Some("gpt-5"));
+            assert_eq!(copilot_route.context_tier.as_deref(), Some("1m"));
+        }
+
+        #[tokio::test]
+        async fn route_precedence_and_options_forwarding() {
+            #[derive(Debug, Default, Clone, PartialEq, Eq)]
+            struct CapturedCall {
+                kind: &'static str,
+                model: Option<String>,
+                reasoning_effort: Option<AiReasoningEffort>,
+                context_tier: Option<String>,
+                max_tokens: Option<u32>,
+            }
+
+            struct RecordingCopilotStub {
+                calls: Arc<std::sync::Mutex<Vec<CapturedCall>>>,
+                has_cached_probe: bool,
+            }
+
+            #[async_trait]
+            impl AiProvider for RecordingCopilotStub {
+                fn provider_type(&self) -> AiProviderType {
+                    AiProviderType::GithubCopilot
+                }
+                fn name(&self) -> &str {
+                    "GitHub Copilot CLI"
+                }
+                async fn is_available(&self) -> bool {
+                    true
+                }
+                async fn list_models(&self) -> Result<Vec<String>, String> {
+                    Ok(vec!["gpt-5".to_string(), "claude-sonnet-4.6".to_string()])
+                }
+                async fn cached_probe(&self) -> Option<(bool, Vec<String>)> {
+                    if self.has_cached_probe {
+                        Some((true, vec!["gpt-5".to_string()]))
+                    } else {
+                        None
+                    }
+                }
+                async fn cached_capabilities(&self) -> Option<AcpCapabilitiesSnapshot> {
+                    let mut caps = HashMap::new();
+                    caps.insert(
+                        "gpt-5".to_string(),
+                        AcpModelCapabilities {
+                            effort_levels: vec![AcpConfigChoice {
+                                value: "high".to_string(),
+                                name: "High".to_string(),
+                                description: None,
+                            }],
+                            context_tiers: vec![AcpConfigChoice {
+                                value: "1m".to_string(),
+                                name: "1M".to_string(),
+                                description: None,
+                            }],
+                        },
+                    );
+                    Some(AcpCapabilitiesSnapshot {
+                        default_model: Some("gpt-5".to_string()),
+                        model_capabilities: caps,
+                    })
+                }
+                async fn generate_commit_message(
+                    &self,
+                    _diff: &str,
+                    _model: Option<&str>,
+                ) -> Result<GeneratedCommitMessage, String> {
+                    unreachable!("expected generate_commit_message_with_options")
+                }
+                async fn generate_text(
+                    &self,
+                    _system_prompt: &str,
+                    _user_prompt: &str,
+                    _model: Option<&str>,
+                    _max_tokens: Option<u32>,
+                ) -> Result<String, String> {
+                    unreachable!("expected generate_text_with_options")
+                }
+                async fn generate_commit_message_with_options(
+                    &self,
+                    _diff: &str,
+                    options: AiRequestOptions<'_>,
+                ) -> Result<GeneratedCommitMessage, String> {
+                    self.calls.lock().unwrap().push(CapturedCall {
+                        kind: "commit",
+                        model: options.model.map(str::to_string),
+                        reasoning_effort: options.reasoning_effort,
+                        context_tier: options.context_tier.map(str::to_string),
+                        max_tokens: options.max_tokens,
+                    });
+                    Ok(GeneratedCommitMessage {
+                        summary: "feat: routed".to_string(),
+                        body: None,
+                    })
+                }
+                async fn generate_text_with_options(
+                    &self,
+                    _system_prompt: &str,
+                    _user_prompt: &str,
+                    options: AiRequestOptions<'_>,
+                ) -> Result<String, String> {
+                    self.calls.lock().unwrap().push(CapturedCall {
+                        kind: "text",
+                        model: options.model.map(str::to_string),
+                        reasoning_effort: options.reasoning_effort,
+                        context_tier: options.context_tier.map(str::to_string),
+                        max_tokens: options.max_tokens,
+                    });
+                    Ok("routed text".to_string())
+                }
+            }
+
+            let _policy = no_policy();
+            let dir = tempfile::tempdir().unwrap();
+            let store = Arc::new(MemorySecretStore::default());
+            let mut service = store_service(&dir, &store);
+            let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+
+            service.providers.insert(
+                AiProviderType::GithubCopilot,
+                Arc::new(RecordingCopilotStub {
+                    calls: Arc::clone(&calls),
+                    has_cached_probe: true,
+                }),
+            );
+            service
+                .set_active_provider(AiProviderType::GithubCopilot)
+                .unwrap();
+            service
+                .set_model(AiProviderType::GithubCopilot, Some("gpt-5".to_string()))
+                .unwrap();
+            service
+                .set_reasoning_effort(AiProviderType::GithubCopilot, Some(AiReasoningEffort::Low))
+                .unwrap();
+            service
+                .set_context_tier(AiProviderType::GithubCopilot, Some("200k".to_string()))
+                .unwrap();
+
+            // Route overrides model + reasoning_effort, falls back to provider for context_tier
+            service
+                .set_task_route(
+                    AiTaskTier::CodeReview,
+                    Some(AiTaskRoute {
+                        provider: AiProviderType::GithubCopilot,
+                        model: Some("claude-sonnet-4.6".to_string()),
+                        reasoning_effort: Some(AiReasoningEffort::Max),
+                        context_tier: None,
+                    }),
+                )
+                .unwrap();
+
+            let resolved_fast = service
+                .resolve_route_for_tier(AiTaskTier::FastText)
+                .await
+                .unwrap();
+            assert_eq!(resolved_fast.model.as_deref(), Some("gpt-5"));
+            assert_eq!(resolved_fast.reasoning_effort, Some(AiReasoningEffort::Low));
+            assert_eq!(resolved_fast.context_tier.as_deref(), Some("200k"));
+
+            let resolved_review = service
+                .resolve_route_for_tier(AiTaskTier::CodeReview)
+                .await
+                .unwrap();
+            assert_eq!(resolved_review.model.as_deref(), Some("claude-sonnet-4.6"));
+            assert_eq!(
+                resolved_review.reasoning_effort,
+                Some(AiReasoningEffort::Max)
+            );
+            assert_eq!(resolved_review.context_tier.as_deref(), Some("200k"));
+
+            service
+                .generate_commit_message("diff --git a/a b/a".to_string())
+                .await
+                .unwrap();
+            service
+                .generate_text_for_feature(
+                    "code_review",
+                    AiTaskTier::CodeReview,
+                    "sys",
+                    "user",
+                    Some(256),
+                )
+                .await
+                .unwrap();
+
+            let recorded = calls.lock().unwrap().clone();
+            assert_eq!(
+                recorded,
+                vec![
+                    CapturedCall {
+                        kind: "commit",
+                        model: Some("gpt-5".to_string()),
+                        reasoning_effort: Some(AiReasoningEffort::Low),
+                        context_tier: Some("200k".to_string()),
+                        max_tokens: None,
+                    },
+                    CapturedCall {
+                        kind: "text",
+                        model: Some("claude-sonnet-4.6".to_string()),
+                        reasoning_effort: Some(AiReasoningEffort::Max),
+                        context_tier: Some("200k".to_string()),
+                        max_tokens: Some(256),
+                    },
+                ]
+            );
+
+            // Snapshot populates capabilities when cached_probe returns Some(...)
+            let snapshot = service.get_providers_snapshot().await;
+            let copilot_snap = snapshot
+                .iter()
+                .find(|p| p.provider_type == AiProviderType::GithubCopilot)
+                .unwrap();
+            assert!(copilot_snap.probed);
+            assert_eq!(
+                copilot_snap.selected_reasoning_effort,
+                Some(AiReasoningEffort::Low)
+            );
+            assert_eq!(copilot_snap.selected_context_tier.as_deref(), Some("200k"));
+            assert_eq!(copilot_snap.default_model.as_deref(), Some("gpt-5"));
+            assert!(copilot_snap.model_capabilities.contains_key("gpt-5"));
+
+            // Unprobed snapshot leaves default_model and model_capabilities empty
+            service.providers.insert(
+                AiProviderType::GithubCopilot,
+                Arc::new(RecordingCopilotStub {
+                    calls: Arc::clone(&calls),
+                    has_cached_probe: false,
+                }),
+            );
+            let unprobed = service.get_providers_snapshot().await;
+            let copilot_unprobed = unprobed
+                .iter()
+                .find(|p| p.provider_type == AiProviderType::GithubCopilot)
+                .unwrap();
+            assert!(!copilot_unprobed.probed);
+            assert_eq!(copilot_unprobed.default_model, None);
+            assert!(copilot_unprobed.model_capabilities.is_empty());
+            assert_eq!(
+                copilot_unprobed.selected_reasoning_effort,
+                Some(AiReasoningEffort::Low)
+            );
+            assert_eq!(
+                copilot_unprobed.selected_context_tier.as_deref(),
+                Some("200k")
+            );
         }
     }
 }

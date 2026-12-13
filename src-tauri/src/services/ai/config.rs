@@ -110,6 +110,19 @@ impl std::fmt::Display for ConfigLoadError {
     }
 }
 
+/// Reasoning effort level for AI providers that support configurable thinking budgets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AiReasoningEffort {
+    None,
+    Minimal,
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
+}
+
 /// Settings for a single provider
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -125,6 +138,14 @@ pub struct ProviderSettings {
     /// Selected model for this provider
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+
+    /// Reasoning effort level for this provider
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<AiReasoningEffort>,
+
+    /// Context window tier for this provider (GitHub Copilot CLI only)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_tier: Option<String>,
 
     /// Optional custom Copilot CLI executable path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -170,6 +191,10 @@ pub struct AiTaskRoute {
     pub provider: AiProviderType,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<AiReasoningEffort>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_tier: Option<String>,
 }
 
 /// Complete AI configuration
@@ -322,11 +347,8 @@ pub(crate) mod tests {
             AiProviderType::Ollama,
             ProviderSettings {
                 enabled: true,
-                endpoint: None,
                 model: Some("llama3.2".to_string()),
-                api_key: None,
-                executable_path: None,
-                billing_mode: None,
+                ..Default::default()
             },
         );
 
@@ -372,6 +394,8 @@ pub(crate) mod tests {
             AiTaskRoute {
                 provider: AiProviderType::Ollama,
                 model: None,
+                reasoning_effort: None,
+                context_tier: None,
             },
         );
         config.task_routes.insert(
@@ -379,6 +403,8 @@ pub(crate) mod tests {
             AiTaskRoute {
                 provider: AiProviderType::Anthropic,
                 model: Some("claude-sonnet-4-5".to_string()),
+                reasoning_effort: None,
+                context_tier: None,
             },
         );
 
@@ -390,6 +416,8 @@ pub(crate) mod tests {
             Some(&AiTaskRoute {
                 provider: AiProviderType::Ollama,
                 model: None,
+                reasoning_effort: None,
+                context_tier: None,
             })
         );
         assert_eq!(
@@ -397,6 +425,8 @@ pub(crate) mod tests {
             Some(&AiTaskRoute {
                 provider: AiProviderType::Anthropic,
                 model: Some("claude-sonnet-4-5".to_string()),
+                reasoning_effort: None,
+                context_tier: None,
             })
         );
 
@@ -405,6 +435,96 @@ pub(crate) mod tests {
         let legacy: AiConfig = serde_json::from_str(legacy_json).unwrap();
         assert_eq!(legacy.active_provider, Some(AiProviderType::Ollama));
         assert!(legacy.task_routes.is_empty());
+    }
+
+    #[test]
+    fn test_reasoning_effort_and_context_tier_backwards_compat_and_roundtrip() {
+        let variants = [
+            (AiReasoningEffort::None, "\"none\""),
+            (AiReasoningEffort::Minimal, "\"minimal\""),
+            (AiReasoningEffort::Low, "\"low\""),
+            (AiReasoningEffort::Medium, "\"medium\""),
+            (AiReasoningEffort::High, "\"high\""),
+            (AiReasoningEffort::Xhigh, "\"xhigh\""),
+            (AiReasoningEffort::Max, "\"max\""),
+        ];
+        for (variant, expected_json) in variants {
+            assert_eq!(serde_json::to_string(&variant).unwrap(), expected_json);
+            let parsed: AiReasoningEffort = serde_json::from_str(expected_json).unwrap();
+            assert_eq!(parsed, variant);
+        }
+
+        // Legacy JSON without reasoningEffort or contextTier deserializes cleanly
+        let legacy_json = r#"{
+            "activeProvider": "github_copilot",
+            "providers": {
+                "github_copilot": { "enabled": true, "model": "gpt-5" }
+            },
+            "taskRoutes": {
+                "code_review": { "provider": "github_copilot", "model": "claude-sonnet-4.6" }
+            }
+        }"#;
+        let legacy: AiConfig = serde_json::from_str(legacy_json).unwrap();
+        let copilot = &legacy.providers[&AiProviderType::GithubCopilot];
+        assert_eq!(copilot.reasoning_effort, None);
+        assert_eq!(copilot.context_tier, None);
+        let route = &legacy.task_routes[&AiTaskTier::CodeReview];
+        assert_eq!(route.reasoning_effort, None);
+        assert_eq!(route.context_tier, None);
+
+        // Round-trip serialization omits None fields and preserves populated ones
+        let temp_dir = TempDir::new().unwrap();
+        let mut config = AiConfig::default();
+        config.providers.insert(
+            AiProviderType::GithubCopilot,
+            ProviderSettings {
+                enabled: true,
+                model: Some("gpt-5".to_string()),
+                reasoning_effort: Some(AiReasoningEffort::Xhigh),
+                context_tier: Some("1m".to_string()),
+                ..Default::default()
+            },
+        );
+        config.task_routes.insert(
+            AiTaskTier::ReasoningMerge,
+            AiTaskRoute {
+                provider: AiProviderType::GithubCopilot,
+                model: None,
+                reasoning_effort: Some(AiReasoningEffort::High),
+                context_tier: Some("200k".to_string()),
+            },
+        );
+        config.task_routes.insert(
+            AiTaskTier::FastText,
+            AiTaskRoute {
+                provider: AiProviderType::Ollama,
+                model: Some("llama3.2".to_string()),
+                reasoning_effort: None,
+                context_tier: None,
+            },
+        );
+        config.save(temp_dir.path()).unwrap();
+
+        let raw = std::fs::read_to_string(temp_dir.path().join(CONFIG_FILE)).unwrap();
+        assert!(raw.contains("\"reasoningEffort\": \"xhigh\""));
+        assert!(raw.contains("\"contextTier\": \"1m\""));
+
+        let loaded = AiConfig::load(temp_dir.path()).unwrap();
+        let loaded_copilot = &loaded.providers[&AiProviderType::GithubCopilot];
+        assert_eq!(
+            loaded_copilot.reasoning_effort,
+            Some(AiReasoningEffort::Xhigh)
+        );
+        assert_eq!(loaded_copilot.context_tier.as_deref(), Some("1m"));
+        assert_eq!(
+            loaded.task_routes.get(&AiTaskTier::ReasoningMerge),
+            Some(&AiTaskRoute {
+                provider: AiProviderType::GithubCopilot,
+                model: None,
+                reasoning_effort: Some(AiReasoningEffort::High),
+                context_tier: Some("200k".to_string()),
+            })
+        );
     }
 
     use std::sync::Mutex;

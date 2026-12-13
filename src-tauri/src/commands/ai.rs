@@ -5,13 +5,14 @@
 use crate::error::{GitdudaError, Result};
 use crate::services::ai::mcp_client::{self, SharedExternalServers};
 use crate::services::ai::{
-    AiCommitPromptInfo, AiLedgerEntry, AiPrivacySummary, AiProviderInfo, AiProviderType, AiService,
-    AiState, AiTaskRoute, AiTaskTier, AiUnavailable, AnalysisFinding, CommitSplitSuggestion,
-    ConflictExplanation, ConflictResolutionSuggestion, FindingCategory, GeneratedChangelog,
-    GeneratedCommitMessage, GeneratedPrDescription, ReflogMatch, RiskLevel, Severity,
-    StagedAnalysis, ZaiBillingMode, CHANGELOG_PROMPT, COMMIT_SPLIT_PROMPT, CONFLICT_EXPLAIN_PROMPT,
-    CONFLICT_RESOLUTION_PROMPT, MAX_CHANGELOG_BYTES, MAX_CONFLICT_CONTEXT_BYTES, MAX_DIFF_BYTES,
-    PR_DESCRIPTION_PROMPT, RECOMPOSE_PROMPT, REFLOG_MATCH_PROMPT, VIBE_CHECK_PROMPT,
+    AiCommitPromptInfo, AiLedgerEntry, AiPrivacySummary, AiProviderInfo, AiProviderType,
+    AiReasoningEffort, AiService, AiState, AiTaskRoute, AiTaskTier, AiUnavailable, AnalysisFinding,
+    CommitSplitSuggestion, ConflictExplanation, ConflictResolutionSuggestion, FindingCategory,
+    GeneratedChangelog, GeneratedCommitMessage, GeneratedPrDescription, ReflogMatch, RiskLevel,
+    Severity, StagedAnalysis, ZaiBillingMode, CHANGELOG_PROMPT, COMMIT_SPLIT_PROMPT,
+    CONFLICT_EXPLAIN_PROMPT, CONFLICT_RESOLUTION_PROMPT, MAX_CHANGELOG_BYTES,
+    MAX_CONFLICT_CONTEXT_BYTES, MAX_DIFF_BYTES, PR_DESCRIPTION_PROMPT, RECOMPOSE_PROMPT,
+    REFLOG_MATCH_PROMPT, VIBE_CHECK_PROMPT,
 };
 use std::collections::HashMap;
 use tauri::{command, State};
@@ -103,6 +104,32 @@ pub async fn set_ai_model(
     let mut service = state.write().await;
     service
         .set_model(provider_type, model)
+        .map_err(GitdudaError::OperationFailed)
+}
+
+/// Set or clear the reasoning effort level for a provider
+#[command]
+pub async fn set_ai_reasoning_effort(
+    state: State<'_, AiState>,
+    provider_type: AiProviderType,
+    effort: Option<AiReasoningEffort>,
+) -> Result<()> {
+    let mut service = state.write().await;
+    service
+        .set_reasoning_effort(provider_type, effort)
+        .map_err(GitdudaError::OperationFailed)
+}
+
+/// Set or clear the context window tier for a provider
+#[command]
+pub async fn set_ai_context_tier(
+    state: State<'_, AiState>,
+    provider_type: AiProviderType,
+    context_tier: Option<String>,
+) -> Result<()> {
+    let mut service = state.write().await;
+    service
+        .set_context_tier(provider_type, context_tier)
         .map_err(GitdudaError::OperationFailed)
 }
 
