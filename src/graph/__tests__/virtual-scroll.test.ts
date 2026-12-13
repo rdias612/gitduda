@@ -488,3 +488,84 @@ describe('VirtualScrollManager bounded graph column', () => {
     })
   })
 })
+
+describe('VirtualScrollManager horizontal paddingX', () => {
+  const ROW_HEIGHT = 22
+  const LANE_WIDTH = 14
+  const PADDING_Y = 20
+  const PADDING_X = 8
+
+  function makeSeparatePaddingManager(paddingX?: number): VirtualScrollManager {
+    const manager = new VirtualScrollManager({
+      rowHeight: ROW_HEIGHT,
+      laneWidth: LANE_WIDTH,
+      padding: PADDING_Y,
+      paddingX,
+      overscanRows: 2,
+    })
+    manager.setLayout(assignLanes(makeChain(10)))
+    return manager
+  }
+
+  it('uses paddingX for horizontal size and padding for vertical size', () => {
+    const manager = makeSeparatePaddingManager(PADDING_X)
+    expect(manager.getContentSize()).to.deep.equal({
+      width: 1 * LANE_WIDTH + PADDING_X * 2,
+      height: 10 * ROW_HEIGHT + PADDING_Y * 2,
+    })
+  })
+
+  it('falls back to padding for both axes when paddingX is omitted', () => {
+    const manager = makeSeparatePaddingManager()
+    expect(manager.getContentSize()).to.deep.equal({
+      width: 1 * LANE_WIDTH + PADDING_Y * 2,
+      height: 10 * ROW_HEIGHT + PADDING_Y * 2,
+    })
+
+    const data = manager.getRenderData({
+      scrollTop: 5,
+      scrollLeft: 0,
+      width: 800,
+      height: 200,
+    })
+    expect(data.offsetX).to.equal(PADDING_Y)
+    expect(data.offsetY).to.equal(PADDING_Y - 5)
+  })
+
+  it('reports offsetX from paddingX and offsetY from padding in getRenderData', () => {
+    const manager = makeSeparatePaddingManager(PADDING_X)
+    const data = manager.getRenderData({
+      scrollTop: 12,
+      scrollLeft: 4,
+      width: 800,
+      height: 200,
+    })
+
+    expect(data.offsetX).to.equal(PADDING_X)
+    expect(data.offsetY).to.equal(PADDING_Y - 12)
+  })
+
+  it('converts between screen and graph coordinates using paddingX horizontally and padding vertically', () => {
+    const manager = makeSeparatePaddingManager(PADDING_X)
+    const viewport: Viewport = {
+      scrollTop: 44,
+      scrollLeft: 10,
+      width: 800,
+      height: 200,
+    }
+
+    const screen = manager.graphToScreen(3, 2, viewport)
+    expect(screen).to.deep.equal({
+      x: 2 * LANE_WIDTH + PADDING_X - 10,
+      y: 3 * ROW_HEIGHT + PADDING_Y - 44,
+    })
+
+    const graph = manager.screenToGraph(screen.x, screen.y, viewport)
+    expect(graph).to.deep.equal({
+      row: 3,
+      lane: 2,
+      x: 2 * LANE_WIDTH,
+      y: 3 * ROW_HEIGHT,
+    })
+  })
+})

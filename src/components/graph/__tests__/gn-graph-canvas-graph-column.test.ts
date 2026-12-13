@@ -1,7 +1,8 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
-import type { GraphColumnLayout } from '../../../graph/graph-column.ts'
+import { DEFAULT_VISIBLE_LANES, graphLaneOriginX, laneScreenX, MIN_VISIBLE_LANES, type GraphColumnLayout } from '../../../graph/graph-column.ts'
 import type { HitTestResult } from '../../../graph/spatial-index.ts'
+import { settingsStore } from '../../../stores/settings.store.ts'
 import type { Commit, RefsByCommit } from '../../../types/git.types.ts'
 import '../gn-graph-canvas.ts'
 import { clearGraphCacheForTests, type GnGraphCanvas } from '../gn-graph-canvas.ts'
@@ -32,10 +33,13 @@ const COLUMN_STORAGE_KEY = 'gitduda-graph-columns'
 const BRANCH_COUNT = 80
 
 type Internals = {
-  layout: { maxLane: number } | null
+  layout: { maxLane: number; nodes: Map<string, { oid: string; row: number; lane: number }> } | null
   LANE_WIDTH: number
+  ROW_HEIGHT: number
   PADDING: number
+  LEFT_PADDING: number
   HEADER_HEIGHT: number
+  refsColumnWidth: number
   graphColumnWidth: number | null
   scrollState: { getScroll(): { scrollTop: number; scrollLeft: number } }
   spatialIndex: { hitTest(x: number, y: number): HitTestResult }
@@ -43,6 +47,8 @@ type Internals = {
   getGraphColumn(): GraphColumnLayout | null
   getResizeHandlePositions(): { graphEnd: number; refsEnd: number; statsStart: number } | null
   hitTest(e: MouseEvent): HitTestResult
+  exportAsImage(): Promise<void>
+  exportAsSvg(): void
   canvasEl: HTMLCanvasElement
   hscrollEl?: HTMLDivElement
   selectedNode: { oid: string } | null
@@ -137,11 +143,16 @@ function wheel(canvas: HTMLCanvasElement, init: WheelEventInit): void {
 describe('gn-graph-canvas graph column', () => {
   beforeEach(() => {
     clearGraphCacheForTests()
+    settingsStore.getState().setShowHashColumn(false)
     try {
       localStorage.removeItem(COLUMN_STORAGE_KEY)
     } catch {
       // Ignore
     }
+  })
+
+  afterEach(() => {
+    settingsStore.getState().setShowHashColumn(false)
   })
 
   describe('with more lanes than fit', () => {
@@ -161,6 +172,8 @@ describe('gn-graph-canvas graph column', () => {
 
     it('bounds the column so the text columns stay on the canvas', () => {
       const canvasWidth = internals.canvasEl.width / (window.devicePixelRatio || 1)
+      expect(column.left).to.equal(internals.LEFT_PADDING)
+      expect(column.width).to.equal(DEFAULT_VISIBLE_LANES * internals.LANE_WIDTH)
       expect(column.fullLaneWidth).to.be.greaterThan(canvasWidth)
       expect(column.width).to.be.lessThan(canvasWidth / 2)
 
@@ -341,19 +354,163 @@ describe('gn-graph-canvas graph column', () => {
   })
 
   describe('with lanes that fit', () => {
-    it('renders no horizontal scrollbar and hugs the lanes', async () => {
+    it('renders no horizontal scrollbar and keeps minimum width on narrow graphs', async () => {
       setupMocks(NARROW)
       const { el, internals } = await renderCanvas()
 
       const column = internals.getGraphColumn()!
+      expect(column.left).to.equal(internals.LEFT_PADDING)
       expect(column.maxScrollLeft).to.equal(0)
-      expect(column.width).to.equal(column.fullLaneWidth)
+      expect(column.width).to.equal(MIN_VISIBLE_LANES * internals.LANE_WIDTH)
       expect(el.shadowRoot!.querySelector('.hscroll-container')).to.be.null
 
       // Sideways input is a no-op
       wheel(internals.canvasEl, { deltaX: -100 })
       internals.canvasEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', cancelable: true }))
       expect(internals.scrollState.getScroll().scrollLeft).to.equal(0)
+    })
+
+    it('hit-tests centered single-lane nodes at their centered SpatialIndex coordinate', async () => {
+      setupMocks(NARROW)
+      const { internals } = await renderCanvas()
+
+      const column = internals.getGraphColumn()!
+      const laneX = laneScreenX(column, internals.LANE_WIDTH, 0, 0, 0)
+      expect(laneX).to.equal(internals.LEFT_PADDING + (MIN_VISIBLE_LANES * internals.LANE_WIDTH) / 2)
+
+      // SpatialIndex agrees with the centered lane X and does not hit at the left edge
+      const directHit = internals.spatialIndex.hitTest(laneX, internals.PADDING)
+      expect(directHit.type).to.equal('node')
+      expect(directHit.node?.row).to.equal(0)
+      expect(internals.spatialIndex.hitTest(internals.LEFT_PADDING, internals.PADDING).type).to.equal('none')
+
+      const rect = internals.canvasEl.getBoundingClientRect()
+      const mouseHit = internals.hitTest(
+        new MouseEvent('mousemove', {
+          clientX: rect.left + laneX,
+          clientY: rect.top + internals.HEADER_HEIGHT + internals.PADDING,
+        }),
+      )
+      expect(mouseHit.type).to.equal('node')
+      expect(mouseHit.node?.row).to.equal(0)
+    })
+
+    it('hit-tests centered two-lane graphs (maxLane = 1) using graphLaneOriginX', async () => {
+      const twoLaneCommits: Commit[] = [
+        makeCommit({ oid: 'c'.repeat(40), shortId: 'ccccccc', summary: 'Tip 1', timestamp: 1700002000, parentIds: [ROOT.oid] }),
+        makeCommit({ oid: 'd'.repeat(40), shortId: 'ddddddd', summary: 'Tip 2', timestamp: 1700001000, parentIds: [ROOT.oid] }),
+        ROOT,
+      ]
+      const twoLaneRefs: RefsByCommit = {
+        ['c'.repeat(40)]: [{ name: 'refs/heads/main', shorthand: 'main', refType: 'localBranch', isHead: true }],
+        ['d'.repeat(40)]: [{ name: 'refs/heads/side', shorthand: 'side', refType: 'localBranch', isHead: false }],
+      }
+      setupMocks(twoLaneCommits, twoLaneRefs)
+      const { internals } = await renderCanvas()
+
+      expect(internals.layout!.maxLane).to.equal(1)
+      const column = internals.getGraphColumn()!
+      expect(graphLaneOriginX(column)).to.equal(internals.LEFT_PADDING + (MIN_VISIBLE_LANES * internals.LANE_WIDTH - 2 * internals.LANE_WIDTH) / 2)
+
+      for (const node of internals.layout!.nodes.values()) {
+        const expectedX = laneScreenX(column, internals.LANE_WIDTH, 1, node.lane, 0)
+        const expectedY = internals.PADDING + node.row * internals.ROW_HEIGHT
+        const hit = internals.spatialIndex.hitTest(expectedX, expectedY)
+        expect(hit.type).to.equal('node')
+        expect(hit.node?.oid).to.equal(node.oid)
+      }
+    })
+  })
+
+  describe('export with compact layout and HASH column', () => {
+    it('exportAsImage renders 5-8 lane graphs completely without clipping hidden lanes', async () => {
+      const laneCount = 6
+      const branchCommits: Commit[] = []
+      const branchRefs: RefsByCommit = {}
+      for (let i = 0; i < laneCount; i++) {
+        const oid = (i + 1).toString(16).padStart(40, 'b')
+        branchCommits.push(
+          makeCommit({
+            oid,
+            shortId: oid.slice(0, 7),
+            summary: `Branch ${i}`,
+            timestamp: 1700100000 - i,
+            parentIds: [ROOT.oid],
+          }),
+        )
+        branchRefs[oid] = [{ name: `refs/heads/b-${i}`, shorthand: `b-${i}`, refType: 'localBranch', isHead: i === 0 }]
+      }
+      setupMocks([...branchCommits, ROOT], branchRefs)
+      const { el, internals } = await renderCanvas()
+
+      expect(internals.layout!.maxLane).to.equal(laneCount - 1)
+      expect(internals.getGraphColumn()!.maxScrollLeft).to.be.greaterThan(0)
+
+      const arcXs: number[] = []
+      const originalArc = CanvasRenderingContext2D.prototype.arc
+      const originalCreate = URL.createObjectURL
+      const originalRevoke = URL.revokeObjectURL
+      const originalClick = HTMLAnchorElement.prototype.click
+
+      CanvasRenderingContext2D.prototype.arc = function (x: number, y: number, r: number, s: number, e: number, ccw?: boolean) {
+        arcXs.push(x)
+        return originalArc.call(this, x, y, r, s, e, ccw)
+      }
+      URL.createObjectURL = (() => 'blob:stub') as typeof URL.createObjectURL
+      URL.revokeObjectURL = (() => {}) as typeof URL.revokeObjectURL
+      HTMLAnchorElement.prototype.click = () => {}
+
+      try {
+        await (el as unknown as Internals).exportAsImage()
+      } finally {
+        CanvasRenderingContext2D.prototype.arc = originalArc
+        URL.createObjectURL = originalCreate
+        URL.revokeObjectURL = originalRevoke
+        HTMLAnchorElement.prototype.click = originalClick
+      }
+
+      for (let lane = 0; lane < laneCount; lane++) {
+        const expectedX = internals.LEFT_PADDING + (laneCount - 1 - lane) * internals.LANE_WIDTH + internals.LANE_WIDTH / 2
+        expect(arcXs, `lane ${lane} drawn in PNG export`).to.include(expectedX)
+      }
+    })
+
+    it('exportAsSvg emits short commit hashes only when showHashColumn is true', async () => {
+      setupMocks(NARROW)
+
+      const captureSvg = async (showHash: boolean): Promise<string> => {
+        settingsStore.getState().setShowHashColumn(showHash)
+        const { internals } = await renderCanvas()
+        const originalCreate = URL.createObjectURL
+        const originalRevoke = URL.revokeObjectURL
+        const originalClick = HTMLAnchorElement.prototype.click
+        let captured: Blob | null = null
+
+        URL.createObjectURL = ((blob: Blob) => {
+          captured = blob
+          return 'blob:stub'
+        }) as typeof URL.createObjectURL
+        URL.revokeObjectURL = (() => {}) as typeof URL.revokeObjectURL
+        HTMLAnchorElement.prototype.click = () => {}
+
+        try {
+          internals.exportAsSvg()
+        } finally {
+          URL.createObjectURL = originalCreate
+          URL.revokeObjectURL = originalRevoke
+          HTMLAnchorElement.prototype.click = originalClick
+        }
+
+        return captured ? await (captured as Blob).text() : ''
+      }
+
+      const withoutHash = await captureSvg(false)
+      expect(withoutHash).to.not.include('font-family="monospace"')
+
+      clearGraphCacheForTests()
+      const withHash = await captureSvg(true)
+      expect(withHash).to.include('font-family="monospace" font-size="11">bbbbbbb</text>')
+      expect(withHash).to.include('font-family="monospace" font-size="11">aaaaaaa</text>')
     })
   })
 

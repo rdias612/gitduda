@@ -655,12 +655,26 @@ describe('CanvasRenderer graph column', () => {
     renderer.destroy()
   })
 
+  it('keeps minimum 3-lane width for 1-lane and 2-lane graphs', () => {
+    const renderer = makeWideRenderer(1200)
+
+    const zero = renderer.getGraphColumnLayout(0, 8)
+    expect(zero.width).to.equal(3 * LANE)
+    expect(zero.maxScrollLeft).to.equal(0)
+
+    const one = renderer.getGraphColumnLayout(1, 8)
+    expect(one.width).to.equal(3 * LANE)
+    expect(one.maxScrollLeft).to.equal(0)
+
+    renderer.destroy()
+  })
+
   it('caps a wide graph to a few visible lanes by default', () => {
     const renderer = makeWideRenderer(1200)
     const column = renderer.getGraphColumnLayout(99, PADDING)
 
     expect(column.fullLaneWidth).to.equal(100 * LANE)
-    expect(column.width).to.equal(8 * LANE)
+    expect(column.width).to.equal(4 * LANE)
     expect(column.maxScrollLeft).to.equal(100 * LANE - column.width)
     renderer.destroy()
   })
@@ -668,7 +682,7 @@ describe('CanvasRenderer graph column', () => {
   it('keeps the same bounded lane width on wide canvases', () => {
     const wide = makeWideRenderer(2000)
 
-    expect(wide.getGraphColumnLayout(99, PADDING).width).to.equal(8 * LANE)
+    expect(wide.getGraphColumnLayout(99, PADDING).width).to.equal(4 * LANE)
 
     wide.destroy()
   })
@@ -913,6 +927,331 @@ describe('CanvasRenderer graph column', () => {
     internals.ctx.fillText = originalFillText
 
     expect(texts.some(t => t.includes('more'))).to.be.false
+    renderer.destroy()
+  })
+})
+
+describe('CanvasRenderer GRAPH header centering and node labels', () => {
+  const LANE = 16
+  const LEFT_PADDING = 8
+
+  function makeNode(oid: string, row: number, lane: number) {
+    return {
+      oid,
+      row,
+      lane,
+      commit: { oid, parentIds: [], timestamp: 1, message: 'Commit message', author: 'Alice' },
+      childLanes: [],
+      parentLanes: [],
+      colorIndex: 0,
+      hasMissingParents: false,
+    }
+  }
+
+  function makeHeaderRenderer(width: number, height: number, config: Record<string, unknown> = {}): CanvasRenderer {
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    return new CanvasRenderer(canvas, { laneWidth: LANE, rowHeight: 36, ...config })
+  }
+
+  it('centers GRAPH over visible lanes while ignoring out-of-viewport overscan rows', () => {
+    const renderer = makeHeaderRenderer(1200, 120, { graphColumnWidth: 8 * LANE })
+    const internals = renderer as unknown as { ctx: CanvasRenderingContext2D }
+    const column = renderer.getGraphColumnLayout(9, LEFT_PADDING)
+    const visibleNodes = [makeNode('v0', 0, 0), makeNode('v1', 1, 3)]
+    const overscanNodes = [makeNode('ov1', 10, 8), makeNode('ov2', 11, 9)]
+    const overscanEdges = [
+      {
+        fromOid: 'ov2',
+        toOid: 'ov1',
+        fromRow: 11,
+        toRow: 10,
+        fromLane: 9,
+        toLane: 8,
+        isMerge: false,
+        colorIndex: 0,
+      },
+    ]
+
+    const captureGraphX = (nodes: typeof visibleNodes, edges: typeof overscanEdges) => {
+      let graphX = -1
+      let graphWidth = 0
+      const originalFillText = internals.ctx.fillText.bind(internals.ctx)
+      internals.ctx.fillText = (text: string, x: number, y: number, maxWidth?: number) => {
+        if (text === 'GRAPH') {
+          graphX = x
+          graphWidth = internals.ctx.measureText('GRAPH').width
+        }
+        originalFillText(text, x, y, maxWidth)
+      }
+      renderer.markDirty()
+      renderer.render({
+        nodes,
+        edges,
+        range: { startRow: 0, endRow: 11, startLane: 0, endLane: 9 },
+        offsetX: LEFT_PADDING,
+        scrollLeft: column.maxScrollLeft,
+        offsetY: 20,
+        refsByCommit: {},
+        authorEmails: {},
+        maxLane: 9,
+      })
+      internals.ctx.fillText = originalFillText
+      return { graphX, graphWidth }
+    }
+
+    const withOverscan = captureGraphX([...visibleNodes, ...overscanNodes], overscanEdges)
+    const withoutOverscan = captureGraphX(visibleNodes, [])
+
+    expect(withOverscan.graphX).to.equal(withoutOverscan.graphX)
+    // Visible lanes 0 and 3 sit on the right half of the 8-lane column
+    expect(withOverscan.graphX).to.be.greaterThan(column.left + column.width / 2)
+    expect(withOverscan.graphX - withOverscan.graphWidth / 2).to.be.at.least(column.left + 2)
+    expect(withOverscan.graphX + withOverscan.graphWidth / 2).to.be.at.most(column.right - 2)
+    renderer.destroy()
+  })
+
+  it('keeps GRAPH unclipped on the left edge for a single-lane graph with LEFT_PADDING = 8', () => {
+    const renderer = makeHeaderRenderer(1200, 300)
+    const internals = renderer as unknown as { ctx: CanvasRenderingContext2D }
+    const column = renderer.getGraphColumnLayout(0, LEFT_PADDING)
+
+    let graphX = -1
+    let graphWidth = 0
+    const originalFillText = internals.ctx.fillText.bind(internals.ctx)
+    internals.ctx.fillText = (text: string, x: number, y: number, maxWidth?: number) => {
+      if (text === 'GRAPH') {
+        graphX = x
+        graphWidth = internals.ctx.measureText('GRAPH').width
+      }
+      originalFillText(text, x, y, maxWidth)
+    }
+
+    renderer.markDirty()
+    renderer.render({
+      nodes: [makeNode('single0', 0, 0)],
+      edges: [],
+      range: { startRow: 0, endRow: 0, startLane: 0, endLane: 0 },
+      offsetX: LEFT_PADDING,
+      scrollLeft: 0,
+      offsetY: 20,
+      refsByCommit: {},
+      authorEmails: {},
+      maxLane: 0,
+    })
+    internals.ctx.fillText = originalFillText
+
+    expect(graphX).to.equal(column.left + column.width / 2)
+    expect(graphX - graphWidth / 2).to.be.at.least(column.left)
+    renderer.destroy()
+  })
+
+  it('clamps GRAPH away from "more" hints when visible lanes hug a hinted edge', () => {
+    const renderer = makeHeaderRenderer(1200, 300, { graphColumnWidth: 320 })
+    const internals = renderer as unknown as { ctx: CanvasRenderingContext2D }
+    const column = renderer.getGraphColumnLayout(99, LEFT_PADDING)
+    const hiddenLeft = (column.fullLaneWidth - column.width) / LANE
+    // Lane at the far-left visible edge of the home window sits under the left hint
+    const leftmostVisibleLane = (column.width / LANE) - 1
+
+    let graphX = -1
+    let graphWidth = 0
+    let leftHintWidth = 0
+    const originalFillText = internals.ctx.fillText.bind(internals.ctx)
+    internals.ctx.fillText = (text: string, x: number, y: number, maxWidth?: number) => {
+      if (text === 'GRAPH') {
+        graphX = x
+        graphWidth = internals.ctx.measureText('GRAPH').width
+      } else if (text === `◂ ${hiddenLeft} more`) {
+        leftHintWidth = internals.ctx.measureText(text).width
+      }
+      originalFillText(text, x, y, maxWidth)
+    }
+
+    renderer.markDirty()
+    renderer.render({
+      nodes: [makeNode('edge0', 0, leftmostVisibleLane)],
+      edges: [],
+      range: { startRow: 0, endRow: 0, startLane: 0, endLane: 99 },
+      offsetX: LEFT_PADDING,
+      scrollLeft: column.maxScrollLeft,
+      offsetY: 20,
+      refsByCommit: {},
+      authorEmails: {},
+      maxLane: 99,
+    })
+    internals.ctx.fillText = originalFillText
+
+    expect(leftHintWidth).to.be.greaterThan(0)
+    expect(graphX - graphWidth / 2).to.be.at.least(column.left + 2 + leftHintWidth + 4 - 0.01)
+    renderer.destroy()
+  })
+
+  it('does not draw a floating short hash near selected or hovered nodes', () => {
+    const renderer = makeHeaderRenderer(1200, 300)
+    const internals = renderer as unknown as { ctx: CanvasRenderingContext2D }
+    const drawnTexts: string[] = []
+    const originalFillText = internals.ctx.fillText.bind(internals.ctx)
+    internals.ctx.fillText = (text: string, x: number, y: number, maxWidth?: number) => {
+      drawnTexts.push(text)
+      originalFillText(text, x, y, maxWidth)
+    }
+
+    renderer.setSelection('aaa1111deadbeef', 'bbb2222cafebabe')
+    renderer.render({
+      nodes: [makeNode('aaa1111deadbeef', 0, 0), makeNode('bbb2222cafebabe', 1, 0)],
+      edges: [],
+      range: { startRow: 0, endRow: 1, startLane: 0, endLane: 0 },
+      offsetX: LEFT_PADDING,
+      scrollLeft: 0,
+      offsetY: 20,
+      refsByCommit: {},
+      authorEmails: {},
+      maxLane: 0,
+    })
+    internals.ctx.fillText = originalFillText
+
+    expect(drawnTexts).to.not.include('aaa1111')
+    expect(drawnTexts).to.not.include('bbb2222')
+    renderer.destroy()
+  })
+})
+
+describe('CanvasRenderer HASH column', () => {
+  const LANE = 16
+  const LEFT_PADDING = 8
+
+  function makeNode(oid: string, row: number) {
+    return {
+      oid,
+      row,
+      lane: 0,
+      commit: { oid, parentIds: [], timestamp: 1700000000, message: `Message ${oid.slice(0, 7)}`, author: 'Alice' },
+      childLanes: [],
+      parentLanes: [],
+      colorIndex: 0,
+      hasMissingParents: false,
+    }
+  }
+
+  function makeHashRenderer(width: number, config: Record<string, unknown> = {}): CanvasRenderer {
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = 300
+    return new CanvasRenderer(canvas, { laneWidth: LANE, showHashColumn: true, ...config })
+  }
+
+  it('places HASH header and 7-char hash between refsColumn and COMMIT when enabled', () => {
+    const renderer = makeHashRenderer(1200)
+    const internals = renderer as unknown as { ctx: CanvasRenderingContext2D }
+    const bounds = renderer.getColumnBoundaries(0, LEFT_PADDING)
+
+    const calls: Array<{ text: string; x: number; font: string }> = []
+    const originalFillText = internals.ctx.fillText.bind(internals.ctx)
+    internals.ctx.fillText = (text: string, x: number, y: number, maxWidth?: number) => {
+      calls.push({ text, x, font: internals.ctx.font })
+      originalFillText(text, x, y, maxWidth)
+    }
+
+    renderer.markDirty()
+    renderer.render({
+      nodes: [makeNode('abcdef1234567890', 0)],
+      edges: [],
+      range: { startRow: 0, endRow: 0, startLane: 0, endLane: 0 },
+      offsetX: LEFT_PADDING,
+      scrollLeft: 0,
+      offsetY: 20,
+      refsByCommit: {},
+      authorEmails: {},
+      maxLane: 0,
+    })
+    internals.ctx.fillText = originalFillText
+
+    const hashHeader = calls.find(c => c.text === 'HASH')
+    const commitHeader = calls.find(c => c.text === 'COMMIT')
+    const hashCell = calls.find(c => c.text === 'abcdef1')
+
+    expect(hashHeader).to.not.be.undefined
+    expect(commitHeader).to.not.be.undefined
+    expect(hashCell).to.not.be.undefined
+
+    // refsEnd -> REFS_TO_HASH_GAP (10) -> hashColumnX -> HASH_COLUMN_WIDTH (58) -> REFS_TO_MESSAGE_GAP (12) -> messageColumnX
+    expect(hashHeader!.x).to.equal(bounds.refsEnd + 10)
+    expect(commitHeader!.x).to.equal(bounds.refsEnd + 10 + 58 + 12)
+    expect(hashHeader!.x).to.be.greaterThan(bounds.refsEnd)
+    expect(hashHeader!.x).to.be.lessThan(commitHeader!.x)
+    expect(hashCell!.x).to.equal(hashHeader!.x)
+    expect(hashCell!.font).to.include('monospace')
+    renderer.destroy()
+  })
+
+  it('preserves search dimming globalAlpha on HASH column cells', () => {
+    const renderer = makeHashRenderer(1200)
+    const internals = renderer as unknown as { ctx: CanvasRenderingContext2D }
+    renderer.setHighlightedCommits(new Set(['match0011111111']))
+
+    const alphas: Record<string, number> = {}
+    const originalFillText = internals.ctx.fillText.bind(internals.ctx)
+    internals.ctx.fillText = (text: string, x: number, y: number, maxWidth?: number) => {
+      if (text === 'match00' || text === 'dimmed2') {
+        alphas[text] = internals.ctx.globalAlpha
+      }
+      originalFillText(text, x, y, maxWidth)
+    }
+
+    renderer.markDirty()
+    renderer.render({
+      nodes: [makeNode('match0011111111', 0), makeNode('dimmed222222222', 1)],
+      edges: [],
+      range: { startRow: 0, endRow: 1, startLane: 0, endLane: 0 },
+      offsetX: LEFT_PADDING,
+      scrollLeft: 0,
+      offsetY: 20,
+      refsByCommit: {},
+      authorEmails: {},
+      maxLane: 0,
+    })
+    internals.ctx.fillText = originalFillText
+
+    expect(alphas['match00']).to.be.closeTo(0.75, 0.01)
+    expect(alphas['dimmed2']).to.be.closeTo(0.25, 0.01)
+    renderer.destroy()
+  })
+
+  it('yields HASH on narrow canvases so COMMIT preserves MIN_MESSAGE_WIDTH (160px)', () => {
+    const renderer = makeHashRenderer(560)
+    const internals = renderer as unknown as { ctx: CanvasRenderingContext2D }
+    const bounds = renderer.getColumnBoundaries(0, LEFT_PADDING)
+
+    const calls: Array<{ text: string; x: number }> = []
+    const originalFillText = internals.ctx.fillText.bind(internals.ctx)
+    internals.ctx.fillText = (text: string, x: number, y: number, maxWidth?: number) => {
+      calls.push({ text, x })
+      originalFillText(text, x, y, maxWidth)
+    }
+
+    renderer.markDirty()
+    renderer.render({
+      nodes: [makeNode('abcdef1234567890', 0)],
+      edges: [],
+      range: { startRow: 0, endRow: 0, startLane: 0, endLane: 0 },
+      offsetX: LEFT_PADDING,
+      scrollLeft: 0,
+      offsetY: 20,
+      refsByCommit: {},
+      authorEmails: {},
+      maxLane: 0,
+    })
+    internals.ctx.fillText = originalFillText
+
+    expect(calls.some(c => c.text === 'HASH')).to.be.false
+    expect(calls.some(c => c.text === 'abcdef1')).to.be.false
+
+    const commitHeader = calls.find(c => c.text === 'COMMIT')
+    expect(commitHeader).to.not.be.undefined
+    expect(commitHeader!.x).to.equal(bounds.refsEnd + 12)
+    expect(bounds.statsStart - 8 - commitHeader!.x).to.be.at.least(160)
     renderer.destroy()
   })
 })

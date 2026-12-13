@@ -76,6 +76,7 @@ describe('gn-settings-dialog Graph display settings', () => {
 
   beforeEach(async () => {
     await setAppLocale('en')
+    settingsStore.getState().setShowHashColumn(false)
     settingsStore.getState().setShowAuthorColumn(false)
     settingsStore.getState().setShowDateColumn(false)
     settingsStore.getState().setShowMinimap(true)
@@ -84,23 +85,27 @@ describe('gn-settings-dialog Graph display settings', () => {
   })
 
   afterEach(async () => {
+    settingsStore.getState().setShowHashColumn(false)
     settingsStore.getState().setShowAuthorColumn(false)
     settingsStore.getState().setShowDateColumn(false)
     settingsStore.getState().setShowMinimap(true)
     await setAppLocale('en')
   })
 
-  it('renders Author Column, Date Column and Minimap rows with default states', () => {
+  it('renders Hash Column, Author Column, Date Column and Minimap rows with default states', () => {
+    const hashToggle = findToggle(el, 'Show Hash Column')
     const authorToggle = findToggle(el, 'Show Author Column')
     const dateToggle = findToggle(el, 'Show Date Column')
     const minimapToggle = findToggle(el, 'Show Minimap')
 
+    expect(hashToggle.checked).to.be.false
     expect(authorToggle.checked).to.be.false
     expect(dateToggle.checked).to.be.false
     expect(minimapToggle.checked).to.be.true
   })
 
   it('reflects persisted store values when the dialog opens', async () => {
+    settingsStore.getState().setShowHashColumn(true)
     settingsStore.getState().setShowAuthorColumn(true)
     settingsStore.getState().setShowDateColumn(true)
     settingsStore.getState().setShowMinimap(false)
@@ -108,6 +113,7 @@ describe('gn-settings-dialog Graph display settings', () => {
     const reopened = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
     await reopened.updateComplete
 
+    expect(findToggle(reopened, 'Show Hash Column').checked).to.be.true
     expect(findToggle(reopened, 'Show Author Column').checked).to.be.true
     expect(findToggle(reopened, 'Show Date Column').checked).to.be.true
     expect(findToggle(reopened, 'Show Minimap').checked).to.be.false
@@ -121,6 +127,10 @@ describe('gn-settings-dialog Graph display settings', () => {
     window.addEventListener('settings-changed', onChanged)
 
     try {
+      toggleSwitch(findToggle(el, 'Show Hash Column'))
+      await el.updateComplete
+      expect(settingsStore.getState().showHashColumn).to.be.true
+
       toggleSwitch(findToggle(el, 'Show Author Column'))
       await el.updateComplete
       expect(settingsStore.getState().showAuthorColumn).to.be.true
@@ -133,18 +143,20 @@ describe('gn-settings-dialog Graph display settings', () => {
       await el.updateComplete
       expect(settingsStore.getState().showMinimap).to.be.false
 
-      expect(changedCount).to.equal(3)
+      expect(changedCount).to.equal(4)
     } finally {
       window.removeEventListener('settings-changed', onChanged)
     }
   })
 
   it('mirrors external store updates while the dialog stays open', async () => {
+    settingsStore.getState().setShowHashColumn(true)
     settingsStore.getState().setShowAuthorColumn(true)
     settingsStore.getState().setShowDateColumn(true)
     settingsStore.getState().setShowMinimap(false)
     await el.updateComplete
 
+    expect(findToggle(el, 'Show Hash Column').checked).to.be.true
     expect(findToggle(el, 'Show Author Column').checked).to.be.true
     expect(findToggle(el, 'Show Date Column').checked).to.be.true
     expect(findToggle(el, 'Show Minimap').checked).to.be.false

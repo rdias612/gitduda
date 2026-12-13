@@ -180,6 +180,7 @@ describe('gn-graph-canvas', () => {
     clearHistory()
     setupDefaultMocks()
     // Clear persisted graph settings so tests don't leak into each other
+    settingsStore.getState().setShowHashColumn(false)
     settingsStore.getState().setShowAuthorColumn(false)
     settingsStore.getState().setShowDateColumn(false)
     settingsStore.getState().setShowMinimap(true)
@@ -913,11 +914,12 @@ describe('gn-graph-canvas', () => {
   // ── Per-repo graph cache ─────────────────────────────────────────────
   describe('optional columns', () => {
     beforeEach(() => {
+      settingsStore.getState().setShowHashColumn(false)
       settingsStore.getState().setShowAuthorColumn(false)
       settingsStore.getState().setShowDateColumn(false)
     })
 
-    it('opens the Columns menu with author/date checkboxes', async () => {
+    it('opens the Columns menu with hash/author/date checkboxes', async () => {
       const el = await renderCanvas()
 
       const columnsBtn = Array.from(el.shadowRoot!.querySelectorAll('.toolbar-btn')).find(b => b.textContent?.trim().includes('Columns'))
@@ -932,7 +934,9 @@ describe('gn-graph-canvas', () => {
       // not the hardcoded offset shared with the export menu
       expect(menu.style.right).to.match(/px$/)
       const checkboxes = menu!.querySelectorAll('input[type="checkbox"]')
-      expect(checkboxes.length).to.equal(2)
+      expect(checkboxes.length).to.equal(3)
+      const labels = Array.from(menu!.querySelectorAll('.branch-name')).map(s => s.textContent?.trim())
+      expect(labels).to.deep.equal(['Hash', 'Author', 'Date'])
       // Off by default
       for (const cb of checkboxes) {
         expect((cb as HTMLInputElement).checked).to.be.false
@@ -942,6 +946,7 @@ describe('gn-graph-canvas', () => {
     it('toggling a column updates the renderer config and persists in settingsStore', async () => {
       const el = await renderCanvas()
 
+      el.toggleOptionalColumn('hash')
       el.toggleOptionalColumn('author')
       await el.updateComplete
 
@@ -952,41 +957,69 @@ describe('gn-graph-canvas', () => {
       ).renderer
       const config = (
         renderer as unknown as {
-          config: { showAuthorColumn: boolean; showDateColumn: boolean }
+          config: { showHashColumn: boolean; showAuthorColumn: boolean; showDateColumn: boolean }
         }
       ).config
+      expect(config.showHashColumn).to.be.true
       expect(config.showAuthorColumn).to.be.true
       expect(config.showDateColumn).to.be.false
 
+      expect(settingsStore.getState().showHashColumn).to.be.true
       expect(settingsStore.getState().showAuthorColumn).to.be.true
       expect(settingsStore.getState().showDateColumn).to.be.false
     })
 
+    it('toggling the Hash checkbox in the Columns menu updates settingsStore and renderer config', async () => {
+      const el = await renderCanvas()
+
+      const columnsBtn = Array.from(el.shadowRoot!.querySelectorAll('.toolbar-btn')).find(b => b.textContent?.trim().includes('Columns'))
+      columnsBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await el.updateComplete
+
+      const menu = el.shadowRoot!.querySelector('.columns-menu') as HTMLElement
+      const hashCheckbox = menu.querySelector('input[type="checkbox"]') as HTMLInputElement
+      hashCheckbox.click()
+      await el.updateComplete
+
+      const renderer = (
+        el as unknown as {
+          renderer: { config: { showHashColumn: boolean } }
+        }
+      ).renderer
+      expect(settingsStore.getState().showHashColumn).to.be.true
+      expect(renderer.config.showHashColumn).to.be.true
+    })
+
     it('restores persisted column visibility from settingsStore on connect', async () => {
+      settingsStore.getState().setShowHashColumn(true)
       settingsStore.getState().setShowAuthorColumn(true)
       settingsStore.getState().setShowDateColumn(true)
       const el = await renderCanvas()
 
       const internals = el as unknown as {
+        showHashColumn: boolean
         showAuthorColumn: boolean
         showDateColumn: boolean
       }
+      expect(internals.showHashColumn).to.be.true
       expect(internals.showAuthorColumn).to.be.true
       expect(internals.showDateColumn).to.be.true
     })
 
-    it('updates live when author/date column defaults change in settingsStore', async () => {
+    it('updates live when hash/author/date column defaults change in settingsStore', async () => {
       const el = await renderCanvas()
 
+      settingsStore.getState().setShowHashColumn(true)
       settingsStore.getState().setShowAuthorColumn(true)
       settingsStore.getState().setShowDateColumn(true)
       await el.updateComplete
 
       const renderer = (
         el as unknown as {
-          renderer: { config: { showAuthorColumn: boolean; showDateColumn: boolean } }
+          renderer: { config: { showHashColumn: boolean; showAuthorColumn: boolean; showDateColumn: boolean } }
         }
       ).renderer
+      expect(renderer.config.showHashColumn).to.be.true
       expect(renderer.config.showAuthorColumn).to.be.true
       expect(renderer.config.showDateColumn).to.be.true
     })
@@ -2876,6 +2909,7 @@ describe('gn-graph-canvas SVG export node sizing', () => {
   beforeEach(() => {
     clearHistory()
     setupDefaultMocks()
+    settingsStore.getState().setShowHashColumn(false)
     settingsStore.getState().setShowAuthorColumn(false)
     settingsStore.getState().setShowDateColumn(false)
     settingsStore.getState().setShowMinimap(true)

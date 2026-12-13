@@ -4,7 +4,7 @@
  * lanes the graph has.
  */
 import { expect } from '@open-wc/testing'
-import { clampScrollLeft, computeAutoGraphColumnWidth, computeGraphColumnLayout, DEFAULT_VISIBLE_LANES, hiddenLaneCounts, isInsideGraphColumn, laneScreenX, MIN_VISIBLE_LANES, reconcileScrollLeft } from '../graph-column.ts'
+import { clampScrollLeft, computeAutoGraphColumnWidth, computeGraphColumnLayout, DEFAULT_VISIBLE_LANES, graphLaneOriginX, hiddenLaneCounts, isInsideGraphColumn, laneScreenX, MIN_VISIBLE_LANES, reconcileScrollLeft } from '../graph-column.ts'
 
 const LANE = 16
 const LEFT = 20
@@ -66,7 +66,7 @@ describe('computeGraphColumnLayout', () => {
     expect(layout.maxScrollLeft).to.equal(80 * LANE - MIN_VISIBLE_LANES * LANE)
   })
 
-  it('does not force the minimum on a graph with fewer lanes than it', () => {
+  it('keeps the minimum column width even on a single-lane graph with a tiny cap', () => {
     const layout = computeGraphColumnLayout({
       maxLane: 0,
       laneWidth: LANE,
@@ -75,7 +75,7 @@ describe('computeGraphColumnLayout', () => {
       maxWidth: 5,
     })
 
-    expect(layout.width).to.equal(LANE)
+    expect(layout.width).to.equal(MIN_VISIBLE_LANES * LANE)
     expect(layout.maxScrollLeft).to.equal(0)
   })
 
@@ -104,8 +104,53 @@ describe('computeGraphColumnLayout', () => {
   })
 
   it('shows a bounded number of lanes in the automatic width', () => {
+    expect(DEFAULT_VISIBLE_LANES).to.equal(4)
     expect(computeAutoGraphColumnWidth(600, LANE, 99)).to.equal(DEFAULT_VISIBLE_LANES * LANE)
     expect(computeAutoGraphColumnWidth(600, LANE, 2)).to.equal(3 * LANE)
+    expect(computeAutoGraphColumnWidth(600, LANE, 1)).to.equal(MIN_VISIBLE_LANES * LANE)
+    expect(computeAutoGraphColumnWidth(600, LANE, 0)).to.equal(MIN_VISIBLE_LANES * LANE)
+  })
+})
+
+describe('graphLaneOriginX', () => {
+  it('centers 1-lane and 2-lane strips inside the minimum column width', () => {
+    const oneLane = computeGraphColumnLayout({
+      maxLane: 0,
+      laneWidth: LANE,
+      left: LEFT,
+      preferredWidth: 300,
+      maxWidth: 600,
+    })
+    expect(graphLaneOriginX(oneLane)).to.equal(LEFT + (MIN_VISIBLE_LANES * LANE - LANE) / 2)
+
+    const twoLanes = computeGraphColumnLayout({
+      maxLane: 1,
+      laneWidth: LANE,
+      left: LEFT,
+      preferredWidth: 300,
+      maxWidth: 600,
+    })
+    expect(graphLaneOriginX(twoLanes)).to.equal(LEFT + (MIN_VISIBLE_LANES * LANE - 2 * LANE) / 2)
+  })
+
+  it('starts at layout.left when the strip fills or exceeds the column width', () => {
+    const threeLanes = computeGraphColumnLayout({
+      maxLane: 2,
+      laneWidth: LANE,
+      left: LEFT,
+      preferredWidth: 300,
+      maxWidth: 600,
+    })
+    expect(graphLaneOriginX(threeLanes)).to.equal(LEFT)
+
+    const wide = computeGraphColumnLayout({
+      maxLane: 10,
+      laneWidth: LANE,
+      left: LEFT,
+      preferredWidth: 4 * LANE,
+      maxWidth: 600,
+    })
+    expect(graphLaneOriginX(wide)).to.equal(LEFT)
   })
 })
 
@@ -137,16 +182,38 @@ describe('laneScreenX', () => {
     }
   })
 
-  it('is unaffected by scrolling when every lane fits', () => {
-    const small = computeGraphColumnLayout({
+  it('centers 1-lane and 2-lane graphs inside the minimum column width', () => {
+    const single = computeGraphColumnLayout({
+      maxLane: 0,
+      laneWidth: LANE,
+      left: LEFT,
+      preferredWidth: 300,
+      maxWidth: 600,
+    })
+    expect(laneScreenX(single, LANE, 0, 0, 0)).to.equal(single.left + single.width / 2)
+
+    const pair = computeGraphColumnLayout({
       maxLane: 1,
       laneWidth: LANE,
       left: LEFT,
       preferredWidth: 300,
       maxWidth: 600,
     })
-    expect(laneScreenX(small, LANE, 1, 0, 0)).to.equal(small.right - LANE / 2)
-    expect(laneScreenX(small, LANE, 1, 1, 0)).to.equal(small.left + LANE / 2)
+    const expectedOrigin = LEFT + (MIN_VISIBLE_LANES * LANE - 2 * LANE) / 2
+    expect(laneScreenX(pair, LANE, 1, 1, 0)).to.equal(expectedOrigin + LANE / 2)
+    expect(laneScreenX(pair, LANE, 1, 0, 0)).to.equal(expectedOrigin + LANE + LANE / 2)
+  })
+
+  it('keeps lane 0 on the right edge and highest lane on the left when maxLane >= 2 fits', () => {
+    const three = computeGraphColumnLayout({
+      maxLane: 2,
+      laneWidth: LANE,
+      left: LEFT,
+      preferredWidth: 300,
+      maxWidth: 600,
+    })
+    expect(laneScreenX(three, LANE, 2, 0, 0)).to.equal(three.right - LANE / 2)
+    expect(laneScreenX(three, LANE, 2, 2, 0)).to.equal(three.left + LANE / 2)
   })
 })
 

@@ -81,6 +81,10 @@ describe('settings.store', () => {
       expect(settingsStore.getState().showCommitSize).to.be.true
     })
 
+    it('should NOT show hash column by default', () => {
+      expect(settingsStore.getState().showHashColumn).to.be.false
+    })
+
     it('should NOT show author column by default', () => {
       expect(settingsStore.getState().showAuthorColumn).to.be.false
     })
@@ -247,6 +251,13 @@ describe('settings.store', () => {
       expect(settingsStore.getState().showCommitSize).to.be.false
     })
 
+    it('should set show hash column', () => {
+      settingsStore.getState().setShowHashColumn(true)
+      expect(settingsStore.getState().showHashColumn).to.be.true
+      settingsStore.getState().setShowHashColumn(false)
+      expect(settingsStore.getState().showHashColumn).to.be.false
+    })
+
     it('should set show author column', () => {
       settingsStore.getState().setShowAuthorColumn(true)
       expect(settingsStore.getState().showAuthorColumn).to.be.true
@@ -405,12 +416,14 @@ describe('settings.store', () => {
     })
 
     it('should reset graph display options to defaults', () => {
+      settingsStore.getState().setShowHashColumn(true)
       settingsStore.getState().setShowAuthorColumn(true)
       settingsStore.getState().setShowDateColumn(true)
       settingsStore.getState().setShowMinimap(false)
 
       settingsStore.getState().resetToDefaults()
 
+      expect(settingsStore.getState().showHashColumn).to.be.false
       expect(settingsStore.getState().showAuthorColumn).to.be.false
       expect(settingsStore.getState().showDateColumn).to.be.false
       expect(settingsStore.getState().showMinimap).to.be.true
