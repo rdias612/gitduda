@@ -391,4 +391,95 @@ mod tests {
 
         assert!(result.is_err());
     }
+
+    #[tokio::test]
+    async fn test_get_file_path_rejects_parent_traversal() {
+        let test_repo = TestRepo::with_initial_commit();
+
+        for traversal in ["../outside.txt", "sub/../../outside.txt"] {
+            for format in ["absolute", "relative", "filename"] {
+                let result = get_file_path_for_copy(
+                    test_repo.path_str(),
+                    traversal.to_string(),
+                    format.to_string(),
+                )
+                .await;
+
+                assert!(
+                    matches!(result, Err(GitdudaError::InvalidPath(_))),
+                    "expected InvalidPath for '{}' with format '{}', got {:?}",
+                    traversal,
+                    format,
+                    result
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn test_get_file_path_rejects_absolute_path() {
+        let test_repo = TestRepo::with_initial_commit();
+        let abs_outside = std::env::temp_dir()
+            .join("outside.txt")
+            .to_string_lossy()
+            .to_string();
+
+        for abs_path in [abs_outside.as_str(), "/etc/passwd"] {
+            for format in ["absolute", "relative", "filename"] {
+                let result = get_file_path_for_copy(
+                    test_repo.path_str(),
+                    abs_path.to_string(),
+                    format.to_string(),
+                )
+                .await;
+
+                assert!(
+                    matches!(result, Err(GitdudaError::InvalidPath(_))),
+                    "expected InvalidPath for '{}' with format '{}', got {:?}",
+                    abs_path,
+                    format,
+                    result
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn test_get_file_path_allows_double_dot_in_filename() {
+        let test_repo = TestRepo::with_initial_commit();
+        test_repo.create_file("v1..v2.diff", "diff content");
+
+        let rel_result = get_file_path_for_copy(
+            test_repo.path_str(),
+            "v1..v2.diff".to_string(),
+            "relative".to_string(),
+        )
+        .await;
+        assert!(matches!(
+            rel_result,
+            Ok(CopyResult { success: true, ref text }) if text == "v1..v2.diff"
+        ));
+
+        let name_result = get_file_path_for_copy(
+            test_repo.path_str(),
+            "v1..v2.diff".to_string(),
+            "filename".to_string(),
+        )
+        .await;
+        assert!(matches!(
+            name_result,
+            Ok(CopyResult { success: true, ref text }) if text == "v1..v2.diff"
+        ));
+
+        let abs_result = get_file_path_for_copy(
+            test_repo.path_str(),
+            "v1..v2.diff".to_string(),
+            "absolute".to_string(),
+        )
+        .await;
+        assert!(matches!(
+            abs_result,
+            Ok(CopyResult { success: true, ref text }) if text.ends_with("v1..v2.diff")
+        ));
+    }
 }
