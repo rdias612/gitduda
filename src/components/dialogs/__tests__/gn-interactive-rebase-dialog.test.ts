@@ -870,10 +870,12 @@ describe('gn-interactive-rebase-dialog (fixture)', () => {
       ]
       await el.updateComplete
 
-      const textarea = el.shadowRoot!.querySelector('.reword-input') as HTMLTextAreaElement
-      expect(textarea, 'the reword editor is shown').to.not.be.null
-      expect(textarea.value).to.contain('Add retry to the uploader')
-      expect(textarea.value, 'and the body the amend would otherwise drop').to.contain('Fixes #4412')
+      const subjectInput = el.shadowRoot!.querySelector('.reword-input') as HTMLTextAreaElement
+      const bodyInput = el.shadowRoot!.querySelector('.reword-body-input') as HTMLTextAreaElement
+      expect(subjectInput, 'the reword subject editor is shown').to.not.be.null
+      expect(bodyInput, 'the reword body editor is shown').to.not.be.null
+      expect(subjectInput.value).to.equal('Add retry to the uploader')
+      expect(bodyInput.value, 'and the body the amend would otherwise drop').to.contain('Fixes #4412')
     })
 
     it('an untouched full message is treated as no change', async () => {
@@ -921,9 +923,12 @@ describe('gn-interactive-rebase-dialog (fixture)', () => {
       await new Promise(r => setTimeout(r, 50))
       await el.updateComplete
 
-      const textarea = el.shadowRoot!.querySelector('.reword-input') as HTMLTextAreaElement
-      expect(textarea, 'the reword editor is shown').to.not.be.null
-      expect(textarea.value, 'the body is visible to the user').to.contain('Fixes #4412')
+      const subjectInput = el.shadowRoot!.querySelector('.reword-input') as HTMLTextAreaElement
+      const bodyInput = el.shadowRoot!.querySelector('.reword-body-input') as HTMLTextAreaElement
+      expect(subjectInput, 'the reword subject editor is shown').to.not.be.null
+      expect(bodyInput, 'the reword body editor is shown').to.not.be.null
+      expect(subjectInput.value).to.equal('Add retry to the uploader')
+      expect(bodyInput.value, 'the body is visible to the user').to.contain('Fixes #4412')
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const commits = (el as any).commits
@@ -1034,8 +1039,10 @@ describe('gn-interactive-rebase-dialog (fixture)', () => {
       select.dispatchEvent(new Event('change', { bubbles: true }))
       await el.updateComplete
 
-      const textarea = el.shadowRoot!.querySelector('.reword-input') as HTMLTextAreaElement
-      expect(textarea.value, 'the second seed site too').to.contain('Body line')
+      const subjectInput = el.shadowRoot!.querySelector('.reword-input') as HTMLTextAreaElement
+      const bodyInput = el.shadowRoot!.querySelector('.reword-body-input') as HTMLTextAreaElement
+      expect(subjectInput.value).to.equal('Subject')
+      expect(bodyInput.value, 'the second seed site too').to.contain('Body line')
     })
 
     it('a commit with no body seeds just the subject', async () => {
@@ -1062,9 +1069,9 @@ describe('gn-interactive-rebase-dialog (fixture)', () => {
       await new Promise(r => setTimeout(r, 50))
       await el.updateComplete
 
-      const textarea = el.shadowRoot!.querySelector('.reword-input') as HTMLTextAreaElement
-      textarea.value = 'Original subject\n\nOriginal body\n\nrefs #55'
-      textarea.dispatchEvent(new Event('input', { bubbles: true }))
+      const bodyInput = el.shadowRoot!.querySelector('.reword-body-input') as HTMLTextAreaElement
+      bodyInput.value = 'Original body\n\nrefs #55'
+      bodyInput.dispatchEvent(new Event('input', { bubbles: true }))
       await el.updateComplete
       clearHistory()
 

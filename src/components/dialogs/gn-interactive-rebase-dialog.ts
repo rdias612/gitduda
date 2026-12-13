@@ -4,16 +4,33 @@
  * with preview, reword editing, and autosquash support
  */
 
-import { css, html, LitElement, nothing } from 'lit'
+import { css, html, LitElement, nothing, type PropertyValues } from 'lit'
 import { customElement, property, query, state } from 'lit/decorators.js'
 import * as gitService from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
+import { clampCommitSubjectLimit, settingsStore } from '../../stores/settings.store.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import './gn-modal.ts'
 import type { RebaseAction, RebaseCommit } from '../../types/git.types.ts'
 import { REBASE_PAUSED_MESSAGE } from '../../utils/rebase-messages.ts'
 import { RefLockController, releaseRefOp, tryAcquireRefOp } from '../../utils/ref-lock.ts'
 import type { GnModal } from './gn-modal.ts'
+
+export function splitCommitMessage(message: string): { subject: string; body: string } {
+  const nlIdx = message.indexOf('\n')
+  if (nlIdx === -1) {
+    return { subject: message, body: '' }
+  }
+  const sepLen = message[nlIdx + 1] === '\n' ? 2 : 1
+  return {
+    subject: message.slice(0, nlIdx),
+    body: message.slice(nlIdx + sepLen),
+  }
+}
+
+export function composeCommitMessage(subject: string, body: string): string {
+  return body.length > 0 ? `${subject}\n\n${body}` : subject
+}
 
 interface EditableRebaseCommit extends RebaseCommit {
   action: RebaseAction
@@ -26,6 +43,7 @@ interface PreviewCommit {
   summary: string
   isSquashed: boolean
   squashedFrom?: string[]
+  isModified?: boolean
   /** Error message if this commit configuration is invalid */
   error?: string
 }
@@ -312,8 +330,65 @@ export class GnInteractiveRebaseDialog extends LitElement {
         font-size: var(--font-size-sm);
       }
 
-      .reword-input {
+      .commit-row.action-reword .commit-message {
+        opacity: 0.55;
+      }
+
+      .reword-editor {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        margin-top: 2px;
+      }
+
+      .reword-field-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--spacing-sm);
+      }
+
+      .reword-field-label {
+        font-size: var(--font-size-xs);
+        color: var(--color-text-muted);
+        font-weight: var(--font-weight-medium);
+      }
+
+      .reword-meta {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-xs);
+      }
+
+      .reword-subject-counter {
+        font-family: var(--font-mono);
+        font-size: var(--font-size-xs);
+        color: var(--color-text-muted);
+      }
+
+      .reword-subject-counter.over-limit {
+        color: var(--color-warning);
+        font-weight: var(--font-weight-semibold);
+      }
+
+      .reword-reset-btn {
+        padding: 1px 6px;
+        font-size: var(--font-size-xs);
+      }
+
+      .modified-badge {
+        font-size: var(--font-size-xs);
+        color: var(--color-info);
+        background: var(--color-info-bg, rgba(59, 130, 246, 0.1));
+        padding: 1px 6px;
+        border-radius: var(--radius-sm);
+        flex-shrink: 0;
+      }
+
+      .reword-input,
+      .reword-body-input {
         width: 100%;
+        box-sizing: border-box;
         padding: var(--spacing-xs) var(--spacing-sm);
         border: 1px solid var(--color-border);
         border-radius: var(--radius-sm);
@@ -321,16 +396,38 @@ export class GnInteractiveRebaseDialog extends LitElement {
         color: var(--color-text-primary);
         font-size: var(--font-size-sm);
         font-family: inherit;
-        resize: none;
+        line-height: 1.4;
       }
 
-      .reword-input:focus {
+      .reword-input:focus,
+      .reword-body-input:focus {
         outline: none;
         border-color: var(--color-primary);
       }
 
-      .reword-input::placeholder {
+      .reword-input::placeholder,
+      .reword-body-input::placeholder {
         color: var(--color-text-muted);
+      }
+
+      .reword-subject-input {
+        resize: none;
+        overflow: hidden;
+      }
+
+      .reword-subject-input.error {
+        border-color: var(--color-error);
+      }
+
+      .reword-field-error {
+        font-size: var(--font-size-xs);
+        color: var(--color-error);
+      }
+
+      .reword-body-input {
+        min-height: 64px;
+        overflow-y: auto;
+        resize: vertical;
       }
 
       /* Preview section styles */
@@ -656,6 +753,27 @@ export class GnInteractiveRebaseDialog extends LitElement {
         return
       }
       this.commits = this.commits.map(c => (c.oid === options.rewordCommitOid ? { ...c, action: 'reword' as RebaseAction, newMessage: this.fullMessage(c) } : c))
+      await this.updateComplete
+      const oidSelector = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(options.rewordCommitOid) : options.rewordCommitOid
+      const row = this.shadowRoot?.querySelector<HTMLElement>(`.commit-row[data-commit-oid="${oidSelector}"]`)
+      if (row) {
+        row.scrollIntoView?.({ block: 'nearest' })
+        const subjectInput = row.querySelector<HTMLTextAreaElement>('.reword-input')
+        subjectInput?.focus()
+      }
+    }
+  }
+
+  protected override updated(changedProperties: PropertyValues): void {
+    super.updated(changedProperties)
+    const bodyInputs = this.shadowRoot?.querySelectorAll<HTMLTextAreaElement>('.reword-body-input')
+    if (!bodyInputs) return
+    for (const el of bodyInputs) {
+      if (!el.dataset.autosized && el.scrollHeight > 0) {
+        const targetHeight = Math.min(Math.max(el.scrollHeight, 64), 240)
+        el.style.height = `${targetHeight}px`
+        el.dataset.autosized = '1'
+      }
     }
   }
 
@@ -830,9 +948,19 @@ export class GnInteractiveRebaseDialog extends LitElement {
       }
 
       let summary = commit.summary
-      if (commit.action === 'reword' && commit.newMessage !== undefined) {
-        const firstLine = commit.newMessage.split('\n')[0].trim()
-        summary = firstLine || '(empty message)'
+      let error: string | undefined
+      let isModified = false
+      if (commit.action === 'reword') {
+        const effectiveMessage = commit.newMessage ?? this.fullMessage(commit)
+        const { subject } = splitCommitMessage(effectiveMessage)
+        const trimmedSubject = subject.trim()
+        if (trimmedSubject.length === 0) {
+          error = 'Commit message subject cannot be empty'
+          summary = '(empty message)'
+        } else {
+          summary = trimmedSubject
+        }
+        isModified = commit.newMessage !== undefined && commit.newMessage !== this.fullMessage(commit)
       }
 
       preview.push({
@@ -840,6 +968,8 @@ export class GnInteractiveRebaseDialog extends LitElement {
         summary,
         isSquashed: squashedFrom.length > 0,
         squashedFrom: squashedFrom.length > 0 ? squashedFrom : undefined,
+        isModified: isModified || undefined,
+        error,
       })
 
       // Advance past any squash/fixup commits we just grouped with this base commit.
@@ -914,9 +1044,79 @@ export class GnInteractiveRebaseDialog extends LitElement {
     })
   }
 
-  private handleRewordChange(index: number, e: Event): void {
+  private autoResizeTextarea(el: HTMLTextAreaElement): void {
+    if (el.scrollHeight === 0 && el.clientHeight === 0) return
+    const targetHeight = Math.max(el.clientHeight, Math.min(el.scrollHeight, 240))
+    el.style.height = `${Math.max(targetHeight, 64)}px`
+    el.dataset.autosized = '1'
+  }
+
+  private handleRewordSubjectChange(index: number, e: Event): void {
     const input = e.target as HTMLTextAreaElement
-    this.commits = this.commits.map((c, i) => (i === index ? { ...c, newMessage: input.value } : c))
+    const normalized = input.value.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+    const commit = this.commits[index]
+    if (!commit) return
+
+    const currentMessage = commit.newMessage ?? this.fullMessage(commit)
+    const { body: existingBody } = splitCommitMessage(currentMessage)
+
+    let nextSubject = normalized
+    let nextBody = existingBody
+
+    if (normalized.includes('\n')) {
+      const { subject: firstLine, body: pastedBody } = splitCommitMessage(normalized)
+      nextSubject = firstLine
+      input.value = firstLine
+      if (pastedBody.length > 0) {
+        nextBody = existingBody.length > 0 ? `${pastedBody}\n\n${existingBody}` : pastedBody
+      }
+    }
+
+    if (nextBody !== existingBody) {
+      const bodyInput = input.closest('.reword-editor')?.querySelector<HTMLTextAreaElement>('.reword-body-input')
+      if (bodyInput) {
+        delete bodyInput.dataset.autosized
+      }
+    }
+
+    const composed = composeCommitMessage(nextSubject, nextBody)
+    this.commits = this.commits.map((c, i) => (i === index ? { ...c, newMessage: composed } : c))
+  }
+
+  private handleRewordSubjectKeyDown = (e: KeyboardEvent): void => {
+    if (e.key !== 'Enter') return
+    e.preventDefault()
+    if (!e.ctrlKey && !e.metaKey) {
+      const editor = (e.currentTarget as HTMLElement | null)?.closest('.reword-editor')
+      const bodyInput = editor?.querySelector<HTMLTextAreaElement>('.reword-body-input')
+      bodyInput?.focus()
+    }
+  }
+
+  private handleRewordBodyChange(index: number, e: Event): void {
+    const input = e.target as HTMLTextAreaElement
+    const commit = this.commits[index]
+    if (!commit) return
+
+    const currentMessage = commit.newMessage ?? this.fullMessage(commit)
+    const { subject } = splitCommitMessage(currentMessage)
+    const nextBody = input.value.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+    const composed = composeCommitMessage(subject, nextBody)
+
+    this.autoResizeTextarea(input)
+    this.commits = this.commits.map((c, i) => (i === index ? { ...c, newMessage: composed } : c))
+  }
+
+  private resetRewordMessage(index: number): void {
+    const commit = this.commits[index]
+    if (!commit) return
+    const oidSelector = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(commit.oid) : commit.oid
+    const bodyInput = this.shadowRoot?.querySelector<HTMLTextAreaElement>(`.commit-row[data-commit-oid="${oidSelector}"] .reword-body-input`)
+    if (bodyInput) {
+      delete bodyInput.dataset.autosized
+      bodyInput.style.height = ''
+    }
+    this.commits = this.commits.map((c, i) => (i === index ? { ...c, newMessage: this.fullMessage(c) } : c))
   }
 
   private togglePreview(): void {
@@ -1028,7 +1228,7 @@ export class GnInteractiveRebaseDialog extends LitElement {
         // Sanitize summary for todo file format (line-based, no newlines allowed)
         const sanitizedSummary = c.summary.replace(/[\r\n]+/g, ' ').trim()
 
-        if (c.action === 'reword' && c.newMessage && c.newMessage !== this.fullMessage(c)) {
+        if (c.action === 'reword' && c.newMessage !== undefined && c.newMessage !== this.fullMessage(c)) {
           // Use pick + exec to amend with new message
           // This is more reliable than reword which opens an editor
           todoLines.push(`pick ${c.shortId} ${sanitizedSummary}`)
@@ -1133,10 +1333,12 @@ export class GnInteractiveRebaseDialog extends LitElement {
     const isDragging = this.draggedIndex === index
     const isDropTarget = this.dropTargetIndex === index
     const actionClass = `action-${commit.action}`
+    const isModified = commit.action === 'reword' && commit.newMessage !== undefined && commit.newMessage !== this.fullMessage(commit)
 
     return html`
       <div
         class="commit-row ${isDragging ? 'dragging' : ''} ${isDropTarget ? 'drop-target' : ''} ${actionClass}"
+        data-commit-oid=${commit.oid}
         draggable="true"
         @pointerdown=${(e: PointerEvent) => this.handleRowPointerDown(e)}
         @dragstart=${(e: DragEvent) => this.handleDragStart(index, e)}
@@ -1189,23 +1391,64 @@ export class GnInteractiveRebaseDialog extends LitElement {
           <div class="commit-info">
             <span class="commit-hash">${commit.shortId}</span>
             <span class="commit-message" title="${commit.summary}">${commit.summary}</span>
+            ${isModified ? html`<span class="modified-badge">Modified</span>` : nothing}
           </div>
-          ${
-            commit.action === 'reword'
-              ? html`
-                  <textarea
-                    class="reword-input"
-                    rows="2"
-                    placeholder="Enter new commit message..."
-                    aria-label="New commit message for ${commit.shortId}"
-                    .value=${commit.newMessage ?? this.fullMessage(commit)}
-                    @input=${(e: Event) => this.handleRewordChange(index, e)}
-                    ?disabled=${this.executing}
-                  ></textarea>
-                `
-              : nothing
-          }
+          ${commit.action === 'reword' ? this.renderRewordEditor(commit, index, isModified) : nothing}
         </div>
+      </div>
+    `
+  }
+
+  private renderRewordEditor(commit: EditableRebaseCommit, index: number, isModified: boolean) {
+    const effectiveMessage = commit.newMessage ?? this.fullMessage(commit)
+    const { subject, body } = splitCommitMessage(effectiveMessage)
+    const subjectLimit = clampCommitSubjectLimit(settingsStore.getState().commitSubjectLimit)
+    const isSubjectEmpty = subject.trim().length === 0
+    const isOverLimit = subject.length > subjectLimit
+
+    return html`
+      <div class="reword-editor">
+        <div class="reword-field-header">
+          <label class="reword-field-label">Subject</label>
+          <div class="reword-meta">
+            <span class="reword-subject-counter ${isOverLimit ? 'over-limit' : ''}">${subject.length}/${subjectLimit}</span>
+            ${
+              isModified
+                ? html`
+                    <button
+                      type="button"
+                      class="btn-small reword-reset-btn"
+                      @click=${() => this.resetRewordMessage(index)}
+                      ?disabled=${this.executing}
+                      title="Reset commit message to original"
+                    >
+                      Reset
+                    </button>
+                  `
+                : nothing
+            }
+          </div>
+        </div>
+        <textarea
+          class="reword-input reword-subject-input ${isSubjectEmpty ? 'error' : ''}"
+          rows="1"
+          placeholder="Commit subject (required)"
+          aria-label="New commit message for ${commit.shortId}"
+          .value=${subject}
+          @input=${(e: Event) => this.handleRewordSubjectChange(index, e)}
+          @keydown=${this.handleRewordSubjectKeyDown}
+          ?disabled=${this.executing}
+        ></textarea>
+        ${isSubjectEmpty ? html`<div class="reword-field-error">Commit message subject cannot be empty</div>` : nothing}
+        <textarea
+          class="reword-body-input"
+          rows="3"
+          placeholder="Body (optional)"
+          aria-label="New commit body for ${commit.shortId}"
+          .value=${body}
+          @input=${(e: Event) => this.handleRewordBodyChange(index, e)}
+          ?disabled=${this.executing}
+        ></textarea>
       </div>
     `
   }
@@ -1240,7 +1483,7 @@ export class GnInteractiveRebaseDialog extends LitElement {
           <div class="preview-commit ${commit.isSquashed ? 'squashed' : ''} ${commit.error ? 'error' : ''}">
             <span class="preview-hash">${commit.shortId}</span>
             <span class="preview-message" title="${commit.error || commit.summary}"> ${commit.error ? commit.error : commit.summary} </span>
-            ${commit.squashedFrom ? html` <span class="squash-badge">+${commit.squashedFrom.length} squashed</span> ` : nothing} ${commit.error ? html` <span class="error-badge">Error</span> ` : nothing}
+            ${commit.isModified ? html` <span class="modified-badge">Modified</span> ` : nothing} ${commit.squashedFrom ? html` <span class="squash-badge">+${commit.squashedFrom.length} squashed</span> ` : nothing} ${commit.error ? html` <span class="error-badge">Error</span> ` : nothing}
           </div>
         `,
       )}
