@@ -27,7 +27,7 @@ import '../mcp/gn-mcp-write-settings.ts'
 import '../mcp/gn-mcp-clients.ts'
 import '../mcp/gn-mcp-external-servers.ts'
 import './gn-ai-routing-ledger.ts'
-import { getEffortPresetsForProvider, providerNetworkBlockReason, type AcpConfigChoice, type AiNetworkPolicy, type AiProviderInfo, type AiProviderType, type AiReasoningEffort, type ZaiBillingMode } from '../../services/ai.service.ts'
+import { getEffortPresetsForProvider, isLocalAiProvider, providerNetworkBlockReason, type AcpConfigChoice, type AiNetworkPolicy, type AiProviderInfo, type AiProviderType, type AiReasoningEffort, type ZaiBillingMode } from '../../services/ai.service.ts'
 import * as gitService from '../../services/git.service.ts'
 import type { AvailableDiffTool, EditorInfo, MergeToolInfo } from '../../services/git.service.ts'
 import type { McpStatus } from '../../services/mcp.service.ts'
@@ -54,6 +54,15 @@ const settingsSectionTitles = {
 
 export type SettingsSection = keyof typeof settingsSectionTitles
 const settingsSections = Object.keys(settingsSectionTitles) as SettingsSection[]
+
+type AiSubTab = 'providers' | 'routing' | 'prompt'
+const aiSubTabs: readonly AiSubTab[] = ['providers', 'routing', 'prompt']
+
+const aiSubTabLabels: Record<AiSubTab, () => string> = {
+  providers: () => msg('Providers'),
+  routing: () => msg('Routing & Tasks'),
+  prompt: () => msg('Prompt & Logs'),
+}
 
 /**
  * How a provider's state reads in the picker.
@@ -546,6 +555,256 @@ export class GnSettingsDialog extends LitElement {
         min-width: 0;
       }
 
+      /* AI Features: Header strip, segmented sub-tabs, accordion & smart cards */
+      .ai-header-card {
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-sm);
+        padding: var(--spacing-md);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-secondary);
+      }
+
+      .ai-header-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--spacing-md);
+        flex-wrap: wrap;
+      }
+
+      .ai-header-info {
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-xs);
+        min-width: 0;
+        flex: 1 1 200px;
+      }
+
+      .ai-header-title-row {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-sm);
+        flex-wrap: wrap;
+      }
+
+      .ai-header-title {
+        font-size: var(--font-size-md);
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-text-primary);
+      }
+
+      .ai-header-summary {
+        font-size: var(--font-size-xs);
+        color: var(--color-text-secondary);
+      }
+
+      .ai-header-controls {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-sm);
+        flex-wrap: wrap;
+      }
+
+      .ai-status-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 2px var(--spacing-sm);
+        border: 1px solid transparent;
+        border-radius: var(--radius-full);
+        font-size: var(--font-size-xs);
+        font-weight: var(--font-weight-medium);
+        white-space: nowrap;
+      }
+
+      .ai-status-badge.ready {
+        background: var(--color-success-bg);
+        color: var(--color-success);
+      }
+
+      .ai-status-badge.blocked {
+        background: var(--color-error-bg);
+        color: var(--color-error);
+      }
+
+      .ai-status-badge.setup {
+        background: var(--color-warning-bg);
+        color: var(--color-warning);
+      }
+
+      .ai-status-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: var(--radius-full);
+        background: currentColor;
+        flex-shrink: 0;
+      }
+
+      .ai-subtabs {
+        display: inline-flex;
+        align-items: stretch;
+        gap: var(--spacing-xs);
+        padding: var(--spacing-xs);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-tertiary);
+        align-self: flex-start;
+        max-width: 100%;
+        overflow-x: auto;
+      }
+
+      .ai-subtab {
+        padding: 6px 12px;
+        border: 1px solid transparent;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--color-text-secondary);
+        font-size: var(--font-size-sm);
+        font-weight: var(--font-weight-medium);
+        white-space: nowrap;
+        transition:
+          background var(--transition-fast),
+          color var(--transition-fast),
+          border-color var(--transition-fast);
+      }
+
+      .ai-subtab:hover {
+        background: var(--color-bg-hover);
+        color: var(--color-text-primary);
+      }
+
+      .ai-subtab[aria-selected='true'] {
+        background: var(--color-bg-primary);
+        color: var(--color-text-primary);
+        border-color: var(--color-border);
+        font-weight: var(--font-weight-semibold);
+        box-shadow: var(--shadow-sm);
+      }
+
+      .ai-subpanel {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .ai-subpanel[hidden] {
+        display: none;
+      }
+
+      .ai-provider-accordion {
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-sm);
+      }
+
+      .ai-provider-card {
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-secondary);
+        overflow: hidden;
+      }
+
+      .ai-provider-card[data-expanded='true'] {
+        border-color: var(--color-border-strong);
+      }
+
+      .ai-provider-card-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--spacing-sm);
+        width: 100%;
+        padding: var(--spacing-sm) var(--spacing-md);
+        border: none;
+        border-radius: 0;
+        background: transparent;
+        color: var(--color-text-primary);
+        text-align: start;
+      }
+
+      .ai-provider-card-header:hover {
+        background: var(--color-bg-hover);
+      }
+
+      .ai-provider-card-body {
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-sm);
+        padding: var(--spacing-md);
+        border-top: 1px solid var(--color-border);
+        background: var(--color-bg-primary);
+      }
+
+      .ai-smart-field {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-sm);
+        flex-wrap: wrap;
+      }
+
+      .ai-prompt-card {
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-sm);
+        padding: var(--spacing-md);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-secondary);
+      }
+
+      .ai-prompt-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: var(--spacing-sm);
+        flex-wrap: wrap;
+      }
+
+      .ai-prompt-counter {
+        font-size: var(--font-size-xs);
+        color: var(--color-text-secondary);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      .ai-prompt-card textarea {
+        width: 100%;
+        box-sizing: border-box;
+        font-family: inherit;
+        resize: vertical;
+        min-height: 96px;
+        background: var(--color-bg-primary);
+        color: var(--color-text-primary);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+      }
+
+      .ai-prompt-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: var(--spacing-sm);
+        flex-wrap: wrap;
+      }
+
+      @media (forced-colors: active) {
+        .ai-status-badge {
+          border-color: CanvasText;
+        }
+
+        .ai-subtab[aria-selected='true'] {
+          border-color: Highlight;
+          background: Highlight;
+          color: HighlightText;
+        }
+
+        .ai-provider-card[data-expanded='true'] {
+          border-color: Highlight;
+        }
+      }
+
       @container (max-width: 460px) {
         .setting-row {
           flex-wrap: wrap;
@@ -569,6 +828,39 @@ export class GnSettingsDialog extends LitElement {
 
         .path-input-group input[type='text'] {
           min-width: 0;
+        }
+
+        .ai-header-top {
+          flex-direction: column;
+          align-items: stretch;
+        }
+
+        .ai-header-controls {
+          width: 100%;
+        }
+
+        .ai-header-controls select {
+          flex: 1 1 auto;
+          min-width: 0;
+        }
+
+        .ai-subtabs {
+          display: flex;
+          width: 100%;
+        }
+
+        .ai-subtab {
+          flex: 1 1 0;
+          text-align: center;
+          padding: 6px var(--spacing-sm);
+        }
+
+        .ai-prompt-actions {
+          justify-content: stretch;
+        }
+
+        .ai-prompt-actions button {
+          flex: 1 1 auto;
         }
       }
     `,
@@ -629,6 +921,10 @@ export class GnSettingsDialog extends LitElement {
   @state() private defaultCommitPrompt = ''
   @state() private commitPromptIsCustom = false
   @state() private probingAiProviders = false
+  @state() private aiSubTab: AiSubTab = 'providers'
+  @state() private expandedProviderId: AiProviderType | null = null
+  @state() private revealedApiKeys: Record<string, boolean> = {}
+  @state() private customModelModes: Record<string, boolean> = {}
   private aiProvidersProbedOnce = false
   private activeProviderLoaded = false
   private commitPromptLoaded = false
@@ -1998,6 +2294,179 @@ export class GnSettingsDialog extends LitElement {
     `
   }
 
+  private handleAiSubTabKeyDown(event: KeyboardEvent): void {
+    const current = aiSubTabs.indexOf(this.aiSubTab)
+    const last = aiSubTabs.length - 1
+    let next: number
+
+    switch (event.key) {
+      case 'ArrowLeft':
+        next = current === 0 ? last : current - 1
+        break
+      case 'ArrowRight':
+        next = current === last ? 0 : current + 1
+        break
+      case 'Home':
+        next = 0
+        break
+      case 'End':
+        next = last
+        break
+      default:
+        return
+    }
+
+    event.preventDefault()
+    const subTab = aiSubTabs[next]
+    this.aiSubTab = subTab
+    this.renderRoot.querySelector<HTMLButtonElement>(`#ai-subtab-${subTab}`)?.focus()
+  }
+
+  private renderAiHeaderCard(): TemplateResult {
+    const policy: AiNetworkPolicy = {
+      offlineMode: this.offlineMode,
+      remoteAllowlist: this.remoteAllowlist,
+    }
+    const cloudProviders = this.aiProviders.filter(p => !isLocalAiProvider(p.providerType))
+    const localProviders = this.aiProviders.filter(p => isLocalAiProvider(p.providerType))
+
+    const cloudReadyCount = cloudProviders.filter(
+      p => p.probed !== false && p.available && (!p.requiresApiKey || p.hasApiKey) && providerNetworkBlockReason(p.endpoint, policy) === null,
+    ).length
+    const cloudBlockedCount = cloudProviders.filter(p => providerNetworkBlockReason(p.endpoint, policy) !== null || p.cliStatus?.state === 'offline_blocked').length
+    const cloudUncheckedCount = cloudProviders.filter(
+      p => providerNetworkBlockReason(p.endpoint, policy) === null && p.cliStatus?.state !== 'offline_blocked' && (p.probed === false || p.cliStatus?.state === 'unchecked'),
+    ).length
+    const localActiveCount = localProviders.filter(p => p.probed !== false && p.available && providerNetworkBlockReason(p.endpoint, policy) === null).length
+
+    let summaryText: string
+    if (cloudBlockedCount > 0 && cloudUncheckedCount > 0) {
+      summaryText = msg(str`${cloudReadyCount} cloud ready (${cloudBlockedCount} blocked, ${cloudUncheckedCount} not checked) · ${localActiveCount} local active`)
+    } else if (cloudBlockedCount > 0) {
+      summaryText = msg(str`${cloudReadyCount} cloud ready (${cloudBlockedCount} blocked) · ${localActiveCount} local active`)
+    } else if (cloudUncheckedCount > 0) {
+      summaryText = msg(str`${cloudReadyCount} cloud ready (${cloudUncheckedCount} not checked) · ${localActiveCount} local active`)
+    } else {
+      summaryText = msg(str`${cloudReadyCount} cloud ready · ${localActiveCount} local active`)
+    }
+
+    const activeInfo = this.activeProvider ? (this.aiProviders.find(p => p.providerType === this.activeProvider) ?? null) : null
+    const activeBlocked = activeInfo !== null && (providerNetworkBlockReason(activeInfo.endpoint, policy) !== null || activeInfo.cliStatus?.state === 'offline_blocked')
+    const activeReady = activeInfo !== null && !activeBlocked && activeInfo.probed !== false && activeInfo.available && (!activeInfo.requiresApiKey || activeInfo.hasApiKey)
+
+    const statusVariant = activeBlocked ? 'blocked' : activeReady ? 'ready' : 'setup'
+    const statusText = activeBlocked ? msg('Blocked') : activeReady ? msg('Ready') : msg('Setup needed')
+
+    return html`
+      <div class="ai-header-card">
+        <div class="ai-header-top">
+          <div class="ai-header-info">
+            <div class="ai-header-title-row">
+              <span class="ai-header-title">${msg('Default AI Provider')}</span>
+              <span class="ai-status-badge ${statusVariant}">
+                <span class="ai-status-dot" aria-hidden="true"></span>
+                ${statusText}
+              </span>
+            </div>
+            <span class="ai-header-summary">${summaryText}</span>
+          </div>
+          <div class="ai-header-controls">
+            <select
+              id="ai-provider-select"
+              aria-label=${msg('Default AI Provider')}
+              .value=${this.activeProvider || ''}
+              @change=${(e: Event) => {
+                const value = (e.target as HTMLSelectElement).value
+                if (value) this.handleProviderSelect(value as AiProviderType)
+              }}
+            >
+              <option value="">${msg('Select provider...')}</option>
+              ${this.aiProviders.map(
+                p => html`
+                  <option value=${p.providerType} ?selected=${this.activeProvider === p.providerType}>
+                    ${p.name}
+                    ${
+                      // This component's own mirrors of the two security
+                      // settings, so a change in the Security section above
+                      // re-renders the list and both halves of the label come
+                      // from the same live policy — the same shape as
+                      // `renderShowAvatarsRow` handing
+                      // `avatarBlockedExplanation` one settings slice.
+                      providerStatusLabel(p, policy)
+                    }
+                  </option>
+                `,
+              )}
+            </select>
+          </div>
+        </div>
+      </div>
+      ${
+        this.aiError
+          ? html`
+              <div class="setting-row">
+                <span class="error-text">${this.aiError}</span>
+              </div>
+            `
+          : nothing
+      }
+    `
+  }
+
+  private renderAiSubTabs(): TemplateResult {
+    return html`
+      <div class="ai-subtabs" role="tablist" aria-label=${msg('AI Features sections')} @keydown=${this.handleAiSubTabKeyDown}>
+        ${aiSubTabs.map(
+          subTab => html`
+            <button
+              class="ai-subtab"
+              type="button"
+              role="tab"
+              id=${`ai-subtab-${subTab}`}
+              aria-controls=${`ai-subpanel-${subTab}`}
+              aria-selected=${this.aiSubTab === subTab ? 'true' : 'false'}
+              tabindex=${this.aiSubTab === subTab ? 0 : -1}
+              @click=${() => {
+                this.aiSubTab = subTab
+              }}
+            >
+              ${aiSubTabLabels[subTab]()}
+            </button>
+          `,
+        )}
+      </div>
+    `
+  }
+
+  private renderCommitPromptCard(): TemplateResult {
+    return html`
+      <div class="ai-prompt-card" id="ai-commit-prompt-card">
+        <div class="ai-prompt-header">
+          <div class="setting-label">
+            <span class="setting-name">${msg('Commit Message Prompt')}</span>
+            <span class="setting-description">${msg('Instructions sent to the AI when generating commit messages. Edit to customize format, detail level, or style.')}</span>
+          </div>
+          <span class="ai-prompt-counter">${msg(str`${this.commitPromptInput.length} chars`)}</span>
+        </div>
+        <textarea
+          id="ai-commit-prompt-input"
+          rows="7"
+          aria-label=${msg('Commit Message Prompt')}
+          .value=${this.commitPromptInput}
+          @input=${(e: Event) => {
+            this.commitPromptInput = (e.target as HTMLTextAreaElement).value
+          }}
+        ></textarea>
+        <div class="ai-prompt-actions">
+          <button id="ai-commit-prompt-reset" type="button" @click=${this.handleResetCommitPrompt} ?disabled=${!this.commitPromptIsCustom && this.commitPromptInput.trim() === this.defaultCommitPrompt.trim()}>
+            ${msg('Reset to Default')}
+          </button>
+          <button id="ai-commit-prompt-save" type="button" @click=${this.handleSaveCommitPrompt}>${msg('Save')}</button>
+        </div>
+      </div>
+    `
+  }
+
   render() {
     return html`
       <div class="settings-layout">
@@ -2417,51 +2886,10 @@ export class GnSettingsDialog extends LitElement {
           ${this.renderSection(
             'ai-features',
             html`
-              <div class="setting-row">
-                <div class="setting-label">
-                  <span class="setting-name">${msg('AI Provider')}</span>
-                  <span class="setting-description"> ${msg('Select an AI provider for commit message generation')} </span>
-                </div>
-                <select
-                  id="ai-provider-select"
-                  .value=${this.activeProvider || ''}
-                  @change=${(e: Event) => {
-                    const value = (e.target as HTMLSelectElement).value
-                    if (value) this.handleProviderSelect(value as AiProviderType)
-                  }}
-                >
-                  <option value="">${msg('Select provider...')}</option>
-                  ${this.aiProviders.map(
-                    p => html`
-                      <option value=${p.providerType} ?selected=${this.activeProvider === p.providerType}>
-                        ${p.name}
-                        ${
-                          // This component's own mirrors of the two security
-                          // settings, so a change in the Security section above
-                          // re-renders the list and both halves of the label come
-                          // from the same live policy — the same shape as
-                          // `renderShowAvatarsRow` handing
-                          // `avatarBlockedExplanation` one settings slice.
-                          providerStatusLabel(p, {
-                            offlineMode: this.offlineMode,
-                            remoteAllowlist: this.remoteAllowlist,
-                          })
-                        }
-                      </option>
-                    `,
-                  )}
-                </select>
-              </div>
+              ${this.renderAiHeaderCard()}
+              ${this.renderAiSubTabs()}
 
-              ${
-                this.aiError
-                  ? html`
-                      <div class="setting-row">
-                        <span class="error-text">${this.aiError}</span>
-                      </div>
-                    `
-                  : nothing
-              }
+              <div class="ai-subpanel" id="ai-subpanel-providers" role="tabpanel" aria-labelledby="ai-subtab-providers" ?hidden=${this.aiSubTab !== 'providers'}>
               ${this.aiProviders
                 .filter(p => p.providerType === 'github_copilot')
                 .map(provider => {
@@ -2740,30 +3168,16 @@ export class GnSettingsDialog extends LitElement {
                 </div>
                 <button @click=${() => this.loadAiProviders({ probe: true })} ?disabled=${this.probingAiProviders}>${this.probingAiProviders ? msg('Checking...') : msg('Refresh')}</button>
               </div>
-
-              <div class="setting-row-stacked">
-                <div class="setting-label">
-                  <span class="setting-name">${msg('Commit Message Prompt')}</span>
-                  <span class="setting-description"> ${msg('Instructions sent to the AI when generating commit messages. Edit to customize format, detail level, or style.')} </span>
-                </div>
-                <textarea
-                  id="ai-commit-prompt-input"
-                  rows="7"
-                  aria-label=${msg('Commit Message Prompt')}
-                  .value=${this.commitPromptInput}
-                  @input=${(e: Event) => {
-                    this.commitPromptInput = (e.target as HTMLTextAreaElement).value
-                  }}
-                ></textarea>
-                <div class="setting-stacked-actions">
-                  <button id="ai-commit-prompt-reset" type="button" @click=${this.handleResetCommitPrompt} ?disabled=${!this.commitPromptIsCustom && this.commitPromptInput.trim() === this.defaultCommitPrompt.trim()}>
-                    ${msg('Reset to Default')}
-                  </button>
-                  <button id="ai-commit-prompt-save" type="button" @click=${this.handleSaveCommitPrompt}>${msg('Save')}</button>
-                </div>
               </div>
 
-              <gn-ai-routing-ledger .providers=${this.aiProviders} .activeProvider=${this.activeProvider} .managedByParent=${true}></gn-ai-routing-ledger>
+              <div class="ai-subpanel" id="ai-subpanel-routing" role="tabpanel" aria-labelledby="ai-subtab-routing" ?hidden=${this.aiSubTab !== 'routing'}>
+                <gn-ai-routing-ledger .viewMode=${'routing'} .providers=${this.aiProviders} .activeProvider=${this.activeProvider} .managedByParent=${true}></gn-ai-routing-ledger>
+              </div>
+
+              <div class="ai-subpanel" id="ai-subpanel-prompt" role="tabpanel" aria-labelledby="ai-subtab-prompt" ?hidden=${this.aiSubTab !== 'prompt'}>
+                ${this.renderCommitPromptCard()}
+                <gn-ai-routing-ledger .viewMode=${'ledger'} .providers=${this.aiProviders} .activeProvider=${this.activeProvider} .managedByParent=${true}></gn-ai-routing-ledger>
+              </div>
             `,
           )}
           ${this.renderSection(
