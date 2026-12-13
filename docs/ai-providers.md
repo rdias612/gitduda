@@ -19,13 +19,61 @@ All keys are stored in the OS keyring under the service `gitduda-ai`, never in `
 
 ## Common setup
 
-Configure every provider in **Settings → AI Features**:
+Configure every provider in **Settings → AI Features**, which is split into three sub-tabs:
 
-1. Select the provider as active, or route it per task.
+| Sub-tab | Purpose |
+| :--- | :--- |
+| **Providers** | Exclusive accordion grouped into **CLI & Cloud Providers** and **Local Runtimes** (with **Refresh** probe). Sets the active provider, API keys, models, Z.AI billing mode, **Reasoning Effort**, and Copilot CLI **Context Window**. |
+| **Routing & Tasks** | **Per-Task Model Routing** (`fast_text`, `code_review`, `reasoning_merge`) and the **Privacy Guarantee & Routing Summary** ratio bar (`100% Local` vs. `Cloud Routing`). |
+| **Prompt & Logs** | Custom **Commit Message Prompt** (`commit_prompt`) and the **AI Privacy & Activity Ledger**. |
+
+In **Providers**:
+
+1. Select the provider as active, or route it per task in **Routing & Tasks**.
 2. If the provider requires a key, paste it and click **Save**.
 3. Choose a model from the dropdown or enter a custom model ID, then click **Save**. Leaving the dropdown on **Default** uses the default model.
-4. Click **Test** to check connectivity. Where supported, it also fetches the provider's model list.
-5. Click **Remove** next to a saved key to delete it from the OS keyring.
+4. Optional: select a **Reasoning Effort** level (or **Context Window** tier for GitHub Copilot CLI).
+5. Click **Test** to check connectivity. Where supported, it also fetches the provider's model list (and Copilot CLI model capabilities).
+6. Click **Remove** next to a saved key to delete it from the OS keyring.
+
+## Reasoning Effort and Context Window
+
+Providers that support configurable thinking budgets expose **Reasoning Effort** (`AiReasoningEffort`: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`). Leaving it on **Default** omits the override and lets the provider/model decide.
+
+| Provider | Presets in UI |
+| :--- | :--- |
+| **OpenAI** (`open_ai`) | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` |
+| **Anthropic Claude** (`anthropic`) | `low`, `medium`, `high`, `xhigh`, `max` |
+| **Google Gemini** (`google_gemini`) | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` |
+| **DeepSeek** (`deepseek`) | `none`, `low`, `high`, `max` |
+| **Z.AI** (`zai`) | `low`, `high`, `max` |
+| **LM Studio** (`lm_studio`) | `low`, `medium`, `high` |
+| **Ollama** (`ollama`) | Not exposed |
+| **GitHub Copilot CLI** (`github_copilot`) | Discovered dynamically per model via ACP after clicking **Test** (`effortLevels`) |
+
+For **GitHub Copilot CLI**, clicking **Test** also queries ACP `configOptions` for the selected model and enables **Context Window** (`contextTier` / `selectedContextTier`) when the model exposes `contextTiers`. Changing to a Copilot model that does not support the previously chosen effort or context tier clears the incompatible override automatically.
+
+## Per-Task Model Routing
+
+Under **Settings → AI Features → Routing & Tasks**, you can assign a dedicated provider, model, **Reasoning Effort**, and (for Copilot CLI) **Context Window** per task tier (`AiTaskTier`), or leave any tier on **Default** to use the active provider:
+
+| Tier (`AiTaskTier`) | UI label | Features covered |
+| :--- | :--- | :--- |
+| `fast_text` | **Commit & Naming (Fast Text)** | Commit messages, PR descriptions, changelogs, branch naming, reflog matching |
+| `code_review` | **Review & Explain (Code Review)** | Pre-commit Vibe Check, staged change analysis, conflict explanations |
+| `reasoning_merge` | **Conflict & History Recompose (Reasoning)** | Three-way merge conflict resolution, commit splitting, multi-commit history recomposition |
+
+When a tier override is set, clicking **Options** expands per-tier model, effort, and context-window controls; **Reset** / **Reset all** clears overrides back to the active provider. The **Privacy Guarantee & Routing Summary** card tracks configured local vs. cloud route distribution alongside live session totals (**Total Calls**, **Local Calls**, **Cloud Calls**, **Est. Tokens**).
+
+## Custom Commit Prompt and AI Privacy & Activity Ledger
+
+Under **Settings → AI Features → Prompt & Logs**:
+
+- **Commit Message Prompt** (`commit_prompt` in `ai_config.json`): Edit the instructions appended when generating commit messages and click **Save**. **Reset to Default** (or saving blank / unmodified default text) restores built-in instructions (`None`).
+- **AI Privacy & Activity Ledger** (`AiLedger`): An in-memory ring buffer retaining the **200** most recent AI calls (`MAX_LEDGER_ENTRIES = 200`), ordered newest first. Each row logs timestamp, feature, `taskTier`, provider/model, locality (`Local` vs. `Cloud`), estimated tokens (`(prompt_bytes + response_bytes) / 4`), and latency (`durationMs`).
+  - Expand any row with **Inspect** to view or copy the **Prompt** and **Response** payloads (stored up to `32,000` chars; `300`-char preview).
+  - Secrets are automatically redacted before storage in the ledger (`Bearer [REDACTED]`, `sk-...` / `AIza...` → `[REDACTED_KEY]`, `gh[pousr]_...` → `[REDACTED_TOKEN]`, `AKIA...` → `[REDACTED_AWS_KEY]`).
+  - Use **Refresh** or **Clear Ledger** to reload or wipe session entries.
 
 ---
 

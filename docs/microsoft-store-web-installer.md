@@ -1,79 +1,79 @@
-# Microsoft Store Web Installer para o Gitduda
+# Microsoft Store Web Installer for Gitduda
 
-## Objetivo
+## Goal
 
-Oferecer, no site e no repositório do **Gitduda**, uma instalação para Windows via **Microsoft Store Web Installer**. O Gitduda é publicado gratuitamente em formato **MSIX**, permitindo que a Microsoft Store assine o pacote após a certificação sem exigir a compra de um certificado de código EV para esse canal e evitando avisos do Microsoft Defender SmartScreen no fluxo da Store. [Opções de assinatura de código no Windows](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options) · [Microsoft Store Web Installer](https://learn.microsoft.com/pt-br/windows/apps/distribute-through-store/how-to-use-store-web-installer-for-distribution)
+Provide Windows installation via the **Microsoft Store Web Installer** on the **Gitduda** website and repository. Gitduda is published for free in **MSIX** format, allowing the Microsoft Store to sign the package after certification without requiring an EV code-signing certificate for that channel and avoiding Microsoft Defender SmartScreen warnings in the Store flow. See [Windows code signing options](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options) and [Microsoft Store Web Installer](https://learn.microsoft.com/en-us/windows/apps/distribute-through-store/how-to-use-store-web-installer-for-distribution).
 
-## Arquitetura do Empacotamento MSIX
+## MSIX Packaging Architecture
 
-- **Feature `msix-store` (`src-tauri/Cargo.toml`)**: desativa o `tauri_plugin_updater` no `Builder` (`src-tauri/src/lib.rs`) e substitui as verificações periódicas e manuais em `src-tauri/src/services/update_service.rs` por retornos compatíveis com a certificação da Store (`Updates are managed by Microsoft Store.`). As compilações MSI, NSIS, macOS e Linux não habilitam essa feature e mantêm o auto-updater normal.
-- **Manifesto (`packaging/msix/AppxManifest.xml.template`)**: declara capacidade `runFullTrust`, protocolo deep-link `gitduda://`, os 3 ícones exigidos (`Square44x44Logo.png`, `Square150x150Logo.png`, `StoreLogo.png`) e a dependência de runtime `Microsoft.VCLibs.140.00.UWPDesktop` (`MinVersion="14.0.30704.0"`).
-- **Automação (`scripts/build-msix.ps1`)**: compila `gitduda.exe` com `--features msix-store`, monta o diretório `dist-msix/`, renderiza o `AppxManifest.xml` com versão em 4 partes (`X.Y.Z.0`) e gera `Gitduda_<versao>_x64.msix` via `MakeAppx.exe`.
+- **`msix-store` Cargo feature (`src-tauri/Cargo.toml`)**: Disables `tauri_plugin_updater` in `Builder` (`src-tauri/src/lib.rs`) and replaces periodic and manual update checks in `src-tauri/src/services/update_service.rs` with Store-compliant responses (`Updates are managed by Microsoft Store.`). MSI, NSIS, macOS, and Linux builds do not enable this feature and keep the built-in auto-updater.
+- **Manifest (`packaging/msix/AppxManifest.xml.template`)**: Declares the `runFullTrust` capability, the `gitduda://` deep-link protocol, the three required logo assets (`Square44x44Logo.png`, `Square150x150Logo.png`, `StoreLogo.png`), and the `Microsoft.VCLibs.140.00.UWPDesktop` runtime dependency (`MinVersion="14.0.30704.0"`).
+- **Build script (`scripts/build-msix.ps1`)**: Builds `gitduda.exe` with `--features msix-store`, stages `dist-msix/`, renders `AppxManifest.xml` with a four-part version (`X.Y.Z.0`), and packages `Gitduda_<version>_x64.msix` via `MakeAppx.exe`.
 
 > [!NOTE]
-> A dependência `Microsoft.VCLibs.140.00.UWPDesktop` é resolvida e instalada automaticamente pela Microsoft Store para usuários finais. Ao testar o `.msix` localmente via sideload (`Add-AppxPackage`), certifique-se de que o pacote `Microsoft.VCLibs.140.00.UWPDesktop` (x64) ou o Visual C++ Redistributable esteja instalado na máquina de teste.
+> The `Microsoft.VCLibs.140.00.UWPDesktop` dependency is resolved and installed automatically by the Microsoft Store for end users. When testing the `.msix` locally via sideloading (`Add-AppxPackage`), ensure that `Microsoft.VCLibs.140.00.UWPDesktop` (x64) or the Visual C++ Redistributable is installed on the test machine.
 
-## Guia Passo a Passo para Submissão no Partner Center
+## Step-by-Step Partner Center Submission Guide
 
-### 1. Configurar conta e reservar o nome no Partner Center
+### 1. Set up the account and reserve the app name in Partner Center
 
-1. Acesse o [Microsoft Partner Center](https://partner.microsoft.com/dashboard) com a conta de desenvolvedor individual ou corporativa.
-2. Crie um novo aplicativo e reserve o nome **Gitduda** na Microsoft Store.
-3. Em **Gerenciamento de produtos → Identidade do produto**, copie os 3 valores oficiais:
-   - `Package/Identity/Name` → variável `MSIX_IDENTITY_NAME`
-   - `Package/Identity/Publisher` → variável `MSIX_PUBLISHER`
-   - `Package/Properties/PublisherDisplayName` → variável `MSIX_PUBLISHER_DISPLAY_NAME`
+1. Sign in to [Microsoft Partner Center](https://partner.microsoft.com/dashboard) with an individual or company developer account.
+2. Create a new app and reserve the name **Gitduda** on the Microsoft Store.
+3. Under **Product management → Product Identity**, copy the three official values:
+   - `Package/Identity/Name` → `MSIX_IDENTITY_NAME`
+   - `Package/Identity/Publisher` → `MSIX_PUBLISHER`
+   - `Package/Properties/PublisherDisplayName` → `MSIX_PUBLISHER_DISPLAY_NAME`
 
-### 2. Configurar geração automática no GitHub Actions (opcional para releases)
+### 2. Configure automated builds in GitHub Actions (optional for releases)
 
-Em **Settings → Secrets and variables → Actions → Variables** do repositório `https://github.com/rdias612/gitduda`, cadastre:
+Under **Settings → Secrets and variables → Actions → Variables** in the `rdias612/gitduda` repository, add:
 
 - `MSIX_IDENTITY_NAME`
 - `MSIX_PUBLISHER`
 - `MSIX_PUBLISHER_DISPLAY_NAME`
 
-Com as três variáveis definidas, uma execução manual de **Build & Release** com `release` marcado gera `Gitduda_<versao>_x64.msix` no job do Windows. A página da execução oferece o arquivo `.msix` como download direto na seção **Artifacts**.
+With all three variables defined, a manual run of **Build & Release** (`.github/workflows/build.yml`) with `release` checked generates `Gitduda_<version>_x64.msix` in the Windows build job and uploads it to the draft release assets.
 
-### 3. Build local e teste via sideload
+### 3. Local build and sideload testing
 
-Para gerar e assinar localmente um pacote de teste (sem subir na Store):
+To build and self-sign a local test package (not for Store upload):
 
 ```powershell
 ./scripts/build-msix.ps1 -TestSign
 ```
 
-Em um PowerShell como Administrador, confie no certificado temporário gerado e instale o pacote:
+The script prints the `Export-Certificate` and `Import-Certificate` commands to trust the temporary self-signed certificate in `Cert:\LocalMachine\TrustedPeople`. Run them in an elevated PowerShell session, then install the package:
 
 ```powershell
-Add-AppxPackage .\Gitduda_<versao>_x64.msix
+Add-AppxPackage .\Gitduda_<version>_x64.msix
 ```
 
-Para gerar o `.msix` não assinado para upload direto no Partner Center, defina `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER` e `MSIX_PUBLISHER_DISPLAY_NAME` no ambiente e execute:
+To build an unsigned `.msix` for direct upload to Partner Center, set `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER`, and `MSIX_PUBLISHER_DISPLAY_NAME` in your environment and run:
 
 ```powershell
 ./scripts/build-msix.ps1
 ```
 
-### 4. Submissão e certificação
+### 4. Submission and certification
 
-1. No Partner Center, inicie uma nova submissão para o **Gitduda**.
-2. Preencha **Preços e disponibilidade** como aplicativo gratuito, **Classificação etária**, **Propriedades** (categoria *Ferramentas de desenvolvedor*) e **Listagem da Store** (descrição, capturas de tela e ícone).
-3. Na etapa **Pacotes**, envie o arquivo `Gitduda_<versao>_x64.msix` (a Store assinará o pacote após a certificação).
-4. Em **Observações para certificação**, informe que o Gitduda é um cliente Git desktop que utiliza `runFullTrust` para invocar o Git/SSH local e acessar repositórios escolhidos pelo usuário.
-5. Envie para certificação e aguarde a aprovação.
+1. In Partner Center, start a new submission for **Gitduda**.
+2. Complete **Pricing and availability** as a free app, **Age ratings**, **Properties** (category *Developer tools*), and **Store listings** (description, screenshots, and icon).
+3. In **Packages**, upload `Gitduda_<version>_x64.msix` (the Store signs the package after certification).
+4. In **Notes for certification**, explain that Gitduda is a desktop Git client that uses `runFullTrust` to invoke local Git/SSH binaries and access user-selected repositories.
+5. Submit for certification and wait for approval.
 
-### 5. Obter o Product ID e inserir o selo oficial em modo Direto
+### 5. Retrieve the Product ID and embed the Direct badge
 
-1. Após a certificação, copie o **Store ID / Product ID** (formato `9N...`) no painel do Partner Center em **Identidade do produto**.
-2. Acesse o [Gerador de selos da Microsoft Store](https://apps.microsoft.com/badge), informe o Product ID e selecione o modo de lançamento **Direto** (*Direct* — baixa e executa o Microsoft Store Web Installer diretamente no navegador).
-3. Insira o código HTML/Markdown do selo gerado na área de downloads do `README.md` e em `site/index.html`.
+1. After certification, copy the **Store ID / Product ID** (`9N...` format) from **Product Identity** in Partner Center.
+2. Open the [Microsoft Store Badge Generator](https://apps.microsoft.com/badge), enter the Product ID, and select **Direct** launch mode (downloads and runs the Microsoft Store Web Installer directly from the browser).
+3. Add the generated badge snippet to the download sections in `README.md` and `site/index.html`.
 
-### 6. Checklist de validação em Windows limpo
+### 6. Clean Windows validation checklist
 
-Em uma máquina virtual Windows 10/11 limpa (sem ambiente de desenvolvimento):
+On a clean Windows 10/11 VM (without a development environment):
 
-- [ ] Confirmar pré-requisitos de sistema (Microsoft Edge WebView2 Runtime e resolução automática de `Microsoft.VCLibs.140.00.UWPDesktop` pela Store).
-- [ ] Baixar o instalador pelo selo oficial da Microsoft Store (modo **Direto**) e executá-lo **sem aviso do SmartScreen**.
-- [ ] Abrir o **Gitduda**, testar deep-link `gitduda://`, abrir um repositório Git local e executar operações básicas (`status`, `commit`, terminal).
-- [ ] Verificar em Configurações que a verificação manual de atualização informa que as atualizações são gerenciadas pela Microsoft Store (`Updates are managed by Microsoft Store.`).
-- [ ] Ao publicar uma versão seguinte no Partner Center, validar a atualização automática do pacote pela Microsoft Store preservando configurações e repositórios locais.
+- [ ] Confirm system prerequisites (Microsoft Edge WebView2 Runtime and automatic Store resolution of `Microsoft.VCLibs.140.00.UWPDesktop`).
+- [ ] Download the installer from the official Microsoft Store badge (**Direct** mode) and run it **without SmartScreen warnings**.
+- [ ] Launch **Gitduda**, test the `gitduda://` deep link, open a local Git repository, and verify basic operations (`status`, `commit`, terminal).
+- [ ] Confirm in Settings that manual update checks report that updates are managed by the Microsoft Store (`Updates are managed by Microsoft Store.`).
+- [ ] When publishing a subsequent version in Partner Center, verify automatic Store updates preserve local settings and repositories.

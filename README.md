@@ -38,7 +38,7 @@ Native Tauri 2.0 speed. Zero telemetry. No accounts or subscriptions.
 
 - **Precision staging & commit flow** — Hunk- and line-level staging, explicit **Stage All / Unstage All** controls, multi-file selection context menus, and default commit messages pre-filled from staged changes.
 - **Keyboard-first navigation** — **Command Palette** (`Cmd/Ctrl+P`), instant jump to your external editor (`Ctrl+Shift+A` / `Cmd+Shift+A` on macOS) with automatic editor detection, one-click branch creation from tags, and seamless workspace switching from the repository selector.
-- **Complete power-user toolkit** — Interactive rebase, cherry-pick, visual reflog undo/redo, Git worktrees, submodules, Git LFS, a **4-mode image diff viewer** (*side-by-side*, *onion-skin*, *swipe*, *difference*), a **3-way merge conflict editor**, and an integrated `@xterm/xterm` terminal.
+- **Complete power-user toolkit** — Interactive rebase, cherry-pick, visual reflog undo/redo, Git worktrees, submodules, Git LFS, a **4-mode image diff viewer** (*side-by-side*, *onion-skin*, *swipe*, *difference*), a **3-way merge conflict editor**, an integrated `@xterm/xterm` terminal, and configurable commit graph columns (**Show Hash Column**, Author, Date, and Minimap in **Settings → Graph**).
 
 ### Local-First Privacy & Security
 
@@ -49,7 +49,7 @@ Native Tauri 2.0 speed. Zero telemetry. No accounts or subscriptions.
 ### Pluggable AI & On-Device Semantic Search
 
 - **100% on-device semantic search** — Pure-Rust **Candle** + **`sqlite-vec`** semantic commit search with automatic CPU fallback (and Metal GPU acceleration on Apple Silicon source builds).
-- **8 pluggable AI providers** — Generate commit messages, 3-way conflict suggestions, commit explanations, and changelogs using local models (**Ollama**, **LM Studio**) or cloud providers (**OpenAI**, **Anthropic**, **GitHub Copilot CLI** via ACP, **Google Gemini**, **DeepSeek**, **Z.AI**). See the [AI Providers guide](docs/ai-providers.md) for setup and security details.
+- **8 pluggable AI providers** — Generate commit messages, 3-way conflict suggestions, commit explanations, and changelogs using local models (**Ollama**, **LM Studio**) or cloud providers (**OpenAI**, **Anthropic**, **GitHub Copilot CLI** via ACP, **Google Gemini**, **DeepSeek**, **Z.AI**), with **Per-Task Model Routing** (`fast_text`, `code_review`, `reasoning_merge`), **Reasoning Effort** / Copilot **Context Window** controls, custom commit prompts, and a 200-entry **AI Privacy & Activity Ledger** (with automatic secret redaction). See the [AI Providers guide](docs/ai-providers.md) for setup and security details.
 
 ### Built-in MCP Server & Forge Integrations
 
@@ -215,11 +215,11 @@ cargo clean --manifest-path src-tauri/Cargo.toml --target-dir src-tauri/target -
 ```bash
 npm run typecheck          # TypeScript checks (app + E2E)
 npm run lint               # ESLint (src + e2e)
-npm test                   # Contract tests + Web Test Runner unit suite
+npm test                   # Contract tests, infra tests, and Web Test Runner unit suite
 npm run test:e2e           # Playwright E2E suite
 cd src-tauri && cargo fmt --check && cargo clippy && cargo test
-npm run lint:backend:fix  # Aplicar rustfmt e correções automáticas do Clippy
-npm run lint:backend      # Mesmo fmt/clippy usado no CI do backend
+npm run lint:backend:fix  # Apply rustfmt and automatic Clippy fixes
+npm run lint:backend      # Same rustfmt/Clippy checks used in backend CI
 ```
 
 ### Technical Guides & Documentation
