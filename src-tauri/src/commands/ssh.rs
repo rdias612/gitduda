@@ -2,9 +2,10 @@
 //! View, generate, and test SSH keys for Git authentication
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use tauri::command;
 
+use crate::commands::path_utils::validate_path_within_repo;
 use crate::error::{GitdudaError, Result};
 use crate::utils::create_command;
 
@@ -223,6 +224,47 @@ fn resolve_key_comment(email: Option<String>) -> Option<String> {
         .map(str::to_string)
 }
 
+/// Validate that an SSH key name is a plain, single-component filename.
+fn validate_ssh_key_name(key_name: &str) -> Result<()> {
+    if key_name.trim().is_empty()
+        || key_name.contains('\0')
+        || key_name.contains('/')
+        || key_name.contains('\\')
+        || key_name == "."
+        || key_name == ".."
+    {
+        return Err(GitdudaError::InvalidPath(
+            "Invalid SSH key name: must be a plain filename without path separators or traversal"
+                .to_string(),
+        ));
+    }
+
+    let mut components = Path::new(key_name).components();
+    if !matches!(components.next(), Some(Component::Normal(_))) || components.next().is_some() {
+        return Err(GitdudaError::InvalidPath(
+            "Invalid SSH key name: must be a plain single-component filename".to_string(),
+        ));
+    }
+
+    Ok(())
+}
+
+/// Validate `key_name` and resolve `(private_key_path, public_key_path)` within `ssh_dir`.
+///
+/// When `ssh_dir` exists on disk, both paths are also checked via `validate_path_within_repo`
+/// to prevent symlink escapes outside `~/.ssh/`.
+fn resolve_ssh_key_paths(ssh_dir: &Path, key_name: &str) -> Result<(PathBuf, PathBuf)> {
+    validate_ssh_key_name(key_name)?;
+    let pub_name = format!("{}.pub", key_name);
+    if ssh_dir.exists() {
+        let private_path = validate_path_within_repo(ssh_dir, key_name)?;
+        let public_path = validate_path_within_repo(ssh_dir, &pub_name)?;
+        Ok((private_path, public_path))
+    } else {
+        Ok((ssh_dir.join(key_name), ssh_dir.join(pub_name)))
+    }
+}
+
 /// Generate a new SSH key
 #[command]
 pub async fn generate_ssh_key(
@@ -233,6 +275,15 @@ pub async fn generate_ssh_key(
 ) -> Result<SshKey> {
     let ssh_dir = get_ssh_dir();
 
+    // Determine filename
+    let key_name = filename
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("id_{}", key_type.to_lowercase()));
+    validate_ssh_key_name(&key_name)?;
+
     // Create .ssh directory if it doesn't exist
     if !ssh_dir.exists() {
         fs::create_dir_all(&ssh_dir).map_err(|e| {
@@ -240,9 +291,7 @@ pub async fn generate_ssh_key(
         })?;
     }
 
-    // Determine filename
-    let key_name = filename.unwrap_or_else(|| format!("id_{}", key_type.to_lowercase()));
-    let key_path = ssh_dir.join(&key_name);
+    let (key_path, public_path) = resolve_ssh_key_paths(&ssh_dir, &key_name)?;
 
     // Check if key already exists
     if key_path.exists() {
@@ -289,7 +338,6 @@ pub async fn generate_ssh_key(
     }
 
     // Read the generated key info
-    let public_path = ssh_dir.join(format!("{}.pub", key_name));
     let public_content = fs::read_to_string(&public_path).ok();
     let fingerprint = get_key_fingerprint(&public_path.to_string_lossy());
 
@@ -570,7 +618,7 @@ pub async fn list_agent_keys() -> Result<Vec<String>> {
 #[command]
 pub async fn get_public_key_content(key_name: String) -> Result<String> {
     let ssh_dir = get_ssh_dir();
-    let public_path = ssh_dir.join(format!("{}.pub", key_name));
+    let (_, public_path) = resolve_ssh_key_paths(&ssh_dir, &key_name)?;
 
     if !public_path.exists() {
         return Err(GitdudaError::OperationFailed(format!(
@@ -586,7 +634,8 @@ pub async fn get_public_key_content(key_name: String) -> Result<String> {
 /// Return profiles and repository transport overrides referencing an SSH key
 #[command]
 pub async fn get_ssh_key_usage(key_name: String) -> Result<crate::models::SshKeyUsage> {
-    let private_path = get_ssh_dir().join(&key_name);
+    let ssh_dir = get_ssh_dir();
+    let (private_path, _) = resolve_ssh_key_paths(&ssh_dir, &key_name)?;
     let config =
         crate::commands::unified_profiles::load_unified_profiles_config().unwrap_or_default();
     Ok(config.find_ssh_key_usage(&private_path))
@@ -595,11 +644,10 @@ pub async fn get_ssh_key_usage(key_name: String) -> Result<crate::models::SshKey
 fn delete_ssh_key_with_config(
     key_name: &str,
     force: Option<bool>,
-    ssh_dir: &std::path::Path,
+    ssh_dir: &Path,
     config: &mut crate::models::UnifiedProfilesConfig,
 ) -> Result<()> {
-    let private_path = ssh_dir.join(key_name);
-    let public_path = ssh_dir.join(format!("{}.pub", key_name));
+    let (private_path, public_path) = resolve_ssh_key_paths(ssh_dir, key_name)?;
 
     if force != Some(true) {
         let usage = config.find_ssh_key_usage(&private_path);
@@ -638,6 +686,7 @@ fn delete_ssh_key_with_config(
 #[command]
 pub async fn delete_ssh_key(key_name: String, force: Option<bool>) -> Result<()> {
     let ssh_dir = get_ssh_dir();
+    let (private_path, _) = resolve_ssh_key_paths(&ssh_dir, &key_name)?;
     let mut config = if force == Some(true) {
         crate::models::UnifiedProfilesConfig::default()
     } else {
@@ -645,7 +694,6 @@ pub async fn delete_ssh_key(key_name: String, force: Option<bool>) -> Result<()>
     };
     delete_ssh_key_with_config(&key_name, force, &ssh_dir, &mut config)?;
     if force == Some(true) {
-        let private_path = ssh_dir.join(&key_name);
         crate::commands::unified_profiles::clear_ssh_key_references(&private_path)?;
     }
     Ok(())
