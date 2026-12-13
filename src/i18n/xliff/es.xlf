@@ -310,12 +310,6 @@
 <trans-unit id="scbf53736e0ebdd32">
   <source>AI Features</source>
   <target>Funciones de IA</target></trans-unit>
-<trans-unit id="sa9e433a14b2bb7a4">
-  <source>AI Provider</source>
-  <target>Proveedor de IA</target></trans-unit>
-<trans-unit id="sb0b5419161b24218">
-  <source>Select an AI provider for commit message generation</source>
-  <target>Selecciona un proveedor de IA para generar mensajes de commit</target></trans-unit>
 <trans-unit id="s3961e1b722d24184">
   <source>Select provider...</source>
   <target>Selecciona un proveedor...</target></trans-unit>
@@ -359,12 +353,6 @@
 <trans-unit id="s2474e7fb1aec9f05">
   <source>Test</source>
   <target>Probar</target></trans-unit>
-<trans-unit id="s59a1372802c02a92">
-  <source>Local Providers</source>
-  <target>Proveedores locales</target></trans-unit>
-<trans-unit id="s026eb5f89598847a">
-  <source>Ollama and LM Studio are auto-detected when running locally</source>
-  <target>Ollama y LM Studio se detectan automáticamente cuando se ejecutan en este equipo</target></trans-unit>
 <trans-unit id="s7b7163270e57e8b4">
   <source>Refresh</source>
   <target>Actualizar</target></trans-unit>
@@ -1572,14 +1560,6 @@
   <source>Blocked (Offline)</source>
   <target>Bloqueado (sin conexión)</target>
 </trans-unit>
-<trans-unit id="s43e9aef7aa01fca9">
-  <source>Unavailable</source>
-  <target>No disponible</target>
-</trans-unit>
-<trans-unit id="s54b4e10f234a0d04">
-  <source>GitHub Copilot CLI</source>
-  <target>GitHub Copilot CLI</target>
-</trans-unit>
 <trans-unit id="s2f30119782ebc173">
   <source>Install with winget install GitHub.Copilot or npm install -g @github/copilot</source>
   <target>Instala con winget install GitHub.Copilot o npm install -g @github/copilot</target>
@@ -1687,14 +1667,6 @@
 <trans-unit id="s32a0514010a28230">
   <source><x id="0" equiv-text="${provider.name}"/> Model</source>
   <target>Modelo de <x id="0" equiv-text="${provider.name}"/></target>
-</trans-unit>
-<trans-unit id="s0d9507a04910711e">
-  <source>Select a model from the provider or enter a custom model ID</source>
-  <target>Selecciona un modelo del proveedor o introduce un ID de modelo personalizado</target>
-</trans-unit>
-<trans-unit id="sdaf248ed32fe25ae">
-  <source>Choose a suggested preset or enter a model ID manually</source>
-  <target>Elige un preajuste sugerido o introduce un ID de modelo manualmente</target>
 </trans-unit>
 <trans-unit id="s4effe2436523388d">
   <source><x id="0" equiv-text="${provider.name}"/> Custom Model</source>
@@ -2769,9 +2741,166 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
 <trans-unit id="sa0542723a7f8ebd5">
   <source><x id="0" equiv-text="${provider.name}"/> Reasoning Effort</source>
   <target>Esfuerzo de razonamiento de <x id="0" equiv-text="${provider.name}"/></target></trans-unit>
-<trans-unit id="seba47e4e894701dc">
-  <source>Control reasoning depth for supported models</source>
-  <target>Controla la profundidad de razonamiento para los modelos compatibles</target></trans-unit>
+<trans-unit id="sb0b86b8ca6ab13bd">
+  <source>Providers</source>
+  <target>Proveedores</target>
+</trans-unit>
+<trans-unit id="se1a249edc90afbdd">
+  <source>Routing &amp; Tasks</source>
+  <target>Enrutamiento y tareas</target>
+</trans-unit>
+<trans-unit id="sd81c3c2ade56fe34">
+  <source>Prompt &amp; Logs</source>
+  <target>Prompt y registros</target>
+</trans-unit>
+<trans-unit id="sfbcd343f129ea154">
+  <source><x id="0" equiv-text="${cloudReadyCount}"/> cloud ready (<x id="1" equiv-text="${cloudBlockedCount}"/> blocked, <x id="2" equiv-text="${cloudUncheckedCount}"/> not checked) · <x id="3" equiv-text="${localActiveCount}"/> local active</source>
+  <target><x id="0" equiv-text="${cloudReadyCount}"/> en la nube listos (<x id="1" equiv-text="${cloudBlockedCount}"/> bloqueados, <x id="2" equiv-text="${cloudUncheckedCount}"/> sin comprobar) · <x id="3" equiv-text="${localActiveCount}"/> locales activos</target>
+</trans-unit>
+<trans-unit id="sc036aba48f5488bc">
+  <source><x id="0" equiv-text="${cloudReadyCount}"/> cloud ready (<x id="1" equiv-text="${cloudBlockedCount}"/> blocked) · <x id="2" equiv-text="${localActiveCount}"/> local active</source>
+  <target><x id="0" equiv-text="${cloudReadyCount}"/> en la nube listos (<x id="1" equiv-text="${cloudBlockedCount}"/> bloqueados) · <x id="2" equiv-text="${localActiveCount}"/> locales activos</target>
+</trans-unit>
+<trans-unit id="sc44a8ddd025a09e8">
+  <source><x id="0" equiv-text="${cloudReadyCount}"/> cloud ready (<x id="1" equiv-text="${cloudUncheckedCount}"/> not checked) · <x id="2" equiv-text="${localActiveCount}"/> local active</source>
+  <target><x id="0" equiv-text="${cloudReadyCount}"/> en la nube listos (<x id="1" equiv-text="${cloudUncheckedCount}"/> sin comprobar) · <x id="2" equiv-text="${localActiveCount}"/> locales activos</target>
+</trans-unit>
+<trans-unit id="s78f8f8627dde3d57">
+  <source><x id="0" equiv-text="${cloudReadyCount}"/> cloud ready · <x id="1" equiv-text="${localActiveCount}"/> local active</source>
+  <target><x id="0" equiv-text="${cloudReadyCount}"/> en la nube listos · <x id="1" equiv-text="${localActiveCount}"/> locales activos</target>
+</trans-unit>
+<trans-unit id="sf59d9197d2e50c93">
+  <source>Blocked</source>
+  <target>Bloqueado</target>
+</trans-unit>
+<trans-unit id="s9c13a2548d254014">
+  <source>Ready</source>
+  <target>Listo</target>
+</trans-unit>
+<trans-unit id="sbd7c4f45b7a13083">
+  <source>Setup needed</source>
+  <target>Requiere configuración</target>
+</trans-unit>
+<trans-unit id="s55a72b23698dc225">
+  <source>Default AI Provider</source>
+  <target>Proveedor de IA predeterminado</target>
+</trans-unit>
+<trans-unit id="sedfee569b8955ebe">
+  <source>AI Features sections</source>
+  <target>Secciones de Funciones de IA</target>
+</trans-unit>
+<trans-unit id="s0a390ee78ea18ef8">
+  <source><x id="0" equiv-text="${this.commitPromptInput.length}"/> chars</source>
+  <target><x id="0" equiv-text="${this.commitPromptInput.length}"/> caracteres</target>
+</trans-unit>
+<trans-unit id="sa749756e20a9b1af">
+  <source>Blocked (Allowlist)</source>
+  <target>Bloqueado (Lista de permitidos)</target>
+</trans-unit>
+<trans-unit id="s544ea4213d18745f">
+  <source>Local · <x id="0" equiv-text="${provider.models.length}"/> models</source>
+  <target>Local · <x id="0" equiv-text="${provider.models.length}"/> modelos</target>
+</trans-unit>
+<trans-unit id="scde3342a428aaee8">
+  <source>Offline</source>
+  <target>Sin conexión</target>
+</trans-unit>
+<trans-unit id="s7ee95f8e949c46da">
+  <source>Blocked by Offline Mode</source>
+  <target>Bloqueado por el Modo sin conexión</target>
+</trans-unit>
+<trans-unit id="se2b54cf72130c04f">
+  <source>Blocked by Remote Allowlist</source>
+  <target>Bloqueado por los Dominios remotos permitidos</target>
+</trans-unit>
+<trans-unit id="s66043ae7fcd18a1e">
+  <source>CLI not installed</source>
+  <target>CLI no instalada</target>
+</trans-unit>
+<trans-unit id="sb3e871e53371f5cc">
+  <source>Click Test to check CLI</source>
+  <target>Haz clic en Probar para comprobar la CLI</target>
+</trans-unit>
+<trans-unit id="sbf6ecff1da64e08f">
+  <source>Add API key to enable</source>
+  <target>Añade una clave de API para activar</target>
+</trans-unit>
+<trans-unit id="sd4e9b809459bf297">
+  <source>Default model</source>
+  <target>Modelo predeterminado</target>
+</trans-unit>
+<trans-unit id="s33e3a032f11c25ed">
+  <source>Model (Custom ID)</source>
+  <target>Modelo (ID personalizado)</target>
+</trans-unit>
+<trans-unit id="sb23a6fa0e2824443">
+  <source>Use preset</source>
+  <target>Usar predefinido</target>
+</trans-unit>
+<trans-unit id="s5da52af9b083c29a">
+  <source>Model</source>
+  <target>Modelo</target>
+</trans-unit>
+<trans-unit id="sfa794975e022ee87">
+  <source>Custom ID</source>
+  <target>ID personalizado</target>
+</trans-unit>
+<trans-unit id="s51f8f444904d0c76">
+  <source>Copilot CLI ready</source>
+  <target>Copilot CLI listo</target>
+</trans-unit>
+<trans-unit id="sf521bb9662f81f60">
+  <source>Executable Path</source>
+  <target>Ruta del ejecutable</target>
+</trans-unit>
+<trans-unit id="sc6171346db2cf6c8">
+  <source>Context Window</source>
+  <target>Ventana de contexto</target>
+</trans-unit>
+<trans-unit id="s02e3d53cb23ebc4f">
+  <source>Reasoning Effort</source>
+  <target>Esfuerzo de razonamiento</target>
+</trans-unit>
+<trans-unit id="s5b9d58c63fca4ee3">
+  <source>Detected</source>
+  <target>Detectado</target>
+</trans-unit>
+<trans-unit id="s3d067622417a3cc9">
+  <source>Local Endpoint</source>
+  <target>Endpoint local</target>
+</trans-unit>
+<trans-unit id="s15d0c0657c1ee08c">
+  <source>API Key</source>
+  <target>Clave de API</target>
+</trans-unit>
+<trans-unit id="s5e7d13e1016150ce">
+  <source>Hide API key</source>
+  <target>Ocultar clave de API</target>
+</trans-unit>
+<trans-unit id="s89c7dbadeeaaf9c3">
+  <source>Show API key</source>
+  <target>Mostrar clave de API</target>
+</trans-unit>
+<trans-unit id="s716a6024e3fe999c">
+  <source>Show</source>
+  <target>Mostrar</target>
+</trans-unit>
+<trans-unit id="s526a525cdc79bbdc">
+  <source>Endpoint</source>
+  <target>Endpoint</target>
+</trans-unit>
+<trans-unit id="sf651acbdaecf955c">
+  <source>CLI &amp; Cloud Providers</source>
+  <target>CLI y proveedores en la nube</target>
+</trans-unit>
+<trans-unit id="sf65e2ebe453683b6">
+  <source>Click any row to configure</source>
+  <target>Haz clic en cualquier fila para configurar</target>
+</trans-unit>
+<trans-unit id="s648adcab805422cd">
+  <source>Local Runtimes</source>
+  <target>Entornos de ejecución locales</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

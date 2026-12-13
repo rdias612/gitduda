@@ -201,7 +201,7 @@ describe('gn-settings-dialog language setting', () => {
     // entirely on the mocks at the top of this file — the selector was widened
     // once while they kept every one of those regions empty — so the control
     // block below asserts each named pill is really in the comparison.
-    const LOCALISED = '.section-title, .setting-name, .setting-description, .error-text, .status-indicator'
+    const LOCALISED = '.section-title, .setting-name, .setting-description, .error-text, .status-indicator, .ai-provider-pill, .ai-test-feedback'
     // The mock answers `test_ai_provider` with nothing, which the dialog
     // reports as the provider being unavailable.
     const provokeAiError = async (): Promise<void> => {

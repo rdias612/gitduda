@@ -549,12 +549,7 @@ export class GnAiRoutingLedger extends LitElement {
     const ledgerPromise = this.viewMode === 'routing' ? Promise.resolve(null) : aiService.getAiLedger()
     const activePromise = this.managedByParent ? Promise.resolve(null) : aiService.getActiveAiProvider()
 
-    const [routesRes, ledgerRes, summaryRes, activeRes] = await Promise.all([
-      aiService.getAiTaskRoutes(),
-      ledgerPromise,
-      aiService.getAiPrivacySummary(),
-      activePromise,
-    ])
+    const [routesRes, ledgerRes, summaryRes, activeRes] = await Promise.all([aiService.getAiTaskRoutes(), ledgerPromise, aiService.getAiPrivacySummary(), activePromise])
 
     if (routesRes.success && routesRes.data) {
       this.taskRoutes = routesRes.data
@@ -1153,21 +1148,14 @@ export class GnAiRoutingLedger extends LitElement {
 
   override render() {
     if (this.viewMode === 'routing') {
-      return html`
-        ${this.renderRoutingCard()}
-        ${this.renderPrivacyCard()}
-      `
+      return html` ${this.renderRoutingCard()} ${this.renderPrivacyCard()} `
     }
 
     if (this.viewMode === 'ledger') {
       return html`${this.renderLedgerCard()}`
     }
 
-    return html`
-      ${this.renderPrivacyCard()}
-      ${this.renderRoutingCard()}
-      ${this.renderLedgerCard()}
-    `
+    return html` ${this.renderPrivacyCard()} ${this.renderRoutingCard()} ${this.renderLedgerCard()} `
   }
 }
 

@@ -27,7 +27,17 @@ import '../mcp/gn-mcp-write-settings.ts'
 import '../mcp/gn-mcp-clients.ts'
 import '../mcp/gn-mcp-external-servers.ts'
 import './gn-ai-routing-ledger.ts'
-import { getEffortPresetsForProvider, isLocalAiProvider, providerNetworkBlockReason, type AcpConfigChoice, type AiNetworkPolicy, type AiProviderInfo, type AiProviderType, type AiReasoningEffort, type ZaiBillingMode } from '../../services/ai.service.ts'
+import {
+  getEffortPresetsForProvider,
+  isLocalAiProvider,
+  providerNetworkBlockReason,
+  type AcpConfigChoice,
+  type AiNetworkPolicy,
+  type AiProviderInfo,
+  type AiProviderType,
+  type AiReasoningEffort,
+  type ZaiBillingMode,
+} from '../../services/ai.service.ts'
 import * as gitService from '../../services/git.service.ts'
 import type { AvailableDiffTool, EditorInfo, MergeToolInfo } from '../../services/git.service.ts'
 import type { McpStatus } from '../../services/mcp.service.ts'
@@ -2738,13 +2748,9 @@ export class GnSettingsDialog extends LitElement {
     const cloudProviders = this.aiProviders.filter(p => !isLocalAiProvider(p.providerType))
     const localProviders = this.aiProviders.filter(p => isLocalAiProvider(p.providerType))
 
-    const cloudReadyCount = cloudProviders.filter(
-      p => p.probed !== false && p.available && (!p.requiresApiKey || p.hasApiKey) && providerNetworkBlockReason(p.endpoint, policy) === null,
-    ).length
+    const cloudReadyCount = cloudProviders.filter(p => p.probed !== false && p.available && (!p.requiresApiKey || p.hasApiKey) && providerNetworkBlockReason(p.endpoint, policy) === null).length
     const cloudBlockedCount = cloudProviders.filter(p => providerNetworkBlockReason(p.endpoint, policy) !== null || p.cliStatus?.state === 'offline_blocked').length
-    const cloudUncheckedCount = cloudProviders.filter(
-      p => providerNetworkBlockReason(p.endpoint, policy) === null && p.cliStatus?.state !== 'offline_blocked' && (p.probed === false || p.cliStatus?.state === 'unchecked'),
-    ).length
+    const cloudUncheckedCount = cloudProviders.filter(p => providerNetworkBlockReason(p.endpoint, policy) === null && p.cliStatus?.state !== 'offline_blocked' && (p.probed === false || p.cliStatus?.state === 'unchecked')).length
     const localActiveCount = localProviders.filter(p => p.probed !== false && p.available && providerNetworkBlockReason(p.endpoint, policy) === null).length
 
     let summaryText: string
@@ -2866,9 +2872,7 @@ export class GnSettingsDialog extends LitElement {
           }}
         ></textarea>
         <div class="ai-prompt-actions">
-          <button id="ai-commit-prompt-reset" type="button" @click=${this.handleResetCommitPrompt} ?disabled=${!this.commitPromptIsCustom && this.commitPromptInput.trim() === this.defaultCommitPrompt.trim()}>
-            ${msg('Reset to Default')}
-          </button>
+          <button id="ai-commit-prompt-reset" type="button" @click=${this.handleResetCommitPrompt} ?disabled=${!this.commitPromptIsCustom && this.commitPromptInput.trim() === this.defaultCommitPrompt.trim()}>${msg('Reset to Default')}</button>
           <button id="ai-commit-prompt-save" type="button" @click=${this.handleSaveCommitPrompt}>${msg('Save')}</button>
         </div>
       </div>
@@ -2897,17 +2901,15 @@ export class GnSettingsDialog extends LitElement {
         pathContent = html`<path d="M5 6h14L5 18h14" />`
         break
       case 'ollama':
-        pathContent = html`<path d="M8.25 3v1.5M4.5 8.25H3m18 0h-1.5M4.5 12H3m18 0h-1.5m-15 3.75H3m18 0h-1.5M8.25 19.5V21M12 3v1.5m0 15V21m3.75-18v1.5m0 15V21m-9-1.5h10.5a2.25 2.25 0 002.25-2.25V6.75a2.25 2.25 0 00-2.25-2.25H6.75A2.25 2.25 0 004.5 6.75v10.5a2.25 2.25 0 002.25 2.25z" />`
+        pathContent = html`<path
+          d="M8.25 3v1.5M4.5 8.25H3m18 0h-1.5M4.5 12H3m18 0h-1.5m-15 3.75H3m18 0h-1.5M8.25 19.5V21M12 3v1.5m0 15V21m3.75-18v1.5m0 15V21m-9-1.5h10.5a2.25 2.25 0 002.25-2.25V6.75a2.25 2.25 0 00-2.25-2.25H6.75A2.25 2.25 0 004.5 6.75v10.5a2.25 2.25 0 002.25 2.25z"
+        />`
         break
       case 'lm_studio':
         pathContent = html`<path d="M9 17.25v1.007a3 3 0 01-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0115 18.257V17.25m6-12V15a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 15V5.25A2.25 2.25 0 015.25 3h13.5A2.25 2.25 0 0121 5.25z" />`
         break
     }
-    return html`
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        ${pathContent}
-      </svg>
-    `
+    return html` <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${pathContent}</svg> `
   }
 
   private getProviderAccordionStatus(provider: AiProviderInfo, policy: AiNetworkPolicy): { label: string; tone: 'ready' | 'warning' | 'blocked' | 'muted' } {
@@ -3029,9 +3031,7 @@ export class GnSettingsDialog extends LitElement {
                 }
               }}
             />
-            <button type="button" id=${`ai-model-save-${provider.providerType}`} @click=${() => this.handleModelChange(provider.providerType, this.modelInputs[provider.providerType] ?? '')}>
-              ${msg('Save')}
-            </button>
+            <button type="button" id=${`ai-model-save-${provider.providerType}`} @click=${() => this.handleModelChange(provider.providerType, this.modelInputs[provider.providerType] ?? '')}>${msg('Save')}</button>
           </div>
           ${description ? html`<span class="ai-field-desc">${description}</span>` : nothing}
         </div>
@@ -3120,8 +3120,7 @@ export class GnSettingsDialog extends LitElement {
           : contextChoices.length === 0
             ? msg(str`Model ${effectiveModel} does not report configurable context window tiers`)
             : msg('Choose the context window size used by Copilot CLI for this model')
-      const modelDescription =
-        provider.models.length > 0 ? msg('Choose which LLM GitHub Copilot CLI uses for AI requests') : msg('Click Test to load available models from Copilot CLI, or leave on default')
+      const modelDescription = provider.models.length > 0 ? msg('Choose which LLM GitHub Copilot CLI uses for AI requests') : msg('Click Test to load available models from Copilot CLI, or leave on default')
       const cliMessage = provider.cliStatus?.message
         ? provider.cliStatus.message
         : cliState === 'not_installed'
@@ -3196,14 +3195,9 @@ export class GnSettingsDialog extends LitElement {
           </div>
 
           <div class="ai-card-footer">
-            <div class="ai-card-footer-status">
-              ${cliMessage ? html`<span>${cliMessage}</span>` : nothing}
-              ${this.renderTestFeedback(provider.providerType)}
-            </div>
+            <div class="ai-card-footer-status">${cliMessage ? html`<span>${cliMessage}</span>` : nothing} ${this.renderTestFeedback(provider.providerType)}</div>
             <div class="ai-card-footer-actions">
-              <button type="button" @click=${() => this.handleTestProvider(provider.providerType)} ?disabled=${isTesting || copilotBlocked}>
-                ${isTesting ? msg('Testing...') : msg('Test')}
-              </button>
+              <button type="button" @click=${() => this.handleTestProvider(provider.providerType)} ?disabled=${isTesting || copilotBlocked}>${isTesting ? msg('Testing...') : msg('Test')}</button>
             </div>
           </div>
         </div>
@@ -3230,9 +3224,7 @@ export class GnSettingsDialog extends LitElement {
               ${this.renderTestFeedback(provider.providerType)}
             </div>
             <div class="ai-card-footer-actions">
-              <button type="button" @click=${() => this.handleTestProvider(provider.providerType)} ?disabled=${isTesting}>
-                ${isTesting ? msg('Testing...') : msg('Test')}
-              </button>
+              <button type="button" @click=${() => this.handleTestProvider(provider.providerType)} ?disabled=${isTesting}>${isTesting ? msg('Testing...') : msg('Test')}</button>
             </div>
           </div>
         </div>
@@ -3255,15 +3247,7 @@ export class GnSettingsDialog extends LitElement {
           <div class="ai-field ai-field-full">
             <div class="ai-field-header">
               <label class="ai-field-label" for=${`ai-key-input-${provider.providerType}`}>${msg('API Key')}</label>
-              ${
-                provider.hasApiKey
-                  ? html`
-                      <button type="button" class="ai-link-btn danger" id=${`ai-key-remove-${provider.providerType}`} @click=${() => this.handleRemoveApiKey(provider.providerType)}>
-                        ${msg('Remove')}
-                      </button>
-                    `
-                  : nothing
-              }
+              ${provider.hasApiKey ? html` <button type="button" class="ai-link-btn danger" id=${`ai-key-remove-${provider.providerType}`} @click=${() => this.handleRemoveApiKey(provider.providerType)}>${msg('Remove')}</button> ` : nothing}
             </div>
             <div class="ai-password-wrap">
               <input
@@ -3294,12 +3278,7 @@ export class GnSettingsDialog extends LitElement {
               ? html`
                   <div class="ai-field">
                     <label class="ai-field-label" for="zai-billing-mode-select">${msg('Z.AI Billing Mode')}</label>
-                    <select
-                      id="zai-billing-mode-select"
-                      aria-label=${msg('Z.AI Billing Mode')}
-                      .value=${billingMode}
-                      @change=${(e: Event) => this.handleBillingModeChange('zai', (e.target as HTMLSelectElement).value as ZaiBillingMode)}
-                    >
+                    <select id="zai-billing-mode-select" aria-label=${msg('Z.AI Billing Mode')} .value=${billingMode} @change=${(e: Event) => this.handleBillingModeChange('zai', (e.target as HTMLSelectElement).value as ZaiBillingMode)}>
                       <option value="standard" ?selected=${billingMode === 'standard'}>${msg('Pay-per-token')}</option>
                       <option value="coding_plan" ?selected=${billingMode === 'coding_plan'}>${msg('Coding Plan')}</option>
                     </select>
@@ -3311,7 +3290,6 @@ export class GnSettingsDialog extends LitElement {
                 `
               : nothing
           }
-
           ${this.renderSmartModelField(provider, modelOptions)}
 
           <div class="ai-field">
@@ -3334,12 +3312,8 @@ export class GnSettingsDialog extends LitElement {
             ${this.renderTestFeedback(provider.providerType)}
           </div>
           <div class="ai-card-footer-actions">
-            <button type="button" @click=${() => this.handleTestProvider(provider.providerType)} ?disabled=${isTesting || !provider.hasApiKey}>
-              ${isTesting ? msg('Testing...') : msg('Test')}
-            </button>
-            <button type="button" class="primary" @click=${() => this.handleSaveApiKey(provider.providerType)} ?disabled=${!this.apiKeyInputs[provider.providerType]}>
-              ${msg('Save')}
-            </button>
+            <button type="button" @click=${() => this.handleTestProvider(provider.providerType)} ?disabled=${isTesting || !provider.hasApiKey}>${isTesting ? msg('Testing...') : msg('Test')}</button>
+            <button type="button" class="primary" @click=${() => this.handleSaveApiKey(provider.providerType)} ?disabled=${!this.apiKeyInputs[provider.providerType]}>${msg('Save')}</button>
           </div>
         </div>
       </div>
@@ -3390,9 +3364,7 @@ export class GnSettingsDialog extends LitElement {
                   </div>
                 </button>
                 <div class="ai-accordion-content" id=${panelId} ?inert=${!isOpen} aria-hidden=${isOpen ? 'false' : 'true'}>
-                  <div class="ai-accordion-inner">
-                    ${this.renderProviderCardBody(provider, policy)}
-                  </div>
+                  <div class="ai-accordion-inner">${this.renderProviderCardBody(provider, policy)}</div>
                 </div>
               </div>
             `
@@ -3412,12 +3384,7 @@ export class GnSettingsDialog extends LitElement {
 
     return html`
       <div class="ai-provider-groups">
-        ${this.renderProviderGroup(
-          msg('CLI & Cloud Providers'),
-          cloudProviders,
-          policy,
-          html`<span class="ai-group-hint">${msg('Click any row to configure')}</span>`,
-        )}
+        ${this.renderProviderGroup(msg('CLI & Cloud Providers'), cloudProviders, policy, html`<span class="ai-group-hint">${msg('Click any row to configure')}</span>`)}
         ${this.renderProviderGroup(
           msg('Local Runtimes'),
           localProviders,
@@ -3854,12 +3821,9 @@ export class GnSettingsDialog extends LitElement {
           ${this.renderSection(
             'ai-features',
             html`
-              ${this.renderAiHeaderCard()}
-              ${this.renderAiSubTabs()}
+              ${this.renderAiHeaderCard()} ${this.renderAiSubTabs()}
 
-              <div class="ai-subpanel" id="ai-subpanel-providers" role="tabpanel" aria-labelledby="ai-subtab-providers" ?hidden=${this.aiSubTab !== 'providers'}>
-                ${this.renderProvidersSubpanel()}
-              </div>
+              <div class="ai-subpanel" id="ai-subpanel-providers" role="tabpanel" aria-labelledby="ai-subtab-providers" ?hidden=${this.aiSubTab !== 'providers'}>${this.renderProvidersSubpanel()}</div>
 
               <div class="ai-subpanel" id="ai-subpanel-routing" role="tabpanel" aria-labelledby="ai-subtab-routing" ?hidden=${this.aiSubTab !== 'routing'}>
                 <gn-ai-routing-ledger .viewMode=${'routing'} .providers=${this.aiProviders} .activeProvider=${this.activeProvider} .managedByParent=${true}></gn-ai-routing-ledger>

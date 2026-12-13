@@ -738,4 +738,47 @@ describe('gn-ai-routing-ledger', () => {
     expect('contextTier' in (ollamaCall.args as { route: Record<string, unknown> }).route).to.be.false
     expect(reviewRow.querySelector('select.tier-effort-select')).to.be.null
   })
+
+  it('renders routing card before privacy card with proportional ratio bar and omits ledger when viewMode="routing"', async () => {
+    mockResponses.get_ai_task_routes = {
+      reasoning_merge: { provider: 'anthropic', model: 'claude-haiku-5-5' },
+    }
+    mockResponses.get_ai_privacy_summary = {
+      totalCalls: 3,
+      localCalls: 2,
+      cloudCalls: 1,
+      totalEstimatedTokens: 300,
+      localPercentage: 67,
+    }
+
+    const el = await fixture<GnAiRoutingLedger>(html`<gn-ai-routing-ledger .viewMode=${'routing'}></gn-ai-routing-ledger>`)
+    await el.refreshAll()
+    await el.updateComplete
+
+    const cardIds = Array.from(el.shadowRoot!.querySelectorAll('.panel-card')).map(card => card.id)
+    expect(cardIds).to.deep.equal(['per-task-routing-card', 'privacy-guarantee-card'])
+    expect(el.shadowRoot!.querySelector('#ai-activity-ledger-card')).to.be.null
+
+    const ratioBar = el.shadowRoot!.querySelector('.privacy-ratio-bar')
+    expect(ratioBar).to.exist
+    expect(ratioBar!.getAttribute('aria-label')).to.equal('Local 67%, Cloud 33%')
+
+    const localFill = ratioBar!.querySelector<HTMLElement>('.privacy-ratio-local')
+    const cloudFill = ratioBar!.querySelector<HTMLElement>('.privacy-ratio-cloud')
+    expect(localFill).to.exist
+    expect(cloudFill).to.exist
+    expect(localFill!.style.width).to.equal('67%')
+    expect(cloudFill!.style.width).to.equal('33%')
+  })
+
+  it('renders only activity ledger card and omits routing and privacy cards when viewMode="ledger"', async () => {
+    const el = await fixture<GnAiRoutingLedger>(html`<gn-ai-routing-ledger .viewMode=${'ledger'}></gn-ai-routing-ledger>`)
+    await el.refreshAll()
+    await el.updateComplete
+
+    const cardIds = Array.from(el.shadowRoot!.querySelectorAll('.panel-card')).map(card => card.id)
+    expect(cardIds).to.deep.equal(['ai-activity-ledger-card'])
+    expect(el.shadowRoot!.querySelector('#per-task-routing-card')).to.be.null
+    expect(el.shadowRoot!.querySelector('#privacy-guarantee-card')).to.be.null
+  })
 })

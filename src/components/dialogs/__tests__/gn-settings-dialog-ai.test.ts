@@ -84,6 +84,43 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
   invoke: mockInvoke,
 }
 
+function makeProvider(overrides: Partial<AiProviderInfo> = {}): AiProviderInfo {
+  return {
+    providerType: 'open_ai',
+    name: 'OpenAI',
+    available: false,
+    probed: false,
+    requiresApiKey: true,
+    hasApiKey: false,
+    endpoint: 'https://api.openai.com/v1',
+    models: [],
+    selectedModel: null,
+    ...overrides,
+  }
+}
+
+function makeCopilot(overrides: Partial<AiProviderInfo> = {}): AiProviderInfo {
+  return makeProvider({
+    providerType: 'github_copilot',
+    name: 'GitHub Copilot CLI',
+    requiresApiKey: false,
+    hasApiKey: false,
+    endpoint: 'https://api.githubcopilot.com',
+    executablePath: 'copilot',
+    cliStatus: {
+      state: 'unchecked',
+      resolvedPath: '/usr/bin/copilot',
+      accountLabel: null,
+      message: null,
+    },
+    ...overrides,
+  })
+}
+
+function findAiProviderCard(el: GnSettingsDialog, providerType: string): Element | null {
+  return el.shadowRoot?.querySelector(`#ai-subpanel-providers [data-provider="${providerType}"]`) ?? null
+}
+
 describe('gn-settings-dialog AI events', () => {
   it('dispatches ai-settings-changed on model change', async () => {
     const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
@@ -539,43 +576,6 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
   let originalOffline: boolean
   let originalAllowlist: string[]
 
-  function makeProvider(overrides: Partial<AiProviderInfo> = {}): AiProviderInfo {
-    return {
-      providerType: 'open_ai',
-      name: 'OpenAI',
-      available: false,
-      probed: false,
-      requiresApiKey: true,
-      hasApiKey: false,
-      endpoint: 'https://api.openai.com/v1',
-      models: [],
-      selectedModel: null,
-      ...overrides,
-    }
-  }
-
-  function makeCopilot(overrides: Partial<AiProviderInfo> = {}): AiProviderInfo {
-    return makeProvider({
-      providerType: 'github_copilot',
-      name: 'GitHub Copilot CLI',
-      requiresApiKey: false,
-      hasApiKey: false,
-      endpoint: 'https://api.githubcopilot.com',
-      executablePath: 'copilot',
-      cliStatus: {
-        state: 'unchecked',
-        resolvedPath: '/usr/bin/copilot',
-        accountLabel: null,
-        message: null,
-      },
-      ...overrides,
-    })
-  }
-
-  function findAiSettingRow(el: GnSettingsDialog, settingName: string): Element | undefined {
-    return Array.from(el.shadowRoot?.querySelectorAll('#ai-features-section .setting-row') ?? []).find(row => row.querySelector('.setting-name')?.textContent?.trim() === settingName)
-  }
-
   beforeEach(() => {
     const store = settingsStore.getState()
     originalOffline = store.offlineMode
@@ -620,9 +620,9 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
 
     const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
     await waitUntil(() => el.shadowRoot?.querySelector('#ai-features-section input[type="password"]') !== null, 'API key inputs did not render immediately from snapshot')
-    const ledger = el.shadowRoot?.querySelector('gn-ai-routing-ledger') as (HTMLElement & { updateComplete: Promise<unknown> }) | null
-    expect(ledger).to.exist
-    await ledger!.updateComplete
+    const ledgers = Array.from(el.shadowRoot?.querySelectorAll('gn-ai-routing-ledger') ?? []) as Array<HTMLElement & { updateComplete: Promise<unknown> }>
+    expect(ledgers.length).to.be.greaterThan(0)
+    await Promise.all(ledgers.map(ledger => ledger.updateComplete))
     await el.updateComplete
     await new Promise(r => setTimeout(r, 0))
 
@@ -667,9 +667,7 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
     expect(el.shadowRoot!.querySelector('#ai-features-section input[type="password"]')).to.exist
     expect(el.shadowRoot!.querySelector('#ai-features-section input[placeholder="copilot (PATH)"]')).to.exist
 
-    const refreshRow = findAiSettingRow(el, 'Local Providers')
-    expect(refreshRow).to.exist
-    const refreshBtn = refreshRow!.querySelector<HTMLButtonElement>('button')
+    const refreshBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-local-refresh-btn')
     expect(refreshBtn).to.exist
     expect(refreshBtn!.disabled).to.be.true
     expect(refreshBtn!.textContent?.trim()).to.equal('Checking...')
@@ -688,8 +686,8 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
       makeProvider({ providerType: 'open_ai', name: 'OpenAI', probed: true }),
     ])
 
-    await waitUntil(() => findAiSettingRow(el, 'Local Providers')?.querySelector('button')?.textContent?.trim() === 'Refresh', 'Refresh button did not return from Checking...')
-    expect(findAiSettingRow(el, 'Local Providers')!.querySelector<HTMLButtonElement>('button')!.disabled).to.be.false
+    await waitUntil(() => el.shadowRoot?.querySelector<HTMLButtonElement>('#ai-local-refresh-btn')?.textContent?.trim() === 'Refresh', 'Refresh button did not return from Checking...')
+    expect(el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-local-refresh-btn')!.disabled).to.be.false
 
     // Switching away and back does not re-trigger the automatic probe.
     el.shadowRoot!.querySelector<HTMLButtonElement>('#appearance-tab')?.click()
@@ -706,25 +704,25 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
     aiProvidersResult = [makeCopilot()]
 
     const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
-    await waitUntil(() => findAiSettingRow(el, 'GitHub Copilot CLI') !== undefined, 'GitHub Copilot CLI row never rendered')
+    await waitUntil(() => findAiProviderCard(el, 'github_copilot') !== null, 'GitHub Copilot CLI card never rendered')
     await el.updateComplete
 
-    const copilotRow = findAiSettingRow(el, 'GitHub Copilot CLI')!
-    expect(copilotRow.querySelector('.status-indicator')?.textContent?.trim()).to.equal('Not checked')
-    expect(copilotRow.querySelector('.setting-description')?.textContent?.trim()).to.equal('Click Test to verify Copilot CLI authentication')
+    const copilotCard = findAiProviderCard(el, 'github_copilot')!
+    expect(copilotCard.querySelector('.ai-provider-pill')?.textContent?.trim()).to.equal('Not checked')
+    expect(copilotCard.querySelector('.ai-card-footer-status')?.textContent?.trim()).to.equal('Click Test to verify Copilot CLI authentication')
     expect(providerStatusLabel(makeCopilot(), { offlineMode: false, remoteAllowlist: [] })).to.equal('(Not checked)')
 
-    const testButton = Array.from(copilotRow.querySelectorAll('button')).find(btn => btn.textContent?.trim() === 'Test')
+    const testButton = Array.from(copilotCard.querySelectorAll('.ai-card-footer-actions button')).find(btn => btn.textContent?.trim() === 'Test') as HTMLButtonElement | undefined
     expect(testButton).to.exist
     expect(testButton!.disabled).to.be.false
 
     // Offline mode disables the Copilot CLI Test button.
     settingsStore.getState().setOfflineMode(true)
     const offlineEl = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
-    await waitUntil(() => findAiSettingRow(offlineEl, 'GitHub Copilot CLI') !== undefined, 'GitHub Copilot CLI row never rendered in offline mode')
+    await waitUntil(() => findAiProviderCard(offlineEl, 'github_copilot') !== null, 'GitHub Copilot CLI card never rendered in offline mode')
     await offlineEl.updateComplete
 
-    const offlineTestBtn = Array.from(findAiSettingRow(offlineEl, 'GitHub Copilot CLI')!.querySelectorAll('button')).find(btn => btn.textContent?.trim() === 'Test')
+    const offlineTestBtn = Array.from(findAiProviderCard(offlineEl, 'github_copilot')!.querySelectorAll('.ai-card-footer-actions button')).find(btn => btn.textContent?.trim() === 'Test') as HTMLButtonElement | undefined
     expect(offlineTestBtn).to.exist
     expect(offlineTestBtn!.disabled).to.be.true
 
@@ -732,10 +730,10 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
     settingsStore.getState().setOfflineMode(false)
     settingsStore.getState().setRemoteAllowlist(['github.com'])
     const allowlistEl = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
-    await waitUntil(() => findAiSettingRow(allowlistEl, 'GitHub Copilot CLI') !== undefined, 'GitHub Copilot CLI row never rendered with allowlist')
+    await waitUntil(() => findAiProviderCard(allowlistEl, 'github_copilot') !== null, 'GitHub Copilot CLI card never rendered with allowlist')
     await allowlistEl.updateComplete
 
-    const allowlistTestBtn = Array.from(findAiSettingRow(allowlistEl, 'GitHub Copilot CLI')!.querySelectorAll('button')).find(btn => btn.textContent?.trim() === 'Test')
+    const allowlistTestBtn = Array.from(findAiProviderCard(allowlistEl, 'github_copilot')!.querySelectorAll('.ai-card-footer-actions button')).find(btn => btn.textContent?.trim() === 'Test') as HTMLButtonElement | undefined
     expect(allowlistTestBtn).to.exist
     expect(allowlistTestBtn!.disabled).to.be.true
   })
@@ -1345,14 +1343,22 @@ describe('gn-settings-dialog DeepSeek and Z.AI providers', () => {
     invokedCalls = []
     deepseekSelect.value = 'deepseek-v4-pro'
     deepseekSelect.dispatchEvent(new Event('change'))
-    await waitUntil(() => invokedCalls.some(c => c.command === 'set_ai_model'), 'set_ai_model was not invoked on preset select')
+    await waitUntil(() => invokedCalls.some(c => c.command === 'set_ai_model') && invokedCalls.some(c => c.command === 'get_ai_providers'), 'set_ai_model and reload get_ai_providers did not complete on preset select')
+    await el.updateComplete
     expect(invokedCalls.find(c => c.command === 'set_ai_model')?.args).to.deep.equal({
       providerType: 'deepseek',
       model: 'deepseek-v4-pro',
     })
 
     invokedCalls = []
+    const deepseekCard = findAiProviderCard(el, 'deepseek')!
+    const customIdBtn = Array.from(deepseekCard.querySelectorAll<HTMLButtonElement>('button.ai-link-btn')).find(btn => btn.textContent?.trim() === 'Custom ID')
+    expect(customIdBtn).to.exist
+    customIdBtn!.click()
+    await el.updateComplete
+
     const manualInput = el.shadowRoot!.querySelector<HTMLInputElement>('#ai-model-input-deepseek')!
+    expect(manualInput).to.exist
     manualInput.value = 'deepseek-custom-r1'
     manualInput.dispatchEvent(new Event('input'))
     await el.updateComplete
@@ -1363,6 +1369,13 @@ describe('gn-settings-dialog DeepSeek and Z.AI providers', () => {
       providerType: 'deepseek',
       model: 'deepseek-custom-r1',
     })
+
+    const usePresetBtn = Array.from(deepseekCard.querySelectorAll<HTMLButtonElement>('button.ai-link-btn')).find(btn => btn.textContent?.trim() === 'Use preset')
+    expect(usePresetBtn).to.exist
+    usePresetBtn!.click()
+    await el.updateComplete
+    expect(el.shadowRoot!.querySelector('#ai-model-select-deepseek')).to.exist
+    expect(el.shadowRoot!.querySelector('#ai-model-input-deepseek')).to.be.null
   })
 
   it('removes an API key via the Remove button and displays provider keyError', async () => {
@@ -1422,5 +1435,100 @@ describe('gn-settings-dialog DeepSeek and Z.AI providers', () => {
     expect((el as any).aiError).to.equal('DeepSeek insufficient balance (HTTP 402): Please top up your account.')
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect((el as any).providerTestStatus['deepseek']).to.equal('failed')
+  })
+
+  it('keeps provider accordion exclusive, expanding the clicked provider and collapsing the previous one', async () => {
+    activeAiProviderResult = 'open_ai'
+    aiProvidersResult = [makeProvider({ providerType: 'open_ai', name: 'OpenAI' }), makeProvider({ providerType: 'anthropic', name: 'Anthropic Claude', endpoint: 'https://api.anthropic.com' })]
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+    await waitUntil(() => findAiProviderCard(el, 'open_ai') !== null, 'OpenAI card never rendered')
+    await el.updateComplete
+
+    const openAiCard = findAiProviderCard(el, 'open_ai')!
+    const anthropicCard = findAiProviderCard(el, 'anthropic')!
+    const openAiContent = openAiCard.querySelector<HTMLElement>('.ai-accordion-content')!
+    const anthropicContent = anthropicCard.querySelector<HTMLElement>('.ai-accordion-content')!
+
+    expect(openAiCard.getAttribute('data-open')).to.equal('true')
+    expect(openAiContent.inert).to.be.false
+    expect(anthropicCard.getAttribute('data-open')).to.equal('false')
+    expect(anthropicContent.inert).to.be.true
+
+    anthropicCard.querySelector<HTMLButtonElement>('.ai-provider-card-header')!.click()
+    await el.updateComplete
+
+    expect(anthropicCard.getAttribute('data-open')).to.equal('true')
+    expect(anthropicContent.inert).to.be.false
+    expect(openAiCard.getAttribute('data-open')).to.equal('false')
+    expect(openAiContent.inert).to.be.true
+  })
+
+  it('toggles API key visibility between password and text on Show/Hide click', async () => {
+    aiProvidersResult = [makeProvider({ providerType: 'open_ai', name: 'OpenAI' })]
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+    await waitUntil(() => el.shadowRoot?.querySelector('#ai-key-input-open_ai') !== null, 'OpenAI API key input never rendered')
+    await el.updateComplete
+
+    const openAiCard = findAiProviderCard(el, 'open_ai')!
+    const keyInput = openAiCard.querySelector<HTMLInputElement>('#ai-key-input-open_ai')!
+    const revealBtn = openAiCard.querySelector<HTMLButtonElement>('.ai-reveal-btn')!
+
+    expect(keyInput.type).to.equal('password')
+    expect(revealBtn.textContent?.trim()).to.equal('Show')
+
+    revealBtn.click()
+    await el.updateComplete
+
+    expect(keyInput.type).to.equal('text')
+    expect(revealBtn.textContent?.trim()).to.equal('Hide')
+
+    revealBtn.click()
+    await el.updateComplete
+
+    expect(keyInput.type).to.equal('password')
+    expect(revealBtn.textContent?.trim()).to.equal('Show')
+  })
+
+  it('preserves unsaved commit prompt draft when switching AI sub-tabs', async () => {
+    aiProvidersResult = [makeProvider({ providerType: 'open_ai', name: 'OpenAI' })]
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+    await waitUntil(() => el.shadowRoot?.querySelector('#ai-commit-prompt-input') !== null, 'Commit prompt textarea never rendered')
+    await el.updateComplete
+
+    const providersTab = el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-subtab-providers')!
+    const routingTab = el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-subtab-routing')!
+    const promptTab = el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-subtab-prompt')!
+
+    const providersPanel = el.shadowRoot!.querySelector<HTMLElement>('#ai-subpanel-providers')!
+    const routingPanel = el.shadowRoot!.querySelector<HTMLElement>('#ai-subpanel-routing')!
+    const promptPanel = el.shadowRoot!.querySelector<HTMLElement>('#ai-subpanel-prompt')!
+
+    promptTab.click()
+    await el.updateComplete
+    expect(promptPanel.hidden).to.be.false
+    expect(providersPanel.hidden).to.be.true
+
+    const promptInput = el.shadowRoot!.querySelector<HTMLTextAreaElement>('#ai-commit-prompt-input')!
+    promptInput.value = 'Custom draft commit prompt'
+    promptInput.dispatchEvent(new Event('input'))
+    await el.updateComplete
+
+    routingTab.click()
+    await el.updateComplete
+    expect(routingPanel.hidden).to.be.false
+    expect(promptPanel.hidden).to.be.true
+
+    providersTab.click()
+    await el.updateComplete
+    expect(providersPanel.hidden).to.be.false
+    expect(routingPanel.hidden).to.be.true
+
+    promptTab.click()
+    await el.updateComplete
+    expect(promptPanel.hidden).to.be.false
+    expect(el.shadowRoot!.querySelector<HTMLTextAreaElement>('#ai-commit-prompt-input')!.value).to.equal('Custom draft commit prompt')
   })
 })
