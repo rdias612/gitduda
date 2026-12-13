@@ -182,6 +182,7 @@ export class CreateBranchDialogPage extends BaseDialog {
 export class SettingsDialogPage extends BaseDialog {
   readonly themeSelect: Locator
   readonly avatarToggle: Locator
+  readonly hashColumnToggle: Locator
   readonly authorColumnToggle: Locator
   readonly dateColumnToggle: Locator
   readonly minimapToggle: Locator
@@ -196,6 +197,7 @@ export class SettingsDialogPage extends BaseDialog {
     // Theme select - the select element inside settings-dialog
     this.themeSelect = page.locator('gn-settings-dialog #theme-select')
     this.avatarToggle = this.dialog.getByRole('switch', { name: 'Show Avatars' })
+    this.hashColumnToggle = this.dialog.getByRole('switch', { name: 'Show Hash Column' })
     this.authorColumnToggle = this.dialog.getByRole('switch', { name: 'Show Author Column' })
     this.dateColumnToggle = this.dialog.getByRole('switch', { name: 'Show Date Column' })
     this.minimapToggle = this.dialog.getByRole('switch', { name: 'Show Minimap' })

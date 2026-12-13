@@ -10,6 +10,7 @@ type WindowWithSettingsStore = Window & {
       getState: () => {
         theme?: string
         showAvatars?: boolean
+        showHashColumn?: boolean
         showAuthorColumn?: boolean
         showDateColumn?: boolean
         showMinimap?: boolean
@@ -420,6 +421,7 @@ test.describe('Settings Dialog - Toggle Settings', () => {
 
     await dialogs.settings.openSection('Graph')
 
+    await expect(dialogs.settings.hashColumnToggle).toHaveAttribute('aria-checked', 'false')
     await expect(dialogs.settings.authorColumnToggle).toHaveAttribute('aria-checked', 'false')
     await expect(dialogs.settings.dateColumnToggle).toHaveAttribute('aria-checked', 'false')
     await expect(dialogs.settings.minimapToggle).toHaveAttribute('aria-checked', 'true')
@@ -430,7 +432,7 @@ test.describe('Settings Dialog - Toggle Settings', () => {
 
     await page.waitForFunction(() => {
       const state = (window as unknown as WindowWithSettingsStore).__GITDUDA_STORES__?.settingsStore?.getState()
-      return state?.showAuthorColumn === true && state?.showDateColumn === true && state?.showMinimap === false
+      return state?.showHashColumn === false && state?.showAuthorColumn === true && state?.showDateColumn === true && state?.showMinimap === false
     })
 
     await dialogs.settings.closeWithEscape()
@@ -438,13 +440,16 @@ test.describe('Settings Dialog - Toggle Settings', () => {
 
     // The graph Columns menu reflects the new defaults immediately
     await page.locator('gn-graph-canvas .toolbar-btn', { hasText: 'Columns' }).click()
-    const checkboxes = page.locator('gn-graph-canvas .columns-menu input[type="checkbox"]')
-    await expect(checkboxes).toHaveCount(2)
-    await expect(checkboxes.nth(0)).toBeChecked()
-    await expect(checkboxes.nth(1)).toBeChecked()
+    const columnsMenu = page.locator('gn-graph-canvas .columns-menu')
+    const checkboxes = columnsMenu.locator('input[type="checkbox"]')
+    await expect(checkboxes).toHaveCount(3)
+    await expect(columnsMenu.locator('label', { hasText: 'Hash' }).locator('input[type="checkbox"]')).not.toBeChecked()
+    await expect(columnsMenu.locator('label', { hasText: 'Author' }).locator('input[type="checkbox"]')).toBeChecked()
+    await expect(columnsMenu.locator('label', { hasText: 'Date' }).locator('input[type="checkbox"]')).toBeChecked()
 
     // Reopening Settings → Graph keeps the persisted toggle states and re-enabling minimap restores it
     await dialogs.settings.openSection('Graph')
+    await expect(dialogs.settings.hashColumnToggle).toHaveAttribute('aria-checked', 'false')
     await expect(dialogs.settings.authorColumnToggle).toHaveAttribute('aria-checked', 'true')
     await expect(dialogs.settings.dateColumnToggle).toHaveAttribute('aria-checked', 'true')
     await expect(dialogs.settings.minimapToggle).toHaveAttribute('aria-checked', 'false')
