@@ -1,5 +1,5 @@
 import { localized } from '@lit/localize'
-import { css, html, LitElement, nothing } from 'lit'
+import { css, html, LitElement, nothing, type PropertyValues } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
 import { getAppLocale } from '../../i18n/index.ts'
 import * as aiService from '../../services/ai.service.ts'
@@ -122,7 +122,96 @@ export class GnAiRoutingLedger extends LitElement {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: var(--spacing-sm);
+        margin-top: var(--spacing-sm);
+      }
+
+      .privacy-ratio-section {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
         margin-top: var(--spacing-xs);
+      }
+
+      .privacy-ratio-bar {
+        display: flex;
+        width: 100%;
+        height: 6px;
+        border-radius: var(--radius-full);
+        background: var(--color-bg-tertiary);
+        overflow: hidden;
+      }
+
+      .privacy-ratio-local {
+        height: 100%;
+        background: var(--color-success);
+        transition: width 0.25s ease;
+      }
+
+      .privacy-ratio-cloud {
+        height: 100%;
+        background: var(--color-primary);
+        transition: width 0.25s ease;
+      }
+
+      .privacy-ratio-legend {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--spacing-sm);
+        font-size: 11px;
+        color: var(--color-text-secondary);
+      }
+
+      .privacy-ratio-legend-items {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-md);
+      }
+
+      .privacy-ratio-legend-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .privacy-ratio-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: var(--radius-full);
+        flex-shrink: 0;
+      }
+
+      .privacy-ratio-dot.local {
+        background: var(--color-success);
+      }
+
+      .privacy-ratio-dot.cloud {
+        background: var(--color-primary);
+      }
+
+      @media (forced-colors: active) {
+        .privacy-ratio-bar {
+          border: 1px solid CanvasText;
+        }
+
+        .privacy-ratio-local {
+          background: CanvasText;
+        }
+
+        .privacy-ratio-cloud {
+          background: Highlight;
+        }
+
+        .privacy-ratio-dot.local {
+          background: CanvasText;
+          border: 1px solid CanvasText;
+        }
+
+        .privacy-ratio-dot.cloud {
+          background: Highlight;
+          border: 1px solid CanvasText;
+        }
       }
 
       .stat-box {
@@ -403,6 +492,7 @@ export class GnAiRoutingLedger extends LitElement {
   @property({ attribute: false }) public providers: AiProviderInfo[] = []
   @property({ attribute: false }) public activeProvider: AiProviderType | null = null
   @property({ type: Boolean }) public managedByParent = false
+  @property({ type: String }) public viewMode: 'all' | 'routing' | 'ledger' = 'all'
   @state() public taskRoutes: Partial<Record<AiTaskTier, AiTaskRoute>> = {}
   @state() public ledgerEntries: AiLedgerEntry[] = []
   @state() public privacySummary: AiPrivacySummary = {
@@ -417,12 +507,37 @@ export class GnAiRoutingLedger extends LitElement {
   @state() private copiedEntryId: number | null = null
   @state() private routingLoaded = false
 
-  override connectedCallback(): void {
-    super.connectedCallback()
+  private readonly handleExternalUpdate = (event: Event): void => {
+    const detail = (event as CustomEvent<{ source?: GnAiRoutingLedger; kind?: 'routing' | 'ledger' }>).detail
+    if (detail?.source === this) return
+    if (detail?.kind === 'routing' && this.viewMode === 'ledger') return
     void this.refreshAll()
   }
 
+  private notifyUpdated(kind: 'routing' | 'ledger'): void {
+    window.dispatchEvent(new CustomEvent('ai-routing-ledger-updated', { detail: { source: this, kind } }))
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback()
+    window.addEventListener('ai-routing-ledger-updated', this.handleExternalUpdate)
+    void this.refreshAll()
+  }
+
+  override disconnectedCallback(): void {
+    window.removeEventListener('ai-routing-ledger-updated', this.handleExternalUpdate)
+    super.disconnectedCallback()
+  }
+
   public async refreshAll(): Promise<void> {
+    if (this.viewMode === 'ledger') {
+      const ledgerRes = await aiService.getAiLedger()
+      if (ledgerRes.success && ledgerRes.data) {
+        this.ledgerEntries = ledgerRes.data
+      }
+      return
+    }
+
     const providersPromise = this.managedByParent
       ? null
       : aiService.getAiProviders({ probe: false }).then(providersRes => {
@@ -431,12 +546,20 @@ export class GnAiRoutingLedger extends LitElement {
           }
         })
 
-    const [routesRes, ledgerRes, summaryRes, activeRes] = await Promise.all([aiService.getAiTaskRoutes(), aiService.getAiLedger(), aiService.getAiPrivacySummary(), this.managedByParent ? Promise.resolve(null) : aiService.getActiveAiProvider()])
+    const ledgerPromise = this.viewMode === 'routing' ? Promise.resolve(null) : aiService.getAiLedger()
+    const activePromise = this.managedByParent ? Promise.resolve(null) : aiService.getActiveAiProvider()
+
+    const [routesRes, ledgerRes, summaryRes, activeRes] = await Promise.all([
+      aiService.getAiTaskRoutes(),
+      ledgerPromise,
+      aiService.getAiPrivacySummary(),
+      activePromise,
+    ])
 
     if (routesRes.success && routesRes.data) {
       this.taskRoutes = routesRes.data
     }
-    if (ledgerRes.success && ledgerRes.data) {
+    if (ledgerRes && ledgerRes.success && ledgerRes.data) {
       this.ledgerEntries = ledgerRes.data
     }
     if (summaryRes.success && summaryRes.data) {
@@ -466,7 +589,54 @@ export class GnAiRoutingLedger extends LitElement {
     return configuredProviders.every(p => aiService.isLocalProvider(p))
   }
 
-  protected override updated(): void {
+  private getPrivacyRatio(): { localPct: number; cloudPct: number; summaryText: string } {
+    let localTiers = 0
+    let cloudTiers = 0
+
+    for (const meta of TASK_TIERS) {
+      const effectiveProvider = this.taskRoutes[meta.tier]?.provider ?? this.activeProvider
+      if (!effectiveProvider) continue
+      if (aiService.isLocalProvider(effectiveProvider)) {
+        localTiers++
+      } else {
+        cloudTiers++
+      }
+    }
+
+    const resolvedTiers = localTiers + cloudTiers
+    if (resolvedTiers > 0) {
+      const localPct = Math.round((localTiers / resolvedTiers) * 100)
+      return {
+        localPct,
+        cloudPct: 100 - localPct,
+        summaryText: `${localTiers} Local · ${cloudTiers} Cloud`,
+      }
+    }
+
+    if (this.privacySummary.totalCalls > 0) {
+      const total = this.privacySummary.localCalls + this.privacySummary.cloudCalls
+      const rawPct = total > 0 ? (this.privacySummary.localCalls / total) * 100 : this.privacySummary.localPercentage
+      const localPct = Math.max(0, Math.min(100, Math.round(rawPct)))
+      const cloudPct = 100 - localPct
+      return {
+        localPct,
+        cloudPct,
+        summaryText: `${localPct}% Local · ${cloudPct}% Cloud`,
+      }
+    }
+
+    return {
+      localPct: 100,
+      cloudPct: 0,
+      summaryText: '0 Local · 0 Cloud',
+    }
+  }
+
+  protected override updated(changedProperties: PropertyValues): void {
+    if (changedProperties.has('viewMode') && changedProperties.get('viewMode') !== undefined) {
+      void this.refreshAll()
+    }
+    if (this.viewMode === 'ledger') return
     for (const meta of TASK_TIERS) {
       const route = this.taskRoutes[meta.tier]
       const row = this.shadowRoot?.querySelector<HTMLElement>(`.tier-row[data-tier="${meta.tier}"]`)
@@ -508,6 +678,7 @@ export class GnAiRoutingLedger extends LitElement {
         const updated = { ...this.taskRoutes }
         delete updated[tier]
         this.taskRoutes = updated
+        this.notifyUpdated('routing')
       }
       return
     }
@@ -538,6 +709,7 @@ export class GnAiRoutingLedger extends LitElement {
     const res = await aiService.setAiTaskRoute(tier, route)
     if (res.success) {
       this.taskRoutes = { ...this.taskRoutes, [tier]: route }
+      this.notifyUpdated('routing')
     }
   }
 
@@ -569,6 +741,7 @@ export class GnAiRoutingLedger extends LitElement {
     const res = await aiService.setAiTaskRoute(tier, route)
     if (res.success) {
       this.taskRoutes = { ...this.taskRoutes, [tier]: route }
+      this.notifyUpdated('routing')
     }
   }
 
@@ -581,6 +754,7 @@ export class GnAiRoutingLedger extends LitElement {
     const res = await aiService.setAiTaskRoute(tier, route)
     if (res.success) {
       this.taskRoutes = { ...this.taskRoutes, [tier]: route }
+      this.notifyUpdated('routing')
     }
   }
 
@@ -593,6 +767,7 @@ export class GnAiRoutingLedger extends LitElement {
     const res = await aiService.setAiTaskRoute(tier, route)
     if (res.success) {
       this.taskRoutes = { ...this.taskRoutes, [tier]: route }
+      this.notifyUpdated('routing')
     }
   }
 
@@ -616,6 +791,7 @@ export class GnAiRoutingLedger extends LitElement {
         totalEstimatedTokens: 0,
         localPercentage: 100,
       }
+      this.notifyUpdated('ledger')
     }
   }
 
@@ -669,11 +845,12 @@ export class GnAiRoutingLedger extends LitElement {
     }
   }
 
-  override render() {
+  private renderPrivacyCard() {
     const isPending = !this.routingLoaded && this.privacySummary.totalCalls === 0
     const isLocal = this.isCompletelyLocal()
     const badgeClass = isPending ? 'privacy-badge' : `privacy-badge ${isLocal ? 'local' : 'cloud'}`
     const badgeLabel = isPending ? 'Loading...' : isLocal ? '100% Local' : 'Cloud Routing'
+    const { localPct, cloudPct, summaryText } = this.getPrivacyRatio()
 
     return html`
       <div class="panel-card" id="privacy-guarantee-card">
@@ -682,6 +859,25 @@ export class GnAiRoutingLedger extends LitElement {
           <span class=${badgeClass} id="privacy-guarantee-badge"> ${badgeLabel} </span>
         </div>
         <div class="card-subtitle">Live breakdown of local vs. cloud AI execution in this session</div>
+        <div class="privacy-ratio-section">
+          <div class="privacy-ratio-bar" role="img" aria-label=${`Local ${localPct}%, Cloud ${cloudPct}%`}>
+            <div class="privacy-ratio-local" style=${`width: ${localPct}%`}></div>
+            <div class="privacy-ratio-cloud" style=${`width: ${cloudPct}%`}></div>
+          </div>
+          <div class="privacy-ratio-legend">
+            <div class="privacy-ratio-legend-items">
+              <span class="privacy-ratio-legend-item">
+                <span class="privacy-ratio-dot local"></span>
+                Local (On-device)
+              </span>
+              <span class="privacy-ratio-legend-item">
+                <span class="privacy-ratio-dot cloud"></span>
+                Cloud
+              </span>
+            </div>
+            <span>${summaryText}</span>
+          </div>
+        </div>
         <div class="summary-stats">
           <div class="stat-box">
             <div class="stat-label">Total Calls</div>
@@ -701,7 +897,11 @@ export class GnAiRoutingLedger extends LitElement {
           </div>
         </div>
       </div>
+    `
+  }
 
+  private renderRoutingCard() {
+    return html`
       <div class="panel-card" id="per-task-routing-card">
         ${(() => {
           const customCount = TASK_TIERS.filter(meta => Boolean(this.taskRoutes[meta.tier]?.provider)).length
@@ -851,7 +1051,11 @@ export class GnAiRoutingLedger extends LitElement {
           `
         })()}
       </div>
+    `
+  }
 
+  private renderLedgerCard() {
+    return html`
       <div class="panel-card" id="ai-activity-ledger-card">
         <div class="card-header">
           <span class="card-title">AI Privacy & Activity Ledger</span>
@@ -944,6 +1148,25 @@ export class GnAiRoutingLedger extends LitElement {
               `
         }
       </div>
+    `
+  }
+
+  override render() {
+    if (this.viewMode === 'routing') {
+      return html`
+        ${this.renderRoutingCard()}
+        ${this.renderPrivacyCard()}
+      `
+    }
+
+    if (this.viewMode === 'ledger') {
+      return html`${this.renderLedgerCard()}`
+    }
+
+    return html`
+      ${this.renderPrivacyCard()}
+      ${this.renderRoutingCard()}
+      ${this.renderLedgerCard()}
     `
   }
 }
