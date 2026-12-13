@@ -6,6 +6,7 @@ import type { GnDiffView } from '../gn-diff-view.ts'
 import '../gn-diff-view.ts'
 import { settingsStore } from '../../../stores/settings.store.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
+import { releaseRefOp, resetRefOpLocks, tryAcquireRefOp } from '../../../utils/ref-lock.ts'
 
 /**
  * Unit tests for gn-diff-view component.
@@ -3119,6 +3120,470 @@ describe('gn-diff-view', () => {
       } finally {
         window.removeEventListener('status-refresh', onStatusRefresh)
       }
+    })
+  })
+
+  // ── Context-menu discard hunk ─────────────────────────────────────────────
+  describe('context-menu discard hunk', () => {
+    beforeEach(() => {
+      resetRefOpLocks()
+      settingsStore.getState().setConfirmBeforeDiscard(true)
+      uiStore.setState({ toasts: [] })
+    })
+
+    afterEach(() => {
+      resetRefOpLocks()
+      settingsStore.getState().setConfirmBeforeDiscard(true)
+      uiStore.setState({ toasts: [] })
+    })
+
+    async function openLineContextMenu(el: GnDiffView, selector = '.line.code-addition'): Promise<HTMLElement> {
+      const target = el.shadowRoot!.querySelector(selector) as HTMLElement | null
+      expect(target, `expected context menu target "${selector}" to exist`).to.not.be.null
+      target!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true, clientX: 10, clientY: 10 }))
+      await el.updateComplete
+      const menu = el.shadowRoot!.querySelector('.context-menu') as HTMLElement | null
+      expect(menu, 'expected .context-menu to open').to.not.be.null
+      return menu!
+    }
+
+    function findMenuButton(menu: HTMLElement, label: string): HTMLButtonElement | null {
+      const buttons = Array.from(menu.querySelectorAll('button.context-menu-item')) as HTMLButtonElement[]
+      return buttons.find(btn => btn.textContent?.includes(label)) ?? null
+    }
+
+    function makeLargeVirtualizedDiff(): DiffFile {
+      const padLines: DiffLine[] = []
+      for (let i = 0; i < 5100; i++) {
+        padLines.push(makeDiffLine({ content: `pad ${i}`, origin: 'context', oldLineNo: 900 + i, newLineNo: 900 + i }))
+      }
+      return makeDiffFile({
+        hunks: [
+          makeDiffHunk(),
+          makeDiffHunk({
+            header: '@@ -900,5100 +900,5100 @@',
+            oldStart: 900,
+            oldLines: 5100,
+            newStart: 900,
+            newLines: 5100,
+            lines: padLines,
+          }),
+        ],
+      })
+    }
+
+    async function waitForDiffLoaded(el: GnDiffView): Promise<void> {
+      const start = Date.now()
+      while (Date.now() - start < 2000) {
+        await new Promise(r => setTimeout(r, 25))
+        await el.updateComplete
+        if (!(el as unknown as { loading: boolean }).loading) break
+      }
+      await el.updateComplete
+    }
+
+    it('shows Discard hunk for tracked unstaged diffs in unified, split, and virtualized views', async () => {
+      const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+      const unifiedMenu = await openLineContextMenu(el, '.line.code-addition')
+      expect(findMenuButton(unifiedMenu, 'Discard hunk')).to.not.be.null
+
+      const splitBtn = Array.from(el.shadowRoot!.querySelectorAll('.view-btn')).find(btn => btn.getAttribute('title') === 'Split view') as HTMLElement | undefined
+      expect(splitBtn).to.not.be.undefined
+      splitBtn!.click()
+      await el.updateComplete
+
+      const splitMenu = await openLineContextMenu(el, '.split-line.code-addition')
+      expect(findMenuButton(splitMenu, 'Discard hunk')).to.not.be.null
+
+      setupDefaultMocks({ diff: makeLargeVirtualizedDiff() })
+      const virtualizedEl = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+      expect(virtualizedEl.shadowRoot!.querySelector('.diff-virtualized-container')).to.not.be.null
+      const virtualizedMenu = await openLineContextMenu(virtualizedEl, '.diff-virtualized-container .line.code-addition')
+      expect(findMenuButton(virtualizedMenu, 'Discard hunk')).to.not.be.null
+    })
+
+    it('hides Discard hunk for staged, commit, and untracked diffs', async () => {
+      const stagedEl = await renderDiffView({ file: makeStatusEntry({ isStaged: true }) })
+      const stagedMenu = await openLineContextMenu(stagedEl, '.line.code-addition')
+      expect(findMenuButton(stagedMenu, 'Unstage hunk')).to.not.be.null
+      expect(findMenuButton(stagedMenu, 'Discard hunk')).to.be.null
+
+      const commitEl = await renderDiffView({
+        file: null,
+        commitFile: { commitOid: 'abc123', filePath: 'src/main.ts' },
+      })
+      const commitMenu = await openLineContextMenu(commitEl, '.line.code-addition')
+      expect(findMenuButton(commitMenu, 'Copy line')).to.not.be.null
+      expect(findMenuButton(commitMenu, 'Discard hunk')).to.be.null
+
+      setupDefaultMocks({ diff: makeDiffFile({ status: 'untracked' }) })
+      const untrackedEl = await renderDiffView({ file: makeStatusEntry({ status: 'untracked', isStaged: false }) })
+      const untrackedMenu = await openLineContextMenu(untrackedEl, '.line.code-addition')
+      expect(findMenuButton(untrackedMenu, 'Stage hunk')).to.not.be.null
+      expect(findMenuButton(untrackedMenu, 'Discard hunk')).to.be.null
+    })
+
+    it('prompts when confirmBeforeDiscard is true and aborts without discarding when cancelled', async () => {
+      const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+      const statusDetails: Array<unknown> = []
+      el.addEventListener('status-changed', (e: Event) => {
+        statusDetails.push((e as CustomEvent).detail)
+      })
+
+      confirmAnswer = 'Cancel'
+      const menu = await openLineContextMenu(el)
+      const discardBtn = findMenuButton(menu, 'Discard hunk')
+      expect(discardBtn).to.not.be.null
+
+      clearHistory()
+      discardBtn!.click()
+      await settleAsyncUpdates(el)
+
+      expect(findCommands('plugin:dialog|message').length).to.equal(1)
+      expect(findCommands('discard_hunk').length).to.equal(0)
+      expect(statusDetails.length).to.equal(0)
+      expect(tryAcquireRefOp(REPO_PATH), 'cancelled discard must release the ref lock').to.be.true
+    })
+
+    it('calls discard_hunk, emits status-changed with repositoryPath, and reloads diff when confirmed', async () => {
+      const initialDiff = makeDiffFile()
+      const reloadedDiff = makeDiffFile({
+        hunks: [
+          makeDiffHunk({
+            header: '@@ -10,3 +10,4 @@',
+            oldStart: 10,
+            oldLines: 3,
+            newStart: 10,
+            newLines: 4,
+            lines: [
+              makeDiffLine({ content: 'after discard ctx', origin: 'context', oldLineNo: 10, newLineNo: 10 }),
+              makeDiffLine({ content: 'remaining addition', origin: 'addition', oldLineNo: null, newLineNo: 11 }),
+            ],
+          }),
+        ],
+      })
+      let discarded = false
+
+      mockInvoke = async (command: string) => {
+        switch (command) {
+          case 'get_file_diff':
+            return discarded ? reloadedDiff : initialDiff
+          case 'get_diff_tool':
+            return { tool: null }
+          case 'plugin:dialog|message':
+            return 'Ok'
+          case 'discard_hunk':
+            discarded = true
+            return null
+          default:
+            return null
+        }
+      }
+
+      const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+      const statusDetails: Array<{ repositoryPath?: string } | null> = []
+      el.addEventListener('status-changed', (e: Event) => {
+        statusDetails.push((e as CustomEvent<{ repositoryPath?: string }>).detail)
+      })
+
+      const menu = await openLineContextMenu(el)
+      const discardBtn = findMenuButton(menu, 'Discard hunk')!
+      clearHistory()
+      discardBtn.click()
+      await settleAsyncUpdates(el)
+
+      expect(findCommands('plugin:dialog|message').length).to.equal(1)
+      const discardCalls = findCommands('discard_hunk')
+      expect(discardCalls.length).to.equal(1)
+      const discardArgs = discardCalls[0].args as { repoPath: string; patch: string }
+      expect(discardArgs.repoPath).to.equal(REPO_PATH)
+      expect(discardArgs.patch).to.contain('--- a/src/main.ts\n+++ b/src/main.ts\n@@ -1,5 +1,6 @@\n')
+      expect(discardArgs.patch).to.contain('-old line\n+new line\n')
+
+      expect(statusDetails).to.deep.equal([{ repositoryPath: REPO_PATH }])
+      expect(findCommands('get_file_diff').length).to.equal(1)
+      expect(el.shadowRoot!.textContent).to.contain('remaining addition')
+    })
+
+    it('calls discard_hunk directly without opening confirmation dialog when confirmBeforeDiscard is false', async () => {
+      settingsStore.getState().setConfirmBeforeDiscard(false)
+      const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+      const statusDetails: Array<{ repositoryPath?: string } | null> = []
+      el.addEventListener('status-changed', (e: Event) => {
+        statusDetails.push((e as CustomEvent<{ repositoryPath?: string }>).detail)
+      })
+
+      const menu = await openLineContextMenu(el)
+      const discardBtn = findMenuButton(menu, 'Discard hunk')!
+      clearHistory()
+      discardBtn.click()
+      await settleAsyncUpdates(el)
+
+      expect(findCommands('plugin:dialog|message').length).to.equal(0)
+      expect(findCommands('discard_hunk').length).to.equal(1)
+      expect(statusDetails).to.deep.equal([{ repositoryPath: REPO_PATH }])
+      expect(findCommands('get_file_diff').length).to.equal(1)
+    })
+
+    it('does not emit status-changed or clear the view when discard_hunk fails', async () => {
+      settingsStore.getState().setConfirmBeforeDiscard(false)
+      const initialDiff = makeDiffFile()
+      mockInvoke = async (command: string) => {
+        switch (command) {
+          case 'get_file_diff':
+            return initialDiff
+          case 'get_diff_tool':
+            return { tool: null }
+          case 'discard_hunk':
+            throw { code: 'COMMAND_ERROR', message: 'patch does not apply' }
+          default:
+            return null
+        }
+      }
+
+      const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+      const statusDetails: Array<unknown> = []
+      el.addEventListener('status-changed', (e: Event) => {
+        statusDetails.push((e as CustomEvent).detail)
+      })
+
+      const menu = await openLineContextMenu(el)
+      const discardBtn = findMenuButton(menu, 'Discard hunk')!
+      clearHistory()
+      discardBtn.click()
+      await settleAsyncUpdates(el)
+
+      expect(findCommands('discard_hunk').length).to.equal(1)
+      expect(statusDetails.length).to.equal(0)
+      expect(el.file?.path).to.equal('src/main.ts')
+      expect(el.shadowRoot!.querySelector('.diff-content')).to.not.be.null
+
+      const errors = uiStore.getState().toasts.filter(t => t.type === 'error')
+      expect(errors.length).to.equal(1)
+      expect(errors[0].message).to.contain('Failed to discard hunk')
+      expect(errors[0].message).to.contain('patch does not apply')
+      expect(tryAcquireRefOp(REPO_PATH), 'failed discard must release the ref lock').to.be.true
+    })
+
+    it('disables Discard hunk and sibling controls while ref lock is active or discard_hunk is pending', async () => {
+      settingsStore.getState().setConfirmBeforeDiscard(false)
+      const pendingDiscard = deferred<null>()
+      mockInvoke = async (command: string) => {
+        switch (command) {
+          case 'get_file_diff':
+            return makeDiffFile()
+          case 'get_diff_tool':
+            return { tool: null }
+          case 'discard_hunk':
+            return pendingDiscard.promise
+          default:
+            return null
+        }
+      }
+
+      const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+
+      expect(tryAcquireRefOp(REPO_PATH)).to.be.true
+      await el.updateComplete
+      const lockedMenu = await openLineContextMenu(el)
+      expect(findMenuButton(lockedMenu, 'Discard hunk')!.disabled).to.be.true
+      expect(findMenuButton(lockedMenu, 'Stage hunk')!.disabled).to.be.true
+      expect(findMenuButton(lockedMenu, 'Stage line')!.disabled).to.be.true
+      expect((el.shadowRoot!.querySelector('.stage-btn.stage') as HTMLButtonElement).disabled).to.be.true
+      expect((el.shadowRoot!.querySelector('.edit-btn') as HTMLButtonElement).disabled).to.be.true
+
+      releaseRefOp(REPO_PATH)
+      await el.updateComplete
+      expect(findMenuButton(lockedMenu, 'Discard hunk')!.disabled).to.be.false
+      expect(findMenuButton(lockedMenu, 'Stage hunk')!.disabled).to.be.false
+      expect(findMenuButton(lockedMenu, 'Stage line')!.disabled).to.be.false
+      expect((el.shadowRoot!.querySelector('.stage-btn.stage') as HTMLButtonElement).disabled).to.be.false
+      expect((el.shadowRoot!.querySelector('.edit-btn') as HTMLButtonElement).disabled).to.be.false
+
+      findMenuButton(lockedMenu, 'Discard hunk')!.click()
+      await flushAsyncUpdates(el)
+      expect(findCommands('discard_hunk').length).to.equal(1)
+
+      const pendingMenu = await openLineContextMenu(el)
+      expect(findMenuButton(pendingMenu, 'Discard hunk')!.disabled).to.be.true
+      expect(findMenuButton(pendingMenu, 'Stage hunk')!.disabled).to.be.true
+      expect(findMenuButton(pendingMenu, 'Stage line')!.disabled).to.be.true
+      expect((el.shadowRoot!.querySelector('.stage-btn.stage') as HTMLButtonElement).disabled).to.be.true
+      expect((el.shadowRoot!.querySelector('.edit-btn') as HTMLButtonElement).disabled).to.be.true
+
+      pendingDiscard.resolve(null)
+      await settleAsyncUpdates(el)
+      expect((el.shadowRoot!.querySelector('.stage-btn.stage') as HTMLButtonElement).disabled).to.be.false
+      expect((el.shadowRoot!.querySelector('.edit-btn') as HTMLButtonElement).disabled).to.be.false
+    })
+
+    it('refuses handleContextDiscardHunk via tryAcquireRefOpOrWarn when ref lock is held', async () => {
+      const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+      await openLineContextMenu(el)
+
+      expect(tryAcquireRefOp(REPO_PATH)).to.be.true
+      clearHistory()
+      uiStore.setState({ toasts: [] })
+
+      await (el as unknown as { handleContextDiscardHunk: () => Promise<void> }).handleContextDiscardHunk()
+      await el.updateComplete
+
+      expect(findCommands('plugin:dialog|message').length).to.equal(0)
+      expect(findCommands('discard_hunk').length).to.equal(0)
+      const warnings = uiStore.getState().toasts.filter(t => t.type === 'warning')
+      expect(warnings.length).to.equal(1)
+      expect(warnings[0].message).to.contain('Another operation is already running in this repository.')
+    })
+
+    it('targets the original repository and does not lock or overwrite a newly selected repository while confirm is pending', async () => {
+      const OTHER_REPO = '/test/other-repo'
+      const confirmGate = deferred<string>()
+      const repoADiff = makeDiffFile({
+        path: 'src/first.ts',
+        hunks: [
+          makeDiffHunk({
+            lines: [
+              makeDiffLine({ content: 'ctx a', origin: 'context', oldLineNo: 1, newLineNo: 1 }),
+              makeDiffLine({ content: 'old a', origin: 'deletion', oldLineNo: 2, newLineNo: null }),
+              makeDiffLine({ content: 'new a', origin: 'addition', oldLineNo: null, newLineNo: 2 }),
+            ],
+          }),
+        ],
+      })
+      const repoBDiff = makeDiffFile({
+        path: 'src/other.ts',
+        hunks: [
+          makeDiffHunk({
+            lines: [
+              makeDiffLine({ content: 'other repo line', origin: 'addition', oldLineNo: null, newLineNo: 1 }),
+            ],
+          }),
+        ],
+      })
+
+      mockInvoke = async (command: string, args?: unknown) => {
+        switch (command) {
+          case 'get_file_diff': {
+            const { path } = args as { path: string }
+            return path === OTHER_REPO ? repoBDiff : repoADiff
+          }
+          case 'get_diff_tool':
+            return { tool: null }
+          case 'plugin:dialog|message':
+            return confirmGate.promise
+          case 'discard_hunk':
+            return null
+          default:
+            return null
+        }
+      }
+
+      const el = await renderDiffView({ file: makeStatusEntry({ path: 'src/first.ts', isStaged: false }) })
+      const menu = await openLineContextMenu(el)
+      findMenuButton(menu, 'Discard hunk')!.click()
+      await flushAsyncUpdates(el)
+      expect(findCommands('plugin:dialog|message').length).to.equal(1)
+
+      el.repositoryPath = OTHER_REPO
+      el.file = makeStatusEntry({ path: 'src/other.ts', isStaged: false })
+      await waitForDiffLoaded(el)
+
+      expect((el.shadowRoot!.querySelector('.stage-btn.stage') as HTMLButtonElement).disabled, 'new repo UI must not be locked').to.be.false
+      expect((el.shadowRoot!.querySelector('.edit-btn') as HTMLButtonElement).disabled, 'new repo edit button must not be locked').to.be.false
+      const repoBMenu = await openLineContextMenu(el)
+      expect(findMenuButton(repoBMenu, 'Discard hunk')!.disabled).to.be.false
+
+      const statusDetails: Array<{ repositoryPath?: string } | null> = []
+      el.addEventListener('status-changed', (e: Event) => {
+        statusDetails.push((e as CustomEvent<{ repositoryPath?: string }>).detail)
+      })
+      clearHistory()
+
+      confirmGate.resolve('Ok')
+      await settleAsyncUpdates(el)
+
+      const discardCalls = findCommands('discard_hunk')
+      expect(discardCalls.length).to.equal(1)
+      const discardArgs = discardCalls[0].args as { repoPath: string; patch: string }
+      expect(discardArgs.repoPath).to.equal(REPO_PATH)
+      expect(discardArgs.patch).to.contain('--- a/src/first.ts')
+      expect(statusDetails).to.deep.equal([{ repositoryPath: REPO_PATH }])
+      expect(findCommands('get_file_diff').length).to.equal(0)
+      expect(el.repositoryPath).to.equal(OTHER_REPO)
+      expect(el.file?.path).to.equal('src/other.ts')
+      expect((el as unknown as { diff: DiffFile }).diff.path).to.equal('src/other.ts')
+      expect(el.shadowRoot!.textContent).to.contain('other repo line')
+    })
+
+    it('targets the original file and does not overwrite a newly selected file in the same repository while confirm is pending', async () => {
+      const confirmGate = deferred<string>()
+      const firstDiff = makeDiffFile({
+        path: 'src/first.ts',
+        hunks: [
+          makeDiffHunk({
+            lines: [
+              makeDiffLine({ content: 'old first', origin: 'deletion', oldLineNo: 1, newLineNo: null }),
+              makeDiffLine({ content: 'new first', origin: 'addition', oldLineNo: null, newLineNo: 1 }),
+            ],
+          }),
+        ],
+      })
+      const secondDiff = makeDiffFile({
+        path: 'src/second.ts',
+        hunks: [
+          makeDiffHunk({
+            lines: [
+              makeDiffLine({ content: 'second file content', origin: 'addition', oldLineNo: null, newLineNo: 1 }),
+            ],
+          }),
+        ],
+      })
+
+      mockInvoke = async (command: string, args?: unknown) => {
+        switch (command) {
+          case 'get_file_diff': {
+            const { filePath } = args as { filePath: string }
+            return filePath === 'src/second.ts' ? secondDiff : firstDiff
+          }
+          case 'get_diff_tool':
+            return { tool: null }
+          case 'plugin:dialog|message':
+            return confirmGate.promise
+          case 'discard_hunk':
+            return null
+          default:
+            return null
+        }
+      }
+
+      const el = await renderDiffView({ file: makeStatusEntry({ path: 'src/first.ts', isStaged: false }) })
+      const menu = await openLineContextMenu(el)
+      findMenuButton(menu, 'Discard hunk')!.click()
+      await flushAsyncUpdates(el)
+      expect(findCommands('plugin:dialog|message').length).to.equal(1)
+
+      el.file = makeStatusEntry({ path: 'src/second.ts', isStaged: false })
+      await waitForDiffLoaded(el)
+
+      const statusDetails: Array<{ repositoryPath?: string } | null> = []
+      el.addEventListener('status-changed', (e: Event) => {
+        statusDetails.push((e as CustomEvent<{ repositoryPath?: string }>).detail)
+      })
+      clearHistory()
+
+      confirmGate.resolve('Ok')
+      await settleAsyncUpdates(el)
+
+      const discardCalls = findCommands('discard_hunk')
+      expect(discardCalls.length).to.equal(1)
+      const discardArgs = discardCalls[0].args as { repoPath: string; patch: string }
+      expect(discardArgs.repoPath).to.equal(REPO_PATH)
+      expect(discardArgs.patch).to.contain('--- a/src/first.ts')
+      expect(statusDetails).to.deep.equal([{ repositoryPath: REPO_PATH }])
+      expect(findCommands('get_file_diff').length).to.equal(0)
+      expect(el.file?.path).to.equal('src/second.ts')
+      expect((el as unknown as { diff: DiffFile }).diff.path).to.equal('src/second.ts')
+      expect(el.shadowRoot!.textContent).to.contain('second file content')
     })
   })
 })

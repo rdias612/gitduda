@@ -2247,8 +2247,14 @@ mod tests {
 
         let now = std::fs::read_to_string(repo.path.join("f.txt")).unwrap();
         assert!(now.contains("line 2\n") && !now.contains("line 2 (unstaged)"));
-        assert!(now.contains("line 28 (unstaged)"), "the other unstaged hunk is kept");
-        assert!(now.contains("line 15 (staged)"), "the staged change in worktree is kept");
+        assert!(
+            now.contains("line 28 (unstaged)"),
+            "the other unstaged hunk is kept"
+        );
+        assert!(
+            now.contains("line 15 (staged)"),
+            "the staged change in worktree is kept"
+        );
 
         // Index still holds the staged change and only one unstaged hunk remains.
         let staged = get_file_hunks(repo.path_str(), "f.txt".into(), true)
