@@ -13,6 +13,7 @@ import type { DiffWhitespaceMode } from '../../types/api.types.ts'
 import type { DiffFile, DiffHunk, DiffLine, StatusEntry } from '../../types/git.types.ts'
 import { positionContextMenu } from '../../utils/context-menu-position.ts'
 import { computeInlineWhitespaceDiff, findWhitespaceOnlyPairs, isWhitespaceOnlyChange, type InlineDiffSegment } from '../../utils/diff-utils.ts'
+import { RefLockController, isRefOpRunning, releaseRefOp, tryAcquireRefOpOrWarn } from '../../utils/ref-lock.ts'
 import './gn-image-diff.ts'
 import { DIFF_LINE_HEIGHT, DiffVirtualScrollManager, type VisibleRange } from './diff-virtual-scroll.ts'
 
@@ -933,6 +934,10 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
         background: var(--color-bg-hover);
       }
 
+      .context-menu-item.danger {
+        color: var(--color-error);
+      }
+
       .context-menu-item:disabled,
       .context-menu-item:disabled:hover {
         opacity: 0.6;
@@ -944,6 +949,10 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
         width: 14px;
         height: 14px;
         color: var(--color-text-muted);
+      }
+
+      .context-menu-item.danger svg {
+        color: var(--color-error);
       }
 
       .context-menu-divider {
@@ -1084,6 +1093,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
   // click while a mutation is in flight is visibly refused rather than
   // silently dropped by the guards in the handlers below.
   @state() private diffMutationInProgress = false
+  private refLock = new RefLockController(this, () => this.repositoryPath || undefined)
   private loadedWorkingDiffContext: {
     repositoryPath: string
     filePath: string
@@ -1473,6 +1483,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
   private async toggleEditMode(): Promise<void> {
     if (this.saving) return
     if (!this.canEdit) return
+    if (!this.editMode && isRefOpRunning(this.repositoryPath)) return
 
     if (!this.editMode) {
       // Enter edit mode - load file content
@@ -1556,7 +1567,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
   private async saveEdit(): Promise<void> {
     // `editMode` first: once the editor has closed, `editContent` is empty, and
     // a save from a stale binding would truncate the file to nothing.
-    if (!this.editMode || !this.repositoryPath || !this.file || this.saving) return
+    if (!this.editMode || !this.repositoryPath || !this.file || this.saving || isRefOpRunning(this.repositoryPath)) return
     // Identity, not just existence: the buffer must belong to the file it is
     // about to be written to.
     if ((this.editPath && this.editPath !== this.file.path) || (this.editRepositoryPath && this.editRepositoryPath !== this.repositoryPath)) {
@@ -2028,7 +2039,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    */
   private async stageSelectedLines(): Promise<boolean> {
     const context = this.currentWorkingDiffContext()
-    if (!context || this.diffMutationInProgress || this.selectedLines.size === 0) return false
+    if (!context || this.diffMutationInProgress || isRefOpRunning(context.repositoryPath) || this.selectedLines.size === 0) return false
 
     const patch = this.buildSelectedLinesPatch()
     if (!patch) return false
@@ -2070,7 +2081,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    */
   private async unstageSelectedLines(): Promise<boolean> {
     const context = this.currentWorkingDiffContext()
-    if (!context || this.diffMutationInProgress || this.selectedLines.size === 0) return false
+    if (!context || this.diffMutationInProgress || isRefOpRunning(context.repositoryPath) || this.selectedLines.size === 0) return false
 
     const patch = this.buildSelectedLinesPatch('unstage')
     if (!patch) return false
@@ -2109,7 +2120,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
   private async handleStageHunk(hunk: DiffHunk, e: Event): Promise<void> {
     e.stopPropagation()
     const context = this.currentWorkingDiffContext()
-    if (!context || this.diffMutationInProgress) return
+    if (!context || this.diffMutationInProgress || isRefOpRunning(context.repositoryPath)) return
 
     const patch = this.buildHunkPatch(hunk)
     if (!patch) return
@@ -2149,7 +2160,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
   private async handleUnstageHunk(hunk: DiffHunk, e: Event): Promise<void> {
     e.stopPropagation()
     const context = this.currentWorkingDiffContext()
-    if (!context || this.diffMutationInProgress) return
+    if (!context || this.diffMutationInProgress || isRefOpRunning(context.repositoryPath)) return
 
     const patch = this.buildHunkPatch(hunk)
     if (!patch) return
@@ -2180,6 +2191,51 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       showToast(`Failed to unstage hunk: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error')
     } finally {
       this.diffMutationInProgress = false
+    }
+  }
+
+  /**
+   * Discard changes in a specific unstaged hunk from the working tree
+   */
+  private async handleDiscardHunk(hunk: DiffHunk, e: Event): Promise<void> {
+    e.stopPropagation()
+    const context = this.currentWorkingDiffContext()
+    if (!context || context.isStaged || this.file?.status === 'untracked' || this.diff?.status === 'untracked' || this.diffMutationInProgress) return
+
+    const patch = this.buildHunkPatch(hunk)
+    if (!patch) return
+
+    if (!tryAcquireRefOpOrWarn(context.repositoryPath)) return
+
+    try {
+      if (settingsStore.getState().confirmBeforeDiscard) {
+        const confirmed = await showConfirm('Discard Hunk', `Discard changes in this hunk of "${context.filePath}"? This cannot be undone.`, 'warning')
+        if (!confirmed) return
+      }
+
+      const result = await gitService.discardHunk(context.repositoryPath, patch)
+      if (result.success) {
+        this.dispatchEvent(
+          new CustomEvent('status-changed', {
+            bubbles: true,
+            composed: true,
+            detail: { repositoryPath: context.repositoryPath },
+          }),
+        )
+        if (this.isStillOnAppliedFile(context)) {
+          this.selectedLines = new Set()
+          await this.loadWorkingDiff()
+          this.clearIfFullyApplied(context)
+        }
+      } else {
+        console.error('Failed to discard hunk:', result.error)
+        showToast(`Failed to discard hunk: ${result.error?.message ?? 'Unknown error'}`, 'error')
+      }
+    } catch (err) {
+      console.error('Failed to discard hunk:', err)
+      showToast(`Failed to discard hunk: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error')
+    } finally {
+      releaseRefOp(context.repositoryPath)
     }
   }
 
@@ -2278,6 +2334,13 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     if (!hunk) return
     this.contextMenu = { ...this.contextMenu, visible: false }
     await this.handleUnstageHunk(hunk, new Event('click'))
+  }
+
+  private async handleContextDiscardHunk(): Promise<void> {
+    const hunk = this.contextMenu.hunk
+    if (!hunk) return
+    this.contextMenu = { ...this.contextMenu, visible: false }
+    await this.handleDiscardHunk(hunk, new Event('click'))
   }
 
   /**
@@ -2654,7 +2717,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       ${
         isStaged
           ? html`
-              <button class="stage-btn unstage" @click=${(e: Event) => this.handleUnstageHunk(hunk, e)} ?disabled=${this.diffMutationInProgress} title="Unstage this hunk">
+              <button class="stage-btn unstage" @click=${(e: Event) => this.handleUnstageHunk(hunk, e)} ?disabled=${this.diffMutationInProgress || this.refLock.busy} title="Unstage this hunk">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <line x1="5" y1="12" x2="19" y2="12"></line>
                 </svg>
@@ -2662,7 +2725,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
               </button>
             `
           : html`
-              <button class="stage-btn stage" @click=${(e: Event) => this.handleStageHunk(hunk, e)} ?disabled=${this.diffMutationInProgress} title="Stage this hunk">
+              <button class="stage-btn stage" @click=${(e: Event) => this.handleStageHunk(hunk, e)} ?disabled=${this.diffMutationInProgress || this.refLock.busy} title="Stage this hunk">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <line x1="12" y1="5" x2="12" y2="19"></line>
                   <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -2913,7 +2976,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
         ${
           isStaged
             ? html`
-                <button class="selection-btn primary" @click=${this.unstageSelectedLines} ?disabled=${this.diffMutationInProgress}>
+                <button class="selection-btn primary" @click=${this.unstageSelectedLines} ?disabled=${this.diffMutationInProgress || this.refLock.busy}>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <line x1="5" y1="12" x2="19" y2="12"></line>
                   </svg>
@@ -2921,7 +2984,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
                 </button>
               `
             : html`
-                <button class="selection-btn primary" @click=${this.stageSelectedLines} ?disabled=${this.diffMutationInProgress}>
+                <button class="selection-btn primary" @click=${this.stageSelectedLines} ?disabled=${this.diffMutationInProgress || this.refLock.busy}>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <line x1="12" y1="5" x2="12" y2="19"></line>
                     <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -2955,6 +3018,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     const { x, y, line, hunk } = this.contextMenu
     const showStageButton = this.file !== null && !this.commitFile && hunk
     const isStaged = this.file?.isStaged ?? false
+    const isUntracked = this.file?.status === 'untracked' || this.diff?.status === 'untracked'
     const isChangeableLine = line && (line.origin === 'addition' || line.origin === 'deletion')
 
     return html`
@@ -2980,7 +3044,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
                 ${
                   isStaged
                     ? html`
-                        <button class="context-menu-item" @click=${this.handleContextUnstageLine} ?disabled=${this.diffMutationInProgress}>
+                        <button class="context-menu-item" @click=${this.handleContextUnstageLine} ?disabled=${this.diffMutationInProgress || this.refLock.busy}>
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <line x1="5" y1="12" x2="19" y2="12"></line>
                           </svg>
@@ -2988,7 +3052,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
                         </button>
                       `
                     : html`
-                        <button class="context-menu-item" @click=${this.handleContextStageLine} ?disabled=${this.diffMutationInProgress}>
+                        <button class="context-menu-item" @click=${this.handleContextStageLine} ?disabled=${this.diffMutationInProgress || this.refLock.busy}>
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <line x1="12" y1="5" x2="12" y2="19"></line>
                             <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -3007,7 +3071,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
                 ${
                   isStaged
                     ? html`
-                        <button class="context-menu-item" @click=${this.handleContextUnstageHunk} ?disabled=${this.diffMutationInProgress}>
+                        <button class="context-menu-item" @click=${this.handleContextUnstageHunk} ?disabled=${this.diffMutationInProgress || this.refLock.busy}>
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <line x1="5" y1="12" x2="19" y2="12"></line>
                           </svg>
@@ -3015,13 +3079,26 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
                         </button>
                       `
                     : html`
-                        <button class="context-menu-item" @click=${this.handleContextStageHunk} ?disabled=${this.diffMutationInProgress}>
+                        <button class="context-menu-item" @click=${this.handleContextStageHunk} ?disabled=${this.diffMutationInProgress || this.refLock.busy}>
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <line x1="12" y1="5" x2="12" y2="19"></line>
                             <line x1="5" y1="12" x2="19" y2="12"></line>
                           </svg>
                           Stage hunk
                         </button>
+                        ${
+                          !isUntracked
+                            ? html`
+                                <button class="context-menu-item danger" @click=${this.handleContextDiscardHunk} ?disabled=${this.diffMutationInProgress || this.refLock.busy}>
+                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <polyline points="3 6 5 6 21 6"></polyline>
+                                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                                  </svg>
+                                  Discard hunk
+                                </button>
+                              `
+                            : nothing
+                        }
                       `
                 }
               `
@@ -3086,7 +3163,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
         <div class="editor-container">
           <div class="editor-toolbar">
             <button class="cancel-btn" @click=${() => void this.cancelEdit()} ?disabled=${this.saving}>Cancel</button>
-            <button class="save-btn" @click=${this.saveEdit} ?disabled=${!this.hasChanges || this.saving}>${this.saving ? 'Saving...' : 'Save'}</button>
+            <button class="save-btn" @click=${this.saveEdit} ?disabled=${!this.hasChanges || this.saving || this.refLock.busy}>${this.saving ? 'Saving...' : 'Save'}</button>
           </div>
           <textarea class="editor-textarea" .value=${this.editContent} @input=${this.handleEditorChange} @keydown=${this.handleEditorKeydown} ?disabled=${this.saving} spellcheck="false"></textarea>
         </div>
@@ -3150,7 +3227,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
           ${
             this.canEdit
               ? html`
-                  <button class="edit-btn" @click=${this.toggleEditMode} title="Edit file">
+                  <button class="edit-btn" @click=${this.toggleEditMode} ?disabled=${this.refLock.busy} title="Edit file">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
                       <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>

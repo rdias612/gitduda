@@ -6604,7 +6604,7 @@ export class AppShell extends LitElement {
             .commitFile=${commitFile}
             .hasPartialStaging=${file !== null && this.diffFilePartiallyStaged}
             @file-edited=${() => this.handleRefresh()}
-            @status-changed=${() => this.handleRefresh()}
+            @status-changed=${(e: CustomEvent<{ repositoryPath?: string }>) => this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)}
             @file-cleared=${() => this.handleCloseDiff(view)}
           ></gn-diff-view>
         </div>
