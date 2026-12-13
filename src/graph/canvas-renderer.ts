@@ -32,8 +32,6 @@ export interface RenderConfig {
   scaleNodesByCommitSize: boolean
   /** Line width for edges */
   lineWidth: number
-  /** Show node labels */
-  showLabels: boolean
   /** Show FPS counter */
   showFps: boolean
   /** Show avatars inside nodes */
@@ -136,7 +134,6 @@ const DEFAULT_CONFIG: RenderConfig = {
   maxNodeRadius: 10,
   scaleNodesByCommitSize: true,
   lineWidth: 2,
-  showLabels: false,
   showFps: false,
   showAvatars: false,
   // Default-deny: a renderer built without an explicit policy decision must
@@ -1077,7 +1074,7 @@ export class CanvasRenderer {
     ctx.restore()
 
     // Draw column headers LAST (on top of everything)
-    this.renderColumnHeaders(column, scrollLeft)
+    this.renderColumnHeaders(column, scrollLeft, data)
 
     // Draw FPS counter
     if (config.showFps) {
@@ -1090,11 +1087,12 @@ export class CanvasRenderer {
   /**
    * Render column headers (GRAPH, COMMIT MESSAGE, STATS, TIME)
    */
-  private renderColumnHeaders(column: GraphColumnLayout, scrollLeft: number): void {
+  private renderColumnHeaders(column: GraphColumnLayout, scrollLeft: number, data: RenderData): void {
     const { ctx, config, theme } = this
 
     const headerY = this.HEADER_HEIGHT / 2
     const canvasWidth = this.canvas.width / this.dpr
+    const canvasHeight = this.canvas.height / this.dpr
 
     // Calculate column positions from the graph column's right edge
     const { messageColumnX } = this.getTextColumnLayout(column)
@@ -1117,26 +1115,64 @@ export class CanvasRenderer {
     ctx.globalAlpha = 0.5
     ctx.textBaseline = 'middle'
 
-    // Graph header - centered over the graph column
-    const graphCenterX = column.left + column.width / 2
-    ctx.textAlign = 'center'
-    ctx.fillText('GRAPH', graphCenterX, headerY)
+    // Center GRAPH header over the lanes actually visible in the viewport
+    const { offsetY, maxLane, nodes, edges } = data
+    let minVisibleX = Infinity
+    let maxVisibleX = -Infinity
+
+    const considerLane = (lane: number): void => {
+      const x = this.laneX(column, maxLane, lane, scrollLeft)
+      if (x >= column.left && x <= column.right) {
+        if (x < minVisibleX) minVisibleX = x
+        if (x > maxVisibleX) maxVisibleX = x
+      }
+    }
+
+    for (const node of nodes) {
+      const y = offsetY + node.row * config.rowHeight + this.HEADER_HEIGHT
+      if (y >= this.HEADER_HEIGHT - config.maxNodeRadius && y <= canvasHeight + config.maxNodeRadius) {
+        considerLane(node.lane)
+      }
+    }
+
+    for (const edge of edges) {
+      const fromY = offsetY + edge.fromRow * config.rowHeight + this.HEADER_HEIGHT
+      const toY = offsetY + edge.toRow * config.rowHeight + this.HEADER_HEIGHT
+      if (Math.max(fromY, toY) >= this.HEADER_HEIGHT && Math.min(fromY, toY) <= canvasHeight) {
+        considerLane(edge.fromLane)
+        considerLane(edge.toLane)
+      }
+    }
+
+    const visibleCenterX = minVisibleX <= maxVisibleX ? (minVisibleX + maxVisibleX) / 2 : column.left + column.width / 2
+    const graphLabelWidth = ctx.measureText('GRAPH').width
+    let minCenterX = column.left + graphLabelWidth / 2 + 2
+    let maxCenterX = column.right - graphLabelWidth / 2 - 2
 
     // "N more" hints for lanes scrolled out of the column. Only when the
     // column is wide enough that they do not collide with the GRAPH label.
-    const graphLabelWidth = ctx.measureText('GRAPH').width
     if (column.width >= graphLabelWidth + 2 * 56) {
       ctx.font = '9px -apple-system, BlinkMacSystemFont, sans-serif'
       if (hidden.left > 0) {
+        const leftHint = `◂ ${hidden.left} more`
+        const leftHintWidth = ctx.measureText(leftHint).width
+        minCenterX = Math.max(minCenterX, column.left + 2 + leftHintWidth + 4 + graphLabelWidth / 2)
         ctx.textAlign = 'left'
-        ctx.fillText(`◂ ${hidden.left} more`, column.left + 2, headerY)
+        ctx.fillText(leftHint, column.left + 2, headerY)
       }
       if (hidden.right > 0) {
+        const rightHint = `${hidden.right} more ▸`
+        const rightHintWidth = ctx.measureText(rightHint).width
+        maxCenterX = Math.min(maxCenterX, column.right - 2 - rightHintWidth - 4 - graphLabelWidth / 2)
         ctx.textAlign = 'right'
-        ctx.fillText(`${hidden.right} more ▸`, column.right - 2, headerY)
+        ctx.fillText(rightHint, column.right - 2, headerY)
       }
       ctx.font = 'bold 10px -apple-system, BlinkMacSystemFont, sans-serif'
     }
+
+    const graphCenterX = minCenterX <= maxCenterX ? Math.max(minCenterX, Math.min(maxCenterX, visibleCenterX)) : (minCenterX + maxCenterX) / 2
+    ctx.textAlign = 'center'
+    ctx.fillText('GRAPH', graphCenterX, headerY)
 
     // Commit message header
     ctx.textAlign = 'left'
@@ -1370,15 +1406,6 @@ export class CanvasRenderer {
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
         ctx.fillText(initials, x, y + 1)
-      }
-
-      // Draw label for selected/hovered (to the left since graph is mirrored)
-      if ((isSelected || isHovered) && config.showLabels) {
-        ctx.fillStyle = theme.textColor
-        ctx.font = '11px monospace'
-        ctx.textAlign = 'right'
-        ctx.textBaseline = 'middle'
-        ctx.fillText(node.oid.substring(0, 7), x - radius - 6, y)
       }
 
       // Reset alpha for next node

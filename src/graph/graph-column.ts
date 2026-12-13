@@ -27,12 +27,12 @@
 export const MIN_VISIBLE_LANES = 3
 
 /** Few lanes kept visible by the automatic width for wide histories */
-export const DEFAULT_VISIBLE_LANES = 8
+export const DEFAULT_VISIBLE_LANES = 4
 
 /** Adaptive default width for the lane column */
 export function computeAutoGraphColumnWidth(_canvasWidth: number, laneWidth: number, maxLane: number): number {
   const fullLaneWidth = (Math.max(0, maxLane) + 1) * laneWidth
-  return Math.min(fullLaneWidth, DEFAULT_VISIBLE_LANES * laneWidth)
+  return Math.min(Math.max(fullLaneWidth, MIN_VISIBLE_LANES * laneWidth), DEFAULT_VISIBLE_LANES * laneWidth)
 }
 
 export interface GraphColumnParams {
@@ -72,7 +72,7 @@ export interface GraphColumnLayout {
 export function computeGraphColumnLayout(params: GraphColumnParams): GraphColumnLayout {
   const { maxLane, laneWidth, left, preferredWidth, maxWidth } = params
   const fullLaneWidth = (Math.max(0, maxLane) + 1) * laneWidth
-  const minWidth = Math.min(fullLaneWidth, MIN_VISIBLE_LANES * laneWidth)
+  const minWidth = MIN_VISIBLE_LANES * laneWidth
   const capped = Math.min(fullLaneWidth, preferredWidth, maxWidth)
   const width = Math.max(minWidth, Math.floor(capped))
 
@@ -106,9 +106,14 @@ export function reconcileScrollLeft(layout: GraphColumnLayout, scrollLeft: numbe
   return clampScrollLeft(layout, scrollLeft * scaleX)
 }
 
+/** Screen x of the leftmost edge of the lane strip inside the column */
+export function graphLaneOriginX(layout: GraphColumnLayout): number {
+  return layout.left + Math.max(0, layout.width - layout.fullLaneWidth) / 2
+}
+
 /** Screen x of a lane's centre for the given scroll offset */
 export function laneScreenX(layout: GraphColumnLayout, laneWidth: number, maxLane: number, lane: number, scrollLeft: number): number {
-  return layout.left + (maxLane - lane) * laneWidth + laneWidth / 2 - scrollLeft
+  return graphLaneOriginX(layout) + (maxLane - lane) * laneWidth + laneWidth / 2 - scrollLeft
 }
 
 /**

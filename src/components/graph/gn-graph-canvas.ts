@@ -2,7 +2,7 @@ import { localized, msg } from '@lit/localize'
 import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property, query, state } from 'lit/decorators.js'
 import { CanvasRenderer, getThemeFromCSS } from '../../graph/canvas-renderer.ts'
-import { clampScrollLeft, isInsideGraphColumn, laneScreenX, MIN_VISIBLE_LANES, reconcileScrollLeft, type GraphColumnLayout } from '../../graph/graph-column.ts'
+import { clampScrollLeft, graphLaneOriginX, isInsideGraphColumn, laneScreenX, MIN_VISIBLE_LANES, reconcileScrollLeft, type GraphColumnLayout } from '../../graph/graph-column.ts'
 import { computeGraphLayout, type GraphLayout, type LayoutNode } from '../../graph/graph-layout.service.ts'
 import { appendLanes, type GraphCommit } from '../../graph/lane-assignment.ts'
 import { SpatialIndex, type HitTestResult } from '../../graph/spatial-index.ts'
@@ -839,6 +839,7 @@ export class GnGraphCanvas extends LitElement {
   private pendingZoomTarget: number | null = null
   private zoomFrame = 0
   private readonly PADDING = 20
+  private readonly LEFT_PADDING = 8
   private readonly HEADER_HEIGHT = 28 // Must match canvas-renderer.ts
   // Rows beyond the viewport whose stats/signatures are prefetched
   private readonly DATA_FETCH_OVERSCAN_ROWS = 100
@@ -1111,6 +1112,7 @@ export class GnGraphCanvas extends LitElement {
       rowHeight: this.ROW_HEIGHT,
       laneWidth: this.LANE_WIDTH,
       padding: this.PADDING,
+      paddingX: this.LEFT_PADDING,
       overscanRows: 15,
     })
 
@@ -1121,7 +1123,7 @@ export class GnGraphCanvas extends LitElement {
       edgeTolerance: 6,
     })
     this.spatialIndex.configure({
-      offsetX: this.PADDING,
+      offsetX: this.LEFT_PADDING,
       offsetY: this.PADDING,
       rowHeight: this.ROW_HEIGHT,
       laneWidth: this.LANE_WIDTH,
@@ -1135,7 +1137,6 @@ export class GnGraphCanvas extends LitElement {
         laneWidth: this.LANE_WIDTH,
         nodeRadius: this.NODE_RADIUS,
         lineWidth: 2,
-        showLabels: true,
         showFps: false, // We show our own FPS
         refsColumnWidth: this.refsColumnWidth,
         statsColumnWidth: this.statsColumnWidth,
@@ -2362,9 +2363,12 @@ export class GnGraphCanvas extends LitElement {
   private buildSpatialIndex(): void {
     if (!this.layout || !this.spatialIndex) return
 
+    const column = this.getGraphColumn()
+    const originX = column ? graphLaneOriginX(column) : this.LEFT_PADDING
+
     // Configure spatial index with current maxLane for mirrored coordinates
     this.spatialIndex.configure({
-      offsetX: this.PADDING,
+      offsetX: originX,
       offsetY: this.PADDING,
       rowHeight: this.ROW_HEIGHT,
       laneWidth: this.LANE_WIDTH,
@@ -2392,7 +2396,7 @@ export class GnGraphCanvas extends LitElement {
    */
   private getGraphColumn(): GraphColumnLayout | null {
     if (!this.renderer || !this.layout) return null
-    return this.renderer.getGraphColumnLayout(this.layout.maxLane, this.PADDING)
+    return this.renderer.getGraphColumnLayout(this.layout.maxLane, this.LEFT_PADDING)
   }
 
   /** Largest valid horizontal scroll of the graph column */
@@ -3517,11 +3521,11 @@ export class GnGraphCanvas extends LitElement {
         laneWidth: this.LANE_WIDTH,
         nodeRadius: this.NODE_RADIUS,
         lineWidth: 2,
-        showLabels: true,
         showFps: false,
         fetchAvatars: false,
         refsColumnWidth: this.refsColumnWidth,
         statsColumnWidth: this.statsColumnWidth,
+        graphColumnWidth: Math.max((this.layout.maxLane + 1) * this.LANE_WIDTH, this.graphColumnWidth ?? 0),
         showAvatars: settingsStore.getState().showAvatars,
         showAuthorColumn: this.showAuthorColumn,
         showDateColumn: this.showDateColumn,
@@ -3541,7 +3545,7 @@ export class GnGraphCanvas extends LitElement {
     // Generate full render data (entire graph, no viewport clipping)
     const fullViewport = {
       scrollTop: 0,
-      scrollLeft: 0,
+      scrollLeft: tempRenderer.getGraphColumnLayout(this.layout.maxLane, this.LEFT_PADDING).maxScrollLeft,
       width,
       height: maxHeight,
     }
@@ -3580,9 +3584,12 @@ export class GnGraphCanvas extends LitElement {
     svgParts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`)
     svgParts.push(`<rect width="100%" height="100%" fill="${theme.background}"/>`)
 
-    const offsetX = this.PADDING
-    const offsetY = this.PADDING + this.HEADER_HEIGHT
     const maxLane = this.layout.maxLane
+    const minColWidth = MIN_VISIBLE_LANES * this.LANE_WIDTH
+    const fullLaneWidth = (maxLane + 1) * this.LANE_WIDTH
+    const offsetX = this.LEFT_PADDING + Math.max(0, minColWidth - fullLaneWidth) / 2
+    const columnRight = this.LEFT_PADDING + Math.max(fullLaneWidth, minColWidth)
+    const offsetY = this.PADDING + this.HEADER_HEIGHT
 
     // Draw edges
     for (const edge of this.layout.edges) {
@@ -3619,7 +3626,7 @@ export class GnGraphCanvas extends LitElement {
 
       // Add commit message text
       if (commit) {
-        const textX = offsetX + (maxLane + 1) * this.LANE_WIDTH + 50
+        const textX = columnRight + 50
         const escapedMessage = commit.summary.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         svgParts.push(`<text x="${textX}" y="${y + 4}" fill="${theme.textColor}" font-family="system-ui, sans-serif" font-size="12">${escapedMessage}</text>`)
       }
@@ -3627,7 +3634,7 @@ export class GnGraphCanvas extends LitElement {
       // Add ref labels
       const refs = this.refsByCommit[node.oid]
       if (refs?.length) {
-        const labelX = offsetX + (maxLane + 1) * this.LANE_WIDTH + 30
+        const labelX = columnRight + 30
         for (let i = 0; i < Math.min(refs.length, 3); i++) {
           const ref = refs[i]
           const lx = labelX + i * 80
@@ -3724,7 +3731,7 @@ export class GnGraphCanvas extends LitElement {
     statsStart: number
   } | null {
     if (!this.renderer || !this.layout) return null
-    return this.renderer.getColumnBoundaries(this.layout.maxLane, this.PADDING)
+    return this.renderer.getColumnBoundaries(this.layout.maxLane, this.LEFT_PADDING)
   }
 
   /**

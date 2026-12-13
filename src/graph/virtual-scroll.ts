@@ -15,6 +15,8 @@ export interface VirtualScrollConfig {
   laneWidth: number
   /** Padding around the graph */
   padding: number
+  /** Horizontal padding (defaults to `padding` when omitted) */
+  paddingX?: number
   /** Number of rows to render outside viewport (overscan) */
   overscanRows: number
 }
@@ -216,7 +218,8 @@ export class VirtualScrollManager {
       return { width: 0, height: 0 }
     }
 
-    const width = (this.layout.maxLane + 1) * this.config.laneWidth + this.config.padding * 2
+    const paddingX = this.config.paddingX ?? this.config.padding
+    const width = (this.layout.maxLane + 1) * this.config.laneWidth + paddingX * 2
     const height = Math.min(this.effectiveTotalRows() * this.config.rowHeight + this.config.padding * 2, MAX_CONTENT_HEIGHT_PX)
 
     return { width, height }
@@ -231,6 +234,7 @@ export class VirtualScrollManager {
     }
 
     const { rowHeight, laneWidth, padding, overscanRows } = this.config
+    const paddingX = this.config.paddingX ?? padding
 
     // Calculate visible rows
     const startRow = Math.max(0, Math.floor((viewport.scrollTop - padding) / rowHeight) - overscanRows)
@@ -246,8 +250,8 @@ export class VirtualScrollManager {
       startColumn = Math.floor(viewport.scrollLeft / laneWidth) - 2
       endColumn = Math.ceil((viewport.scrollLeft + viewport.graphColumnWidth) / laneWidth) + 2
     } else {
-      startColumn = Math.floor((viewport.scrollLeft - padding) / laneWidth) - 2
-      endColumn = Math.ceil((viewport.scrollLeft + viewport.width - padding) / laneWidth) + 2
+      startColumn = Math.floor((viewport.scrollLeft - paddingX) / laneWidth) - 2
+      endColumn = Math.ceil((viewport.scrollLeft + viewport.width - paddingX) / laneWidth) + 2
     }
 
     // The graph is mirrored — lane L is DRAWN at column (maxLane - L), lane 0
@@ -267,12 +271,13 @@ export class VirtualScrollManager {
     const range = this.getVisibleRange(viewport)
     const nodes = this.getVisibleNodes(range)
     const edges = this.getVisibleEdges(range)
+    const paddingX = this.config.paddingX ?? this.config.padding
 
     return {
       nodes,
       edges,
       range,
-      offsetX: this.config.padding,
+      offsetX: paddingX,
       offsetY: this.config.padding - viewport.scrollTop,
       scrollLeft: viewport.scrollLeft,
       refsByCommit: this.refsByCommit,
@@ -335,7 +340,8 @@ export class VirtualScrollManager {
    * Convert screen coordinates to graph coordinates
    */
   screenToGraph(screenX: number, screenY: number, viewport: Viewport): { row: number; lane: number; x: number; y: number } {
-    const graphX = screenX + viewport.scrollLeft - this.config.padding
+    const paddingX = this.config.paddingX ?? this.config.padding
+    const graphX = screenX + viewport.scrollLeft - paddingX
     const graphY = screenY + viewport.scrollTop - this.config.padding
 
     return {
@@ -350,8 +356,9 @@ export class VirtualScrollManager {
    * Convert graph coordinates to screen coordinates
    */
   graphToScreen(row: number, lane: number, viewport: Viewport): { x: number; y: number } {
+    const paddingX = this.config.paddingX ?? this.config.padding
     return {
-      x: lane * this.config.laneWidth + this.config.padding - viewport.scrollLeft,
+      x: lane * this.config.laneWidth + paddingX - viewport.scrollLeft,
       y: row * this.config.rowHeight + this.config.padding - viewport.scrollTop,
     }
   }
@@ -365,11 +372,12 @@ export class VirtualScrollManager {
    */
   scrollToNode(node: LayoutNode, viewport: Viewport, align: 'start' | 'center' | 'end' = 'center'): { scrollTop: number; scrollLeft: number } {
     const { rowHeight, laneWidth, padding } = this.config
+    const paddingX = this.config.paddingX ?? padding
     const maxLane = this.layout?.maxLane ?? 0
     const nodeY = node.row * rowHeight + padding
     // Lane offset along the strip, from its left edge
     const laneX = (maxLane - node.lane) * laneWidth
-    const columnWidth = viewport.graphColumnWidth ?? viewport.width - padding * 2
+    const columnWidth = viewport.graphColumnWidth ?? viewport.width - paddingX * 2
 
     let scrollTop: number
     let scrollLeft: number
