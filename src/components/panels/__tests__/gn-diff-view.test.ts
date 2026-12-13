@@ -3585,5 +3585,50 @@ describe('gn-diff-view', () => {
       expect((el as unknown as { diff: DiffFile }).diff.path).to.equal('src/second.ts')
       expect(el.shadowRoot!.textContent).to.contain('second file content')
     })
+
+    it('clears the view and emits file-cleared when get_file_diff returns an empty unfiltered modified diff after discard_hunk', async () => {
+      settingsStore.getState().setConfirmBeforeDiscard(false)
+      const initialDiff = makeDiffFile()
+      const emptyModifiedDiff = makeDiffFile({
+        status: 'modified',
+        hunks: [],
+        additions: 0,
+        deletions: 0,
+      })
+      let discarded = false
+
+      mockInvoke = async (command: string) => {
+        switch (command) {
+          case 'get_file_diff':
+            return discarded ? emptyModifiedDiff : initialDiff
+          case 'get_diff_tool':
+            return { tool: null }
+          case 'discard_hunk':
+            discarded = true
+            return null
+          default:
+            return null
+        }
+      }
+
+      const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+      let fileClearedCount = 0
+      el.addEventListener('file-cleared', () => {
+        fileClearedCount++
+      })
+
+      const menu = await openLineContextMenu(el)
+      const discardBtn = findMenuButton(menu, 'Discard hunk')!
+      clearHistory()
+      discardBtn.click()
+      await settleAsyncUpdates(el)
+
+      expect(findCommands('discard_hunk').length).to.equal(1)
+      expect(findCommands('get_file_diff').length).to.equal(1)
+      expect(fileClearedCount).to.equal(1)
+      expect(el.file).to.be.null
+      expect((el as unknown as { diff: DiffFile | null }).diff).to.be.null
+      expect((el as unknown as { error: string | null }).error).to.be.null
+    })
   })
 })

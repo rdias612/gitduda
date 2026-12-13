@@ -1298,7 +1298,17 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    */
   private clearIfFullyApplied(context: { repositoryPath: string; filePath: string; isStaged: boolean }): void {
     if (!this.isStillOnAppliedFile(context)) return
-    if (!this.error?.includes('not found in diff')) return
+    const notFoundInDiff = Boolean(this.error?.includes('not found in diff'))
+    const emptyUnfilteredDiff =
+      this.ignoreWhitespace === 'none' &&
+      this.diff !== null &&
+      !this.diff.isBinary &&
+      !this.diff.isImage &&
+      this.diff.status === 'modified' &&
+      this.diff.hunks.length === 0 &&
+      this.diff.additions === 0 &&
+      this.diff.deletions === 0
+    if (!notFoundInDiff && !emptyUnfilteredDiff) return
     this.error = null
     this.diff = null
     this.file = null

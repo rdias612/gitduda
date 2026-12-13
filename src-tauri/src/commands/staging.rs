@@ -822,6 +822,78 @@ pub async fn stage_hunk_by_index(path: String, file_path: String, hunk_index: u3
     .await
 }
 
+/// Extract unique repository-relative file paths from `--- a/<path>` and `+++ b/<path>` patch headers.
+fn extract_patch_paths(patch: &str) -> Vec<String> {
+    let mut paths = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    for raw_line in patch.lines() {
+        let line = raw_line.trim_end_matches('\r');
+        let candidate = line
+            .strip_prefix("--- a/")
+            .or_else(|| line.strip_prefix("+++ b/"));
+        if let Some(path) = candidate {
+            if !path.is_empty() && path != "/dev/null" && seen.insert(path.to_string()) {
+                paths.push(path.to_string());
+            }
+        }
+    }
+
+    paths
+}
+
+/// Refresh `.git/index` stat metadata for files whose working-tree bytes now
+/// match the index blob verbatim after a reverse apply, avoiding stale stat/EOL
+/// cache entries (`M` with `+0 -0` diff) without altering staged content or mode.
+fn refresh_clean_index_stats_from_patch(repo_path: &str, patch: &str) -> Result<()> {
+    let file_paths = extract_patch_paths(patch);
+    if file_paths.is_empty() {
+        return Ok(());
+    }
+
+    let repo_root = Path::new(repo_path);
+    let repo = git2::Repository::open(repo_root)?;
+    let mut index = repo.index()?;
+
+    for file_path in file_paths {
+        let Ok(full_path) = validate_path_within_repo(repo_root, &file_path) else {
+            continue;
+        };
+        let rel_path = Path::new(&file_path);
+        let Some(entry) = index.get_path(rel_path, 0) else {
+            continue;
+        };
+        let old_id = entry.id;
+        let old_mode = entry.mode;
+
+        let Ok(wt_bytes) = std::fs::read(&full_path) else {
+            continue;
+        };
+        let Ok(blob) = repo.find_blob(old_id) else {
+            continue;
+        };
+        if wt_bytes != blob.content() {
+            continue;
+        }
+
+        if index.add_path(rel_path).is_err() {
+            let _ = index.read(true);
+            continue;
+        }
+        let matches_index = matches!(
+            index.get_path(rel_path, 0),
+            Some(new_entry) if new_entry.id == old_id && new_entry.mode == old_mode
+        );
+        if matches_index {
+            index.write()?;
+        } else {
+            let _ = index.read(true);
+        }
+    }
+
+    Ok(())
+}
+
 /// Revert a working-tree hunk: reverse-apply it to the file on disk, leaving
 /// the index (and so anything already staged) alone.
 fn reverse_apply_to_worktree(repo_path: &str, patch: &str) -> Result<()> {
@@ -842,6 +914,7 @@ fn reverse_apply_to_worktree(repo_path: &str, patch: &str) -> Result<()> {
             String::from_utf8_lossy(&output.stderr)
         )));
     }
+    let _ = refresh_clean_index_stats_from_patch(repo_path, patch);
     Ok(())
 }
 
@@ -2275,5 +2348,49 @@ mod tests {
         let invalid_patch = "--- a/g.txt\n+++ b/g.txt\n@@ -1,1 +1,1 @@\n-nonexistent\n+changed\n";
         let result = discard_hunk(repo.path_str(), invalid_patch.to_string()).await;
         assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn discard_hunk_refreshes_stale_index_stats_when_worktree_matches_index() {
+        let repo = TestRepo::with_initial_commit();
+        let original = "line 1\nline 2\nline 3\n";
+        repo.create_commit("one", &[("f.txt", original)]);
+
+        let edited = "line 1\nline 2 (edited)\nline 3\n";
+        std::fs::write(repo.path.join("f.txt"), edited).unwrap();
+
+        let hunks = get_file_hunks(repo.path_str(), "f.txt".into(), false)
+            .await
+            .unwrap();
+        assert_eq!(hunks.hunks.len(), 1);
+        let patch = build_hunk_patch("f.txt", &hunks.hunks[0]);
+
+        // Simulate a stale stat cache in .git/index (e.g., mismatched file_size).
+        {
+            let git_repo = git2::Repository::open(&repo.path).unwrap();
+            let mut index = git_repo.index().unwrap();
+            let mut entry = index.get_path(Path::new("f.txt"), 0).unwrap();
+            entry.file_size = 9999;
+            index.add(&entry).unwrap();
+            index.write().unwrap();
+        }
+
+        discard_hunk(repo.path_str(), patch).await.unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(repo.path.join("f.txt")).unwrap(),
+            original
+        );
+
+        let git_repo = git2::Repository::open(&repo.path).unwrap();
+        let index = git_repo.index().unwrap();
+        let refreshed_entry = index.get_path(Path::new("f.txt"), 0).unwrap();
+        assert_eq!(refreshed_entry.file_size, original.len() as u32);
+
+        let statuses = get_status(repo.path_str()).await.unwrap();
+        assert!(
+            statuses.is_empty(),
+            "stale index stat must be refreshed so get_status does not report f.txt as modified: {statuses:?}"
+        );
     }
 }
