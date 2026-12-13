@@ -1105,6 +1105,9 @@ rl.on('line', (line) => {
         }
     }
 
+    // Windows CI runners can take >5s to cold-start cmd.exe + node.exe under parallel cargo test load.
+    const MOCK_PROCESS_TIMEOUT_MS: u64 = 25_000;
+
     fn config(executable: PathBuf, cwd: PathBuf, timeout_ms: u64) -> AcpConfig {
         AcpConfig {
             executable_path: executable,
@@ -1170,7 +1173,11 @@ rl.on('line', (line) => {
     async fn probe_and_prompt_stream_successfully() {
         let temp = TempDir::new().unwrap();
         let executable = mock_executable(&temp, "success");
-        let config = config(executable, temp.path().to_path_buf(), 5000);
+        let config = config(
+            executable,
+            temp.path().to_path_buf(),
+            MOCK_PROCESS_TIMEOUT_MS,
+        );
 
         let probe = probe(config.clone()).await.unwrap();
         assert_eq!(probe.auth_status, AcpAuthStatus::Authenticated);
@@ -1186,9 +1193,13 @@ rl.on('line', (line) => {
     async fn probe_maps_auth_error_without_exposing_tokens() {
         let temp = TempDir::new().unwrap();
         let executable = mock_executable(&temp, "auth");
-        let result = probe(config(executable, temp.path().to_path_buf(), 5000))
-            .await
-            .unwrap();
+        let result = probe(config(
+            executable,
+            temp.path().to_path_buf(),
+            MOCK_PROCESS_TIMEOUT_MS,
+        ))
+        .await
+        .unwrap();
         assert_eq!(result.auth_status, AcpAuthStatus::NeedsAuth);
         assert!(result.account_label.is_none());
         assert!(result.models.is_empty());
@@ -1199,7 +1210,11 @@ rl.on('line', (line) => {
         let temp = TempDir::new().unwrap();
         let executable = mock_executable(&temp, "permission");
         let result = prompt(
-            config(executable, temp.path().to_path_buf(), 5000),
+            config(
+                executable,
+                temp.path().to_path_buf(),
+                MOCK_PROCESS_TIMEOUT_MS,
+            ),
             "",
             "Review",
             None,
@@ -1231,7 +1246,11 @@ rl.on('line', (line) => {
         let (sender, receiver) = watch::channel(false);
         sender.send(true).unwrap();
         let error = prompt(
-            config(executable, temp.path().to_path_buf(), 5000),
+            config(
+                executable,
+                temp.path().to_path_buf(),
+                MOCK_PROCESS_TIMEOUT_MS,
+            ),
             "",
             "Cancel",
             Some(receiver),
@@ -1246,7 +1265,11 @@ rl.on('line', (line) => {
         let temp = TempDir::new().unwrap();
         let executable = mock_executable(&temp, "crash");
         let error = prompt(
-            config(executable, temp.path().to_path_buf(), 5000),
+            config(
+                executable,
+                temp.path().to_path_buf(),
+                MOCK_PROCESS_TIMEOUT_MS,
+            ),
             "",
             "Crash",
             None,
@@ -1298,9 +1321,13 @@ rl.on('line', (line) => {
     async fn probe_captures_and_sanitizes_stderr_on_crash() {
         let temp = TempDir::new().unwrap();
         let executable = mock_executable(&temp, "stderr_crash");
-        let error = probe(config(executable, temp.path().to_path_buf(), 5000))
-            .await
-            .unwrap_err();
+        let error = probe(config(
+            executable,
+            temp.path().to_path_buf(),
+            MOCK_PROCESS_TIMEOUT_MS,
+        ))
+        .await
+        .unwrap_err();
         assert!(matches!(error, AcpError::Process(_)));
         let message = error.to_string();
         assert!(message.contains("fatal auth failure"));
@@ -1443,7 +1470,11 @@ rl.on('line', (line) => {
             exe
         };
 
-        let mut with_model = config(executable.clone(), temp.path().to_path_buf(), 5000);
+        let mut with_model = config(
+            executable.clone(),
+            temp.path().to_path_buf(),
+            MOCK_PROCESS_TIMEOUT_MS,
+        );
         with_model.model = Some("claude-haiku-5.5".to_string());
         let with_model_res = prompt(with_model, "", "Hello", None).await.unwrap();
         let argv_with_model: Vec<String> = serde_json::from_str(&with_model_res.text).unwrap();
@@ -1451,7 +1482,11 @@ rl.on('line', (line) => {
             .windows(2)
             .any(|pair| pair == ["--model", "claude-haiku-5.5"]));
 
-        let without_model = config(executable, temp.path().to_path_buf(), 5000);
+        let without_model = config(
+            executable,
+            temp.path().to_path_buf(),
+            MOCK_PROCESS_TIMEOUT_MS,
+        );
         let without_model_res = prompt(without_model, "", "Hello", None).await.unwrap();
         let argv_without_model: Vec<String> =
             serde_json::from_str(&without_model_res.text).unwrap();
@@ -1575,7 +1610,11 @@ rl.on('line', (line) => {
         };
 
         let result = prompt(
-            config(executable, temp.path().to_path_buf(), 5000),
+            config(
+                executable,
+                temp.path().to_path_buf(),
+                MOCK_PROCESS_TIMEOUT_MS,
+            ),
             "System",
             "User",
             None,
@@ -1667,9 +1706,13 @@ rl.on('line', (line) => {
 "#.replace("__LOG_PATH__", &log_json);
 
         let executable = write_mock_js_executable(&temp, "mock-cap-probe", &script_source);
-        let result = probe(config(executable, temp.path().to_path_buf(), 5000))
-            .await
-            .unwrap();
+        let result = probe(config(
+            executable,
+            temp.path().to_path_buf(),
+            MOCK_PROCESS_TIMEOUT_MS,
+        ))
+        .await
+        .unwrap();
 
         assert_eq!(result.auth_status, AcpAuthStatus::Authenticated);
         assert_eq!(result.default_model.as_deref(), Some("claude-sonnet-5.5"));
@@ -1754,9 +1797,13 @@ rl.on('line', (line) => {
 });
 "#;
         let timeout_exe = write_mock_js_executable(&temp, "mock-partial-timeout", timeout_script);
-        let timeout_result = probe(config(timeout_exe, temp.path().to_path_buf(), 5000))
-            .await
-            .unwrap();
+        let timeout_result = probe(config(
+            timeout_exe,
+            temp.path().to_path_buf(),
+            MOCK_PROCESS_TIMEOUT_MS,
+        ))
+        .await
+        .unwrap();
         assert_eq!(timeout_result.auth_status, AcpAuthStatus::Authenticated);
         assert_eq!(
             timeout_result.default_model.as_deref(),
@@ -1799,9 +1846,13 @@ rl.on('line', (line) => {
 });
 "#;
         let error_exe = write_mock_js_executable(&temp, "mock-partial-error", error_script);
-        let error_result = probe(config(error_exe, temp.path().to_path_buf(), 5000))
-            .await
-            .unwrap();
+        let error_result = probe(config(
+            error_exe,
+            temp.path().to_path_buf(),
+            MOCK_PROCESS_TIMEOUT_MS,
+        ))
+        .await
+        .unwrap();
         assert_eq!(error_result.auth_status, AcpAuthStatus::Authenticated);
         assert_eq!(
             error_result.default_model.as_deref(),
@@ -1874,7 +1925,11 @@ rl.on('line', (line) => {
         let executable = write_mock_js_executable(&temp, "mock-prompt-options", script);
 
         // Supported model applies both reasoning_effort and contextTier without CLI flags
-        let mut sonnet_cfg = config(executable.clone(), temp.path().to_path_buf(), 5000);
+        let mut sonnet_cfg = config(
+            executable.clone(),
+            temp.path().to_path_buf(),
+            MOCK_PROCESS_TIMEOUT_MS,
+        );
         sonnet_cfg.model = Some("claude-sonnet-5.5".to_string());
         sonnet_cfg.reasoning_effort = Some("high".to_string());
         sonnet_cfg.context_tier = Some("1M".to_string());
@@ -1894,7 +1949,11 @@ rl.on('line', (line) => {
         );
 
         // Model supporting only [low, high] skips unsupported "medium" and unsupported contextTier
-        let mut kimi_cfg = config(executable.clone(), temp.path().to_path_buf(), 5000);
+        let mut kimi_cfg = config(
+            executable.clone(),
+            temp.path().to_path_buf(),
+            MOCK_PROCESS_TIMEOUT_MS,
+        );
         kimi_cfg.model = Some("kimi-k3".to_string());
         kimi_cfg.reasoning_effort = Some("medium".to_string());
         kimi_cfg.context_tier = Some("1M".to_string());
@@ -1903,7 +1962,11 @@ rl.on('line', (line) => {
         assert_eq!(kimi_json["applied"], json!([]));
 
         // "auto" without reasoning_effort/contextTier skips both and does not hit -32603
-        let mut auto_cfg = config(executable, temp.path().to_path_buf(), 5000);
+        let mut auto_cfg = config(
+            executable,
+            temp.path().to_path_buf(),
+            MOCK_PROCESS_TIMEOUT_MS,
+        );
         auto_cfg.model = Some("auto".to_string());
         auto_cfg.reasoning_effort = Some("high".to_string());
         auto_cfg.context_tier = Some("200K".to_string());
