@@ -580,6 +580,15 @@ pub async fn unstage_hunk(repo_path: String, patch: String) -> Result<()> {
     crate::utils::blocking_git(move || apply_patch_to_index(&repo_path, &patch, true)).await
 }
 
+/// Discard a specific unstaged hunk from the working tree
+///
+/// Takes a patch string containing just the hunk to discard (with proper headers)
+/// and applies it in reverse to the working tree without touching the index.
+#[command]
+pub async fn discard_hunk(repo_path: String, patch: String) -> Result<()> {
+    crate::utils::blocking_git(move || reverse_apply_to_worktree(&repo_path, &patch)).await
+}
+
 /// Write content to a file and optionally stage it
 /// Used for inline editing in the diff view
 #[command]
@@ -2207,5 +2216,58 @@ mod tests {
         assert!(discard_hunk_by_index(repo.path_str(), "g.txt".into(), 5)
             .await
             .is_err());
+    }
+
+    #[tokio::test]
+    async fn discard_hunk_reverts_only_patch_hunk_and_preserves_other_hunks_and_staged_changes() {
+        let repo = TestRepo::with_initial_commit();
+        let original: String = (1..=30).map(|n| format!("line {n}\n")).collect();
+        repo.create_commit("lines", &[("f.txt", &original)]);
+
+        // Stage a change in the middle of the file.
+        let staged_content = original.replace("line 15\n", "line 15 (staged)\n");
+        std::fs::write(repo.path.join("f.txt"), &staged_content).unwrap();
+        stage_files(repo.path_str(), vec!["f.txt".into()])
+            .await
+            .unwrap();
+
+        // Add two separate unstaged hunks around the staged change.
+        let edited = staged_content
+            .replace("line 2\n", "line 2 (unstaged)\n")
+            .replace("line 28\n", "line 28 (unstaged)\n");
+        std::fs::write(repo.path.join("f.txt"), &edited).unwrap();
+
+        let hunks = get_file_hunks(repo.path_str(), "f.txt".into(), false)
+            .await
+            .unwrap();
+        assert_eq!(hunks.hunks.len(), 2);
+
+        let patch = build_hunk_patch("f.txt", &hunks.hunks[0]);
+        discard_hunk(repo.path_str(), patch).await.unwrap();
+
+        let now = std::fs::read_to_string(repo.path.join("f.txt")).unwrap();
+        assert!(now.contains("line 2\n") && !now.contains("line 2 (unstaged)"));
+        assert!(now.contains("line 28 (unstaged)"), "the other unstaged hunk is kept");
+        assert!(now.contains("line 15 (staged)"), "the staged change in worktree is kept");
+
+        // Index still holds the staged change and only one unstaged hunk remains.
+        let staged = get_file_hunks(repo.path_str(), "f.txt".into(), true)
+            .await
+            .unwrap();
+        assert_eq!(staged.hunks.len(), 1);
+        let remaining_unstaged = get_file_hunks(repo.path_str(), "f.txt".into(), false)
+            .await
+            .unwrap();
+        assert_eq!(remaining_unstaged.hunks.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn discard_hunk_returns_error_when_patch_does_not_apply() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_commit("one", &[("g.txt", "a\nb\nc\n")]);
+
+        let invalid_patch = "--- a/g.txt\n+++ b/g.txt\n@@ -1,1 +1,1 @@\n-nonexistent\n+changed\n";
+        let result = discard_hunk(repo.path_str(), invalid_patch.to_string()).await;
+        assert!(result.is_err());
     }
 }

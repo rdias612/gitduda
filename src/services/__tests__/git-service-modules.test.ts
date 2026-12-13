@@ -63,6 +63,7 @@ describe('git service domain modules', () => {
       'discardChanges',
       'stageHunk',
       'unstageHunk',
+      'discardHunk',
       'stageLines',
       'writeFileContent',
       'readFileContent',

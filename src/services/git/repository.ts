@@ -339,6 +339,15 @@ export async function unstageHunk(repoPath: string, patch: string): Promise<Comm
 }
 
 /**
+ * Discard a specific unstaged hunk from the working tree
+ * @param repoPath Repository path
+ * @param patch The patch content for the hunk (with proper diff headers)
+ */
+export async function discardHunk(repoPath: string, patch: string): Promise<CommandResult<void>> {
+  return invokeCommand<void>('discard_hunk', { repoPath, patch })
+}
+
+/**
  * Get hunks for a file (staged or unstaged)
  * @param repoPath Repository path
  * @param filePath File path relative to repo root

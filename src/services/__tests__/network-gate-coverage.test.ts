@@ -732,6 +732,7 @@ const LOCAL_COMMANDS = new Set([
   'stage_files',
   'stage_hunk',
   'stage_hunk_by_index',
+  'discard_hunk',
   'discard_hunk_by_index',
   'stage_lines',
   'stash_show',
