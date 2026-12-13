@@ -3634,9 +3634,14 @@ export class GnGraphCanvas extends LitElement {
         svgParts.push(`<circle cx="${x}" cy="${y}" r="${radius}" fill="${color}"/>`)
       }
 
-      // Add commit message text
+      // Add optional hash and commit message text
+      let textX = columnRight + 50
+      if (this.showHashColumn) {
+        const hashX = columnRight + 30 + this.refsColumnWidth
+        svgParts.push(`<text x="${hashX}" y="${y + 4}" fill="${theme.textColor}" opacity="0.75" font-family="monospace" font-size="11">${node.oid.substring(0, 7)}</text>`)
+        textX = hashX + 68
+      }
       if (commit) {
-        const textX = columnRight + 50
         const escapedMessage = commit.summary.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         svgParts.push(`<text x="${textX}" y="${y + 4}" fill="${theme.textColor}" font-family="system-ui, sans-serif" font-size="12">${escapedMessage}</text>`)
       }

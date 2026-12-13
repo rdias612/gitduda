@@ -386,7 +386,8 @@ export class CanvasRenderer {
   // Header height for offsetting content
   private readonly HEADER_HEIGHT = 28
 
-  // Optional right-aligned column widths
+  // Optional column widths
+  private static readonly HASH_COLUMN_WIDTH = 58
   private static readonly AUTHOR_COLUMN_WIDTH = 110
   private static readonly DATE_COLUMN_WIDTH = 85
 
@@ -782,6 +783,8 @@ export class CanvasRenderer {
   private static readonly AVATAR_SIZE = 22
   /** Gap between the avatar and the refs column */
   private static readonly AVATAR_TO_REFS_GAP = 8
+  /** Gap between the refs column and the hash column */
+  private static readonly REFS_TO_HASH_GAP = 10
   /** Gap between the refs column and the message column */
   private static readonly REFS_TO_MESSAGE_GAP = 12
 
@@ -796,6 +799,7 @@ export class CanvasRenderer {
     avatarSize: number
     refsColumnX: number
     refsColumnWidth: number
+    hashColumnX: number | null
     messageColumnX: number
   } {
     const graphEndX = column.right
@@ -803,7 +807,18 @@ export class CanvasRenderer {
     const avatarSize = CanvasRenderer.AVATAR_SIZE
     const refsColumnX = this.config.showAvatars ? avatarColumnX + avatarSize + CanvasRenderer.AVATAR_TO_REFS_GAP : graphEndX + CanvasRenderer.GRAPH_TO_AVATAR_GAP - 8
     const refsColumnWidth = this.config.refsColumnWidth
-    const messageColumnX = refsColumnX + refsColumnWidth + CanvasRenderer.REFS_TO_MESSAGE_GAP
+
+    let hashColumnX: number | null = null
+    let messageColumnX = refsColumnX + refsColumnWidth + CanvasRenderer.REFS_TO_MESSAGE_GAP
+
+    if (this.config.showHashColumn) {
+      const hashCandidateX = refsColumnX + refsColumnWidth + CanvasRenderer.REFS_TO_HASH_GAP
+      const messageCandidateX = hashCandidateX + CanvasRenderer.HASH_COLUMN_WIDTH + CanvasRenderer.REFS_TO_MESSAGE_GAP
+      if (messageCandidateX + CanvasRenderer.MIN_MESSAGE_WIDTH <= this.getRightColumnLayout().statsColumnX - 8) {
+        hashColumnX = hashCandidateX
+        messageColumnX = messageCandidateX
+      }
+    }
 
     return {
       graphEndX,
@@ -811,6 +826,7 @@ export class CanvasRenderer {
       avatarSize,
       refsColumnX,
       refsColumnWidth,
+      hashColumnX,
       messageColumnX,
     }
   }
@@ -1098,7 +1114,7 @@ export class CanvasRenderer {
     const canvasHeight = this.canvas.height / this.dpr
 
     // Calculate column positions from the graph column's right edge
-    const { messageColumnX } = this.getTextColumnLayout(column)
+    const { hashColumnX, messageColumnX } = this.getTextColumnLayout(column)
     // Rows start the message AFTER the refs column — the optional-column
     // drop decision must use the same origin as renderRefLabels or headers
     // and cells could disagree about which columns exist
@@ -1177,8 +1193,13 @@ export class CanvasRenderer {
     ctx.textAlign = 'center'
     ctx.fillText('GRAPH', graphCenterX, headerY)
 
-    // Commit message header
+    // Optional hash header
     ctx.textAlign = 'left'
+    if (hashColumnX !== null) {
+      ctx.fillText('HASH', hashColumnX, headerY)
+    }
+
+    // Commit message header
     ctx.fillText('COMMIT', messageColumnX, headerY)
 
     // Optional author/date headers
@@ -1492,7 +1513,7 @@ export class CanvasRenderer {
 
     // Calculate column positions (left to right) from the graph column's
     // right edge, so they stay on screen however many lanes the graph has
-    const { avatarColumnX, avatarSize, refsColumnX, refsColumnWidth, messageColumnX } = this.getTextColumnLayout(column)
+    const { avatarColumnX, avatarSize, refsColumnX, refsColumnWidth, hashColumnX, messageColumnX } = this.getTextColumnLayout(column)
 
     // Right-aligned columns (use config values)
     const { timeColumnX, timeColumnWidth, statsColumnX, dateColumnX, authorColumnX, messageRightEdge } = this.getRightColumnLayout(messageColumnX)
@@ -1787,6 +1808,18 @@ export class CanvasRenderer {
             hiddenLabels,
           })
         }
+      }
+
+      // Render optional hash column
+      if (hashColumnX !== null) {
+        const rowAlpha = ctx.globalAlpha
+        ctx.font = '11px monospace'
+        ctx.fillStyle = theme.textColor
+        ctx.globalAlpha = rowAlpha < 1 ? rowAlpha : 0.75
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(node.oid.substring(0, 7), hashColumnX, y)
+        ctx.globalAlpha = rowAlpha
       }
 
       // Render optional author column
