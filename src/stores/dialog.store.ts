@@ -2,6 +2,7 @@ import { createStore } from 'zustand/vanilla'
 import type { GitflowFinishContext } from '../components/dialogs/gn-conflict-resolution-dialog.ts'
 import type { SearchDialogMode } from '../components/dialogs/gn-search-dialog.ts'
 import type { SettingsSection } from '../components/dialogs/gn-settings-dialog.ts'
+import type { IntegrationType } from '../types/integration-accounts.types.ts'
 
 /**
  * Which overlay app-shell has on screen, and its open-time payload.
@@ -57,6 +58,7 @@ export const DIALOG_REGISTRY = {
   about: { repoScoped: false },
   commandPalette: { repoScoped: false },
   workspaceManager: { repoScoped: false },
+  systemAccounts: { repoScoped: false },
   ssh: { repoScoped: false },
   repoAuth: { repoScoped: false },
   profileManager: { repoScoped: false },
@@ -152,6 +154,12 @@ export interface SearchDialogContext {
 export interface ProfileManagerContext {
   /** Which view the manager opens to. 'accounts' comes from "Manage Accounts". */
   initialView: '' | 'accounts'
+  /** Optional prefilled account suggestion when bridged from System Git Accounts. */
+  suggestedAccount?: {
+    integrationType: IntegrationType
+    host: string
+    username: string
+  }
 }
 
 export interface SettingsDialogContext {

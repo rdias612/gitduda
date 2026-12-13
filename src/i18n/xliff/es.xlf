@@ -2909,6 +2909,10 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
   <source>Display the commit hash column in the commit graph by default</source>
   <target>Mostrar la columna del hash de commit en el gráfico de commits de forma predeterminada</target>
 </trans-unit>
+<trans-unit id="s6def7a43a58d8ab8">
+  <source>System Git Accounts</source>
+  <target>Cuentas Git del sistema</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

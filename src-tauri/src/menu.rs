@@ -105,6 +105,7 @@ pub const APP_MENU: &[MenuSection] = &[
         entries: &[
             item("git-config", "Configuration…"),
             MenuEntry::Separator,
+            item("system-accounts", "System Git Accounts…"),
             item("ssh-keys", "SSH Key Management…"),
             item("repo-auth", "Repository Authentication…"),
             item("profiles", "Profiles & Accounts…"),
@@ -455,6 +456,7 @@ mod tests {
             "init-repository",
             "workspaces",
             "git-config",
+            "system-accounts",
             "keyboard-shortcuts",
             "about",
         ] {

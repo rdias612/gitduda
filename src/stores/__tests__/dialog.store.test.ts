@@ -170,6 +170,7 @@ describe('dialog.store', () => {
         'about',
         'commandPalette',
         'workspaceManager',
+        'systemAccounts',
         'ssh',
         'repoAuth',
         'gitConfig',

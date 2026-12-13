@@ -449,6 +449,15 @@ export function buildPaletteCommands(shell: PaletteCommandHost): PaletteCommand[
       }),
     },
     {
+      id: 'system-accounts',
+      label: 'System Git Accounts',
+      category: 'action',
+      icon: 'user',
+      action: () => {
+        dialogs.open('systemAccounts')
+      },
+    },
+    {
       id: 'ssh',
       label: 'SSH Key Management',
       category: 'action',

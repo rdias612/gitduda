@@ -151,6 +151,21 @@ describe('app-shell application menu routing', () => {
     expect(toasts('warning')).to.have.lengthOf(0)
   })
 
+  it('runs the same handler as the palette twin for system git accounts without a repository', () => {
+    const viaPalette = shell(null)
+    dialogs.reset()
+    paletteCommands(viaPalette)
+      .find(c => c.id === 'system-accounts')!
+      .action()
+    expect(dialogs.isOpen('systemAccounts'), 'palette "system-accounts" opens systemAccounts').to.be.true
+
+    const viaMenu = shell(null)
+    dialogs.reset()
+    runMenuAction(viaMenu, 'system-accounts')
+    expect(dialogs.isOpen('systemAccounts'), 'menu "system-accounts" opens systemAccounts').to.be.true
+    expect(toasts('warning')).to.have.lengthOf(0)
+  })
+
   it('keeps the repository guard when no repository is open', () => {
     const el = shell(null)
     dialogs.reset()

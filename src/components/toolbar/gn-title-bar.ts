@@ -32,7 +32,7 @@ function menuSections(openSettings: () => void): MenuSection[] {
     },
     {
       label: msg('Git'),
-      entries: [['git-config', msg('Configuration')], null, ['ssh-keys', msg('SSH Key Management')], ['repo-auth', msg('Repository Authentication')], ['profiles', msg('Profiles & Accounts')]],
+      entries: [['git-config', msg('Configuration')], null, ['system-accounts', msg('System Git Accounts')], ['ssh-keys', msg('SSH Key Management')], ['repo-auth', msg('Repository Authentication')], ['profiles', msg('Profiles & Accounts')]],
     },
     {
       label: msg('Repository'),

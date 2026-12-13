@@ -6,6 +6,7 @@ import { embeddingIndexService } from '../embedding-index.service.ts'
 import * as gitService from '../git.service.ts'
 import * as mcpService from '../mcp.service.ts'
 import * as oauthService from '../oauth.service.ts'
+import * as systemAccountsService from '../system-accounts.service.ts'
 import * as unifiedProfileService from '../unified-profile.service.ts'
 import * as updateService from '../update.service.ts'
 
@@ -277,6 +278,12 @@ const NETWORK_COMMANDS = new Set([
   'oauth_exchange_code',
   'oauth_refresh_token',
   'discover_oidc_provider',
+  // system-accounts.service: CLI authentication/logout and explicit credential
+  // fill against an external host.
+  'login_system_cli_with_token',
+  'start_system_cli_web_login',
+  'logout_system_cli_account',
+  'inspect_system_git_credential',
   // Not a Tauri command of ours but the shell plugin's: it hands a URL to the
   // system browser, which then fetches it. It is in this set because that is
   // the step `startOAuth` takes BEFORE any of the gated commands — with
@@ -397,6 +404,16 @@ const LOCAL_COMMANDS = new Set([
   'oauth_wait_for_callback',
   'oauth_cancel_flow',
   'decode_oidc_id_token',
+
+  // system-accounts.service: local CLI detection/version/switch/cancel, local
+  // git credential.helper config reads/writes (the backend overview guards each
+  // host internally without blocking local helper discovery).
+  'list_system_cli_providers',
+  'switch_system_cli_account',
+  'cancel_system_cli_login',
+  'get_system_git_credential_overview',
+  'save_system_git_credential',
+  'erase_system_git_credential',
 
   // ---- the rest of the surface the sweep touches ---------------------------
   //
@@ -796,6 +813,9 @@ const SKIP = new Set([
   // `notifyStateChange` would then try to call.
   'initOAuthListener',
   'onOAuthStateChange',
+  // system-accounts.service: registers a Tauri event listener without reaching
+  // the network.
+  'onSystemCliLoginEvent',
 ])
 
 /**
@@ -835,6 +855,7 @@ const SWEPT_MODULES: Array<{ label: string; entries: Array<[string, unknown]> }>
   // opened the system browser, the user granted their real account access, and
   // only the code exchange afterwards hit the backend guard and refused.
   { label: 'oauth.service', entries: Object.entries(oauthService) },
+  { label: 'system-accounts.service', entries: Object.entries(systemAccountsService) },
   {
     label: 'embedding-index.service',
     // A class instance: its methods live on the prototype, so Object.entries
@@ -927,6 +948,30 @@ function drivenCalls(): SweptCall[] {
       name: 'testAiProvider(open_ai)',
       fn: aiService.testAiProvider as unknown as (...a: unknown[]) => unknown,
       args: ['open_ai'],
+    },
+    {
+      label: 'system-accounts.service',
+      name: 'inspectSystemGitCredential(github.com)',
+      fn: systemAccountsService.inspectSystemGitCredential as unknown as (...a: unknown[]) => unknown,
+      args: ['github.com', 'https'],
+    },
+    {
+      label: 'system-accounts.service',
+      name: 'loginSystemCliWithToken(github, github.com)',
+      fn: systemAccountsService.loginSystemCliWithToken as unknown as (...a: unknown[]) => unknown,
+      args: ['github', 'github.com', 'https', 'ghp_sweep'],
+    },
+    {
+      label: 'system-accounts.service',
+      name: 'startSystemCliWebLogin(github, github.com)',
+      fn: systemAccountsService.startSystemCliWebLogin as unknown as (...a: unknown[]) => unknown,
+      args: ['github', 'github.com', 'https'],
+    },
+    {
+      label: 'system-accounts.service',
+      name: 'logoutSystemCliAccount(github, github.com)',
+      fn: systemAccountsService.logoutSystemCliAccount as unknown as (...a: unknown[]) => unknown,
+      args: ['github', 'github.com', 'octocat'],
     },
   ]
 

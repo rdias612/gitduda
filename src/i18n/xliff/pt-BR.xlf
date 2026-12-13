@@ -2909,6 +2909,10 @@ Excluir esta chave limpará automaticamente essas referências de chave SSH dos 
   <source>Display the commit hash column in the commit graph by default</source>
   <target>Exibir a coluna do hash do commit no grafo de commits por padrão</target>
 </trans-unit>
+<trans-unit id="s6def7a43a58d8ab8">
+  <source>System Git Accounts</source>
+  <target>Contas Git do sistema</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

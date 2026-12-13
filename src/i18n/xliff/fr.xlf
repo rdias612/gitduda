@@ -2909,6 +2909,10 @@ La suppression de cette clé effacera automatiquement ces références de clé S
   <source>Display the commit hash column in the commit graph by default</source>
   <target>Afficher la colonne du hash de commit dans le graphe des commits par défaut</target>
 </trans-unit>
+<trans-unit id="s6def7a43a58d8ab8">
+  <source>System Git Accounts</source>
+  <target>Comptes Git système</target>
+</trans-unit>
 </body>
 </file>
 </xliff>
