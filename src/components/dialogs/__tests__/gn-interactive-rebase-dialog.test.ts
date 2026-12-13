@@ -1,6 +1,7 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
-import type { GnInteractiveRebaseDialog } from '../gn-interactive-rebase-dialog.ts'
+import { clampCommitSubjectLimit, settingsStore } from '../../../stores/settings.store.ts'
+import { composeCommitMessage, type GnInteractiveRebaseDialog, splitCommitMessage } from '../gn-interactive-rebase-dialog.ts'
 // Import the actual component — registers <gn-interactive-rebase-dialog>
 import '../gn-interactive-rebase-dialog.ts'
 
@@ -142,6 +143,61 @@ describe('gn-interactive-rebase-dialog (fixture)', () => {
       expect(previewBtn).to.not.be.null
       expect(previewBtn!.textContent).to.include('Preview')
     })
+
+    it('formatOntoLabel abbreviates 40-char SHA (with or without ^) while preserving full title and branch names', async () => {
+      const el = await createDialog()
+      const fullSha = 'abcdef1234567890abcdef1234567890abcdef12'
+      await openAndWait(el, `${fullSha}^`)
+
+      let ontoStrong = el.shadowRoot!.querySelector('.header-info strong')!
+      expect(ontoStrong.textContent).to.equal('abcdef1^')
+      expect(ontoStrong.getAttribute('title')).to.equal(`${fullSha}^`)
+
+      el.close()
+      await el.updateComplete
+      await openAndWait(el, fullSha)
+      ontoStrong = el.shadowRoot!.querySelector('.header-info strong')!
+      expect(ontoStrong.textContent).to.equal('abcdef1')
+      expect(ontoStrong.getAttribute('title')).to.equal(fullSha)
+
+      el.close()
+      await el.updateComplete
+      await openAndWait(el, 'origin/main')
+      ontoStrong = el.shadowRoot!.querySelector('.header-info strong')!
+      expect(ontoStrong.textContent).to.equal('origin/main')
+      expect(ontoStrong.getAttribute('title')).to.equal('origin/main')
+    })
+
+    it('help toggle (?) switches .help-panel on demand without altering .header-actions', async () => {
+      const el = await createDialog()
+      await openAndWait(el)
+
+      const headerActionBtns = el.shadowRoot!.querySelectorAll('.header-actions button')
+      expect(headerActionBtns.length).to.equal(1)
+      expect(headerActionBtns[0].textContent).to.include('Preview')
+
+      const helpToggle = el.shadowRoot!.querySelector('.help-toggle') as HTMLButtonElement
+      expect(helpToggle).to.not.be.null
+      expect(helpToggle.getAttribute('aria-expanded')).to.equal('false')
+      expect(helpToggle.classList.contains('active')).to.be.false
+      expect(el.shadowRoot!.querySelector('.help-panel')).to.be.null
+
+      helpToggle.click()
+      await el.updateComplete
+
+      expect(helpToggle.getAttribute('aria-expanded')).to.equal('true')
+      expect(helpToggle.classList.contains('active')).to.be.true
+      const helpPanel = el.shadowRoot!.querySelector('.help-panel')
+      expect(helpPanel).to.not.be.null
+      expect(helpPanel!.textContent).to.include('pick')
+      expect(helpPanel!.textContent).to.include('reword')
+
+      helpToggle.click()
+      await el.updateComplete
+
+      expect(helpToggle.getAttribute('aria-expanded')).to.equal('false')
+      expect(el.shadowRoot!.querySelector('.help-panel')).to.be.null
+    })
   })
 
   // ── Loading state ──────────────────────────────────────────────────────
@@ -215,7 +271,7 @@ describe('gn-interactive-rebase-dialog (fixture)', () => {
       }
     })
 
-    it('changing action select to reword shows .reword-input textarea', async () => {
+    it('changing action select to reword shows .reword-input and .reword-body-input textareas', async () => {
       const el = await createDialog()
       await openAndWait(el)
 
@@ -224,8 +280,10 @@ describe('gn-interactive-rebase-dialog (fixture)', () => {
       select.dispatchEvent(new Event('change', { bubbles: true }))
       await el.updateComplete
 
-      const textarea = el.shadowRoot!.querySelector('.reword-input')
-      expect(textarea).to.not.be.null
+      const subjectTextarea = el.shadowRoot!.querySelector('.reword-input')
+      const bodyTextarea = el.shadowRoot!.querySelector('.reword-body-input')
+      expect(subjectTextarea).to.not.be.null
+      expect(bodyTextarea).to.not.be.null
     })
 
     it('changing action to drop adds .action-drop class to row', async () => {
@@ -241,7 +299,7 @@ describe('gn-interactive-rebase-dialog (fixture)', () => {
       expect(firstRow!.classList.contains('action-drop')).to.be.true
     })
 
-    it('changing action from reword back to pick hides textarea', async () => {
+    it('changing action from reword back to pick hides textareas', async () => {
       const el = await createDialog()
       await openAndWait(el)
 
@@ -252,16 +310,20 @@ describe('gn-interactive-rebase-dialog (fixture)', () => {
       select.dispatchEvent(new Event('change', { bubbles: true }))
       await el.updateComplete
 
-      let textarea = el.shadowRoot!.querySelector('.reword-input')
-      expect(textarea, 'textarea should appear for reword').to.not.be.null
+      let subjectTextarea = el.shadowRoot!.querySelector('.reword-input')
+      let bodyTextarea = el.shadowRoot!.querySelector('.reword-body-input')
+      expect(subjectTextarea, 'subject textarea should appear for reword').to.not.be.null
+      expect(bodyTextarea, 'body textarea should appear for reword').to.not.be.null
 
       // Set back to pick
       select.value = 'pick'
       select.dispatchEvent(new Event('change', { bubbles: true }))
       await el.updateComplete
 
-      textarea = el.shadowRoot!.querySelector('.reword-input')
-      expect(textarea, 'textarea should disappear for pick').to.be.null
+      subjectTextarea = el.shadowRoot!.querySelector('.reword-input')
+      bodyTextarea = el.shadowRoot!.querySelector('.reword-body-input')
+      expect(subjectTextarea, 'subject textarea should disappear for pick').to.be.null
+      expect(bodyTextarea, 'body textarea should disappear for pick').to.be.null
     })
   })
 
@@ -785,6 +847,42 @@ describe('gn-interactive-rebase-dialog (fixture)', () => {
       const executeBtn = el.shadowRoot!.querySelector('.btn-primary') as HTMLButtonElement
       expect(executeBtn.disabled).to.be.true
     })
+
+    it('empty reword subject blocks Start Rebase and shows .error-badge even if preview is toggled', async () => {
+      const el = await createDialog()
+      await openAndWait(el)
+
+      const select = el.shadowRoot!.querySelector('.action-select') as HTMLSelectElement
+      select.value = 'reword'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+      await el.updateComplete
+
+      const subjectInput = el.shadowRoot!.querySelector('.reword-input') as HTMLTextAreaElement
+      subjectInput.value = '   '
+      subjectInput.dispatchEvent(new Event('input', { bubbles: true }))
+      await el.updateComplete
+
+      expect(subjectInput.classList.contains('error')).to.be.true
+      const fieldError = el.shadowRoot!.querySelector('.reword-field-error')
+      expect(fieldError).to.not.be.null
+      expect(fieldError!.textContent).to.include('Commit message subject cannot be empty')
+
+      const errorBadge = el.shadowRoot!.querySelector('.preview-commit.error .error-badge')
+      expect(errorBadge).to.not.be.null
+      expect(errorBadge!.textContent).to.include('Error')
+
+      const internals = el as unknown as { hasValidationErrors(): boolean }
+      expect(internals.hasValidationErrors()).to.be.true
+
+      const executeBtn = el.shadowRoot!.querySelector('.btn-primary') as HTMLButtonElement
+      expect(executeBtn.disabled).to.be.true
+
+      // Remains disabled when preview is hidden
+      const previewBtn = el.shadowRoot!.querySelector('.header-actions button') as HTMLButtonElement
+      previewBtn.click()
+      await el.updateComplete
+      expect(executeBtn.disabled).to.be.true
+    })
   })
 
   // ── Drag and drop ──────────────────────────────────────────────────────
@@ -806,6 +904,81 @@ describe('gn-interactive-rebase-dialog (fixture)', () => {
       for (const row of Array.from(rows)) {
         expect(row.getAttribute('draggable')).to.equal('true')
       }
+    })
+
+    it('reorder buttons (↑/↓) move commits and respect boundary disabled states', async () => {
+      const el = await createDialog()
+      await openAndWait(el)
+
+      const getHashes = () => Array.from(el.shadowRoot!.querySelectorAll('.commit-row .commit-hash')).map(h => h.textContent!.trim())
+      expect(getHashes()).to.deep.equal(['aaa1111', 'bbb2222', 'ccc3333'])
+
+      let rows = el.shadowRoot!.querySelectorAll('.commit-row')
+      const firstUp = rows[0].querySelector('button[aria-label="Move commit up"]') as HTMLButtonElement
+      const firstDown = rows[0].querySelector('button[aria-label="Move commit down"]') as HTMLButtonElement
+      const lastUp = rows[2].querySelector('button[aria-label="Move commit up"]') as HTMLButtonElement
+      const lastDown = rows[2].querySelector('button[aria-label="Move commit down"]') as HTMLButtonElement
+
+      expect(firstUp.disabled).to.be.true
+      expect(firstDown.disabled).to.be.false
+      expect(lastUp.disabled).to.be.false
+      expect(lastDown.disabled).to.be.true
+
+      firstDown.click()
+      await el.updateComplete
+      expect(getHashes()).to.deep.equal(['bbb2222', 'aaa1111', 'ccc3333'])
+
+      rows = el.shadowRoot!.querySelectorAll('.commit-row')
+      const middleUp = rows[1].querySelector('button[aria-label="Move commit up"]') as HTMLButtonElement
+      middleUp.click()
+      await el.updateComplete
+      expect(getHashes()).to.deep.equal(['aaa1111', 'bbb2222', 'ccc3333'])
+    })
+
+    it('blocks dragstart from internal controls and clears dragBlockedByControl on pointerup/dragend', async () => {
+      const el = await createDialog()
+      await openAndWait(el)
+
+      const row = el.shadowRoot!.querySelector('.commit-row') as HTMLElement
+      const select = row.querySelector('.action-select') as HTMLSelectElement
+      const form = el.shadowRoot!.querySelector('.form') as HTMLElement
+
+      // Pointerdown inside an interactive control blocks dragstart
+      select.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }))
+      const blockedDrag = new DragEvent('dragstart', { bubbles: true, cancelable: true })
+      row.dispatchEvent(blockedDrag)
+      await el.updateComplete
+
+      expect(blockedDrag.defaultPrevented).to.be.true
+      expect(row.classList.contains('dragging')).to.be.false
+
+      // Pointerup on .form resets dragBlockedByControl
+      form.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, composed: true }))
+      const handle = row.querySelector('.drag-handle') as HTMLElement
+      handle.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }))
+      const allowedDrag = new DragEvent('dragstart', { bubbles: true, cancelable: true })
+      row.dispatchEvent(allowedDrag)
+      await el.updateComplete
+
+      expect(allowedDrag.defaultPrevented).to.be.false
+      expect(row.classList.contains('dragging')).to.be.true
+
+      // dragend clears dragging state and dragBlockedByControl
+      row.dispatchEvent(new DragEvent('dragend', { bubbles: true }))
+      await el.updateComplete
+      expect(row.classList.contains('dragging')).to.be.false
+      const internals = el as unknown as { dragBlockedByControl: boolean }
+      expect(internals.dragBlockedByControl).to.be.false
+
+      // Verify observable behavior: dragend after a control pointerdown allows a subsequent dragstart
+      select.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }))
+      expect(internals.dragBlockedByControl).to.be.true
+      row.dispatchEvent(new DragEvent('dragend', { bubbles: true }))
+      const dragAfterEnd = new DragEvent('dragstart', { bubbles: true, cancelable: true })
+      row.dispatchEvent(dragAfterEnd)
+      await el.updateComplete
+      expect(dragAfterEnd.defaultPrevented).to.be.false
+      expect(row.classList.contains('dragging')).to.be.true
     })
   })
 
@@ -1086,6 +1259,140 @@ describe('gn-interactive-rebase-dialog (fixture)', () => {
       expect(args.todo).to.include('pick aaa111b Original subject')
       expect(args.todo).to.include('exec git commit --amend --no-verify -m ')
       expect(args.todo).to.include('refs #55')
+    })
+
+    it('shows Modified badge on row and preview and restores original message with Reset', async () => {
+      const withBody = [
+        {
+          oid: 'aaa111bbb222',
+          shortId: 'aaa111b',
+          summary: 'Original subject',
+          body: 'Original body',
+          action: 'pick',
+        },
+      ]
+      setupDefaultMocks(withBody)
+      const el = await createDialog()
+      await el.open('main', { rewordCommitOid: 'aaa111bbb222' })
+      await el.updateComplete
+      await new Promise(r => setTimeout(r, 50))
+      await el.updateComplete
+
+      expect(el.shadowRoot!.querySelector('.modified-badge')).to.be.null
+      expect(el.shadowRoot!.querySelector('.reword-reset-btn')).to.be.null
+
+      const subjectInput = el.shadowRoot!.querySelector('.reword-input') as HTMLTextAreaElement
+      const bodyInput = el.shadowRoot!.querySelector('.reword-body-input') as HTMLTextAreaElement
+      subjectInput.value = 'Edited subject'
+      subjectInput.dispatchEvent(new Event('input', { bubbles: true }))
+      await el.updateComplete
+
+      const rowBadge = el.shadowRoot!.querySelector('.commit-row .modified-badge')
+      const previewBadge = el.shadowRoot!.querySelector('.preview-commit .modified-badge')
+      const resetBtn = el.shadowRoot!.querySelector('.reword-reset-btn') as HTMLButtonElement
+      expect(rowBadge).to.not.be.null
+      expect(rowBadge!.textContent).to.include('Modified')
+      expect(previewBadge).to.not.be.null
+      expect(previewBadge!.textContent).to.include('Modified')
+      expect(resetBtn).to.not.be.null
+
+      resetBtn.click()
+      await el.updateComplete
+
+      expect(subjectInput.value).to.equal('Original subject')
+      expect(bodyInput.value).to.equal('Original body')
+      expect(el.shadowRoot!.querySelector('.modified-badge')).to.be.null
+      expect(el.shadowRoot!.querySelector('.reword-reset-btn')).to.be.null
+    })
+
+    it('shows subject character counter and applies .over-limit when exceeding limit', async () => {
+      const el = await createDialog()
+      await openAndWait(el)
+
+      const select = el.shadowRoot!.querySelector('.action-select') as HTMLSelectElement
+      select.value = 'reword'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+      await el.updateComplete
+
+      const limit = clampCommitSubjectLimit(settingsStore.getState().commitSubjectLimit)
+      const subjectInput = el.shadowRoot!.querySelector('.reword-input') as HTMLTextAreaElement
+      const counter = el.shadowRoot!.querySelector('.reword-subject-counter')!
+
+      expect(counter.textContent).to.equal(`${subjectInput.value.length}/${limit}`)
+      expect(counter.classList.contains('over-limit')).to.be.false
+
+      const longSubject = 'x'.repeat(limit + 5)
+      subjectInput.value = longSubject
+      subjectInput.dispatchEvent(new Event('input', { bubbles: true }))
+      await el.updateComplete
+
+      expect(counter.textContent).to.equal(`${limit + 5}/${limit}`)
+      expect(counter.classList.contains('over-limit')).to.be.true
+    })
+
+    it('splitCommitMessage and composeCommitMessage round-trip preserving leading body newlines and Shift+Enter is blocked in subject', async () => {
+      const single = 'Only subject'
+      const splitSingle = splitCommitMessage(single)
+      expect(splitSingle).to.deep.equal({ subject: 'Only subject', body: '' })
+      expect(composeCommitMessage(splitSingle.subject, splitSingle.body)).to.equal(single)
+
+      const withLeadingBodyNewline = 'Subject line\n\n\nBody after extra blank line\n\nFixes #56'
+      const splitMulti = splitCommitMessage(withLeadingBodyNewline)
+      expect(splitMulti).to.deep.equal({
+        subject: 'Subject line',
+        body: '\nBody after extra blank line\n\nFixes #56',
+      })
+      expect(composeCommitMessage(splitMulti.subject, splitMulti.body)).to.equal(withLeadingBodyNewline)
+
+      const el = await createDialog()
+      await openAndWait(el)
+      const select = el.shadowRoot!.querySelector('.action-select') as HTMLSelectElement
+      select.value = 'reword'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+      await el.updateComplete
+
+      const subjectInput = el.shadowRoot!.querySelector('.reword-input') as HTMLTextAreaElement
+      const bodyInput = el.shadowRoot!.querySelector('.reword-body-input') as HTMLTextAreaElement
+      subjectInput.focus()
+
+      const shiftEnter = new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true })
+      subjectInput.dispatchEvent(shiftEnter)
+      await el.updateComplete
+
+      expect(shiftEnter.defaultPrevented).to.be.true
+      expect(el.shadowRoot!.activeElement).to.equal(bodyInput)
+      expect(subjectInput.value).to.not.include('\n')
+    })
+
+    it('Ctrl+Enter executes rebase from any focused control inside .form when valid, and is ignored when invalid', async () => {
+      const el = await createDialog()
+      await openAndWait(el)
+
+      // Invalid state (orphaned squash) should NOT execute on Ctrl+Enter
+      const select = el.shadowRoot!.querySelector('.action-select') as HTMLSelectElement
+      select.value = 'squash'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+      await el.updateComplete
+
+      select.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, composed: true, cancelable: true }))
+      await new Promise(r => setTimeout(r, 50))
+      await el.updateComplete
+      expect(findCommands('execute_interactive_rebase').length).to.equal(0)
+
+      // Restore valid state and focus reword body input, then press Ctrl+Enter
+      select.value = 'reword'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+      await el.updateComplete
+
+      const bodyInput = el.shadowRoot!.querySelector('.reword-body-input') as HTMLTextAreaElement
+      bodyInput.focus()
+      const ctrlEnter = new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, composed: true, cancelable: true })
+      bodyInput.dispatchEvent(ctrlEnter)
+      await new Promise(r => setTimeout(r, 100))
+      await el.updateComplete
+
+      expect(ctrlEnter.defaultPrevented).to.be.true
+      expect(findCommands('execute_interactive_rebase').length).to.equal(1)
     })
   })
 })
