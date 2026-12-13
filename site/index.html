@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Gitduda is a lightweight Git client for Windows and Linux, with a Rust core, a virtualized commit graph, local semantic search, and MCP integration." data-pt-attribute="content" data-pt="Gitduda é um cliente Git leve para Windows e Linux, com núcleo em Rust, grafo virtualizado, busca semântica local e integração MCP.">
+  <meta name="description" content="Gitduda is a lightweight Git client for Windows and Linux, with a Rust core, virtualized commit graph, SSH key and transport management, local semantic search, pluggable AI, and MCP integration." data-pt-attribute="content" data-pt="Gitduda é um cliente Git leve para Windows e Linux, com núcleo em Rust, grafo virtualizado, gestão de chaves SSH e transporte, busca semântica local, IA plugável e integração MCP.">
   <meta name="theme-color" content="#0f1117">
   <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-64.png">
   <link rel="apple-touch-icon" href="assets/icon-256.png">
@@ -11,7 +11,7 @@
   <meta property="og:type" content="website">
   <meta property="og:locale" content="en_US" data-pt-attribute="content" data-pt="pt_BR">
   <meta property="og:title" content="Gitduda — Lightweight Git client with a Rust core" data-pt-attribute="content" data-pt="Gitduda — Cliente Git leve, com núcleo em Rust">
-  <meta property="og:description" content="Open-source Git client for Windows and Linux, with a virtualized commit graph, local semantic search, and MCP." data-pt-attribute="content" data-pt="Cliente Git de código aberto para Windows e Linux, com grafo virtualizado, busca semântica local e MCP.">
+  <meta property="og:description" content="Open-source Git client for Windows and Linux, with a virtualized commit graph, SSH key management, local semantic search, pluggable AI, and MCP." data-pt-attribute="content" data-pt="Cliente Git de código aberto para Windows e Linux, com grafo virtualizado, gestão de chaves SSH, busca semântica local, IA plugável e MCP.">
   <meta property="og:url" content="https://gitduda.dev.br/">
   <meta property="og:image" content="https://gitduda.dev.br/assets/main-window.webp">
   <meta name="twitter:card" content="summary_large_image">
@@ -446,13 +446,41 @@
       min-width: 0;
       overflow: hidden;
     }
+    .v-rail {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      flex-shrink: 0;
+      width: 1.5rem;
+      justify-content: flex-start;
+    }
+    .v-rail.is-branch { justify-content: flex-end; }
     .v-dot {
       width: 0.5rem;
       height: 0.5rem;
-      border: 1px solid var(--text-mono-accent);
+      border: 1.5px solid var(--link-accent);
       border-radius: 999px;
-      background: var(--text-mono-accent);
+      background: var(--link-accent);
       flex-shrink: 0;
+    }
+    .v-rail.is-branch .v-dot {
+      border-color: var(--text-mono-accent);
+      background: var(--text-mono-accent);
+    }
+    .v-ref {
+      padding: 0.05rem 0.35rem;
+      border-radius: 0.25rem;
+      border: 1px solid rgba(59, 130, 246, 0.4);
+      background: rgba(36, 69, 231, 0.16);
+      color: var(--text-primary);
+      font-size: 0.625rem;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    .v-ref.is-tag {
+      border-color: rgba(157, 245, 206, 0.4);
+      background: rgba(157, 245, 206, 0.12);
+      color: var(--text-mono-accent);
     }
     .v-sha {
       color: var(--text-mono-accent);
@@ -615,20 +643,44 @@
     }
     .diff-card-head.is-old { color: #fda4af; }
     .diff-card-head.is-new { color: #9df5ce; }
-    .diff-svg {
-      width: 100%;
+    .diff-img-box {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
       border-radius: 0.125rem;
       background: #0b0d12;
+    }
+    .diff-img {
+      width: 11rem;
+      height: 11rem;
+      object-fit: contain;
     }
     .diff-layered {
       position: relative;
       isolation: isolate;
-      max-width: 36rem;
+      width: 100%;
+      max-width: 16rem;
+      aspect-ratio: 1 / 1;
       margin-inline: auto;
       overflow: hidden;
       border: 1px solid var(--border-hairline);
       border-radius: 0.25rem;
       background: #0b0d12;
+    }
+    .diff-layer-canvas {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      padding: 1.25rem;
+      background: #0b0d12;
+    }
+    .diff-layer-canvas img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
     }
     .diff-top-layer {
       position: absolute;
@@ -815,7 +867,152 @@
     .thin-scroll::-webkit-scrollbar-track { background: transparent; }
     .thin-scroll::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
 
-    /* Swiss 2x2 Technical Specification Index */
+    /* SSH & Transport Showcase */
+    .ssh-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 1rem;
+    }
+    .ssh-controls-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.375rem;
+    }
+    .ssh-control-label {
+      font-family: var(--font-mono);
+      font-size: 0.6875rem;
+      color: var(--text-secondary);
+    }
+    .ssh-btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem;
+    }
+    .ssh-trace {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      padding: 0.75rem;
+      border: 1px solid var(--border-hairline);
+      border-radius: 0.375rem;
+      background: var(--bg-surface);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+    }
+    .ssh-trace-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding-top: 0.45rem;
+      border-top: 1px solid var(--border-hairline);
+    }
+    .ssh-trace-row:first-child {
+      padding-top: 0;
+      border-top: 0;
+    }
+    .ssh-trace-key {
+      color: var(--text-secondary);
+      font-size: 0.6875rem;
+    }
+    .ssh-trace-val {
+      color: var(--text-primary);
+      overflow-wrap: anywhere;
+    }
+    .ssh-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.125rem 0.45rem;
+      border: 1px solid var(--border-hairline);
+      border-radius: 0.25rem;
+      font-family: var(--font-mono);
+      font-size: 0.6875rem;
+      font-weight: 600;
+    }
+    .ssh-badge.is-ok {
+      border-color: rgba(157, 245, 206, 0.35);
+      color: var(--text-mono-accent);
+      background: rgba(157, 245, 206, 0.08);
+    }
+    .ssh-badge.is-warn {
+      border-color: rgba(251, 191, 36, 0.35);
+      color: #fbbf24;
+      background: rgba(251, 191, 36, 0.08);
+    }
+    .ssh-badge.is-block {
+      border-color: rgba(253, 164, 175, 0.35);
+      color: #fda4af;
+      background: rgba(253, 164, 175, 0.08);
+    }
+    html.light .ssh-badge.is-warn {
+      border-color: rgba(180, 83, 9, 0.35);
+      color: #b45309;
+      background: rgba(180, 83, 9, 0.08);
+    }
+    html.light .ssh-badge.is-block {
+      border-color: rgba(190, 18, 60, 0.35);
+      color: #be123c;
+      background: rgba(190, 18, 60, 0.08);
+    }
+    .ssh-key-card {
+      display: flex;
+      flex-direction: column;
+      gap: 0.625rem;
+      padding: 0.75rem;
+      border: 1px solid var(--border-hairline);
+      border-radius: 0.375rem;
+      background: var(--bg-surface);
+    }
+    .ssh-key-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+    .ssh-key-name {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .ssh-key-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.375rem;
+    }
+    .ssh-action-btn {
+      padding: 0.25rem 0.55rem;
+      border: 1px solid var(--border-hairline);
+      border-radius: 0.25rem;
+      background: var(--bg-inset);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 0.6875rem;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .ssh-action-btn:hover { border-color: var(--border-strong); }
+    .ssh-action-btn.is-primary {
+      border-color: var(--brand);
+      background: var(--brand);
+      color: #ffffff;
+    }
+    .ssh-action-btn.is-primary:hover { background: var(--brand-hover); }
+    .ssh-reset-link {
+      border: 0;
+      padding: 0;
+      background: transparent;
+      color: var(--link-accent);
+      font-family: inherit;
+      font-size: 0.6875rem;
+      cursor: pointer;
+    }
+    .ssh-reset-link:hover { text-decoration: underline; }
+
+    /* Swiss 2x3 Technical Specification Index */
     .specs-section {
       display: flex;
       flex-direction: column;
@@ -1085,7 +1282,7 @@
         border-right: 1px solid var(--border-hairline);
       }
       .spec-item:nth-child(even) { padding-left: 2rem; }
-      .spec-item:nth-child(n+3) { border-bottom: 0; }
+      .spec-item:nth-child(n+5) { border-bottom: 0; }
     }
 
     @media (min-width: 64rem) {
@@ -1095,7 +1292,7 @@
       }
       .hero-install { flex-shrink: 0; }
       .graph-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
-      .mcp-grid, .pkg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .mcp-grid, .ssh-grid, .pkg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
   </style>
 </head>
@@ -1143,7 +1340,7 @@
         <div class="hero-copy">
           <p class="hero-kicker" data-i18n="Rust + libgit2 · Tauri 2.0 + Lit 3 · Licença MIT · Zero telemetria">Rust + libgit2 · Tauri 2.0 + Lit 3 · MIT License · Zero telemetry</p>
           <h1 id="title" data-i18n="Cliente Git desktop rápido, com núcleo em Rust.">Fast desktop Git client with a Rust core.</h1>
-          <p class="hero-sub" data-i18n="Grafo virtualizado, edição por hunk e linha, busca semântica local com Candle/sqlite-vec e servidor MCP nativo — para Windows e Linux.">Virtualized commit graph, hunk and line staging, local semantic search with Candle/sqlite-vec, and a built-in MCP server — for Windows and Linux.</p>
+          <p class="hero-sub" data-i18n="Grafo virtualizado, gestão de chaves SSH e transporte, edição por hunk e linha, busca semântica local com Candle/sqlite-vec, 8 provedores de IA e servidor MCP nativo — para Windows e Linux.">Virtualized commit graph, SSH key and transport management, hunk and line staging, local semantic search with Candle/sqlite-vec, 8 pluggable AI providers, and a built-in MCP server — for Windows and Linux.</p>
         </div>
 
         <div class="hero-install" data-copy-feedback>
@@ -1171,15 +1368,16 @@
             <button type="button" id="tab-graph" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-graph" data-tab="graph" class="showcase-tab" data-i18n="Grafo Virtualizado">Virtualized Graph</button>
             <button type="button" id="tab-imagediff" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-imagediff" data-tab="imagediff" class="showcase-tab" data-i18n="Diff de Imagem 4 Modos">4-Mode Image Diff</button>
             <button type="button" id="tab-mcp" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-mcp" data-tab="mcp" class="showcase-tab" data-i18n="MCP &amp; Busca Semântica">MCP &amp; Semantic Search</button>
+            <button type="button" id="tab-ssh" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-ssh" data-tab="ssh" class="showcase-tab" data-i18n="SSH &amp; Transporte">SSH &amp; Transport</button>
           </div>
         </div>
 
         <div id="panel-real" role="tabpanel" tabindex="0" aria-labelledby="tab-real" class="showcase-panel">
           <div class="screenshot-frame">
-            <img src="assets/main-window.webp" width="1600" height="941" alt="Gitduda window with branches on the left, the commit graph in the center, and the selected commit's details on the right." data-pt-attribute="alt" data-i18n="Janela do Gitduda com a lista de branches à esquerda, o grafo de commits no centro e os detalhes do commit selecionado à direita.">
+            <img src="assets/main-window.webp" width="1024" height="540" alt="Gitduda window with integrated Windows title bar, workspace tabs, commit graph with Hash/Author/Date/Minimap columns, and the selected commit details inspector." data-pt-attribute="alt" data-i18n="Janela do Gitduda com barra de título integrada no Windows, abas de repositórios, grafo de commits com colunas Hash/Author/Date/Minimap e inspetor de detalhes do commit selecionado.">
           </div>
           <div class="showcase-caption-row">
-            <span data-i18n="Janela principal sem cortes: árvore de branches, grafo de commits e inspetor de diff.">Full main window: branch tree, commit graph, and diff inspector.</span>
+            <span data-i18n="Janela principal da v1.3.0: barra integrada, abas de repositórios, grafo com coluna Hash e inspetor de diff.">Main window in v1.3.0: integrated title bar, repository tabs, commit graph with Hash column, and diff inspector.</span>
             <a href="assets/main-window.webp" target="_blank" rel="noopener" class="accent-link" data-i18n="Abrir imagem original ↗">Open original image ↗</a>
           </div>
         </div>
@@ -1188,7 +1386,7 @@
           <div class="graph-grid">
             <div class="graph-list-box">
               <div class="graph-list-header">
-                <span data-i18n="Passe o cursor nas linhas ou mova a janela de renderização">Hover rows or move the render window</span>
+                <span data-i18n="Commits reais do gitduda · passe o cursor ou mova a janela">Real gitduda commits · hover rows or move the window</span>
                 <span id="graphViewportBadge" class="mono-accent" role="status"></span>
               </div>
               <div id="virtualGraphList" class="graph-rows">
@@ -1209,7 +1407,7 @@
                     <span data-i18n="Deslocamento">Offset</span>
                     <output id="graphOffsetLabel" for="graphScrubber"></output>
                   </label>
-                  <input id="graphScrubber" type="range" min="0" max="5" value="2" class="range-input">
+                  <input id="graphScrubber" type="range" min="0" max="7" value="2" class="range-input">
                 </div>
                 <div class="graph-stat">
                   <span data-i18n="Janela ativa">Active window</span>
@@ -1240,55 +1438,37 @@
             <div id="diffSideView" class="diff-side-grid">
               <div class="diff-card">
                 <div class="diff-card-head is-old">
-                  <span>icon-badge.svg (HEAD~1)</span>
+                  <span>site/assets/icon-256.png (4f9a2ea)</span>
                 </div>
-                <svg viewBox="0 0 300 150" class="diff-svg" aria-hidden="true">
-                  <rect x="20" y="20" width="260" height="110" rx="8" fill="#1b2234" stroke="#334163"/>
-                  <circle cx="72" cy="75" r="24" fill="#64748b"/>
-                  <rect x="114" y="54" width="120" height="14" rx="3" fill="#94a3b8"/>
-                  <rect x="114" y="78" width="84" height="10" rx="3" fill="#475569"/>
-                  <rect x="220" y="102" width="46" height="16" rx="4" fill="#475569"/>
-                </svg>
+                <div class="diff-img-box">
+                  <img src="assets/icon-prev-256.png" width="256" height="256" alt="Gitduda app icon in commit 4f9a2ea with lateral angle brackets" data-pt-attribute="alt" data-i18n="Ícone do Gitduda no commit 4f9a2ea com operadores laterais" class="diff-img">
+                </div>
               </div>
               <div class="diff-card">
                 <div class="diff-card-head is-new">
-                  <span data-i18n="icon-badge.svg (cópia de trabalho)">icon-badge.svg (working tree)</span>
+                  <span>site/assets/icon-256.png (dac3e5f · HEAD)</span>
                 </div>
-                <svg viewBox="0 0 300 150" class="diff-svg" aria-hidden="true">
-                  <rect x="20" y="20" width="260" height="110" rx="8" fill="#17223f" stroke="#2445e7" stroke-width="2"/>
-                  <circle cx="72" cy="75" r="24" fill="#2445e7"/>
-                  <path d="M62 75l7 7 14-14" stroke="#9df5ce" stroke-width="3.5" fill="none" stroke-linecap="round"/>
-                  <rect x="114" y="52" width="136" height="14" rx="3" fill="#f8fafc"/>
-                  <rect x="114" y="76" width="96" height="10" rx="3" fill="#9df5ce"/>
-                  <rect x="210" y="100" width="56" height="18" rx="4" fill="#2445e7"/>
-                </svg>
+                <div class="diff-img-box">
+                  <img src="assets/icon-256.png" width="256" height="256" alt="Current Gitduda app icon in commit dac3e5f with thicker graph strokes and nodes" data-pt-attribute="alt" data-i18n="Ícone atual do Gitduda no commit dac3e5f com traços e nós mais espessos" class="diff-img">
+                </div>
               </div>
             </div>
 
             <div id="diffLayeredView" class="diff-layered" hidden>
-              <svg viewBox="0 0 300 150" class="diff-svg" aria-hidden="true">
-                <rect x="20" y="20" width="260" height="110" rx="8" fill="#1b2234" stroke="#334163"/>
-                <circle cx="72" cy="75" r="24" fill="#64748b"/>
-                <rect x="114" y="54" width="120" height="14" rx="3" fill="#94a3b8"/>
-                <rect x="114" y="78" width="84" height="10" rx="3" fill="#475569"/>
-                <rect x="220" y="102" width="46" height="16" rx="4" fill="#475569"/>
-              </svg>
+              <div class="diff-layer-canvas">
+                <img src="assets/icon-prev-256.png" width="256" height="256" alt="">
+              </div>
               <div id="diffTopLayer" class="diff-top-layer">
-                <svg viewBox="0 0 300 150" class="diff-svg" aria-hidden="true">
-                  <rect x="20" y="20" width="260" height="110" rx="8" fill="#17223f" stroke="#2445e7" stroke-width="2"/>
-                  <circle cx="72" cy="75" r="24" fill="#2445e7"/>
-                  <path d="M62 75l7 7 14-14" stroke="#9df5ce" stroke-width="3.5" fill="none" stroke-linecap="round"/>
-                  <rect x="114" y="52" width="136" height="14" rx="3" fill="#f8fafc"/>
-                  <rect x="114" y="76" width="96" height="10" rx="3" fill="#9df5ce"/>
-                  <rect x="210" y="100" width="56" height="18" rx="4" fill="#2445e7"/>
-                </svg>
+                <div class="diff-layer-canvas">
+                  <img src="assets/icon-256.png" width="256" height="256" alt="">
+                </div>
               </div>
               <div id="diffDividerLine" class="diff-divider" hidden style="left: 50%;">
                 <span class="diff-divider-handle" aria-hidden="true">⇄</span>
               </div>
             </div>
           </div>
-          <p class="diff-caption" data-i18n="Compare alterações visuais de assets diretamente no inspetor usando os 4 modos nativos.">Compare visual asset changes directly in the inspector using the 4 built-in modes.</p>
+          <p class="diff-caption" data-i18n="Comparação real da evolução do ícone do Gitduda entre os commits 4f9a2ea e dac3e5f nos 4 modos nativos.">Real comparison of Gitduda's app icon evolution between commits 4f9a2ea and dac3e5f using the 4 built-in modes.</p>
         </div>
 
         <div id="panel-mcp" role="tabpanel" tabindex="0" aria-labelledby="tab-mcp" class="showcase-panel" hidden>
@@ -1296,13 +1476,14 @@
             <div class="mcp-pane">
               <div class="mcp-pane-head">
                 <span class="mcp-pane-title" data-i18n="Busca Semântica Local (Candle + sqlite-vec)">Local Semantic Search (Candle + sqlite-vec)</span>
-                <span class="mcp-offline-tag" data-i18n="Simulação offline">Offline demo</span>
+                <span class="mcp-offline-tag" data-i18n="Commits reais do repo">Real repo commits</span>
               </div>
 
               <div class="sem-presets">
-                <button type="button" data-query="worktree" class="sem-preset" data-i18n="lock em worktree">worktree lock</button>
-                <button type="button" data-query="oauth" class="sem-preset" data-i18n="renovação de token OAuth">OAuth token refresh</button>
-                <button type="button" data-query="gpg" class="sem-preset" data-i18n="assinatura GPG por perfil">GPG signing per profile</button>
+                <button type="button" data-query="ssh" class="sem-preset" data-i18n="chaves SSH e GitHub">SSH keys &amp; GitHub</button>
+                <button type="button" data-query="ai" class="sem-preset" data-i18n="IA e ledger de privacidade">AI &amp; privacy ledger</button>
+                <button type="button" data-query="oauth" class="sem-preset" data-i18n="device flow OAuth">OAuth device flow</button>
+                <button type="button" data-query="worktree" class="sem-preset" data-i18n="worktrees e coluna Hash">worktrees &amp; Hash column</button>
               </div>
 
               <input id="semanticInput" type="search" data-pt-attribute="aria-label" data-i18n="Buscar commits de exemplo" aria-label="Search example commits" class="sem-input">
@@ -1317,15 +1498,19 @@
                 <span class="mcp-pane-title" data-i18n="Servidor MCP Integrado">Built-in MCP Server</span>
                 <div class="mcp-clients" role="group" aria-label="MCP client" data-pt-attribute="aria-label" data-i18n="Cliente MCP">
                   <button type="button" id="mcp-client-claude" data-client="claude" aria-pressed="true" class="mcp-client-btn">Claude Code</button>
+                  <button type="button" id="mcp-client-codex" data-client="codex" aria-pressed="false" class="mcp-client-btn">Codex</button>
                   <button type="button" id="mcp-client-cursor" data-client="cursor" aria-pressed="false" class="mcp-client-btn">Cursor</button>
                   <button type="button" id="mcp-client-vscode" data-client="vscode" aria-pressed="false" class="mcp-client-btn">VS Code</button>
+                  <button type="button" id="mcp-client-windsurf" data-client="windsurf" aria-pressed="false" class="mcp-client-btn">Windsurf</button>
+                  <button type="button" id="mcp-client-opencode" data-client="opencode" aria-pressed="false" class="mcp-client-btn">OpenCode</button>
+                  <button type="button" id="mcp-client-http" data-client="http" aria-pressed="false" class="mcp-client-btn">HTTP</button>
                 </div>
               </div>
 
               <pre id="mcpCodeBlock" class="mcp-code thin-scroll" tabindex="0"></pre>
 
               <div class="mcp-foot">
-                <span class="mcp-note" data-i18n="Use a porta e o token das configurações do Gitduda. A escrita vem desativada por padrão.">Use the port and token from Gitduda settings. Write operations are disabled by default.</span>
+                <span id="mcpNote" class="mcp-note" data-i18n="36 ferramentas (15 leitura, 5 análise, 16 escrita protegidas por consentimento). Use o token gerado nas configurações.">36 tools (15 read, 5 insight, 16 consent-gated write). Use the token from Gitduda settings.</span>
                 <button id="copyMcpBtn" type="button" class="btn-copy-sm copy-trigger" data-copy-source="mcpCodeBlock">
                   <span data-i18n="Copiar config MCP">Copy MCP config</span>
                 </button>
@@ -1334,12 +1519,82 @@
             </div>
           </div>
         </div>
+
+        <div id="panel-ssh" role="tabpanel" tabindex="0" aria-labelledby="tab-ssh" class="showcase-panel" hidden>
+          <div class="ssh-grid">
+            <div class="mcp-pane">
+              <div class="mcp-pane-head">
+                <span class="mcp-pane-title" data-i18n="Política de Transporte &amp; Anti-MITM">Transport Policy &amp; Anti-MITM</span>
+                <span class="mcp-offline-tag" data-i18n="Simulação fail-closed">Fail-closed demo</span>
+              </div>
+
+              <div class="ssh-controls-group">
+                <span class="ssh-control-label" data-i18n="Política do perfil / repositório">Profile / repository policy</span>
+                <div class="ssh-btn-row" role="group" aria-label="Transport policy" data-pt-attribute="aria-label" data-i18n="Política de transporte">
+                  <button type="button" data-ssh-policy="auto" aria-pressed="true" class="mcp-client-btn" data-i18n="Auto (SSH → HTTPS)">Auto (SSH → HTTPS)</button>
+                  <button type="button" data-ssh-policy="sshOnly" aria-pressed="false" class="mcp-client-btn" data-i18n="Somente SSH">SSH Only</button>
+                  <button type="button" data-ssh-policy="httpsProfile" aria-pressed="false" class="mcp-client-btn" data-i18n="Forçar HTTPS do Perfil">Force Profile HTTPS</button>
+                </div>
+              </div>
+
+              <div class="ssh-controls-group">
+                <span class="ssh-control-label" data-i18n="Cenário de conexão">Connection scenario</span>
+                <div class="ssh-btn-row" role="group" aria-label="Connection scenario" data-pt-attribute="aria-label" data-i18n="Cenário de conexão">
+                  <button type="button" data-ssh-scenario="valid" aria-pressed="true" class="mcp-client-btn" data-i18n="Chave SSH válida">Valid SSH key</button>
+                  <button type="button" data-ssh-scenario="publickey" aria-pressed="false" class="mcp-client-btn">PublicKeyDenied</button>
+                  <button type="button" data-ssh-scenario="mitm" aria-pressed="false" class="mcp-client-btn">HostKeyVerificationFailed</button>
+                </div>
+              </div>
+
+              <div id="sshTraceBox" class="ssh-trace" aria-live="polite">
+                <!-- Populated by JS -->
+              </div>
+            </div>
+
+            <div class="mcp-pane">
+              <div class="mcp-pane-head">
+                <span class="mcp-pane-title" data-i18n="Chaves SSH &amp; Auth de Repositórios">SSH Keys &amp; Repository Auth</span>
+                <button type="button" id="sshResetDemoBtn" class="ssh-reset-link" data-i18n="Restaurar simulação">Reset demo</button>
+              </div>
+
+              <div class="ssh-key-card">
+                <div class="ssh-key-head">
+                  <span class="ssh-key-name">~/.ssh/id_ed25519</span>
+                  <span class="ssh-badge is-ok" data-i18n="Ed25519 · com passphrase">Ed25519 · passphrase</span>
+                </div>
+                <div id="sshKeyBadges" class="ssh-key-actions">
+                  <!-- Populated by JS -->
+                </div>
+                <div id="sshKeyButtons" class="ssh-key-actions">
+                  <!-- Populated by JS -->
+                </div>
+              </div>
+
+              <div class="ssh-key-card">
+                <div class="ssh-key-head">
+                  <span class="ssh-key-name" data-i18n="Conversão segura SSH ↔ HTTPS">Safe SSH ↔ HTTPS conversion</span>
+                  <button type="button" id="sshConvertRemoteBtn" class="ssh-action-btn"></button>
+                </div>
+                <div class="ssh-trace">
+                  <div class="ssh-trace-row">
+                    <span class="ssh-trace-key">fetch</span>
+                    <span id="sshFetchUrlVal" class="ssh-trace-val mono-accent"></span>
+                  </div>
+                  <div class="ssh-trace-row">
+                    <span class="ssh-trace-key" data-i18n="pushUrl (preservada)">pushUrl (preserved)</span>
+                    <span class="ssh-trace-val">git@gitlab.com:rdias612/gitduda-mirror.git</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
     <section id="specs" class="specs-section" aria-labelledby="specs-title">
       <div class="specs-head">
-        <h2 id="specs-title" data-i18n="Especificação Técnica">Technical Specification</h2>
+        <h2 id="specs-title" data-i18n="Especificação Técnica">Stack</h2>
         <span class="specs-sub" data-i18n="Arquitetura local, sem conta nem telemetria">Local-first architecture, no account or telemetry</span>
       </div>
 
@@ -1347,25 +1602,37 @@
         <div class="spec-item">
           <span class="spec-num" data-i18n="01 / Performance">01 / Performance</span>
           <h3 data-i18n="Rust + libgit2 na WebView nativa">Rust + libgit2 in the native WebView</h3>
-          <p data-i18n="Operações Git executam em Rust via libgit2 enquanto Tauri 2.0 + Lit 3 renderizam na WebView do sistema, com grafo e diffs virtualizados.">Git operations run in Rust via libgit2 while Tauri 2.0 + Lit 3 render in the system WebView, with a virtualized commit graph and diffs.</p>
+          <p data-i18n="Operações Git executam em Rust via libgit2 enquanto Tauri 2.0 + Lit 3 renderizam na WebView do sistema, com grafo virtualizado, minimap e colunas configuráveis (Hash, Autor e Data).">Git operations run in Rust via libgit2 while Tauri 2.0 + Lit 3 render in the system WebView, with a virtualized commit graph, minimap, and configurable Hash, Author, and Date columns.</p>
         </div>
 
         <div class="spec-item">
-          <span class="spec-num" data-i18n="02 / Edição &amp; Histórico">02 / Staging &amp; History</span>
+          <span class="spec-num" data-i18n="02 / Edição, Histórico &amp; Terminal">02 / Staging, History &amp; Terminal</span>
           <h3 data-i18n="Controle granular de working tree e branches">Granular working tree and branch control</h3>
-          <p><span data-i18n="Stage por hunk ou linha, rebase interativo, merge em 3 vias, worktrees, recuperação via reflog e abertura rápida no editor com">Hunk and line staging, interactive rebase, three-way merge, worktrees, reflog recovery, and quick editor opening with</span> <kbd>Ctrl+Shift+A</kbd> / <kbd>⌘+Shift+A</kbd>.</p>
+          <p><span data-i18n="Stage por hunk ou linha, rebase interativo, merge em 3 vias, visão de commits pendentes de push, layout clássico, worktrees, múltiplos repositórios/workspaces, terminal embutido e abertura rápida no editor com">Hunk and line staging, interactive rebase, three-way merge, pending-push branch view, classic layout, worktrees, multi-repo workspaces, built-in terminal, and quick editor opening with</span> <kbd>Ctrl+Shift+A</kbd> / <kbd>⌘+Shift+A</kbd>.</p>
         </div>
 
         <div class="spec-item">
           <span class="spec-num" data-i18n="03 / IA &amp; MCP">03 / AI &amp; MCP</span>
-          <h3 data-i18n="Embeddings no disco e protocolo MCP seguro">On-disk embeddings and safe MCP protocol</h3>
-          <p data-i18n="Busca semântica local com Candle + sqlite-vec, suporte sob demanda a 8 provedores (Ollama, LM Studio, OpenAI, Anthropic, GitHub Copilot CLI, Gemini, DeepSeek, Z.AI) com roteamento por tarefa e auditoria local de privacidade, além de servidor MCP com escrita desligada por padrão.">Local semantic search with Candle + sqlite-vec, on-demand support for 8 providers (Ollama, LM Studio, OpenAI, Anthropic, GitHub Copilot CLI, Gemini, DeepSeek, Z.AI) with per-task routing and local privacy auditing, and an MCP server with writes disabled by default.</p>
+          <h3 data-i18n="Embeddings no disco, 8 provedores e MCP">On-disk embeddings, 8 providers &amp; MCP</h3>
+          <p data-i18n="Busca semântica local com Candle + sqlite-vec, 8 provedores (Ollama, LM Studio, OpenAI, Anthropic, GitHub Copilot CLI via ACP, Gemini, DeepSeek, Z.AI) com roteamento por tarefa, controle de esforço e ledger de privacidade, além de servidor MCP com 36 ferramentas (HTTP e stdio).">Local semantic search with Candle + sqlite-vec, 8 providers (Ollama, LM Studio, OpenAI, Anthropic, GitHub Copilot CLI via ACP, Gemini, DeepSeek, Z.AI) with per-task routing, effort controls, and a privacy ledger, plus a 36-tool MCP server (HTTP &amp; stdio).</p>
         </div>
 
         <div class="spec-item">
-          <span class="spec-num" data-i18n="04 / Forges &amp; Identidade">04 / Forges &amp; Identity</span>
+          <span class="spec-num" data-i18n="04 / Chaves SSH &amp; Transporte">04 / SSH Keys &amp; Transport</span>
+          <h3 data-i18n="Gestão completa de SSH e políticas fail-closed">Full SSH lifecycle and fail-closed transport</h3>
+          <p data-i18n="Geração de chaves, integração com ssh-agent (Windows OpenSSH pipe e Unix) e cadastro direto no GitHub, parser nativo de ~/.ssh/config (ProxyJump e Include), tela global de autenticação com conversão segura SSH ↔ HTTPS e classificação anti-MITM.">Generate keys, load into ssh-agent (Windows OpenSSH pipe and Unix), register directly on GitHub, parse ~/.ssh/config natively (ProxyJump and Include), inspect repo auth in bulk, convert SSH ↔ HTTPS safely, and enforce anti-MITM checks.</p>
+        </div>
+
+        <div class="spec-item">
+          <span class="spec-num" data-i18n="05 / Segurança &amp; Privacidade">05 / Security &amp; Privacy</span>
+          <h3 data-i18n="Zero telemetria e guardrails locais">Zero telemetry and strict local guardrails</h3>
+          <p data-i18n="Offline Mode nativo, Remote Allowlist validada após expansão de aliases e ProxyJump SSH, guarda de segredos antes do push, armazenamento no chaveiro do sistema, proteção contra exclusão de chave em uso e histórico de transporte apenas em memória.">Built-in Offline Mode, post-expansion Remote Allowlist for SSH aliases and ProxyJump, pre-push secret guardrails, OS keyring storage, in-use SSH key deletion guard, and in-memory-only transport history.</p>
+        </div>
+
+        <div class="spec-item">
+          <span class="spec-num" data-i18n="06 / Forges &amp; Desktop">06 / Forges &amp; Desktop</span>
           <h3 data-i18n="Workflow integrado sem trocar de janela">Integrated workflow without switching windows</h3>
-          <p data-i18n="Integração direta com GitHub, GitLab, Azure DevOps, Bitbucket e Jira, além de perfis isolados, assinatura GPG e terminal embutido.">Direct integration with GitHub, GitLab, Azure DevOps, Bitbucket, and Jira, plus isolated profiles, GPG commit signing, and a built-in terminal.</p>
+          <p data-i18n="Integração com GitHub (Device Flow), GitLab, Azure DevOps, Bitbucket e Jira, perfis isolados, assinatura GPG, barra de título integrada no Windows e interface traduzida em 4 idiomas (en, es, fr, pt-BR).">Native integration with GitHub (Device Flow), GitLab, Azure DevOps, Bitbucket, and Jira, isolated profiles, GPG commit signing, integrated Windows title bar, and 4 runtime locales (en, es, fr, pt-BR).</p>
         </div>
       </div>
     </section>
@@ -1471,6 +1738,19 @@
         overlay: 'Opacity',
         slider: 'Split position',
         noResults: 'No example commits match this query.',
+        sshConfigLabel: '~/.ssh/config',
+        sshPlanLabel: 'TransportPlan',
+        sshFallbackLabel: 'Fallback',
+        sshOutcomeLabel: 'Outcome',
+        sshAgentLoaded: 'ssh-agent: loaded',
+        sshAgentIdle: 'ssh-agent: not loaded',
+        sshGitHubOk: 'GitHub: registered',
+        sshGitHubMissing: 'GitHub: not registered',
+        sshAddAgentBtn: 'Add to ssh-agent',
+        sshAddGitHubBtn: 'Add to GitHub',
+        sshAllSynced: 'Key is loaded in ssh-agent and registered on GitHub.',
+        sshConvertToHttps: '→ HTTPS',
+        sshConvertToSsh: '→ SSH',
       },
       'pt-BR': {
         releases: 'Os instaladores publicados ficam no GitHub Releases.',
@@ -1485,6 +1765,19 @@
         overlay: 'Opacidade',
         slider: 'Posição do divisor',
         noResults: 'Nenhum commit de exemplo corresponde à busca.',
+        sshConfigLabel: '~/.ssh/config',
+        sshPlanLabel: 'TransportPlan',
+        sshFallbackLabel: 'Fallback',
+        sshOutcomeLabel: 'Resultado',
+        sshAgentLoaded: 'ssh-agent: carregada',
+        sshAgentIdle: 'ssh-agent: não carregada',
+        sshGitHubOk: 'GitHub: cadastrada',
+        sshGitHubMissing: 'GitHub: não cadastrada',
+        sshAddAgentBtn: 'Adicionar ao ssh-agent',
+        sshAddGitHubBtn: 'Adicionar ao GitHub',
+        sshAllSynced: 'Chave carregada no ssh-agent e cadastrada no GitHub.',
+        sshConvertToHttps: '→ HTTPS',
+        sshConvertToSsh: '→ SSH',
       },
     };
     let language;
@@ -1529,6 +1822,8 @@
       updateDiffVisuals();
       if (semanticPreset) semanticInput.value = semanticPreset.textContent;
       renderSemanticResults();
+      renderSshSimulator();
+      renderSshKeyCard();
       updateReleaseText();
     }
 
@@ -1580,27 +1875,40 @@
     const graphBadge = document.getElementById('graphViewportBadge');
     const graphOffsetLabel = document.getElementById('graphOffsetLabel');
     const graphScrubber = document.getElementById('graphScrubber');
-    const graphWindowSize = 4;
+    const graphWindowSize = 5;
+    // Real commits from the gitduda repository history.
     const exampleCommits = [
-      ['a94f21c', 'perf(graph): draw visible commit lanes'],
-      ['8d12e04', 'feat(mcp): default to read-only tools'],
-      ['71c0b9a', 'fix(worktree): release index lock after prune'],
-      ['5f38a12', 'refactor(git): simplify history loading'],
-      ['4b89d77', 'feat(search): index commit diffs locally'],
-      ['3a11c60', 'feat(diff): compare images with a split slider'],
-      ['2e94f08', 'fix(auth): refresh the OAuth token before expiry'],
-      ['1c77b31', 'feat(forges): show pull request checks'],
-      ['0f52e19', 'feat(gpg): sign commits with the active profile'],
+      ['bd655c2', 'Atualizar e padronizar documentação do projeto em inglês', { label: 'main', isTag: false }, 0],
+      ['20231e1', 'Preparar a versão 1.3.0', { label: 'v1.3.0', isTag: true }, 0],
+      ['e05621c', 'Renderizar coluna opcional Hash entre refs e commit', null, 0],
+      ['f54aa82', 'Simplificar seção Per-Task Model Routing com painel recolhível', null, 0],
+      ['d8522a7', 'Adicionar modos de exibição e barra de privacidade no ledger de IA', null, 0],
+      ['e2d3415', 'feat(ai-effort-and-copilot-context): [Etapa 5] Routing por tarefa, i18n e testes', null, 0],
+      ['413a28a', 'feat(gestao-chave-ssh): [Etapa 4] Testes unitários, integração e verificação final', null, 0],
+      ['2cf269f', 'Adicionar status e cadastro de chaves SSH no GitHub ao diálogo', null, 1],
+      ['7a8cbd1', 'Adicionar copiar e colar ao terminal integrado', null, 1],
+      ['0084e55', 'feat(issue-52-git-menu-auth-management): [Etapa 4] ProfileManager e E2E', null, 0],
+      ['cedb41c', 'Adicionar classificação tipada anti-MITM para falhas SSH', null, 0],
+      ['4affd2c', 'Integrar a barra de título ao Gitduda no Windows', null, 0],
     ];
     graphScrubber.max = exampleCommits.length - graphWindowSize;
-    const graphRows = exampleCommits.map(([hash, message], index) => {
+    const graphRows = exampleCommits.map(([hash, message, ref, lane], index) => {
       const row = document.createElement('div');
       row.className = 'v-row';
-      // The structure is fixed and both values come from the local sample data.
       const main = document.createElement('div');
       main.className = 'v-row-main';
+      const rail = document.createElement('span');
+      rail.className = lane === 1 ? 'v-rail is-branch' : 'v-rail';
       const dot = document.createElement('span');
       dot.className = 'v-dot';
+      rail.append(dot);
+      main.append(rail);
+      if (ref) {
+        const badge = document.createElement('span');
+        badge.className = ref.isTag ? 'v-ref is-tag' : 'v-ref';
+        badge.textContent = ref.label;
+        main.append(badge);
+      }
       const sha = document.createElement('span');
       sha.className = 'v-sha';
       sha.textContent = hash;
@@ -1608,7 +1916,7 @@
       subject.className = 'v-msg';
       subject.textContent = message;
       subject.title = message;
-      main.append(dot, sha, subject);
+      main.append(sha, subject);
       const status = document.createElement('span');
       status.className = 'v-meta';
       row.append(main, status);
@@ -1667,25 +1975,36 @@
     const semanticPresets = document.querySelectorAll('.sem-preset');
     let semanticPreset = semanticPresets[0];
     const semanticTopics = {
-      worktree: {
-        terms: /worktree|workspace|lock|indice|index/,
+      ssh: {
+        terms: /ssh|chave|key|agent|proxyjump|mitm|transporte|transport|github/,
         commits: [
-          ['71c0b9a', 'Libera o lock do índice após o prune', 'Release the index lock after pruning'],
-          ['9c41d02', 'Troca o workspace sem stash', 'Switch workspaces without stashing'],
+          ['2cf269f', 'Adicionar status e cadastro de chaves SSH no GitHub ao diálogo', 'Add GitHub SSH key status and registration to the dialog'],
+          ['cedb41c', 'Adicionar classificação tipada anti-MITM para falhas SSH', 'Add typed anti-MITM classification for SSH failures'],
+          ['b80905d', 'Ocultar botões Add to ssh-agent e Add to GitHub quando a chave já está associada', 'Hide Add to ssh-agent and Add to GitHub when the key is already linked'],
+        ],
+      },
+      ai: {
+        terms: /ia|ai|ledger|privacidade|privacy|copilot|esforco|effort|routing|provedor|provider/,
+        commits: [
+          ['d8522a7', 'Adicionar modos de exibição e barra de privacidade no ledger de IA', 'Add display modes and local/cloud privacy bar in the AI ledger'],
+          ['e2d3415', 'feat(ai-effort-and-copilot-context): Routing por tarefa, i18n e testes', 'Per-task model routing, effort controls, and Copilot context window'],
+          ['b5dd4f3', 'Integrar provedor GitHub Copilot CLI via ACP', 'Integrate GitHub Copilot CLI ACP provider'],
         ],
       },
       oauth: {
-        terms: /oauth|token|renov|refresh|credencia/,
+        terms: /oauth|device|token|login|auth|conta|perfil|profile|write:public_key/,
         commits: [
-          ['2e94f08', 'Renova o token OAuth antes de expirar', 'Refresh OAuth tokens before expiry'],
-          ['3e10a55', 'Armazena credenciais no chaveiro do sistema', 'Store credentials in the system keyring'],
+          ['f6f78b6', 'Migrar o login do GitHub para o device flow', 'Migrate GitHub login to OAuth device flow'],
+          ['326dbb8', 'Adicionar wrappers frontend e permissão SSH no OAuth GitHub', 'Add opt-in write:public_key SSH permission to GitHub OAuth'],
+          ['a5f96d4', 'Tela global Repository Authentication e sincronização', 'Global Repository Authentication screen with batch inspection'],
         ],
       },
-      gpg: {
-        terms: /gpg|assin|sign|perfil|profile/,
+      worktree: {
+        terms: /worktree|hash|grafo|graph|branch|push|orfao|prune/,
         commits: [
-          ['0f52e19', 'Assina commits com o perfil ativo', 'Sign commits with the active profile'],
-          ['5d22c10', 'Exibe o status da assinatura no grafo', 'Show signature status in the commit graph'],
+          ['5510e62', 'Limpar recentes e favoritos órfãos ao gerenciar repositórios e worktrees', 'Prune stale recents and favorites across repositories and worktrees'],
+          ['e05621c', 'Renderizar coluna opcional Hash entre refs e commit', 'Render optional Hash column between refs and commit message'],
+          ['9606ec2', 'Adicionar histórico da branch com commits pendentes de push', 'Add Branch history view showing pending-push commits'],
         ],
       },
     };
@@ -1719,15 +2038,17 @@
 
     const mcpButtons = document.querySelectorAll('[data-client]');
     const mcpCodeBlock = document.getElementById('mcpCodeBlock');
-    // Example values mirror the snippets in src/services/mcp-snippets.ts.
-    const mcpConnection = {
-      url: 'http://127.0.0.1:3001/mcp',
-      headers: { Authorization: 'Bearer <GITDUDA_MCP_TOKEN>' },
-    };
+    // Snippets mirror src/services/mcp-snippets.ts.
+    const mcpEnv = { GITDUDA_MCP_TOKEN: '<GITDUDA_MCP_TOKEN>' };
+    const mcpArgs = ['-y', '@gitduda/mcp-server'];
     const mcpConfigs = {
-      claude: `claude mcp add --transport http gitduda ${mcpConnection.url} --header '${mcpConnection.headers.Authorization}'`,
-      cursor: JSON.stringify({ mcpServers: { gitduda: mcpConnection } }, null, 2),
-      vscode: JSON.stringify({ servers: { gitduda: { type: 'http', ...mcpConnection } } }, null, 2),
+      claude: `claude mcp add gitduda -e 'GITDUDA_MCP_TOKEN=<GITDUDA_MCP_TOKEN>' -- npx -y @gitduda/mcp-server`,
+      codex: `[mcp_servers.gitduda]\ncommand = "npx"\nargs = ${JSON.stringify(mcpArgs)}\n\n[mcp_servers.gitduda.env]\nGITDUDA_MCP_TOKEN = "<GITDUDA_MCP_TOKEN>"`,
+      cursor: JSON.stringify({ mcpServers: { gitduda: { command: 'npx', args: mcpArgs, env: mcpEnv } } }, null, 2),
+      vscode: JSON.stringify({ servers: { gitduda: { type: 'stdio', command: 'npx', args: mcpArgs, env: mcpEnv } } }, null, 2),
+      windsurf: JSON.stringify({ mcpServers: { gitduda: { command: 'npx', args: mcpArgs, env: mcpEnv } } }, null, 2),
+      opencode: JSON.stringify({ mcp: { gitduda: { type: 'local', command: ['npx', ...mcpArgs], environment: mcpEnv } } }, null, 2),
+      http: JSON.stringify({ url: 'http://127.0.0.1:3001/mcp', headers: { Authorization: 'Bearer <GITDUDA_MCP_TOKEN>' } }, null, 2),
     };
 
     function selectMcpClient(client) {
@@ -1738,6 +2059,171 @@
       const status = mcpCodeBlock.closest('[data-copy-feedback]').querySelector('.copy-status');
       delete status.dataset.feedback;
       status.textContent = '';
+    }
+
+    const sshPolicyButtons = document.querySelectorAll('[data-ssh-policy]');
+    const sshScenarioButtons = document.querySelectorAll('[data-ssh-scenario]');
+    const sshTraceBox = document.getElementById('sshTraceBox');
+    const sshKeyBadges = document.getElementById('sshKeyBadges');
+    const sshKeyButtons = document.getElementById('sshKeyButtons');
+    const sshResetDemoBtn = document.getElementById('sshResetDemoBtn');
+    const sshConvertRemoteBtn = document.getElementById('sshConvertRemoteBtn');
+    const sshFetchUrlVal = document.getElementById('sshFetchUrlVal');
+    let sshPolicy = 'auto';
+    let sshScenario = 'valid';
+    let sshAgentAdded = false;
+    let sshGitHubAdded = false;
+    let sshRemoteIsHttps = false;
+
+    function resolveSshDemo() {
+      const configLine = 'Host ssh.github.com → HostName ssh.github.com · IdentityFile ~/.ssh/id_ed25519';
+      if (sshPolicy === 'httpsProfile') {
+        return {
+          configLine,
+          plan: 'TransportPlan::HttpsProfileDirect',
+          fallback: { en: 'Direct HTTPS (Profile token)', 'pt-BR': 'HTTPS direto (token do perfil)', tone: 'is-ok' },
+          outcome: {
+            en: 'Normalizes git@ssh.github.com:rdias612/gitduda.git → https://github.com/rdias612/gitduda.git in memory.',
+            'pt-BR': 'Normaliza git@ssh.github.com:rdias612/gitduda.git → https://github.com/rdias612/gitduda.git em memória.',
+          },
+        };
+      }
+      if (sshPolicy === 'sshOnly') {
+        if (sshScenario === 'valid') {
+          return {
+            configLine,
+            plan: 'TransportPlan::SshOnly',
+            fallback: { en: 'Disabled (fail-closed)', 'pt-BR': 'Desativado (fail-closed)', tone: 'is-ok' },
+            outcome: {
+              en: 'ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes; https:// remotes blocked.',
+              'pt-BR': 'ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes; remotes https:// bloqueados.',
+            },
+          };
+        }
+        return {
+          configLine,
+          plan: 'TransportPlan::SshOnly',
+          fallback: { en: 'Blocked — never uses HTTPS', 'pt-BR': 'Bloqueado — nunca usa HTTPS', tone: 'is-block' },
+          outcome: sshScenario === 'mitm'
+            ? {
+                en: 'SshFailureClass::HostKeyVerificationFailed — aborted immediately. Verify ~/.ssh/known_hosts.',
+                'pt-BR': 'SshFailureClass::HostKeyVerificationFailed — abortado na hora. Verifique ~/.ssh/known_hosts.',
+              }
+            : {
+                en: 'SshFailureClass::PublicKeyDenied — aborted without HTTPS fallback (SSH Only).',
+                'pt-BR': 'SshFailureClass::PublicKeyDenied — abortado sem fallback HTTPS (Somente SSH).',
+              },
+        };
+      }
+      if (sshScenario === 'valid') {
+        return {
+          configLine,
+          plan: 'TransportPlan::SshFirstWithHttpsFallback',
+          fallback: { en: 'Standby (SSH succeeded)', 'pt-BR': 'Em espera (SSH funcionou)', tone: 'is-ok' },
+          outcome: {
+            en: 'Connected over SSH via ~/.ssh/id_ed25519 (IdentitiesOnly=yes, BatchMode=yes).',
+            'pt-BR': 'Conectado via SSH com ~/.ssh/id_ed25519 (IdentitiesOnly=yes, BatchMode=yes).',
+          },
+        };
+      }
+      if (sshScenario === 'publickey') {
+        return {
+          configLine,
+          plan: 'TransportPlan::SshFirstWithHttpsFallback',
+          fallback: { en: 'Allowed → Profile HTTPS', 'pt-BR': 'Permitido → HTTPS do Perfil', tone: 'is-warn' },
+          outcome: {
+            en: 'PublicKeyDenied: falls back in memory to https://github.com/rdias612/gitduda.git using Profile token.',
+            'pt-BR': 'PublicKeyDenied: faz fallback em memória para https://github.com/rdias612/gitduda.git com token do perfil.',
+          },
+        };
+      }
+      return {
+        configLine,
+        plan: 'TransportPlan::SshFirstWithHttpsFallback',
+        fallback: { en: 'Blocked — anti-MITM', 'pt-BR': 'Bloqueado — anti-MITM', tone: 'is-block' },
+        outcome: {
+          en: 'HostKeyVerificationFailed: fail-closed abort. HTTPS fallback is forbidden on host key mismatch.',
+          'pt-BR': 'HostKeyVerificationFailed: aborta em modo fail-closed. Fallback HTTPS é proibido em divergência de host key.',
+        },
+      };
+    }
+
+    function renderSshSimulator() {
+      const copy = messages[language];
+      const result = resolveSshDemo();
+      const rows = [
+        [copy.sshConfigLabel, result.configLine, null],
+        [copy.sshPlanLabel, result.plan, null],
+        [copy.sshFallbackLabel, result.fallback[language], result.fallback.tone],
+        [copy.sshOutcomeLabel, result.outcome[language], null],
+      ].map(([label, value, tone]) => {
+        const row = document.createElement('div');
+        row.className = 'ssh-trace-row';
+        const keyEl = document.createElement('span');
+        keyEl.className = 'ssh-trace-key';
+        keyEl.textContent = label;
+        const valEl = document.createElement('span');
+        valEl.className = tone ? `ssh-badge ${tone}` : 'ssh-trace-val';
+        valEl.textContent = value;
+        row.append(keyEl, valEl);
+        return row;
+      });
+      sshTraceBox.replaceChildren(...rows);
+      for (const btn of sshPolicyButtons) {
+        btn.setAttribute('aria-pressed', String(btn.dataset.sshPolicy === sshPolicy));
+      }
+      for (const btn of sshScenarioButtons) {
+        btn.setAttribute('aria-pressed', String(btn.dataset.sshScenario === sshScenario));
+      }
+    }
+
+    function renderSshKeyCard() {
+      const copy = messages[language];
+      const agentBadge = document.createElement('span');
+      agentBadge.className = `ssh-badge ${sshAgentAdded ? 'is-ok' : 'is-warn'}`;
+      agentBadge.textContent = sshAgentAdded ? copy.sshAgentLoaded : copy.sshAgentIdle;
+
+      const ghBadge = document.createElement('span');
+      ghBadge.className = `ssh-badge ${sshGitHubAdded ? 'is-ok' : 'is-warn'}`;
+      ghBadge.textContent = sshGitHubAdded ? copy.sshGitHubOk : copy.sshGitHubMissing;
+
+      sshKeyBadges.replaceChildren(agentBadge, ghBadge);
+
+      const actionButtons = [];
+      if (!sshAgentAdded) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ssh-action-btn';
+        btn.textContent = copy.sshAddAgentBtn;
+        btn.addEventListener('click', () => {
+          sshAgentAdded = true;
+          renderSshKeyCard();
+        });
+        actionButtons.push(btn);
+      }
+      if (!sshGitHubAdded) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ssh-action-btn is-primary';
+        btn.textContent = copy.sshAddGitHubBtn;
+        btn.addEventListener('click', () => {
+          sshGitHubAdded = true;
+          renderSshKeyCard();
+        });
+        actionButtons.push(btn);
+      }
+      if (!actionButtons.length) {
+        const note = document.createElement('span');
+        note.className = 'mcp-note';
+        note.textContent = copy.sshAllSynced;
+        actionButtons.push(note);
+      }
+      sshKeyButtons.replaceChildren(...actionButtons);
+
+      sshFetchUrlVal.textContent = sshRemoteIsHttps
+        ? 'https://github.com/rdias612/gitduda.git'
+        : 'git@ssh.github.com:rdias612/gitduda.git';
+      sshConvertRemoteBtn.textContent = sshRemoteIsHttps ? copy.sshConvertToSsh : copy.sshConvertToHttps;
     }
 
     async function copyText(button) {
@@ -1868,6 +2354,28 @@
     for (const button of mcpButtons) {
       button.addEventListener('click', () => selectMcpClient(button.dataset.client));
     }
+    for (const button of sshPolicyButtons) {
+      button.addEventListener('click', () => {
+        sshPolicy = button.dataset.sshPolicy;
+        renderSshSimulator();
+      });
+    }
+    for (const button of sshScenarioButtons) {
+      button.addEventListener('click', () => {
+        sshScenario = button.dataset.sshScenario;
+        renderSshSimulator();
+      });
+    }
+    sshResetDemoBtn.addEventListener('click', () => {
+      sshAgentAdded = false;
+      sshGitHubAdded = false;
+      sshRemoteIsHttps = false;
+      renderSshKeyCard();
+    });
+    sshConvertRemoteBtn.addEventListener('click', () => {
+      sshRemoteIsHttps = !sshRemoteIsHttps;
+      renderSshKeyCard();
+    });
     for (const button of document.querySelectorAll('.copy-trigger')) {
       button.addEventListener('click', () => copyText(button));
     }
