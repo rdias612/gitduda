@@ -693,55 +693,420 @@ export class GnSettingsDialog extends LitElement {
         display: none;
       }
 
+      .ai-provider-groups {
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-md);
+      }
+
+      .ai-provider-group {
+        display: flex;
+        flex-direction: column;
+        gap: var(--spacing-xs);
+      }
+
+      .ai-group-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--spacing-sm);
+        padding: 0 var(--spacing-xs);
+      }
+
+      .ai-group-title {
+        font-size: var(--font-size-xs);
+        font-weight: var(--font-weight-semibold);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--color-text-secondary);
+      }
+
+      .ai-group-hint {
+        font-size: var(--font-size-xs);
+        color: var(--color-text-tertiary);
+      }
+
+      .ai-local-refresh-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px var(--spacing-sm);
+        border: 1px solid transparent;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--color-text-secondary);
+        font-size: var(--font-size-xs);
+        font-weight: var(--font-weight-medium);
+        transition:
+          background var(--transition-fast),
+          color var(--transition-fast),
+          border-color var(--transition-fast);
+      }
+
+      .ai-local-refresh-btn:hover:not(:disabled) {
+        background: var(--color-bg-hover);
+        color: var(--color-text-primary);
+        border-color: var(--color-border);
+      }
+
       .ai-provider-accordion {
         display: flex;
         flex-direction: column;
-        gap: var(--spacing-sm);
-      }
-
-      .ai-provider-card {
         border: 1px solid var(--color-border);
         border-radius: var(--radius-md);
         background: var(--color-bg-secondary);
         overflow: hidden;
       }
 
-      .ai-provider-card[data-expanded='true'] {
-        border-color: var(--color-border-strong);
+      .ai-provider-card + .ai-provider-card {
+        border-top: 1px solid var(--color-border);
       }
 
       .ai-provider-card-header {
+        --gn-focus-ring-offset: -2px;
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: var(--spacing-sm);
         width: 100%;
-        padding: var(--spacing-sm) var(--spacing-md);
+        padding: 10px 14px;
         border: none;
         border-radius: 0;
         background: transparent;
         color: var(--color-text-primary);
         text-align: start;
+        transition: background var(--transition-fast);
       }
 
       .ai-provider-card-header:hover {
         background: var(--color-bg-hover);
       }
 
+      .ai-provider-card[data-open='true'] .ai-provider-card-header {
+        background: var(--color-bg-hover);
+      }
+
+      .ai-provider-header-main {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+        flex: 1 1 0;
+      }
+
+      .ai-provider-glyph {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-primary);
+        color: var(--color-text-secondary);
+        flex-shrink: 0;
+      }
+
+      .ai-provider-header-text {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+        flex: 1 1 0;
+      }
+
+      .ai-provider-title-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .ai-provider-name {
+        font-size: 13px;
+        font-weight: var(--font-weight-medium);
+        color: var(--color-text-primary);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .ai-default-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 6px;
+        border: 1px solid var(--color-primary);
+        border-radius: var(--radius-sm);
+        background: var(--color-primary-bg);
+        color: var(--color-primary);
+        font-size: 10px;
+        font-weight: var(--font-weight-semibold);
+        flex-shrink: 0;
+      }
+
+      .ai-provider-subtitle {
+        font-size: var(--font-size-xs);
+        font-family: var(--font-family-mono);
+        color: var(--color-text-secondary);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .ai-provider-header-meta {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-sm);
+        flex-shrink: 0;
+      }
+
+      .ai-provider-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px var(--spacing-sm);
+        border: 1px solid transparent;
+        border-radius: var(--radius-full);
+        font-size: var(--font-size-xs);
+        font-weight: var(--font-weight-medium);
+        white-space: nowrap;
+      }
+
+      .ai-provider-pill.ready {
+        background: var(--color-success-bg);
+        color: var(--color-success);
+      }
+
+      .ai-provider-pill.warning {
+        background: var(--color-warning-bg);
+        color: var(--color-warning);
+      }
+
+      .ai-provider-pill.blocked {
+        background: var(--color-error-bg);
+        color: var(--color-error);
+      }
+
+      .ai-provider-pill.muted {
+        background: var(--color-bg-tertiary);
+        color: var(--color-text-secondary);
+        border-color: var(--color-border);
+      }
+
+      .ai-accordion-chevron {
+        width: 16px;
+        height: 16px;
+        color: var(--color-text-tertiary);
+        flex-shrink: 0;
+        transition: transform var(--transition-normal);
+      }
+
+      .ai-provider-card[data-open='true'] .ai-accordion-chevron {
+        transform: rotate(180deg);
+      }
+
+      .ai-accordion-content {
+        display: grid;
+        grid-template-rows: 0fr;
+        transition: grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .ai-provider-card[data-open='true'] .ai-accordion-content {
+        grid-template-rows: 1fr;
+      }
+
+      .ai-accordion-inner {
+        overflow: hidden;
+      }
+
       .ai-provider-card-body {
         display: flex;
         flex-direction: column;
-        gap: var(--spacing-sm);
+        gap: 12px;
         padding: var(--spacing-md);
         border-top: 1px solid var(--color-border);
         background: var(--color-bg-primary);
       }
 
-      .ai-smart-field {
+      .ai-card-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .ai-field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .ai-field-full {
+        grid-column: 1 / -1;
+      }
+
+      .ai-field-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--spacing-sm);
+        min-width: 0;
+      }
+
+      .ai-field-label {
+        font-size: var(--font-size-xs);
+        font-weight: var(--font-weight-medium);
+        color: var(--color-text-secondary);
+      }
+
+      .ai-field-desc {
+        font-size: var(--font-size-xs);
+        color: var(--color-text-tertiary);
+        line-height: 1.35;
+      }
+
+      .ai-provider-card-body select,
+      .ai-provider-card-body input[type='text'],
+      .ai-provider-card-body input[type='password'] {
+        width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+        padding: 6px 10px;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+        background: var(--color-bg-secondary);
+        color: var(--color-text-primary);
+        font-size: var(--font-size-sm);
+      }
+
+      .ai-provider-card-body input[type='text'],
+      .ai-provider-card-body input[type='password'] {
+        font-family: var(--font-family-mono);
+      }
+
+      .ai-provider-card-body select:focus,
+      .ai-provider-card-body input:focus {
+        border-color: var(--color-primary);
+      }
+
+      .ai-input-row {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-sm);
+        min-width: 0;
+      }
+
+      .ai-input-row input {
+        flex: 1 1 0;
+        min-width: 0;
+      }
+
+      .ai-input-row button,
+      .ai-card-footer-actions button {
+        padding: 6px 12px;
+        font-size: var(--font-size-sm);
+        border-radius: var(--radius-sm);
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .ai-link-btn {
+        padding: 2px 4px;
+        border: none;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--color-primary);
+        font-size: var(--font-size-xs);
+        font-weight: var(--font-weight-medium);
+        white-space: nowrap;
+      }
+
+      .ai-link-btn:hover:not(:disabled) {
+        background: transparent;
+        text-decoration: underline;
+      }
+
+      .ai-link-btn.danger {
+        color: var(--color-error);
+      }
+
+      .ai-password-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+        min-width: 0;
+      }
+
+      .ai-password-wrap input {
+        padding-inline-end: 58px;
+      }
+
+      .ai-reveal-btn {
+        position: absolute;
+        inset-inline-end: 4px;
+        padding: 3px var(--spacing-sm);
+        border: none;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--color-text-secondary);
+        font-size: var(--font-size-xs);
+        font-weight: var(--font-weight-medium);
+      }
+
+      .ai-reveal-btn:hover {
+        background: var(--color-bg-hover);
+        color: var(--color-text-primary);
+      }
+
+      .ai-readonly-value {
+        padding: 6px 10px;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+        background: var(--color-bg-secondary);
+        color: var(--color-text-secondary);
+        font-family: var(--font-family-mono);
+        font-size: var(--font-size-sm);
+        overflow-wrap: anywhere;
+      }
+
+      .ai-card-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--spacing-sm);
+        flex-wrap: wrap;
+        padding-top: var(--spacing-sm);
+        border-top: 1px solid var(--color-border);
+      }
+
+      .ai-card-footer-status {
         display: flex;
         align-items: center;
         gap: var(--spacing-sm);
         flex-wrap: wrap;
+        min-width: 0;
+        flex: 1 1 180px;
+        font-size: var(--font-size-xs);
+        color: var(--color-text-secondary);
+      }
+
+      .ai-test-feedback {
+        font-weight: var(--font-weight-medium);
+        white-space: nowrap;
+      }
+
+      .ai-test-feedback.success {
+        color: var(--color-success);
+      }
+
+      .ai-test-feedback.failed {
+        color: var(--color-error);
+      }
+
+      .ai-card-footer-actions {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-sm);
+        flex-shrink: 0;
       }
 
       .ai-prompt-card {
@@ -790,7 +1155,9 @@ export class GnSettingsDialog extends LitElement {
       }
 
       @media (forced-colors: active) {
-        .ai-status-badge {
+        .ai-status-badge,
+        .ai-provider-pill,
+        .ai-default-badge {
           border-color: CanvasText;
         }
 
@@ -800,8 +1167,13 @@ export class GnSettingsDialog extends LitElement {
           color: HighlightText;
         }
 
-        .ai-provider-card[data-expanded='true'] {
-          border-color: Highlight;
+        .ai-provider-card[data-open='true'] {
+          outline: 1px solid Highlight;
+        }
+
+        .ai-link-btn,
+        .ai-reveal-btn {
+          border: 1px solid transparent;
         }
       }
 
@@ -853,6 +1225,31 @@ export class GnSettingsDialog extends LitElement {
           flex: 1 1 0;
           text-align: center;
           padding: 6px var(--spacing-sm);
+        }
+
+        .ai-group-hint {
+          display: none;
+        }
+
+        .ai-provider-card-header {
+          padding: 10px 12px;
+        }
+
+        .ai-card-grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+
+        .ai-input-row {
+          flex-wrap: wrap;
+        }
+
+        .ai-card-footer {
+          flex-direction: column;
+          align-items: stretch;
+        }
+
+        .ai-card-footer-actions {
+          justify-content: flex-end;
         }
 
         .ai-prompt-actions {
@@ -928,6 +1325,7 @@ export class GnSettingsDialog extends LitElement {
   private aiProvidersProbedOnce = false
   private activeProviderLoaded = false
   private commitPromptLoaded = false
+  private aiAccordionInitialized = false
 
   // MCP settings
   @state() private mcpStatus: McpStatus = {
@@ -1043,8 +1441,10 @@ export class GnSettingsDialog extends LitElement {
     this.syncSelectValue('#copilot-effort-select', copilotProvider?.selectedReasoningEffort ?? null)
     this.syncSelectValue('#copilot-context-select', copilotProvider?.selectedContextTier ?? null)
     for (const provider of this.aiProviders) {
-      if (provider.requiresApiKey) {
+      if (provider.providerType !== 'github_copilot') {
         this.syncSelectValue(`#ai-model-select-${provider.providerType}`, provider.selectedModel ?? null)
+      }
+      if (provider.requiresApiKey) {
         this.syncSelectValue(`#ai-effort-select-${provider.providerType}`, provider.selectedReasoningEffort ?? null)
       }
       if (provider.providerType === 'zai') {
@@ -1089,7 +1489,7 @@ export class GnSettingsDialog extends LitElement {
         this.aiProviders = providersResult.data
         const nextModelInputs = { ...this.modelInputs }
         for (const p of providersResult.data) {
-          if (p.requiresApiKey && nextModelInputs[p.providerType] === undefined) {
+          if (nextModelInputs[p.providerType] === undefined) {
             nextModelInputs[p.providerType] = p.selectedModel ?? ''
           }
         }
@@ -1105,6 +1505,11 @@ export class GnSettingsDialog extends LitElement {
       if (activeResult?.success && activeResult.data !== undefined) {
         this.activeProvider = activeResult.data
         this.activeProviderLoaded = true
+      }
+
+      if (!this.aiAccordionInitialized && this.expandedProviderId === null && this.aiProviders.length > 0) {
+        this.expandedProviderId = this.activeProvider ?? this.aiProviders[0]?.providerType ?? null
+        this.aiAccordionInitialized = true
       }
 
       if (commitPromptResult?.success && commitPromptResult.data) {
@@ -1179,6 +1584,7 @@ export class GnSettingsDialog extends LitElement {
     const apiKey = this.apiKeyInputs[providerType] || ''
     const result = await aiService.setAiApiKey(providerType, apiKey || null)
     if (result.success) {
+      this.revealedApiKeys = { ...this.revealedApiKeys, [providerType]: false }
       await this.loadAiProviders({ probe: false })
       window.dispatchEvent(new CustomEvent('ai-settings-changed'))
     } else {
@@ -1191,6 +1597,7 @@ export class GnSettingsDialog extends LitElement {
     const result = await aiService.setAiApiKey(providerType, null)
     if (result.success) {
       this.apiKeyInputs = { ...this.apiKeyInputs, [providerType]: '' }
+      this.revealedApiKeys = { ...this.revealedApiKeys, [providerType]: false }
       this.providerTestStatus = { ...this.providerTestStatus, [providerType]: 'untested' }
       await this.loadAiProviders({ probe: false })
       window.dispatchEvent(new CustomEvent('ai-settings-changed'))
@@ -1204,6 +1611,7 @@ export class GnSettingsDialog extends LitElement {
     const result = await aiService.setAiBillingMode(providerType, billingMode)
     if (result.success) {
       this.apiKeyInputs = { ...this.apiKeyInputs, [providerType]: '' }
+      this.revealedApiKeys = { ...this.revealedApiKeys, [providerType]: false }
       this.providerTestStatus = { ...this.providerTestStatus, [providerType]: 'untested' }
       await this.loadAiProviders({ probe: false })
       window.dispatchEvent(new CustomEvent('ai-settings-changed'))
@@ -2467,6 +2875,566 @@ export class GnSettingsDialog extends LitElement {
     `
   }
 
+  private renderProviderGlyph(providerType: AiProviderType): TemplateResult {
+    let pathContent: TemplateResult
+    switch (providerType) {
+      case 'github_copilot':
+        pathContent = html`<path d="M6.75 7.5l3 2.25-3 2.25m4.5 0h3m-9 8.25h13.5A2.25 2.25 0 0021 18V6a2.25 2.25 0 00-2.25-2.25H5.25A2.25 2.25 0 003 6v12a2.25 2.25 0 002.25 2.25z" />`
+        break
+      case 'open_ai':
+        pathContent = html`<path d="M12 3v18m7.794-13.5l-15.588 9m15.588 0l-15.588-9" />`
+        break
+      case 'anthropic':
+        pathContent = html`<path d="M12 4.5l7.5 15h-3.2l-1.5-3.2H9.2L7.7 19.5H4.5L12 4.5z" />`
+        break
+      case 'google_gemini':
+        pathContent = html`<path d="M12 3c.5 4.8 4.2 8.5 9 9-4.8.5-8.5 4.2-9 9-.5-4.8-4.2-8.5-9-9 4.8-.5 8.5-4.2 9-9z" />`
+        break
+      case 'deepseek':
+        pathContent = html`<path d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /><path d="M9.5 10.5c1.5-1.5 3.5-1.5 5 0s1.5 3.5 0 5" />`
+        break
+      case 'zai':
+        pathContent = html`<path d="M5 6h14L5 18h14" />`
+        break
+      case 'ollama':
+        pathContent = html`<path d="M8.25 3v1.5M4.5 8.25H3m18 0h-1.5M4.5 12H3m18 0h-1.5m-15 3.75H3m18 0h-1.5M8.25 19.5V21M12 3v1.5m0 15V21m3.75-18v1.5m0 15V21m-9-1.5h10.5a2.25 2.25 0 002.25-2.25V6.75a2.25 2.25 0 00-2.25-2.25H6.75A2.25 2.25 0 004.5 6.75v10.5a2.25 2.25 0 002.25 2.25z" />`
+        break
+      case 'lm_studio':
+        pathContent = html`<path d="M9 17.25v1.007a3 3 0 01-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0115 18.257V17.25m6-12V15a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 15V5.25A2.25 2.25 0 015.25 3h13.5A2.25 2.25 0 0121 5.25z" />`
+        break
+    }
+    return html`
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        ${pathContent}
+      </svg>
+    `
+  }
+
+  private getProviderAccordionStatus(provider: AiProviderInfo, policy: AiNetworkPolicy): { label: string; tone: 'ready' | 'warning' | 'blocked' | 'muted' } {
+    const blockReason = providerNetworkBlockReason(provider.endpoint, policy)
+    if (provider.providerType === 'github_copilot') {
+      const cliState = provider.cliStatus?.state
+      if (cliState === 'offline_blocked' || blockReason === 'offline') {
+        return { label: msg('Blocked (Offline)'), tone: 'blocked' }
+      }
+      if (blockReason === 'allowlist') {
+        return { label: msg('Blocked (Allowlist)'), tone: 'blocked' }
+      }
+      if (cliState === 'authenticated' || provider.available) {
+        return {
+          label: provider.cliStatus?.accountLabel ? msg(str`Authenticated (${provider.cliStatus.accountLabel})`) : msg('Authenticated'),
+          tone: 'ready',
+        }
+      }
+      if (cliState === 'needs_auth') {
+        return { label: msg('Login required'), tone: 'warning' }
+      }
+      if (cliState === 'not_installed') {
+        return { label: msg('Not installed'), tone: 'muted' }
+      }
+      if (cliState === 'error') {
+        return { label: msg('Error'), tone: 'blocked' }
+      }
+      return { label: msg('Not checked'), tone: 'muted' }
+    }
+
+    if (isLocalAiProvider(provider.providerType)) {
+      if (provider.probed === false) {
+        return { label: msg('Not checked'), tone: 'muted' }
+      }
+      if (provider.available) {
+        return { label: msg(str`Local · ${provider.models.length} models`), tone: 'ready' }
+      }
+      return { label: msg('Offline'), tone: 'muted' }
+    }
+
+    if (blockReason === 'offline') {
+      return { label: msg('Blocked (Offline)'), tone: 'blocked' }
+    }
+    if (blockReason === 'allowlist') {
+      return { label: msg('Blocked (Allowlist)'), tone: 'blocked' }
+    }
+    if (provider.hasApiKey) {
+      return { label: msg('Configured'), tone: 'ready' }
+    }
+    return { label: msg('Not configured'), tone: 'muted' }
+  }
+
+  private getProviderAccordionSubtitle(provider: AiProviderInfo, policy: AiNetworkPolicy): string {
+    const selectedModel = provider.selectedModel?.trim() || ''
+    const blockReason = providerNetworkBlockReason(provider.endpoint, policy)
+
+    if (provider.providerType === 'github_copilot') {
+      const cliState = provider.cliStatus?.state
+      if (cliState === 'offline_blocked' || blockReason === 'offline') {
+        return msg('Blocked by Offline Mode')
+      }
+      if (blockReason === 'allowlist') {
+        return msg('Blocked by Remote Allowlist')
+      }
+      if (selectedModel) return selectedModel
+      if (cliState === 'not_installed') return msg('CLI not installed')
+      if (cliState === 'needs_auth') return msg('Run copilot login in a terminal')
+      if (provider.defaultModel?.trim()) return provider.defaultModel.trim()
+      if (cliState === 'unchecked' || provider.probed === false) return msg('Click Test to check CLI')
+      return msg('Default (Copilot CLI)')
+    }
+
+    if (isLocalAiProvider(provider.providerType)) {
+      return selectedModel || provider.endpoint
+    }
+
+    if (!provider.hasApiKey) {
+      return msg('Add API key to enable')
+    }
+    return selectedModel || provider.defaultModel?.trim() || msg('Default model')
+  }
+
+  private renderSmartModelField(provider: AiProviderInfo, options: string[], description?: string): TemplateResult {
+    const isCopilot = provider.providerType === 'github_copilot'
+    const isCustom = Boolean(this.customModelModes[provider.providerType])
+    const selectedModel = provider.selectedModel?.trim() || ''
+    const modelInputValue = this.modelInputs[provider.providerType] ?? selectedModel
+
+    if (isCustom) {
+      const inputId = `ai-model-input-${provider.providerType}`
+      return html`
+        <div class="ai-field">
+          <div class="ai-field-header">
+            <label class="ai-field-label" for=${inputId}>${msg('Model (Custom ID)')}</label>
+            <button
+              type="button"
+              class="ai-link-btn"
+              @click=${() => {
+                this.customModelModes = { ...this.customModelModes, [provider.providerType]: false }
+              }}
+            >
+              ${msg('Use preset')}
+            </button>
+          </div>
+          <div class="ai-input-row">
+            <input
+              type="text"
+              id=${inputId}
+              aria-label=${msg(str`${provider.name} Custom Model`)}
+              placeholder=${msg('Model ID...')}
+              .value=${modelInputValue}
+              @input=${(e: Event) => {
+                this.modelInputs = { ...this.modelInputs, [provider.providerType]: (e.target as HTMLInputElement).value }
+              }}
+              @keydown=${(e: KeyboardEvent) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  void this.handleModelChange(provider.providerType, this.modelInputs[provider.providerType] ?? '')
+                }
+              }}
+            />
+            <button type="button" id=${`ai-model-save-${provider.providerType}`} @click=${() => this.handleModelChange(provider.providerType, this.modelInputs[provider.providerType] ?? '')}>
+              ${msg('Save')}
+            </button>
+          </div>
+          ${description ? html`<span class="ai-field-desc">${description}</span>` : nothing}
+        </div>
+      `
+    }
+
+    const selectId = isCopilot ? 'copilot-model-select' : `ai-model-select-${provider.providerType}`
+    return html`
+      <div class="ai-field">
+        <div class="ai-field-header">
+          <label class="ai-field-label" for=${selectId}>${msg('Model')}</label>
+          <button
+            type="button"
+            class="ai-link-btn"
+            @click=${() => {
+              this.modelInputs = { ...this.modelInputs, [provider.providerType]: selectedModel }
+              this.customModelModes = { ...this.customModelModes, [provider.providerType]: true }
+            }}
+          >
+            ${msg('Custom ID')}
+          </button>
+        </div>
+        <select
+          id=${selectId}
+          aria-label=${isCopilot ? msg('Copilot CLI Model') : msg(str`${provider.name} Model`)}
+          .value=${selectedModel}
+          @change=${(e: Event) => this.handleModelChange(provider.providerType, (e.target as HTMLSelectElement).value)}
+        >
+          <option value="">${isCopilot ? msg('Default (Copilot CLI)') : msg('Default')}</option>
+          ${options.map(model => html`<option value=${model} ?selected=${selectedModel === model}>${model}</option>`)}
+        </select>
+        ${description ? html`<span class="ai-field-desc">${description}</span>` : nothing}
+      </div>
+    `
+  }
+
+  private renderTestFeedback(providerType: AiProviderType): TemplateResult | typeof nothing {
+    const testStatus = this.providerTestStatus[providerType]
+    if (testStatus === 'success') {
+      return html`<span class="ai-test-feedback success">${msg('✓ Working')}</span>`
+    }
+    if (testStatus === 'failed') {
+      return html`<span class="ai-test-feedback failed">${msg('✗ Failed')}</span>`
+    }
+    return nothing
+  }
+
+  private renderProviderCardBody(provider: AiProviderInfo, policy: AiNetworkPolicy): TemplateResult {
+    const isTesting = this.testingProvider === provider.providerType
+
+    if (provider.providerType === 'github_copilot') {
+      const cliState = provider.cliStatus?.state
+      const copilotBlocked = cliState === 'offline_blocked' || providerNetworkBlockReason(provider.endpoint, policy) !== null
+      const copilotModels: string[] = []
+      for (const model of provider.models) {
+        const trimmed = model.trim()
+        if (trimmed && !copilotModels.includes(trimmed)) {
+          copilotModels.push(trimmed)
+        }
+      }
+      const selectedModel = provider.selectedModel?.trim() || ''
+      if (selectedModel && !copilotModels.includes(selectedModel)) {
+        copilotModels.push(selectedModel)
+      }
+      const effectiveModel = selectedModel || provider.defaultModel?.trim() || ''
+      const capabilities = effectiveModel ? provider.modelCapabilities?.[effectiveModel] : undefined
+      const effortChoices = capabilities?.effortLevels ?? []
+      const contextChoices = capabilities?.contextTiers ?? []
+      const selectedEffort = provider.selectedReasoningEffort?.trim() || ''
+      const selectedContext = provider.selectedContextTier?.trim() || ''
+      const hasSelectedEffortInChoices = Boolean(selectedEffort && effortChoices.some(choice => choice.value === selectedEffort))
+      const hasSelectedContextInChoices = Boolean(selectedContext && contextChoices.some(choice => choice.value === selectedContext))
+      const effortDisabled = !provider.probed || effortChoices.length === 0
+      const contextDisabled = !provider.probed || contextChoices.length === 0
+      const effortDescription = !provider.probed
+        ? msg('Click Test to detect supported reasoning effort levels for this model')
+        : !effectiveModel
+          ? msg('Select a model or click Test to detect supported reasoning effort levels')
+          : effortChoices.length === 0
+            ? msg(str`Model ${effectiveModel} does not report configurable reasoning effort levels`)
+            : msg('Control how much reasoning Copilot CLI uses for this model')
+      const contextDescription = !provider.probed
+        ? msg('Click Test to detect supported context window tiers for this model')
+        : !effectiveModel
+          ? msg('Select a model or click Test to detect supported context window tiers')
+          : contextChoices.length === 0
+            ? msg(str`Model ${effectiveModel} does not report configurable context window tiers`)
+            : msg('Choose the context window size used by Copilot CLI for this model')
+      const modelDescription =
+        provider.models.length > 0 ? msg('Choose which LLM GitHub Copilot CLI uses for AI requests') : msg('Click Test to load available models from Copilot CLI, or leave on default')
+      const cliMessage = provider.cliStatus?.message
+        ? provider.cliStatus.message
+        : cliState === 'not_installed'
+          ? msg('Install with winget install GitHub.Copilot or npm install -g @github/copilot')
+          : cliState === 'unchecked'
+            ? msg('Click Test to verify Copilot CLI authentication')
+            : cliState === 'needs_auth'
+              ? msg('Run copilot login in a terminal')
+              : cliState === 'authenticated'
+                ? msg('Copilot CLI ready')
+                : ''
+
+      return html`
+        <div class="ai-provider-card-body">
+          <div class="ai-card-grid">
+            <div class="ai-field ai-field-full">
+              <label class="ai-field-label" for="copilot-executable-input">${msg('Executable Path')}</label>
+              <div class="ai-input-row">
+                <input
+                  id="copilot-executable-input"
+                  type="text"
+                  aria-label=${msg('Executable Path')}
+                  placeholder=${msg('copilot (PATH)')}
+                  .value=${this.copilotExecutableInput}
+                  @input=${(e: Event) => {
+                    this.copilotExecutableInput = (e.target as HTMLInputElement).value
+                  }}
+                  @keydown=${(e: KeyboardEvent) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      void this.handleSaveCopilotExecutablePath()
+                    }
+                  }}
+                />
+                <button type="button" @click=${this.handleSaveCopilotExecutablePath}>${msg('Save')}</button>
+              </div>
+            </div>
+
+            ${this.renderSmartModelField(provider, copilotModels, modelDescription)}
+
+            <div class="ai-field">
+              <label class="ai-field-label" for="copilot-context-select">${msg('Context Window')}</label>
+              <select
+                id="copilot-context-select"
+                aria-label=${msg('Copilot CLI Context Window')}
+                .value=${selectedContext}
+                ?disabled=${contextDisabled}
+                @change=${(e: Event) => this.handleContextTierChange('github_copilot', (e.target as HTMLSelectElement).value)}
+              >
+                <option value="">${msg('Default')}</option>
+                ${contextChoices.map(choice => html`<option value=${choice.value} ?selected=${selectedContext === choice.value}>${formatAcpChoiceLabel(choice)}</option>`)}
+                ${selectedContext && !hasSelectedContextInChoices ? html`<option value=${selectedContext} selected>${selectedContext}</option>` : nothing}
+              </select>
+              <span class="ai-field-desc">${contextDescription}</span>
+            </div>
+
+            <div class="ai-field ai-field-full">
+              <label class="ai-field-label" for="copilot-effort-select">${msg('Reasoning Effort')}</label>
+              <select
+                id="copilot-effort-select"
+                aria-label=${msg('Copilot CLI Reasoning Effort')}
+                .value=${selectedEffort}
+                ?disabled=${effortDisabled}
+                @change=${(e: Event) => this.handleReasoningEffortChange('github_copilot', (e.target as HTMLSelectElement).value)}
+              >
+                <option value="">${msg('Default')}</option>
+                ${effortChoices.map(choice => html`<option value=${choice.value} ?selected=${selectedEffort === choice.value}>${formatAcpChoiceLabel(choice)}</option>`)}
+                ${selectedEffort && !hasSelectedEffortInChoices ? html`<option value=${selectedEffort} selected>${formatEffortLabel(selectedEffort)}</option>` : nothing}
+              </select>
+              <span class="ai-field-desc">${effortDescription}</span>
+            </div>
+          </div>
+
+          <div class="ai-card-footer">
+            <div class="ai-card-footer-status">
+              ${cliMessage ? html`<span>${cliMessage}</span>` : nothing}
+              ${this.renderTestFeedback(provider.providerType)}
+            </div>
+            <div class="ai-card-footer-actions">
+              <button type="button" @click=${() => this.handleTestProvider(provider.providerType)} ?disabled=${isTesting || copilotBlocked}>
+                ${isTesting ? msg('Testing...') : msg('Test')}
+              </button>
+            </div>
+          </div>
+        </div>
+      `
+    }
+
+    if (isLocalAiProvider(provider.providerType)) {
+      const localOptions = getProviderModelOptions(provider)
+      const localStatusText = provider.probed === false ? msg('Not checked') : provider.available ? msg('Detected') : msg('Offline')
+
+      return html`
+        <div class="ai-provider-card-body">
+          <div class="ai-card-grid">
+            <div class="ai-field">
+              <span class="ai-field-label">${msg('Local Endpoint')}</span>
+              <div class="ai-readonly-value">${provider.endpoint}</div>
+            </div>
+            ${this.renderSmartModelField(provider, localOptions)}
+          </div>
+
+          <div class="ai-card-footer">
+            <div class="ai-card-footer-status">
+              <span>${localStatusText}</span>
+              ${this.renderTestFeedback(provider.providerType)}
+            </div>
+            <div class="ai-card-footer-actions">
+              <button type="button" @click=${() => this.handleTestProvider(provider.providerType)} ?disabled=${isTesting}>
+                ${isTesting ? msg('Testing...') : msg('Test')}
+              </button>
+            </div>
+          </div>
+        </div>
+      `
+    }
+
+    const isRevealed = Boolean(this.revealedApiKeys[provider.providerType])
+    const billingMode: ZaiBillingMode = provider.billingMode ?? 'standard'
+    const modelOptions = getProviderModelOptions(provider)
+    const effortPresets = getEffortPresetsForProvider(provider.providerType)
+    const selectedEffort = provider.selectedReasoningEffort?.trim() || ''
+    const effortOptions: string[] = [...effortPresets]
+    if (selectedEffort && !effortOptions.includes(selectedEffort)) {
+      effortOptions.push(selectedEffort)
+    }
+
+    return html`
+      <div class="ai-provider-card-body">
+        <div class="ai-card-grid">
+          <div class="ai-field ai-field-full">
+            <div class="ai-field-header">
+              <label class="ai-field-label" for=${`ai-key-input-${provider.providerType}`}>${msg('API Key')}</label>
+              ${
+                provider.hasApiKey
+                  ? html`
+                      <button type="button" class="ai-link-btn danger" id=${`ai-key-remove-${provider.providerType}`} @click=${() => this.handleRemoveApiKey(provider.providerType)}>
+                        ${msg('Remove')}
+                      </button>
+                    `
+                  : nothing
+              }
+            </div>
+            <div class="ai-password-wrap">
+              <input
+                id=${`ai-key-input-${provider.providerType}`}
+                type=${isRevealed ? 'text' : 'password'}
+                aria-label=${msg(str`${provider.name} API Key`)}
+                placeholder=${provider.hasApiKey ? '••••••••' : msg('Enter API key...')}
+                .value=${this.apiKeyInputs[provider.providerType] || ''}
+                @input=${(e: Event) => this.handleApiKeyChange(provider.providerType, (e.target as HTMLInputElement).value)}
+              />
+              <button
+                type="button"
+                class="ai-reveal-btn"
+                aria-label=${isRevealed ? msg('Hide API key') : msg('Show API key')}
+                aria-pressed=${isRevealed ? 'true' : 'false'}
+                @click=${() => {
+                  this.revealedApiKeys = { ...this.revealedApiKeys, [provider.providerType]: !isRevealed }
+                }}
+              >
+                ${isRevealed ? msg('Hide') : msg('Show')}
+              </button>
+            </div>
+            ${provider.keyError ? html`<span class="error-text">${provider.keyError}</span>` : nothing}
+          </div>
+
+          ${
+            provider.providerType === 'zai'
+              ? html`
+                  <div class="ai-field">
+                    <label class="ai-field-label" for="zai-billing-mode-select">${msg('Z.AI Billing Mode')}</label>
+                    <select
+                      id="zai-billing-mode-select"
+                      aria-label=${msg('Z.AI Billing Mode')}
+                      .value=${billingMode}
+                      @change=${(e: Event) => this.handleBillingModeChange('zai', (e.target as HTMLSelectElement).value as ZaiBillingMode)}
+                    >
+                      <option value="standard" ?selected=${billingMode === 'standard'}>${msg('Pay-per-token')}</option>
+                      <option value="coding_plan" ?selected=${billingMode === 'coding_plan'}>${msg('Coding Plan')}</option>
+                    </select>
+                  </div>
+                  <div class="ai-field">
+                    <span class="ai-field-label">${msg('Endpoint')}</span>
+                    <div class="ai-readonly-value">${msg(str`Endpoint: ${provider.endpoint}`)}</div>
+                  </div>
+                `
+              : nothing
+          }
+
+          ${this.renderSmartModelField(provider, modelOptions)}
+
+          <div class="ai-field">
+            <label class="ai-field-label" for=${`ai-effort-select-${provider.providerType}`}>${msg('Reasoning Effort')}</label>
+            <select
+              id=${`ai-effort-select-${provider.providerType}`}
+              aria-label=${msg(str`${provider.name} Reasoning Effort`)}
+              .value=${selectedEffort}
+              @change=${(e: Event) => this.handleReasoningEffortChange(provider.providerType, (e.target as HTMLSelectElement).value)}
+            >
+              <option value="">${msg('Default')}</option>
+              ${effortOptions.map(effort => html`<option value=${effort} ?selected=${selectedEffort === effort}>${formatEffortLabel(effort)}</option>`)}
+            </select>
+          </div>
+        </div>
+
+        <div class="ai-card-footer">
+          <div class="ai-card-footer-status">
+            <span>${provider.hasApiKey ? msg('Configured') : msg('Not configured')}</span>
+            ${this.renderTestFeedback(provider.providerType)}
+          </div>
+          <div class="ai-card-footer-actions">
+            <button type="button" @click=${() => this.handleTestProvider(provider.providerType)} ?disabled=${isTesting || !provider.hasApiKey}>
+              ${isTesting ? msg('Testing...') : msg('Test')}
+            </button>
+            <button type="button" class="primary" @click=${() => this.handleSaveApiKey(provider.providerType)} ?disabled=${!this.apiKeyInputs[provider.providerType]}>
+              ${msg('Save')}
+            </button>
+          </div>
+        </div>
+      </div>
+    `
+  }
+
+  private renderProviderGroup(title: string, providers: AiProviderInfo[], policy: AiNetworkPolicy, rightSlot: TemplateResult | typeof nothing): TemplateResult {
+    return html`
+      <div class="ai-provider-group">
+        <div class="ai-group-header">
+          <span class="ai-group-title">${title}</span>
+          ${rightSlot}
+        </div>
+        <div class="ai-provider-accordion">
+          ${providers.map(provider => {
+            const isOpen = this.expandedProviderId === provider.providerType
+            const isDefault = this.activeProvider === provider.providerType
+            const status = this.getProviderAccordionStatus(provider, policy)
+            const subtitle = this.getProviderAccordionSubtitle(provider, policy)
+            const panelId = `ai-provider-panel-${provider.providerType}`
+
+            return html`
+              <div class="ai-provider-card" data-provider=${provider.providerType} data-open=${isOpen ? 'true' : 'false'}>
+                <button
+                  type="button"
+                  class="ai-provider-card-header"
+                  aria-expanded=${isOpen ? 'true' : 'false'}
+                  aria-controls=${panelId}
+                  @click=${() => {
+                    this.expandedProviderId = isOpen ? null : provider.providerType
+                  }}
+                >
+                  <div class="ai-provider-header-main">
+                    <span class="ai-provider-glyph">${this.renderProviderGlyph(provider.providerType)}</span>
+                    <div class="ai-provider-header-text">
+                      <div class="ai-provider-title-row">
+                        <span class="ai-provider-name">${provider.name}</span>
+                        ${isDefault ? html`<span class="ai-default-badge">${msg('Default')}</span>` : nothing}
+                      </div>
+                      <span class="ai-provider-subtitle">${subtitle}</span>
+                    </div>
+                  </div>
+                  <div class="ai-provider-header-meta">
+                    <span class="ai-provider-pill ${status.tone}">${status.label}</span>
+                    <svg class="ai-accordion-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+                    </svg>
+                  </div>
+                </button>
+                <div class="ai-accordion-content" id=${panelId} ?inert=${!isOpen} aria-hidden=${isOpen ? 'false' : 'true'}>
+                  <div class="ai-accordion-inner">
+                    ${this.renderProviderCardBody(provider, policy)}
+                  </div>
+                </div>
+              </div>
+            `
+          })}
+        </div>
+      </div>
+    `
+  }
+
+  private renderProvidersSubpanel(): TemplateResult {
+    const policy: AiNetworkPolicy = {
+      offlineMode: this.offlineMode,
+      remoteAllowlist: this.remoteAllowlist,
+    }
+    const cloudProviders = this.aiProviders.filter(p => !isLocalAiProvider(p.providerType))
+    const localProviders = this.aiProviders.filter(p => isLocalAiProvider(p.providerType))
+
+    return html`
+      <div class="ai-provider-groups">
+        ${this.renderProviderGroup(
+          msg('CLI & Cloud Providers'),
+          cloudProviders,
+          policy,
+          html`<span class="ai-group-hint">${msg('Click any row to configure')}</span>`,
+        )}
+        ${this.renderProviderGroup(
+          msg('Local Runtimes'),
+          localProviders,
+          policy,
+          html`
+            <button id="ai-local-refresh-btn" type="button" class="ai-local-refresh-btn" @click=${() => this.loadAiProviders({ probe: true })} ?disabled=${this.probingAiProviders}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+              </svg>
+              <span>${this.probingAiProviders ? msg('Checking...') : msg('Refresh')}</span>
+            </button>
+          `,
+        )}
+      </div>
+    `
+  }
+
   render() {
     return html`
       <div class="settings-layout">
@@ -2890,284 +3858,7 @@ export class GnSettingsDialog extends LitElement {
               ${this.renderAiSubTabs()}
 
               <div class="ai-subpanel" id="ai-subpanel-providers" role="tabpanel" aria-labelledby="ai-subtab-providers" ?hidden=${this.aiSubTab !== 'providers'}>
-              ${this.aiProviders
-                .filter(p => p.providerType === 'github_copilot')
-                .map(provider => {
-                  const state = provider.cliStatus?.state
-                  const testStatus = this.providerTestStatus[provider.providerType]
-                  const isTesting = this.testingProvider === provider.providerType
-                  const statusLabel =
-                    state === 'authenticated'
-                      ? provider.cliStatus?.accountLabel
-                        ? msg(str`Authenticated (${provider.cliStatus.accountLabel})`)
-                        : msg('Authenticated')
-                      : state === 'unchecked'
-                        ? msg('Not checked')
-                        : state === 'needs_auth'
-                          ? msg('Login required')
-                          : state === 'not_installed'
-                            ? msg('Not installed')
-                            : state === 'offline_blocked'
-                              ? msg('Blocked (Offline)')
-                              : provider.available
-                                ? msg('Authenticated')
-                                : msg('Unavailable')
-                  const statusClass = state === 'authenticated' || provider.available ? 'configured' : state === 'offline_blocked' ? 'not-configured' : 'not-configured'
-                  const copilotBlocked =
-                    state === 'offline_blocked' ||
-                    providerNetworkBlockReason(provider.endpoint, {
-                      offlineMode: this.offlineMode,
-                      remoteAllowlist: this.remoteAllowlist,
-                    }) !== null
-                  const copilotModels: string[] = []
-                  for (const model of provider.models) {
-                    const trimmed = model.trim()
-                    if (trimmed && !copilotModels.includes(trimmed)) {
-                      copilotModels.push(trimmed)
-                    }
-                  }
-                  const selectedModel = provider.selectedModel?.trim() || ''
-                  if (selectedModel && !copilotModels.includes(selectedModel)) {
-                    copilotModels.push(selectedModel)
-                  }
-                  const effectiveModel = selectedModel || provider.defaultModel?.trim() || ''
-                  const capabilities = effectiveModel ? provider.modelCapabilities?.[effectiveModel] : undefined
-                  const effortChoices = capabilities?.effortLevels ?? []
-                  const contextChoices = capabilities?.contextTiers ?? []
-                  const selectedEffort = provider.selectedReasoningEffort?.trim() || ''
-                  const selectedContext = provider.selectedContextTier?.trim() || ''
-                  const hasSelectedEffortInChoices = Boolean(selectedEffort && effortChoices.some(choice => choice.value === selectedEffort))
-                  const hasSelectedContextInChoices = Boolean(selectedContext && contextChoices.some(choice => choice.value === selectedContext))
-                  const effortDisabled = !provider.probed || effortChoices.length === 0
-                  const contextDisabled = !provider.probed || contextChoices.length === 0
-                  const effortDescription = !provider.probed
-                    ? msg('Click Test to detect supported reasoning effort levels for this model')
-                    : !effectiveModel
-                      ? msg('Select a model or click Test to detect supported reasoning effort levels')
-                      : effortChoices.length === 0
-                        ? msg(str`Model ${effectiveModel} does not report configurable reasoning effort levels`)
-                        : msg('Control how much reasoning Copilot CLI uses for this model')
-                  const contextDescription = !provider.probed
-                    ? msg('Click Test to detect supported context window tiers for this model')
-                    : !effectiveModel
-                      ? msg('Select a model or click Test to detect supported context window tiers')
-                      : contextChoices.length === 0
-                        ? msg(str`Model ${effectiveModel} does not report configurable context window tiers`)
-                        : msg('Choose the context window size used by Copilot CLI for this model')
-
-                  return html`
-                    <div class="setting-row">
-                      <div class="setting-label">
-                        <span class="setting-name">${msg('GitHub Copilot CLI')}</span>
-                        <div class="provider-status-row">
-                          <span class="status-indicator ${statusClass}">
-                            <span class="status-dot"></span>
-                            ${statusLabel}
-                          </span>
-                          ${
-                            testStatus === 'success'
-                              ? html`<span class="status-indicator configured">${msg('✓ Working')}</span>`
-                              : testStatus === 'failed'
-                                ? html`<span class="status-indicator" style="color: var(--error-color); background: rgba(239, 68, 68, 0.1);">${msg('✗ Failed')}</span>`
-                                : nothing
-                          }
-                        </div>
-                        ${
-                          provider.cliStatus?.message
-                            ? html`<span class="setting-description">${provider.cliStatus.message}</span>`
-                            : state === 'not_installed'
-                              ? html` <span class="setting-description"> ${msg('Install with winget install GitHub.Copilot or npm install -g @github/copilot')} </span> `
-                              : state === 'unchecked'
-                                ? html` <span class="setting-description"> ${msg('Click Test to verify Copilot CLI authentication')} </span> `
-                                : state === 'needs_auth'
-                                  ? html` <span class="setting-description"> ${msg('Run copilot login in a terminal')} </span> `
-                                  : nothing
-                        }
-                      </div>
-                      <div class="setting-controls">
-                        <input type="text" placeholder=${msg('copilot (PATH)')} .value=${this.copilotExecutableInput} @input=${(e: Event) => (this.copilotExecutableInput = (e.target as HTMLInputElement).value)} style="width: 180px;" />
-                        <button @click=${this.handleSaveCopilotExecutablePath}>${msg('Save')}</button>
-                        <button @click=${() => this.handleTestProvider(provider.providerType)} ?disabled=${isTesting || copilotBlocked}>${isTesting ? msg('Testing...') : msg('Test')}</button>
-                      </div>
-                    </div>
-                    <div class="setting-row">
-                      <div class="setting-label">
-                        <span class="setting-name">${msg('Copilot CLI Model')}</span>
-                        <span class="setting-description"> ${provider.models.length > 0 ? msg('Choose which LLM GitHub Copilot CLI uses for AI requests') : msg('Click Test to load available models from Copilot CLI, or leave on default')} </span>
-                      </div>
-                      <select id="copilot-model-select" aria-label=${msg('Copilot CLI Model')} .value=${selectedModel} @change=${(e: Event) => this.handleModelChange('github_copilot', (e.target as HTMLSelectElement).value)}>
-                        <option value="">${msg('Default (Copilot CLI)')}</option>
-                        ${copilotModels.map(model => html` <option value=${model} ?selected=${selectedModel === model}>${model}</option> `)}
-                      </select>
-                    </div>
-                    <div class="setting-row">
-                      <div class="setting-label">
-                        <span class="setting-name">${msg('Copilot CLI Reasoning Effort')}</span>
-                        <span class="setting-description">${effortDescription}</span>
-                      </div>
-                      <select
-                        id="copilot-effort-select"
-                        aria-label=${msg('Copilot CLI Reasoning Effort')}
-                        .value=${selectedEffort}
-                        ?disabled=${effortDisabled}
-                        @change=${(e: Event) => this.handleReasoningEffortChange('github_copilot', (e.target as HTMLSelectElement).value)}
-                      >
-                        <option value="">${msg('Default')}</option>
-                        ${effortChoices.map(choice => html` <option value=${choice.value} ?selected=${selectedEffort === choice.value}>${formatAcpChoiceLabel(choice)}</option> `)}
-                        ${selectedEffort && !hasSelectedEffortInChoices ? html` <option value=${selectedEffort} selected>${formatEffortLabel(selectedEffort)}</option> ` : nothing}
-                      </select>
-                    </div>
-                    <div class="setting-row">
-                      <div class="setting-label">
-                        <span class="setting-name">${msg('Copilot CLI Context Window')}</span>
-                        <span class="setting-description">${contextDescription}</span>
-                      </div>
-                      <select
-                        id="copilot-context-select"
-                        aria-label=${msg('Copilot CLI Context Window')}
-                        .value=${selectedContext}
-                        ?disabled=${contextDisabled}
-                        @change=${(e: Event) => this.handleContextTierChange('github_copilot', (e.target as HTMLSelectElement).value)}
-                      >
-                        <option value="">${msg('Default')}</option>
-                        ${contextChoices.map(choice => html` <option value=${choice.value} ?selected=${selectedContext === choice.value}>${formatAcpChoiceLabel(choice)}</option> `)}
-                        ${selectedContext && !hasSelectedContextInChoices ? html` <option value=${selectedContext} selected>${selectedContext}</option> ` : nothing}
-                      </select>
-                    </div>
-                  `
-                })}
-              ${this.aiProviders
-                .filter(p => p.requiresApiKey)
-                .map(provider => {
-                  const testStatus = this.providerTestStatus[provider.providerType]
-                  const isTesting = this.testingProvider === provider.providerType
-                  const billingMode: ZaiBillingMode = provider.billingMode ?? 'standard'
-                  const selectedModel = provider.selectedModel?.trim() || ''
-                  const modelOptions = getProviderModelOptions(provider)
-                  const modelInputValue = this.modelInputs[provider.providerType] ?? selectedModel
-                  const effortPresets = getEffortPresetsForProvider(provider.providerType)
-                  const selectedEffort = provider.selectedReasoningEffort?.trim() || ''
-                  const effortOptions: string[] = [...effortPresets]
-                  if (selectedEffort && !effortOptions.includes(selectedEffort)) {
-                    effortOptions.push(selectedEffort)
-                  }
-                  return html`
-                    <div class="setting-row">
-                      <div class="setting-label">
-                        <span class="setting-name">${msg(str`${provider.name} API Key`)}</span>
-                        <div class="provider-status-row">
-                          ${
-                            provider.hasApiKey
-                              ? html`
-                                  <span class="status-indicator configured">
-                                    <span class="status-dot"></span>
-                                    ${msg('Configured')}
-                                  </span>
-                                `
-                              : html`
-                                  <span class="status-indicator not-configured">
-                                    <span class="status-dot"></span>
-                                    ${msg('Not configured')}
-                                  </span>
-                                `
-                          }
-                          ${
-                            testStatus === 'success'
-                              ? html` <span class="status-indicator configured"> ${msg('✓ Working')} </span> `
-                              : testStatus === 'failed'
-                                ? html` <span class="status-indicator" style="color: var(--error-color); background: rgba(239, 68, 68, 0.1);"> ${msg('✗ Failed')} </span> `
-                                : nothing
-                          }
-                        </div>
-                        ${provider.keyError ? html`<span class="error-text">${provider.keyError}</span>` : nothing}
-                      </div>
-                      <div class="setting-controls">
-                        <input
-                          type="password"
-                          placeholder=${provider.hasApiKey ? '••••••••' : msg('Enter API key...')}
-                          .value=${this.apiKeyInputs[provider.providerType] || ''}
-                          @input=${(e: Event) => this.handleApiKeyChange(provider.providerType, (e.target as HTMLInputElement).value)}
-                          style="width: 180px;"
-                        />
-                        <button @click=${() => this.handleSaveApiKey(provider.providerType)} ?disabled=${!this.apiKeyInputs[provider.providerType]}>${msg('Save')}</button>
-                        ${provider.hasApiKey ? html`<button class="danger" id="ai-key-remove-${provider.providerType}" @click=${() => this.handleRemoveApiKey(provider.providerType)}>${msg('Remove')}</button>` : nothing}
-                        <button @click=${() => this.handleTestProvider(provider.providerType)} ?disabled=${isTesting || !provider.hasApiKey}>${isTesting ? msg('Testing...') : msg('Test')}</button>
-                      </div>
-                    </div>
-                    ${
-                      provider.providerType === 'zai'
-                        ? html`
-                            <div class="setting-row">
-                              <div class="setting-label">
-                                <span class="setting-name">${msg('Z.AI Billing Mode')}</span>
-                                <span class="setting-description">${msg(str`Endpoint: ${provider.endpoint}`)}</span>
-                              </div>
-                              <select id="zai-billing-mode-select" aria-label=${msg('Z.AI Billing Mode')} .value=${billingMode} @change=${(e: Event) => this.handleBillingModeChange('zai', (e.target as HTMLSelectElement).value as ZaiBillingMode)}>
-                                <option value="standard" ?selected=${billingMode === 'standard'}>${msg('Pay-per-token')}</option>
-                                <option value="coding_plan" ?selected=${billingMode === 'coding_plan'}>${msg('Coding Plan')}</option>
-                              </select>
-                            </div>
-                          `
-                        : nothing
-                    }
-                    <div class="setting-row">
-                      <div class="setting-label">
-                        <span class="setting-name">${msg(str`${provider.name} Model`)}</span>
-                        <span class="setting-description"> ${provider.models.length > 0 ? msg('Select a model from the provider or enter a custom model ID') : msg('Choose a suggested preset or enter a model ID manually')} </span>
-                      </div>
-                      <div class="setting-controls">
-                        <select
-                          id="ai-model-select-${provider.providerType}"
-                          aria-label=${msg(str`${provider.name} Model`)}
-                          .value=${selectedModel}
-                          @change=${(e: Event) => this.handleModelChange(provider.providerType, (e.target as HTMLSelectElement).value)}
-                        >
-                          <option value="">${msg('Default')}</option>
-                          ${modelOptions.map(model => html` <option value=${model} ?selected=${selectedModel === model}>${model}</option> `)}
-                        </select>
-                        <input
-                          type="text"
-                          id="ai-model-input-${provider.providerType}"
-                          aria-label=${msg(str`${provider.name} Custom Model`)}
-                          placeholder=${msg('Model ID...')}
-                          .value=${modelInputValue}
-                          @input=${(e: Event) => (this.modelInputs = { ...this.modelInputs, [provider.providerType]: (e.target as HTMLInputElement).value })}
-                          @keydown=${(e: KeyboardEvent) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault()
-                              void this.handleModelChange(provider.providerType, this.modelInputs[provider.providerType] ?? '')
-                            }
-                          }}
-                          style="width: 150px;"
-                        />
-                        <button id="ai-model-save-${provider.providerType}" @click=${() => this.handleModelChange(provider.providerType, this.modelInputs[provider.providerType] ?? '')}>${msg('Save')}</button>
-                      </div>
-                    </div>
-                    <div class="setting-row">
-                      <div class="setting-label">
-                        <span class="setting-name">${msg(str`${provider.name} Reasoning Effort`)}</span>
-                        <span class="setting-description">${msg('Control reasoning depth for supported models')}</span>
-                      </div>
-                      <select
-                        id="ai-effort-select-${provider.providerType}"
-                        aria-label=${msg(str`${provider.name} Reasoning Effort`)}
-                        .value=${selectedEffort}
-                        @change=${(e: Event) => this.handleReasoningEffortChange(provider.providerType, (e.target as HTMLSelectElement).value)}
-                      >
-                        <option value="">${msg('Default')}</option>
-                        ${effortOptions.map(effort => html` <option value=${effort} ?selected=${selectedEffort === effort}>${formatEffortLabel(effort)}</option> `)}
-                      </select>
-                    </div>
-                  `
-                })}
-
-              <div class="setting-row">
-                <div class="setting-label">
-                  <span class="setting-name">${msg('Local Providers')}</span>
-                  <span class="setting-description"> ${msg('Ollama and LM Studio are auto-detected when running locally')} </span>
-                </div>
-                <button @click=${() => this.loadAiProviders({ probe: true })} ?disabled=${this.probingAiProviders}>${this.probingAiProviders ? msg('Checking...') : msg('Refresh')}</button>
-              </div>
+                ${this.renderProvidersSubpanel()}
               </div>
 
               <div class="ai-subpanel" id="ai-subpanel-routing" role="tabpanel" aria-labelledby="ai-subtab-routing" ?hidden=${this.aiSubTab !== 'routing'}>
