@@ -2901,6 +2901,14 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
   <source>Local Runtimes</source>
   <target>Entornos de ejecución locales</target>
 </trans-unit>
+<trans-unit id="se1ae8dced7570b6e">
+  <source>Show Hash Column</source>
+  <target>Mostrar columna Hash</target>
+</trans-unit>
+<trans-unit id="s87175d1389c65150">
+  <source>Display the commit hash column in the commit graph by default</source>
+  <target>Mostrar la columna del hash de commit en el gráfico de commits de forma predeterminada</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

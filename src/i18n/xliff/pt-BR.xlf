@@ -2901,6 +2901,14 @@ Excluir esta chave limpará automaticamente essas referências de chave SSH dos 
   <source>Local Runtimes</source>
   <target>Runtimes locais</target>
 </trans-unit>
+<trans-unit id="se1ae8dced7570b6e">
+  <source>Show Hash Column</source>
+  <target>Mostrar coluna Hash</target>
+</trans-unit>
+<trans-unit id="s87175d1389c65150">
+  <source>Display the commit hash column in the commit graph by default</source>
+  <target>Exibir a coluna do hash do commit no grafo de commits por padrão</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

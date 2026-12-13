@@ -2901,6 +2901,14 @@ La suppression de cette clé effacera automatiquement ces références de clé S
   <source>Local Runtimes</source>
   <target>Environnements d’exécution locaux</target>
 </trans-unit>
+<trans-unit id="se1ae8dced7570b6e">
+  <source>Show Hash Column</source>
+  <target>Afficher la colonne Hash</target>
+</trans-unit>
+<trans-unit id="s87175d1389c65150">
+  <source>Display the commit hash column in the commit graph by default</source>
+  <target>Afficher la colonne du hash de commit dans le graphe des commits par défaut</target>
+</trans-unit>
 </body>
 </file>
 </xliff>
