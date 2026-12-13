@@ -27,6 +27,30 @@ export type AiProviderType = 'ollama' | 'lm_studio' | 'open_ai' | 'anthropic' | 
 export type ZaiBillingMode = 'standard' | 'coding_plan'
 
 /**
+ * Reasoning effort levels supported across AI providers.
+ *
+ * Wire format of Rust `AiReasoningEffort` (`#[serde(rename_all = "snake_case")]`).
+ */
+export type AiReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+
+/**
+ * Single selectable configuration choice reported by an ACP provider.
+ */
+export interface AcpConfigChoice {
+  value: string
+  name: string
+  description?: string | null
+}
+
+/**
+ * Model-specific capabilities reported by an ACP provider.
+ */
+export interface AcpModelCapabilities {
+  effortLevels?: AcpConfigChoice[]
+  contextTiers?: AcpConfigChoice[]
+}
+
+/**
  * AI provider information
  */
 export interface AiProviderInfo {
@@ -51,6 +75,10 @@ export interface AiProviderInfo {
   endpoint: string
   models: string[]
   selectedModel: string | null
+  selectedReasoningEffort?: AiReasoningEffort | null
+  selectedContextTier?: string | null
+  defaultModel?: string | null
+  modelCapabilities?: Record<string, AcpModelCapabilities>
   executablePath?: string | null
   cliStatus?: {
     state: 'not_installed' | 'unchecked' | 'needs_auth' | 'authenticated' | 'offline_blocked' | 'error'
@@ -443,6 +471,20 @@ export async function setAiModel(providerType: AiProviderType, model: string | n
 }
 
 /**
+ * Set or clear the reasoning effort level for a provider
+ */
+export async function setAiReasoningEffort(providerType: AiProviderType, effort: AiReasoningEffort | null): Promise<CommandResult<void>> {
+  return invokeCommand<void>('set_ai_reasoning_effort', { providerType, effort })
+}
+
+/**
+ * Set or clear the context window tier for a provider
+ */
+export async function setAiContextTier(providerType: AiProviderType, contextTier: string | null): Promise<CommandResult<void>> {
+  return invokeCommand<void>('set_ai_context_tier', { providerType, contextTier })
+}
+
+/**
  * Commit message prompt configuration returned by the backend
  */
 export interface AiCommitPromptInfo {
@@ -741,6 +783,26 @@ export function providerRequiresApiKey(providerType: AiProviderType): boolean {
   return providerType === 'open_ai' || providerType === 'anthropic' || providerType === 'google_gemini' || providerType === 'deepseek' || providerType === 'zai'
 }
 
+/**
+ * Default reasoning effort presets for providers with static effort levels
+ */
+export function getEffortPresetsForProvider(providerType: AiProviderType): AiReasoningEffort[] {
+  switch (providerType) {
+    case 'open_ai':
+    case 'deepseek':
+    case 'zai':
+    case 'lm_studio':
+      return ['low', 'medium', 'high']
+    case 'anthropic':
+      return ['low', 'medium', 'high', 'max']
+    case 'google_gemini':
+      return ['none', 'minimal', 'low', 'medium', 'high']
+    case 'ollama':
+    case 'github_copilot':
+      return []
+  }
+}
+
 // ========================================================================
 // Per-Feature Model Routing (#637) & AI Privacy & Activity Ledger (#638)
 // ========================================================================
@@ -757,6 +819,8 @@ export type AiTaskTier = 'fast_text' | 'code_review' | 'reasoning_merge'
 export interface AiTaskRoute {
   provider: AiProviderType
   model: string | null
+  reasoningEffort?: AiReasoningEffort | null
+  contextTier?: string | null
 }
 
 /**

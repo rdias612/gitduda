@@ -27,7 +27,7 @@ import '../mcp/gn-mcp-write-settings.ts'
 import '../mcp/gn-mcp-clients.ts'
 import '../mcp/gn-mcp-external-servers.ts'
 import './gn-ai-routing-ledger.ts'
-import { providerNetworkBlockReason, type AiNetworkPolicy, type AiProviderInfo, type AiProviderType, type ZaiBillingMode } from '../../services/ai.service.ts'
+import { getEffortPresetsForProvider, providerNetworkBlockReason, type AcpConfigChoice, type AiNetworkPolicy, type AiProviderInfo, type AiProviderType, type AiReasoningEffort, type ZaiBillingMode } from '../../services/ai.service.ts'
 import * as gitService from '../../services/git.service.ts'
 import type { AvailableDiffTool, EditorInfo, MergeToolInfo } from '../../services/git.service.ts'
 import type { McpStatus } from '../../services/mcp.service.ts'
@@ -108,6 +108,35 @@ function getProviderModelOptions(provider: AiProviderInfo): string[] {
     options.push(selected)
   }
   return options
+}
+
+function formatAcpChoiceLabel(choice: AcpConfigChoice): string {
+  const name = choice.name.trim()
+  const value = choice.value.trim()
+  if (!name) return value
+  if (!value || name.toLowerCase() === value.toLowerCase()) return name
+  return `${name} (${value})`
+}
+
+function formatEffortLabel(effort: string): string {
+  switch (effort) {
+    case 'none':
+      return msg('None')
+    case 'minimal':
+      return msg('Minimal')
+    case 'low':
+      return msg('Low')
+    case 'medium':
+      return msg('Medium')
+    case 'high':
+      return msg('High')
+    case 'xhigh':
+      return msg('Extra High')
+    case 'max':
+      return msg('Max')
+    default:
+      return effort
+  }
 }
 
 export function providerStatusLabel(provider: AiProviderInfo, policy: AiNetworkPolicy = settingsStore.getState()): string {
@@ -715,9 +744,12 @@ export class GnSettingsDialog extends LitElement {
     this.syncSelectValue('#ai-provider-select', this.activeProvider)
     const copilotProvider = this.aiProviders.find(p => p.providerType === 'github_copilot')
     this.syncSelectValue('#copilot-model-select', copilotProvider?.selectedModel ?? null)
+    this.syncSelectValue('#copilot-effort-select', copilotProvider?.selectedReasoningEffort ?? null)
+    this.syncSelectValue('#copilot-context-select', copilotProvider?.selectedContextTier ?? null)
     for (const provider of this.aiProviders) {
       if (provider.requiresApiKey) {
         this.syncSelectValue(`#ai-model-select-${provider.providerType}`, provider.selectedModel ?? null)
+        this.syncSelectValue(`#ai-effort-select-${provider.providerType}`, provider.selectedReasoningEffort ?? null)
       }
       if (provider.providerType === 'zai') {
         this.syncSelectValue('#zai-billing-mode-select', provider.billingMode ?? 'standard')
@@ -932,10 +964,58 @@ export class GnSettingsDialog extends LitElement {
     const result = await aiService.setAiModel(providerType, trimmed || null)
     if (result.success) {
       this.modelInputs = { ...this.modelInputs, [providerType]: trimmed }
+      if (providerType === 'github_copilot') {
+        const copilot = this.aiProviders.find(p => p.providerType === 'github_copilot')
+        if (copilot?.probed) {
+          const nextEffectiveModel = trimmed || copilot.defaultModel?.trim() || ''
+          const nextCapabilities = nextEffectiveModel ? copilot.modelCapabilities?.[nextEffectiveModel] : undefined
+          if (nextCapabilities) {
+            const currentEffort = copilot.selectedReasoningEffort?.trim() || ''
+            if (currentEffort && !nextCapabilities.effortLevels?.some(choice => choice.value === currentEffort)) {
+              const effortResult = await aiService.setAiReasoningEffort('github_copilot', null)
+              if (!effortResult.success) {
+                this.aiError = effortResult.error?.message ?? msg('Failed to clear incompatible reasoning effort')
+              }
+            }
+            const currentContext = copilot.selectedContextTier?.trim() || ''
+            if (currentContext && !nextCapabilities.contextTiers?.some(choice => choice.value === currentContext)) {
+              const contextResult = await aiService.setAiContextTier('github_copilot', null)
+              if (!contextResult.success) {
+                this.aiError = contextResult.error?.message ?? msg('Failed to clear incompatible context window')
+              }
+            }
+          }
+        }
+      }
       await this.loadAiProviders({ probe: false })
       window.dispatchEvent(new CustomEvent('ai-settings-changed'))
     } else {
       this.aiError = result.error?.message ?? msg('Failed to set model')
+    }
+  }
+
+  private async handleReasoningEffortChange(providerType: AiProviderType, effort: string): Promise<void> {
+    this.aiError = null
+    const trimmed = effort.trim()
+    const value = (trimmed || null) as AiReasoningEffort | null
+    const result = await aiService.setAiReasoningEffort(providerType, value)
+    if (result.success) {
+      await this.loadAiProviders({ probe: false })
+      window.dispatchEvent(new CustomEvent('ai-settings-changed'))
+    } else {
+      this.aiError = result.error?.message ?? msg('Failed to set reasoning effort')
+    }
+  }
+
+  private async handleContextTierChange(providerType: AiProviderType, contextTier: string): Promise<void> {
+    this.aiError = null
+    const trimmed = contextTier.trim()
+    const result = await aiService.setAiContextTier(providerType, trimmed || null)
+    if (result.success) {
+      await this.loadAiProviders({ probe: false })
+      window.dispatchEvent(new CustomEvent('ai-settings-changed'))
+    } else {
+      this.aiError = result.error?.message ?? msg('Failed to set context window')
     }
   }
 
@@ -2422,6 +2502,30 @@ export class GnSettingsDialog extends LitElement {
                   if (selectedModel && !copilotModels.includes(selectedModel)) {
                     copilotModels.push(selectedModel)
                   }
+                  const effectiveModel = selectedModel || provider.defaultModel?.trim() || ''
+                  const capabilities = effectiveModel ? provider.modelCapabilities?.[effectiveModel] : undefined
+                  const effortChoices = capabilities?.effortLevels ?? []
+                  const contextChoices = capabilities?.contextTiers ?? []
+                  const selectedEffort = provider.selectedReasoningEffort?.trim() || ''
+                  const selectedContext = provider.selectedContextTier?.trim() || ''
+                  const hasSelectedEffortInChoices = Boolean(selectedEffort && effortChoices.some(choice => choice.value === selectedEffort))
+                  const hasSelectedContextInChoices = Boolean(selectedContext && contextChoices.some(choice => choice.value === selectedContext))
+                  const effortDisabled = !provider.probed || effortChoices.length === 0
+                  const contextDisabled = !provider.probed || contextChoices.length === 0
+                  const effortDescription = !provider.probed
+                    ? msg('Click Test to detect supported reasoning effort levels for this model')
+                    : !effectiveModel
+                      ? msg('Select a model or click Test to detect supported reasoning effort levels')
+                      : effortChoices.length === 0
+                        ? msg(str`Model ${effectiveModel} does not report configurable reasoning effort levels`)
+                        : msg('Control how much reasoning Copilot CLI uses for this model')
+                  const contextDescription = !provider.probed
+                    ? msg('Click Test to detect supported context window tiers for this model')
+                    : !effectiveModel
+                      ? msg('Select a model or click Test to detect supported context window tiers')
+                      : contextChoices.length === 0
+                        ? msg(str`Model ${effectiveModel} does not report configurable context window tiers`)
+                        : msg('Choose the context window size used by Copilot CLI for this model')
 
                   return html`
                     <div class="setting-row">
@@ -2468,6 +2572,40 @@ export class GnSettingsDialog extends LitElement {
                         ${copilotModels.map(model => html` <option value=${model} ?selected=${selectedModel === model}>${model}</option> `)}
                       </select>
                     </div>
+                    <div class="setting-row">
+                      <div class="setting-label">
+                        <span class="setting-name">${msg('Copilot CLI Reasoning Effort')}</span>
+                        <span class="setting-description">${effortDescription}</span>
+                      </div>
+                      <select
+                        id="copilot-effort-select"
+                        aria-label=${msg('Copilot CLI Reasoning Effort')}
+                        .value=${selectedEffort}
+                        ?disabled=${effortDisabled}
+                        @change=${(e: Event) => this.handleReasoningEffortChange('github_copilot', (e.target as HTMLSelectElement).value)}
+                      >
+                        <option value="">${msg('Default')}</option>
+                        ${effortChoices.map(choice => html` <option value=${choice.value} ?selected=${selectedEffort === choice.value}>${formatAcpChoiceLabel(choice)}</option> `)}
+                        ${selectedEffort && !hasSelectedEffortInChoices ? html` <option value=${selectedEffort} selected>${formatEffortLabel(selectedEffort)}</option> ` : nothing}
+                      </select>
+                    </div>
+                    <div class="setting-row">
+                      <div class="setting-label">
+                        <span class="setting-name">${msg('Copilot CLI Context Window')}</span>
+                        <span class="setting-description">${contextDescription}</span>
+                      </div>
+                      <select
+                        id="copilot-context-select"
+                        aria-label=${msg('Copilot CLI Context Window')}
+                        .value=${selectedContext}
+                        ?disabled=${contextDisabled}
+                        @change=${(e: Event) => this.handleContextTierChange('github_copilot', (e.target as HTMLSelectElement).value)}
+                      >
+                        <option value="">${msg('Default')}</option>
+                        ${contextChoices.map(choice => html` <option value=${choice.value} ?selected=${selectedContext === choice.value}>${formatAcpChoiceLabel(choice)}</option> `)}
+                        ${selectedContext && !hasSelectedContextInChoices ? html` <option value=${selectedContext} selected>${selectedContext}</option> ` : nothing}
+                      </select>
+                    </div>
                   `
                 })}
               ${this.aiProviders
@@ -2479,6 +2617,12 @@ export class GnSettingsDialog extends LitElement {
                   const selectedModel = provider.selectedModel?.trim() || ''
                   const modelOptions = getProviderModelOptions(provider)
                   const modelInputValue = this.modelInputs[provider.providerType] ?? selectedModel
+                  const effortPresets = getEffortPresetsForProvider(provider.providerType)
+                  const selectedEffort = provider.selectedReasoningEffort?.trim() || ''
+                  const effortOptions: string[] = [...effortPresets]
+                  if (selectedEffort && !effortOptions.includes(selectedEffort)) {
+                    effortOptions.push(selectedEffort)
+                  }
                   return html`
                     <div class="setting-row">
                       <div class="setting-label">
@@ -2570,6 +2714,21 @@ export class GnSettingsDialog extends LitElement {
                         />
                         <button id="ai-model-save-${provider.providerType}" @click=${() => this.handleModelChange(provider.providerType, this.modelInputs[provider.providerType] ?? '')}>${msg('Save')}</button>
                       </div>
+                    </div>
+                    <div class="setting-row">
+                      <div class="setting-label">
+                        <span class="setting-name">${msg(str`${provider.name} Reasoning Effort`)}</span>
+                        <span class="setting-description">${msg('Control reasoning depth for supported models')}</span>
+                      </div>
+                      <select
+                        id="ai-effort-select-${provider.providerType}"
+                        aria-label=${msg(str`${provider.name} Reasoning Effort`)}
+                        .value=${selectedEffort}
+                        @change=${(e: Event) => this.handleReasoningEffortChange(provider.providerType, (e.target as HTMLSelectElement).value)}
+                      >
+                        <option value="">${msg('Default')}</option>
+                        ${effortOptions.map(effort => html` <option value=${effort} ?selected=${selectedEffort === effort}>${formatEffortLabel(effort)}</option> `)}
+                      </select>
                     </div>
                   `
                 })}
