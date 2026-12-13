@@ -51,6 +51,8 @@ plans/
 discussao/
 spec/
 mockups/
+doc_review/
+docs/propostas/
 
 # Playwright mcp
 .playwright-mcp/

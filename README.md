@@ -6,7 +6,7 @@
 
 **Fast, local-first Git desktop client with pluggable AI, on-device semantic search, and a built-in MCP server.**
 
-Native Tauri 2.0 speed. Zero telemetry. No accounts or subscriptions.
+Native desktop speed. Zero telemetry. No accounts or subscriptions.
 
 [![Build & Release](https://github.com/rdias612/gitduda/actions/workflows/build.yml/badge.svg)](https://github.com/rdias612/gitduda/actions/workflows/build.yml)
 [![CI](https://github.com/rdias612/gitduda/actions/workflows/ci.yml/badge.svg)](https://github.com/rdias612/gitduda/actions/workflows/ci.yml)
@@ -28,34 +28,32 @@ Native Tauri 2.0 speed. Zero telemetry. No accounts or subscriptions.
 
 ## Why Gitduda
 
-### Native Speed & Lightweight Footprint
+### Everyday & Power-User Git
 
-- **Native desktop stack** — Built with **Tauri 2.0**, **Rust (`libgit2`)**, **Lit 3**, and **TypeScript** for instant startup and minimal memory overhead.
-- **Virtualized at scale** — Commit graph rendering and syntax-highlighted diffs are virtualized to stay fluid across large repositories and deep branch histories.
-- **Lean distribution** — Ships as a compact desktop binary with no heavy embedded LLM runtimes bundled inside the installer.
+- **Fast at scale** — Instant startup, lean desktop footprint, and a virtualized commit graph with minimap, blame, file history, and repository analytics.
+- **Precision commits & diffs** — Hunk- and line-level staging, commit/PR templates, a **3-way merge conflict editor**, and a **4-mode image diff viewer** (*side-by-side*, *onion-skin*, *swipe*, *difference*).
+- **Fearless history & branching** — **Interactive rebase**, **stacked branches & PRs**, squash/restack, **guided Git Bisect**, **visual reflog undo/redo**, and **Gitflow**.
+- **Complete workspace toolkit** — **Git worktrees**, **submodules**, **Git LFS**, sparse checkout, repository health tools, **Command Palette** (`Cmd/Ctrl+P`), external editor jump (`Ctrl/Cmd+Shift+A`), and an **integrated terminal**.
 
-### Everyday Git Ergonomics
+### Built-in SSH Key Management & Transport Control
 
-- **Precision staging & commit flow** — Hunk- and line-level staging, explicit **Stage All / Unstage All** controls, multi-file selection context menus, and default commit messages pre-filled from staged changes.
-- **Keyboard-first navigation** — **Command Palette** (`Cmd/Ctrl+P`), instant jump to your external editor (`Ctrl+Shift+A` / `Cmd+Shift+A` on macOS) with automatic editor detection, one-click branch creation from tags, and seamless workspace switching from the repository selector.
-- **Complete power-user toolkit** — Interactive rebase, cherry-pick, visual reflog undo/redo, Git worktrees, submodules, Git LFS, a **4-mode image diff viewer** (*side-by-side*, *onion-skin*, *swipe*, *difference*), a **3-way merge conflict editor**, an integrated `@xterm/xterm` terminal, and configurable commit graph columns (**Show Hash Column**, Author, Date, and Minimap in **Settings → Graph**).
+- **Full `~/.ssh` key lifecycle** — Inspect local keys (SHA256 fingerprints, 1-click `.pub` copy) and generate **Ed25519**, **RSA-4096**, or **ECDSA** keys with optional passphrases.
+- **Agent & GitHub integration** — Check `ssh-agent` status, load keys directly, register public keys on **GitHub** in one click, and test connections (`ssh -T`) across hosts.
+- **Per-profile & per-repo transport policies** — Parse `~/.ssh/config`, enforce **Auto**, **SSH Only (Fail-Closed)**, or **Force Profile HTTPS** without mutating `.git/config`, and convert remotes `SSH ↔ HTTPS`.
+- **Safe signing & cleanup** — Sign commits with **SSH or GPG** keys and block accidental removal of keys still referenced by profiles or repositories (see the [SSH & Transport Policy Guide](docs/ssh-and-transport.md)).
 
-### Local-First Privacy & Security
+### Local-First Privacy & Agent Guardrails
 
-- **Zero telemetry by design** — No user accounts, no subscriptions, and no tracking. Your code, diffs, and history stay strictly on your machine.
-- **Strict network guardrails** — Built-in **Offline Mode**, configurable **Remote Allowlist** (including post-expansion `~/.ssh/config` `HostName` and `ProxyJump` checks), pre-push **secret-detection guardrails**, fail-closed SSH anti-MITM verification, and explicit per-profile/per-repository SSH/HTTPS transport policies (see the [SSH & Transport Policy Guide](docs/ssh-and-transport.md)).
-- **Hardened local state** — Chunked **OS keyring** credential storage, isolated configuration namespaces and `gitduda://` deep links, **GPG commit signing** and SSH key management, **explicit confirmation** before downloading or installing updates, and **Show Avatars** strictly opt-in (off by default).
+- **Zero telemetry by design** — No accounts, no subscriptions, built-in **Offline Mode**, **OS keyring** credential storage, explicit update confirmations, and opt-in avatars.
+- **Fail-closed push & network safety** — **Pre-push secret scanning**, configurable **Remote Allowlist**, and strict anti-MITM SSH verification.
+- **Safe AI coding workflows** — Automatic **Checkpoints** before and after agent turns plus an **Agent Sessions** panel to inspect or roll back changes.
 
-### Pluggable AI & On-Device Semantic Search
+### Pluggable AI, MCP Server & Forges
 
-- **100% on-device semantic search** — Pure-Rust **Candle** + **`sqlite-vec`** semantic commit search with automatic CPU fallback (and Metal GPU acceleration on Apple Silicon source builds).
-- **8 pluggable AI providers** — Generate commit messages, 3-way conflict suggestions, commit explanations, and changelogs using local models (**Ollama**, **LM Studio**) or cloud providers (**OpenAI**, **Anthropic**, **GitHub Copilot CLI** via ACP, **Google Gemini**, **DeepSeek**, **Z.AI**), with **Per-Task Model Routing** (`fast_text`, `code_review`, `reasoning_merge`), **Reasoning Effort** / Copilot **Context Window** controls, custom commit prompts, and a 200-entry **AI Privacy & Activity Ledger** (with automatic secret redaction). See the [AI Providers guide](docs/ai-providers.md) for setup and security details.
-
-### Built-in MCP Server & Forge Integrations
-
-- **36-tool embedded MCP server** — Exposes **15 Read** and **5 Insight** tools out of the box, plus **16 Write** tools disabled by default behind per-call interactive consent previews or saved repository/branch policies.
-- **Dual-transport parity** — Connect over direct **HTTP** (`Authorization: Bearer <token>`) or **stdio** (`npx -y @gitduda/mcp-server` or `gitduda --mcp-stdio`) with an identical tool catalog.
-- **Forges, issue tracking & localization** — Native **GitHub**, **GitLab**, **Azure DevOps**, **Bitbucket** (with URL-based profile auto-switching), and **Jira** integrations, plus runtime UI localization across **4 locales** (`en`, `es`, `fr`, `pt-BR`), defaulting to your system language.
+- **100% on-device semantic search** — Search commit history by meaning locally with zero cloud indexing.
+- **8 pluggable AI providers** — Connect **Ollama**, **LM Studio**, **OpenAI**, **Anthropic**, **GitHub Copilot CLI**, **Google Gemini**, **DeepSeek**, or **Z.AI** with **Per-Task Model Routing** and a redacted **AI Privacy & Activity Ledger** (see the [AI Providers guide](docs/ai-providers.md)).
+- **36-tool embedded MCP server** — Expose **15 Read**, **5 Insight**, and **16 consent-gated Write** tools over **HTTP** or **stdio** for AI coding assistants.
+- **Native forges & localization** — Built-in **GitHub**, **GitLab**, **Azure DevOps**, **Bitbucket** (profile auto-switching), and **Jira** integrations across **4 languages** (`en`, `es`, `fr`, `pt-BR`).
 
 ---
 
