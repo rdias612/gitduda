@@ -2,10 +2,12 @@
 
 use super::acp_client::{self, AcpAuthStatus, AcpConfig, AcpError};
 use crate::services::ai::{
-    AiProvider, AiProviderType, CliAvailabilityState, CliProviderStatus, GeneratedCommitMessage,
+    AcpCapabilitiesSnapshot, AcpModelCapabilities, AiProvider, AiProviderType, AiReasoningEffort,
+    AiRequestOptions, CliAvailabilityState, CliProviderStatus, GeneratedCommitMessage,
     COMMIT_MESSAGE_PROMPT,
 };
 use async_trait::async_trait;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
@@ -97,7 +99,28 @@ pub(crate) fn resolve_copilot_executable(custom_path: Option<&str>) -> Option<Pa
 struct CopilotProbeSnapshot {
     available: bool,
     models: Vec<String>,
+    default_model: Option<String>,
+    model_capabilities: HashMap<String, AcpModelCapabilities>,
     status: CliProviderStatus,
+}
+
+fn normalize_non_empty(value: Option<&str>) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+fn reasoning_effort_value(effort: AiReasoningEffort) -> &'static str {
+    match effort {
+        AiReasoningEffort::None => "none",
+        AiReasoningEffort::Minimal => "minimal",
+        AiReasoningEffort::Low => "low",
+        AiReasoningEffort::Medium => "medium",
+        AiReasoningEffort::High => "high",
+        AiReasoningEffort::Xhigh => "xhigh",
+        AiReasoningEffort::Max => "max",
+    }
 }
 
 fn not_installed_status() -> CliProviderStatus {
@@ -196,6 +219,8 @@ impl GithubCopilotProvider {
             None => CopilotProbeSnapshot {
                 available: false,
                 models: Vec::new(),
+                default_model: None,
+                model_capabilities: HashMap::new(),
                 status: not_installed_status(),
             },
             Some(executable) => {
@@ -203,6 +228,8 @@ impl GithubCopilotProvider {
                     executable_path: executable.clone(),
                     cwd: Self::cwd(None),
                     model: None,
+                    reasoning_effort: None,
+                    context_tier: None,
                     timeout: PROBE_TIMEOUT,
                 };
                 match acp_client::probe(config).await {
@@ -230,22 +257,30 @@ impl GithubCopilotProvider {
                         CopilotProbeSnapshot {
                             available,
                             models,
+                            default_model: result.default_model,
+                            model_capabilities: result.model_capabilities,
                             status,
                         }
                     }
                     Err(AcpError::NotInstalled) => CopilotProbeSnapshot {
                         available: false,
                         models: Vec::new(),
+                        default_model: None,
+                        model_capabilities: HashMap::new(),
                         status: not_installed_status(),
                     },
                     Err(AcpError::AuthRequired) => CopilotProbeSnapshot {
                         available: false,
                         models: Vec::new(),
+                        default_model: None,
+                        model_capabilities: HashMap::new(),
                         status: needs_auth_status(&executable),
                     },
                     Err(error) => CopilotProbeSnapshot {
                         available: false,
                         models: Vec::new(),
+                        default_model: None,
+                        model_capabilities: HashMap::new(),
                         status: CliProviderStatus {
                             state: CliAvailabilityState::Error,
                             resolved_path: Some(executable.to_string_lossy().to_string()),
@@ -260,6 +295,27 @@ impl GithubCopilotProvider {
         let mut cache = self.probe_cache.lock().await;
         *cache = Some((Instant::now(), snapshot.clone()));
         snapshot
+    }
+
+    fn build_prompt_config(
+        &self,
+        options: AiRequestOptions<'_>,
+        timeout: Duration,
+    ) -> Result<AcpConfig, String> {
+        let executable = self.resolved_executable().ok_or_else(|| {
+            "GitHub Copilot CLI is not installed. Install it with `winget install GitHub.Copilot` or `npm install -g @github/copilot`."
+                .to_string()
+        })?;
+        Ok(AcpConfig {
+            executable_path: executable,
+            cwd: Self::cwd(options.cwd),
+            model: normalize_non_empty(options.model),
+            reasoning_effort: options
+                .reasoning_effort
+                .map(|effort| reasoning_effort_value(effort).to_string()),
+            context_tier: normalize_non_empty(options.context_tier),
+            timeout,
+        })
     }
 }
 
@@ -304,6 +360,15 @@ impl AiProvider for GithubCopilotProvider {
         None
     }
 
+    async fn cached_capabilities(&self) -> Option<AcpCapabilitiesSnapshot> {
+        self.cached_snapshot()
+            .await
+            .map(|snapshot| AcpCapabilitiesSnapshot {
+                default_model: snapshot.default_model,
+                model_capabilities: snapshot.model_capabilities,
+            })
+    }
+
     async fn cli_status(&self) -> Option<CliProviderStatus> {
         if let Some(snapshot) = self.cached_snapshot().await {
             return Some(snapshot.status);
@@ -338,19 +403,23 @@ impl AiProvider for GithubCopilotProvider {
         model: Option<&str>,
         cwd: Option<&Path>,
     ) -> Result<GeneratedCommitMessage, String> {
-        let executable = self.resolved_executable().ok_or_else(|| {
-            "GitHub Copilot CLI is not installed. Install it with `winget install GitHub.Copilot` or `npm install -g @github/copilot`."
-                .to_string()
-        })?;
-        let config = AcpConfig {
-            executable_path: executable,
-            cwd: Self::cwd(cwd),
-            model: model
-                .map(str::trim)
-                .filter(|m| !m.is_empty())
-                .map(str::to_string),
-            timeout: Duration::from_secs(60),
-        };
+        self.generate_commit_message_with_options(
+            diff,
+            AiRequestOptions {
+                model,
+                cwd,
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    async fn generate_commit_message_with_options(
+        &self,
+        diff: &str,
+        options: AiRequestOptions<'_>,
+    ) -> Result<GeneratedCommitMessage, String> {
+        let config = self.build_prompt_config(options, Duration::from_secs(60))?;
         let prompt = acp_client::prompt(
             config,
             "You are a helpful assistant that generates concise git commit messages. Follow conventional commit format.",
@@ -378,22 +447,29 @@ impl AiProvider for GithubCopilotProvider {
         system_prompt: &str,
         user_prompt: &str,
         model: Option<&str>,
-        _max_tokens: Option<u32>,
+        max_tokens: Option<u32>,
         cwd: Option<&Path>,
     ) -> Result<String, String> {
-        let executable = self.resolved_executable().ok_or_else(|| {
-            "GitHub Copilot CLI is not installed. Install it with `winget install GitHub.Copilot` or `npm install -g @github/copilot`."
-                .to_string()
-        })?;
-        let config = AcpConfig {
-            executable_path: executable,
-            cwd: Self::cwd(cwd),
-            model: model
-                .map(str::trim)
-                .filter(|m| !m.is_empty())
-                .map(str::to_string),
-            timeout: Duration::from_secs(120),
-        };
+        self.generate_text_with_options(
+            system_prompt,
+            user_prompt,
+            AiRequestOptions {
+                model,
+                max_tokens,
+                cwd,
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    async fn generate_text_with_options(
+        &self,
+        system_prompt: &str,
+        user_prompt: &str,
+        options: AiRequestOptions<'_>,
+    ) -> Result<String, String> {
+        let config = self.build_prompt_config(options, Duration::from_secs(120))?;
         acp_client::prompt(config, system_prompt, user_prompt, None)
             .await
             .map(|result| result.text.trim().to_string())
@@ -602,5 +678,222 @@ rl.on('line', (line) => {
         assert_eq!(status.state, CliAvailabilityState::NotInstalled);
         assert!(status.resolved_path.is_none());
         assert!(status.message.is_some());
+    }
+
+    fn write_mock_js_executable(temp: &TempDir, name: &str, script_source: &str) -> PathBuf {
+        let script = temp.path().join(format!("{name}.js"));
+        fs::write(&script, script_source).unwrap();
+
+        #[cfg(windows)]
+        {
+            let executable = temp.path().join(format!("{name}.cmd"));
+            let mut file = fs::File::create(&executable).unwrap();
+            writeln!(file, "@echo off").unwrap();
+            writeln!(
+                file,
+                "\"{}\" \"{}\" %*",
+                std::env::var("NODE_EXE").unwrap_or_else(|_| "node.exe".to_string()),
+                script.to_string_lossy()
+            )
+            .unwrap();
+            executable
+        }
+
+        #[cfg(not(windows))]
+        {
+            let executable = temp.path().join(name);
+            let mut file = fs::File::create(&executable).unwrap();
+            writeln!(file, "#!/bin/sh").unwrap();
+            writeln!(
+                file,
+                "exec node '{}' \"$@\"",
+                script.to_string_lossy().replace('\'', "'\\''")
+            )
+            .unwrap();
+            drop(file);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            executable
+        }
+    }
+
+    #[tokio::test]
+    async fn cached_capabilities_populated_after_probe_and_options_forwarded() {
+        let temp = TempDir::new().unwrap();
+        let invocations_log = temp.path().join("cap-invocations.log");
+        let applied_log = temp.path().join("cap-applied.log");
+        let inv_json = serde_json::to_string(&invocations_log.to_string_lossy().as_ref()).unwrap();
+        let app_json = serde_json::to_string(&applied_log.to_string_lossy().as_ref()).unwrap();
+        let script_source = r#"
+const fs = require('fs');
+const readline = require('readline');
+fs.appendFileSync(__INV_LOG__, '1\n');
+const args = process.argv.slice(2);
+const modelIdx = args.indexOf('--model');
+const activeModel = modelIdx >= 0 ? args[modelIdx + 1] : 'claude-sonnet-5.5';
+const applied = [];
+const rl = readline.createInterface({ input: process.stdin });
+
+function optionsFor(model) {
+  const modelOpt = {
+    id: 'model',
+    category: 'model',
+    currentValue: 'claude-sonnet-5.5',
+    options: [
+      { value: 'auto', name: 'Auto' },
+      { value: 'claude-sonnet-5.5', name: 'Claude Sonnet 5.5' }
+    ]
+  };
+  if (model === 'auto') {
+    return [modelOpt];
+  }
+  return [
+    modelOpt,
+    {
+      id: 'reasoning_effort',
+      category: 'thought_level',
+      currentValue: 'medium',
+      options: [
+        { value: 'low', name: 'Low' },
+        { value: 'xhigh', name: 'Extra High' }
+      ]
+    },
+    {
+      id: 'contextTier',
+      name: 'Context Size',
+      currentValue: '200K',
+      options: [
+        { value: '200K', name: '200K' },
+        { value: '936K', name: '936K' }
+      ]
+    }
+  ];
+}
+
+rl.on('line', (line) => {
+  let message;
+  try { message = JSON.parse(line); } catch (_) { return; }
+  if (!message.method) return;
+  if (message.method === 'initialize') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{protocolVersion:1, account:{login:'octocat'}}}) + '\n');
+  } else if (message.method === 'session/new') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{sessionId:'s-gp', configOptions: optionsFor(activeModel)}}) + '\n');
+  } else if (message.method === 'session/set_config_option') {
+    if (message.params.configId === 'model') {
+      process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{configOptions: optionsFor(message.params.value)}}) + '\n');
+    } else {
+      applied.push(message.params.configId + '=' + message.params.value);
+      process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{configOptions: optionsFor(activeModel)}}) + '\n');
+    }
+  } else if (message.method === 'session/prompt') {
+    fs.appendFileSync(__APP_LOG__, JSON.stringify({args, applied}) + '\n');
+    const prompt = message.params && message.params.prompt && message.params.prompt[0] ? message.params.prompt[0].text : '';
+    const text = prompt.includes('Generate a concise git commit message')
+      ? 'feat(ai): forward effort and context'
+      : JSON.stringify({args, applied});
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{content:[{type:'text', text}]}}) + '\n');
+  } else if (message.method === 'session/cancel') {
+    process.exit(0);
+  }
+});
+"#
+        .replace("__INV_LOG__", &inv_json)
+        .replace("__APP_LOG__", &app_json);
+
+        let executable = write_mock_js_executable(&temp, "mock-gp-caps", &script_source);
+        let provider = GithubCopilotProvider::new(String::new(), None)
+            .with_executable_path(Some(executable.to_string_lossy().to_string()));
+
+        assert!(provider.cached_capabilities().await.is_none());
+
+        let (available, models) = AiProvider::probe(&provider).await;
+        assert!(available);
+        assert_eq!(models, vec!["auto", "claude-sonnet-5.5"]);
+
+        let invocations_after_probe = fs::read_to_string(&invocations_log)
+            .unwrap()
+            .lines()
+            .count();
+        assert_eq!(invocations_after_probe, 1);
+
+        let caps = provider.cached_capabilities().await.unwrap();
+        assert_eq!(caps.default_model.as_deref(), Some("claude-sonnet-5.5"));
+        assert_eq!(
+            caps.model_capabilities["claude-sonnet-5.5"]
+                .effort_levels
+                .iter()
+                .map(|c| c.value.as_str())
+                .collect::<Vec<_>>(),
+            vec!["low", "xhigh"]
+        );
+        assert_eq!(
+            caps.model_capabilities["claude-sonnet-5.5"]
+                .context_tiers
+                .iter()
+                .map(|c| c.value.as_str())
+                .collect::<Vec<_>>(),
+            vec!["200K", "936K"]
+        );
+        assert!(caps.model_capabilities["auto"].effort_levels.is_empty());
+        assert_eq!(
+            fs::read_to_string(&invocations_log)
+                .unwrap()
+                .lines()
+                .count(),
+            invocations_after_probe
+        );
+
+        let text_out = provider
+            .generate_text_with_options(
+                "sys",
+                "usr",
+                AiRequestOptions {
+                    model: Some("claude-sonnet-5.5"),
+                    reasoning_effort: Some(AiReasoningEffort::Xhigh),
+                    context_tier: Some("936K"),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let text_json: serde_json::Value = serde_json::from_str(&text_out).unwrap();
+        let text_args = text_json["args"].as_array().unwrap();
+        assert!(!text_args
+            .iter()
+            .any(|arg| arg.as_str() == Some("--reasoning-effort")
+                || arg.as_str() == Some("--context")));
+        assert_eq!(
+            text_json["applied"],
+            serde_json::json!(["reasoning_effort=xhigh", "contextTier=936K"])
+        );
+
+        let commit = provider
+            .generate_commit_message_with_options(
+                "diff --git a/a b/a",
+                AiRequestOptions {
+                    model: Some("claude-sonnet-5.5"),
+                    reasoning_effort: Some(AiReasoningEffort::Low),
+                    context_tier: Some("200K"),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(commit.summary, "feat(ai): forward effort and context");
+
+        let applied_lines: Vec<String> = fs::read_to_string(&applied_log)
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect();
+        assert_eq!(applied_lines.len(), 2);
+        let commit_log: serde_json::Value = serde_json::from_str(&applied_lines[1]).unwrap();
+        assert_eq!(
+            commit_log["applied"],
+            serde_json::json!(["reasoning_effort=low", "contextTier=200K"])
+        );
     }
 }

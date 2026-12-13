@@ -1,6 +1,8 @@
 //! JSON-RPC transport for GitHub Copilot CLI ACP mode.
 
+use crate::services::ai::{AcpConfigChoice, AcpModelCapabilities};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,12 +11,15 @@ use tokio::process::{Child, Command};
 use tokio::sync::{mpsc, watch, Mutex};
 
 const STDERR_BUFFER_CAP: usize = 8192;
+const PER_MODEL_CAPABILITY_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone)]
 pub(crate) struct AcpConfig {
     pub executable_path: PathBuf,
     pub cwd: PathBuf,
     pub model: Option<String>,
+    pub reasoning_effort: Option<String>,
+    pub context_tier: Option<String>,
     pub timeout: Duration,
 }
 
@@ -29,6 +34,8 @@ pub(crate) struct AcpProbeResult {
     pub auth_status: AcpAuthStatus,
     pub account_label: Option<String>,
     pub models: Vec<String>,
+    pub default_model: Option<String>,
+    pub model_capabilities: HashMap<String, AcpModelCapabilities>,
 }
 
 #[derive(Debug, Clone)]
@@ -465,20 +472,80 @@ async fn run_probe(
 
     match session {
         Ok(value) => {
-            transport.session_id = value
+            let session_id = value
                 .get("sessionId")
                 .and_then(Value::as_str)
                 .map(str::to_string);
+            transport.session_id = session_id.clone();
+
+            let account_label = extract_account_label(&value).or(account_label);
+            let models = merge_models(extract_models(&value), models);
+            let has_model_config = has_model_config_option(&value);
+            let default_model = extract_default_model(&value);
+            let mut model_capabilities = HashMap::new();
+
+            if has_model_config {
+                if let Some(ref active_model) = default_model {
+                    model_capabilities
+                        .insert(active_model.clone(), extract_model_capabilities(&value));
+                }
+
+                if let Some(session_id) = session_id {
+                    for model_id in &models {
+                        if default_model.as_deref() == Some(model_id.as_str())
+                            || model_capabilities.contains_key(model_id)
+                        {
+                            continue;
+                        }
+                        let Ok(remaining) = remaining_timeout(deadline) else {
+                            break;
+                        };
+                        let step_timeout = remaining.min(PER_MODEL_CAPABILITY_TIMEOUT);
+                        match transport
+                            .request(
+                                "session/set_config_option",
+                                json!({
+                                    "sessionId": session_id,
+                                    "configId": "model",
+                                    "value": model_id,
+                                }),
+                                step_timeout,
+                            )
+                            .await
+                        {
+                            Ok(config_result) => {
+                                model_capabilities.insert(
+                                    model_id.clone(),
+                                    extract_model_capabilities(&config_result),
+                                );
+                            }
+                            Err(error) => {
+                                tracing::debug!(
+                                    model = %model_id,
+                                    error = %error,
+                                    "Stopping ACP model capability discovery early"
+                                );
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
             Ok(AcpProbeResult {
                 auth_status: AcpAuthStatus::Authenticated,
-                account_label: extract_account_label(&value).or(account_label),
-                models: merge_models(extract_models(&value), models),
+                account_label,
+                models,
+                default_model,
+                model_capabilities,
             })
         }
         Err(AcpError::AuthRequired) => Ok(AcpProbeResult {
             auth_status: AcpAuthStatus::NeedsAuth,
             account_label: None,
             models: Vec::new(),
+            default_model: None,
+            model_capabilities: HashMap::new(),
         }),
         Err(error) => Err(error),
     }
@@ -537,6 +604,43 @@ async fn run_prompt(
         .map(str::to_string)
         .ok_or_else(|| AcpError::Malformed("ACP session/new omitted sessionId".to_string()))?;
     transport.session_id = Some(session_id.clone());
+
+    let config_updates = [
+        (
+            "reasoning_effort",
+            config
+                .reasoning_effort
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty()),
+        ),
+        (
+            "contextTier",
+            config
+                .context_tier
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty()),
+        ),
+    ];
+    for (config_id, maybe_value) in config_updates {
+        if let Some(target_value) = maybe_value {
+            if config_option_supports_value(&session, config_id, target_value) {
+                let option_timeout = remaining_timeout(deadline)?;
+                transport
+                    .request(
+                        "session/set_config_option",
+                        json!({
+                            "sessionId": session_id,
+                            "configId": config_id,
+                            "value": target_value,
+                        }),
+                        option_timeout,
+                    )
+                    .await?;
+            }
+        }
+    }
 
     transport.next_id += 1;
     let id = transport.next_id;
@@ -731,6 +835,116 @@ fn merge_models(primary: Vec<String>, fallback: Vec<String>) -> Vec<String> {
     merged
 }
 
+fn has_model_config_option(value: &Value) -> bool {
+    value
+        .get("configOptions")
+        .and_then(Value::as_array)
+        .is_some_and(|options| {
+            options
+                .iter()
+                .any(|option| option.get("id").and_then(Value::as_str) == Some("model"))
+        })
+}
+
+fn extract_default_model(value: &Value) -> Option<String> {
+    value
+        .get("configOptions")
+        .and_then(Value::as_array)
+        .and_then(|options| {
+            options.iter().find_map(|option| {
+                if option.get("id").and_then(Value::as_str) == Some("model") {
+                    option
+                        .get("currentValue")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                } else {
+                    None
+                }
+            })
+        })
+}
+
+fn push_config_choices_from_array(entries: &[Value], out: &mut Vec<AcpConfigChoice>) {
+    for entry in entries {
+        if let Some(nested) = entry.get("options").and_then(Value::as_array) {
+            if entry.get("value").is_none() {
+                push_config_choices_from_array(nested, out);
+                continue;
+            }
+        }
+        let Some(value) = entry
+            .get("value")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        if out.iter().any(|existing| existing.value == value) {
+            continue;
+        }
+        let name = entry
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(value)
+            .to_string();
+        let description = entry
+            .get("description")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        out.push(AcpConfigChoice {
+            value: value.to_string(),
+            name,
+            description,
+        });
+    }
+}
+
+fn extract_config_choices(options_value: Option<&Value>) -> Vec<AcpConfigChoice> {
+    let mut out = Vec::new();
+    if let Some(entries) = options_value.and_then(Value::as_array) {
+        push_config_choices_from_array(entries, &mut out);
+    }
+    out
+}
+
+fn extract_model_capabilities(value: &Value) -> AcpModelCapabilities {
+    let mut capabilities = AcpModelCapabilities::default();
+    let Some(options) = value.get("configOptions").and_then(Value::as_array) else {
+        return capabilities;
+    };
+    for option in options {
+        let id = option.get("id").and_then(Value::as_str);
+        let category = option.get("category").and_then(Value::as_str);
+        if id == Some("reasoning_effort") || category == Some("thought_level") {
+            if capabilities.effort_levels.is_empty() {
+                capabilities.effort_levels = extract_config_choices(option.get("options"));
+            }
+        } else if id == Some("contextTier") && capabilities.context_tiers.is_empty() {
+            capabilities.context_tiers = extract_config_choices(option.get("options"));
+        }
+    }
+    capabilities
+}
+
+fn config_option_supports_value(session: &Value, config_id: &str, target_value: &str) -> bool {
+    let Some(options) = session.get("configOptions").and_then(Value::as_array) else {
+        return false;
+    };
+    options.iter().any(|option| {
+        option.get("id").and_then(Value::as_str) == Some(config_id)
+            && extract_config_choices(option.get("options"))
+                .iter()
+                .any(|choice| choice.value == target_value)
+    })
+}
+
 fn extract_text_from_content(content: &Value) -> Option<String> {
     if let Some(obj) = content.as_object() {
         return obj
@@ -896,7 +1110,49 @@ rl.on('line', (line) => {
             executable_path: executable,
             cwd,
             model: None,
+            reasoning_effort: None,
+            context_tier: None,
             timeout: Duration::from_millis(timeout_ms),
+        }
+    }
+
+    fn write_mock_js_executable(temp: &TempDir, name: &str, script_source: &str) -> PathBuf {
+        let script = temp.path().join(format!("{name}.js"));
+        fs::write(&script, script_source).unwrap();
+
+        #[cfg(windows)]
+        {
+            let executable = temp.path().join(format!("{name}.cmd"));
+            let mut file = fs::File::create(&executable).unwrap();
+            writeln!(file, "@echo off").unwrap();
+            writeln!(
+                file,
+                "\"{}\" \"{}\" %*",
+                std::env::var("NODE_EXE").unwrap_or_else(|_| "node.exe".to_string()),
+                script.to_string_lossy()
+            )
+            .unwrap();
+            executable
+        }
+
+        #[cfg(not(windows))]
+        {
+            let executable = temp.path().join(name);
+            let mut file = fs::File::create(&executable).unwrap();
+            writeln!(file, "#!/bin/sh").unwrap();
+            writeln!(
+                file,
+                "exec node '{}' \"$@\"",
+                script.to_string_lossy().replace('\'', "'\\''")
+            )
+            .unwrap();
+            drop(file);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            executable
         }
     }
 
@@ -1327,5 +1583,332 @@ rl.on('line', (line) => {
         .await
         .unwrap();
         assert_eq!(result.text, "feat: fix parser");
+    }
+
+    #[tokio::test]
+    async fn probe_extracts_default_model_and_per_model_capabilities() {
+        let temp = TempDir::new().unwrap();
+        let set_calls_log = temp.path().join("set_calls.log");
+        let log_json = serde_json::to_string(&set_calls_log.to_string_lossy().as_ref()).unwrap();
+        let script_source = r#"
+const fs = require('fs');
+const readline = require('readline');
+const logPath = __LOG_PATH__;
+const rl = readline.createInterface({ input: process.stdin });
+const modelOption = {
+  id: 'model',
+  category: 'model',
+  currentValue: 'claude-sonnet-5.5',
+  options: [
+    { value: 'auto', name: 'Auto' },
+    { value: 'claude-sonnet-5.5', name: 'Claude Sonnet 5.5' },
+    { value: 'kimi-k3', name: 'Kimi K3' }
+  ]
+};
+function configFor(model) {
+  if (model === 'claude-sonnet-5.5') {
+    return [
+      modelOption,
+      {
+        id: 'reasoning_effort',
+        category: 'thought_level',
+        currentValue: 'medium',
+        options: [
+          { value: 'low', name: 'Low', description: 'Fast' },
+          { value: 'medium', name: 'Medium' },
+          { value: 'high', name: 'High' },
+          { value: 'xhigh', name: 'Extra High' },
+          { value: 'max', name: 'Max' }
+        ]
+      },
+      {
+        id: 'contextTier',
+        name: 'Context Size',
+        currentValue: '200K',
+        options: [
+          { value: '200K', name: '200K' },
+          { value: '1M', name: '1M' }
+        ]
+      }
+    ];
+  }
+  if (model === 'kimi-k3') {
+    return [
+      modelOption,
+      {
+        id: 'reasoning_effort',
+        category: 'thought_level',
+        currentValue: 'high',
+        options: [
+          { value: 'low', name: 'Low' },
+          { value: 'high', name: 'High' },
+          { value: 'max', name: 'Max' }
+        ]
+      }
+    ];
+  }
+  return [modelOption];
+}
+rl.on('line', (line) => {
+  let message;
+  try { message = JSON.parse(line); } catch (_) { return; }
+  if (!message.method) return;
+  if (message.method === 'initialize') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{protocolVersion:1, account:{login:'octocat'}}}) + '\n');
+  } else if (message.method === 'session/new') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{sessionId:'s-cap', configOptions: configFor('claude-sonnet-5.5')}}) + '\n');
+  } else if (message.method === 'session/set_config_option') {
+    fs.appendFileSync(logPath, message.params.value + '\n');
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{configOptions: configFor(message.params.value)}}) + '\n');
+  } else if (message.method === 'session/cancel') {
+    process.exit(0);
+  }
+});
+"#.replace("__LOG_PATH__", &log_json);
+
+        let executable = write_mock_js_executable(&temp, "mock-cap-probe", &script_source);
+        let result = probe(config(executable, temp.path().to_path_buf(), 5000))
+            .await
+            .unwrap();
+
+        assert_eq!(result.auth_status, AcpAuthStatus::Authenticated);
+        assert_eq!(result.default_model.as_deref(), Some("claude-sonnet-5.5"));
+        assert_eq!(result.models, vec!["auto", "claude-sonnet-5.5", "kimi-k3"]);
+
+        let sonnet = result.model_capabilities.get("claude-sonnet-5.5").unwrap();
+        assert_eq!(
+            sonnet
+                .effort_levels
+                .iter()
+                .map(|c| c.value.as_str())
+                .collect::<Vec<_>>(),
+            vec!["low", "medium", "high", "xhigh", "max"]
+        );
+        assert_eq!(sonnet.effort_levels[0].description.as_deref(), Some("Fast"));
+        assert_eq!(
+            sonnet
+                .context_tiers
+                .iter()
+                .map(|c| c.value.as_str())
+                .collect::<Vec<_>>(),
+            vec!["200K", "1M"]
+        );
+
+        let kimi = result.model_capabilities.get("kimi-k3").unwrap();
+        assert_eq!(
+            kimi.effort_levels
+                .iter()
+                .map(|c| c.value.as_str())
+                .collect::<Vec<_>>(),
+            vec!["low", "high", "max"]
+        );
+        assert!(kimi.context_tiers.is_empty());
+
+        let auto = result.model_capabilities.get("auto").unwrap();
+        assert!(auto.effort_levels.is_empty());
+        assert!(auto.context_tiers.is_empty());
+
+        let queried = fs::read_to_string(&set_calls_log).unwrap();
+        let queried_lines: Vec<&str> = queried.lines().collect();
+        assert_eq!(queried_lines, vec!["auto", "kimi-k3"]);
+    }
+
+    #[tokio::test]
+    async fn probe_breaks_gracefully_on_partial_timeout_and_jsonrpc_error() {
+        let temp = TempDir::new().unwrap();
+        let timeout_script = r#"
+const readline = require('readline');
+const rl = readline.createInterface({ input: process.stdin });
+const modelOption = {
+  id: 'model',
+  category: 'model',
+  currentValue: 'claude-sonnet-5.5',
+  options: [
+    { value: 'claude-sonnet-5.5', name: 'Claude Sonnet 5.5' },
+    { value: 'kimi-k3', name: 'Kimi K3' },
+    { value: 'slow-model', name: 'Slow Model' }
+  ]
+};
+rl.on('line', (line) => {
+  let message;
+  try { message = JSON.parse(line); } catch (_) { return; }
+  if (!message.method) return;
+  if (message.method === 'initialize') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{protocolVersion:1}}) + '\n');
+  } else if (message.method === 'session/new') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{sessionId:'s-partial', configOptions:[
+      modelOption,
+      { id: 'reasoning_effort', options: [{ value: 'high', name: 'High' }] }
+    ]}}) + '\n');
+  } else if (message.method === 'session/set_config_option') {
+    if (message.params.value === 'kimi-k3') {
+      process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{configOptions:[
+        modelOption,
+        { id: 'reasoning_effort', options: [{ value: 'low', name: 'Low' }] }
+      ]}}) + '\n');
+    }
+    // slow-model intentionally does not reply
+  } else if (message.method === 'session/cancel') {
+    process.exit(0);
+  }
+});
+"#;
+        let timeout_exe = write_mock_js_executable(&temp, "mock-partial-timeout", timeout_script);
+        let timeout_result = probe(config(timeout_exe, temp.path().to_path_buf(), 5000))
+            .await
+            .unwrap();
+        assert_eq!(timeout_result.auth_status, AcpAuthStatus::Authenticated);
+        assert_eq!(
+            timeout_result.default_model.as_deref(),
+            Some("claude-sonnet-5.5")
+        );
+        assert!(timeout_result
+            .model_capabilities
+            .contains_key("claude-sonnet-5.5"));
+        assert!(timeout_result.model_capabilities.contains_key("kimi-k3"));
+        assert!(!timeout_result.model_capabilities.contains_key("slow-model"));
+
+        let error_script = r#"
+const readline = require('readline');
+const rl = readline.createInterface({ input: process.stdin });
+const modelOption = {
+  id: 'model',
+  category: 'model',
+  currentValue: 'claude-sonnet-5.5',
+  options: [
+    { value: 'claude-sonnet-5.5', name: 'Claude Sonnet 5.5' },
+    { value: 'broken-model', name: 'Broken Model' }
+  ]
+};
+rl.on('line', (line) => {
+  let message;
+  try { message = JSON.parse(line); } catch (_) { return; }
+  if (!message.method) return;
+  if (message.method === 'initialize') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{protocolVersion:1}}) + '\n');
+  } else if (message.method === 'session/new') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{sessionId:'s-err', configOptions:[
+      modelOption,
+      { id: 'contextTier', options: [{ value: '200K', name: '200K' }] }
+    ]}}) + '\n');
+  } else if (message.method === 'session/set_config_option') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, error:{code:-32603, message:'Unsupported model switch'}}) + '\n');
+  } else if (message.method === 'session/cancel') {
+    process.exit(0);
+  }
+});
+"#;
+        let error_exe = write_mock_js_executable(&temp, "mock-partial-error", error_script);
+        let error_result = probe(config(error_exe, temp.path().to_path_buf(), 5000))
+            .await
+            .unwrap();
+        assert_eq!(error_result.auth_status, AcpAuthStatus::Authenticated);
+        assert_eq!(
+            error_result.default_model.as_deref(),
+            Some("claude-sonnet-5.5")
+        );
+        assert_eq!(
+            error_result.model_capabilities["claude-sonnet-5.5"]
+                .context_tiers
+                .len(),
+            1
+        );
+        assert!(!error_result.model_capabilities.contains_key("broken-model"));
+    }
+
+    #[tokio::test]
+    async fn prompt_applies_supported_config_options_and_skips_unsupported_without_cli_flags() {
+        let temp = TempDir::new().unwrap();
+        let script = r#"
+const readline = require('readline');
+const args = process.argv.slice(2);
+const modelIdx = args.indexOf('--model');
+const activeModel = modelIdx >= 0 ? args[modelIdx + 1] : 'auto';
+const applied = [];
+const rl = readline.createInterface({ input: process.stdin });
+
+function optionsFor(model) {
+  if (model === 'claude-sonnet-5.5') {
+    return [
+      { id: 'model', currentValue: 'claude-sonnet-5.5', options: [{ value: 'claude-sonnet-5.5', name: 'Sonnet' }] },
+      { id: 'reasoning_effort', currentValue: 'medium', options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }] },
+      { id: 'contextTier', currentValue: '200K', options: [{ value: '200K', name: '200K' }, { value: '1M', name: '1M' }] }
+    ];
+  }
+  if (model === 'kimi-k3') {
+    return [
+      { id: 'model', currentValue: 'kimi-k3', options: [{ value: 'kimi-k3', name: 'Kimi' }] },
+      { id: 'reasoning_effort', currentValue: 'high', options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }] }
+    ];
+  }
+  return [
+    { id: 'model', currentValue: 'auto', options: [{ value: 'auto', name: 'Auto' }] }
+  ];
+}
+
+rl.on('line', (line) => {
+  let message;
+  try { message = JSON.parse(line); } catch (_) { return; }
+  if (!message.method) return;
+  if (message.method === 'initialize') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{protocolVersion:1}}) + '\n');
+  } else if (message.method === 'session/new') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{sessionId:'s-opt', configOptions: optionsFor(activeModel)}}) + '\n');
+  } else if (message.method === 'session/set_config_option') {
+    const opts = optionsFor(activeModel);
+    const entry = opts.find((o) => o.id === message.params.configId);
+    const valid = entry && entry.options.some((c) => c.value === message.params.value);
+    if (!valid) {
+      process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, error:{code:-32603, message:'Invalid config option'}}) + '\n');
+      return;
+    }
+    applied.push({ configId: message.params.configId, value: message.params.value });
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{configOptions: opts}}) + '\n');
+  } else if (message.method === 'session/prompt') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{content:[{type:'text', text:JSON.stringify({args, applied})}]}}) + '\n');
+  } else if (message.method === 'session/cancel') {
+    process.exit(0);
+  }
+});
+"#;
+        let executable = write_mock_js_executable(&temp, "mock-prompt-options", script);
+
+        // Supported model applies both reasoning_effort and contextTier without CLI flags
+        let mut sonnet_cfg = config(executable.clone(), temp.path().to_path_buf(), 5000);
+        sonnet_cfg.model = Some("claude-sonnet-5.5".to_string());
+        sonnet_cfg.reasoning_effort = Some("high".to_string());
+        sonnet_cfg.context_tier = Some("1M".to_string());
+        let sonnet_res = prompt(sonnet_cfg, "", "Hello", None).await.unwrap();
+        let sonnet_json: Value = serde_json::from_str(&sonnet_res.text).unwrap();
+        let sonnet_args = sonnet_json["args"].as_array().unwrap();
+        assert!(!sonnet_args
+            .iter()
+            .any(|arg| arg.as_str() == Some("--reasoning-effort")
+                || arg.as_str() == Some("--context")));
+        assert_eq!(
+            sonnet_json["applied"],
+            json!([
+                {"configId": "reasoning_effort", "value": "high"},
+                {"configId": "contextTier", "value": "1M"}
+            ])
+        );
+
+        // Model supporting only [low, high] skips unsupported "medium" and unsupported contextTier
+        let mut kimi_cfg = config(executable.clone(), temp.path().to_path_buf(), 5000);
+        kimi_cfg.model = Some("kimi-k3".to_string());
+        kimi_cfg.reasoning_effort = Some("medium".to_string());
+        kimi_cfg.context_tier = Some("1M".to_string());
+        let kimi_res = prompt(kimi_cfg, "", "Hello", None).await.unwrap();
+        let kimi_json: Value = serde_json::from_str(&kimi_res.text).unwrap();
+        assert_eq!(kimi_json["applied"], json!([]));
+
+        // "auto" without reasoning_effort/contextTier skips both and does not hit -32603
+        let mut auto_cfg = config(executable, temp.path().to_path_buf(), 5000);
+        auto_cfg.model = Some("auto".to_string());
+        auto_cfg.reasoning_effort = Some("high".to_string());
+        auto_cfg.context_tier = Some("200K".to_string());
+        let auto_res = prompt(auto_cfg, "", "Hello", None).await.unwrap();
+        let auto_json: Value = serde_json::from_str(&auto_res.text).unwrap();
+        assert_eq!(auto_json["applied"], json!([]));
     }
 }
