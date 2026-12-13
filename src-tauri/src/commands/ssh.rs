@@ -1514,4 +1514,220 @@ mod tests {
             None
         );
     }
+
+    // ==========================================================================
+    // Key Name Validation & Path Traversal Tests
+    // ==========================================================================
+
+    #[test]
+    fn test_validate_ssh_key_name_and_resolve_paths_accept_valid_names() {
+        let ssh_dir = tempfile::tempdir().expect("temp dir");
+
+        for name in ["id_ed25519", "work.key", "my_key-2"] {
+            assert!(
+                validate_ssh_key_name(name).is_ok(),
+                "expected '{}' to be valid",
+                name
+            );
+            let (private_path, public_path) =
+                resolve_ssh_key_paths(ssh_dir.path(), name).expect("expected valid key paths");
+            assert_eq!(private_path, ssh_dir.path().join(name));
+            assert_eq!(public_path, ssh_dir.path().join(format!("{}.pub", name)));
+        }
+    }
+
+    #[test]
+    fn test_validate_ssh_key_name_and_resolve_paths_reject_invalid_names() {
+        let ssh_dir = tempfile::tempdir().expect("temp dir");
+        let cross_platform_abs = std::env::temp_dir()
+            .join("outside_key")
+            .to_string_lossy()
+            .into_owned();
+        let invalid_names = [
+            "../escape",
+            "sub/key",
+            "sub\\key",
+            "/etc/passwd",
+            "",
+            "   ",
+            ".",
+            "..",
+            "bad\0key",
+            cross_platform_abs.as_str(),
+        ];
+
+        for name in invalid_names {
+            let name_res = validate_ssh_key_name(name);
+            assert!(
+                matches!(name_res, Err(GitdudaError::InvalidPath(_))),
+                "expected validate_ssh_key_name to reject {:?}, got {:?}",
+                name,
+                name_res
+            );
+            let path_res = resolve_ssh_key_paths(ssh_dir.path(), name);
+            assert!(
+                matches!(path_res, Err(GitdudaError::InvalidPath(_))),
+                "expected resolve_ssh_key_paths to reject {:?}, got {:?}",
+                name,
+                path_res
+            );
+        }
+    }
+
+    #[test]
+    fn test_resolve_ssh_key_paths_when_ssh_dir_missing() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let missing_ssh_dir = temp_dir.path().join("missing_ssh");
+        assert!(!missing_ssh_dir.exists());
+
+        let (private_path, public_path) =
+            resolve_ssh_key_paths(&missing_ssh_dir, "id_ed25519").expect("valid key name");
+        assert_eq!(private_path, missing_ssh_dir.join("id_ed25519"));
+        assert_eq!(public_path, missing_ssh_dir.join("id_ed25519.pub"));
+
+        assert!(matches!(
+            resolve_ssh_key_paths(&missing_ssh_dir, "../escape"),
+            Err(GitdudaError::InvalidPath(_))
+        ));
+        assert!(matches!(
+            resolve_ssh_key_paths(&missing_ssh_dir, "sub/key"),
+            Err(GitdudaError::InvalidPath(_))
+        ));
+    }
+
+    #[test]
+    fn test_delete_ssh_key_with_config_rejects_traversal_without_deleting_outside_file() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let ssh_dir = temp_dir.path().join("ssh");
+        fs::create_dir_all(&ssh_dir).expect("create ssh dir");
+
+        let outside_private = temp_dir.path().join("outside");
+        let outside_public = temp_dir.path().join("outside.pub");
+        fs::write(&outside_private, "OUTSIDE PRIVATE").expect("write outside private");
+        fs::write(&outside_public, "OUTSIDE PUBLIC").expect("write outside public");
+
+        let mut config = crate::models::UnifiedProfilesConfig::default();
+        let result = delete_ssh_key_with_config("../outside", Some(true), &ssh_dir, &mut config);
+
+        assert!(
+            matches!(result, Err(GitdudaError::InvalidPath(_))),
+            "expected InvalidPath for traversal, got {:?}",
+            result
+        );
+        assert!(
+            outside_private.exists(),
+            "outside private file must not be deleted"
+        );
+        assert!(
+            outside_public.exists(),
+            "outside public file must not be deleted"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_ssh_commands_reject_traversal_and_invalid_names() {
+        let cross_platform_abs = std::env::temp_dir()
+            .join("outside_key")
+            .to_string_lossy()
+            .into_owned();
+        let invalid_names = [
+            "../escape",
+            "sub/key",
+            "sub\\key",
+            "/etc/passwd",
+            "",
+            "   ",
+            ".",
+            "..",
+            "bad\0key",
+            cross_platform_abs.as_str(),
+        ];
+
+        for bad_name in invalid_names {
+            let pub_res = get_public_key_content(bad_name.to_string()).await;
+            assert!(
+                matches!(pub_res, Err(GitdudaError::InvalidPath(_))),
+                "get_public_key_content should reject {:?}, got {:?}",
+                bad_name,
+                pub_res
+            );
+
+            let usage_res = get_ssh_key_usage(bad_name.to_string()).await;
+            assert!(
+                matches!(usage_res, Err(GitdudaError::InvalidPath(_))),
+                "get_ssh_key_usage should reject {:?}, got {:?}",
+                bad_name,
+                usage_res
+            );
+
+            let del_res = delete_ssh_key(bad_name.to_string(), Some(true)).await;
+            assert!(
+                matches!(del_res, Err(GitdudaError::InvalidPath(_))),
+                "delete_ssh_key should reject {:?}, got {:?}",
+                bad_name,
+                del_res
+            );
+        }
+
+        let invalid_generate_filenames = [
+            "../escape",
+            "sub/key",
+            "sub\\key",
+            "/etc/passwd",
+            ".",
+            "..",
+            "bad\0key",
+            cross_platform_abs.as_str(),
+        ];
+
+        for bad_filename in invalid_generate_filenames {
+            let gen_res = generate_ssh_key(
+                "ed25519".to_string(),
+                None,
+                Some(bad_filename.to_string()),
+                None,
+            )
+            .await;
+            assert!(
+                matches!(gen_res, Err(GitdudaError::InvalidPath(_))),
+                "generate_ssh_key should reject filename {:?}, got {:?}",
+                bad_filename,
+                gen_res
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_resolve_ssh_key_paths_rejects_symlink_outside_ssh_dir() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let ssh_dir = temp_dir.path().join("ssh");
+        let outside_dir = temp_dir.path().join("outside");
+        fs::create_dir_all(&ssh_dir).expect("create ssh dir");
+        fs::create_dir_all(&outside_dir).expect("create outside dir");
+
+        let outside_private = outside_dir.join("secret_key");
+        fs::write(&outside_private, "SECRET").expect("write outside private");
+        std::os::unix::fs::symlink(&outside_private, ssh_dir.join("evil_key"))
+            .expect("create private symlink");
+
+        let private_res = resolve_ssh_key_paths(&ssh_dir, "evil_key");
+        assert!(
+            matches!(private_res, Err(GitdudaError::InvalidPath(_))),
+            "expected symlink escape on private key to be rejected, got {:?}",
+            private_res
+        );
+
+        let outside_public = outside_dir.join("secret_key.pub");
+        fs::write(&outside_public, "PUBLIC").expect("write outside public");
+        std::os::unix::fs::symlink(&outside_public, ssh_dir.join("evil_pub_key.pub"))
+            .expect("create public symlink");
+
+        let public_res = resolve_ssh_key_paths(&ssh_dir, "evil_pub_key");
+        assert!(
+            matches!(public_res, Err(GitdudaError::InvalidPath(_))),
+            "expected symlink escape on public key to be rejected, got {:?}",
+            public_res
+        );
+    }
 }
