@@ -5,7 +5,7 @@ import { customElement, query, state } from 'lit/decorators.js'
 import { MENU_ACTION_EVENT, resolveMenuAction, shouldSuppressMenuAction, startAcceleratorWatch, syncAppMenu, type MenuShellHandlers } from './services/app-menu.service.ts'
 import { keyboardService, registerDefaultShortcuts } from './services/keyboard.service.ts'
 import * as watcherService from './services/watcher.service.ts'
-import { dialogs, dialogStore, type ConflictDialogContext } from './stores/dialog.store.ts'
+import { dialogs, dialogStore, type ConflictDialogContext, type ProfileManagerContext } from './stores/dialog.store.ts'
 import { repositoryStore, uiStore, type OpenRepository } from './stores/index.ts'
 import { buttonStyles, sharedStyles } from './styles/shared-styles.ts'
 import { loggers } from './utils/logger.ts'
@@ -56,6 +56,7 @@ import './components/dialogs/gn-worktree-dialog.ts'
 import './components/dialogs/gn-lfs-dialog.ts'
 import './components/dialogs/gn-gpg-dialog.ts'
 import './components/dialogs/gn-ssh-dialog.ts'
+import './components/dialogs/gn-system-accounts-dialog.ts'
 import './components/dialogs/gn-repo-auth-dialog.ts'
 import './components/dialogs/gn-config-dialog.ts'
 import './components/dialogs/gn-gitignore-dialog.ts'
@@ -105,6 +106,7 @@ import type { GnRemoteDialog } from './components/dialogs/gn-remote-dialog.ts'
 import type { GnRepositoryHealthDialog } from './components/dialogs/gn-repository-health-dialog.ts'
 import type { SearchDialogMode } from './components/dialogs/gn-search-dialog.ts'
 import type { SettingsSection } from './components/dialogs/gn-settings-dialog.ts'
+import type { ImportToProfilesDetail } from './components/dialogs/gn-system-accounts-dialog.ts'
 import { evictGraphCache, type CommitSelectedEvent, type GnGraphCanvas, type HistoryScope } from './components/graph/gn-graph-canvas.ts'
 import type { SearchFilter } from './components/toolbar/gn-search-bar.ts'
 import { buildPaletteCommands, type PaletteCommandHost } from './palette-commands.ts'
@@ -2116,6 +2118,11 @@ export class AppShell extends LitElement {
   /** Which view the Profile Manager should open to. */
   private get profileManagerView(): '' | 'accounts' {
     return dialogs.context('profileManager')?.initialView ?? ''
+  }
+
+  /** Optional prefilled account suggestion from System Git Accounts. */
+  private get profileManagerSuggestedAccount(): ProfileManagerContext['suggestedAccount'] | null {
+    return dialogs.context('profileManager')?.suggestedAccount ?? null
   }
 
   // Reset the conflict-dialog completion semantics to defaults so a value set by a
@@ -5495,6 +5502,25 @@ export class AppShell extends LitElement {
     }
   }
 
+  private handleImportSystemAccountToProfiles(e: CustomEvent<ImportToProfilesDetail>): void {
+    const detail = e.detail
+    if (!detail) return
+    dialogs.close('systemAccounts')
+    dialogs.setContext('profileManager', {
+      initialView: 'accounts',
+      suggestedAccount: {
+        integrationType: detail.integrationType,
+        host: detail.host,
+        username: detail.username,
+      },
+    })
+    if (dialogs.isOpen('profileManager')) {
+      this.profileManagerDialog?.showAccountsView(true)
+    } else {
+      dialogs.open('profileManager')
+    }
+  }
+
   // The profile manager closed. If it was opened via "Manage Accounts" from a
   // provider dialog AND the user closed out OF the Accounts view (i.e. they backed
   // out of account management rather than navigating off to edit profiles),
@@ -7592,6 +7618,14 @@ export class AppShell extends LitElement {
         }}
       ></gn-ssh-dialog>
 
+      <gn-system-accounts-dialog
+        ?open=${dialogs.isOpen('systemAccounts')}
+        @close=${() => {
+          dialogs.close('systemAccounts')
+        }}
+        @import-to-profiles=${this.handleImportSystemAccountToProfiles}
+      ></gn-system-accounts-dialog>
+
       <gn-repo-auth-dialog
         ?open=${dialogs.isOpen('repoAuth')}
         @close=${() => {
@@ -7688,7 +7722,14 @@ export class AppShell extends LitElement {
         ?demoted=${this.profileManagerDemoted}
         .repoPath=${this.activeRepository?.repository.path ?? ''}
         .initialView=${this.profileManagerView}
+        .suggestedAccount=${this.profileManagerSuggestedAccount}
         @close=${this.handleProfileManagerClose}
+        @clear-suggested-account=${() => {
+          const ctx = dialogs.context('profileManager')
+          if (ctx?.suggestedAccount) {
+            dialogs.setContext('profileManager', { initialView: ctx.initialView })
+          }
+        }}
         @open-github=${(e: CustomEvent<IntegrationOpenContext>) => this.handleOpenIntegrationFromManager('github', e)}
         @open-gitlab=${(e: CustomEvent<IntegrationOpenContext>) => this.handleOpenIntegrationFromManager('gitlab', e)}
         @open-bitbucket=${(e: CustomEvent<IntegrationOpenContext>) => this.handleOpenIntegrationFromManager('bitbucket', e)}

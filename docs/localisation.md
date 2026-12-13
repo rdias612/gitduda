@@ -23,6 +23,7 @@ call site is here, and nothing else in `src/` has one.
   renders (section titles, setting names and descriptions, options, buttons,
   status text) plus the language picker's own error toast.
 - `src/components/dialogs/gn-ssh-dialog.ts` — SSH key management tabs, key generation, connection testing, confirmations, and status banners.
+- `src/components/dialogs/gn-system-accounts-dialog.ts` — system Git CLI accounts, device-flow and PAT sign-in, Git HTTPS credentials management, and error/confirmation messages.
 - `src/components/dialogs/gn-sync-refs-dialog.ts` — branch and tag sync
   previews, risk warnings, and confirmation controls.
 - `src/components/dialogs/gn-tag-delete-dialog.ts` — local and remote tag deletion confirmations.

@@ -2913,6 +2913,322 @@ Excluir esta chave limpará automaticamente essas referências de chave SSH dos 
   <source>System Git Accounts</source>
   <target>Contas Git do sistema</target>
 </trans-unit>
+<trans-unit id="s25d21fb2059c59a6">
+  <source>Failed to subscribe to CLI login events</source>
+  <target>Falha ao assinar os eventos de login da CLI</target>
+</trans-unit>
+<trans-unit id="s627f911d8374b1cf">
+  <source>Complete sign-in in your browser</source>
+  <target>Conclua o login no navegador</target>
+</trans-unit>
+<trans-unit id="seca69eb1bdc4e989">
+  <source>CLI account authenticated</source>
+  <target>Conta da CLI autenticada</target>
+</trans-unit>
+<trans-unit id="s427cd22d90990edc">
+  <source>CLI authentication failed</source>
+  <target>Falha na autenticação da CLI</target>
+</trans-unit>
+<trans-unit id="s15588ba24e513a74">
+  <source>Failed to detect system Git CLIs</source>
+  <target>Falha ao detectar as CLIs Git do sistema</target>
+</trans-unit>
+<trans-unit id="sfbecdeddda86874e">
+  <source>Failed to inspect Git HTTPS credentials</source>
+  <target>Falha ao inspecionar as credenciais HTTPS do Git</target>
+</trans-unit>
+<trans-unit id="sd02596134a71c44b">
+  <source>CLI login cancelled</source>
+  <target>Login da CLI cancelado</target>
+</trans-unit>
+<trans-unit id="s5163da7de07a28da">
+  <source>Failed to cancel CLI login</source>
+  <target>Falha ao cancelar o login da CLI</target>
+</trans-unit>
+<trans-unit id="s33c5e6a1eb417194">
+  <source>Failed to start browser login</source>
+  <target>Falha ao iniciar o login pelo navegador</target>
+</trans-unit>
+<trans-unit id="s9940429aa9c5d5b3">
+  <source>Waiting for verification code...</source>
+  <target>Aguardando código de verificação...</target>
+</trans-unit>
+<trans-unit id="scc5b2f3a95c5b995">
+  <source>Personal access token is required</source>
+  <target>O token de acesso pessoal é obrigatório</target>
+</trans-unit>
+<trans-unit id="sfcd4b53fcff38f3f">
+  <source>Failed to authenticate with token</source>
+  <target>Falha ao autenticar com o token</target>
+</trans-unit>
+<trans-unit id="s7906a7256fafee1a">
+  <source>Failed to copy code to clipboard</source>
+  <target>Falha ao copiar o código para a área de transferência</target>
+</trans-unit>
+<trans-unit id="sf911d3afea23ee78">
+  <source>Switched active account to @<x id="0" equiv-text="${account.username}"/></source>
+  <target>Conta ativa alterada para @<x id="0" equiv-text="${account.username}"/></target>
+</trans-unit>
+<trans-unit id="s630a5c190685010c">
+  <source>Failed to switch active account</source>
+  <target>Falha ao alternar a conta ativa</target>
+</trans-unit>
+<trans-unit id="s60db0b3bdea6f47a">
+  <source>Log out account</source>
+  <target>Deslogar conta</target>
+</trans-unit>
+<trans-unit id="s19d9537944b163b6">
+  <source>Are you sure you want to log out @<x id="0" equiv-text="${account.username}"/> from <x id="1" equiv-text="${account.host}"/>?</source>
+  <target>Tem certeza de que deseja deslogar @<x id="0" equiv-text="${account.username}"/> de <x id="1" equiv-text="${account.host}"/>?</target>
+</trans-unit>
+<trans-unit id="s981ab4abefe1005f">
+  <source>Logged out @<x id="0" equiv-text="${account.username}"/></source>
+  <target>Conta @<x id="0" equiv-text="${account.username}"/> deslogada</target>
+</trans-unit>
+<trans-unit id="s0109b753a0bcddfc">
+  <source>Failed to log out account</source>
+  <target>Falha ao deslogar a conta</target>
+</trans-unit>
+<trans-unit id="sbdeb7b1706dab7cc">
+  <source>Enter a host name to inspect</source>
+  <target>Informe um nome de host para inspecionar</target>
+</trans-unit>
+<trans-unit id="s3dd5f6079d61560f">
+  <source>Failed to inspect host credentials</source>
+  <target>Falha ao inspecionar as credenciais do host</target>
+</trans-unit>
+<trans-unit id="saf04b8f7ccf38d06">
+  <source>Username and token or password are required</source>
+  <target>Usuário e token ou senha são obrigatórios</target>
+</trans-unit>
+<trans-unit id="s28c747803f122808">
+  <source>Saved credential for <x id="0" equiv-text="${savedHost}"/></source>
+  <target>Credencial salva para <x id="0" equiv-text="${savedHost}"/></target>
+</trans-unit>
+<trans-unit id="s6cd7fc18781ac64b">
+  <source>Failed to save credential</source>
+  <target>Falha ao salvar a credencial</target>
+</trans-unit>
+<trans-unit id="s2136ea7515cb1786">
+  <source>Erase credential</source>
+  <target>Apagar credencial</target>
+</trans-unit>
+<trans-unit id="sbe634a76378b1039">
+  <source>Are you sure you want to erase the saved HTTPS credential for <x id="0" equiv-text="${entry.host}"/>?</source>
+  <target>Tem certeza de que deseja apagar a credencial HTTPS salva para <x id="0" equiv-text="${entry.host}"/>?</target>
+</trans-unit>
+<trans-unit id="s5262ca45a60cbf9d">
+  <source>Erased credential for <x id="0" equiv-text="${entry.host}"/></source>
+  <target>Credencial apagada para <x id="0" equiv-text="${entry.host}"/></target>
+</trans-unit>
+<trans-unit id="s4cacef67437eb08c">
+  <source>Failed to erase credential</source>
+  <target>Falha ao apagar a credencial</target>
+</trans-unit>
+<trans-unit id="s1237fa964636ad1d">
+  <source>Add <x id="0" equiv-text="${status.info.displayName}"/> account</source>
+  <target>Adicionar conta <x id="0" equiv-text="${status.info.displayName}"/></target>
+</trans-unit>
+<trans-unit id="s7ccc013f41f0a2c2">
+  <source>Authentication method</source>
+  <target>Método de autenticação</target>
+</trans-unit>
+<trans-unit id="sc45a9b990d77fb4e">
+  <source>Web / Device Flow</source>
+  <target>Web / Device Flow</target>
+</trans-unit>
+<trans-unit id="sbbcaa00115e89d16">
+  <source>Token (PAT)</source>
+  <target>Token (PAT)</target>
+</trans-unit>
+<trans-unit id="s2c1735a040556a99">
+  <source>Git protocol</source>
+  <target>Protocolo Git</target>
+</trans-unit>
+<trans-unit id="scd998b6036effb1d">
+  <source>Waiting for browser authentication...</source>
+  <target>Aguardando autenticação no navegador...</target>
+</trans-unit>
+<trans-unit id="sdb3429c2c35c3d4f">
+  <source>One-time verification code</source>
+  <target>Código de verificação único</target>
+</trans-unit>
+<trans-unit id="s4f013b4c82c08809">
+  <source>Copy code</source>
+  <target>Copiar código</target>
+</trans-unit>
+<trans-unit id="s0c3c44614ebf59e7">
+  <source>Open verification page</source>
+  <target>Abrir página de verificação</target>
+</trans-unit>
+<trans-unit id="s3da24aad24d7bfe8">
+  <source>Start Web Login</source>
+  <target>Iniciar login na Web</target>
+</trans-unit>
+<trans-unit id="s6f636597989682b4">
+  <source>Personal Access Token</source>
+  <target>Personal Access Token</target>
+</trans-unit>
+<trans-unit id="sd4834a205d67ccdf">
+  <source>Signing in...</source>
+  <target>Entrando...</target>
+</trans-unit>
+<trans-unit id="se71bd986ec0054cc">
+  <source>Sign in with token</source>
+  <target>Entrar com token</target>
+</trans-unit>
+<trans-unit id="sa45a194b58837e4f">
+  <source>Active</source>
+  <target>Ativa</target>
+</trans-unit>
+<trans-unit id="s51693b181594f130">
+  <source>Invalid</source>
+  <target>Inválida</target>
+</trans-unit>
+<trans-unit id="sf683f86d0fe4adab">
+  <source>Switching...</source>
+  <target>Alternando...</target>
+</trans-unit>
+<trans-unit id="s87b2e690c10a889b">
+  <source>Set active</source>
+  <target>Definir ativa</target>
+</trans-unit>
+<trans-unit id="s5bad1074e8e66eed">
+  <source>Import to Profiles &amp; Accounts</source>
+  <target>Importar para Perfis e contas</target>
+</trans-unit>
+<trans-unit id="sd28cb63e5f0d10ac">
+  <source>Logging out...</source>
+  <target>Deslogando...</target>
+</trans-unit>
+<trans-unit id="sb64127e4e4f0b575">
+  <source>Log out</source>
+  <target>Deslogar</target>
+</trans-unit>
+<trans-unit id="s6157fa2ca699525b">
+  <source>Protocol: <x id="0" equiv-text="${account.gitProtocol}"/></source>
+  <target>Protocolo: <x id="0" equiv-text="${account.gitProtocol}"/></target>
+</trans-unit>
+<trans-unit id="s901abd3b513c2324">
+  <source>Source: <x id="0" equiv-text="${account.tokenSource}"/></source>
+  <target>Origem: <x id="0" equiv-text="${account.tokenSource}"/></target>
+</trans-unit>
+<trans-unit id="s6e38afe8e8fab434">
+  <source>This account credential is invalid or expired.</source>
+  <target>A credencial desta conta é inválida ou expirou.</target>
+</trans-unit>
+<trans-unit id="s9a11da2be3993dd3">
+  <source>Add account</source>
+  <target>Adicionar conta</target>
+</trans-unit>
+<trans-unit id="s3a37f60663882e3b">
+  <source><x id="0" equiv-text="${status.info.displayName}"/> (<x id="1" equiv-text="${status.info.cliName}"/>) is not installed.</source>
+  <target><x id="0" equiv-text="${status.info.displayName}"/> (<x id="1" equiv-text="${status.info.cliName}"/>) não está instalado.</target>
+</trans-unit>
+<trans-unit id="s231e238323bc552b">
+  <source>Install the CLI on your system to manage its authenticated accounts from Gitduda.</source>
+  <target>Instale a CLI no sistema para gerenciar suas contas autenticadas pelo Gitduda.</target>
+</trans-unit>
+<trans-unit id="s0ffd914c00fc957a">
+  <source>Install <x id="0" equiv-text="${status.info.cliName}"/></source>
+  <target>Instalar <x id="0" equiv-text="${status.info.cliName}"/></target>
+</trans-unit>
+<trans-unit id="sc0c8035281ee7caf">
+  <source>Check again</source>
+  <target>Verificar novamente</target>
+</trans-unit>
+<trans-unit id="s8755983ed49e1f42">
+  <source>No authenticated accounts found in <x id="0" equiv-text="${status.info.cliName}"/>.</source>
+  <target>Nenhuma conta autenticada encontrada em <x id="0" equiv-text="${status.info.cliName}"/>.</target>
+</trans-unit>
+<trans-unit id="s787cc9babe2cbf40">
+  <source>Blocked / Error</source>
+  <target>Bloqueado / Erro</target>
+</trans-unit>
+<trans-unit id="s090bea07b5a40733">
+  <source>@<x id="0" equiv-text="${entry.username}"/></source>
+  <target>@<x id="0" equiv-text="${entry.username}"/></target>
+</trans-unit>
+<trans-unit id="s44fa1773e1e78784">
+  <source>Saved</source>
+  <target>Salva</target>
+</trans-unit>
+<trans-unit id="sfc49196a6772a56b">
+  <source>No credential</source>
+  <target>Sem credencial</target>
+</trans-unit>
+<trans-unit id="s8b0432eecbd8b034">
+  <source>Update</source>
+  <target>Atualizar</target>
+</trans-unit>
+<trans-unit id="sc095138c1fc9868c">
+  <source>Erasing...</source>
+  <target>Apagando...</target>
+</trans-unit>
+<trans-unit id="s02014a4443a02bd5">
+  <source>Erase</source>
+  <target>Apagar</target>
+</trans-unit>
+<trans-unit id="s03f42eea72154959">
+  <source>Username</source>
+  <target>Usuário</target>
+</trans-unit>
+<trans-unit id="se5d2a1140623bbec">
+  <source>Token or password</source>
+  <target>Token ou senha</target>
+</trans-unit>
+<trans-unit id="sc977b94a7b840699">
+  <source>Save credential</source>
+  <target>Salvar credencial</target>
+</trans-unit>
+<trans-unit id="s323a5aa142f481e4">
+  <source>Git HTTPS Credentials</source>
+  <target>Credenciais HTTPS (Git)</target>
+</trans-unit>
+<trans-unit id="se70e2f2d2fffba54">
+  <source>Inspecting Git HTTPS credentials...</source>
+  <target>Inspecionando credenciais HTTPS do Git...</target>
+</trans-unit>
+<trans-unit id="sd1b3928ace9791d1">
+  <source>Credential helpers:</source>
+  <target>Helpers de credencial:</target>
+</trans-unit>
+<trans-unit id="s898629892a9e4651">
+  <source>None configured</source>
+  <target>Nenhum configurado</target>
+</trans-unit>
+<trans-unit id="sd90210f6b417f12b">
+  <source>Git Credential Manager:</source>
+  <target>Git Credential Manager:</target>
+</trans-unit>
+<trans-unit id="se1dbfdb0dfdc7089">
+  <source>Available (<x id="0" equiv-text="${overview.gcmVersion}"/>)</source>
+  <target>Disponível (<x id="0" equiv-text="${overview.gcmVersion}"/>)</target>
+</trans-unit>
+<trans-unit id="sd158a5fc0f062f18">
+  <source>Available</source>
+  <target>Disponível</target>
+</trans-unit>
+<trans-unit id="se91191dff3b3dd50">
+  <source>Not detected</source>
+  <target>Não detectado</target>
+</trans-unit>
+<trans-unit id="s3339577793d82fe2">
+  <source>Inspect or manage another host</source>
+  <target>Consultar ou gerenciar outro host</target>
+</trans-unit>
+<trans-unit id="sa2b9043dc78151a5">
+  <source>Inspecting...</source>
+  <target>Consultando...</target>
+</trans-unit>
+<trans-unit id="se877235ec99ce697">
+  <source>Inspect</source>
+  <target>Consultar</target>
+</trans-unit>
+<trans-unit id="s26e41f696f79b2fc">
+  <source>Detecting system Git CLIs...</source>
+  <target>Detectando CLIs Git do sistema...</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

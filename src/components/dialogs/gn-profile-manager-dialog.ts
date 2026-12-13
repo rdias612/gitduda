@@ -13,6 +13,7 @@ import { showToast } from '../../services/notification.service.ts'
 import * as unifiedProfileService from '../../services/unified-profile.service.ts'
 import type { RegisteredRepositoryAuthSummary } from '../../services/unified-profile.service.ts'
 import { repositoryStore, type RecentRepository } from '../../stores/repository.store.ts'
+import type { ProfileManagerContext } from '../../stores/dialog.store.ts'
 import { unifiedProfileStore, type AccountConnectionStatus, type ConnectionStatus } from '../../stores/unified-profile.store.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import {
@@ -661,6 +662,39 @@ export class GnProfileManagerDialog extends LitElement {
         background: var(--color-warning);
         color: white;
       }
+
+      .suggested-account-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--spacing-sm);
+        flex-wrap: wrap;
+        padding: var(--spacing-sm) var(--spacing-md);
+        margin-bottom: var(--spacing-md);
+        background: var(--color-accent-bg);
+        border: 1px solid var(--color-accent);
+        border-radius: var(--radius-md);
+      }
+
+      .suggested-account-info {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-sm);
+        min-width: 0;
+        flex: 1;
+      }
+
+      .suggested-account-text {
+        font-size: var(--font-size-sm);
+        color: var(--color-text-primary);
+      }
+
+      .suggested-account-actions {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-xs);
+        flex-shrink: 0;
+      }
     `,
   ]
 
@@ -680,6 +714,8 @@ export class GnProfileManagerDialog extends LitElement {
    * list. Cleared by the host on close.
    */
   @property({ type: String }) initialView: '' | 'accounts' = ''
+  /** Optional prefilled suggestion when bridged from System Git Accounts. */
+  @property({ type: Object }) suggestedAccount: ProfileManagerContext['suggestedAccount'] | null = null
 
   @state() private viewMode: ViewMode = 'list'
   @state() private profiles: UnifiedProfile[] = []
@@ -946,6 +982,7 @@ export class GnProfileManagerDialog extends LitElement {
     // Drop any in-flight "connect a new account" snapshot so it can't auto-attach
     // to an unrelated profile the next time the dialog is revealed.
     this.accountIdsBeforeConnect = new Set()
+    this.suggestedAccount = null
     this.dispatchEvent(new CustomEvent('close', { detail: { fromView } }))
   }
 
@@ -1013,12 +1050,14 @@ export class GnProfileManagerDialog extends LitElement {
         break
       case 'accounts':
         if (this.accountsReturnView) {
+          this.clearSuggestedAccount()
           this.viewMode = this.accountsReturnView
           this.accountsReturnView = null
           this.dispatchEvent(new CustomEvent('request-restore-provider', { bubbles: true, composed: true }))
         } else if (this.initialView === 'accounts') {
           this.handleClose()
         } else {
+          this.clearSuggestedAccount()
           this.viewMode = 'list'
         }
         break
@@ -2095,12 +2134,44 @@ export class GnProfileManagerDialog extends LitElement {
    * Accounts" action — independent of editing any profile, so orphan accounts
    * (attached to no profile) are manageable here.
    */
+  private clearSuggestedAccount(): void {
+    if (!this.suggestedAccount) return
+    this.suggestedAccount = null
+    this.dispatchEvent(new CustomEvent('clear-suggested-account', { bubbles: true, composed: true }))
+  }
+
   private renderAccountsManager() {
     const accounts = this.getGlobalAccounts()
+    const suggested = this.suggestedAccount
 
     return html`
       <div class="form-content">
         <div class="form-section">
+          ${
+            suggested
+              ? html`
+                  <div class="suggested-account-banner" data-testid="suggested-account-banner">
+                    <div class="suggested-account-info">
+                      ${this.renderAccountIcon(suggested.integrationType)}
+                      <div>
+                        <div class="suggested-account-text">
+                          Ready to connect <strong>@${suggested.username}</strong> on <strong>${suggested.host}</strong>
+                        </div>
+                        <div class="account-detail">
+                          Connect this ${INTEGRATION_TYPE_NAMES[suggested.integrationType]} account to use it in Profiles &amp; Accounts.
+                        </div>
+                      </div>
+                    </div>
+                    <div class="suggested-account-actions">
+                      <button class="btn btn-primary btn-sm" @click=${() => this.dispatchIntegrationOpen(suggested.integrationType)}>
+                        Connect ${INTEGRATION_TYPE_NAMES[suggested.integrationType]}
+                      </button>
+                      <button class="btn btn-secondary btn-sm" @click=${() => this.clearSuggestedAccount()}>Dismiss</button>
+                    </div>
+                  </div>
+                `
+              : nothing
+          }
           ${accounts.length === 0 ? html` <div class="empty-accounts">No integration accounts yet. Connect one below.</div> ` : html` <div class="accounts-list">${accounts.map(account => this.renderManagedAccountItem(account))}</div> `}
           ${this.renderConnectButtons()}
         </div>
@@ -2349,8 +2420,12 @@ export class GnProfileManagerDialog extends LitElement {
     await this.loadProfiles()
 
     if (!context.attach) {
-      // Standalone "connect a new account" — no profile to attach to. The store
-      // subscription already re-rendered the account list; nothing else to do.
+      // Standalone "connect a new account" — no profile to attach to. If it
+      // fulfilled a System Git Accounts import suggestion, clear that banner.
+      const newlyConnected = this.getGlobalAccounts().some(a => a.integrationType === context.integrationType && !this.accountIdsBeforeConnect.has(a.id))
+      if (newlyConnected && this.suggestedAccount?.integrationType === context.integrationType) {
+        this.clearSuggestedAccount()
+      }
       this.accountIdsBeforeConnect = new Set()
       return
     }
