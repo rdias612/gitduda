@@ -146,6 +146,11 @@ type ResizePanel = 'left' | 'right' | 'history' | 'history-details' | 'intersect
 
 const HISTORY_GRAPH_SIZE_KEY = 'gn-history-graph-percent'
 const HISTORY_DETAILS_WIDTH_KEY = 'gn-history-details-width'
+const TERMINAL_PANEL_HEIGHT_KEY = 'gn-terminal-panel-height'
+const TERMINAL_PANEL_DEFAULT_HEIGHT = 280
+const TERMINAL_PANEL_MIN_HEIGHT = 120
+const TERMINAL_PANEL_MAX_RATIO = 0.8
+const TERMINAL_HANDLE_STEP = 16
 const HISTORY_GRAPH_DEFAULT = 54
 const HISTORY_GRAPH_MIN = 12.5
 const HISTORY_GRAPH_MAX = 80
@@ -751,6 +756,7 @@ export class AppShell extends LitElement {
 
       .terminal-panel-container {
         height: min(280px, 32%);
+        max-height: 80vh;
         flex-shrink: 0;
         border-top: 1px solid var(--color-border);
         display: flex;
@@ -1351,6 +1357,7 @@ export class AppShell extends LitElement {
   @state() private globalLoading = false
 
   // Resize state
+  @state() private terminalPanelHeight: number | null = null
   private resizing: ResizePanel | null = null
   private resizeStartX = 0
   private resizeStartY = 0
@@ -2577,6 +2584,8 @@ export class AppShell extends LitElement {
 
     // Load vim mode from keyboard service
     this.vimMode = keyboardService.isVimMode()
+
+    this.terminalPanelHeight = this.loadTerminalPanelHeight()
 
     // Set up remote operation event listeners (for auto-fetch notifications)
     gitService.setupRemoteOperationListeners()
@@ -5081,6 +5090,37 @@ export class AppShell extends LitElement {
     }
   }
 
+  private loadTerminalPanelHeight(): number | null {
+    try {
+      const saved = Number(localStorage.getItem(TERMINAL_PANEL_HEIGHT_KEY))
+      if (Number.isFinite(saved) && saved > 0) return saved
+    } catch {
+      // Ignore storage access errors
+    }
+    return null
+  }
+
+  private saveTerminalPanelHeight(height: number | null): void {
+    try {
+      if (height === null) {
+        localStorage.removeItem(TERMINAL_PANEL_HEIGHT_KEY)
+      } else {
+        localStorage.setItem(TERMINAL_PANEL_HEIGHT_KEY, String(height))
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+
+  private clampTerminalPanelHeight(height: number): number {
+    return Math.max(TERMINAL_PANEL_MIN_HEIGHT, Math.min(Math.round(height), Math.round(window.innerHeight * TERMINAL_PANEL_MAX_RATIO)))
+  }
+
+  private setTerminalPanelHeight(height: number | null): void {
+    this.terminalPanelHeight = height
+    this.saveTerminalPanelHeight(height)
+  }
+
   private handleHistoryDividerKeyDown(e: KeyboardEvent): void {
     switch (e.key) {
       case 'ArrowUp':
@@ -6959,7 +6999,7 @@ export class AppShell extends LitElement {
                   ${
                     dialogs.isOpen('terminalPanel')
                       ? html`
-                          <div class="terminal-panel-container">
+                          <div id="terminal-panel-container" class="terminal-panel-container" style=${this.terminalPanelHeight === null ? nothing : `height: ${this.terminalPanelHeight}px`}>
                             <gn-terminal-panel
                               .repositoryPath=${this.activeRepository.repository.path}
                               @close=${() => {
