@@ -417,6 +417,27 @@ describe('app-shell remote-operation feedback', () => {
         'and does not tell the user to do the thing that undoes their amend',
       ).to.equal(false)
     })
+
+    it('a server policy refusal (VS403702) on an ahead-only branch does not suggest Pull Now', async () => {
+      failures['push'] = {
+        code: 'PUSH_REJECTED_BY_SERVER',
+        message: "Git error: refs/heads/main: VS403702: The push was rejected because one or more commits contain author email 'dev@personal.com' which does not match the policy-specified patterns.",
+      }
+      repositoryStore.getState().addRepository(mockRepo('/repo/one', 'one'))
+      repositoryStore.getState().updateRepoData('/repo/one', {
+        remotes: [{ name: 'origin', url: 'https://dev.azure.com/org/proj/_git/repo', pushUrl: null }],
+        currentBranch: { name: 'main', shorthand: 'main', isHead: true, isRemote: false, upstream: 'origin/main', targetOid: 'abc', isStale: false, aheadBehind: { ahead: 1, behind: 0 } },
+      } as any)
+      const el = shellOnRepo()
+
+      await (el as any).handlePush()
+
+      const toasts = uiStore.getState().toasts
+      expect(toasts.length, 'the policy refusal is reported').to.be.greaterThan(0)
+      expect(toasts.some(t => t.message.includes('VS403702') && t.message.includes('git commit --amend --reset-author'))).to.equal(true)
+      expect(toasts.some(t => t.action?.label === 'Pull Now')).to.equal(false)
+      expect(toasts.some(t => /pull/i.test(t.message))).to.equal(false)
+    })
   })
 
   describe('force push', () => {

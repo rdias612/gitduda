@@ -52,6 +52,79 @@ export function getGitHubWorkflowPushSuggestion(errorMessage: string, context?: 
   return null
 }
 
+function isServerPushRefusal(msg: string, context?: ErrorContext): boolean {
+  if (msg.includes('non-fastforwardable') || msg.includes('not present locally') || /non-fast-?forward/.test(msg) || msg.includes('fetch first')) {
+    return false
+  }
+
+  return context?.errorCode === 'PUSH_REJECTED_BY_SERVER' || /policy-specified patterns/.test(msg) || /\bvs\d{4,6}\b/.test(msg) || /remote unpack failed/.test(msg) || /pre-receive hook declined/.test(msg) || /\[remote rejected\]/.test(msg)
+}
+
+function extractServerRefusalReason(errorMessage: string): string {
+  const originalTrimmed = errorMessage.trim()
+  if (!originalTrimmed) return ''
+
+  const withoutPrefix = originalTrimmed.replace(/^(?:(?:git error|git push failed):\s*)+/i, '').replace(/^refs\/[^\s:]+:\s*/i, '')
+
+  const normalizedLines = withoutPrefix.replace(/\s+(?=(?:To\s+(?:https?:\/\/|ssh:\/\/|git@|\/|\S+\.git\b)|!\s*\[remote rejected\]|error:\s*failed to push some refs to\b))/g, '\n').split(/\r?\n/)
+
+  const serverLines: string[] = []
+  const rejectedReasons: string[] = []
+
+  const addUnique = (target: string[], candidate: string): void => {
+    const trimmed = candidate.trim()
+    if (!trimmed) return
+    const lower = trimmed.toLowerCase()
+    if (!target.some(existing => existing.toLowerCase() === lower)) {
+      target.push(trimmed)
+    }
+  }
+
+  for (const rawLine of normalizedLines) {
+    const line = rawLine.trim()
+    if (!line) continue
+    if (/^To\s+\S+$/.test(line)) continue
+    if (/^error:\s*failed to push some refs to\b/i.test(line)) continue
+
+    const withoutRemote = line.replace(/^remote:\s*/i, '').trim()
+    if (!withoutRemote) continue
+
+    const rejectedMatch = withoutRemote.match(/^!?\s*\[remote rejected\]\s+[^()]*\((.+)\)\s*$/i)
+    if (rejectedMatch) {
+      addUnique(rejectedReasons, rejectedMatch[1])
+      continue
+    }
+
+    addUnique(serverLines, withoutRemote)
+  }
+
+  const combined = [...serverLines]
+  for (const reason of rejectedReasons) {
+    const lowerReason = reason.toLowerCase()
+    if (!combined.some(existing => existing.toLowerCase().includes(lowerReason))) {
+      combined.push(reason)
+    }
+  }
+
+  return combined.length > 0 ? combined.join(' ') : originalTrimmed
+}
+
+function buildServerPushRefusalSuggestion(errorMessage: string): ErrorSuggestion {
+  const reason = extractServerRefusalReason(errorMessage)
+  const formattedReason = /[.!?]$/.test(reason) ? reason : `${reason}.`
+  const lower = `${errorMessage}\n${reason}`.toLowerCase()
+
+  if (lower.includes('author email') || lower.includes('committer email') || lower.includes('policy-specified patterns') || lower.includes('vs403702')) {
+    return {
+      message: `Push rejected by server policy: ${formattedReason} Update the commit author with an approved email (e.g., git commit --amend --reset-author) and try pushing again.`,
+    }
+  }
+
+  return {
+    message: `Push rejected by the server: ${formattedReason} Pulling will not resolve this; check the server message or branch policies before trying again.`,
+  }
+}
+
 /**
  * Match a Git error message to a user-friendly suggestion with optional action.
  * Returns null if no suggestion matches.
@@ -140,7 +213,11 @@ export function getErrorSuggestion(errorMessage: string, context?: ErrorContext)
     }
   }
 
-  if (msg.includes('not present locally') || /non-fast-?forward/.test(msg) || (msg.includes('rejected') && context?.operation === 'push')) {
+  if (isServerPushRefusal(msg, context)) {
+    return buildServerPushRefusalSuggestion(errorMessage)
+  }
+
+  if (msg.includes('not present locally') || /non-fast-?forward/.test(msg) || msg.includes('fetch first') || /tip of your current branch is behind/.test(msg) || msg.includes('updates were rejected')) {
     return {
       message: 'Remote has newer changes. Pull before pushing.',
       action: {
