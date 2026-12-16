@@ -2909,6 +2909,14 @@ Excluir esta chave limpará automaticamente essas referências de chave SSH dos 
   <source>Display the commit hash column in the commit graph by default</source>
   <target>Exibir a coluna do hash do commit no grafo de commits por padrão</target>
 </trans-unit>
+<trans-unit id="sb9ca5f889e8375ed">
+  <source>Resize terminal panel</source>
+  <target>Redimensionar painel do terminal</target>
+</trans-unit>
+<trans-unit id="s9949d1e8c3e9dafe">
+  <source>Drag to resize the terminal panel (double-click to reset)</source>
+  <target>Arraste para redimensionar o painel do terminal (clique duas vezes para restaurar)</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

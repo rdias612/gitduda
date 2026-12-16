@@ -2909,6 +2909,14 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
   <source>Display the commit hash column in the commit graph by default</source>
   <target>Mostrar la columna del hash de commit en el gráfico de commits de forma predeterminada</target>
 </trans-unit>
+<trans-unit id="sb9ca5f889e8375ed">
+  <source>Resize terminal panel</source>
+  <target>Redimensionar el panel del terminal</target>
+</trans-unit>
+<trans-unit id="s9949d1e8c3e9dafe">
+  <source>Drag to resize the terminal panel (double-click to reset)</source>
+  <target>Arrastra para redimensionar el panel del terminal (doble clic para restablecer)</target>
+</trans-unit>
 </body>
 </file>
 </xliff>
