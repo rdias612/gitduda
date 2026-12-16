@@ -2880,6 +2880,138 @@ mod tests {
         );
     }
 
+    #[test]
+    fn transfer_failure_prioritizes_cancel_and_timeout_over_server_rejection() {
+        let abort = TransferAbort::default();
+        *abort.server_rejection.lock().unwrap() =
+            Some("refs/heads/main: VS403702: Commit author does not match policy".to_string());
+        let raw = || git2::Error::from_str("refs/heads/main: VS403702");
+
+        let rejected = transfer_failure(&abort, raw(), "Push operation timed out");
+        assert!(matches!(
+            &rejected,
+            GitdudaError::PushRejectedByServer(msg)
+                if msg == "refs/heads/main: VS403702: Commit author does not match policy"
+        ));
+        assert_eq!(
+            crate::error::ErrorResponse::from(rejected).code,
+            "PUSH_REJECTED_BY_SERVER"
+        );
+
+        abort
+            .timed_out
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let timed_out = transfer_failure(&abort, raw(), "Push operation timed out");
+        assert!(matches!(timed_out, GitdudaError::OperationTimeout(_)));
+
+        abort
+            .cancelled
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let cancelled = transfer_failure(&abort, raw(), "Push operation timed out");
+        assert!(matches!(cancelled, GitdudaError::OperationCancelled));
+    }
+
+    #[test]
+    fn transfer_failure_preserves_divergence_vs_remote_unpack_failed() {
+        let divergence_abort = TransferAbort::default();
+        *divergence_abort.server_rejection.lock().unwrap() =
+            Some("refs/heads/main: non-fast-forward".to_string());
+        let divergence_err = transfer_failure(
+            &divergence_abort,
+            git2::Error::from_str("refs/heads/main: non-fast-forward"),
+            "Push operation timed out",
+        );
+        assert!(
+            matches!(divergence_err, GitdudaError::Git(_)),
+            "divergence in server_rejection must keep GitdudaError::Git, got {:?}",
+            divergence_err
+        );
+
+        let empty_abort = TransferAbort::default();
+        let non_ff = transfer_failure(
+            &empty_abort,
+            git2::Error::from_str("cannot push non-fastforwardable reference"),
+            "Push operation timed out",
+        );
+        assert!(
+            matches!(non_ff, GitdudaError::Git(_)),
+            "libgit2 non-fastforwardable pre-check must remain GitdudaError::Git, got {:?}",
+            non_ff
+        );
+
+        let unpack_failed = transfer_failure(
+            &empty_abort,
+            git2::Error::from_str("remote unpack failed: error VS403702"),
+            "Push operation timed out",
+        );
+        assert!(matches!(
+            &unpack_failed,
+            GitdudaError::PushRejectedByServer(msg) if msg.contains("remote unpack failed")
+        ));
+        assert_eq!(
+            crate::error::ErrorResponse::from(unpack_failed).code,
+            "PUSH_REJECTED_BY_SERVER"
+        );
+    }
+
+    #[test]
+    fn format_push_cli_failure_distinguishes_server_rejection_from_divergence() {
+        let vs_rejection = format_push_cli_failure(
+            "To https://user:secret_tok@dev.azure.com/org/proj/_git/repo\n ! [remote rejected] main -> main (VS403702: Author email does not match policy-specified patterns)\nerror: failed to push some refs",
+            false,
+        );
+        assert!(matches!(
+            &vs_rejection,
+            GitdudaError::PushRejectedByServer(msg)
+                if msg.contains("VS403702") && !msg.contains("secret_tok")
+        ));
+        assert_eq!(
+            crate::error::ErrorResponse::from(vs_rejection).code,
+            "PUSH_REJECTED_BY_SERVER"
+        );
+
+        let hook_rejection = format_push_cli_failure(
+            "! [remote rejected] main -> main (pre-receive hook declined)",
+            false,
+        );
+        assert!(matches!(
+            hook_rejection,
+            GitdudaError::PushRejectedByServer(_)
+        ));
+
+        let unpack_rejection = format_push_cli_failure(
+            "error: remote unpack failed: unable to create temporary object directory",
+            false,
+        );
+        assert!(matches!(
+            unpack_rejection,
+            GitdudaError::PushRejectedByServer(_)
+        ));
+
+        let vs_short_code = format_push_cli_failure("VS1234", false);
+        assert!(matches!(
+            vs_short_code,
+            GitdudaError::PushRejectedByServer(_)
+        ));
+
+        for non_server_stderr in [
+            "! [rejected] main -> main (non-fast-forward)",
+            "! [rejected] main -> main (fetch first)",
+            "error: failed to push some refs (not present locally)",
+            "! [rejected] main -> main (stale info)",
+            "error: failed to push some refs to 'https://github.com/o/r.git'",
+            "VS123 is too short and VS1234567 is too long and AVS403702 has no boundary",
+        ] {
+            let err = format_push_cli_failure(non_server_stderr, false);
+            assert!(
+                matches!(err, GitdudaError::OperationFailed(_)),
+                "expected OperationFailed for {:?}, got {:?}",
+                non_server_stderr,
+                err
+            );
+        }
+    }
+
     /// A cancel that arrives while the fetch is still queued must stop it
     /// before it opens a socket. The remote here is a URL that would take a
     /// long time to fail; the test passing instantly is the assertion.

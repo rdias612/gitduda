@@ -23,9 +23,9 @@ pub(crate) use push_ops::resolve_push_remote;
 pub use push_ops::*;
 #[cfg(test)]
 use push_ops::{
-    build_push_cli_command, build_push_cli_command_with_ssh_key, poll_push_child, push_remote_url,
-    push_single_remote, push_via_cli, push_via_cli_with_ssh_key, push_via_https_fallback,
-    reap_abandoned_push, run_push_command, PushOutcome,
+    build_push_cli_command, build_push_cli_command_with_ssh_key, format_push_cli_failure,
+    poll_push_child, push_remote_url, push_single_remote, push_via_cli, push_via_cli_with_ssh_key,
+    push_via_https_fallback, reap_abandoned_push, run_push_command, PushOutcome,
 };
 
 use serde::Serialize;
@@ -159,6 +159,14 @@ fn transfer_failure(
         GitdudaError::OperationCancelled
     } else if abort.timed_out() {
         GitdudaError::OperationTimeout(timeout_message.to_string())
+    } else if let Some(reason) = abort.server_rejection() {
+        if !push_ops::is_divergence_push_rejection(&reason) {
+            GitdudaError::PushRejectedByServer(reason)
+        } else {
+            error.into()
+        }
+    } else if push_ops::is_server_push_rejection_text(error.message()) {
+        GitdudaError::PushRejectedByServer(error.to_string())
     } else {
         error.into()
     }
