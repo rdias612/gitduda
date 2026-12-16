@@ -22,6 +22,9 @@ export interface ErrorContext {
    *  retry that re-resolves the destination can land on a different remote
    *  than the attempt the user is recovering from. */
   remote?: string
+  /** Optional structured error code returned by the backend or remote
+   *  operation result (e.g., `VS403702`, `MERGE_CONFLICT`). */
+  errorCode?: string
 }
 
 function extractSshKeyPath(errorMessage: string): string | undefined {
