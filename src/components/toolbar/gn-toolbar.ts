@@ -12,7 +12,7 @@ import { embeddingIndexService } from '../../services/embedding-index.service.ts
 import { showToast } from '../../services/notification.service.ts'
 import { openRepositoryInEditor, openRepositoryInFileManager, openRepositoryInTerminal } from '../../services/open-location.service.ts'
 import { openRepositoryPath, openRepositoryPaths, reportOpenRepositoriesOutcome } from '../../services/repository-open.service.ts'
-import { openWorkspace, updateWorkspaceLastOpened } from '../../services/workspace.service.ts'
+import { updateWorkspaceLastOpened } from '../../services/workspace.service.ts'
 import { repositoryStore, workspaceStore, type OpenRepository } from '../../stores/index.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import type { Workspace, WorkspaceRepository } from '../../types/git.types.ts'
@@ -526,6 +526,10 @@ export class GnToolbar extends LitElement {
         background: var(--color-bg-hover);
       }
 
+      .tab-list-item.preview {
+        background: var(--color-bg-hover);
+      }
+
       .tab-list-item:disabled {
         opacity: 0.6;
         cursor: default;
@@ -956,11 +960,6 @@ export class GnToolbar extends LitElement {
   // a second click on a repository in the right column.
   private handleWorkspacePreviewSelect(workspace: Workspace): void {
     this.previewWorkspaceId = workspace.id
-  }
-
-  private handleWorkspaceSelect(workspace: Workspace): void {
-    this.closeTabList()
-    void openWorkspace(workspace)
   }
 
   private async handleWorkspaceRepositorySelect(repo: WorkspaceRepository): Promise<void> {
@@ -1538,8 +1537,9 @@ export class GnToolbar extends LitElement {
               this.workspaces.length
                 ? this.workspaces.map(workspace => {
                     const isActive = workspace.id === this.activeWorkspaceId
+                    const isPreview = workspace.id === this.previewWorkspaceId
                     return html`
-                      <button class="tab-list-item" aria-current=${isActive ? 'true' : nothing} ?disabled=${this.isOpeningWorkspace} title=${workspace.name} @click=${() => this.handleWorkspaceSelect(workspace)}>
+                      <button class="tab-list-item ${isPreview ? 'preview' : ''}" aria-current=${isActive ? 'true' : nothing} ?disabled=${this.isOpeningWorkspace} title=${workspace.name} @click=${() => this.handleWorkspacePreviewSelect(workspace)}>
                         ${this.renderTabListCheck(isActive)}
                         <span class="item-texts"><span class="item-name">${workspace.name}</span></span>
                       </button>
@@ -1550,23 +1550,38 @@ export class GnToolbar extends LitElement {
           </div>
         </div>
         <div class="tab-list-column" role="group" aria-labelledby="tab-list-repositories">
-          <h2 class="tab-list-heading" id="tab-list-repositories">${msg('Open repositories')}</h2>
+          <h2 class="tab-list-heading" id="tab-list-repositories">${this.previewWorkspace ? this.previewWorkspace.name : msg('Open repositories')}</h2>
           <div class="tab-list-entries">
             ${
-              this.openRepositories.length
-                ? this.openRepositories.map((repo, index) => {
-                    const isActive = index === this.activeIndex
-                    return html`
-                      <button class="tab-list-item" aria-current=${isActive ? 'true' : nothing} title=${repo.repository.path} @click=${() => this.handleTabListSelect(index)}>
-                        ${this.renderTabListCheck(isActive)}
-                        <span class="item-texts">
-                          <span class="item-name">${repo.repository.name}</span>
-                          <span class="item-path">${repo.repository.path}</span>
-                        </span>
-                      </button>
-                    `
-                  })
-                : html`<p class="tab-list-empty">${msg('No repositories open')}</p>`
+              this.previewWorkspace
+                ? this.previewWorkspace.repositories.length
+                  ? this.previewWorkspace.repositories.map(repo => {
+                      const isActive = this.openRepositories.some(open => open.repository.path === repo.path)
+                      return html`
+                        <button class="tab-list-item" aria-current=${isActive ? 'true' : nothing} ?disabled=${this.isOpeningWorkspace || this.isLoading} title=${repo.path} @click=${() => this.handleWorkspaceRepositorySelect(repo)}>
+                          ${this.renderTabListCheck(isActive)}
+                          <span class="item-texts">
+                            <span class="item-name">${repo.name}</span>
+                            <span class="item-path">${repo.path}</span>
+                          </span>
+                        </button>
+                      `
+                    })
+                  : html`<p class="tab-list-empty">${msg('No repositories in this workspace')}</p>`
+                : this.openRepositories.length
+                  ? this.openRepositories.map((repo, index) => {
+                      const isActive = index === this.activeIndex
+                      return html`
+                        <button class="tab-list-item" aria-current=${isActive ? 'true' : nothing} title=${repo.repository.path} @click=${() => this.handleTabListSelect(index)}>
+                          ${this.renderTabListCheck(isActive)}
+                          <span class="item-texts">
+                            <span class="item-name">${repo.repository.name}</span>
+                            <span class="item-path">${repo.repository.path}</span>
+                          </span>
+                        </button>
+                      `
+                    })
+                  : html`<p class="tab-list-empty">${msg('No repositories open')}</p>`
             }
           </div>
         </div>
