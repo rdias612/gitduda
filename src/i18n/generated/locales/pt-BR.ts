@@ -821,6 +821,7 @@ ${1}`,
 'sfcd8cc883a24a8f0': `Peça confirmação ao descartar alterações. A exclusão de arquivos não rastreados sempre exige confirmação.`,
 'sfd0668a2125c96ee': `Falha no teste de conexão SSH`,
 'sfd77270c3f54f664': `Saída`,
+'sfdd74b2c03984bf6': `Nenhum repositório neste workspace`,
 'sfe3a08f53522f6a2': `Nenhum repositório aberto`,
 'sfe4b1b4fa274a3f2': `Abra um repositório para configurar as ferramentas de merge e diferenças`,
     };

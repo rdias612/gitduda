@@ -2917,6 +2917,10 @@ Excluir esta chave limpará automaticamente essas referências de chave SSH dos 
   <source>Drag to resize the terminal panel (double-click to reset)</source>
   <target>Arraste para redimensionar o painel do terminal (clique duas vezes para restaurar)</target>
 </trans-unit>
+<trans-unit id="sfdd74b2c03984bf6">
+  <source>No repositories in this workspace</source>
+  <target>Nenhum repositório neste workspace</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

@@ -821,6 +821,7 @@ ${1}`,
 'sfcd8cc883a24a8f0': `Demander confirmation avant d'abandonner des modifications. La suppression de fichiers non suivis demande toujours confirmation.`,
 'sfd0668a2125c96ee': `Échec du test de connexion SSH`,
 'sfd77270c3f54f664': `Sortie`,
+'sfdd74b2c03984bf6': `Aucun dépôt dans cet espace de travail`,
 'sfe3a08f53522f6a2': `Aucun dépôt ouvert`,
 'sfe4b1b4fa274a3f2': `Ouvrez un dépôt pour configurer les outils de fusion et de comparaison`,
     };

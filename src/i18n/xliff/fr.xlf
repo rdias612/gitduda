@@ -2917,6 +2917,10 @@ La suppression de cette clé effacera automatiquement ces références de clé S
   <source>Drag to resize the terminal panel (double-click to reset)</source>
   <target>Faites glisser pour redimensionner le panneau du terminal (double-cliquez pour réinitialiser)</target>
 </trans-unit>
+<trans-unit id="sfdd74b2c03984bf6">
+  <source>No repositories in this workspace</source>
+  <target>Aucun dépôt dans cet espace de travail</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

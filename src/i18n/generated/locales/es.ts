@@ -821,6 +821,7 @@ ${1}`,
 'sfcd8cc883a24a8f0': `Pide confirmación al descartar cambios. Siempre se pide confirmación al eliminar archivos sin seguimiento.`,
 'sfd0668a2125c96ee': `Falló la prueba de conexión SSH`,
 'sfd77270c3f54f664': `Salida`,
+'sfdd74b2c03984bf6': `No hay repositorios en este espacio de trabajo`,
 'sfe3a08f53522f6a2': `Ningún repositorio abierto`,
 'sfe4b1b4fa274a3f2': `Abre un repositorio para configurar las herramientas de fusión y diferencias`,
     };

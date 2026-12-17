@@ -2917,6 +2917,10 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
   <source>Drag to resize the terminal panel (double-click to reset)</source>
   <target>Arrastra para redimensionar el panel del terminal (doble clic para restablecer)</target>
 </trans-unit>
+<trans-unit id="sfdd74b2c03984bf6">
+  <source>No repositories in this workspace</source>
+  <target>No hay repositorios en este espacio de trabajo</target>
+</trans-unit>
 </body>
 </file>
 </xliff>
