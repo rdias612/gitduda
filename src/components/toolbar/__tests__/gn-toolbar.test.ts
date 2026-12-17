@@ -4,10 +4,10 @@ import type { GnToolbar } from '../gn-toolbar.ts'
 import '../gn-toolbar.ts'
 import { runFetch, runPush } from '../../../services/remote-operations.service.ts'
 import { dialogs } from '../../../stores/dialog.store.ts'
-import { repositoryStore, uiStore } from '../../../stores/index.ts'
+import { repositoryStore, uiStore, workspaceStore } from '../../../stores/index.ts'
 import { settingsStore } from '../../../stores/settings.store.ts'
 import { collectUnhandledRejections } from '../../../test-utils/unhandled-rejections.ts'
-import type { Branch, Remote, Repository, StatusEntry } from '../../../types/git.types.ts'
+import type { Branch, Remote, Repository, StatusEntry, Workspace } from '../../../types/git.types.ts'
 import { releasePush, releaseRefOp, resetRefOpLocks, tryAcquirePush, tryAcquireRefOp } from '../../../utils/ref-lock.ts'
 
 /**
@@ -272,6 +272,174 @@ describe('gn-toolbar repository tabs', () => {
     it('is hidden when no repositories are open', async () => {
       const el = await createToolbar()
       expect(el.shadowRoot!.querySelector('.tab-list-btn')).to.not.exist
+    })
+  })
+
+  describe('workspace selector previews repositories', () => {
+    function mockWorkspace(id: string, name: string, repositories: Array<{ path: string; name: string }>): Workspace {
+      return {
+        id,
+        name,
+        description: '',
+        color: '#123456',
+        repositories,
+        createdAt: '2026-01-01T00:00:00Z',
+        lastOpened: null,
+      }
+    }
+
+    /** Opens the dropdown and clicks the workspace with `name`. */
+    async function previewWorkspace(el: GnToolbar, name: string): Promise<void> {
+      ;(el.shadowRoot!.querySelector('.tab-list-btn') as HTMLButtonElement).click()
+      await el.updateComplete
+      const workspaceButton = Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.tab-list-column .tab-list-item')).find(b => b.textContent!.includes(name))
+      expect(workspaceButton, `workspace "${name}"`).to.exist
+      workspaceButton!.click()
+      await el.updateComplete
+    }
+
+    function repoColumnItems(el: GnToolbar): HTMLButtonElement[] {
+      const columns = el.shadowRoot!.querySelectorAll('.tab-list-column')
+      return Array.from(columns[columns.length - 1]!.querySelectorAll<HTMLButtonElement>('.tab-list-item'))
+    }
+
+    beforeEach(() => {
+      repositoryStore.getState().reset()
+      workspaceStore.getState().reset()
+      uiStore.setState({ toasts: [] })
+      mockInvoke = () => Promise.resolve(null)
+    })
+
+    it('clicking a workspace only previews its repositories and never opens them', async () => {
+      let openCalls = 0
+      mockInvoke = command => {
+        if (command === 'open_repository') openCalls += 1
+        return Promise.resolve(null)
+      }
+      workspaceStore.getState().setWorkspaces([mockWorkspace('ws-1', 'Client', [{ path: '/ws/client/api', name: 'api' }])])
+      const el = await createToolbar()
+
+      await previewWorkspace(el, 'Client')
+
+      // The popup stays open and shows the previewed workspace's repositories
+      expect(el.shadowRoot!.querySelector('.tab-list-menu')).to.exist
+      expect(el.shadowRoot!.textContent).to.contain('api')
+      expect(openCalls, 'previewing must not invoke open_repository').to.equal(0)
+    })
+
+    it('the right column lists the previewed repositories with name and path', async () => {
+      workspaceStore.getState().setWorkspaces([
+        mockWorkspace('ws-1', 'Client', [
+          { path: '/ws/client/api', name: 'api' },
+          { path: '/ws/client/web', name: 'web' },
+        ]),
+      ])
+      const el = await createToolbar()
+
+      await previewWorkspace(el, 'Client')
+
+      const items = repoColumnItems(el)
+      expect(items.length).to.equal(2)
+      expect(items[0].querySelector('.item-name')!.textContent).to.contain('api')
+      expect(items[0].querySelector('.item-path')!.textContent).to.contain('/ws/client/api')
+      expect(items[1].querySelector('.item-name')!.textContent).to.contain('web')
+      expect(items[1].querySelector('.item-path')!.textContent).to.contain('/ws/client/web')
+    })
+
+    it('clicking a previewed repository opens only that repository and closes the popup', async () => {
+      const openCalls: Array<Record<string, unknown> | undefined> = []
+      let lastOpenedCalls = 0
+      mockInvoke = (command, args) => {
+        if (command === 'open_repository') {
+          openCalls.push(args as Record<string, unknown>)
+          const path = (args as { path?: string })?.path ?? ''
+          return Promise.resolve(mockRepo(path, path.split('/').pop() || path))
+        }
+        if (command === 'update_workspace_last_opened') {
+          lastOpenedCalls += 1
+        }
+        return Promise.resolve(null)
+      }
+      workspaceStore.getState().setWorkspaces([
+        mockWorkspace('ws-1', 'Client', [
+          { path: '/ws/client/api', name: 'api' },
+          { path: '/ws/client/web', name: 'web' },
+        ]),
+      ])
+      const el = await createToolbar()
+
+      await previewWorkspace(el, 'Client')
+      repoColumnItems(el)[1].click()
+      await waitUntil(() => repositoryStore.getState().openRepositories.length === 1, 'the repository tab')
+
+      expect(openCalls.length, 'exactly one open_repository invocation').to.equal(1)
+      expect(openCalls[0]).to.deep.include({ path: '/ws/client/web' })
+      expect(repositoryStore.getState().openRepositories[0].repository.path).to.equal('/ws/client/web')
+      expect(el.shadowRoot!.querySelector('.tab-list-menu')).to.not.exist
+      await waitUntil(() => lastOpenedCalls > 0, 'update_workspace_last_opened')
+      expect(workspaceStore.getState().activeWorkspaceId).to.equal('ws-1')
+    })
+
+    it('clicking an already open previewed repository only activates its tab', async () => {
+      repositoryStore.getState().addRepository(mockRepo('/ws/client/api', 'api'))
+      repositoryStore.getState().addRepository(mockRepo('/ws/client/web', 'web'))
+      let openCalls = 0
+      let lastOpenedCalls = 0
+      mockInvoke = command => {
+        if (command === 'open_repository') openCalls += 1
+        if (command === 'update_workspace_last_opened') lastOpenedCalls += 1
+        return Promise.resolve(null)
+      }
+      workspaceStore.getState().setWorkspaces([
+        mockWorkspace('ws-1', 'Client', [
+          { path: '/ws/client/api', name: 'api' },
+          { path: '/ws/client/web', name: 'web' },
+        ]),
+      ])
+      const el = await createToolbar()
+
+      await previewWorkspace(el, 'Client')
+      // The repository already open shows the active check
+      const items = repoColumnItems(el)
+      expect(items[0].querySelector('.check svg')).to.exist
+      items[0].click()
+      await el.updateComplete
+
+      expect(openCalls, 'no open_repository for an already open repository').to.equal(0)
+      expect(lastOpenedCalls, 'no last-opened update for an already open repository').to.equal(0)
+      expect(repositoryStore.getState().activeIndex).to.equal(0)
+      expect(repositoryStore.getState().openRepositories.length).to.equal(2)
+    })
+
+    it('shows an empty state for a workspace without repositories', async () => {
+      workspaceStore.getState().setWorkspaces([mockWorkspace('ws-1', 'Empty', [])])
+      const el = await createToolbar()
+
+      await previewWorkspace(el, 'Empty')
+
+      expect(el.shadowRoot!.querySelector('.tab-list-menu')).to.exist
+      expect(el.shadowRoot!.textContent).to.contain('No repositories in this workspace')
+      expect(repoColumnItems(el).length).to.equal(0)
+    })
+
+    it('reopening the dropdown resets the preview to the open repositories', async () => {
+      workspaceStore.getState().setWorkspaces([mockWorkspace('ws-1', 'Client', [{ path: '/ws/client/api', name: 'api' }])])
+      const el = await createToolbar()
+
+      await previewWorkspace(el, 'Client')
+      expect(el.shadowRoot!.querySelector('.tab-list-menu')).to.exist
+
+      // Close by backdrop click, then reopen
+      ;(el.shadowRoot!.querySelector('.menu-backdrop') as HTMLElement).click()
+      await el.updateComplete
+      expect(el.shadowRoot!.querySelector('.tab-list-menu')).to.not.exist
+
+      ;(el.shadowRoot!.querySelector('.tab-list-btn') as HTMLButtonElement).click()
+      await el.updateComplete
+
+      // Without a preview the right column lists the open repositories again
+      expect(el.shadowRoot!.textContent).to.contain('Open repositories')
+      expect(repoColumnItems(el).length).to.equal(0)
     })
   })
 
