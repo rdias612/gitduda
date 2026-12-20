@@ -4254,6 +4254,64 @@ describe('gn-diff-view', () => {
         expect(statusDetails).to.deep.equal([{ repositoryPath: REPO_PATH }])
         expect(findCommands('get_file_diff').length, 'the discard flow reloads the diff exactly once').to.equal(1)
       })
+
+      it('highlights the target hunk and block in unified view while the menu is open, and clears on close', async () => {
+        setupDiscardBlockMocks()
+        const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+
+        // Block 2 (n1, n2, n3) has 3 changed lines in hunk 0.
+        await openRowContextMenu(el, '.line', 'n1')
+        const hunks = el.shadowRoot!.querySelectorAll('.hunk')
+        expect(el.shadowRoot!.querySelectorAll('.hunk.context-target').length).to.equal(1)
+        expect(hunks[0].classList.contains('context-target')).to.be.true
+        expect(el.shadowRoot!.querySelectorAll('.line.context-block-target').length).to.equal(3)
+
+        // Right-clicking a context line keeps the hunk highlighted with zero block lines.
+        await openRowContextMenu(el, '.line', 'l3')
+        expect(el.shadowRoot!.querySelectorAll('.hunk.context-target').length).to.equal(1)
+        expect(el.shadowRoot!.querySelectorAll('.line.context-block-target').length).to.equal(0)
+
+        // Closing the menu via a document click removes both highlights.
+        document.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        await el.updateComplete
+        expect(el.shadowRoot!.querySelectorAll('.hunk.context-target').length).to.equal(0)
+        expect(el.shadowRoot!.querySelectorAll('.line.context-block-target').length).to.equal(0)
+      })
+
+      it('highlights the target hunk and block cells in split view', async () => {
+        setupDiscardBlockMocks()
+        const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+        const splitBtn = Array.from(el.shadowRoot!.querySelectorAll('.view-btn')).find(btn => btn.getAttribute('title') === 'Split view') as HTMLElement
+        splitBtn.click()
+        await el.updateComplete
+
+        // Block 2 has 3 additions on the right pane and empty cells on the left pane.
+        await openRowContextMenu(el, '.split-line', 'n1')
+        const totalCells = el.shadowRoot!.querySelectorAll('.split-line').length
+        expect(el.shadowRoot!.querySelectorAll('.split-line.context-target').length).to.equal(totalCells)
+        expect(el.shadowRoot!.querySelectorAll('.split-line.context-block-target').length).to.equal(3)
+
+        // Right-clicking a context line keeps the hunk cells highlighted with zero block cells.
+        await openRowContextMenu(el, '.split-line', 'l3')
+        expect(el.shadowRoot!.querySelectorAll('.split-line.context-target').length).to.equal(totalCells)
+        expect(el.shadowRoot!.querySelectorAll('.split-line.context-block-target').length).to.equal(0)
+      })
+
+      it('highlights the visible hunk rows and block in virtualized view', async () => {
+        setupDiscardBlockMocks({ diff: makeLargeVirtualizedMergedDiff() })
+        const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+        expect(el.shadowRoot!.querySelector('.diff-virtualized-container')).to.not.be.null
+
+        await openRowContextMenu(el, '.diff-virtualized-container .line', 'n1')
+        // Hunk 0 has 1 header + 12 lines = 13 visible rows; block 2 has 3 addition lines.
+        expect(el.shadowRoot!.querySelectorAll('.diff-virtualized-container .line.context-target').length).to.equal(13)
+        expect(el.shadowRoot!.querySelectorAll('.diff-virtualized-container .line.context-block-target').length).to.equal(3)
+
+        document.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        await el.updateComplete
+        expect(el.shadowRoot!.querySelectorAll('.diff-virtualized-container .line.context-target').length).to.equal(0)
+        expect(el.shadowRoot!.querySelectorAll('.diff-virtualized-container .line.context-block-target').length).to.equal(0)
+      })
     })
   })
 })
