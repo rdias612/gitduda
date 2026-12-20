@@ -23,6 +23,7 @@ import { handleExternalLink, loggers } from '../../utils/index.ts'
 import { GnProviderDialogBase, providerDialogBaseStyles, type PrReviewComment } from './gn-provider-dialog-base.ts'
 import './gn-modal.ts'
 import './gn-account-selector.ts'
+import '../common/gn-branch-combobox.ts'
 
 export type { PrReviewComment }
 
@@ -685,6 +686,10 @@ export class GnGitHubDialog extends GnProviderDialogBase<DetectedGitHubRepo, Git
   @state() private createPrBase = ''
   @state() private createPrDraft = false
   @state() private generatingPrDescription = false
+  @state() private availableBranches: string[] = []
+  @state() private loadingBranches = false
+  @state() private branchesError: string | null = null
+  private branchesGeneration = 0
 
   // Create Issue form
   @state() private createIssueTitle = ''
@@ -762,6 +767,10 @@ export class GnGitHubDialog extends GnProviderDialogBase<DetectedGitHubRepo, Git
     this.createPrBase = ''
     this.createPrDraft = false
     this.generatingPrDescription = false
+    this.availableBranches = []
+    this.loadingBranches = false
+    this.branchesError = null
+    this.branchesGeneration++
     this.createIssueTitle = ''
     this.createIssueBody = ''
     this.createIssueLabels = []
@@ -983,7 +992,14 @@ export class GnGitHubDialog extends GnProviderDialogBase<DetectedGitHubRepo, Git
         this.detectedRepo = result.data
         // SAFETY: IPC calls are batched with Promise.all to avoid N+1 sequential calls.
         if (loadData && !this.isAddingAccount && this.connectionStatus?.connected) {
-          await Promise.all([this.loadPullRequests(), this.loadWorkflowRuns(), this.loadIssues(), this.loadLabels(), this.loadReleases()])
+          await Promise.all([
+            this.loadPullRequests(),
+            this.loadWorkflowRuns(),
+            this.loadIssues(),
+            this.loadLabels(),
+            this.loadReleases(),
+            this.loadRepositoryBranches(),
+          ])
         }
       } else {
         this.detectedRepo = null
@@ -996,6 +1012,45 @@ export class GnGitHubDialog extends GnProviderDialogBase<DetectedGitHubRepo, Git
     } finally {
       if (this.detectGeneration === detectGen) {
         this.isDetectingRepo = false
+      }
+    }
+  }
+
+  private async loadRepositoryBranches(): Promise<void> {
+    const repoPath = this.repositoryPath
+    if (!repoPath) return
+
+    const repoGen = this.repoGeneration
+    const branchGen = ++this.branchesGeneration
+    this.loadingBranches = true
+    this.branchesError = null
+
+    try {
+      const result = await gitService.getBranches(repoPath)
+      if (this.repositoryPath !== repoPath || this.repoGeneration !== repoGen || this.branchesGeneration !== branchGen) {
+        return
+      }
+      if (result.success && result.data) {
+        const names = new Set<string>()
+        for (const branch of result.data) {
+          if (branch.isRemote) {
+            const rawName = branch.shorthand || branch.name
+            if (rawName.endsWith('/HEAD')) continue
+            const slashIndex = rawName.indexOf('/')
+            const normalized = slashIndex >= 0 ? rawName.slice(slashIndex + 1) : rawName
+            if (normalized) names.add(normalized)
+          } else {
+            const normalized = branch.shorthand || branch.name
+            if (normalized) names.add(normalized)
+          }
+        }
+        this.availableBranches = Array.from(names).sort((a, b) => a.localeCompare(b))
+      } else {
+        this.branchesError = result.error?.message ?? 'Failed to load branches'
+      }
+    } finally {
+      if (this.branchesGeneration === branchGen) {
+        this.loadingBranches = false
       }
     }
   }
@@ -2143,7 +2198,15 @@ export class GnGitHubDialog extends GnProviderDialogBase<DetectedGitHubRepo, Git
           <option value="closed" ?selected=${this.prFilter === 'closed'}>Closed</option>
           <option value="all" ?selected=${this.prFilter === 'all'}>All</option>
         </select>
-        <button class="btn" @click=${() => (this.activeTab = 'create-pr')}>+ New PR</button>
+        <button
+          class="btn"
+          @click=${() => {
+            this.activeTab = 'create-pr'
+            if (this.availableBranches.length === 0 && !this.loadingBranches) {
+              void this.loadRepositoryBranches()
+            }
+          }}
+        >+ New PR</button>
       </div>
 
       ${this.isLoading ? html`<div class="loading">Loading pull requests...</div>` : ''}
@@ -2531,6 +2594,9 @@ export class GnGitHubDialog extends GnProviderDialogBase<DetectedGitHubRepo, Git
       this.createPrBase = baseBranch
     }
     this.activeTab = 'create-pr'
+    if (this.availableBranches.length === 0 && !this.loadingBranches) {
+      void this.loadRepositoryBranches()
+    }
   }
 
   private renderCreatePrTab() {
@@ -2559,12 +2625,28 @@ export class GnGitHubDialog extends GnProviderDialogBase<DetectedGitHubRepo, Git
 
         <div class="form-group">
           <label>Head Branch (your changes)</label>
-          <input type="text" placeholder="feature-branch" .value=${this.createPrHead} @input=${(e: Event) => (this.createPrHead = (e.target as HTMLInputElement).value)} />
+          <gn-branch-combobox
+            .value=${this.createPrHead}
+            .options=${this.availableBranches}
+            .loading=${this.loadingBranches}
+            .error=${this.branchesError}
+            placeholder="feature-branch"
+            ariaLabel="Head Branch"
+            @value-change=${(e: CustomEvent<{ value: string }>) => (this.createPrHead = e.detail.value)}
+          ></gn-branch-combobox>
         </div>
 
         <div class="form-group">
           <label>Base Branch (merge into)</label>
-          <input type="text" placeholder="main" .value=${this.createPrBase} @input=${(e: Event) => (this.createPrBase = (e.target as HTMLInputElement).value)} />
+          <gn-branch-combobox
+            .value=${this.createPrBase}
+            .options=${this.availableBranches}
+            .loading=${this.loadingBranches}
+            .error=${this.branchesError}
+            placeholder="main"
+            ariaLabel="Base Branch"
+            @value-change=${(e: CustomEvent<{ value: string }>) => (this.createPrBase = e.detail.value)}
+          ></gn-branch-combobox>
         </div>
 
         <div class="form-group">
