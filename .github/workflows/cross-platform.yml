@@ -1,0 +1,152 @@
+name: Cross-Platform Tests
+
+# ci.yml runs the fast frontend suites (typecheck, contract, infra, browser
+# unit tests) on Ubuntu only, while the Rust backend gets its own macOS and
+# Windows jobs. That split means platform-sensitive frontend code was only
+# ever exercised through a Linux lens: src/utils/platform.ts keys shortcuts
+# off the host, src/utils/path-compare.ts pins Windows vs POSIX spelling
+# rules (its own test suite says a host-sensitive implementation "only breaks
+# for users on Windows"), and every script under scripts/ and .github/scripts/
+# walks the filesystem. This workflow runs the same fast suites on all three
+# desktop OSes the app ships for, without paying for a Rust build there —
+# test-backend-macos and test-backend-windows in ci.yml already cover that.
+#
+# Per-OS quality scenario: .gitattributes normalises every tracked text file
+# to LF in the worktree (except *.bat/*.cmd). The line-endings step proves
+# that policy holds on a fresh checkout of each OS — Windows is the one that
+# can drift, because Git for Windows ships with core.autocrlf=true and the
+# runner image keeps that default. Source linting never sees this: it reads
+# whatever the checkout produced, on whichever OS. (macOS runners are also
+# case-insensitive APFS and Windows NTFS is case-insensitive, so the whole
+# suite additionally runs on case-insensitive filesystems — the checkout
+# alone would collide any tracked filenames that differ only in case.)
+#
+# Long paths are deliberately not part of this matrix: nothing in the repo
+# tests >260-character paths (the longest tracked path is 80 chars), so
+# there is no repo test for a long-path scenario to run.
+#
+# e2e is excluded on purpose. It is slow and timezone-sensitive
+# (e2e/tests/analytics.spec.ts renders dates), and it stays on its own
+# sharded Linux jobs in ci.yml where a flaky shard does not multiply the
+# cost by three OSes.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'scripts/**'
+      - 'mcp-server/**'
+      - '.github/scripts/**'
+      - 'web-test-runner.config.mjs'
+      - 'vite.config.ts'
+      - 'tsconfig.json'
+      - 'e2e/tsconfig.json'
+      - 'lit-localize.json'
+      - '.gitattributes'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/cross-platform.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'scripts/**'
+      - 'mcp-server/**'
+      - '.github/scripts/**'
+      - 'web-test-runner.config.mjs'
+      - 'vite.config.ts'
+      - 'tsconfig.json'
+      - 'e2e/tsconfig.json'
+      - 'lit-localize.json'
+      - '.gitattributes'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/cross-platform.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cross-platform-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-fast-suite:
+    name: Fast suite (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+          - name: macOS
+            os: macos-latest
+          - name: Linux
+            os: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      # npm ci runs the postinstall hook (scripts/setup-hooks.mjs), which is
+      # itself a repo script exercised on every OS here.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript check
+        run: npm run typecheck
+
+      # The browser unit suite launches Chromium, so the browser has to be
+      # installed per OS. Only the Linux image needs --with-deps (system
+      # libraries); Windows and macOS ship everything Chromium needs.
+      - name: Install Playwright browsers (Linux)
+        if: runner.os == 'Linux'
+        # --with-deps runs its own apt-get update; strip the same third-party
+        # sources the Linux dependency steps strip, or a broken mirror kills it.
+        run: |
+          (sudo grep -rlE 'packages\.microsoft\.com|dl\.google\.com' /etc/apt/sources.list.d/ || true) | xargs -r sudo rm -f
+          npx playwright install --with-deps chromium
+
+      - name: Install Playwright browsers (Windows/macOS)
+        if: runner.os != 'Linux'
+        run: npx playwright install chromium
+
+      # Kept as separate steps (not `npm test`) so a failure is attributed to
+      # the right suite in the job summary. Same suites `npm test` chains.
+      - name: Test workflow and MCP server scripts
+        run: npm run test:infra
+
+      # Fails when the frontend invokes a Tauri command lib.rs does not register.
+      - name: Contract tests
+        run: npm run test:contract
+
+      - name: Run browser unit suite
+        run: npx web-test-runner
+
+      # .gitattributes pins eol=lf for every tracked text file except
+      # *.bat/*.cmd. `git ls-files --eol` reports what the fresh checkout on
+      # THIS OS actually materialised: any w/crlf or w/mixed file outside the
+      # .bat/.cmd exceptions means line-ending conversion is happening behind
+      # git's back (on Windows almost always the runner's core.autocrlf=true
+      # no longer being overruled by the attribute, i.e. a broken or deleted
+      # .gitattributes rule).
+      - name: Check line endings against .gitattributes
+        shell: bash
+        run: |
+          violations=$(git ls-files --eol | grep -E 'w/crlf|w/mixed' | grep -viE '\.(bat|cmd)( |\t|$)' || true)
+          if [ -n "$violations" ]; then
+            echo "::error::Files checked out with the wrong line endings (see .gitattributes, eol=lf):"
+            printf '%s\n' "$violations"
+            exit 1
+          fi
+          echo "All text files checked out with LF on $RUNNER_OS (only .bat/.cmd are CRLF)."
