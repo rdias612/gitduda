@@ -460,6 +460,10 @@ export class GnRebaseConfirmDialog extends LitElement {
   private requestId = 0
   private resolver: ((confirmed: boolean) => void) | null = null
 
+  public get pinnedRepositoryPathIfOpen(): string | null {
+    return this.isOpen ? (this.options?.repoPath ?? null) : null
+  }
+
   public open(options: RebaseConfirmOptions): Promise<boolean> {
     if (this.resolver) {
       const prev = this.resolver

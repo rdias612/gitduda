@@ -78,6 +78,7 @@ import './components/dialogs/gn-sync-refs-dialog.ts'
 import './components/dialogs/gn-create-branch-dialog.ts'
 import './components/dialogs/gn-cherry-pick-dialog.ts'
 import './components/dialogs/gn-interactive-rebase-dialog.ts'
+import './components/dialogs/gn-rebase-confirm-dialog.ts'
 import './components/dialogs/gn-repository-health-dialog.ts'
 import './components/panels/gn-file-history.ts'
 import './components/common/gn-toast-container.ts'
@@ -100,6 +101,7 @@ import type { GnExportImportDialog } from './components/dialogs/gn-export-import
 import type { GnGitHubDialog } from './components/dialogs/gn-github-dialog.ts'
 import type { GnGitLabDialog } from './components/dialogs/gn-gitlab-dialog.ts'
 import type { GnInteractiveRebaseDialog } from './components/dialogs/gn-interactive-rebase-dialog.ts'
+import type { GnRebaseConfirmDialog, RebaseConfirmOptions } from './components/dialogs/gn-rebase-confirm-dialog.ts'
 import type { GnProfileManagerDialog } from './components/dialogs/gn-profile-manager-dialog.ts'
 import type { GnReflogDialog } from './components/dialogs/gn-reflog-dialog.ts'
 import type { GnRemoteDialog } from './components/dialogs/gn-remote-dialog.ts'
@@ -2295,6 +2297,10 @@ export class AppShell extends LitElement {
             dismissed: 'interactive rebase cancelled',
             running: 'interactive rebase',
           },
+          'gn-rebase-confirm-dialog': {
+            dismissed: 'rebase cancelled',
+            running: 'rebase confirmation',
+          },
           // create-branch even moves HEAD via checkout, so a "cancelled" it did
           // not honour is a silent mutation of a repo not in the tab bar.
           'gn-create-tag-dialog': {
@@ -2606,6 +2612,7 @@ export class AppShell extends LitElement {
     // bubbles composed, so both would fire and every rebase would run two full
     // refreshes (two open_repository round trips, two graph rebuilds).
     this.addEventListener('rebase-complete', this.handleRebaseComplete)
+    this.addEventListener('request-rebase-confirm', this.handleRequestRebaseConfirm)
     this.addEventListener('show-commit', this.handleShowCommitEvent)
     window.addEventListener('settings-changed', this.handleSettingsChanged)
     window.addEventListener(REPOSITORY_SCAN_OFFER_EVENT, this.handleRepositoryScanOffer)
@@ -2805,6 +2812,7 @@ export class AppShell extends LitElement {
     this.removeEventListener('gitflow-initialized', this.handleGitflowEvent)
     this.removeEventListener('gitflow-operation', this.handleGitflowEvent)
     this.removeEventListener('rebase-complete', this.handleRebaseComplete)
+    this.removeEventListener('request-rebase-confirm', this.handleRequestRebaseConfirm)
     this.removeEventListener('show-commit', this.handleShowCommitEvent)
     window.removeEventListener('settings-changed', this.handleSettingsChanged)
     window.removeEventListener(REPOSITORY_SCAN_OFFER_EVENT, this.handleRepositoryScanOffer)
@@ -3344,6 +3352,28 @@ export class AppShell extends LitElement {
     }
   }
 
+  private async confirmRebase(options: RebaseConfirmOptions): Promise<boolean> {
+    const dialog = this.renderRoot.querySelector('gn-rebase-confirm-dialog') as GnRebaseConfirmDialog | null
+    if (!dialog) {
+      log.warn('Rebase confirm dialog is not mounted')
+      return false
+    }
+    return dialog.open(options)
+  }
+
+  private handleRequestRebaseConfirm = (e: Event): void => {
+    const customEvent = e as CustomEvent<{
+      options: RebaseConfirmOptions
+      resolve: (confirmed: boolean) => void
+    }>
+    const detail = customEvent.detail
+    if (!detail?.options || typeof detail.resolve !== 'function') return
+    void this.confirmRebase(detail.options).then(detail.resolve, (error) => {
+      log.error('Rebase confirm dialog failed:', error)
+      detail.resolve(false)
+    })
+  }
+
   private async handleRefRebase(): Promise<void> {
     if (!this.activeRepository) return
 
@@ -3353,12 +3383,15 @@ export class AppShell extends LitElement {
 
     // Claimed BEFORE the confirm — see handleRefMerge.
     if (!this.claimRefOperation(repoPath)) return
-    if (!(await showConfirm('Rebase Branch', `Rebase current branch onto "${refName}"?\n\nThis will rewrite commit history.`, 'warning'))) {
-      this.releaseRefOperation(repoPath)
-      return
-    }
-
     try {
+      const confirmed = await this.confirmRebase({
+        repoPath,
+        baseRef: this.activeRepository.currentBranch?.shorthand ?? 'HEAD',
+        onto: refName,
+        requiresCheckout: false,
+      })
+      if (!confirmed) return
+
       const result = await gitService.rebase({
         path: repoPath,
         onto: refName,
@@ -3511,7 +3544,18 @@ export class AppShell extends LitElement {
 
     if (!this.claimRefOperation(repoPath)) return
     try {
-      if (!(await showConfirm('Rebase Branch', `Rebase "${baseRef}" onto "${compareRef}"?\n\nThis will rewrite commit history.`, 'warning'))) {
+      const activeRepo = this.activeRepository?.repository.path === repoPath ? this.activeRepository : null
+      const currentBranchName = activeRepo?.currentBranch?.name ?? null
+      const currentBranchShorthand = activeRepo?.currentBranch?.shorthand ?? null
+      const requiresCheckout = baseRef !== currentBranchName && baseRef !== currentBranchShorthand
+      if (
+        !(await this.confirmRebase({
+          repoPath,
+          baseRef,
+          onto: compareRef,
+          requiresCheckout,
+        }))
+      ) {
         return
       }
 
@@ -8127,6 +8171,7 @@ export class AppShell extends LitElement {
                 @cherry-pick-conflict=${this.handleCherryPickConflict}
               ></gn-cherry-pick-dialog>
               <gn-interactive-rebase-dialog id="app-rebase-dialog" .repositoryPath=${this.activeRepository.repository.path}></gn-interactive-rebase-dialog>
+              <gn-rebase-confirm-dialog></gn-rebase-confirm-dialog>
             `
           : ''
       }

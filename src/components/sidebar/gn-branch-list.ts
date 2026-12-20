@@ -23,6 +23,7 @@ import { isRefOpRunning, releaseRefOp, subscribeRefOps, tryAcquireRefOpOrWarn } 
 import { restackConflictMessage, restackedCount, restackSummaryLines } from '../../utils/restack-plan.ts'
 import { findStackBranch } from '../../utils/stack-navigation.ts'
 import type { GnBranchCleanupDialog } from '../dialogs/gn-branch-cleanup-dialog.ts'
+import type { RebaseConfirmOptions } from '../dialogs/gn-rebase-confirm-dialog.ts'
 import { openOrSwitchWorktreeTab } from './gn-worktree-list.ts'
 
 type BranchSortMode = 'name' | 'date' | 'date-asc'
@@ -1944,6 +1945,20 @@ export class GnBranchList extends LitElement {
     }
   }
 
+  private requestRebaseConfirm(options: RebaseConfirmOptions): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      const event = new CustomEvent<{
+        options: RebaseConfirmOptions
+        resolve: (confirmed: boolean) => void
+      }>('request-rebase-confirm', {
+        bubbles: true,
+        composed: true,
+        detail: { options, resolve },
+      })
+      this.dispatchEvent(event)
+    })
+  }
+
   private async handleRebaseBranch(): Promise<void> {
     const branch = this.contextMenu.branch
     if (!branch) return
@@ -1955,14 +1970,16 @@ export class GnBranchList extends LitElement {
     // Captured BEFORE the confirm await: the rebase must run on the repo it was
     // invoked on, even if the user switches tabs while the confirm is up.
     const repoPath = this.repositoryPath
-    const confirmed = await showConfirm('Rebase Branch', `Rebase current branch onto "${branch.name}"?\n\nThis will rewrite commit history.`, 'warning')
-
-    if (!confirmed) {
-      this.releaseOperation(lockedRepo)
-      return
-    }
-
     try {
+      const baseRef = Array.from(this.localBranchesByName.values()).find((b) => b.isHead)?.name ?? 'HEAD'
+      const confirmed = await this.requestRebaseConfirm({
+        repoPath,
+        baseRef,
+        onto: branch.name,
+        requiresCheckout: false,
+      })
+      if (!confirmed) return
+
       const result = await gitService.rebase({
         path: repoPath,
         // `branch.name` (origin/feature), NOT `shorthand` (feature): the backend
@@ -2606,7 +2623,12 @@ export class GnBranchList extends LitElement {
         // Same disclosure the context menu and the graph's ref menu carry. A
         // drag is the least deliberate of the three gestures — alt-drag is easy
         // to trigger by accident — so it is the one that most needs it.
-        const confirmed = await showConfirm('Rebase Branch', `Rebase current branch onto "${sourceBranch.name}"?\n\nThis will rewrite commit history.`, 'warning')
+        const confirmed = await this.requestRebaseConfirm({
+          repoPath,
+          baseRef: targetBranch.name,
+          onto: sourceBranch.name,
+          requiresCheckout: false,
+        })
         if (!confirmed) return
 
         const result = await gitService.rebase({
@@ -2636,16 +2658,25 @@ export class GnBranchList extends LitElement {
       }
     } else {
       // Dropping on a non-HEAD branch: need to checkout first, then merge/rebase
-      const actionText = action === 'merge' ? 'merge' : 'rebase onto'
-      // Previewed against the TARGET branch, not HEAD: this arm checks the
-      // target out first and merges into that, so a prediction against the
-      // branch the user is leaving would describe a different merge.
-      const prediction = action === 'merge' ? await mergePreviewSummary(repoPath, sourceBranch.name, targetBranch.name) : ''
-      const confirmed = await showConfirm(
-        action === 'merge' ? 'Merge Branch' : 'Rebase Branch',
-        `This will checkout "${targetBranch.name}" and ${actionText} "${sourceBranch.name}". Continue?` + (action === 'rebase' ? `\n\nThis will rewrite commit history.` : '') + prediction,
-        action === 'merge' ? 'info' : 'warning',
-      )
+      let confirmed: boolean
+      if (action === 'rebase') {
+        confirmed = await this.requestRebaseConfirm({
+          repoPath,
+          baseRef: targetBranch.name,
+          onto: sourceBranch.name,
+          requiresCheckout: true,
+        })
+      } else {
+        // Previewed against the TARGET branch, not HEAD: this arm checks the
+        // target out first and merges into that, so a prediction against the
+        // branch the user is leaving would describe a different merge.
+        const prediction = await mergePreviewSummary(repoPath, sourceBranch.name, targetBranch.name)
+        confirmed = await showConfirm(
+          'Merge Branch',
+          `This will checkout "${targetBranch.name}" and merge "${sourceBranch.name}". Continue?` + prediction,
+          'info',
+        )
+      }
       if (!confirmed) return
 
       // First checkout target branch (with auto-stash for uncommitted changes).
