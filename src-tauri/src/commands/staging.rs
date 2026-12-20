@@ -2393,4 +2393,164 @@ mod tests {
             "stale index stat must be refreshed so get_status does not report f.txt as modified: {statuses:?}"
         );
     }
+
+    /// Mirror of the frontend `buildSelectedLinesPatch('discard')` format:
+    /// selected changes keep their origin, unselected additions become context,
+    /// unselected deletions are omitted, and context lines stay as context.
+    fn block_patch(file_path: &str, hunk: &IndexedDiffHunk, selected: &[usize]) -> String {
+        let mut old_count = 0u32;
+        let mut new_count = 0u32;
+        let mut body = String::new();
+
+        for (idx, line) in hunk.lines.iter().enumerate() {
+            let is_selected = selected.contains(&idx);
+            let prefix = match (line.line_type.as_str(), is_selected) {
+                ("addition", true) => {
+                    new_count += 1;
+                    '+'
+                }
+                ("addition", false) => {
+                    old_count += 1;
+                    new_count += 1;
+                    ' '
+                }
+                ("deletion", true) => {
+                    old_count += 1;
+                    '-'
+                }
+                ("deletion", false) => continue,
+                _ => {
+                    old_count += 1;
+                    new_count += 1;
+                    ' '
+                }
+            };
+            push_diff_line(&mut body, prefix, &line.content);
+        }
+
+        format!(
+            "--- a/{file_path}\n+++ b/{file_path}\n@@ -{},{} +{},{} @@\n{body}",
+            hunk.old_start, old_count, hunk.new_start, new_count
+        )
+    }
+
+    #[tokio::test]
+    async fn discard_hunk_with_a_block_patch_reverts_only_that_block_of_a_merged_hunk() {
+        let repo = TestRepo::with_initial_commit();
+        let original: String = (1..=10).map(|n| format!("l{n}\n")).collect();
+        repo.create_commit("lines", &[("f.txt", &original)]);
+
+        let staged_content = original.replace("l2\n", "L2\n");
+        std::fs::write(repo.path.join("f.txt"), &staged_content).unwrap();
+        stage_files(repo.path_str(), vec!["f.txt".into()])
+            .await
+            .unwrap();
+
+        let edited = "l1\nL2\nl3\nn1\nn2\nn3\nl4\nL5\nl6\nl7\nL8\nl9\nl10\n";
+        std::fs::write(repo.path.join("f.txt"), edited).unwrap();
+
+        let hunks = get_file_hunks(repo.path_str(), "f.txt".into(), false)
+            .await
+            .unwrap();
+        assert_eq!(hunks.hunks.len(), 1);
+
+        let hunk = &hunks.hunks[0];
+        let selected: Vec<usize> = hunk
+            .lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| line.line_type == "addition" && line.content.starts_with('n'))
+            .map(|(idx, _)| idx)
+            .collect();
+        assert_eq!(selected.len(), 3);
+
+        let patch = block_patch("f.txt", hunk, &selected);
+        discard_hunk(repo.path_str(), patch).await.unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(repo.path.join("f.txt")).unwrap(),
+            "l1\nL2\nl3\nl4\nL5\nl6\nl7\nL8\nl9\nl10\n"
+        );
+
+        let staged = get_file_hunks(repo.path_str(), "f.txt".into(), true)
+            .await
+            .unwrap();
+        assert_eq!(staged.hunks.len(), 1);
+        assert!(staged.hunks[0]
+            .lines
+            .iter()
+            .any(|l| l.line_type == "deletion" && l.content == "l2\n"));
+        assert!(staged.hunks[0]
+            .lines
+            .iter()
+            .any(|l| l.line_type == "addition" && l.content == "L2\n"));
+    }
+
+    #[tokio::test]
+    async fn discard_hunk_with_a_block_patch_keeps_the_missing_final_newline() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_commit("no-eol", &[("f.txt", "a\nb\nc\nold")]);
+
+        std::fs::write(repo.path.join("f.txt"), "a\nB\nc\nCHANGED").unwrap();
+
+        let hunks = get_file_hunks(repo.path_str(), "f.txt".into(), false)
+            .await
+            .unwrap();
+        assert_eq!(hunks.hunks.len(), 1);
+
+        let hunk = &hunks.hunks[0];
+        let selected: Vec<usize> = hunk
+            .lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| {
+                matches!(line.line_type.as_str(), "addition" | "deletion")
+                    && matches!(line.content.as_str(), "old" | "CHANGED")
+            })
+            .map(|(idx, _)| idx)
+            .collect();
+        assert_eq!(selected.len(), 2);
+
+        let patch = block_patch("f.txt", hunk, &selected);
+        discard_hunk(repo.path_str(), patch).await.unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(repo.path.join("f.txt")).unwrap(),
+            "a\nB\nc\nold"
+        );
+    }
+
+    #[tokio::test]
+    async fn discard_hunk_with_a_block_patch_restores_crlf_lines() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_commit("crlf", &[("f.txt", "a\r\nb\r\nc\r\nd\r\n")]);
+
+        std::fs::write(repo.path.join("f.txt"), "a\r\nB\r\nc\r\nD\r\n").unwrap();
+
+        let hunks = get_file_hunks(repo.path_str(), "f.txt".into(), false)
+            .await
+            .unwrap();
+        assert_eq!(hunks.hunks.len(), 1);
+
+        let hunk = &hunks.hunks[0];
+        let selected: Vec<usize> = hunk
+            .lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| {
+                matches!(line.line_type.as_str(), "addition" | "deletion")
+                    && matches!(line.content.as_str(), "d\r\n" | "D\r\n")
+            })
+            .map(|(idx, _)| idx)
+            .collect();
+        assert_eq!(selected.len(), 2);
+
+        let patch = block_patch("f.txt", hunk, &selected);
+        discard_hunk(repo.path_str(), patch).await.unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(repo.path.join("f.txt")).unwrap(),
+            "a\r\nB\r\nc\r\nd\r\n"
+        );
+    }
 }
