@@ -3342,6 +3342,14 @@ La suppression de cette clé effacera automatiquement ces références de clé S
   <source>Show Latest</source>
   <target>Afficher les récentes</target>
 </trans-unit>
+<trans-unit id="s9cdbb8eb3a70c25d">
+  <source>Default Number of Recent Branches</source>
+  <target>Nombre de branches récentes par défaut</target>
+</trans-unit>
+<trans-unit id="sa34f74fecba5b219">
+  <source>Number of branches the "Show Latest" action in the graph keeps visible. Changing it does not change what the graph currently shows.</source>
+  <target>Nombre de branches que l’action « Afficher les récentes » conserve visibles dans le graphe. Modifier cette valeur ne change pas ce que le graphe affiche actuellement.</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

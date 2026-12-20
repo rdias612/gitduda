@@ -5,13 +5,18 @@
  * (`showAuthorColumn`, `showDateColumn`, `showMinimap`). These tests render
  * the real dialog and drive the real switches so the rows stay discoverable
  * and keep writing the shared store.
+ *
+ * The section also holds the default count for the graph's "Show Latest"
+ * action. Editing it changes nothing on screen — it only feeds the next
+ * opening of the Branch Visibility panel — so its tests cover the field
+ * itself: clamping, the shared store and a reset.
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
 // Import AFTER setting up the mock
 import '../gn-settings-dialog.ts'
 import { setAppLocale } from '../../../i18n/index.ts'
-import { settingsStore } from '../../../stores/settings.store.ts'
+import { DEFAULT_RECENT_BRANCH_COUNT, settingsStore } from '../../../stores/settings.store.ts'
 import type { GnSettingsDialog } from '../gn-settings-dialog.ts'
 
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
@@ -71,6 +76,19 @@ function toggleSwitch(toggle: ToggleElement): void {
   button!.click()
 }
 
+function findRecentBranchCountInput(el: GnSettingsDialog): HTMLInputElement {
+  const input = el.shadowRoot?.querySelector<HTMLInputElement>('#recent-branch-count-input')
+  expect(input, 'recent-branch count input exists').to.exist
+  return input!
+}
+
+/** Enter a value and leave the field, the gesture that fires `change`. */
+function changeRecentBranchCount(el: GnSettingsDialog, value: string): void {
+  const input = findRecentBranchCountInput(el)
+  input.value = value
+  input.dispatchEvent(new Event('change', { bubbles: true }))
+}
+
 describe('gn-settings-dialog Graph display settings', () => {
   let el: GnSettingsDialog
 
@@ -80,6 +98,7 @@ describe('gn-settings-dialog Graph display settings', () => {
     settingsStore.getState().setShowAuthorColumn(false)
     settingsStore.getState().setShowDateColumn(false)
     settingsStore.getState().setShowMinimap(true)
+    settingsStore.getState().setRecentBranchCount(DEFAULT_RECENT_BRANCH_COUNT)
     el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
     await el.updateComplete
   })
@@ -89,6 +108,7 @@ describe('gn-settings-dialog Graph display settings', () => {
     settingsStore.getState().setShowAuthorColumn(false)
     settingsStore.getState().setShowDateColumn(false)
     settingsStore.getState().setShowMinimap(true)
+    settingsStore.getState().setRecentBranchCount(DEFAULT_RECENT_BRANCH_COUNT)
     await setAppLocale('en')
   })
 
@@ -160,5 +180,83 @@ describe('gn-settings-dialog Graph display settings', () => {
     expect(findToggle(el, 'Show Author Column').checked).to.be.true
     expect(findToggle(el, 'Show Date Column').checked).to.be.true
     expect(findToggle(el, 'Show Minimap').checked).to.be.false
+  })
+
+  describe('Default Number of Recent Branches', () => {
+    it('renders with the shipped default, named by its label', () => {
+      const input = findRecentBranchCountInput(el)
+
+      expect(input.value).to.equal(String(DEFAULT_RECENT_BRANCH_COUNT))
+      expect(input.type).to.equal('number')
+      expect(input.getAttribute('min')).to.equal('1')
+      expect(input.getAttribute('step')).to.equal('1')
+      expect(input.getAttribute('aria-labelledby')).to.equal('recent-branch-count-label')
+      expect(el.shadowRoot!.querySelector('#recent-branch-count-label')?.textContent?.trim()).to.equal('Default Number of Recent Branches')
+    })
+
+    it('reflects the persisted store value when the dialog opens', async () => {
+      settingsStore.getState().setRecentBranchCount(5)
+
+      const reopened = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+      await reopened.updateComplete
+
+      expect(findRecentBranchCountInput(reopened).value).to.equal('5')
+    })
+
+    it('writes the entered count to the shared store and dispatches settings-changed', async () => {
+      let changedCount = 0
+      const onChanged = (): void => {
+        changedCount += 1
+      }
+      window.addEventListener('settings-changed', onChanged)
+
+      try {
+        changeRecentBranchCount(el, '7')
+        await el.updateComplete
+
+        expect(settingsStore.getState().recentBranchCount).to.equal(7)
+        expect(findRecentBranchCountInput(el).value).to.equal('7')
+        expect(changedCount).to.equal(1)
+      } finally {
+        window.removeEventListener('settings-changed', onChanged)
+      }
+    })
+
+    it('normalizes zero, empty and negative entries to 1, in the field and in the store', async () => {
+      for (const entry of ['0', '', '-2']) {
+        changeRecentBranchCount(el, entry)
+        await el.updateComplete
+
+        expect(findRecentBranchCountInput(el).value, `field after entering "${entry}"`).to.equal('1')
+        expect(settingsStore.getState().recentBranchCount, `store after entering "${entry}"`).to.equal(1)
+      }
+    })
+
+    it('truncates a fractional count', async () => {
+      changeRecentBranchCount(el, '2.7')
+      await el.updateComplete
+
+      expect(findRecentBranchCountInput(el).value).to.equal('2')
+      expect(settingsStore.getState().recentBranchCount).to.equal(2)
+    })
+
+    it('mirrors an external store update while the dialog stays open', async () => {
+      settingsStore.getState().setRecentBranchCount(4)
+      await el.updateComplete
+
+      expect(findRecentBranchCountInput(el).value).to.equal('4')
+    })
+
+    it('returns to the default when the settings are reset', async () => {
+      settingsStore.getState().setRecentBranchCount(6)
+      await el.updateComplete
+      expect(findRecentBranchCountInput(el).value).to.equal('6')
+
+      settingsStore.getState().resetToDefaults()
+      await el.updateComplete
+
+      expect(findRecentBranchCountInput(el).value).to.equal(String(DEFAULT_RECENT_BRANCH_COUNT))
+      expect(settingsStore.getState().recentBranchCount).to.equal(DEFAULT_RECENT_BRANCH_COUNT)
+    })
   })
 })

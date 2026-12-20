@@ -3341,6 +3341,14 @@ Excluir esta chave limpará automaticamente essas referências de chave SSH dos 
   <source>Show Latest</source>
   <target>Mostrar recentes</target>
 </trans-unit>
+<trans-unit id="s9cdbb8eb3a70c25d">
+  <source>Default Number of Recent Branches</source>
+  <target>Número padrão de branches recentes</target>
+</trans-unit>
+<trans-unit id="sa34f74fecba5b219">
+  <source>Number of branches the "Show Latest" action in the graph keeps visible. Changing it does not change what the graph currently shows.</source>
+  <target>Número de branches que a ação "Mostrar recentes" mantém visíveis no grafo. Alterar esse valor não muda o que o grafo mostra atualmente.</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

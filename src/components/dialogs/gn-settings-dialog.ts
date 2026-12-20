@@ -8,6 +8,8 @@ import * as mcpService from '../../services/mcp.service.ts'
 import {
   clampCommitSubjectLimit,
   clampDiffContextLines,
+  clampRecentBranchCount,
+  DEFAULT_RECENT_BRANCH_COUNT,
   getDiffWhitespaceModes,
   getGraphColorSchemes,
   MAX_DIFF_CONTEXT_LINES,
@@ -1303,6 +1305,7 @@ export class GnSettingsDialog extends LitElement {
   @state() private alwaysSignOff = false
   @state() private commitSubjectLimit = 72
   @state() private staleBranchDays = 90
+  @state() private recentBranchCount = DEFAULT_RECENT_BRANCH_COUNT
   @state() private pushGuardrail: PushGuardrailMode = 'warn'
   @state() private pushGuardrailScope: PushGuardrailScope = 'agent'
   @state() private agentBranchPattern = 'agent/*'
@@ -1405,6 +1408,7 @@ export class GnSettingsDialog extends LitElement {
       this.showAuthorColumn = state.showAuthorColumn
       this.showDateColumn = state.showDateColumn
       this.showMinimap = state.showMinimap
+      this.recentBranchCount = clampRecentBranchCount(state.recentBranchCount)
     })
     void this.loadAiProviders({ probe: false })
     this.loadExternalToolsConfig()
@@ -1804,6 +1808,7 @@ export class GnSettingsDialog extends LitElement {
     this.alwaysSignOff = settings.alwaysSignOff
     this.commitSubjectLimit = clampCommitSubjectLimit(settings.commitSubjectLimit)
     this.staleBranchDays = settings.staleBranchDays
+    this.recentBranchCount = clampRecentBranchCount(settings.recentBranchCount)
     this.pushGuardrail = settings.pushGuardrail
     this.pushGuardrailScope = settings.pushGuardrailScope
     this.agentBranchPattern = settings.agentBranchPattern
@@ -2287,6 +2292,15 @@ export class GnSettingsDialog extends LitElement {
     input.value = String(value)
     this.commitSubjectLimit = value
     settingsStore.getState().setCommitSubjectLimit(value)
+    window.dispatchEvent(new CustomEvent('settings-changed'))
+  }
+
+  private handleRecentBranchCountChange(e: Event): void {
+    const input = e.target as HTMLInputElement
+    const value = clampRecentBranchCount(parseInt(input.value, 10))
+    input.value = String(value)
+    this.recentBranchCount = value
+    settingsStore.getState().setRecentBranchCount(value)
     window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
@@ -3501,6 +3515,13 @@ export class GnSettingsDialog extends LitElement {
               ${this.renderToggleRow(msg('Show Author Column'), msg('Display the author column in the commit graph by default'), this.showAuthorColumn, 'showAuthorColumn')}
               ${this.renderToggleRow(msg('Show Date Column'), msg('Display the date column in the commit graph by default'), this.showDateColumn, 'showDateColumn')}
               ${this.renderToggleRow(msg('Show Minimap'), msg('Display the minimap overview strip in the commit graph'), this.showMinimap, 'showMinimap')}
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name" id="recent-branch-count-label">${msg('Default Number of Recent Branches')}</span>
+                  <span class="setting-description">${msg('Number of branches the "Show Latest" action in the graph keeps visible. Changing it does not change what the graph currently shows.')}</span>
+                </div>
+                <input id="recent-branch-count-input" type="number" min="1" step="1" aria-labelledby="recent-branch-count-label" .value=${String(this.recentBranchCount)} @change=${this.handleRecentBranchCountChange} style="width: 80px;" />
+              </div>
 
               <div class="setting-row">
                 <div class="setting-label">
