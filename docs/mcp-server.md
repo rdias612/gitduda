@@ -150,6 +150,32 @@ Every call is JSON-RPC via `tools/call`. Client examples:
 }}
 ```
 
+## Error codes
+
+When a `tools/call` fails, the server returns a tool result with `"isError": true` and a text message prefixed with a canonical code:
+
+```text
+Error [CODE]: <message>
+```
+
+The original human-readable message is preserved after the prefix.
+
+| Code | Meaning | Recommended agent action |
+| :--- | :--- | :--- |
+| `REPO_NOT_FOUND` | Path does not exist or is not a valid git repository | Check `repo_path` or call `get_open_repositories` |
+| `REPO_NOT_OPEN` | Repository is not open in GitDuda (or none are open for writes) | Ask the user to open the repository in GitDuda |
+| `WRITE_NOT_ALLOWED` | Write tools are turned off in Settings | Ask the user to enable write tools in **Settings → MCP Server** |
+| `WRITE_POLICY_DENIED` | The user declined the write prompt or a policy denied it | Do not retry the same write; ask the user how to proceed |
+| `WRITE_CONSENT_EXPIRED` | Approval timed out in GitDuda | Inform the user and retry only when asked |
+| `BRANCH_NOT_FOUND` | The requested local branch does not exist | Call `get_branches` and verify the branch name |
+| `REF_NOT_FOUND` | Tag, commit, or ref could not be found (or invalid commit SHA) | Verify the ref/SHA with `get_tags` or `get_commit_history` |
+| `DIRTY_WORKTREE` | Working tree/index state blocks the operation (nothing staged or uncommitted changes would be overwritten) | Inspect `get_status`; stage, stash, or ask the user before discarding |
+| `CONFLICT` | Merge/apply conflict or target ref/path already exists | Inspect `get_conflicts` or choose a different name; resolve conflicts in GitDuda |
+| `INVALID_ARGUMENTS` | Missing, malformed, or unsupported tool argument | Fix the arguments according to the tool schema and retry |
+| `TOOL_NOT_FOUND` | Tool name is unknown | Call `tools/list` to check available tools |
+| `SERVER_BUSY` | Another operation is currently in progress | Wait briefly and retry |
+| `INTERNAL_ERROR` | Unexpected failure not matched by a more specific code | Report the full error message to the user |
+
 ## What the MCP deliberately does not expose
 
 Decisions from the catalog review (issue #29) — operations the app has, but

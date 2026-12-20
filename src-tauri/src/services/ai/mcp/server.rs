@@ -76,6 +76,81 @@ pub const UNAUTHORIZED_MESSAGE: &str =
      An MCP client configured before Gitduda added authentication must add that header. \
      Copy the token from Gitduda Settings -> MCP Server.";
 
+/// Canonical MCP tool error codes returned as `Error [CODE]: <message>`.
+const ERR_REPO_NOT_FOUND: &str = "REPO_NOT_FOUND";
+const ERR_REPO_NOT_OPEN: &str = "REPO_NOT_OPEN";
+const ERR_WRITE_NOT_ALLOWED: &str = "WRITE_NOT_ALLOWED";
+const ERR_WRITE_POLICY_DENIED: &str = "WRITE_POLICY_DENIED";
+const ERR_WRITE_CONSENT_EXPIRED: &str = "WRITE_CONSENT_EXPIRED";
+const ERR_BRANCH_NOT_FOUND: &str = "BRANCH_NOT_FOUND";
+const ERR_REF_NOT_FOUND: &str = "REF_NOT_FOUND";
+const ERR_DIRTY_WORKTREE: &str = "DIRTY_WORKTREE";
+const ERR_CONFLICT: &str = "CONFLICT";
+const ERR_INVALID_ARGUMENTS: &str = "INVALID_ARGUMENTS";
+const ERR_TOOL_NOT_FOUND: &str = "TOOL_NOT_FOUND";
+const ERR_SERVER_BUSY: &str = "SERVER_BUSY";
+const ERR_INTERNAL_ERROR: &str = "INTERNAL_ERROR";
+
+/// Prefix a tool error message with a canonical code without duplicating it.
+fn format_tool_error(code: &str, message: &str) -> String {
+    if message.starts_with("Error [") {
+        message.to_string()
+    } else {
+        format!("Error [{code}]: {message}")
+    }
+}
+
+/// Map tool error messages from `tools`, `insight`, and `write` to a canonical code.
+fn classify_tool_error(message: &str) -> &'static str {
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("does not exist") || lower.contains("not a valid git repository") {
+        ERR_REPO_NOT_FOUND
+    } else if lower.contains("not an open repository") || lower.contains("no repositories are open")
+    {
+        ERR_REPO_NOT_OPEN
+    } else if lower.contains("write tools are turned off") {
+        ERR_WRITE_NOT_ALLOWED
+    } else if lower.contains("user declined") || lower.contains("denied by policy") {
+        ERR_WRITE_POLICY_DENIED
+    } else if lower.contains("no one approved") || lower.contains("timed out") {
+        ERR_WRITE_CONSENT_EXPIRED
+    } else if lower.contains("no local branch named") || lower.contains("branch not found") {
+        ERR_BRANCH_NOT_FOUND
+    } else if lower.contains("no tag named")
+        || lower.contains("commit not found")
+        || lower.contains("ref not found")
+        || lower.contains("no commits to revert")
+        || lower.contains("invalid commit sha")
+    {
+        ERR_REF_NOT_FOUND
+    } else if lower.contains("nothing is staged")
+        || lower.contains("uncommitted")
+        || lower.contains("local changes")
+        || lower.contains("overwrite local changes")
+        || lower.contains("would be overwritten")
+        || lower.contains("dirty")
+    {
+        ERR_DIRTY_WORKTREE
+    } else if lower.contains("conflict") || lower.contains("already exists") {
+        ERR_CONFLICT
+    } else if lower.contains("unknown tool") {
+        ERR_TOOL_NOT_FOUND
+    } else if lower.contains("missing required argument")
+        || lower.contains("invalid ")
+        || lower.contains("must be absolute")
+        || lower.contains("non-empty")
+        || lower.contains("cannot revert")
+        || lower.contains("need a working tree")
+        || lower.contains("refusing to touch")
+    {
+        ERR_INVALID_ARGUMENTS
+    } else if lower.contains("another operation is in progress") || lower.contains("busy") {
+        ERR_SERVER_BUSY
+    } else {
+        ERR_INTERNAL_ERROR
+    }
+}
+
 /// Generate a new random bearer token for the MCP server
 pub fn generate_auth_token() -> String {
     Alphanumeric.sample_string(&mut rand::rng(), AUTH_TOKEN_LEN)
@@ -971,7 +1046,9 @@ impl McpServer {
         let repo_path = arguments
             .get("repo_path")
             .and_then(Value::as_str)
-            .ok_or_else(|| "Missing required argument: repo_path".to_string())?;
+            .ok_or_else(|| {
+                format_tool_error(ERR_INVALID_ARGUMENTS, "Missing required argument: repo_path")
+            })?;
         tools::validate_repo_path(repo_path, open_repos)?;
         insight::call(tool, arguments, repo_path, context).await
     }
@@ -984,20 +1061,25 @@ impl McpServer {
         gate: &WriteGate,
     ) -> Result<Value, String> {
         if !gate.enabled() {
-            return Err(
-                "Write tools are turned off. Enable them in Gitduda: Settings > MCP Server."
-                    .to_string(),
-            );
+            return Err(format_tool_error(
+                ERR_WRITE_NOT_ALLOWED,
+                "Write tools are turned off. Enable them in Gitduda: Settings > MCP Server.",
+            ));
         }
         let repo_path = arguments
             .get("repo_path")
             .and_then(Value::as_str)
-            .ok_or_else(|| "Missing required argument: repo_path".to_string())?
+            .ok_or_else(|| {
+                format_tool_error(ERR_INVALID_ARGUMENTS, "Missing required argument: repo_path")
+            })?
             .to_string();
         // Writes are confined to repositories open in Gitduda — never "any
         // repository on disk", even before the open list is known.
         if open_repos.is_empty() {
-            return Err("No repositories are open in Gitduda".to_string());
+            return Err(format_tool_error(
+                ERR_REPO_NOT_OPEN,
+                "No repositories are open in Gitduda",
+            ));
         }
         tools::validate_repo_path(&repo_path, open_repos)?;
 
@@ -1026,10 +1108,16 @@ impl McpServer {
                 }
                 result
             }
-            Decision::Denied => Err(format!("The user declined: {}", prepared.summary)),
-            Decision::TimedOut => Err(format!(
-                "No one approved this in Gitduda in time: {}",
-                prepared.summary
+            Decision::Denied => Err(format_tool_error(
+                ERR_WRITE_POLICY_DENIED,
+                &format!("The user declined: {}", prepared.summary),
+            )),
+            Decision::TimedOut => Err(format_tool_error(
+                ERR_WRITE_CONSENT_EXPIRED,
+                &format!(
+                    "No one approved this in Gitduda in time: {}",
+                    prepared.summary
+                ),
             )),
         }
     }
@@ -1087,10 +1175,11 @@ impl McpServer {
                 JsonRpcResponse::success(request.id.clone(), content)
             }
             Err(e) => {
+                let code = classify_tool_error(&e);
                 let content = serde_json::json!({
                     "content": [{
                         "type": "text",
-                        "text": e
+                        "text": format_tool_error(code, &e)
                     }],
                     "isError": true
                 });
@@ -2804,5 +2893,168 @@ mod tests {
         );
 
         server.stop().await.expect("Failed to stop server");
+    }
+
+    // =====================================================
+    // Canonical tool error codes
+    // =====================================================
+
+    #[test]
+    fn test_format_tool_error_prefixes_and_avoids_duplication() {
+        assert_eq!(
+            format_tool_error(ERR_INVALID_ARGUMENTS, "Missing required argument: repo_path"),
+            "Error [INVALID_ARGUMENTS]: Missing required argument: repo_path"
+        );
+        let already = "Error [REPO_NOT_OPEN]: No repositories are open in Gitduda";
+        assert_eq!(format_tool_error(ERR_INTERNAL_ERROR, already), already);
+    }
+
+    #[test]
+    fn test_classify_tool_error_covers_all_canonical_codes() {
+        let cases = [
+            ("Repository path does not exist", ERR_REPO_NOT_FOUND),
+            ("Path is not a valid git repository", ERR_REPO_NOT_FOUND),
+            ("Path is not an open repository", ERR_REPO_NOT_OPEN),
+            ("No repositories are open in Gitduda", ERR_REPO_NOT_OPEN),
+            ("Write tools are turned off.", ERR_WRITE_NOT_ALLOWED),
+            ("The user declined: commit", ERR_WRITE_POLICY_DENIED),
+            ("Denied by policy", ERR_WRITE_POLICY_DENIED),
+            ("No one approved this in Gitduda in time", ERR_WRITE_CONSENT_EXPIRED),
+            ("Request timed out", ERR_WRITE_CONSENT_EXPIRED),
+            ("No local branch named 'ghost'", ERR_BRANCH_NOT_FOUND),
+            ("Branch not found: ghost", ERR_BRANCH_NOT_FOUND),
+            ("No tag named 'v99'", ERR_REF_NOT_FOUND),
+            ("Commit not found: deadbeef", ERR_REF_NOT_FOUND),
+            ("Ref not found: refs/heads/missing", ERR_REF_NOT_FOUND),
+            ("No commits to revert", ERR_REF_NOT_FOUND),
+            ("Invalid commit sha: xyz", ERR_REF_NOT_FOUND),
+            ("Nothing is staged to commit", ERR_DIRTY_WORKTREE),
+            ("You have uncommitted changes", ERR_DIRTY_WORKTREE),
+            ("Checkout would overwrite local changes", ERR_DIRTY_WORKTREE),
+            ("Local changes would be overwritten", ERR_DIRTY_WORKTREE),
+            ("Working tree is dirty", ERR_DIRTY_WORKTREE),
+            ("Merge conflict in file.txt", ERR_CONFLICT),
+            ("Branch 'main' already exists", ERR_CONFLICT),
+            ("Unknown tool: nope", ERR_TOOL_NOT_FOUND),
+            ("Missing required argument: repo_path", ERR_INVALID_ARGUMENTS),
+            ("Invalid branch name", ERR_INVALID_ARGUMENTS),
+            ("Path must be absolute", ERR_INVALID_ARGUMENTS),
+            ("Message must be non-empty", ERR_INVALID_ARGUMENTS),
+            ("Cannot revert root commit", ERR_INVALID_ARGUMENTS),
+            ("Need a working tree", ERR_INVALID_ARGUMENTS),
+            ("Refusing to touch nested repository", ERR_INVALID_ARGUMENTS),
+            ("Another operation is in progress", ERR_SERVER_BUSY),
+            ("Repository index is busy", ERR_SERVER_BUSY),
+            ("Completely unexpected failure", ERR_INTERNAL_ERROR),
+        ];
+
+        for (message, expected) in cases {
+            assert_eq!(
+                classify_tool_error(message),
+                expected,
+                "message: {message}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_handle_tools_call_formats_canonical_error_codes() {
+        let repo = crate::test_utils::TestRepo::with_initial_commit();
+        let other = crate::test_utils::TestRepo::with_initial_commit();
+        let ctx = McpContext::default();
+        let gate_off = WriteGate::in_memory(Default::default(), Duration::from_secs(1));
+        let gate_on = WriteGate::in_memory(
+            write::WriteSettings {
+                enabled: true,
+                policies: vec![],
+            },
+            Duration::from_secs(1),
+        );
+
+        // Gate disabled -> WRITE_NOT_ALLOWED
+        let call = rpc(
+            "tools/call",
+            Some(serde_json::json!({
+                "name": "create_branch",
+                "arguments": { "repo_path": repo.path_str(), "name": "agent/x" }
+            })),
+        );
+        let (text, is_error) = tool_text(
+            &McpServer::handle_tools_call(&call, &[repo.path_str()], &gate_off, &ctx).await,
+        );
+        assert!(is_error);
+        assert!(text.starts_with("Error [WRITE_NOT_ALLOWED]:"), "{text}");
+
+        // Repo not open -> REPO_NOT_OPEN
+        let call = rpc(
+            "tools/call",
+            Some(serde_json::json!({
+                "name": "get_conflicts",
+                "arguments": { "repo_path": other.path_str() }
+            })),
+        );
+        let (text, is_error) = tool_text(
+            &McpServer::handle_tools_call(&call, &[repo.path_str()], &gate_off, &ctx).await,
+        );
+        assert!(is_error);
+        assert!(text.starts_with("Error [REPO_NOT_OPEN]:"), "{text}");
+
+        // Missing repo on disk -> REPO_NOT_FOUND
+        let missing = PathBuf::from(repo.path_str()).join("does-not-exist-repo");
+        let missing_str = missing.to_string_lossy().to_string();
+        let call = rpc(
+            "tools/call",
+            Some(serde_json::json!({
+                "name": "get_status",
+                "arguments": { "repo_path": missing_str }
+            })),
+        );
+        let (text, is_error) = tool_text(
+            &McpServer::handle_tools_call(&call, &[missing_str], &gate_off, &ctx).await,
+        );
+        assert!(is_error);
+        assert!(text.starts_with("Error [REPO_NOT_FOUND]:"), "{text}");
+
+        // Missing required argument -> INVALID_ARGUMENTS
+        let call = rpc(
+            "tools/call",
+            Some(serde_json::json!({
+                "name": "get_conflicts",
+                "arguments": {}
+            })),
+        );
+        let (text, is_error) = tool_text(
+            &McpServer::handle_tools_call(&call, &[repo.path_str()], &gate_off, &ctx).await,
+        );
+        assert!(is_error);
+        assert!(text.starts_with("Error [INVALID_ARGUMENTS]:"), "{text}");
+
+        // Missing branch -> BRANCH_NOT_FOUND
+        let call = rpc(
+            "tools/call",
+            Some(serde_json::json!({
+                "name": "delete_branch",
+                "arguments": { "repo_path": repo.path_str(), "name": "no-such-branch" }
+            })),
+        );
+        let (text, is_error) = tool_text(
+            &McpServer::handle_tools_call(&call, &[repo.path_str()], &gate_on, &ctx).await,
+        );
+        assert!(is_error);
+        assert!(text.starts_with("Error [BRANCH_NOT_FOUND]:"), "{text}");
+
+        // Unknown tool -> TOOL_NOT_FOUND
+        let call = rpc(
+            "tools/call",
+            Some(serde_json::json!({
+                "name": "definitely_unknown_tool",
+                "arguments": {}
+            })),
+        );
+        let (text, is_error) = tool_text(
+            &McpServer::handle_tools_call(&call, &[repo.path_str()], &gate_off, &ctx).await,
+        );
+        assert!(is_error);
+        assert!(text.starts_with("Error [TOOL_NOT_FOUND]:"), "{text}");
     }
 }
