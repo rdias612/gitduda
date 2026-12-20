@@ -193,13 +193,22 @@ export class GnCompareBranchesDialog extends LitElement {
       }
 
       .compare-actions {
-        flex: 1 0 100%;
+        flex: 1 1 auto;
         display: flex;
         flex-wrap: wrap;
-        gap: var(--spacing-sm);
-        padding-top: var(--spacing-sm);
-        border-top: 1px solid var(--color-border);
+        justify-content: center;
+        align-items: center;
+        gap: var(--spacing-xs);
         min-width: 0;
+      }
+
+      .footer-compare-btn {
+        flex: none;
+        margin-right: auto;
+      }
+
+      .footer-close-btn {
+        flex: none;
       }
 
       .compare-action-btn {
@@ -694,6 +703,60 @@ export class GnCompareBranchesDialog extends LitElement {
     `
   }
 
+  private renderFooterActions() {
+    const c = this.comparison
+    if (!c || this.comparing) return nothing
+
+    const files = c.filesChanged ?? []
+    const identical = c.ahead === 0 && c.behind === 0 && files.length === 0
+    if (identical || this.isExtraRef(c.baseRef) || this.isExtraRef(c.compareRef)) return nothing
+
+    const baseBranch = this.findBranch(c.baseRef)
+    const isRemoteBase = baseBranch?.isRemote === true
+    const openPrLabel = `Abrir PR: ${c.compareRef} → ${c.baseRef}`
+    const mergeLabel = `Merge: ${c.compareRef} → ${c.baseRef}`
+    const rebaseLabel = `Rebase: ${c.baseRef} onto ${c.compareRef}`
+    const mergeTitle = isRemoteBase ? 'Cannot merge into a remote branch' : mergeLabel
+    const rebaseTitle = isRemoteBase ? 'Cannot rebase onto/from a remote base branch' : rebaseLabel
+
+    return html`
+      <div slot="footer" class="compare-actions">
+        <button
+          class="compare-action-btn"
+          type="button"
+          data-testid="compare-action-open-pr"
+          aria-label=${openPrLabel}
+          title=${openPrLabel}
+          @click=${() => this.handleOpenPr(c.baseRef, c.compareRef)}
+        >
+          ${openPrLabel}
+        </button>
+        <button
+          class="compare-action-btn"
+          type="button"
+          data-testid="compare-action-merge"
+          aria-label=${mergeLabel}
+          title=${mergeTitle}
+          ?disabled=${isRemoteBase}
+          @click=${() => this.handleMerge(c.baseRef, c.compareRef)}
+        >
+          ${mergeLabel}
+        </button>
+        <button
+          class="compare-action-btn"
+          type="button"
+          data-testid="compare-action-rebase"
+          aria-label=${rebaseLabel}
+          title=${rebaseTitle}
+          ?disabled=${isRemoteBase}
+          @click=${() => this.handleRebase(c.baseRef, c.compareRef)}
+        >
+          ${rebaseLabel}
+        </button>
+      </div>
+    `
+  }
+
   private renderResult() {
     const c = this.comparison
     if (!c) return nothing
@@ -704,14 +767,6 @@ export class GnCompareBranchesDialog extends LitElement {
     // ahead/behind are the authoritative counts; the lists are only present
     // because this dialog always asks for them.
     const identical = c.ahead === 0 && c.behind === 0 && files.length === 0
-    const showActions = !identical && !this.isExtraRef(c.baseRef) && !this.isExtraRef(c.compareRef)
-    const baseBranch = this.findBranch(c.baseRef)
-    const isRemoteBase = baseBranch?.isRemote === true
-    const openPrLabel = `Abrir PR: ${c.compareRef} → ${c.baseRef}`
-    const mergeLabel = `Merge: ${c.compareRef} → ${c.baseRef}`
-    const rebaseLabel = `Rebase: ${c.baseRef} onto ${c.compareRef}`
-    const mergeTitle = isRemoteBase ? 'Cannot merge into a remote branch' : mergeLabel
-    const rebaseTitle = isRemoteBase ? 'Cannot rebase onto/from a remote base branch' : rebaseLabel
 
     return html`
       <div class="summary">
@@ -755,46 +810,6 @@ export class GnCompareBranchesDialog extends LitElement {
                   </svg>
                   ${this.showAiExplain ? 'Hide Explanation' : 'Explain Comparison'}
                 </button>
-              `
-            : nothing
-        }
-        ${
-          showActions
-            ? html`
-                <div class="compare-actions">
-                  <button
-                    class="compare-action-btn"
-                    type="button"
-                    data-testid="compare-action-open-pr"
-                    aria-label=${openPrLabel}
-                    title=${openPrLabel}
-                    @click=${() => this.handleOpenPr(c.baseRef, c.compareRef)}
-                  >
-                    ${openPrLabel}
-                  </button>
-                  <button
-                    class="compare-action-btn"
-                    type="button"
-                    data-testid="compare-action-merge"
-                    aria-label=${mergeLabel}
-                    title=${mergeTitle}
-                    ?disabled=${isRemoteBase}
-                    @click=${() => this.handleMerge(c.baseRef, c.compareRef)}
-                  >
-                    ${mergeLabel}
-                  </button>
-                  <button
-                    class="compare-action-btn"
-                    type="button"
-                    data-testid="compare-action-rebase"
-                    aria-label=${rebaseLabel}
-                    title=${rebaseTitle}
-                    ?disabled=${isRemoteBase}
-                    @click=${() => this.handleRebase(c.baseRef, c.compareRef)}
-                  >
-                    ${rebaseLabel}
-                  </button>
-                </div>
               `
             : nothing
         }
@@ -889,8 +904,9 @@ export class GnCompareBranchesDialog extends LitElement {
           ${this.comparing ? html`<div class="status"><span class="spinner"></span>Comparing…</div>` : nothing} ${!this.comparing ? this.renderResult() : nothing}
         </div>
 
-        <button slot="footer" class="btn btn-secondary" @click=${this.handleModalClose}>Close</button>
-        <button slot="footer" class="btn btn-primary" ?disabled=${!this.canCompare} @click=${this.handleCompare}>${this.comparing ? 'Comparing…' : 'Compare'}</button>
+        <button slot="footer" class="btn btn-primary footer-compare-btn" ?disabled=${!this.canCompare} @click=${this.handleCompare}>${this.comparing ? 'Comparing…' : 'Compare'}</button>
+        ${this.renderFooterActions()}
+        <button slot="footer" class="btn btn-secondary footer-close-btn" @click=${this.handleModalClose}>Close</button>
       </gn-modal>
     `
   }
