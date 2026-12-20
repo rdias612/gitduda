@@ -85,6 +85,71 @@ function makeDiffFile(overrides: Partial<DiffFile> = {}): DiffFile {
   }
 }
 
+/**
+ * The issue #59 shape: ONE merged hunk with three change blocks — an edit, a
+ * 3-line insertion, another edit — separated by 1–2 context lines. The blocks
+ * (indices into hunk.lines) are [1, 2], [4, 5, 6] and [9, 10].
+ */
+function makeMergedHunkDiff(): DiffFile {
+  return makeDiffFile({
+    additions: 5,
+    deletions: 2,
+    hunks: [
+      makeDiffHunk({
+        header: '@@ -1,7 +1,10 @@',
+        oldStart: 1,
+        oldLines: 7,
+        newStart: 1,
+        newLines: 10,
+        lines: [
+          makeDiffLine({ content: 'l1', origin: 'context', oldLineNo: 1, newLineNo: 1 }),
+          makeDiffLine({ content: 'l2', origin: 'deletion', oldLineNo: 2, newLineNo: null }),
+          makeDiffLine({ content: 'L2', origin: 'addition', oldLineNo: null, newLineNo: 2 }),
+          makeDiffLine({ content: 'l3', origin: 'context', oldLineNo: 3, newLineNo: 3 }),
+          makeDiffLine({ content: 'n1', origin: 'addition', oldLineNo: null, newLineNo: 4 }),
+          makeDiffLine({ content: 'n2', origin: 'addition', oldLineNo: null, newLineNo: 5 }),
+          makeDiffLine({ content: 'n3', origin: 'addition', oldLineNo: null, newLineNo: 6 }),
+          makeDiffLine({ content: 'l4', origin: 'context', oldLineNo: 4, newLineNo: 7 }),
+          makeDiffLine({ content: 'l5', origin: 'context', oldLineNo: 5, newLineNo: 8 }),
+          makeDiffLine({ content: 'l6', origin: 'deletion', oldLineNo: 6, newLineNo: null }),
+          makeDiffLine({ content: 'L6', origin: 'addition', oldLineNo: null, newLineNo: 9 }),
+          makeDiffLine({ content: 'l7', origin: 'context', oldLineNo: 7, newLineNo: 10 }),
+        ],
+      }),
+    ],
+  })
+}
+
+/**
+ * A hunk whose only change is a pure-deletion block ([1, 2]): the new file
+ * does not contain those lines anywhere, so a discard of the block is
+ * described with the old-file (left gutter) range.
+ */
+function makeDeletionOnlyHunkDiff(): DiffFile {
+  return makeDiffFile({
+    additions: 0,
+    deletions: 2,
+    hunks: [
+      makeDiffHunk({
+        header: '@@ -1,7 +1,5 @@',
+        oldStart: 1,
+        oldLines: 7,
+        newStart: 1,
+        newLines: 5,
+        lines: [
+          makeDiffLine({ content: 'l1', origin: 'context', oldLineNo: 1, newLineNo: 1 }),
+          makeDiffLine({ content: 'l2', origin: 'deletion', oldLineNo: 2, newLineNo: null }),
+          makeDiffLine({ content: 'l3', origin: 'deletion', oldLineNo: 3, newLineNo: null }),
+          makeDiffLine({ content: 'l4', origin: 'context', oldLineNo: 4, newLineNo: 2 }),
+          makeDiffLine({ content: 'l5', origin: 'context', oldLineNo: 5, newLineNo: 3 }),
+          makeDiffLine({ content: 'l6', origin: 'context', oldLineNo: 6, newLineNo: 4 }),
+          makeDiffLine({ content: 'l7', origin: 'context', oldLineNo: 7, newLineNo: 5 }),
+        ],
+      }),
+    ],
+  })
+}
+
 const CONFLICT_CONTENT = ['line before conflict', '<<<<<<< HEAD', 'our change line 1', 'our change line 2', '=======', 'their change line 1', '>>>>>>> feature-branch', 'line after conflict'].join('\n')
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -2543,7 +2608,7 @@ describe('gn-diff-view', () => {
       return el
     }
 
-    type PatchBuilder = { buildSelectedLinesPatch: (d?: 'stage' | 'unstage') => string }
+    type PatchBuilder = { buildSelectedLinesPatch: (d?: 'stage' | 'unstage' | 'discard', selected?: ReadonlySet<string>) => string }
 
     it('staging keeps an unselected deletion as context and omits an unselected addition', async () => {
       const el = await viewWithMixedHunk()
@@ -2575,6 +2640,41 @@ describe('gn-diff-view', () => {
       expect(lines).to.include(' add-unsel')
     })
 
+    it('discarding omits an unselected deletion and keeps an unselected addition as context, byte-identical to unstaging', async () => {
+      const el = await viewWithMixedHunk()
+      const view = el as unknown as PatchBuilder
+      const patch = view.buildSelectedLinesPatch('discard')
+      const lines = patch.split('\n')
+
+      expect(lines).to.include('-del-sel')
+      expect(lines).to.include('+add-sel')
+      // Discarding reverse-applies against the worktree, exactly like unstaging
+      // does against the index: the unselected deletion is not in the worktree
+      // (emitting it as context would make the reverse apply reject the
+      // patch), while the unselected addition is in it and stays as context.
+      expect(
+        lines.some(l => l.includes('del-unsel')),
+        'an unselected deletion must not appear in a discard patch',
+      ).to.be.false
+      expect(lines).to.include(' add-unsel')
+      expect(patch, "'discard' must be the same transformation as 'unstage'").to.equal(view.buildSelectedLinesPatch('unstage'))
+    })
+
+    it('buildSelectedLinesPatch uses the selection parameter without touching this.selectedLines', async () => {
+      const el = await viewWithMixedHunk()
+      const view = el as unknown as PatchBuilder
+
+      const patch = view.buildSelectedLinesPatch('discard', new Set(['0-3']))
+      const lines = patch.split('\n')
+
+      expect(lines).to.include('+add-sel')
+      expect(
+        lines.some(l => l.includes('del-sel')),
+        'only the addition was passed in the selection parameter',
+      ).to.be.false
+      expect([...(el as unknown as { selectedLines: Set<string> }).selectedLines], 'the user selection must be untouched').to.have.members(['0-1', '0-3'])
+    })
+
     it('unstageSelectedLines sends an unstage-shaped patch to the backend', async () => {
       // The direction must be wired at the CALL SITE, not just supported by the
       // builder: unstage_hunk reverse-applies the patch, so a patch built with
@@ -2601,7 +2701,7 @@ describe('gn-diff-view', () => {
       expect(lines).to.include(' add-unsel')
     })
 
-    it('hunk header counts match the emitted lines in both directions', async () => {
+    it('hunk header counts match the emitted lines in every direction', async () => {
       const countFor = (patch: string) => {
         const lines = patch.split('\n')
         const header = lines.find(l => l.startsWith('@@'))!
@@ -2612,7 +2712,7 @@ describe('gn-diff-view', () => {
         return { declaredOld: Number(m[1]), declaredNew: Number(m[2]), oldSide, newSide }
       }
 
-      for (const direction of ['stage', 'unstage'] as const) {
+      for (const direction of ['stage', 'unstage', 'discard'] as const) {
         const el = await viewWithMixedHunk()
         const c = countFor((el as unknown as PatchBuilder).buildSelectedLinesPatch(direction))
         expect(c.declaredOld, `${direction}: old count`).to.equal(c.oldSide)
@@ -2677,6 +2777,168 @@ describe('gn-diff-view', () => {
       const patch = (el as unknown as { buildSelectedLinesPatch: () => string }).buildSelectedLinesPatch()
       // No change selected → empty patch, and certainly no stray marker.
       expect(patch).to.not.contain('No newline at end of file')
+    })
+
+    it('findChangeBlock returns exactly the clicked block of a merged hunk and null on non-change lines', async () => {
+      const el = await bareView()
+      const hunk = makeMergedHunkDiff().hunks[0]
+      const findChangeBlock = (el as unknown as { findChangeBlock: (h: DiffHunk, i: number) => number[] | null }).findChangeBlock
+
+      // The three blocks of the issue #59 fixture: edit, 3-line insertion, edit.
+      for (const index of [1, 2]) expect(findChangeBlock(hunk, index), `line ${index} belongs to block 1`).to.deep.equal([1, 2])
+      for (const index of [4, 5, 6]) expect(findChangeBlock(hunk, index), `line ${index} belongs to block 2`).to.deep.equal([4, 5, 6])
+      for (const index of [9, 10]) expect(findChangeBlock(hunk, index), `line ${index} belongs to block 3`).to.deep.equal([9, 10])
+      // Context lines are block boundaries, never blocks.
+      for (const index of [0, 3, 7, 8, 11]) expect(findChangeBlock(hunk, index), `context line ${index} has no block`).to.be.null
+    })
+
+    it('findChangeBlock skips no-newline markers without splitting the block or returning them', async () => {
+      const el = await bareView()
+      const hunk = makeDiffHunk({
+        header: '@@ -1,2 +1,2 @@',
+        oldStart: 1,
+        oldLines: 2,
+        newStart: 1,
+        newLines: 2,
+        lines: [
+          makeDiffLine({ content: 'ctx\n', origin: 'context', oldLineNo: 1, newLineNo: 1 }),
+          makeDiffLine({ content: 'last', origin: 'deletion', oldLineNo: 2, newLineNo: null }),
+          makeDiffLine({ content: '\n\\ No newline at end of file\n', origin: 'add-eofnl', oldLineNo: null, newLineNo: null }),
+          makeDiffLine({ content: 'CHANGED', origin: 'addition', oldLineNo: null, newLineNo: 2 }),
+          makeDiffLine({ content: '\n\\ No newline at end of file\n', origin: 'del-eofnl', oldLineNo: null, newLineNo: null }),
+        ],
+      })
+      const findChangeBlock = (el as unknown as { findChangeBlock: (h: DiffHunk, i: number) => number[] | null }).findChangeBlock
+
+      // "-last", marker, "+CHANGED" is ONE block: a marker annotates the line
+      // right before it, so it neither breaks the run nor belongs to it.
+      expect(findChangeBlock(hunk, 1)).to.deep.equal([1, 3])
+      expect(findChangeBlock(hunk, 3)).to.deep.equal([1, 3])
+      // The markers themselves are not changes.
+      expect(findChangeBlock(hunk, 2)).to.be.null
+      expect(findChangeBlock(hunk, 4)).to.be.null
+    })
+
+    it('discard block patches keep the \\r of CRLF content lines', async () => {
+      const el = await bareView()
+      const hunk = makeDiffHunk({
+        header: '@@ -1,2 +1,2 @@',
+        oldStart: 1,
+        oldLines: 2,
+        newStart: 1,
+        newLines: 2,
+        lines: [
+          makeDiffLine({ content: 'ctx\r\n', origin: 'context', oldLineNo: 1, newLineNo: 1 }),
+          makeDiffLine({ content: 'old\r\n', origin: 'deletion', oldLineNo: 2, newLineNo: null }),
+          makeDiffLine({ content: 'new\r\n', origin: 'addition', oldLineNo: null, newLineNo: 2 }),
+        ],
+      })
+      ;(el as unknown as { file: unknown }).file = makeStatusEntry({ path: 'f.txt' })
+      ;(el as unknown as { diff: unknown }).diff = makeDiffFile({ path: 'f.txt', hunks: [hunk] })
+
+      // Discard only the deletion; the unselected CRLF addition stays in the worktree, as context with its \r.
+      const patch = (el as unknown as PatchBuilder).buildSelectedLinesPatch('discard', new Set(['0-1']))
+      const lines = patch.split('\n')
+      expect(lines).to.include(' ctx\r')
+      expect(lines).to.include('-old\r')
+      expect(lines).to.include(' new\r')
+    })
+
+    it('discard block patches keep "\\ No newline at end of file" right after each annotated line', async () => {
+      const el = await bareView()
+      const hunk = makeDiffHunk({
+        header: '@@ -1,3 +1,3 @@',
+        oldStart: 1,
+        oldLines: 3,
+        newStart: 1,
+        newLines: 3,
+        lines: [
+          makeDiffLine({ content: 'line1\n', origin: 'context', oldLineNo: 1, newLineNo: 1 }),
+          makeDiffLine({ content: 'last', origin: 'deletion', oldLineNo: 2, newLineNo: null }),
+          makeDiffLine({ content: '\n\\ No newline at end of file\n', origin: 'add-eofnl', oldLineNo: null, newLineNo: null }),
+          makeDiffLine({ content: 'CHANGED', origin: 'addition', oldLineNo: null, newLineNo: 2 }),
+          makeDiffLine({ content: '\n\\ No newline at end of file\n', origin: 'del-eofnl', oldLineNo: null, newLineNo: null }),
+        ],
+      })
+      ;(el as unknown as { file: unknown }).file = makeStatusEntry({ path: 'f.txt' })
+      ;(el as unknown as { diff: unknown }).diff = makeDiffFile({ path: 'f.txt', hunks: [hunk] })
+
+      const patch = (el as unknown as PatchBuilder).buildSelectedLinesPatch('discard', new Set(['0-1', '0-3']))
+
+      expect(patch).to.contain('-last\n\\ No newline at end of file\n')
+      expect(patch).to.contain('+CHANGED\n\\ No newline at end of file')
+    })
+
+    it('a selection confined to the second hunk emits a single @@ section and no line from the first', async () => {
+      const el = await bareView()
+      ;(el as unknown as { file: unknown }).file = makeStatusEntry({ path: 'f.txt' })
+      ;(el as unknown as { diff: unknown }).diff = makeDiffFile({
+        path: 'f.txt',
+        hunks: [
+          makeDiffHunk({
+            header: '@@ -1,4 +1,5 @@',
+            oldStart: 1,
+            oldLines: 4,
+            newStart: 1,
+            newLines: 5,
+            lines: [
+              makeDiffLine({ content: 'alpha', origin: 'context', oldLineNo: 1, newLineNo: 1 }),
+              makeDiffLine({ content: 'old first', origin: 'deletion', oldLineNo: 2, newLineNo: null }),
+              makeDiffLine({ content: 'first hunk change', origin: 'addition', oldLineNo: null, newLineNo: 2 }),
+              makeDiffLine({ content: 'omega', origin: 'context', oldLineNo: 3, newLineNo: 3 }),
+            ],
+          }),
+          makeDiffHunk({
+            header: '@@ -80,4 +81,5 @@',
+            oldStart: 80,
+            oldLines: 4,
+            newStart: 81,
+            newLines: 5,
+            lines: [
+              makeDiffLine({ content: 'beta', origin: 'context', oldLineNo: 80, newLineNo: 81 }),
+              makeDiffLine({ content: 'old second', origin: 'deletion', oldLineNo: 81, newLineNo: null }),
+              makeDiffLine({ content: 'second hunk change', origin: 'addition', oldLineNo: null, newLineNo: 82 }),
+              makeDiffLine({ content: 'zeta', origin: 'context', oldLineNo: 82, newLineNo: 83 }),
+            ],
+          }),
+        ],
+      })
+
+      const patch = (el as unknown as PatchBuilder).buildSelectedLinesPatch('discard', new Set(['1-1', '1-2']))
+      const lines = patch.split('\n')
+
+      expect(lines.filter(l => l.startsWith('@@'))).to.have.lengthOf(1)
+      expect(
+        lines.some(l => l.includes('first hunk change') || l.includes('alpha') || l.includes('omega')),
+        'a hunk with no selected line must not contribute anything',
+      ).to.be.false
+      expect(lines).to.include(' beta')
+      expect(lines).to.include('-old second')
+      expect(lines).to.include('+second hunk change')
+      expect(lines).to.include(' zeta')
+    })
+
+    it('discarding every change of a single-block hunk matches the whole-hunk patch', async () => {
+      const el = await bareView()
+      const hunk = makeDiffHunk({
+        header: '@@ -1,3 +1,3 @@',
+        oldStart: 1,
+        oldLines: 3,
+        newStart: 1,
+        newLines: 3,
+        lines: [
+          makeDiffLine({ content: 'unchanged line', origin: 'context', oldLineNo: 1, newLineNo: 1 }),
+          makeDiffLine({ content: 'old line', origin: 'deletion', oldLineNo: 2, newLineNo: null }),
+          makeDiffLine({ content: 'new line', origin: 'addition', oldLineNo: null, newLineNo: 2 }),
+          makeDiffLine({ content: 'another unchanged', origin: 'context', oldLineNo: 3, newLineNo: 3 }),
+        ],
+      })
+      ;(el as unknown as { file: unknown }).file = makeStatusEntry({ path: 'f.txt' })
+      ;(el as unknown as { diff: unknown }).diff = makeDiffFile({ path: 'f.txt', hunks: [hunk] })
+      const view = el as unknown as PatchBuilder & { buildHunkPatch: (h: DiffHunk) => string }
+
+      // One block == the whole hunk: 'discard' with every change selected must send exactly what "Discard hunk" sends.
+      expect(view.buildSelectedLinesPatch('discard', new Set(['0-1', '0-2']))).to.equal(view.buildHunkPatch(hunk))
     })
   })
 
@@ -3619,6 +3881,379 @@ describe('gn-diff-view', () => {
       expect(el.file).to.be.null
       expect((el as unknown as { diff: DiffFile | null }).diff).to.be.null
       expect((el as unknown as { error: string | null }).error).to.be.null
+    })
+
+    // ── Discard block (issue #59) ─────────────────────────────────────────
+    // A merged hunk holds several contiguous change blocks; "Discard block"
+    // must revert only the one that was right-clicked — a 'discard' patch of
+    // exactly those lines — and must say which lines it will touch before
+    // asking for confirmation.
+    describe('discard block', () => {
+      // Byte-exact 'discard' patches for the three blocks of makeMergedHunkDiff().
+      const BLOCK1_PATCH = ['--- a/src/main.ts', '+++ b/src/main.ts', '@@ -1,10 +1,10 @@', ' l1', '-l2', '+L2', ' l3', ' n1', ' n2', ' n3', ' l4', ' l5', ' L6', ' l7'].join('\n') + '\n'
+      const BLOCK2_PATCH = ['--- a/src/main.ts', '+++ b/src/main.ts', '@@ -1,7 +1,10 @@', ' l1', ' L2', ' l3', '+n1', '+n2', '+n3', ' l4', ' l5', ' L6', ' l7'].join('\n') + '\n'
+      const BLOCK3_PATCH = ['--- a/src/main.ts', '+++ b/src/main.ts', '@@ -1,10 +1,10 @@', ' l1', ' L2', ' l3', ' n1', ' n2', ' n3', ' l4', ' l5', '-l6', '+L6', ' l7'].join('\n') + '\n'
+
+      /** Wire the mocked backend: get_file_diff answers `diff`, the confirm dialog answers `confirmAnswer`, discard_hunk can be made to fail. */
+      function setupDiscardBlockMocks(opts: { diff?: DiffFile; failDiscard?: boolean } = {}): void {
+        const diff = opts.diff ?? makeMergedHunkDiff()
+        mockInvoke = async command => {
+          switch (command) {
+            case 'get_file_diff':
+              return diff
+            case 'get_diff_tool':
+              return { tool: null }
+            case 'plugin:dialog|message':
+              return confirmAnswer
+            case 'discard_hunk':
+              if (opts.failDiscard) throw { code: 'COMMAND_ERROR', message: 'patch does not apply' }
+              return null
+            default:
+              return null
+          }
+        }
+      }
+
+      /** A virtualized diff that starts with the merged hunk, so its blocks can be right-clicked in that mode too. */
+      function makeLargeVirtualizedMergedDiff(): DiffFile {
+        return makeDiffFile({
+          additions: 5,
+          deletions: 2,
+          hunks: [...makeMergedHunkDiff().hunks, makeLargeVirtualizedDiff().hunks[1]],
+        })
+      }
+
+      /** Right-click the first rendered row matching `selector` whose text contains `text`, and return the open menu. */
+      async function openRowContextMenu(el: GnDiffView, selector: string, text: string): Promise<HTMLElement> {
+        const target = Array.from(el.shadowRoot!.querySelectorAll(selector)).find(row => row.textContent?.includes(text)) as HTMLElement | undefined
+        expect(target, `expected a "${selector}" row containing "${text}"`).to.not.be.undefined
+        target!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true, clientX: 10, clientY: 10 }))
+        await el.updateComplete
+        const menu = el.shadowRoot!.querySelector('.context-menu') as HTMLElement | null
+        expect(menu, 'expected .context-menu to open').to.not.be.null
+        return menu!
+      }
+
+      /** The args of the single confirmation dialog the last discard action opened. */
+      function lastDialogArgs(): { message: string; title: string } {
+        const dialogs = findCommands('plugin:dialog|message')
+        expect(dialogs.length, 'expected exactly one confirmation dialog').to.equal(1)
+        return dialogs[0].args as { message: string; title: string }
+      }
+
+      /** Click a menu button, let the discard flow settle, and return the patch it sent to discard_hunk. */
+      async function clickAndDiscard(el: GnDiffView, menu: HTMLElement, label: string): Promise<string> {
+        clearHistory()
+        findMenuButton(menu, label)!.click()
+        await settleAsyncUpdates(el)
+        const calls = findCommands('discard_hunk')
+        expect(calls.length, `${label} should invoke discard_hunk once`).to.equal(1)
+        return (calls[0].args as { repoPath: string; patch: string }).patch
+      }
+
+      it('sends only the clicked block of a merged hunk to discard_hunk', async () => {
+        setupDiscardBlockMocks()
+        const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+
+        // Block 3 (the last edit): every other change survives — additions as context, the unselected deletion omitted.
+        const block3Patch = await clickAndDiscard(el, await openRowContextMenu(el, '.line', 'l6'), 'Discard block')
+        expect(block3Patch).to.equal(BLOCK3_PATCH)
+
+        // Block 1 (the first edit): same body shape with -l2/+L2, the later unselected L6 kept as context.
+        const block1Patch = await clickAndDiscard(el, await openRowContextMenu(el, '.line', 'l2'), 'Discard block')
+        expect(block1Patch).to.equal(BLOCK1_PATCH)
+
+        // Block 2 (the pure insertion): the two unselected deletions are omitted, the 3 additions are the change.
+        const block2Patch = await clickAndDiscard(el, await openRowContextMenu(el, '.line', 'n1'), 'Discard block')
+        expect(block2Patch).to.equal(BLOCK2_PATCH)
+      })
+
+      it('offers Discard block next to Discard hunk in unified, split, and virtualized views', async () => {
+        setupDiscardBlockMocks()
+        const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+        const unifiedMenu = await openRowContextMenu(el, '.line', 'l6')
+        expect(findMenuButton(unifiedMenu, 'Discard block')).to.not.be.null
+        expect(findMenuButton(unifiedMenu, 'Discard hunk')).to.not.be.null
+
+        const splitBtn = Array.from(el.shadowRoot!.querySelectorAll('.view-btn')).find(btn => btn.getAttribute('title') === 'Split view') as HTMLElement | undefined
+        expect(splitBtn).to.not.be.undefined
+        splitBtn!.click()
+        await el.updateComplete
+        const splitMenu = await openRowContextMenu(el, '.split-line', 'l6')
+        expect(findMenuButton(splitMenu, 'Discard block')).to.not.be.null
+        expect(findMenuButton(splitMenu, 'Discard hunk')).to.not.be.null
+
+        setupDiscardBlockMocks({ diff: makeLargeVirtualizedMergedDiff() })
+        const virtualizedEl = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+        expect(virtualizedEl.shadowRoot!.querySelector('.diff-virtualized-container'), 'expected the virtualized path to render').to.not.be.null
+        const virtualizedMenu = await openRowContextMenu(virtualizedEl, '.diff-virtualized-container .line', 'n1')
+        expect(findMenuButton(virtualizedMenu, 'Discard block')).to.not.be.null
+        expect(findMenuButton(virtualizedMenu, 'Discard hunk')).to.not.be.null
+      })
+
+      it('hides Discard block on context lines and outside tracked unstaged diffs', async () => {
+        setupDiscardBlockMocks()
+        const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+
+        const contextMenu = await openRowContextMenu(el, '.line', 'l3')
+        expect(findMenuButton(contextMenu, 'Discard block'), 'a context line has no block to discard').to.be.null
+        expect(findMenuButton(contextMenu, 'Discard hunk'), 'Discard hunk stays on a context line').to.not.be.null
+
+        const changedMenu = await openRowContextMenu(el, '.line', 'n2')
+        expect(findMenuButton(changedMenu, 'Discard block'), 'an addition line has a block to discard').to.not.be.null
+
+        const stagedEl = await renderDiffView({ file: makeStatusEntry({ isStaged: true }) })
+        const stagedMenu = await openRowContextMenu(stagedEl, '.line', 'l6')
+        expect(findMenuButton(stagedMenu, 'Discard block')).to.be.null
+        expect(findMenuButton(stagedMenu, 'Discard hunk')).to.be.null
+
+        setupDefaultMocks({ diff: makeMergedHunkDiff() })
+        const commitEl = await renderDiffView({
+          file: null,
+          commitFile: { commitOid: 'abc123', filePath: 'src/main.ts' },
+        })
+        const commitMenu = await openRowContextMenu(commitEl, '.line', 'l6')
+        expect(findMenuButton(commitMenu, 'Discard block')).to.be.null
+        expect(findMenuButton(commitMenu, 'Discard hunk')).to.be.null
+
+        setupDefaultMocks({ diff: makeDiffFile({ status: 'untracked' }) })
+        const untrackedEl = await renderDiffView({ file: makeStatusEntry({ status: 'untracked', isStaged: false }) })
+        const untrackedMenu = await openLineContextMenu(untrackedEl)
+        expect(findMenuButton(untrackedMenu, 'Discard block')).to.be.null
+        expect(findMenuButton(untrackedMenu, 'Discard hunk')).to.be.null
+      })
+
+      it('asks to discard a block with its exact line range and title', async () => {
+        setupDiscardBlockMocks()
+        const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+
+        // Block 3 reverts a single new-file line (L6 is new-file line 9).
+        await clickAndDiscard(el, await openRowContextMenu(el, '.line', 'l6'), 'Discard block')
+        let dialog = lastDialogArgs()
+        expect(dialog.title).to.equal('Discard Block')
+        expect(dialog.message).to.equal('Discard changes in line 9 of "src/main.ts"? This cannot be undone.')
+
+        // Block 2 spans new-file lines 4-6 (n1 through n3).
+        await clickAndDiscard(el, await openRowContextMenu(el, '.line', 'n1'), 'Discard block')
+        dialog = lastDialogArgs()
+        expect(dialog.title).to.equal('Discard Block')
+        expect(dialog.message).to.equal('Discard changes in lines 4–6 of "src/main.ts"? This cannot be undone.')
+      })
+
+      it('asks to discard a hunk with the hunk-wide line range', async () => {
+        setupDiscardBlockMocks()
+        const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+
+        await clickAndDiscard(el, await openRowContextMenu(el, '.line', 'l3'), 'Discard hunk')
+        const dialog = lastDialogArgs()
+        expect(dialog.title).to.equal('Discard Hunk')
+        expect(dialog.message).to.equal('Discard changes in lines 2–9 of "src/main.ts"? This cannot be undone.')
+      })
+
+      it('describes a deletion-only block with the old-file range and discards it with context', async () => {
+        setupDiscardBlockMocks({ diff: makeDeletionOnlyHunkDiff() })
+        const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+
+        const patch = await clickAndDiscard(el, await openRowContextMenu(el, '.line', 'l2'), 'Discard block')
+        const dialog = lastDialogArgs()
+        expect(dialog.title).to.equal('Discard Block')
+        // The new file does not contain these lines anywhere, so the range is the old-file (left gutter) one.
+        expect(dialog.message).to.equal('Discard changes in lines 2–3 of "src/main.ts"? This cannot be undone.')
+        expect(patch).to.equal(['--- a/src/main.ts', '+++ b/src/main.ts', '@@ -1,7 +1,5 @@', ' l1', '-l2', '-l3', ' l4', ' l5', ' l6', ' l7'].join('\n') + '\n')
+      })
+
+      it('falls back to the generic block text when the diff carries no line numbers', async () => {
+        const noNumbersDiff = makeDeletionOnlyHunkDiff()
+        for (const line of noNumbersDiff.hunks[0].lines) {
+          line.oldLineNo = null
+          line.newLineNo = null
+        }
+        setupDiscardBlockMocks({ diff: noNumbersDiff })
+        const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+
+        await clickAndDiscard(el, await openRowContextMenu(el, '.line', 'l2'), 'Discard block')
+        const dialog = lastDialogArgs()
+        expect(dialog.title).to.equal('Discard Block')
+        expect(dialog.message).to.equal('Discard changes in this block of "src/main.ts"? This cannot be undone.')
+      })
+
+      it('discards a block directly, without a dialog, when confirmBeforeDiscard is false', async () => {
+        settingsStore.getState().setConfirmBeforeDiscard(false)
+        setupDiscardBlockMocks()
+        const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+
+        await clickAndDiscard(el, await openRowContextMenu(el, '.line', 'l6'), 'Discard block')
+        expect(findCommands('plugin:dialog|message').length).to.equal(0)
+      })
+
+      it('aborts a block discard on cancel with no command, no status-changed, and the lock released', async () => {
+        setupDiscardBlockMocks()
+        confirmAnswer = 'Cancel'
+        const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+        const statusDetails: Array<unknown> = []
+        el.addEventListener('status-changed', e => {
+          statusDetails.push((e as CustomEvent).detail)
+        })
+
+        const menu = await openRowContextMenu(el, '.line', 'l6')
+        clearHistory()
+        findMenuButton(menu, 'Discard block')!.click()
+        await settleAsyncUpdates(el)
+
+        expect(findCommands('plugin:dialog|message').length).to.equal(1)
+        expect(findCommands('discard_hunk').length).to.equal(0)
+        expect(statusDetails.length).to.equal(0)
+        expect(tryAcquireRefOp(REPO_PATH), 'a cancelled block discard must release the ref lock').to.be.true
+      })
+
+      it('toasts "Failed to discard block" and preserves the view when discard_hunk fails', async () => {
+        setupDiscardBlockMocks({ failDiscard: true })
+        const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+        const statusDetails: Array<unknown> = []
+        el.addEventListener('status-changed', e => {
+          statusDetails.push((e as CustomEvent).detail)
+        })
+
+        const menu = await openRowContextMenu(el, '.line', 'l6')
+        clearHistory()
+        findMenuButton(menu, 'Discard block')!.click()
+        await settleAsyncUpdates(el)
+
+        expect(findCommands('discard_hunk').length).to.equal(1)
+        expect(statusDetails.length).to.equal(0)
+        expect(el.file?.path).to.equal('src/main.ts')
+        expect(el.shadowRoot!.querySelector('.diff-content')).to.not.be.null
+
+        const errors = uiStore.getState().toasts.filter(t => t.type === 'error')
+        expect(errors.length).to.equal(1)
+        expect(errors[0].message).to.contain('Failed to discard block')
+        expect(errors[0].message).to.contain('patch does not apply')
+        expect(tryAcquireRefOp(REPO_PATH), 'a failed block discard must release the ref lock').to.be.true
+      })
+
+      it('disables Discard block while the ref lock is active or a discard is pending', async () => {
+        settingsStore.getState().setConfirmBeforeDiscard(false)
+        const pendingDiscard = deferred<null>()
+        mockInvoke = async command => {
+          switch (command) {
+            case 'get_file_diff':
+              return makeMergedHunkDiff()
+            case 'get_diff_tool':
+              return { tool: null }
+            case 'discard_hunk':
+              return pendingDiscard.promise
+            default:
+              return null
+          }
+        }
+
+        const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+
+        expect(tryAcquireRefOp(REPO_PATH)).to.be.true
+        await el.updateComplete
+        const lockedMenu = await openRowContextMenu(el, '.line', 'l6')
+        expect(findMenuButton(lockedMenu, 'Discard block')!.disabled, 'Discard block must be disabled while the ref lock is held').to.be.true
+
+        releaseRefOp(REPO_PATH)
+        await el.updateComplete
+        expect(findMenuButton(lockedMenu, 'Discard block')!.disabled).to.be.false
+
+        findMenuButton(lockedMenu, 'Discard block')!.click()
+        await flushAsyncUpdates(el)
+        expect(findCommands('discard_hunk').length).to.equal(1)
+
+        const pendingMenu = await openRowContextMenu(el, '.line', 'l2')
+        expect(findMenuButton(pendingMenu, 'Discard block')!.disabled, 'Discard block must be disabled while a discard is pending').to.be.true
+
+        pendingDiscard.resolve(null)
+        await settleAsyncUpdates(el)
+        const settledMenu = await openRowContextMenu(el, '.line', 'l2')
+        expect(findMenuButton(settledMenu, 'Discard block')!.disabled).to.be.false
+      })
+
+      it('refuses handleContextDiscardBlock via tryAcquireRefOpOrWarn when the ref lock is held', async () => {
+        setupDiscardBlockMocks()
+        const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+        await openRowContextMenu(el, '.line', 'l6')
+
+        expect(tryAcquireRefOp(REPO_PATH)).to.be.true
+        clearHistory()
+        uiStore.setState({ toasts: [] })
+
+        await (el as unknown as { handleContextDiscardBlock: () => Promise<void> }).handleContextDiscardBlock()
+        await el.updateComplete
+
+        expect(findCommands('plugin:dialog|message').length).to.equal(0)
+        expect(findCommands('discard_hunk').length).to.equal(0)
+        const warnings = uiStore.getState().toasts.filter(t => t.type === 'warning')
+        expect(warnings.length).to.equal(1)
+        expect(warnings[0].message).to.contain('Another operation is already running in this repository.')
+      })
+
+      it('keeps an existing line selection after a failure and a cancel, and clears it on success', async () => {
+        const SELECTION = ['0-1', '0-4']
+
+        const renderSelected = async (): Promise<GnDiffView> => {
+          const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+          ;(el as unknown as { selectedLines: Set<string> }).selectedLines = new Set(SELECTION)
+          await el.updateComplete
+          return el
+        }
+
+        // Failure: nothing was applied, the positional keys still address the same lines.
+        setupDiscardBlockMocks({ failDiscard: true })
+        let el = await renderSelected()
+        await clickAndDiscard(el, await openRowContextMenu(el, '.line', 'l6'), 'Discard block')
+        expect([...(el as unknown as { selectedLines: Set<string> }).selectedLines]).to.have.members(SELECTION)
+
+        // Success: the reload renumbers every positional key, so the shared flow clears the selection.
+        setupDiscardBlockMocks()
+        el = await renderSelected()
+        await clickAndDiscard(el, await openRowContextMenu(el, '.line', 'l6'), 'Discard block')
+        expect((el as unknown as { selectedLines: Set<string> }).selectedLines.size, 'a successful discard must clear the stale positional selection').to.equal(0)
+
+        // Cancel: nothing was sent, the selection is untouched.
+        confirmAnswer = 'Cancel'
+        el = await renderSelected()
+        const menu = await openRowContextMenu(el, '.line', 'l6')
+        clearHistory()
+        findMenuButton(menu, 'Discard block')!.click()
+        await settleAsyncUpdates(el)
+        expect(findCommands('discard_hunk').length).to.equal(0)
+        expect([...(el as unknown as { selectedLines: Set<string> }).selectedLines]).to.have.members(SELECTION)
+      })
+
+      it('sends the same block patch with word wrap on and off', async () => {
+        setupDiscardBlockMocks()
+        const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+
+        const wrapOffPatch = await clickAndDiscard(el, await openRowContextMenu(el, '.line', 'l6'), 'Discard block')
+        expect(wrapOffPatch).to.equal(BLOCK3_PATCH)
+
+        clickWordWrapButton(el)
+        await el.updateComplete
+
+        const wrapOnPatch = await clickAndDiscard(el, await openRowContextMenu(el, '.line', 'l6'), 'Discard block')
+        expect(wrapOnPatch, 'word wrap must not change the patch').to.equal(wrapOffPatch)
+      })
+
+      it('emits status-changed with repositoryPath and reloads the diff once on success', async () => {
+        setupDiscardBlockMocks()
+        const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+        const statusDetails: Array<{ repositoryPath?: string } | null> = []
+        el.addEventListener('status-changed', e => {
+          statusDetails.push((e as CustomEvent<{ repositoryPath?: string }>).detail)
+        })
+
+        const menu = await openRowContextMenu(el, '.line', 'l6')
+        clearHistory()
+        findMenuButton(menu, 'Discard block')!.click()
+        await settleAsyncUpdates(el)
+
+        expect(findCommands('discard_hunk').length).to.equal(1)
+        expect(statusDetails).to.deep.equal([{ repositoryPath: REPO_PATH }])
+        expect(findCommands('get_file_diff').length, 'the discard flow reloads the diff exactly once').to.equal(1)
+      })
     })
   })
 })
