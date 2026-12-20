@@ -128,6 +128,13 @@ describe('gn-branch-list conflict dispatch', () => {
       branch,
     }
 
+    let rebaseRequest: { repoPath: string; baseRef: string; onto: string; requiresCheckout?: boolean } | null = null
+    el.addEventListener('request-rebase-confirm', e => {
+      const detail = (e as CustomEvent<{ options: { repoPath: string; baseRef: string; onto: string; requiresCheckout?: boolean }; resolve: (ok: boolean) => void }>).detail
+      rebaseRequest = detail.options
+      detail.resolve(true)
+    })
+
     let conflictEvent: CustomEvent | null = null
     el.addEventListener('open-conflict-dialog', e => {
       conflictEvent = e as CustomEvent
@@ -136,6 +143,12 @@ describe('gn-branch-list conflict dispatch', () => {
     invokeCalls.length = 0
     await (el as unknown as { handleRebaseBranch: () => Promise<void> }).handleRebaseBranch()
 
+    expect(rebaseRequest).to.deep.equal({
+      repoPath: '/test/repo',
+      baseRef: 'HEAD',
+      onto: 'feature/rebase-me',
+      requiresCheckout: false,
+    })
     expect(conflictEvent, 'open-conflict-dialog should be dispatched').to.not.be.null
     // The event carries the repo the rebase ran on so the dialog pins to it
     // even if the active tab changed while the rebase was in flight.

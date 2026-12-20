@@ -452,13 +452,28 @@ describe('app-shell ref context menu handlers (integration)', () => {
   })
 
   describe('handleRefRebase', () => {
+    function stubRebaseConfirm(el: AppShell, answer: boolean): Array<{ repoPath: string; baseRef: string; onto: string; requiresCheckout?: boolean }> {
+      const calls: Array<{ repoPath: string; baseRef: string; onto: string; requiresCheckout?: boolean }> = []
+      ;(el as unknown as {
+        confirmRebase: (options: { repoPath: string; baseRef: string; onto: string; requiresCheckout?: boolean }) => Promise<boolean>
+      }).confirmRebase = async (options) => {
+        calls.push(options)
+        return answer
+      }
+      return calls
+    }
+
     it('calls rebase with the correct onto ref', async () => {
       const el = createAppShell()
+      const confirmCalls = stubRebaseConfirm(el, true)
       setRefContextMenu(el, 'main')
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await (el as any).handleRefRebase()
 
+      expect(confirmCalls).to.deep.equal([
+        { repoPath: REPO_PATH, baseRef: 'HEAD', onto: 'main', requiresCheckout: false },
+      ])
       const calls = findCommands('rebase')
       expect(calls.length).to.equal(1)
       expect(calls[0].args).to.deep.include({
@@ -469,6 +484,7 @@ describe('app-shell ref context menu handlers (integration)', () => {
 
     it('calls open_repository after successful rebase', async () => {
       const el = createAppShell()
+      stubRebaseConfirm(el, true)
       setRefContextMenu(el, 'main')
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -482,12 +498,12 @@ describe('app-shell ref context menu handlers (integration)', () => {
     // the only place this GUI can say it.
     it('names the skipped commits in the success toast', async () => {
       mockInvoke = async (command: string) => {
-        if (command === 'plugin:dialog|message') return 'Ok'
         if (command === 'rebase') return 2
         return null
       }
 
       const el = createAppShell()
+      stubRebaseConfirm(el, true)
       setRefContextMenu(el, 'main')
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -499,6 +515,7 @@ describe('app-shell ref context menu handlers (integration)', () => {
 
     it('keeps the plain success toast when nothing was skipped', async () => {
       const el = createAppShell()
+      stubRebaseConfirm(el, true)
       setRefContextMenu(el, 'main')
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -510,8 +527,6 @@ describe('app-shell ref context menu handlers (integration)', () => {
 
     it('opens conflict dialog on REBASE_CONFLICT', async () => {
       mockInvoke = async (command: string) => {
-        // These handlers now confirm first, like their sidebar counterparts.
-        if (command === 'plugin:dialog|message') return 'Ok'
         if (command === 'rebase') {
           throw { code: 'REBASE_CONFLICT', message: 'Rebase conflict' }
         }
@@ -519,6 +534,7 @@ describe('app-shell ref context menu handlers (integration)', () => {
       }
 
       const el = createAppShell()
+      stubRebaseConfirm(el, true)
       setRefContextMenu(el, 'main')
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -533,14 +549,19 @@ describe('app-shell ref context menu handlers (integration)', () => {
   describe('handleRefRebase confirmation', () => {
     it('declining blocks the rebase', async () => {
       setupDefaultMocks()
-      declineConfirms()
       const el = createAppShell()
+      let confirmedCalled = false
+      ;(el as unknown as { confirmRebase: () => Promise<boolean> }).confirmRebase = async () => {
+        confirmedCalled = true
+        return false
+      }
       setRefContextMenu(el, 'feature-branch')
       invokeHistory.length = 0
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await (el as any).handleRefRebase()
 
+      expect(confirmedCalled).to.be.true
       expect(invokeHistory.some(c => c.command === 'rebase')).to.be.false
     })
   })
@@ -830,6 +851,9 @@ describe('app-shell ref context menu handlers (integration)', () => {
       for (const { name, ref, refType } of handlers) {
         clearHistory()
         const el = createAppShell()
+        if (name === 'handleRefRebase') {
+          ;(el as unknown as { confirmRebase: () => Promise<boolean> }).confirmRebase = async () => true
+        }
         setRefContextMenu(el, ref, refType)
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const operation = (el as any)[name]() as Promise<void>

@@ -76,6 +76,9 @@ function defaultMockInvoke(command: string): Promise<unknown> {
 async function createComponent(): Promise<GnBranchList> {
   mockInvoke = defaultMockInvoke
   const el = await fixture<GnBranchList>(html`<gn-branch-list .repositoryPath=${REPO_PATH}></gn-branch-list>`)
+  el.addEventListener('request-rebase-confirm', e => {
+    ;(e as CustomEvent<{ resolve: (ok: boolean) => void }>).detail.resolve(true)
+  })
   await el.updateComplete
   return el
 }

@@ -770,13 +770,17 @@ describe('app-shell remote-operation feedback', () => {
       ).to.equal(false)
     })
 
-    it('rebase asks first, and declining blocks it', async () => {
-      mockResponses['plugin:dialog|confirm'] = () => 'Cancel'
-      mockResponses['plugin:dialog|message'] = () => 'Cancel'
+    it('rebase asks first via confirmRebase, and declining blocks it', async () => {
       const el = await refMenuShell()
+      let confirmCalled = false
+      ;(el as any).confirmRebase = async () => {
+        confirmCalled = true
+        return false
+      }
 
       await (el as any).handleRefRebase()
 
+      expect(confirmCalled).to.equal(true)
       expect(
         invokeCallArgs.some(c => c.command === 'rebase'),
         'declined rebase blocked',
@@ -794,9 +798,8 @@ describe('app-shell remote-operation feedback', () => {
     })
 
     it('a second rebase cannot start while the first is running', async () => {
-      mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
       const el = await refMenuShell()
+      ;(el as any).confirmRebase = async () => true
       tryAcquireRefOp((el as any).activeRepository.repository.path)
 
       await (el as any).handleRefRebase()

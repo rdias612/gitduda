@@ -233,8 +233,9 @@ describe('gn-branch-list drop stash-conflict (Fix 4)', () => {
  * confirm omitted the history-rewrite disclosure the branch context menu and
  * the graph's ref menu both carry.
  */
-describe('the drag-drop rebase confirm says what a rebase does', () => {
+describe('the drag-drop rebase confirm dispatches request-rebase-confirm', () => {
   let prompts: string[] = []
+  let rebaseRequests: Array<{ repoPath: string; baseRef: string; onto: string; requiresCheckout?: boolean }> = []
 
   function mockWithPromptCapture(command: string, args?: unknown): Promise<unknown> {
     if (command === 'plugin:dialog|message') {
@@ -244,13 +245,23 @@ describe('the drag-drop rebase confirm says what a rebase does', () => {
     return defaultMockInvoke(command)
   }
 
+  function listenRebaseConfirm(el: GnBranchList, accept = false): void {
+    el.addEventListener('request-rebase-confirm', e => {
+      const detail = (e as CustomEvent<{ options: { repoPath: string; baseRef: string; onto: string; requiresCheckout?: boolean }; resolve: (ok: boolean) => void }>).detail
+      rebaseRequests.push(detail.options)
+      detail.resolve(accept)
+    })
+  }
+
   beforeEach(() => {
     invokeCalls.length = 0
     prompts = []
+    rebaseRequests = []
   })
 
-  it('warns about the rewrite when dropping onto the current branch', async () => {
+  it('requests rebase confirmation when dropping onto the current branch', async () => {
     const el = await createComponent()
+    listenRebaseConfirm(el, false)
     const source = makeBranch('feature/source')
     const head = makeBranch('main', /* isHead */ true)
     ;(el as unknown as { draggingBranch: unknown }).draggingBranch = source
@@ -259,15 +270,19 @@ describe('the drag-drop rebase confirm says what a rebase does', () => {
     // Alt-drag onto HEAD is the rebase gesture.
     await (el as unknown as { handleDrop: (e: DragEvent, b: unknown) => Promise<void> }).handleDrop(fakeDragEvent(true), head)
 
-    expect(prompts.join(' ')).to.contain('rewrite commit history')
+    expect(rebaseRequests).to.deep.equal([
+      { repoPath: REPO_PATH, baseRef: 'main', onto: 'feature/source', requiresCheckout: false },
+    ])
+    expect(prompts).to.have.length(0)
     expect(
       invokeCalls.some(c => c.command === 'rebase'),
       'declining blocks it',
     ).to.be.false
   })
 
-  it('warns about the rewrite when dropping onto another branch', async () => {
+  it('requests rebase confirmation with requiresCheckout when dropping onto another branch', async () => {
     const el = await createComponent()
+    listenRebaseConfirm(el, false)
     const source = makeBranch('feature/source')
     const target = makeBranch('feature/target', /* isHead */ false)
     ;(el as unknown as { draggingBranch: unknown }).draggingBranch = source
@@ -275,11 +290,15 @@ describe('the drag-drop rebase confirm says what a rebase does', () => {
 
     await (el as unknown as { handleDrop: (e: DragEvent, b: unknown) => Promise<void> }).handleDrop(fakeDragEvent(true), target)
 
-    expect(prompts.join(' ')).to.contain('rewrite commit history')
+    expect(rebaseRequests).to.deep.equal([
+      { repoPath: REPO_PATH, baseRef: 'feature/target', onto: 'feature/source', requiresCheckout: true },
+    ])
+    expect(prompts).to.have.length(0)
   })
 
-  it('a merge drop is not labelled a history rewrite', async () => {
+  it('a merge drop still uses showConfirm and is not labelled a history rewrite', async () => {
     const el = await createComponent()
+    listenRebaseConfirm(el, false)
     const source = makeBranch('feature/source')
     const target = makeBranch('feature/target', /* isHead */ false)
     ;(el as unknown as { draggingBranch: unknown }).draggingBranch = source
@@ -287,6 +306,7 @@ describe('the drag-drop rebase confirm says what a rebase does', () => {
 
     await (el as unknown as { handleDrop: (e: DragEvent, b: unknown) => Promise<void> }).handleDrop(fakeDragEvent(false), target)
 
+    expect(rebaseRequests).to.have.length(0)
     expect(prompts.join(' ')).to.not.contain('rewrite commit history')
   })
 })

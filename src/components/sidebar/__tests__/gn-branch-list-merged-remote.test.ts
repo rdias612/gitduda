@@ -377,10 +377,22 @@ describe('gn-branch-list remote-branch operations use the full ref', () => {
 
   it('rebases onto origin/topic, not the local topic', async () => {
     const el = await withRemoteContextMenu()
+    let rebaseRequest: { repoPath: string; baseRef: string; onto: string; requiresCheckout?: boolean } | null = null
+    el.addEventListener('request-rebase-confirm', e => {
+      const detail = (e as CustomEvent<{ options: { repoPath: string; baseRef: string; onto: string; requiresCheckout?: boolean }; resolve: (ok: boolean) => void }>).detail
+      rebaseRequest = detail.options
+      detail.resolve(true)
+    })
     invokeCalls.length = 0
 
     await (el as unknown as { handleRebaseBranch: () => Promise<void> }).handleRebaseBranch()
 
+    expect(rebaseRequest).to.deep.equal({
+      repoPath: REPO_PATH,
+      baseRef: 'main',
+      onto: 'origin/topic',
+      requiresCheckout: false,
+    })
     const call = invokeCalls.find(c => c.command === 'rebase')
     expect(call, 'rebase invoked').to.not.be.undefined
     expect((call!.args as { onto: string }).onto).to.equal('origin/topic')
