@@ -550,4 +550,133 @@ describe('gn-compare-branches-dialog', () => {
       expect(el.pinnedRepositoryPathIfOpen, 'dialog stays open when active repo does not match pinned repo').to.equal('/test/repo')
     })
   })
+
+  describe('comparison actions', () => {
+    it('shows explicit action buttons after a comparison with differences', async () => {
+      const el = await makeDialog()
+      await openAndSettle(el, 'feature')
+
+      ;(el.renderRoot.querySelector('.btn-primary') as HTMLButtonElement).click()
+      await settle(el)
+
+      const openPrBtn = el.renderRoot.querySelector('[data-testid="compare-action-open-pr"]') as HTMLButtonElement
+      const mergeBtn = el.renderRoot.querySelector('[data-testid="compare-action-merge"]') as HTMLButtonElement
+      const rebaseBtn = el.renderRoot.querySelector('[data-testid="compare-action-rebase"]') as HTMLButtonElement
+
+      expect(openPrBtn).to.exist
+      expect(mergeBtn).to.exist
+      expect(rebaseBtn).to.exist
+      expect(openPrBtn.textContent?.trim()).to.equal('Abrir PR: feature → main')
+      expect(mergeBtn.textContent?.trim()).to.equal('Merge: feature → main')
+      expect(rebaseBtn.textContent?.trim()).to.equal('Rebase: main onto feature')
+    })
+
+    it('hides action buttons when refs are identical', async () => {
+      installMock({ compare_branches: IDENTICAL })
+      const el = await makeDialog()
+      await openAndSettle(el, 'feature')
+
+      ;(el.renderRoot.querySelector('.btn-primary') as HTMLButtonElement).click()
+      await settle(el)
+
+      expect(el.renderRoot.querySelector('[data-testid="identical"]')).to.exist
+      expect(el.renderRoot.querySelector('[data-testid="compare-action-open-pr"]')).to.not.exist
+      expect(el.renderRoot.querySelector('[data-testid="compare-action-merge"]')).to.not.exist
+      expect(el.renderRoot.querySelector('[data-testid="compare-action-rebase"]')).to.not.exist
+    })
+
+    it('hides action buttons when extraRefs OIDs participate in the comparison', async () => {
+      const OLDER = 'aaa1111'
+      const NEWER = 'ccc3333'
+      installMock({ compare_branches: { ...COMPARISON, baseRef: OLDER, compareRef: NEWER } })
+      const el = await makeDialog()
+      await openAndSettle(el, {
+        baseRef: OLDER,
+        compareRef: NEWER,
+        extraRefs: [
+          { ref: OLDER, label: 'aaa1111 First commit' },
+          { ref: NEWER, label: 'ccc3333 Third commit' },
+        ],
+      })
+
+      ;(el.renderRoot.querySelector('.btn-primary') as HTMLButtonElement).click()
+      await settle(el)
+
+      expect(el.renderRoot.querySelector('[data-testid="commits-ahead"]')).to.exist
+      expect(el.renderRoot.querySelector('[data-testid="compare-action-open-pr"]')).to.not.exist
+      expect(el.renderRoot.querySelector('[data-testid="compare-action-merge"]')).to.not.exist
+      expect(el.renderRoot.querySelector('[data-testid="compare-action-rebase"]')).to.not.exist
+    })
+
+    it('disables merge and rebase with explanatory titles when baseRef is a remote branch', async () => {
+      installMock({ compare_branches: { ...COMPARISON, baseRef: 'origin/feature', compareRef: 'feature' } })
+      const el = await makeDialog()
+      await openAndSettle(el, 'feature')
+
+      const baseSelect = el.renderRoot.querySelector('#base-ref-select') as HTMLSelectElement
+      baseSelect.value = 'origin/feature'
+      baseSelect.dispatchEvent(new Event('change'))
+      await el.updateComplete
+
+      ;(el.renderRoot.querySelector('.btn-primary') as HTMLButtonElement).click()
+      await settle(el)
+
+      const openPrBtn = el.renderRoot.querySelector('[data-testid="compare-action-open-pr"]') as HTMLButtonElement
+      const mergeBtn = el.renderRoot.querySelector('[data-testid="compare-action-merge"]') as HTMLButtonElement
+      const rebaseBtn = el.renderRoot.querySelector('[data-testid="compare-action-rebase"]') as HTMLButtonElement
+
+      expect(openPrBtn.disabled).to.be.false
+      expect(mergeBtn.disabled).to.be.true
+      expect(mergeBtn.title.trim().length).to.be.greaterThan(0)
+      expect(rebaseBtn.disabled).to.be.true
+      expect(rebaseBtn.title.trim().length).to.be.greaterThan(0)
+    })
+
+    it('dispatches action events with refs and repositoryPath and closes the dialog', async () => {
+      const actions = [
+        { selector: '[data-testid="compare-action-open-pr"]', event: 'compare-open-pr' },
+        { selector: '[data-testid="compare-action-merge"]', event: 'compare-merge' },
+        { selector: '[data-testid="compare-action-rebase"]', event: 'compare-rebase' },
+      ]
+
+      for (const action of actions) {
+        const el = await makeDialog()
+        await openAndSettle(el, 'feature')
+
+        ;(el.renderRoot.querySelector('.btn-primary') as HTMLButtonElement).click()
+        await settle(el)
+
+        const btn = el.renderRoot.querySelector(action.selector) as HTMLButtonElement
+        setTimeout(() => btn.click())
+        const event = await oneEvent(el, action.event)
+
+        expect(event.detail).to.deep.equal({
+          baseRef: 'main',
+          compareRef: 'feature',
+          repositoryPath: '/test/repo',
+        })
+        expect(el.pinnedRepositoryPathIfOpen, 'the dialog closed').to.be.null
+      }
+    })
+
+    it('updates action button direction labels after swapping refs and comparing again', async () => {
+      installMock({ compare_branches: { ...COMPARISON, baseRef: 'feature', compareRef: 'main' } })
+      const el = await makeDialog()
+      await openAndSettle(el, 'feature')
+
+      ;(el.renderRoot.querySelector('.swap-btn') as HTMLButtonElement).click()
+      await el.updateComplete
+
+      ;(el.renderRoot.querySelector('.btn-primary') as HTMLButtonElement).click()
+      await settle(el)
+
+      const openPrBtn = el.renderRoot.querySelector('[data-testid="compare-action-open-pr"]') as HTMLButtonElement
+      const mergeBtn = el.renderRoot.querySelector('[data-testid="compare-action-merge"]') as HTMLButtonElement
+      const rebaseBtn = el.renderRoot.querySelector('[data-testid="compare-action-rebase"]') as HTMLButtonElement
+
+      expect(openPrBtn.textContent?.trim()).to.equal('Abrir PR: main → feature')
+      expect(mergeBtn.textContent?.trim()).to.equal('Merge: main → feature')
+      expect(rebaseBtn.textContent?.trim()).to.equal('Rebase: feature onto main')
+    })
+  })
 })
