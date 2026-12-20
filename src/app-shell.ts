@@ -118,7 +118,7 @@ import * as gitService from './services/git.service.ts'
 import { notifyWarning, showToast } from './services/notification.service.ts'
 import { initOAuthListener } from './services/oauth.service.ts'
 import { handleOpenEditorFailure, openRepositoryInEditor } from './services/open-location.service.ts'
-import type { PullRequestProviderId } from './services/pull-request.service.ts'
+import { detectPullRequestProvider, type PullRequestProviderId } from './services/pull-request.service.ts'
 import { checkPushGuardrail } from './services/push-guardrail.service.ts'
 import { runFetch, runPull, runPush } from './services/remote-operations.service.ts'
 import { searchIndexService } from './services/search-index.service.ts'
@@ -3373,6 +3373,164 @@ export class AppShell extends LitElement {
         this.openConflictDialogPinned(repoPath)
         this.refreshConflictDialogRepo(repoPath)
         notifyWarning('Rebase Conflict', `Conflicts detected while rebasing onto ${refName}. Please resolve conflicts to continue.`, !settingsStore.getState().showNativeNotifications)
+      } else {
+        log.error('Rebase failed:', result.error)
+        showErrorWithSuggestion(result.error?.message || '', 'Rebase failed')
+      }
+    } finally {
+      this.releaseRefOperation(repoPath)
+    }
+  }
+
+  private handleCompareOpenPr = async (e: CustomEvent<{ baseRef?: string; compareRef?: string; repositoryPath?: string }>): Promise<void> => {
+    const requestedPath = e.detail?.repositoryPath
+    const repoPath = this.resolvePinnedRepo(requestedPath)
+    if (requestedPath && !repoPath) return
+    if (!repoPath) return
+
+    const baseRef = e.detail?.baseRef
+    const compareRef = e.detail?.compareRef
+    if (!baseRef || !compareRef) return
+
+    repositoryStore.getState().setActiveByPath(repoPath)
+
+    let target: Awaited<ReturnType<typeof detectPullRequestProvider>>
+    try {
+      target = await detectPullRequestProvider(repoPath)
+    } catch (error) {
+      log.error('Failed to detect pull request provider:', error)
+      showToast('Failed to detect pull request provider for this repository', 'error')
+      return
+    }
+
+    if (!target) {
+      showToast('No supported pull request provider found for this repository', 'info')
+      return
+    }
+
+    await this.handleCreatePullRequest(
+      new CustomEvent('create-pull-request', {
+        detail: {
+          provider: target.provider,
+          sourceBranch: compareRef,
+          baseBranch: baseRef,
+        },
+      }),
+    )
+  }
+
+  private async ensureBaseCheckedOut(repoPath: string, baseRef: string): Promise<boolean> {
+    const result = await gitService.getBranches(repoPath)
+    if (!result.success || !result.data) {
+      log.error('Failed to load branches:', result.error)
+      showErrorWithSuggestion(result.error?.message || '', 'Failed to load branches')
+      return false
+    }
+
+    const baseBranch = result.data.find((b) => b.name === baseRef)
+    if (!baseBranch) {
+      showToast(`Branch "${baseRef}" not found`, 'error')
+      return false
+    }
+
+    if (baseBranch.isHead) return true
+
+    if (baseBranch.isRemote) {
+      showToast('Cannot merge or rebase into a remote branch', 'error')
+      return false
+    }
+
+    const checkoutResult = await gitService.checkoutWithAutoStash(repoPath, baseBranch.name)
+    if (checkoutResult.success && checkoutResult.data?.success) {
+      this.handleAutoStashToast(checkoutResult.data, baseBranch.name, repoPath)
+      this.refreshConflictDialogRepo(repoPath)
+      if (checkoutResult.data.stashed && checkoutResult.data.stashConflict) {
+        return false
+      }
+      return true
+    }
+
+    log.error('Checkout failed:', checkoutResult.data?.message || checkoutResult.error)
+    showErrorWithSuggestion(checkoutResult.data?.message || checkoutResult.error?.message || '', 'Checkout failed')
+    return false
+  }
+
+  private handleCompareMerge = async (e: CustomEvent<{ baseRef?: string; compareRef?: string; repositoryPath?: string }>): Promise<void> => {
+    const requestedPath = e.detail?.repositoryPath
+    const repoPath = this.resolvePinnedRepo(requestedPath)
+    if (requestedPath && !repoPath) return
+    if (!repoPath) return
+
+    const baseRef = e.detail?.baseRef
+    const compareRef = e.detail?.compareRef
+    if (!baseRef || !compareRef) return
+
+    if (!this.claimRefOperation(repoPath)) return
+    try {
+      const branchesResult = await gitService.getBranches(repoPath)
+      const isBaseHead = branchesResult.success && !!branchesResult.data?.some((b) => b.name === baseRef && b.isHead)
+      const prediction = isBaseHead ? await mergePreviewSummary(repoPath, compareRef) : ''
+      if (!(await showConfirm('Merge Branch', `Merge "${compareRef}" into "${baseRef}"?${prediction}`, 'info'))) {
+        return
+      }
+
+      if (!(await this.ensureBaseCheckedOut(repoPath, baseRef))) return
+
+      const result = await gitService.merge({
+        path: repoPath,
+        sourceRef: compareRef,
+      })
+
+      if (result.success) {
+        this.refreshConflictDialogRepo(repoPath)
+        showToast(`Merged ${compareRef}`, 'success')
+      } else if (result.error?.code === 'MERGE_CONFLICT') {
+        this.conflictOperationType = 'merge'
+        this.resetConflictDetailState()
+        this.openConflictDialogPinned(repoPath)
+        this.refreshConflictDialogRepo(repoPath)
+        notifyWarning('Merge Conflict', `Conflicts detected while merging ${compareRef}. Please resolve conflicts to continue.`, !settingsStore.getState().showNativeNotifications)
+      } else {
+        log.error('Merge failed:', result.error)
+        showErrorWithSuggestion(result.error?.message || '', 'Merge failed')
+      }
+    } finally {
+      this.releaseRefOperation(repoPath)
+    }
+  }
+
+  private handleCompareRebase = async (e: CustomEvent<{ baseRef?: string; compareRef?: string; repositoryPath?: string }>): Promise<void> => {
+    const requestedPath = e.detail?.repositoryPath
+    const repoPath = this.resolvePinnedRepo(requestedPath)
+    if (requestedPath && !repoPath) return
+    if (!repoPath) return
+
+    const baseRef = e.detail?.baseRef
+    const compareRef = e.detail?.compareRef
+    if (!baseRef || !compareRef) return
+
+    if (!this.claimRefOperation(repoPath)) return
+    try {
+      if (!(await showConfirm('Rebase Branch', `Rebase "${baseRef}" onto "${compareRef}"?\n\nThis will rewrite commit history.`, 'warning'))) {
+        return
+      }
+
+      if (!(await this.ensureBaseCheckedOut(repoPath, baseRef))) return
+
+      const result = await gitService.rebase({
+        path: repoPath,
+        onto: compareRef,
+      })
+
+      if (result.success) {
+        this.refreshConflictDialogRepo(repoPath)
+        showToast(rebasedOntoMessage(compareRef, result.data), 'success')
+      } else if (result.error?.code === 'REBASE_CONFLICT') {
+        this.conflictOperationType = 'rebase'
+        this.resetConflictDetailState()
+        this.openConflictDialogPinned(repoPath)
+        this.refreshConflictDialogRepo(repoPath)
+        notifyWarning('Rebase Conflict', `Conflicts detected while rebasing onto ${compareRef}. Please resolve conflicts to continue.`, !settingsStore.getState().showNativeNotifications)
       } else {
         log.error('Rebase failed:', result.error)
         showErrorWithSuggestion(result.error?.message || '', 'Rebase failed')
@@ -7947,7 +8105,12 @@ export class AppShell extends LitElement {
                 .repositoryPath=${this.activeRepository.repository.path}
                 @describe-create-tag=${(e: CustomEvent<{ target?: string; repositoryPath?: string }>) => this.createTagDialog?.open(e.detail?.target || undefined, e.detail?.repositoryPath || undefined)}
               ></gn-describe-dialog>
-              <gn-compare-branches-dialog .repositoryPath=${this.activeRepository.repository.path}></gn-compare-branches-dialog>
+              <gn-compare-branches-dialog
+                .repositoryPath=${this.activeRepository.repository.path}
+                @compare-open-pr=${this.handleCompareOpenPr}
+                @compare-merge=${this.handleCompareMerge}
+                @compare-rebase=${this.handleCompareRebase}
+              ></gn-compare-branches-dialog>
               <gn-export-import-dialog
                 .repositoryPath=${this.activeRepository.repository.path}
                 .graphRepositoryPath=${this.graphPaletteRepositoryPath}
