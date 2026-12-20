@@ -2323,5 +2323,134 @@ describe('gn-github-dialog', () => {
       expect(titleInput.value).to.equal('Add AI PR title generation')
       expect(bodyTextarea.value).to.equal('## Summary\nGenerates both PR title and description.')
     })
+
+    it('loads deduplicated, sorted branch options into head and base comboboxes', async () => {
+      unifiedProfileStore.getState().setAccounts([mockAccount])
+      connectionResponse = mockConnectedStatus
+      detectedRepoResponse = mockDetectedRepo
+
+      const previous = mockInvoke
+      mockInvoke = async (command: string, args?: unknown) => {
+        if (command === 'get_branches') {
+          return [
+            { name: 'refs/heads/main', shorthand: 'main', isHead: true, isRemote: false, upstream: 'origin/main', targetOid: 'a1', isStale: false },
+            { name: 'refs/remotes/origin/main', shorthand: 'origin/main', isHead: false, isRemote: true, upstream: null, targetOid: 'a1', isStale: false },
+            { name: 'refs/remotes/origin/HEAD', shorthand: 'origin/HEAD', isHead: false, isRemote: true, upstream: null, targetOid: 'a1', isStale: false },
+            { name: 'refs/remotes/origin/feature/remote-only', shorthand: 'origin/feature/remote-only', isHead: false, isRemote: true, upstream: null, targetOid: 'b2', isStale: false },
+            { name: 'refs/heads/feature/local', shorthand: 'feature/local', isHead: false, isRemote: false, upstream: null, targetOid: 'c3', isStale: false },
+          ]
+        }
+        return previous(command, args)
+      }
+
+      try {
+        const el = await fixture<GnGitHubDialog>(html` <gn-github-dialog .open=${true} .repositoryPath=${'/mock/repo'}></gn-github-dialog> `)
+        await waitForLoad(el)
+
+        el.startCreatePullRequest('feature/ai-title', 'main')
+        await waitUntil(() => !(el as unknown as { loadingBranches: boolean }).loadingBranches)
+        await el.updateComplete
+
+        const headCombo = el.shadowRoot!.querySelector('gn-branch-combobox[placeholder="feature-branch"]') as HTMLElement & { options: string[]; value: string }
+        const baseCombo = el.shadowRoot!.querySelector('gn-branch-combobox[placeholder="main"]') as HTMLElement & { options: string[]; value: string }
+
+        expect(headCombo).to.not.be.null
+        expect(baseCombo).to.not.be.null
+        expect(headCombo.options).to.deep.equal(['feature/local', 'feature/remote-only', 'main'])
+        expect(baseCombo.options).to.deep.equal(['feature/local', 'feature/remote-only', 'main'])
+      } finally {
+        mockInvoke = previous
+      }
+    })
+
+    it('preserves prefilled head and base values even when head is not in loaded options', async () => {
+      unifiedProfileStore.getState().setAccounts([mockAccount])
+      connectionResponse = mockConnectedStatus
+      detectedRepoResponse = mockDetectedRepo
+
+      const previous = mockInvoke
+      mockInvoke = async (command: string, args?: unknown) => {
+        if (command === 'get_branches') {
+          return [
+            { name: 'refs/heads/main', shorthand: 'main', isHead: true, isRemote: false, upstream: 'origin/main', targetOid: 'a1', isStale: false },
+            { name: 'refs/remotes/origin/main', shorthand: 'origin/main', isHead: false, isRemote: true, upstream: null, targetOid: 'a1', isStale: false },
+            { name: 'refs/remotes/origin/HEAD', shorthand: 'origin/HEAD', isHead: false, isRemote: true, upstream: null, targetOid: 'a1', isStale: false },
+            { name: 'refs/remotes/origin/feature/remote-only', shorthand: 'origin/feature/remote-only', isHead: false, isRemote: true, upstream: null, targetOid: 'b2', isStale: false },
+            { name: 'refs/heads/feature/local', shorthand: 'feature/local', isHead: false, isRemote: false, upstream: null, targetOid: 'c3', isStale: false },
+          ]
+        }
+        return previous(command, args)
+      }
+
+      try {
+        const el = await fixture<GnGitHubDialog>(html` <gn-github-dialog .open=${true} .repositoryPath=${'/mock/repo'}></gn-github-dialog> `)
+        await waitForLoad(el)
+
+        el.startCreatePullRequest('feature/ai-title', 'main')
+        await waitUntil(() => !(el as unknown as { loadingBranches: boolean }).loadingBranches)
+        await el.updateComplete
+
+        const headCombo = el.shadowRoot!.querySelector('gn-branch-combobox[placeholder="feature-branch"]') as HTMLElement & { options: string[]; value: string }
+        const baseCombo = el.shadowRoot!.querySelector('gn-branch-combobox[placeholder="main"]') as HTMLElement & { options: string[]; value: string }
+
+        expect(headCombo.value).to.equal('feature/ai-title')
+        expect(baseCombo.value).to.equal('main')
+        expect(headCombo.options).to.not.include('feature/ai-title')
+      } finally {
+        mockInvoke = previous
+      }
+    })
+
+    it('updates createPrHead and createPrBase on value-change and enables Create Pull Request when title is set', async () => {
+      unifiedProfileStore.getState().setAccounts([mockAccount])
+      connectionResponse = mockConnectedStatus
+      detectedRepoResponse = mockDetectedRepo
+
+      const previous = mockInvoke
+      mockInvoke = async (command: string, args?: unknown) => {
+        if (command === 'get_branches') {
+          return [
+            { name: 'refs/heads/main', shorthand: 'main', isHead: true, isRemote: false, upstream: 'origin/main', targetOid: 'a1', isStale: false },
+            { name: 'refs/remotes/origin/main', shorthand: 'origin/main', isHead: false, isRemote: true, upstream: null, targetOid: 'a1', isStale: false },
+            { name: 'refs/remotes/origin/HEAD', shorthand: 'origin/HEAD', isHead: false, isRemote: true, upstream: null, targetOid: 'a1', isStale: false },
+            { name: 'refs/remotes/origin/feature/remote-only', shorthand: 'origin/feature/remote-only', isHead: false, isRemote: true, upstream: null, targetOid: 'b2', isStale: false },
+            { name: 'refs/heads/feature/local', shorthand: 'feature/local', isHead: false, isRemote: false, upstream: null, targetOid: 'c3', isStale: false },
+          ]
+        }
+        return previous(command, args)
+      }
+
+      try {
+        const el = await fixture<GnGitHubDialog>(html` <gn-github-dialog .open=${true} .repositoryPath=${'/mock/repo'}></gn-github-dialog> `)
+        await waitForLoad(el)
+
+        el.startCreatePullRequest('', '')
+        await waitUntil(() => !(el as unknown as { loadingBranches: boolean }).loadingBranches)
+        await el.updateComplete
+
+        const titleInput = el.shadowRoot!.querySelector('input[placeholder="Pull request title"]') as HTMLInputElement
+        titleInput.value = 'My new PR'
+        titleInput.dispatchEvent(new Event('input'))
+        await el.updateComplete
+
+        const submitBtn = Array.from(el.shadowRoot!.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Create Pull Request') as HTMLButtonElement
+        expect(submitBtn).to.not.be.undefined
+        expect(submitBtn.disabled).to.be.true
+
+        const headCombo = el.shadowRoot!.querySelector('gn-branch-combobox[placeholder="feature-branch"]') as HTMLElement & { value: string }
+        const baseCombo = el.shadowRoot!.querySelector('gn-branch-combobox[placeholder="main"]') as HTMLElement & { value: string }
+
+        headCombo.dispatchEvent(new CustomEvent('value-change', { detail: { value: 'feature/local' }, bubbles: true, composed: true }))
+        baseCombo.dispatchEvent(new CustomEvent('value-change', { detail: { value: 'main' }, bubbles: true, composed: true }))
+        await el.updateComplete
+
+        const dialog = el as unknown as { createPrHead: string; createPrBase: string }
+        expect(dialog.createPrHead).to.equal('feature/local')
+        expect(dialog.createPrBase).to.equal('main')
+        expect(submitBtn.disabled).to.be.false
+      } finally {
+        mockInvoke = previous
+      }
+    })
   })
 })

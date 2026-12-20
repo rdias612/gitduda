@@ -310,7 +310,7 @@ test.describe('Branch context menu - Create pull request', () => {
     const dialogs = new DialogsPage(page)
     await expect(dialogs.github.dialog).toBeVisible()
     // The create form is showing, with the branch as the head.
-    const head = page.locator('gn-github-dialog input[placeholder="feature-branch"]')
+    const head = page.locator('gn-github-dialog gn-branch-combobox[placeholder="feature-branch"] input')
     await expect(head).toBeVisible()
     await expect(head).toHaveValue('main')
   })
