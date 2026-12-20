@@ -192,6 +192,44 @@ export class GnCompareBranchesDialog extends LitElement {
         height: 14px;
       }
 
+      .compare-actions {
+        flex: 1 0 100%;
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--spacing-sm);
+        padding-top: var(--spacing-sm);
+        border-top: 1px solid var(--color-border);
+        min-width: 0;
+      }
+
+      .compare-action-btn {
+        max-width: 100%;
+        min-width: 0;
+        padding: 4px 10px;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+        background: var(--color-bg-primary);
+        color: var(--color-text-secondary);
+        font-size: var(--font-size-xs);
+        font-weight: var(--font-weight-medium);
+        cursor: pointer;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        transition: all var(--transition-fast);
+      }
+
+      .compare-action-btn:hover:not(:disabled) {
+        background: var(--color-bg-hover);
+        color: var(--color-text-primary);
+        border-color: var(--color-primary);
+      }
+
+      .compare-action-btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
       .stat {
         display: flex;
         flex-direction: column;
@@ -575,6 +613,43 @@ export class GnCompareBranchesDialog extends LitElement {
     }
   }
 
+  private isExtraRef(ref: string): boolean {
+    return this.extraRefs.some(extra => extra.ref === ref)
+  }
+
+  private findBranch(ref: string): Branch | undefined {
+    return this.branches.find(branch => branch.name === ref)
+  }
+
+  private dispatchCompareAction(
+    eventName: 'compare-open-pr' | 'compare-merge' | 'compare-rebase',
+    baseRef: string,
+    compareRef: string,
+  ): void {
+    this.dispatchEvent(
+      new CustomEvent(eventName, {
+        detail: { baseRef, compareRef, repositoryPath: this.pinnedRepoPath },
+        bubbles: true,
+        composed: true,
+      }),
+    )
+    if (!this.pinnedRepoPath || !this.repositoryPath || this.pinnedRepoPath === this.repositoryPath) {
+      this.close()
+    }
+  }
+
+  private handleOpenPr(baseRef: string, compareRef: string): void {
+    this.dispatchCompareAction('compare-open-pr', baseRef, compareRef)
+  }
+
+  private handleMerge(baseRef: string, compareRef: string): void {
+    this.dispatchCompareAction('compare-merge', baseRef, compareRef)
+  }
+
+  private handleRebase(baseRef: string, compareRef: string): void {
+    this.dispatchCompareAction('compare-rebase', baseRef, compareRef)
+  }
+
   /** Reveal a commit in the graph. app-shell listens for `show-commit` and
    * reports its own miss cases, so the dialog closes out of the way when the
    * pinned repository is still active. */
@@ -629,6 +704,14 @@ export class GnCompareBranchesDialog extends LitElement {
     // ahead/behind are the authoritative counts; the lists are only present
     // because this dialog always asks for them.
     const identical = c.ahead === 0 && c.behind === 0 && files.length === 0
+    const showActions = !identical && !this.isExtraRef(c.baseRef) && !this.isExtraRef(c.compareRef)
+    const baseBranch = this.findBranch(c.baseRef)
+    const isRemoteBase = baseBranch?.isRemote === true
+    const openPrLabel = `Abrir PR: ${c.compareRef} → ${c.baseRef}`
+    const mergeLabel = `Merge: ${c.compareRef} → ${c.baseRef}`
+    const rebaseLabel = `Rebase: ${c.baseRef} onto ${c.compareRef}`
+    const mergeTitle = isRemoteBase ? 'Cannot merge into a remote branch' : mergeLabel
+    const rebaseTitle = isRemoteBase ? 'Cannot rebase onto/from a remote base branch' : rebaseLabel
 
     return html`
       <div class="summary">
@@ -672,6 +755,46 @@ export class GnCompareBranchesDialog extends LitElement {
                   </svg>
                   ${this.showAiExplain ? 'Hide Explanation' : 'Explain Comparison'}
                 </button>
+              `
+            : nothing
+        }
+        ${
+          showActions
+            ? html`
+                <div class="compare-actions">
+                  <button
+                    class="compare-action-btn"
+                    type="button"
+                    data-testid="compare-action-open-pr"
+                    aria-label=${openPrLabel}
+                    title=${openPrLabel}
+                    @click=${() => this.handleOpenPr(c.baseRef, c.compareRef)}
+                  >
+                    ${openPrLabel}
+                  </button>
+                  <button
+                    class="compare-action-btn"
+                    type="button"
+                    data-testid="compare-action-merge"
+                    aria-label=${mergeLabel}
+                    title=${mergeTitle}
+                    ?disabled=${isRemoteBase}
+                    @click=${() => this.handleMerge(c.baseRef, c.compareRef)}
+                  >
+                    ${mergeLabel}
+                  </button>
+                  <button
+                    class="compare-action-btn"
+                    type="button"
+                    data-testid="compare-action-rebase"
+                    aria-label=${rebaseLabel}
+                    title=${rebaseTitle}
+                    ?disabled=${isRemoteBase}
+                    @click=${() => this.handleRebase(c.baseRef, c.compareRef)}
+                  >
+                    ${rebaseLabel}
+                  </button>
+                </div>
               `
             : nothing
         }
