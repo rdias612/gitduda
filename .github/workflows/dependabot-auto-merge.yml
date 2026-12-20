@@ -27,6 +27,7 @@ on:
     # through GitHub's default setup, so it has no file in this directory.
     workflows:
       - CI
+      - Cross-Platform Tests
       - CodeQL
     types:
       - completed
