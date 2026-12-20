@@ -1900,9 +1900,18 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    * lines failed on every hunk that had other changes: an unselected deletion
    * emitted as context claimed a line the index does not have, and a dropped
    * unselected addition broke contiguity against the index.
+   *
+   * Discarding (unstaged diff, index -> worktree) uses the exact same
+   * transformation as unstaging, because both reverse-apply against the NEW
+   * side of the patch (the index when unstaging, the worktree when
+   * discarding):
+   *   unselected addition -> context  (it is in the worktree and stays)
+   *   unselected deletion -> omitted  (it is not in the worktree)
+   * Omitting the additions instead would turn the preimage into non-adjacent
+   * chunks, and `git apply` rejects the whole patch.
    */
-  private buildSelectedLinesPatch(direction: 'stage' | 'unstage' = 'stage'): string {
-    if (!this.diff || !this.file || this.selectedLines.size === 0) return ''
+  private buildSelectedLinesPatch(direction: 'stage' | 'unstage' | 'discard' = 'stage', selected: ReadonlySet<LineKey> = this.selectedLines): string {
+    if (!this.diff || !this.file || selected.size === 0) return ''
 
     const filePath = this.file.path
     const fileStatus = this.diff.status
@@ -1923,7 +1932,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
 
     // Group selected lines by hunk
     const selectedByHunk = new Map<number, Set<number>>()
-    for (const key of this.selectedLines) {
+    for (const key of selected) {
       const [hunkIndex, lineIndex] = key.split('-').map(Number)
       if (!selectedByHunk.has(hunkIndex)) {
         selectedByHunk.set(hunkIndex, new Set())
@@ -2198,21 +2207,107 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
   }
 
   /**
-   * Discard changes in a specific unstaged hunk from the working tree
+   * Find the contiguous block of changed lines around a hunk line.
+   *
+   * Returns the `hunk.lines` indices of the unbroken run of addition/deletion
+   * lines that contains `lineIndex`, or null when that line is not a change.
+   * A "\ No newline at end of file" marker (*-eofnl) annotates the line right
+   * before it, so it does not break the block ("-del", marker, "+add" is one
+   * block) and it never makes it into the result. Any other origin (context,
+   * hunk-header, file-header, binary) is a boundary.
    */
-  private async handleDiscardHunk(hunk: DiffHunk, e: Event): Promise<void> {
-    e.stopPropagation()
+  private findChangeBlock(hunk: DiffHunk, lineIndex: number): number[] | null {
+    const lines = hunk.lines
+    const isChange = (l: DiffLine | undefined) => l?.origin === 'addition' || l?.origin === 'deletion'
+    const isMarker = (l: DiffLine | undefined) => !!l && l.origin.endsWith('-eofnl')
+    if (!isChange(lines[lineIndex])) return null
+
+    // Expand in both directions, skipping markers (they annotate the line
+    // before them) and stopping at the first line that is not a change.
+    let start = lineIndex
+    while (start > 0 && (isChange(lines[start - 1]) || isMarker(lines[start - 1]))) start--
+
+    let end = lineIndex
+    while (end < lines.length - 1 && (isChange(lines[end + 1]) || isMarker(lines[end + 1]))) end++
+
+    const block: number[] = []
+    for (let i = start; i <= end; i++) {
+      if (isChange(lines[i])) block.push(i)
+    }
+    return block
+  }
+
+  /**
+   * Describe the lines a discard would revert, for the confirmation dialog.
+   *
+   * `lineIndices` null means every change in the hunk ("Discard hunk"); a Set
+   * means only those lines ("Discard block"). Returns "lines 185–222" or
+   * "line 218" using the new-file numbering (right gutter), or null when
+   * there is nothing to report.
+   */
+  private describeLineRange(hunk: DiffHunk, lineIndices: ReadonlySet<number> | null): string | null {
+    let hasNew = false
+    let hasOld = false
+    let minNew = Infinity
+    let maxNew = -Infinity
+    let minOld = Infinity
+    let maxOld = -Infinity
+    // A deletion has no new-file number; it sits at the insertion point right
+    // after the last non-deletion line, whose new-file number is tracked here.
+    // The line before the hunk would be newStart - 1, so that is the starting
+    // value (making the position 1 when the hunk starts at the file top).
+    let lastNewLineNo = hunk.newStart - 1
+
+    for (let i = 0; i < hunk.lines.length; i++) {
+      const line = hunk.lines[i]
+      if (line.newLineNo !== null) lastNewLineNo = line.newLineNo
+
+      const isTarget = lineIndices === null ? line.origin === 'addition' || line.origin === 'deletion' : lineIndices.has(i)
+      if (!isTarget) continue
+
+      const position = line.newLineNo ?? lastNewLineNo + 1
+      minNew = Math.min(minNew, position)
+      maxNew = Math.max(maxNew, position)
+      if (line.newLineNo !== null) hasNew = true
+
+      if (line.oldLineNo !== null) {
+        hasOld = true
+        minOld = Math.min(minOld, line.oldLineNo)
+        maxOld = Math.max(maxOld, line.oldLineNo)
+      }
+    }
+
+    if (hasNew) return minNew === maxNew ? `line ${minNew}` : `lines ${minNew}–${maxNew}`
+    // No target line has a new-file number: a block made only of deletions,
+    // which the new file does not contain anywhere. Describe it with the
+    // old-file numbering (left gutter) instead.
+    if (hasOld) return minOld === maxOld ? `line ${minOld}` : `lines ${minOld}–${maxOld}`
+    return null
+  }
+
+  /**
+   * Shared working-tree discard flow for "Discard hunk" and "Discard block".
+   *
+   * The ref-op lock is acquired before the confirmation dialog so no second
+   * mutation can start while it is open. On success the reload renumbers
+   * hunks and lines, so every positional `${hunkIndex}-${lineIndex}` key
+   * saved before it is stale — the selection is cleared, and the reload
+   * only happens while the view is still on the discarded file.
+   */
+  private async discardWorkingTreePatch(patch: string, target: 'hunk' | 'block', lineRange: string | null): Promise<void> {
     const context = this.currentWorkingDiffContext()
     if (!context || context.isStaged || this.file?.status === 'untracked' || this.diff?.status === 'untracked' || this.diffMutationInProgress) return
 
-    const patch = this.buildHunkPatch(hunk)
     if (!patch) return
 
     if (!tryAcquireRefOpOrWarn(context.repositoryPath)) return
 
+    const title = target === 'hunk' ? 'Discard Hunk' : 'Discard Block'
+    const scope = lineRange ? `${lineRange} of` : `this ${target} of`
+
     try {
       if (settingsStore.getState().confirmBeforeDiscard) {
-        const confirmed = await showConfirm('Discard Hunk', `Discard changes in this hunk of "${context.filePath}"? This cannot be undone.`, 'warning')
+        const confirmed = await showConfirm(title, `Discard changes in ${scope} "${context.filePath}"? This cannot be undone.`, 'warning')
         if (!confirmed) return
       }
 
@@ -2226,20 +2321,57 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
           }),
         )
         if (this.isStillOnAppliedFile(context)) {
+          // The reload renumbers hunks and lines, so any positional
+          // `${hunkIndex}-${lineIndex}` key saved before it would point at
+          // different code — drop the whole selection.
           this.selectedLines = new Set()
           await this.loadWorkingDiff()
           this.clearIfFullyApplied(context)
         }
       } else {
-        console.error('Failed to discard hunk:', result.error)
-        showToast(`Failed to discard hunk: ${result.error?.message ?? 'Unknown error'}`, 'error')
+        console.error(`Failed to discard ${target}:`, result.error)
+        showToast(`Failed to discard ${target}: ${result.error?.message ?? 'Unknown error'}`, 'error')
       }
     } catch (err) {
-      console.error('Failed to discard hunk:', err)
-      showToast(`Failed to discard hunk: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error')
+      console.error(`Failed to discard ${target}:`, err)
+      showToast(`Failed to discard ${target}: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error')
     } finally {
       releaseRefOp(context.repositoryPath)
     }
+  }
+
+  /**
+   * Discard changes in a specific unstaged hunk from the working tree
+   */
+  private async handleDiscardHunk(hunk: DiffHunk, e: Event): Promise<void> {
+    e.stopPropagation()
+    await this.discardWorkingTreePatch(this.buildHunkPatch(hunk), 'hunk', this.describeLineRange(hunk, null))
+  }
+
+  /**
+   * Discard the contiguous block of changed lines around the context-menu
+   * line, from the working tree
+   */
+  private async handleContextDiscardBlock(): Promise<void> {
+    const line = this.contextMenu.line
+    const hunk = this.contextMenu.hunk
+    if (!line || !hunk || !this.diff) return
+
+    const hunkIndex = this.diff.hunks.indexOf(hunk)
+    const lineIndex = hunk.lines.indexOf(line)
+    if (hunkIndex === -1 || lineIndex === -1) return
+
+    const block = this.findChangeBlock(hunk, lineIndex)
+    if (!block) return
+
+    this.contextMenu = { ...this.contextMenu, visible: false }
+
+    // The block is passed to the patch builder as an explicit selection
+    // instead of temporarily writing to this.selectedLines; the shared
+    // discard flow clears the real selection on success, like discarding a
+    // hunk does.
+    const patch = this.buildSelectedLinesPatch('discard', new Set(block.map(i => this.getLineKey(hunkIndex, i))))
+    await this.discardWorkingTreePatch(patch, 'block', this.describeLineRange(hunk, new Set(block)))
   }
 
   private getLineClass(origin: string): string {
@@ -3092,6 +3224,19 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
                         ${
                           !isUntracked
                             ? html`
+                                ${
+                                  isChangeableLine
+                                    ? html`
+                                        <button class="context-menu-item danger" @click=${this.handleContextDiscardBlock} ?disabled=${this.diffMutationInProgress || this.refLock.busy}>
+                                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                            <polyline points="3 6 5 6 21 6"></polyline>
+                                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                                          </svg>
+                                          Discard block
+                                        </button>
+                                      `
+                                    : nothing
+                                }
                                 <button class="context-menu-item danger" @click=${this.handleContextDiscardHunk} ?disabled=${this.diffMutationInProgress || this.refLock.busy}>
                                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                     <polyline points="3 6 5 6 21 6"></polyline>
