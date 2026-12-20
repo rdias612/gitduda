@@ -12,7 +12,7 @@ import { embeddingIndexService } from '../../services/embedding-index.service.ts
 import { showToast } from '../../services/notification.service.ts'
 import { openRepositoryInEditor, openRepositoryInFileManager, openRepositoryInTerminal } from '../../services/open-location.service.ts'
 import { openRepositoryPath, openRepositoryPaths, reportOpenRepositoriesOutcome } from '../../services/repository-open.service.ts'
-import { updateWorkspaceLastOpened } from '../../services/workspace.service.ts'
+import { openWorkspace, updateWorkspaceLastOpened } from '../../services/workspace.service.ts'
 import { repositoryStore, workspaceStore, type OpenRepository } from '../../stores/index.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import type { Workspace, WorkspaceRepository } from '../../types/git.types.ts'
@@ -956,10 +956,27 @@ export class GnToolbar extends LitElement {
     this.handleTabClick(index)
   }
 
-  // Highlighting a workspace only previews its repositories; opening one is
-  // a second click on a repository in the right column.
+  // Hovering a workspace previews its repositories without switching or loading it.
+  private handleWorkspaceHoverPreview(workspace: Workspace): void {
+    this.previewWorkspaceId = workspace.id
+  }
+
+  // Clicking a workspace previews its repositories and loads it in the background
+  // without closing the dropdown.
   private handleWorkspacePreviewSelect(workspace: Workspace): void {
     this.previewWorkspaceId = workspace.id
+    if (workspace.id !== this.activeWorkspaceId && !this.isOpeningWorkspace) {
+      void openWorkspace(workspace)
+    }
+  }
+
+  private async handleWorkspaceRepositoryAuxClick(e: MouseEvent, repo: WorkspaceRepository): Promise<void> {
+    if (e.button !== 1) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (this.isOpeningWorkspace || this.isLoading) return
+    const outcome = await openRepositoryPath(repo.path)
+    if (outcome.status === 'error') showToast(outcome.message ?? msg('Failed to open repository'), 'error')
   }
 
   private async handleWorkspaceRepositorySelect(repo: WorkspaceRepository): Promise<void> {
@@ -1539,7 +1556,7 @@ export class GnToolbar extends LitElement {
                     const isActive = workspace.id === this.activeWorkspaceId
                     const isPreview = workspace.id === this.previewWorkspaceId
                     return html`
-                      <button class="tab-list-item ${isPreview ? 'preview' : ''}" aria-current=${isActive ? 'true' : nothing} ?disabled=${this.isOpeningWorkspace} title=${workspace.name} @click=${() => this.handleWorkspacePreviewSelect(workspace)}>
+                      <button class="tab-list-item ${isPreview ? 'preview' : ''}" aria-current=${isActive ? 'true' : nothing} ?disabled=${this.isOpeningWorkspace} title=${workspace.name} @mouseenter=${() => this.handleWorkspaceHoverPreview(workspace)} @click=${() => this.handleWorkspacePreviewSelect(workspace)}>
                         ${this.renderTabListCheck(isActive)}
                         <span class="item-texts"><span class="item-name">${workspace.name}</span></span>
                       </button>
@@ -1558,7 +1575,7 @@ export class GnToolbar extends LitElement {
                   ? this.previewWorkspace.repositories.map(repo => {
                       const isActive = this.openRepositories.some(open => open.repository.path === repo.path)
                       return html`
-                        <button class="tab-list-item" aria-current=${isActive ? 'true' : nothing} ?disabled=${this.isOpeningWorkspace || this.isLoading} title=${repo.path} @click=${() => this.handleWorkspaceRepositorySelect(repo)}>
+                        <button class="tab-list-item" aria-current=${isActive ? 'true' : nothing} ?disabled=${this.isOpeningWorkspace || this.isLoading} title=${repo.path} @mousedown=${this.handleTabMouseDown} @click=${() => this.handleWorkspaceRepositorySelect(repo)} @auxclick=${(e: MouseEvent) => void this.handleWorkspaceRepositoryAuxClick(e, repo)}>
                           ${this.renderTabListCheck(isActive)}
                           <span class="item-texts">
                             <span class="item-name">${repo.name}</span>

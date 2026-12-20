@@ -298,6 +298,16 @@ describe('gn-toolbar repository tabs', () => {
       await el.updateComplete
     }
 
+    /** Opens the dropdown and hovers the workspace with `name`. */
+    async function hoverWorkspace(el: GnToolbar, name: string): Promise<void> {
+      ;(el.shadowRoot!.querySelector('.tab-list-btn') as HTMLButtonElement).click()
+      await el.updateComplete
+      const workspaceButton = Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.tab-list-column .tab-list-item')).find(b => b.textContent!.includes(name))
+      expect(workspaceButton, `workspace "${name}"`).to.exist
+      workspaceButton!.dispatchEvent(new MouseEvent('mouseenter'))
+      await el.updateComplete
+    }
+
     function repoColumnItems(el: GnToolbar): HTMLButtonElement[] {
       const columns = el.shadowRoot!.querySelectorAll('.tab-list-column')
       return Array.from(columns[columns.length - 1]!.querySelectorAll<HTMLButtonElement>('.tab-list-item'))
@@ -310,10 +320,14 @@ describe('gn-toolbar repository tabs', () => {
       mockInvoke = () => Promise.resolve(null)
     })
 
-    it('clicking a workspace only previews its repositories and never opens them', async () => {
-      let openCalls = 0
-      mockInvoke = command => {
-        if (command === 'open_repository') openCalls += 1
+    it('clicking a workspace previews its repositories and loads it in the background', async () => {
+      const openCalls: Array<Record<string, unknown> | undefined> = []
+      mockInvoke = (command, args) => {
+        if (command === 'open_repository') {
+          openCalls.push(args as Record<string, unknown>)
+          const path = (args as { path?: string })?.path ?? ''
+          return Promise.resolve(mockRepo(path, path.split('/').pop() || path))
+        }
         return Promise.resolve(null)
       }
       workspaceStore.getState().setWorkspaces([mockWorkspace('ws-1', 'Client', [{ path: '/ws/client/api', name: 'api' }])])
@@ -324,7 +338,94 @@ describe('gn-toolbar repository tabs', () => {
       // The popup stays open and shows the previewed workspace's repositories
       expect(el.shadowRoot!.querySelector('.tab-list-menu')).to.exist
       expect(el.shadowRoot!.textContent).to.contain('api')
-      expect(openCalls, 'previewing must not invoke open_repository').to.equal(0)
+      await waitUntil(() => workspaceStore.getState().activeWorkspaceId === 'ws-1', 'activeWorkspaceId to update')
+      expect(openCalls.length, 'open_repository invoked to load the workspace').to.equal(1)
+      expect(openCalls[0]).to.deep.include({ path: '/ws/client/api' })
+    })
+
+    it('hovering a workspace only previews its repositories without opening them', async () => {
+      let openCalls = 0
+      mockInvoke = command => {
+        if (command === 'open_repository') openCalls += 1
+        return Promise.resolve(null)
+      }
+      workspaceStore.getState().setWorkspaces([
+        mockWorkspace('ws-1', 'Current', [{ path: '/ws/current/app', name: 'app' }]),
+        mockWorkspace('ws-2', 'Client', [{ path: '/ws/client/api', name: 'api' }]),
+      ])
+      workspaceStore.getState().setActiveWorkspaceId('ws-1')
+      const el = await createToolbar()
+
+      await hoverWorkspace(el, 'Client')
+
+      expect(el.shadowRoot!.querySelector('.tab-list-menu')).to.exist
+      expect(el.shadowRoot!.textContent).to.contain('api')
+      expect(openCalls, 'hovering must not invoke open_repository').to.equal(0)
+      expect(workspaceStore.getState().activeWorkspaceId).to.equal('ws-1')
+    })
+
+    it('middle-clicking a previewed repository opens only that repository without switching workspace or closing the popup', async () => {
+      const openCalls: Array<Record<string, unknown> | undefined> = []
+      let lastOpenedCalls = 0
+      mockInvoke = (command, args) => {
+        if (command === 'open_repository') {
+          openCalls.push(args as Record<string, unknown>)
+          const path = (args as { path?: string })?.path ?? ''
+          return Promise.resolve(mockRepo(path, path.split('/').pop() || path))
+        }
+        if (command === 'update_workspace_last_opened') {
+          lastOpenedCalls += 1
+        }
+        return Promise.resolve(null)
+      }
+      workspaceStore.getState().setWorkspaces([
+        mockWorkspace('ws-1', 'Current', [{ path: '/ws/current/app', name: 'app' }]),
+        mockWorkspace('ws-2', 'Client', [
+          { path: '/ws/client/api', name: 'api' },
+          { path: '/ws/client/web', name: 'web' },
+        ]),
+      ])
+      workspaceStore.getState().setActiveWorkspaceId('ws-1')
+      const el = await createToolbar()
+
+      await hoverWorkspace(el, 'Client')
+      const repoButton = repoColumnItems(el)[1]
+      const mouseDown = new MouseEvent('mousedown', { button: 1, bubbles: true, cancelable: true })
+      repoButton.dispatchEvent(mouseDown)
+      expect(mouseDown.defaultPrevented, 'mousedown must prevent autoscroll').to.be.true
+
+      const auxClick = new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true })
+      repoButton.dispatchEvent(auxClick)
+      await waitUntil(() => repositoryStore.getState().openRepositories.length === 1, 'the repository tab')
+
+      expect(openCalls.length, 'exactly one open_repository invocation').to.equal(1)
+      expect(openCalls[0]).to.deep.include({ path: '/ws/client/web' })
+      expect(workspaceStore.getState().activeWorkspaceId).to.equal('ws-1')
+      expect(lastOpenedCalls, 'must not call update_workspace_last_opened').to.equal(0)
+      expect(el.shadowRoot!.querySelector('.tab-list-menu')).to.exist
+    })
+
+    it('right-clicking (auxclick button 2) a previewed repository does not open it', async () => {
+      let openCalls = 0
+      mockInvoke = command => {
+        if (command === 'open_repository') openCalls += 1
+        return Promise.resolve(null)
+      }
+      workspaceStore.getState().setWorkspaces([
+        mockWorkspace('ws-1', 'Client', [{ path: '/ws/client/api', name: 'api' }]),
+      ])
+      const el = await createToolbar()
+
+      await hoverWorkspace(el, 'Client')
+      const repoButton = repoColumnItems(el)[0]
+      const auxClick = new MouseEvent('auxclick', { button: 2, bubbles: true, cancelable: true })
+      repoButton.dispatchEvent(auxClick)
+      await el.updateComplete
+
+      expect(openCalls, 'auxclick button 2 must not invoke open_repository').to.equal(0)
+      expect(repositoryStore.getState().openRepositories.length).to.equal(0)
+      expect(auxClick.defaultPrevented).to.be.false
+      expect(el.shadowRoot!.querySelector('.tab-list-menu')).to.exist
     })
 
     it('the right column lists the previewed repositories with name and path', async () => {
@@ -368,7 +469,7 @@ describe('gn-toolbar repository tabs', () => {
       ])
       const el = await createToolbar()
 
-      await previewWorkspace(el, 'Client')
+      await hoverWorkspace(el, 'Client')
       repoColumnItems(el)[1].click()
       await waitUntil(() => repositoryStore.getState().openRepositories.length === 1, 'the repository tab')
 
@@ -398,7 +499,7 @@ describe('gn-toolbar repository tabs', () => {
       ])
       const el = await createToolbar()
 
-      await previewWorkspace(el, 'Client')
+      await hoverWorkspace(el, 'Client')
       // The repository already open shows the active check
       const items = repoColumnItems(el)
       expect(items[0].querySelector('.check svg')).to.exist
