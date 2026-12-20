@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { setupChangesRepository, withModifiedFiles } from '../fixtures/tauri-mock'
-import { findCommand, injectCommandError, injectCommandMock, startCommandCapture } from '../fixtures/test-helpers'
+import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, startCommandCapture, waitForCommand } from '../fixtures/test-helpers'
 import { SettingsDialogPage } from '../pages/dialogs.page'
 import { GraphPanelPage, RightPanelPage } from '../pages/panels.page'
 
@@ -662,6 +662,158 @@ test.describe('Diff View - Stage Hunk', () => {
     // The reloaded diff invalidated the old keys, so the selection bar is gone.
     await expect(page.locator('gn-diff-view .selection-actions')).toHaveCount(0)
     expect((await findCommand(page, 'stage_hunk')).length).toBeGreaterThan(0)
+  })
+})
+
+test.describe('Diff View - Discard Block', () => {
+  const MERGED_HUNK_DIFF = {
+    path: 'src/main.ts',
+    oldPath: null,
+    status: 'modified',
+    hunks: [
+      {
+        header: '@@ -1,7 +1,10 @@',
+        oldStart: 1,
+        oldLines: 7,
+        newStart: 1,
+        newLines: 10,
+        lines: [
+          { content: 'l1', origin: 'context', oldLineNo: 1, newLineNo: 1 },
+          { content: 'l2', origin: 'deletion', oldLineNo: 2, newLineNo: null },
+          { content: 'L2', origin: 'addition', oldLineNo: null, newLineNo: 2 },
+          { content: 'l3', origin: 'context', oldLineNo: 3, newLineNo: 3 },
+          { content: 'n1', origin: 'addition', oldLineNo: null, newLineNo: 4 },
+          { content: 'n2', origin: 'addition', oldLineNo: null, newLineNo: 5 },
+          { content: 'n3', origin: 'addition', oldLineNo: null, newLineNo: 6 },
+          { content: 'l4', origin: 'context', oldLineNo: 4, newLineNo: 7 },
+          { content: 'l5', origin: 'context', oldLineNo: 5, newLineNo: 8 },
+          { content: 'l6', origin: 'deletion', oldLineNo: 6, newLineNo: null },
+          { content: 'L6', origin: 'addition', oldLineNo: null, newLineNo: 9 },
+          { content: 'l7', origin: 'context', oldLineNo: 7, newLineNo: 10 },
+        ],
+      },
+    ],
+    isBinary: false,
+    isImage: false,
+    imageType: null,
+    additions: 5,
+    deletions: 2,
+  }
+
+  const BLOCK3_PATCH = ['--- a/src/main.ts', '+++ b/src/main.ts', '@@ -1,10 +1,10 @@', ' l1', ' L2', ' l3', ' n1', ' n2', ' n3', ' l4', ' l5', '-l6', '+L6', ' l7'].join('\n') + '\n'
+  const EXPECTED_BLOCK3_MESSAGE = 'Discard changes in line 9 of "src/main.ts"? This cannot be undone.'
+  const EXPECTED_HUNK_MESSAGE = 'Discard changes in lines 2–9 of "src/main.ts"? This cannot be undone.'
+
+  let rightPanel: RightPanelPage
+  let graph: GraphPanelPage
+
+  test.beforeEach(async ({ page }) => {
+    rightPanel = new RightPanelPage(page)
+    graph = new GraphPanelPage(page)
+
+    await setupChangesRepository(page, withModifiedFiles([{ path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false }]))
+    await startCommandCapture(page)
+    await injectCommandMock(page, {
+      get_file_diff: MERGED_HUNK_DIFF,
+      discard_hunk: null,
+    })
+    await autoConfirmDialogs(page)
+  })
+
+  test('offers Discard block on a changed line and sends only that block', async ({ page }) => {
+    await rightPanel.getUnstagedFile('src/main.ts').click()
+    await expect(graph.diffOverlay).toBeVisible({ timeout: 5000 })
+
+    await page.locator('gn-diff-view .line.code-deletion', { hasText: 'l6' }).click({ button: 'right' })
+
+    const discardBlockItem = page.locator('gn-diff-view .context-menu-item', { hasText: 'Discard block' })
+    const discardHunkItem = page.locator('gn-diff-view .context-menu-item', { hasText: 'Discard hunk' })
+    await expect(discardBlockItem).toBeVisible()
+    await expect(discardHunkItem).toBeVisible()
+
+    await discardBlockItem.click()
+    await waitForCommand(page, 'discard_hunk')
+
+    const discardCalls = await findCommand(page, 'discard_hunk')
+    expect(discardCalls).toHaveLength(1)
+    expect((discardCalls[0].args as { patch: string }).patch).toBe(BLOCK3_PATCH)
+
+    const dialogCalls = await findCommand(page, 'plugin:dialog|message')
+    expect(dialogCalls).toHaveLength(1)
+    const dialogArgs = dialogCalls[0].args as { title: string; message: string }
+    expect(dialogArgs.title).toBe('Discard Block')
+    expect(dialogArgs.message).toBe(EXPECTED_BLOCK3_MESSAGE)
+  })
+
+  test('keeps Discard hunk on a context line and hides Discard block there', async ({ page }) => {
+    await rightPanel.getUnstagedFile('src/main.ts').click()
+    await expect(graph.diffOverlay).toBeVisible({ timeout: 5000 })
+
+    await page.locator('gn-diff-view .line.context', { hasText: 'l3' }).click({ button: 'right' })
+
+    await expect(page.locator('gn-diff-view .context-menu-item', { hasText: 'Discard hunk' })).toBeVisible()
+    await expect(page.locator('gn-diff-view .context-menu-item', { hasText: 'Discard block' })).toHaveCount(0)
+  })
+
+  test('states the hunk line range when confirming Discard hunk', async ({ page }) => {
+    await rightPanel.getUnstagedFile('src/main.ts').click()
+    await expect(graph.diffOverlay).toBeVisible({ timeout: 5000 })
+
+    await page.locator('gn-diff-view .line.context', { hasText: 'l3' }).click({ button: 'right' })
+    await page.locator('gn-diff-view .context-menu-item', { hasText: 'Discard hunk' }).click()
+    await waitForCommand(page, 'discard_hunk')
+
+    const dialogCalls = await findCommand(page, 'plugin:dialog|message')
+    expect(dialogCalls).toHaveLength(1)
+    const dialogArgs = dialogCalls[0].args as { title: string; message: string }
+    expect(dialogArgs.title).toBe('Discard Hunk')
+    expect(dialogArgs.message).toBe(EXPECTED_HUNK_MESSAGE)
+
+    const discardCalls = await findCommand(page, 'discard_hunk')
+    expect(discardCalls).toHaveLength(1)
+    const patch = (discardCalls[0].args as { patch: string }).patch
+    expect(patch).toContain('-l2')
+    expect(patch).toContain('+L2')
+    expect(patch).toContain('+n1')
+    expect(patch).toContain('+L6')
+  })
+
+  test('discards a block from split view', async ({ page }) => {
+    await rightPanel.getUnstagedFile('src/main.ts').click()
+    await expect(graph.diffOverlay).toBeVisible({ timeout: 5000 })
+
+    await page.locator('gn-diff-view .view-btn[title="Split view"]').click()
+    await expect(page.locator('gn-diff-view .split-pane')).toHaveCount(2)
+
+    await page.locator('gn-diff-view .split-pane').first().locator('.split-line.code-deletion', { hasText: 'l6' }).click({ button: 'right' })
+    await page.locator('gn-diff-view .context-menu-item', { hasText: 'Discard block' }).click()
+    await waitForCommand(page, 'discard_hunk')
+
+    const discardCalls = await findCommand(page, 'discard_hunk')
+    expect(discardCalls).toHaveLength(1)
+    expect((discardCalls[0].args as { patch: string }).patch).toBe(BLOCK3_PATCH)
+
+    const dialogCalls = await findCommand(page, 'plugin:dialog|message')
+    expect(dialogCalls).toHaveLength(1)
+    const dialogArgs = dialogCalls[0].args as { title: string; message: string }
+    expect(dialogArgs.title).toBe('Discard Block')
+    expect(dialogArgs.message).toBe(EXPECTED_BLOCK3_MESSAGE)
+  })
+
+  test('highlights the hunk and the block while the context menu is open', async ({ page }) => {
+    await rightPanel.getUnstagedFile('src/main.ts').click()
+    await expect(graph.diffOverlay).toBeVisible({ timeout: 5000 })
+
+    await page.locator('gn-diff-view .line.code-deletion', { hasText: 'l6' }).click({ button: 'right' })
+
+    await expect(page.locator('gn-diff-view .hunk.context-target')).toHaveCount(1)
+    await expect(page.locator('gn-diff-view .line.context-block-target')).toHaveCount(2)
+
+    await page.locator('gn-diff-view .context-menu-item', { hasText: 'Discard block' }).click()
+    await waitForCommand(page, 'discard_hunk')
+
+    await expect(page.locator('gn-diff-view .hunk.context-target')).toHaveCount(0)
+    await expect(page.locator('gn-diff-view .line.context-block-target')).toHaveCount(0)
   })
 })
 
