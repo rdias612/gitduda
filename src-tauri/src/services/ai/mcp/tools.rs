@@ -5,6 +5,48 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// Behavioral hints advertised for an MCP tool in `tools/list`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ToolAnnotations {
+    #[serde(rename = "readOnlyHint")]
+    pub read_only_hint: bool,
+    #[serde(rename = "destructiveHint")]
+    pub destructive_hint: bool,
+    #[serde(rename = "idempotentHint")]
+    pub idempotent_hint: bool,
+    #[serde(rename = "openWorldHint")]
+    pub open_world_hint: bool,
+}
+
+impl ToolAnnotations {
+    pub const fn read_only() -> Self {
+        Self {
+            read_only_hint: true,
+            destructive_hint: false,
+            idempotent_hint: true,
+            open_world_hint: false,
+        }
+    }
+
+    pub const fn read_only_open_world() -> Self {
+        Self {
+            read_only_hint: true,
+            destructive_hint: false,
+            idempotent_hint: true,
+            open_world_hint: true,
+        }
+    }
+
+    pub const fn write(destructive: bool, idempotent: bool) -> Self {
+        Self {
+            read_only_hint: false,
+            destructive_hint: destructive,
+            idempotent_hint: idempotent,
+            open_world_hint: false,
+        }
+    }
+}
+
 /// An MCP tool definition
 #[derive(Debug, Clone, Serialize)]
 pub struct McpTool {
@@ -12,6 +54,7 @@ pub struct McpTool {
     pub description: String,
     #[serde(rename = "inputSchema")]
     pub input_schema: Value,
+    pub annotations: ToolAnnotations,
 }
 
 /// Get the list of all available MCP tools
@@ -38,6 +81,7 @@ pub fn get_tool_list() -> Vec<McpTool> {
                 },
                 "required": ["repo_path"]
             }),
+            annotations: ToolAnnotations::read_only(),
         },
         McpTool {
             name: "get_branches".to_string(),
@@ -52,6 +96,7 @@ pub fn get_tool_list() -> Vec<McpTool> {
                 },
                 "required": ["repo_path"]
             }),
+            annotations: ToolAnnotations::read_only(),
         },
         McpTool {
             name: "get_status".to_string(),
@@ -67,6 +112,7 @@ pub fn get_tool_list() -> Vec<McpTool> {
                 },
                 "required": ["repo_path"]
             }),
+            annotations: ToolAnnotations::read_only(),
         },
         McpTool {
             name: "get_diff".to_string(),
@@ -93,6 +139,7 @@ pub fn get_tool_list() -> Vec<McpTool> {
                 },
                 "required": ["repo_path"]
             }),
+            annotations: ToolAnnotations::read_only(),
         },
         McpTool {
             name: "get_file_blame".to_string(),
@@ -111,6 +158,7 @@ pub fn get_tool_list() -> Vec<McpTool> {
                 },
                 "required": ["repo_path", "file_path"]
             }),
+            annotations: ToolAnnotations::read_only(),
         },
         McpTool {
             name: "search_commits".to_string(),
@@ -133,6 +181,7 @@ pub fn get_tool_list() -> Vec<McpTool> {
                 },
                 "required": ["repo_path", "query"]
             }),
+            annotations: ToolAnnotations::read_only(),
         },
         McpTool {
             name: "get_open_repositories".to_string(),
@@ -142,6 +191,7 @@ pub fn get_tool_list() -> Vec<McpTool> {
                 "properties": {},
                 "required": []
             }),
+            annotations: ToolAnnotations::read_only(),
         },
         McpTool {
             name: "get_commit".to_string(),
@@ -162,6 +212,7 @@ pub fn get_tool_list() -> Vec<McpTool> {
                 },
                 "required": ["repo_path", "sha"]
             }),
+            annotations: ToolAnnotations::read_only(),
         },
         McpTool {
             name: "get_file_history".to_string(),
@@ -189,6 +240,7 @@ pub fn get_tool_list() -> Vec<McpTool> {
                 },
                 "required": ["repo_path", "file_path"]
             }),
+            annotations: ToolAnnotations::read_only(),
         },
         McpTool {
             name: "get_tags".to_string(),
@@ -205,6 +257,7 @@ pub fn get_tool_list() -> Vec<McpTool> {
                 },
                 "required": ["repo_path"]
             }),
+            annotations: ToolAnnotations::read_only(),
         },
         McpTool {
             name: "get_stashes".to_string(),
@@ -219,6 +272,7 @@ pub fn get_tool_list() -> Vec<McpTool> {
                 },
                 "required": ["repo_path"]
             }),
+            annotations: ToolAnnotations::read_only(),
         },
         McpTool {
             name: "get_worktrees".to_string(),
@@ -233,6 +287,7 @@ pub fn get_tool_list() -> Vec<McpTool> {
                 },
                 "required": ["repo_path"]
             }),
+            annotations: ToolAnnotations::read_only(),
         },
         McpTool {
             name: "get_remotes".to_string(),
@@ -247,6 +302,7 @@ pub fn get_tool_list() -> Vec<McpTool> {
                 },
                 "required": ["repo_path"]
             }),
+            annotations: ToolAnnotations::read_only(),
         },
         McpTool {
             name: "get_commit_stats".to_string(),
@@ -271,6 +327,7 @@ pub fn get_tool_list() -> Vec<McpTool> {
                 },
                 "required": ["repo_path", "from_ref"]
             }),
+            annotations: ToolAnnotations::read_only(),
         },
         McpTool {
             name: "get_file_content".to_string(),
@@ -295,6 +352,7 @@ pub fn get_tool_list() -> Vec<McpTool> {
                 },
                 "required": ["repo_path", "file_path"]
             }),
+            annotations: ToolAnnotations::read_only(),
         },
     ]
 }
@@ -1330,6 +1388,26 @@ mod tests {
         let json = serde_json::to_string(&tools).expect("Failed to serialize tools");
         assert!(json.contains("get_commit_history"));
         assert!(json.contains("inputSchema"));
+    }
+
+    #[test]
+    fn test_read_tools_annotations() {
+        let tools = get_tool_list();
+        assert_eq!(tools.len(), 15);
+        for tool in &tools {
+            let value = serde_json::to_value(tool).expect("Failed to serialize tool");
+            assert_eq!(
+                value["annotations"],
+                serde_json::json!({
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true,
+                    "openWorldHint": false
+                }),
+                "unexpected annotations for {}",
+                tool.name
+            );
+        }
     }
 
     // ========================================================================

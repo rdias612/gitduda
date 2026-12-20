@@ -18,7 +18,7 @@ use std::sync::RwLock as StdRwLock;
 
 use serde_json::{json, Value};
 
-use super::tools::McpTool;
+use super::tools::{McpTool, ToolAnnotations};
 use crate::services::ai::AiState;
 use crate::services::embedding::embedding_index::SharedEmbeddingIndex;
 
@@ -244,10 +244,15 @@ fn repo_prop() -> Value {
 }
 
 pub fn insight_tool_list() -> Vec<McpTool> {
-    let tool = |name: &str, description: &str, properties: Value, required: Vec<&str>| McpTool {
+    let tool = |name: &str,
+                description: &str,
+                properties: Value,
+                required: Vec<&str>,
+                annotations: ToolAnnotations| McpTool {
         name: name.to_string(),
         description: description.to_string(),
         input_schema: json!({ "type": "object", "properties": properties, "required": required }),
+        annotations,
     };
     vec![
         tool(
@@ -255,30 +260,35 @@ pub fn insight_tool_list() -> Vec<McpTool> {
             "List files currently in a merge/rebase conflict, with which sides (base/ours/theirs) exist.",
             json!({ "repo_path": repo_prop() }),
             vec!["repo_path"],
+            ToolAnnotations::read_only(),
         ),
         tool(
             "predict_rebase_conflicts",
             "Dry-run rebasing the current branch onto a ref in a throwaway worktree and report which commits and files would conflict. Changes nothing.",
             json!({ "repo_path": repo_prop(), "onto": { "type": "string", "description": "Branch or commit to rebase onto" } }),
             vec!["repo_path", "onto"],
+            ToolAnnotations::read_only(),
         ),
         tool(
             "semantic_search_history",
             "Find commits by meaning rather than exact words, using Gitduda's local semantic index.",
             json!({ "repo_path": repo_prop(), "query": { "type": "string" }, "limit": { "type": "integer", "minimum": 1, "maximum": 50 } }),
             vec!["repo_path", "query"],
+            ToolAnnotations::read_only(),
         ),
         tool(
             "explain_commit",
             "Explain a commit in plain language using the AI provider configured in Gitduda.",
             json!({ "repo_path": repo_prop(), "oid": { "type": "string", "description": "Commit SHA or ref" } }),
             vec!["repo_path", "oid"],
+            ToolAnnotations::read_only_open_world(),
         ),
         tool(
             "get_pr_comments",
             "Get the discussion and review comments of a GitHub pull request for this repository.",
             json!({ "repo_path": repo_prop(), "pr_number": { "type": "integer", "minimum": 1 } }),
             vec!["repo_path", "pr_number"],
+            ToolAnnotations::read_only_open_world(),
         ),
     ]
 }
@@ -428,5 +438,27 @@ mod tests {
     fn tool_list_covers_every_insight_tool() {
         let names: Vec<String> = insight_tool_list().into_iter().map(|t| t.name).collect();
         assert_eq!(names, INSIGHT_TOOLS.to_vec());
+    }
+
+    #[test]
+    fn insight_tools_annotations() {
+        for tool in insight_tool_list() {
+            let expected_open_world = matches!(
+                tool.name.as_str(),
+                "explain_commit" | "get_pr_comments"
+            );
+            let value = serde_json::to_value(&tool).expect("serialize tool");
+            assert_eq!(
+                value["annotations"],
+                json!({
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true,
+                    "openWorldHint": expected_open_world
+                }),
+                "unexpected annotations for {}",
+                tool.name
+            );
+        }
     }
 }

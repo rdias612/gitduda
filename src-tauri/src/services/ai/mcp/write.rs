@@ -26,7 +26,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::tools::McpTool;
+use super::tools::{McpTool, ToolAnnotations};
 
 const WRITE_SETTINGS_FILE: &str = "mcp-write.json";
 /// How long a consent request waits for the user before it is denied.
@@ -1406,12 +1406,17 @@ fn repo_prop() -> Value {
 
 /// Write tools as advertised by `tools/list` while enabled.
 pub fn write_tool_list() -> Vec<McpTool> {
-    let tool = |name: &str, description: &str, properties: Value, required: Vec<&str>| McpTool {
+    let tool = |name: &str,
+                description: &str,
+                properties: Value,
+                required: Vec<&str>,
+                annotations: ToolAnnotations| McpTool {
         name: name.to_string(),
         description: format!(
             "{description} Requires approval in Gitduda unless a saved policy allows it."
         ),
         input_schema: json!({ "type": "object", "properties": properties, "required": required }),
+        annotations,
     };
     vec![
         tool(
@@ -1419,96 +1424,112 @@ pub fn write_tool_list() -> Vec<McpTool> {
             "Stage files (paths relative to the repository root; deleted files are staged as deletions).",
             json!({ "repo_path": repo_prop(), "paths": { "type": "array", "items": { "type": "string" } } }),
             vec!["repo_path", "paths"],
+            ToolAnnotations::write(false, true),
         ),
         tool(
             "commit",
             "Commit the staged changes on the current branch.",
             json!({ "repo_path": repo_prop(), "message": { "type": "string" } }),
             vec!["repo_path", "message"],
+            ToolAnnotations::write(false, false),
         ),
         tool(
             "create_branch",
             "Create a branch (does not switch to it).",
             json!({ "repo_path": repo_prop(), "name": { "type": "string" }, "start_point": { "type": "string", "description": "Commit or ref (default HEAD)" } }),
             vec!["repo_path", "name"],
+            ToolAnnotations::write(false, false),
         ),
         tool(
             "create_worktree",
             "Create a new branch checked out in a new worktree at an absolute path.",
             json!({ "repo_path": repo_prop(), "path": { "type": "string" }, "branch": { "type": "string" }, "start_point": { "type": "string" } }),
             vec!["repo_path", "path", "branch"],
+            ToolAnnotations::write(false, false),
         ),
         tool(
             "stash",
             "Stash the working-tree changes.",
             json!({ "repo_path": repo_prop(), "message": { "type": "string" }, "include_untracked": { "type": "boolean" } }),
             vec!["repo_path"],
+            ToolAnnotations::write(false, false),
         ),
         tool(
             "checkout",
             "Switch to an existing local branch. Refuses to overwrite local changes.",
             json!({ "repo_path": repo_prop(), "branch": { "type": "string" } }),
             vec!["repo_path", "branch"],
+            ToolAnnotations::write(false, false),
         ),
         tool(
             "unstage",
             "Unstage files from the index (paths relative to the repository root).",
             json!({ "repo_path": repo_prop(), "paths": { "type": "array", "items": { "type": "string" } } }),
             vec!["repo_path", "paths"],
+            ToolAnnotations::write(false, true),
         ),
         tool(
             "write_file_content",
             "Write content to a file in the working tree (creates or overwrites it).",
             json!({ "repo_path": repo_prop(), "file_path": { "type": "string", "description": "Path relative to the repository root" }, "content": { "type": "string" }, "stage_after": { "type": "boolean", "description": "Stage the file after writing (default false)" } }),
             vec!["repo_path", "file_path", "content"],
+            ToolAnnotations::write(true, false),
         ),
         tool(
             "discard_changes",
             "Discard working-tree changes: tracked files are restored from the index, untracked files are deleted. Uncommitted work is lost.",
             json!({ "repo_path": repo_prop(), "paths": { "type": "array", "items": { "type": "string" } } }),
             vec!["repo_path", "paths"],
+            ToolAnnotations::write(true, false),
         ),
         tool(
             "apply_stash",
             "Apply a stash to the working tree (index 0 is the most recent).",
             json!({ "repo_path": repo_prop(), "index": { "type": "integer", "description": "Stash index (default 0)" }, "drop_after": { "type": "boolean", "description": "Drop the stash after applying (default false)" } }),
             vec!["repo_path"],
+            ToolAnnotations::write(false, false),
         ),
         tool(
             "drop_stash",
             "Delete a stash entry permanently.",
             json!({ "repo_path": repo_prop(), "index": { "type": "integer", "description": "Stash index (default 0)" } }),
             vec!["repo_path"],
+            ToolAnnotations::write(true, false),
         ),
         tool(
             "delete_branch",
             "Delete a local branch. Without force, refuses a branch with unmerged commits.",
             json!({ "repo_path": repo_prop(), "name": { "type": "string" }, "force": { "type": "boolean", "description": "Delete even if the branch has unmerged commits (default false)" } }),
             vec!["repo_path", "name"],
+            ToolAnnotations::write(true, false),
         ),
         tool(
             "create_tag",
             "Create a tag pointing at a target ref — a branch open in Gitduda, HEAD, a commit SHA or another tag. With a message the tag is annotated, otherwise lightweight.",
             json!({ "repo_path": repo_prop(), "name": { "type": "string" }, "target": { "type": "string", "description": "Ref to tag (commit SHA, branch, tag; default HEAD)" }, "message": { "type": "string", "description": "Annotated tag message; omit for a lightweight tag" } }),
             vec!["repo_path", "name"],
+            ToolAnnotations::write(false, false),
         ),
         tool(
             "delete_tag",
             "Delete a local tag permanently.",
             json!({ "repo_path": repo_prop(), "name": { "type": "string" } }),
             vec!["repo_path", "name"],
+            ToolAnnotations::write(true, false),
         ),
         tool(
             "reset",
             "Reset the current branch to a ref (soft keeps changes staged, mixed unstages them, hard also rewrites the working tree).",
             json!({ "repo_path": repo_prop(), "target_ref": { "type": "string", "description": "Ref to reset to (commit SHA, branch, tag)" }, "mode": { "type": "string", "enum": ["soft", "mixed", "hard"] } }),
             vec!["repo_path", "target_ref", "mode"],
+            ToolAnnotations::write(true, false),
         ),
         tool(
             "revert_commit",
             "Create a new commit that undoes a previous commit. Merge commits need a mainline parent.",
             json!({ "repo_path": repo_prop(), "sha": { "type": "string" }, "mainline": { "type": "integer", "description": "1-based parent to revert relative to, required for merge commits" } }),
             vec!["repo_path", "sha"],
+            ToolAnnotations::write(true, false),
         ),
     ]
 }
@@ -2164,5 +2185,31 @@ mod tests {
     fn tool_list_names_every_write_tool() {
         let names: Vec<String> = write_tool_list().into_iter().map(|t| t.name).collect();
         assert_eq!(names, WRITE_TOOLS.to_vec());
+    }
+
+    #[test]
+    fn write_tools_annotations() {
+        for tool in write_tool_list() {
+            let (expected_destructive, expected_idempotent) = match tool.name.as_str() {
+                "stage" | "unstage" => (false, true),
+                "commit" | "checkout" | "create_branch" | "create_tag" | "create_worktree"
+                | "stash" | "apply_stash" => (false, false),
+                "write_file_content" | "discard_changes" | "reset" | "revert_commit"
+                | "delete_branch" | "delete_tag" | "drop_stash" => (true, false),
+                other => panic!("unexpected write tool: {other}"),
+            };
+            let value = serde_json::to_value(&tool).expect("serialize tool");
+            assert_eq!(
+                value["annotations"],
+                json!({
+                    "readOnlyHint": false,
+                    "destructiveHint": expected_destructive,
+                    "idempotentHint": expected_idempotent,
+                    "openWorldHint": false
+                }),
+                "unexpected annotations for {}",
+                tool.name
+            );
+        }
     }
 }
