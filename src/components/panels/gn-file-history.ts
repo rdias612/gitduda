@@ -3,7 +3,7 @@
  * Shows all commits that modified a specific file
  */
 
-import { localized } from '@lit/localize'
+import { localized, msg } from '@lit/localize'
 import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
 import { getAppLocale } from '../../i18n/index.ts'
@@ -472,7 +472,7 @@ export class GnFileHistory extends LitElement {
           </div>
         </div>
         ${!this.loading ? html` <span class="commit-count">${this.entries.length} commits</span> ` : nothing}
-        <button class="close-btn" @click=${this.handleClose} title="Close">
+        <button class="close-btn" @click=${this.handleClose} title="Close" aria-label=${msg('Close file history')}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="18" y1="6" x2="6" y2="18"></line>
             <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -492,7 +492,19 @@ export class GnFileHistory extends LitElement {
                     <div class="commit-list">
                       ${this.entries.map(
                         entry => html`
-                          <div class="commit-item ${this.selectedCommit === entry.commit.oid ? 'selected' : ''}" @click=${() => this.handleCommitClick(entry)} @contextmenu=${(e: MouseEvent) => this.handleContextMenuOpen(e, entry)}>
+                          <div
+                            class="commit-item ${this.selectedCommit === entry.commit.oid ? 'selected' : ''}"
+                            role="button"
+                            tabindex="0"
+                            @click=${() => this.handleCommitClick(entry)}
+                            @keydown=${(e: KeyboardEvent) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault()
+                                this.handleCommitClick(entry)
+                              }
+                            }}
+                            @contextmenu=${(e: MouseEvent) => this.handleContextMenuOpen(e, entry)}
+                          >
                             <div class="commit-row">
                               <span class="commit-oid">${entry.commit.shortId}</span>
                               <span class="commit-summary">${entry.commit.summary}</span>

@@ -17,6 +17,10 @@ call site is here, and nothing else in `src/` has one.
 - `src/app-shell.ts` — repository view tabs and headings, the Settings and About modal titles, the update confirmation dialog, and the terminal panel resize handle's accessible labels.
 - `src/components/dialogs/gn-about-dialog.ts` — application description, version label, and update check status and action.
 - `src/components/dialogs/gn-clone-dialog.ts` — the recursive submodule clone option.
+- `src/components/dialogs/gn-account-selector.ts` — the account menu's accessible name.
+- `src/components/panels/gn-blame-view.ts` — the blame context menu's accessible name.
+- `src/components/panels/gn-diff-view.ts` — accessible labels of the diff toolbar buttons.
+- `src/components/panels/gn-file-history.ts` — the close button's accessible label.
 - `src/components/dialogs/gn-modal.ts` — modal back and close accessible labels.
 - `src/components/dialogs/gn-repo-auth-dialog.ts` — repository authentication and SSH inspector, controls, conversion previews, status messages, and accessible labels.
 - `src/components/dialogs/gn-settings-dialog.ts` — everything the dialog
@@ -29,9 +33,10 @@ call site is here, and nothing else in `src/` has one.
 - `src/components/dialogs/gn-tag-delete-dialog.ts` — local and remote tag deletion confirmations.
 - `src/components/graph/gn-graph-canvas.ts` — the accessible description for unpushed commits.
 - `src/components/sidebar/gn-changes-panel.ts` — commit panel height controls.
-- `src/components/sidebar/gn-commit-panel.ts` — draft indicator, issue search, and commit references.
-- `src/components/sidebar/gn-file-status.ts` — staging section headings.
+- `src/components/sidebar/gn-commit-panel.ts` — draft indicator, issue search, commit references, and the summary, description, scope and body field labels.
+- `src/components/sidebar/gn-file-status.ts` — staging section headings and the per-file stage, unstage and discard button labels.
 - `src/components/panels/gn-analytics-panel.ts` — activity periods, timeline, changed files, and repository inventory.
+- `src/components/toolbar/gn-search-bar.ts` — accessible labels of the search field, mode, filter and date inputs.
 - `src/components/toolbar/gn-title-bar.ts` — the Windows title bar and application menus.
 - `src/components/toolbar/gn-toolbar.ts` — the workspace and repository
   switcher, tab actions, toolbar shortcuts and their accessible labels.

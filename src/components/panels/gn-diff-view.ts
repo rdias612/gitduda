@@ -1,4 +1,4 @@
-import { localized } from '@lit/localize'
+import { localized, msg } from '@lit/localize'
 import { css, html, LitElement, nothing, type TemplateResult } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
 import { getAppLocale } from '../../i18n/index.ts'
@@ -3199,7 +3199,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
           ${
             this.file && !this.commitFile
               ? html`
-                  <button class="view-btn ${this.lineSelectionMode ? 'active' : ''}" @click=${this.toggleLineSelectionMode} title="Toggle line selection mode for staging individual lines">
+                  <button class="view-btn ${this.lineSelectionMode ? 'active' : ''}" @click=${this.toggleLineSelectionMode} title="Toggle line selection mode for staging individual lines" aria-pressed="${this.lineSelectionMode ? 'true' : 'false'}" aria-label=${msg('Toggle line selection mode for staging individual lines')}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <path d="M9 11l3 3L22 4"></path>
                       <path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"></path>
@@ -3212,13 +3212,13 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
             this.totalHunks > 1
               ? html`
                   <div class="hunk-nav">
-                    <button class="view-btn" @click=${this.goToPrevHunk} title="Previous change (Alt+Up)">
+                    <button class="view-btn" @click=${this.goToPrevHunk} title="Previous change (Alt+Up)" aria-label=${msg('Previous change (Alt+Up)')}>
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <polyline points="18 15 12 9 6 15"></polyline>
                       </svg>
                     </button>
                     <span class="hunk-counter">${this.currentHunkIndex + 1}/${this.totalHunks}</span>
-                    <button class="view-btn" @click=${this.goToNextHunk} title="Next change (Alt+Down)">
+                    <button class="view-btn" @click=${this.goToNextHunk} title="Next change (Alt+Down)" aria-label=${msg('Next change (Alt+Down)')}>
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <polyline points="6 9 12 15 18 9"></polyline>
                       </svg>
@@ -3261,7 +3261,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
               @change=${this.handleContextLinesChange}
             />
           </div>
-          <button class="view-btn ${this.wordWrap ? 'active' : ''}" @click=${this.toggleWordWrap} title="Toggle word wrap">
+          <button class="view-btn ${this.wordWrap ? 'active' : ''}" @click=${this.toggleWordWrap} title="Toggle word wrap" aria-pressed="${this.wordWrap ? 'true' : 'false'}" aria-label=${msg('Toggle word wrap')}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="3" y1="6" x2="21" y2="6"></line>
               <line x1="3" y1="12" x2="15" y2="12"></line>
@@ -3269,7 +3269,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
               <polyline points="12 15 9 18 12 21"></polyline>
             </svg>
           </button>
-          <button class="view-btn ${this.viewMode === 'unified' ? 'active' : ''}" @click=${() => this.setViewMode('unified')} title="Unified view">
+          <button class="view-btn ${this.viewMode === 'unified' ? 'active' : ''}" @click=${() => this.setViewMode('unified')} title="Unified view" aria-pressed="${this.viewMode === 'unified' ? 'true' : 'false'}" aria-label=${msg('Unified view')}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="3" y="3" width="18" height="18" rx="2"></rect>
               <line x1="3" y1="9" x2="21" y2="9"></line>

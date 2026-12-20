@@ -1,4 +1,4 @@
-import { localized, msg } from '@lit/localize'
+import { localized, msg, str } from '@lit/localize'
 import { join } from '@tauri-apps/api/path'
 import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
@@ -2377,20 +2377,20 @@ export class GnFileStatus extends LitElement {
           ${
             staged
               ? html`
-                  <button class="file-action" title="Unstage" aria-label="Unstage ${name}" @click=${(e: Event) => this.handleUnstageFile(file, e)}>
+                  <button class="file-action" title="Unstage" aria-label=${msg(str`Unstage ${name}`)} @click=${(e: Event) => this.handleUnstageFile(file, e)}>
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <line x1="5" y1="12" x2="19" y2="12"></line>
                     </svg>
                   </button>
                 `
               : html`
-                  <button class="file-action" title="Stage" aria-label="Stage ${name}" @click=${(e: Event) => this.handleStageFile(file, e)}>
+                  <button class="file-action" title="Stage" aria-label=${msg(str`Stage ${name}`)} @click=${(e: Event) => this.handleStageFile(file, e)}>
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <line x1="12" y1="5" x2="12" y2="19"></line>
                       <line x1="5" y1="12" x2="19" y2="12"></line>
                     </svg>
                   </button>
-                  <button class="file-action" title="Discard changes" aria-label="Discard changes for ${name}" ?disabled=${this.discarding || isRefOpRunning(this.repositoryPath)} @click=${(e: Event) => this.handleDiscardFile(file, e)}>
+                  <button class="file-action" title="Discard changes" aria-label=${msg(str`Discard changes for ${name}`)} ?disabled=${this.discarding || isRefOpRunning(this.repositoryPath)} @click=${(e: Event) => this.handleDiscardFile(file, e)}>
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <line x1="18" y1="6" x2="6" y2="18"></line>
                       <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -2428,20 +2428,20 @@ export class GnFileStatus extends LitElement {
             ${
               staged
                 ? html`
-                    <button class="file-action" title="Unstage" @click=${(e: Event) => this.handleUnstageFile(file, e)}>
+                    <button class="file-action" title="Unstage" aria-label=${msg(str`Unstage ${name}`)} @click=${(e: Event) => this.handleUnstageFile(file, e)}>
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <line x1="5" y1="12" x2="19" y2="12"></line>
                       </svg>
                     </button>
                   `
                 : html`
-                    <button class="file-action" title="Stage" @click=${(e: Event) => this.handleStageFile(file, e)}>
+                    <button class="file-action" title="Stage" aria-label=${msg(str`Stage ${name}`)} @click=${(e: Event) => this.handleStageFile(file, e)}>
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <line x1="12" y1="5" x2="12" y2="19"></line>
                         <line x1="5" y1="12" x2="19" y2="12"></line>
                       </svg>
                     </button>
-                    <button class="file-action" title="Discard changes" ?disabled=${this.discarding || isRefOpRunning(this.repositoryPath)} @click=${(e: Event) => this.handleDiscardFile(file, e)}>
+                    <button class="file-action" title="Discard changes" aria-label=${msg(str`Discard changes for ${name}`)} ?disabled=${this.discarding || isRefOpRunning(this.repositoryPath)} @click=${(e: Event) => this.handleDiscardFile(file, e)}>
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <line x1="18" y1="6" x2="6" y2="18"></line>
                         <line x1="6" y1="6" x2="18" y2="18"></line>

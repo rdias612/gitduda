@@ -3041,6 +3041,298 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
   <source>No repositories in this workspace</source>
   <target>No hay repositorios en este espacio de trabajo</target>
 </trans-unit>
+<trans-unit id="s80199e94bbd5afc5">
+  <source><x id="0" equiv-text="${integrationName}"/> account menu</source>
+  <target><x id="0" equiv-text="${integrationName}"/> cuenta</target>
+</trans-unit>
+<trans-unit id="s7ccc013f41f0a2c2">
+  <source>Authentication method</source>
+  <target>Método de autenticación</target>
+</trans-unit>
+<trans-unit id="sc45a9b990d77fb4e">
+  <source>Web / Device Flow</source>
+  <target>Web / Device Flow</target>
+</trans-unit>
+<trans-unit id="sbbcaa00115e89d16">
+  <source>Token (PAT)</source>
+  <target>Token (PAT)</target>
+</trans-unit>
+<trans-unit id="s2c1735a040556a99">
+  <source>Git protocol</source>
+  <target>Protocolo de Git</target>
+</trans-unit>
+<trans-unit id="scd998b6036effb1d">
+  <source>Waiting for browser authentication...</source>
+  <target>Esperando la autenticación en el navegador...</target>
+</trans-unit>
+<trans-unit id="sdb3429c2c35c3d4f">
+  <source>One-time verification code</source>
+  <target>Código de verificación de un solo uso</target>
+</trans-unit>
+<trans-unit id="s4f013b4c82c08809">
+  <source>Copy code</source>
+  <target>Copiar código</target>
+</trans-unit>
+<trans-unit id="s0c3c44614ebf59e7">
+  <source>Open verification page</source>
+  <target>Abrir página de verificación</target>
+</trans-unit>
+<trans-unit id="s3da24aad24d7bfe8">
+  <source>Start Web Login</source>
+  <target>Iniciar sesión web</target>
+</trans-unit>
+<trans-unit id="s6f636597989682b4">
+  <source>Personal Access Token</source>
+  <target>Token de acceso personal</target>
+</trans-unit>
+<trans-unit id="sd4834a205d67ccdf">
+  <source>Signing in...</source>
+  <target>Iniciando sesión...</target>
+</trans-unit>
+<trans-unit id="se71bd986ec0054cc">
+  <source>Sign in with token</source>
+  <target>Iniciar sesión con token</target>
+</trans-unit>
+<trans-unit id="sa45a194b58837e4f">
+  <source>Active</source>
+  <target>Activa</target>
+</trans-unit>
+<trans-unit id="s51693b181594f130">
+  <source>Invalid</source>
+  <target>No válida</target>
+</trans-unit>
+<trans-unit id="sf683f86d0fe4adab">
+  <source>Switching...</source>
+  <target>Cambiando...</target>
+</trans-unit>
+<trans-unit id="s87b2e690c10a889b">
+  <source>Set active</source>
+  <target>Establecer como activa</target>
+</trans-unit>
+<trans-unit id="s5bad1074e8e66eed">
+  <source>Import to Profiles &amp; Accounts</source>
+  <target>Importar a Perfiles y cuentas</target>
+</trans-unit>
+<trans-unit id="sd28cb63e5f0d10ac">
+  <source>Logging out...</source>
+  <target>Cerrando sesión...</target>
+</trans-unit>
+<trans-unit id="sb64127e4e4f0b575">
+  <source>Log out</source>
+  <target>Cerrar sesión</target>
+</trans-unit>
+<trans-unit id="s6157fa2ca699525b">
+  <source>Protocol: <x id="0" equiv-text="${account.gitProtocol}"/></source>
+  <target>Protocolo: <x id="0" equiv-text="${account.gitProtocol}"/></target>
+</trans-unit>
+<trans-unit id="s901abd3b513c2324">
+  <source>Source: <x id="0" equiv-text="${account.tokenSource}"/></source>
+  <target>Origen: <x id="0" equiv-text="${account.tokenSource}"/></target>
+</trans-unit>
+<trans-unit id="s6e38afe8e8fab434">
+  <source>This account credential is invalid or expired.</source>
+  <target>La credencial de esta cuenta no es válida o ha caducado.</target>
+</trans-unit>
+<trans-unit id="s9a11da2be3993dd3">
+  <source>Add account</source>
+  <target>Añadir cuenta</target>
+</trans-unit>
+<trans-unit id="s3a37f60663882e3b">
+  <source><x id="0" equiv-text="${status.info.displayName}"/> (<x id="1" equiv-text="${status.info.cliName}"/>) is not installed.</source>
+  <target><x id="0" equiv-text="${status.info.displayName}"/> (<x id="1" equiv-text="${status.info.cliName}"/>) no está instalado.</target>
+</trans-unit>
+<trans-unit id="s231e238323bc552b">
+  <source>Install the CLI on your system to manage its authenticated accounts from Gitduda.</source>
+  <target>Instala la CLI en tu sistema para gestionar sus cuentas autenticadas desde Gitduda.</target>
+</trans-unit>
+<trans-unit id="s0ffd914c00fc957a">
+  <source>Install <x id="0" equiv-text="${status.info.cliName}"/></source>
+  <target>Instalar <x id="0" equiv-text="${status.info.cliName}"/></target>
+</trans-unit>
+<trans-unit id="sc0c8035281ee7caf">
+  <source>Check again</source>
+  <target>Comprobar de nuevo</target>
+</trans-unit>
+<trans-unit id="s8755983ed49e1f42">
+  <source>No authenticated accounts found in <x id="0" equiv-text="${status.info.cliName}"/>.</source>
+  <target>No se encontraron cuentas autenticadas en <x id="0" equiv-text="${status.info.cliName}"/>.</target>
+</trans-unit>
+<trans-unit id="s787cc9babe2cbf40">
+  <source>Blocked / Error</source>
+  <target>Bloqueado / Error</target>
+</trans-unit>
+<trans-unit id="s090bea07b5a40733">
+  <source>@<x id="0" equiv-text="${entry.username}"/></source>
+  <target>@<x id="0" equiv-text="${entry.username}"/></target>
+</trans-unit>
+<trans-unit id="s44fa1773e1e78784">
+  <source>Saved</source>
+  <target>Guardado</target>
+</trans-unit>
+<trans-unit id="sfc49196a6772a56b">
+  <source>No credential</source>
+  <target>Sin credencial</target>
+</trans-unit>
+<trans-unit id="s8b0432eecbd8b034">
+  <source>Update</source>
+  <target>Actualizar</target>
+</trans-unit>
+<trans-unit id="sc095138c1fc9868c">
+  <source>Erasing...</source>
+  <target>Borrando...</target>
+</trans-unit>
+<trans-unit id="s02014a4443a02bd5">
+  <source>Erase</source>
+  <target>Borrar</target>
+</trans-unit>
+<trans-unit id="s03f42eea72154959">
+  <source>Username</source>
+  <target>Nombre de usuario</target>
+</trans-unit>
+<trans-unit id="se5d2a1140623bbec">
+  <source>Token or password</source>
+  <target>Token o contraseña</target>
+</trans-unit>
+<trans-unit id="sc977b94a7b840699">
+  <source>Save credential</source>
+  <target>Guardar credencial</target>
+</trans-unit>
+<trans-unit id="s323a5aa142f481e4">
+  <source>Git HTTPS Credentials</source>
+  <target>Credenciales HTTPS de Git</target>
+</trans-unit>
+<trans-unit id="se70e2f2d2fffba54">
+  <source>Inspecting Git HTTPS credentials...</source>
+  <target>Inspeccionando credenciales HTTPS de Git...</target>
+</trans-unit>
+<trans-unit id="sd1b3928ace9791d1">
+  <source>Credential helpers:</source>
+  <target>Asistentes de credenciales:</target>
+</trans-unit>
+<trans-unit id="s898629892a9e4651">
+  <source>None configured</source>
+  <target>Ninguno configurado</target>
+</trans-unit>
+<trans-unit id="sd90210f6b417f12b">
+  <source>Git Credential Manager:</source>
+  <target>Git Credential Manager:</target>
+</trans-unit>
+<trans-unit id="se1dbfdb0dfdc7089">
+  <source>Available (<x id="0" equiv-text="${overview.gcmVersion}"/>)</source>
+  <target>Disponible (<x id="0" equiv-text="${overview.gcmVersion}"/>)</target>
+</trans-unit>
+<trans-unit id="sd158a5fc0f062f18">
+  <source>Available</source>
+  <target>Disponible</target>
+</trans-unit>
+<trans-unit id="se91191dff3b3dd50">
+  <source>Not detected</source>
+  <target>No detectado</target>
+</trans-unit>
+<trans-unit id="s3339577793d82fe2">
+  <source>Inspect or manage another host</source>
+  <target>Inspeccionar o gestionar otro host</target>
+</trans-unit>
+<trans-unit id="sa2b9043dc78151a5">
+  <source>Inspecting...</source>
+  <target>Inspeccionando...</target>
+</trans-unit>
+<trans-unit id="se877235ec99ce697">
+  <source>Inspect</source>
+  <target>Inspeccionar</target>
+</trans-unit>
+<trans-unit id="s26e41f696f79b2fc">
+  <source>Detecting system Git CLIs...</source>
+  <target>Detectando CLIs de Git del sistema...</target>
+</trans-unit>
+<trans-unit id="s804bd1701f4f4fd7">
+  <source>Blame actions</source>
+  <target>Acciones de blame</target>
+</trans-unit>
+<trans-unit id="s34c33d47f0327060">
+  <source>Toggle line selection mode for staging individual lines</source>
+  <target>Activar el modo de selección de líneas para preparar líneas sueltas</target>
+</trans-unit>
+<trans-unit id="sb8bc2b2595142944">
+  <source>Previous change (Alt+Up)</source>
+  <target>Cambio anterior (Alt+Up)</target>
+</trans-unit>
+<trans-unit id="sef7ee8acf8e72e57">
+  <source>Next change (Alt+Down)</source>
+  <target>Cambio siguiente (Alt+Down)</target>
+</trans-unit>
+<trans-unit id="s27c780145e7f7a71">
+  <source>Toggle word wrap</source>
+  <target>Alternar ajuste de línea</target>
+</trans-unit>
+<trans-unit id="s31ca2a52467bfad2">
+  <source>Unified view</source>
+  <target>Vista unificada</target>
+</trans-unit>
+<trans-unit id="se5a8b1ee73155277">
+  <source>Close file history</source>
+  <target>Cerrar historial del archivo</target>
+</trans-unit>
+<trans-unit id="sba9ec121128e20e8">
+  <source>Conventional commit scope</source>
+  <target>Scope del commit convencional</target>
+</trans-unit>
+<trans-unit id="s99bf77df8edebf7e">
+  <source>Commit description</source>
+  <target>Descripción del commit</target>
+</trans-unit>
+<trans-unit id="s4e7bd80b671ca73c">
+  <source>Commit summary</source>
+  <target>Resumen del commit</target>
+</trans-unit>
+<trans-unit id="sf90bbb59689882d0">
+  <source>Commit body</source>
+  <target>Cuerpo del commit</target>
+</trans-unit>
+<trans-unit id="sdf2aafa0549b1b06">
+  <source>Unstage <x id="0" equiv-text="${name}"/></source>
+  <target>Quitar del stage <x id="0" equiv-text="${name}"/></target>
+</trans-unit>
+<trans-unit id="s085a813b1221d60b">
+  <source>Stage <x id="0" equiv-text="${name}"/></source>
+  <target>Añadir al stage <x id="0" equiv-text="${name}"/></target>
+</trans-unit>
+<trans-unit id="sec8199d01cb1d80d">
+  <source>Discard changes for <x id="0" equiv-text="${name}"/></source>
+  <target>Descartar cambios de <x id="0" equiv-text="${name}"/></target>
+</trans-unit>
+<trans-unit id="sc5b13d6f1a41ebe7">
+  <source>Search commits by meaning</source>
+  <target>Buscar commits por significado</target>
+</trans-unit>
+<trans-unit id="s5f4586bc1e2740e6">
+  <source>Clear search</source>
+  <target>Borrar búsqueda</target>
+</trans-unit>
+<trans-unit id="sa78eb8465331d04b">
+  <source>Switch to keyword search</source>
+  <target>Cambiar a búsqueda por palabras clave</target>
+</trans-unit>
+<trans-unit id="s96b6ad4fa32f751e">
+  <source>Switch to semantic search</source>
+  <target>Cambiar a búsqueda semántica</target>
+</trans-unit>
+<trans-unit id="s21f36bf012d767c0">
+  <source>Advanced filters</source>
+  <target>Filtros avanzados</target>
+</trans-unit>
+<trans-unit id="se10eaf51739128dc">
+  <source>Author filter</source>
+  <target>Filtro de autor</target>
+</trans-unit>
+<trans-unit id="s76b6d24a5f05114b">
+  <source>From date</source>
+  <target>Fecha desde</target>
+</trans-unit>
+<trans-unit id="s8de2844118cb1ca8">
+  <source>To date</source>
+  <target>Fecha hasta</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

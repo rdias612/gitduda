@@ -1,4 +1,4 @@
-import { localized } from '@lit/localize'
+import { localized, msg } from '@lit/localize'
 import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
 import { getAppLocale } from '../../i18n/index.ts'
@@ -657,7 +657,19 @@ export class GnBlameView extends CodeRenderMixin(LitElement) {
 
             return html`
               <div class="blame-group">
-                <div class="group-info" @click=${() => this.handleCommitClick(group)} title="${group.summary}&#10;&#10;${group.authorName}&#10;${new Date(group.timestamp * 1000).toLocaleString(getAppLocale())}">
+                <div
+                  class="group-info"
+                  role="button"
+                  tabindex="0"
+                  @click=${() => this.handleCommitClick(group)}
+                  @keydown=${(e: KeyboardEvent) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      this.handleCommitClick(group)
+                    }
+                  }}
+                  title="${group.summary}&#10;&#10;${group.authorName}&#10;${new Date(group.timestamp * 1000).toLocaleString(getAppLocale())}"
+                >
                   <div class="author-indicator" style="background: ${authorColor}"></div>
                   <div class="commit-details">
                     <div class="commit-top-row">
@@ -695,14 +707,29 @@ export class GnBlameView extends CodeRenderMixin(LitElement) {
     `
   }
 
+  private handleContextMenuKeydown(e: KeyboardEvent): void {
+    if (e.key === 'Escape') {
+      e.stopPropagation()
+      this.contextMenu = { ...this.contextMenu, visible: false }
+      return
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const items = Array.from(this.shadowRoot?.querySelectorAll<HTMLButtonElement>('.context-menu-item') ?? [])
+    const current = this.shadowRoot?.activeElement as HTMLButtonElement | null
+    const index = current ? items.indexOf(current) : -1
+    const next = e.key === 'ArrowDown' ? Math.min(index + 1, items.length - 1) : Math.max(index - 1, 0)
+    items[next]?.focus()
+  }
+
   private renderContextMenu() {
     if (!this.contextMenu.visible) return nothing
 
     const { x, y } = this.contextMenu
 
     return html`
-      <div class="context-menu" style="left: ${x}px; top: ${y}px">
-        <button class="context-menu-item" @click=${this.handleContextShowCommit}>
+      <div class="context-menu" role="menu" aria-label=${msg('Blame actions')} style="left: ${x}px; top: ${y}px" @keydown=${(e: KeyboardEvent) => this.handleContextMenuKeydown(e)}>
+        <button class="context-menu-item" role="menuitem" @click=${this.handleContextShowCommit}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="3"></circle>
             <line x1="12" y1="3" x2="12" y2="9"></line>
@@ -710,7 +737,7 @@ export class GnBlameView extends CodeRenderMixin(LitElement) {
           </svg>
           Show commit details
         </button>
-        <button class="context-menu-item" @click=${this.handleContextCopyHash}>
+        <button class="context-menu-item" role="menuitem" @click=${this.handleContextCopyHash}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
             <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
@@ -718,7 +745,7 @@ export class GnBlameView extends CodeRenderMixin(LitElement) {
           Copy commit hash
         </button>
         <div class="context-menu-divider"></div>
-        <button class="context-menu-item" @click=${this.handleContextCopyLine}>
+        <button class="context-menu-item" role="menuitem" @click=${this.handleContextCopyLine}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
             <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>

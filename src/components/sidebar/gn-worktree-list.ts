@@ -672,6 +672,21 @@ export class GnWorktreeList extends LitElement {
     }
   }
 
+  private handleContextMenuKeydown(e: KeyboardEvent): void {
+    if (e.key === 'Escape') {
+      e.stopPropagation()
+      this.contextMenu = { ...this.contextMenu, visible: false }
+      return
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const items = Array.from(this.shadowRoot?.querySelectorAll<HTMLButtonElement>('.context-menu-item') ?? [])
+    const current = this.shadowRoot?.activeElement as HTMLButtonElement | null
+    const index = current ? items.indexOf(current) : -1
+    const next = e.key === 'ArrowDown' ? Math.min(index + 1, items.length - 1) : Math.max(index - 1, 0)
+    items[next]?.focus()
+  }
+
   private renderContextMenu() {
     if (!this.contextMenu.visible || !this.contextMenu.worktree) return nothing
     const wt = this.contextMenu.worktree
@@ -680,11 +695,11 @@ export class GnWorktreeList extends LitElement {
     const busy = this.operationInProgress
 
     return html`
-      <div class="context-menu" style="left: ${this.contextMenu.x}px; top: ${this.contextMenu.y}px" @click=${(e: Event) => e.stopPropagation()}>
+      <div class="context-menu" role="menu" aria-label="Worktree actions" style="left: ${this.contextMenu.x}px; top: ${this.contextMenu.y}px" @click=${(e: Event) => e.stopPropagation()} @keydown=${(e: KeyboardEvent) => this.handleContextMenuKeydown(e)}>
         ${
           !isCurrent
             ? html`
-                <button class="context-menu-item" ?disabled=${wt.isPrunable} @click=${() => this.handleOpenWorktreeTab(wt)}>
+                <button class="context-menu-item" role="menuitem" ?disabled=${wt.isPrunable} @click=${() => this.handleOpenWorktreeTab(wt)}>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
                     <polyline points="15 3 21 3 21 9"></polyline>
@@ -696,14 +711,14 @@ export class GnWorktreeList extends LitElement {
               `
             : nothing
         }
-        <button class="context-menu-item" ?disabled=${wt.isPrunable} @click=${() => this.handleOpenInTerminal(wt)}>
+        <button class="context-menu-item" role="menuitem" ?disabled=${wt.isPrunable} @click=${() => this.handleOpenInTerminal(wt)}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="4 17 10 11 4 5"></polyline>
             <line x1="12" y1="19" x2="20" y2="19"></line>
           </svg>
           Open in Terminal
         </button>
-        <button class="context-menu-item" ?disabled=${wt.isPrunable} @click=${() => this.handleOpenInEditor(wt)}>
+        <button class="context-menu-item" role="menuitem" ?disabled=${wt.isPrunable} @click=${() => this.handleOpenInEditor(wt)}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
             <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>

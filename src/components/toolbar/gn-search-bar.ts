@@ -1,3 +1,4 @@
+import { localized, msg } from '@lit/localize'
 import { css, html, LitElement } from 'lit'
 import { customElement, property, query, state } from 'lit/decorators.js'
 import { showPrompt } from '../../services/dialog.service.ts'
@@ -22,6 +23,7 @@ export interface FilterPreset {
 }
 
 @customElement('gn-search-bar')
+@localized()
 export class GnSearchBar extends LitElement {
   static styles = [
     sharedStyles,
@@ -471,13 +473,13 @@ export class GnSearchBar extends LitElement {
             <path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001c.03.04.062.078.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1.007 1.007 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z" />
           </svg>
 
-          <input type="text" placeholder="${this.searchMode === 'semantic' ? 'Search commits by meaning...' : 'Search commits...'}" .value=${this.query} @input=${this.handleInput} @keydown=${this.handleKeyDown} />
+          <input type="text" placeholder="${this.searchMode === 'semantic' ? 'Search commits by meaning...' : 'Search commits...'}" aria-label=${this.searchMode === 'semantic' ? msg('Search commits by meaning') : msg('Search commits')} .value=${this.query} @input=${this.handleInput} @keydown=${this.handleKeyDown} />
 
           ${this.showResultCount && hasQuery ? html`<span class="result-count">${this.resultCount} results</span>` : null}
           ${
             hasQuery || hasFilters
               ? html`
-                  <button class="clear-btn" @click=${this.handleClear} title="Clear search">
+                  <button class="clear-btn" @click=${this.handleClear} title="Clear search" aria-label=${msg('Clear search')}>
                     <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
                       <path d="M6 4.586L1.707.293A1 1 0 00.293 1.707L4.586 6 .293 10.293a1 1 0 101.414 1.414L6 7.414l4.293 4.293a1 1 0 001.414-1.414L7.414 6l4.293-4.293A1 1 0 0010.293.293L6 4.586z" />
                     </svg>
@@ -488,7 +490,7 @@ export class GnSearchBar extends LitElement {
           ${
             this.semanticAvailable
               ? html`
-                  <button class="semantic-btn ${this.searchMode === 'semantic' ? 'active' : ''}" @click=${this.toggleSearchMode} title="${this.searchMode === 'semantic' ? 'Switch to keyword search' : 'Switch to semantic search'}">
+                  <button class="semantic-btn ${this.searchMode === 'semantic' ? 'active' : ''}" @click=${this.toggleSearchMode} title="${this.searchMode === 'semantic' ? 'Switch to keyword search' : 'Switch to semantic search'}" aria-pressed="${this.searchMode === 'semantic' ? 'true' : 'false'}" aria-label=${this.searchMode === 'semantic' ? msg('Switch to keyword search') : msg('Switch to semantic search')}>
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
                       <path
                         d="M8 1a3.5 3.5 0 0 0-3.5 3.5c0 1.193.603 2.26 1.5 2.898V9.5a1 1 0 0 0 .293.707l1 1a1 1 0 0 0 1.414 0l1-1A1 1 0 0 0 10 9.5V7.398A3.496 3.496 0 0 0 11.5 4.5 3.5 3.5 0 0 0 8 1zm0 1.5a2 2 0 0 1 2 2 2 2 0 0 1-2 2 2 2 0 0 1-2-2 2 2 0 0 1 2-2zM5.5 12a.5.5 0 0 0 0 1h5a.5.5 0 0 0 0-1h-5zm1 2a.5.5 0 0 0 0 1h3a.5.5 0 0 0 0-1h-3z"
@@ -499,7 +501,7 @@ export class GnSearchBar extends LitElement {
               : null
           }
 
-          <button class="filter-btn ${hasFilters ? 'active' : ''}" @click=${this.toggleFilters} title="Advanced filters">
+          <button class="filter-btn ${hasFilters ? 'active' : ''}" @click=${this.toggleFilters} title="Advanced filters" aria-label=${msg('Advanced filters')} aria-expanded="${this.showFilters ? 'true' : 'false'}">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
               <path d="M1.5 1.5A.5.5 0 0 1 2 1h12a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.128.334L10 8.692V13.5a.5.5 0 0 1-.342.474l-3 1A.5.5 0 0 1 6 14.5V8.692L1.628 3.834A.5.5 0 0 1 1.5 3.5v-2z" />
             </svg>
@@ -512,17 +514,17 @@ export class GnSearchBar extends LitElement {
                 <div class="filters-panel">
                   <div class="filter-row">
                     <span class="filter-label">Author</span>
-                    <input type="text" class="filter-input" placeholder="Author name or email" .value=${this.author} @input=${this.handleAuthorChange} />
+                    <input type="text" class="filter-input" placeholder="Author name or email" aria-label=${msg('Author filter')} .value=${this.author} @input=${this.handleAuthorChange} />
                   </div>
 
                   <div class="filter-row">
                     <span class="filter-label">From</span>
-                    <input type="date" class="filter-input" .value=${this.dateFrom} @change=${this.handleDateFromChange} />
+                    <input type="date" class="filter-input" aria-label=${msg('From date')} .value=${this.dateFrom} @change=${this.handleDateFromChange} />
                   </div>
 
                   <div class="filter-row">
                     <span class="filter-label">To</span>
-                    <input type="date" class="filter-input" .value=${this.dateTo} @change=${this.handleDateToChange} />
+                    <input type="date" class="filter-input" aria-label=${msg('To date')} .value=${this.dateTo} @change=${this.handleDateToChange} />
                   </div>
 
                   <div class="filter-row">

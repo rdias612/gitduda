@@ -4,6 +4,7 @@
  * Uses global accounts from the unified profile store (v3)
  */
 
+import { localized, msg, str } from '@lit/localize'
 import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
 import { getAccountsByType, unifiedProfileStore } from '../../stores/unified-profile.store.ts'
@@ -11,6 +12,7 @@ import { sharedStyles } from '../../styles/shared-styles.ts'
 import { ACCOUNT_COLORS, INTEGRATION_TYPE_NAMES, type IntegrationAccount, type IntegrationType } from '../../types/unified-profile.types.ts'
 
 @customElement('gn-account-selector')
+@localized()
 export class GnAccountSelector extends LitElement {
   static styles = [
     sharedStyles,
@@ -414,7 +416,7 @@ export class GnAccountSelector extends LitElement {
     return html`
       <div class="selector-container">
         <span class="selector-label">${integrationName} Account</span>
-        <button class="selector-btn" @click=${this.toggleDropdown} ?disabled=${this.disabled} title="Select ${integrationName} Account">
+        <button class="selector-btn" @click=${this.toggleDropdown} ?disabled=${this.disabled} title="Select ${integrationName} Account" aria-haspopup="menu" aria-expanded="${this.isOpen ? 'true' : 'false'}">
           ${this.renderSelectedAccount()}
           <svg class="chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="6 9 12 15 18 9"></polyline>
@@ -444,15 +446,30 @@ export class GnAccountSelector extends LitElement {
     `
   }
 
+  private handleMenuKeydown(e: KeyboardEvent): void {
+    if (e.key === 'Escape') {
+      e.stopPropagation()
+      this.isOpen = false
+      return
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const items = Array.from(this.shadowRoot?.querySelectorAll<HTMLButtonElement>('.dropdown-item, .dropdown-action') ?? [])
+    const current = this.shadowRoot?.activeElement as HTMLButtonElement | null
+    const index = current ? items.indexOf(current) : -1
+    const next = e.key === 'ArrowDown' ? Math.min(index + 1, items.length - 1) : Math.max(index - 1, 0)
+    items[next]?.focus()
+  }
+
   private renderDropdown() {
     const integrationName = INTEGRATION_TYPE_NAMES[this.integrationType]
 
     return html`
-      <div class="dropdown">
+      <div class="dropdown" role="menu" aria-label=${msg(str`${integrationName} account menu`)} @keydown=${(e: KeyboardEvent) => this.handleMenuKeydown(e)}>
         <div class="dropdown-header">${integrationName} Accounts</div>
         ${this.accounts.length === 0 ? html`<div class="empty-state">No accounts configured</div>` : this.accounts.map(account => this.renderAccountItem(account))}
         <div class="dropdown-divider"></div>
-        <button class="dropdown-action primary" @click=${this.handleAddAccount} ?disabled=${this.disabled || this.pendingAction !== null}>
+        <button class="dropdown-action primary" role="menuitem" @click=${this.handleAddAccount} ?disabled=${this.disabled || this.pendingAction !== null}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="12" y1="5" x2="12" y2="19"></line>
             <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -462,7 +479,7 @@ export class GnAccountSelector extends LitElement {
         ${
           this.accounts.length > 0
             ? html`
-                <button class="dropdown-action" @click=${this.handleManageAccounts} ?disabled=${this.disabled || this.pendingAction !== null}>
+                <button class="dropdown-action" role="menuitem" @click=${this.handleManageAccounts} ?disabled=${this.disabled || this.pendingAction !== null}>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <circle cx="12" cy="12" r="3"></circle>
                     <path
@@ -485,7 +502,7 @@ export class GnAccountSelector extends LitElement {
     const detail = account.cachedUser?.username ?? account.cachedUser?.email ?? ''
 
     return html`
-      <button class="dropdown-item ${isSelected ? 'active' : ''}" @click=${() => this.handleSelectAccount(account)}>
+      <button class="dropdown-item ${isSelected ? 'active' : ''}" role="menuitemradio" aria-checked="${isSelected ? 'true' : 'false'}" @click=${() => this.handleSelectAccount(account)}>
         ${account.cachedUser?.avatarUrl ? html`<img class="account-avatar-sm" src="${account.cachedUser.avatarUrl}" alt="" />` : html`<span class="account-color" style="background: ${color}"></span>`}
         <span class="item-info">
           <span class="item-name"> ${displayLabel} ${account.isDefault ? html`<span class="default-badge">Default</span>` : nothing} </span>

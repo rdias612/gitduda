@@ -4,7 +4,7 @@
  */
 
 import { localized } from '@lit/localize'
-import { css, html, LitElement } from 'lit'
+import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property } from 'lit/decorators.js'
 import { getAppLocale } from '../../i18n/index.ts'
 import type { ProgressOperation } from '../../services/progress.service.ts'
@@ -269,7 +269,14 @@ export class GnProgressIndicator extends LitElement {
               ${this.getIcon(op.type)}
               <div class="progress-content">
                 <div class="progress-message">${op.message}</div>
-                <div class="progress-bar">
+                <div
+                  class="progress-bar"
+                  role="progressbar"
+                  aria-label="${op.message}"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  aria-valuenow=${op.progress === undefined ? nothing : Math.round(op.progress)}
+                >
                   <div class="progress-fill ${op.progress === undefined ? 'indeterminate' : ''}" style="width: ${op.progress ?? 0}%"></div>
                 </div>
                 ${

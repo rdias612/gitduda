@@ -2551,7 +2551,7 @@ export class GnCommitPanel extends LitElement {
         }
       </div>
 
-      ${this.generationError ? html` <div class="error">${this.generationError}</div> ` : nothing}
+      ${this.generationError ? html` <div class="error" role="alert">${this.generationError}</div> ` : nothing}
       ${
         this.conventionalMode
           ? html`
@@ -2559,7 +2559,7 @@ export class GnCommitPanel extends LitElement {
                 <select class="type-select" .value=${this.selectedType} @change=${this.handleTypeChange}>
                   ${this.conventionalTypes.map(t => html` <option value=${t.typeName} title=${t.description}>${t.emoji ? `${t.emoji} ` : ''}${t.typeName}</option> `)}
                 </select>
-                <input type="text" class="scope-input" placeholder="scope (optional)" .value=${this.scope} @input=${this.handleScopeInput} />
+                <input type="text" class="scope-input" placeholder="scope (optional)" aria-label=${msg('Conventional commit scope')} .value=${this.scope} @input=${this.handleScopeInput} />
               </div>
             `
           : nothing
@@ -2569,6 +2569,7 @@ export class GnCommitPanel extends LitElement {
         <textarea
           class="summary-input ${summaryOverLimit ? 'over-limit' : ''}"
           placeholder="${this.conventionalMode ? 'Description (required)' : 'Summary (required)'}"
+          aria-label=${this.conventionalMode ? msg('Commit description') : msg('Commit summary')}
           rows="1"
           .value=${this.summary}
           @input=${this.handleSummaryInput}
@@ -2609,7 +2610,7 @@ export class GnCommitPanel extends LitElement {
           </div>
         </div>
 
-        <textarea class="description-input" placeholder="Body (optional)" .value=${this.description} @input=${this.handleDescriptionInput} @keydown=${this.handleKeyDown}></textarea>
+        <textarea class="description-input" placeholder="Body (optional)" aria-label=${msg('Commit body')} .value=${this.description} @input=${this.handleDescriptionInput} @keydown=${this.handleKeyDown}></textarea>
       </div>
 
       <div class="options-row">
@@ -2652,7 +2653,7 @@ export class GnCommitPanel extends LitElement {
             `
           : nothing
       }
-      ${this.renderTrailersPreview()} ${this.error ? html`<div class="error">${this.error}</div>` : nothing} ${this.success ? html`<div class="success">${this.success}</div>` : nothing}
+      ${this.renderTrailersPreview()} ${this.error ? html`<div class="error" role="alert">${this.error}</div>` : nothing} ${this.success ? html`<div class="success" role="status">${this.success}</div>` : nothing}
 
       <div class="actions">
         <button class="commit-btn" ?disabled=${!this.canCommit} @click=${this.handleCommit} title="Commit staged changes (${navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}+Enter)">
