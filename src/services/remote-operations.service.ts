@@ -383,6 +383,7 @@ async function runRemoteOperation(kind: RemoteOperationKind, repoPath: string, o
       operation: kind,
       repoPath,
       remote: args.remote,
+      errorCode: result.error?.code,
     })
   } finally {
     // Belt and braces, and idempotent (both complete and fail just remove the

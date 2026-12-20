@@ -433,6 +433,34 @@ describe('remote operations runner', () => {
       expect(toast!.action?.label).to.equal('Pull Now')
     })
 
+    it('reports a server policy refusal (VS403702 / PUSH_REJECTED_BY_SERVER) without suggesting Pull Now', async () => {
+      failures.set('push', {
+        code: 'PUSH_REJECTED_BY_SERVER',
+        message: "Git error: refs/heads/main: VS403702: The push was rejected because one or more commits contain author email 'dev@personal.com' which does not match the policy-specified patterns.",
+      })
+      await runPush(REPO)
+
+      expect(errorToasts()).to.have.length(1)
+      expect(errorToasts()[0]).to.include('VS403702')
+      expect(errorToasts()[0]).to.include('git commit --amend --reset-author')
+      expect(errorToasts()[0]).to.not.include('Pull before pushing')
+      expect(errorToasts()[0]).to.not.match(/pull/i)
+      const toast = uiStore.getState().toasts.find(t => t.type === 'error')
+      expect(toast?.action).to.be.undefined
+    })
+
+    it('keeps Pull Now when PUSH_REJECTED_BY_SERVER carries an explicit non-fast-forward message', async () => {
+      failures.set('push', {
+        code: 'PUSH_REJECTED_BY_SERVER',
+        message: 'To https://example.com/repo.git\n ! [remote rejected] main -> main (non-fast-forward)',
+      })
+      await runPush(REPO)
+
+      const toast = uiStore.getState().toasts.find(t => t.type === 'error')
+      expect(toast, 'the failure is reported').to.not.be.undefined
+      expect(toast!.action?.label).to.equal('Pull Now')
+    })
+
     it('explains how to reconnect when GitHub refuses an OAuth push that changes a workflow', async () => {
       failures.set('push', {
         code: 'GIT_ERROR',

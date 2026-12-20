@@ -144,10 +144,15 @@ const log = loggers.app
 type RepositoryView = 'history' | 'changes'
 type RepositoryTab = RepositoryView | 'analytics'
 type CommitFile = { commitOid: string; filePath: string }
-type ResizePanel = 'left' | 'right' | 'history' | 'history-details' | 'intersection'
+type ResizePanel = 'left' | 'right' | 'history' | 'history-details' | 'intersection' | 'terminal'
 
 const HISTORY_GRAPH_SIZE_KEY = 'gn-history-graph-percent'
 const HISTORY_DETAILS_WIDTH_KEY = 'gn-history-details-width'
+const TERMINAL_PANEL_HEIGHT_KEY = 'gn-terminal-panel-height'
+const TERMINAL_PANEL_DEFAULT_HEIGHT = 280
+const TERMINAL_PANEL_MIN_HEIGHT = 120
+const TERMINAL_PANEL_MAX_RATIO = 0.8
+const TERMINAL_HANDLE_STEP = 16
 const HISTORY_GRAPH_DEFAULT = 54
 const HISTORY_GRAPH_MIN = 12.5
 const HISTORY_GRAPH_MAX = 80
@@ -751,8 +756,32 @@ export class AppShell extends LitElement {
         overflow: hidden;
       }
 
+      .terminal-resize-handle {
+        --gn-focus-ring-offset: -2px;
+        display: grid;
+        place-items: center;
+        height: 6px;
+        cursor: row-resize;
+        background: var(--color-bg-tertiary);
+        border-block: 1px solid var(--color-border);
+        flex-shrink: 0;
+      }
+
+      .terminal-resize-handle:hover,
+      .terminal-resize-handle.dragging {
+        background: var(--color-primary-bg);
+      }
+
+      .terminal-resize-handle .resizer-grip {
+        width: 26px;
+        height: 2px;
+        border-radius: var(--radius-full);
+        background: var(--color-text-muted);
+      }
+
       .terminal-panel-container {
         height: min(280px, 32%);
+        max-height: 80vh;
         flex-shrink: 0;
         border-top: 1px solid var(--color-border);
         display: flex;
@@ -1005,7 +1034,8 @@ export class AppShell extends LitElement {
         cursor: col-resize !important;
       }
 
-      :host(.resizing-history) * {
+      :host(.resizing-history) *,
+      :host(.resizing-terminal) * {
         cursor: row-resize !important;
       }
 
@@ -1353,10 +1383,12 @@ export class AppShell extends LitElement {
   @state() private globalLoading = false
 
   // Resize state
+  @state() private terminalPanelHeight: number | null = null
   private resizing: ResizePanel | null = null
   private resizeStartX = 0
   private resizeStartY = 0
   private resizeStartWidth = 0
+  private resizeStartHeight = 0
   private resizeStartGraphPercent = 0
   private historyResizeHeight = 0
   // Latest un-applied pointer position while dragging a panel divider, and
@@ -2584,6 +2616,8 @@ export class AppShell extends LitElement {
 
     // Load vim mode from keyboard service
     this.vimMode = keyboardService.isVimMode()
+
+    this.terminalPanelHeight = this.loadTerminalPanelHeight()
 
     // Set up remote operation event listeners (for auto-fetch notifications)
     gitService.setupRemoteOperationListeners()
@@ -4994,7 +5028,14 @@ export class AppShell extends LitElement {
       this.resizeStartY = e.clientY
       this.resizeStartGraphPercent = this.historyGraphPercent
     }
-    if (type !== 'history') {
+    if (type === 'terminal') {
+      // The terminal panel grows while the pointer moves UP, so the drag
+      // captures the panel height instead of a column width.
+      const container = this.renderRoot?.querySelector('#terminal-panel-container')
+      const renderedHeight = container?.getBoundingClientRect().height
+      this.resizeStartY = e.clientY
+      this.resizeStartHeight = renderedHeight || this.terminalPanelHeight || TERMINAL_PANEL_DEFAULT_HEIGHT
+    } else if (type !== 'history') {
       const isRight = type === 'right'
       const columnSelector = type === 'history-details' ? '.history-details' : isRight ? (this.isClassicHistoryLayout ? '.history-lower' : '.changes-column') : '.left-panel'
       const column = this.renderRoot?.querySelector(columnSelector)
@@ -5036,6 +5077,11 @@ export class AppShell extends LitElement {
       const deltaY = position.y - this.resizeStartY
       this.setHistoryGraphPercent(this.resizeStartGraphPercent + (deltaY * 100) / this.historyResizeHeight)
     }
+    if (this.resizing === 'terminal') {
+      // Dragging up (negative deltaY) grows the panel.
+      const deltaY = position.y - this.resizeStartY
+      this.terminalPanelHeight = this.clampTerminalPanelHeight(this.resizeStartHeight - deltaY)
+    }
     const deltaX = position.x - this.resizeStartX
     if (this.resizing === 'left' || this.resizing === 'intersection') {
       this.leftPanelWidth = Math.max(200, Math.min(520, this.resizeStartWidth + deltaX))
@@ -5061,6 +5107,8 @@ export class AppShell extends LitElement {
     document.removeEventListener('mouseup', this.boundHandleMouseUp)
     if (finishedSide === 'history' || finishedSide === 'intersection') {
       this.saveHistoryGraphPercent()
+    } else if (finishedSide === 'terminal') {
+      this.saveTerminalPanelHeight(this.terminalPanelHeight)
     }
     try {
       if (finishedSide === 'left' || finishedSide === 'intersection') {
@@ -5086,6 +5134,57 @@ export class AppShell extends LitElement {
     } catch {
       // Ignore storage access errors
     }
+  }
+
+  private loadTerminalPanelHeight(): number | null {
+    try {
+      const saved = Number(localStorage.getItem(TERMINAL_PANEL_HEIGHT_KEY))
+      if (Number.isFinite(saved) && saved > 0) return saved
+    } catch {
+      // Ignore storage access errors
+    }
+    return null
+  }
+
+  private saveTerminalPanelHeight(height: number | null): void {
+    try {
+      if (height === null) {
+        localStorage.removeItem(TERMINAL_PANEL_HEIGHT_KEY)
+      } else {
+        localStorage.setItem(TERMINAL_PANEL_HEIGHT_KEY, String(height))
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+
+  private clampTerminalPanelHeight(height: number): number {
+    return Math.max(TERMINAL_PANEL_MIN_HEIGHT, Math.min(Math.round(height), Math.round(window.innerHeight * TERMINAL_PANEL_MAX_RATIO)))
+  }
+
+  private setTerminalPanelHeight(height: number | null): void {
+    this.terminalPanelHeight = height
+    this.saveTerminalPanelHeight(height)
+  }
+
+  private handleTerminalResizeKeyDown(e: KeyboardEvent): void {
+    switch (e.key) {
+      case 'ArrowUp':
+        this.setTerminalPanelHeight(this.clampTerminalPanelHeight((this.terminalPanelHeight ?? TERMINAL_PANEL_DEFAULT_HEIGHT) + TERMINAL_HANDLE_STEP))
+        break
+      case 'ArrowDown':
+        this.setTerminalPanelHeight(this.clampTerminalPanelHeight((this.terminalPanelHeight ?? TERMINAL_PANEL_DEFAULT_HEIGHT) - TERMINAL_HANDLE_STEP))
+        break
+      case 'Home':
+        this.setTerminalPanelHeight(this.clampTerminalPanelHeight(TERMINAL_PANEL_MIN_HEIGHT))
+        break
+      case 'End':
+        this.setTerminalPanelHeight(this.clampTerminalPanelHeight(Math.round(window.innerHeight * TERMINAL_PANEL_MAX_RATIO)))
+        break
+      default:
+        return
+    }
+    e.preventDefault()
   }
 
   private handleHistoryDividerKeyDown(e: KeyboardEvent): void {
@@ -6985,7 +7084,25 @@ export class AppShell extends LitElement {
                   ${
                     dialogs.isOpen('terminalPanel')
                       ? html`
-                          <div class="terminal-panel-container">
+                          <div
+                            class="terminal-resize-handle ${this.resizing === 'terminal' ? 'dragging' : ''}"
+                            role="separator"
+                            aria-orientation="horizontal"
+                            aria-label=${msg('Resize terminal panel')}
+                            aria-controls="terminal-panel-container"
+                            aria-valuemin=${TERMINAL_PANEL_MIN_HEIGHT}
+                            aria-valuemax=${Math.round(window.innerHeight * TERMINAL_PANEL_MAX_RATIO)}
+                            aria-valuenow=${this.terminalPanelHeight ?? TERMINAL_PANEL_DEFAULT_HEIGHT}
+                            tabindex="0"
+                            data-keyboard-nav
+                            title=${msg('Drag to resize the terminal panel (double-click to reset)')}
+                            @mousedown=${(e: MouseEvent) => this.handleResizeStart(e, 'terminal')}
+                            @dblclick=${() => this.setTerminalPanelHeight(null)}
+                            @keydown=${this.handleTerminalResizeKeyDown}
+                          >
+                            <span class="resizer-grip" aria-hidden="true"></span>
+                          </div>
+                          <div id="terminal-panel-container" class="terminal-panel-container" style=${this.terminalPanelHeight === null ? nothing : `height: ${this.terminalPanelHeight}px`}>
                             <gn-terminal-panel
                               .repositoryPath=${this.activeRepository.repository.path}
                               @close=${() => {

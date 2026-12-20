@@ -20,11 +20,9 @@ describe('error-suggestion.service', () => {
       expect(result!.action!.label).to.equal('Pull Now')
     })
 
-    it('should return suggestion for rejected push with context', () => {
+    it('should not return Pull Now for bare "rejected" push error without divergence indicators', () => {
       const result = getErrorSuggestion('rejected', { operation: 'push' })
-      expect(result).to.not.be.null
-      expect(result!.message).to.include('Pull')
-      expect(result!.action!.label).to.equal('Pull Now')
+      expect(result).to.be.null
     })
 
     it('should return suggestion for "not fully merged" branch error', () => {
@@ -273,6 +271,73 @@ describe('error-suggestion.service', () => {
     it('the git CLI wording still reaches the pull advice', () => {
       const result = getErrorSuggestion('Updates were rejected', { operation: 'push' })
       expect(result!.action?.label).to.equal('Pull Now')
+    })
+  })
+
+  describe('server push refusals', () => {
+    it('explains Azure DevOps VS403702 author policy refusal in git2 format without suggesting Pull', () => {
+      const result = getErrorSuggestion("Git error: refs/heads/main: VS403702: The push was rejected because one or more commits contain author email 'personal@example.com' which does not match the policy-specified patterns.", {
+        operation: 'push',
+        errorCode: 'PUSH_REJECTED_BY_SERVER',
+      })
+
+      expect(result).to.not.be.null
+      expect(result!.message).to.include("VS403702: The push was rejected because one or more commits contain author email 'personal@example.com' which does not match the policy-specified patterns.")
+      expect(result!.message).to.not.include('Git error:')
+      expect(result!.message).to.not.include('refs/heads/main:')
+      expect(result!.message).to.include('git commit --amend --reset-author')
+      expect(result!.message).to.not.match(/pull/i)
+      expect(result!.action).to.be.undefined
+    })
+
+    it('cleans git CLI noise and deduplicates Azure DevOps VS403702 refusal without suggesting Pull', () => {
+      const reason = "VS403702: The push was rejected because one or more commits contain author email 'personal@example.com' which does not match the policy-specified patterns."
+      const cliError = [`git push failed: remote: ${reason}`, 'To https://dev.azure.com/org/proj/_git/repo', ` ! [remote rejected] main -> main (${reason})`, "error: failed to push some refs to 'https://dev.azure.com/org/proj/_git/repo'"].join('\n')
+
+      const result = getErrorSuggestion(cliError, { operation: 'push' })
+
+      expect(result).to.not.be.null
+      expect(result!.message).to.include(reason)
+      expect(result!.message.indexOf(reason)).to.equal(result!.message.lastIndexOf(reason))
+      expect(result!.message).to.not.include('git push failed:')
+      expect(result!.message).to.not.include('To https://dev.azure.com')
+      expect(result!.message).to.not.include('[remote rejected]')
+      expect(result!.message).to.not.include('failed to push some refs')
+      expect(result!.message).to.include('git commit --amend --reset-author')
+      expect(result!.message).to.not.match(/pull/i)
+      expect(result!.action).to.be.undefined
+    })
+
+    it('does not offer Pull Now for remote unpack failed or pre-receive hook declined', () => {
+      for (const errorText of [
+        'error: remote unpack failed: unable to create temporary object directory',
+        "To https://github.com/org/repo.git\n ! [remote rejected] main -> main (pre-receive hook declined)\nerror: failed to push some refs to 'https://github.com/org/repo.git'",
+      ]) {
+        const result = getErrorSuggestion(errorText, { operation: 'push' })
+        expect(result, `expected suggestion for "${errorText}"`).to.not.be.null
+        expect(result!.action?.label).to.not.equal('Pull Now')
+        expect(result!.action).to.be.undefined
+      }
+    })
+
+    it('does not offer Pull Now for PUSH_REJECTED_BY_SERVER with generic server refusal text', () => {
+      const result = getErrorSuggestion('TF402455: Pushes to this branch are not permitted; you must use a pull request to update this branch.', { operation: 'push', errorCode: 'PUSH_REJECTED_BY_SERVER' })
+
+      expect(result).to.not.be.null
+      expect(result!.message).to.include('TF402455')
+      expect(result!.action).to.be.undefined
+    })
+
+    it('still offers Pull Now when divergence wording is present alongside PUSH_REJECTED_BY_SERVER', () => {
+      for (const message of [
+        'To https://example.com/repo.git\n ! [remote rejected] main -> main (non-fast-forward)',
+        'To https://example.com/repo.git\n ! [remote rejected] main -> main (fetch first)',
+        'cannot push because a reference that you are trying to update on the remote contains commits that are not present locally.',
+      ]) {
+        const result = getErrorSuggestion(message, { operation: 'push', errorCode: 'PUSH_REJECTED_BY_SERVER' })
+        expect(result, `expected Pull Now for "${message}"`).to.not.be.null
+        expect(result!.action?.label).to.equal('Pull Now')
+      }
     })
   })
 

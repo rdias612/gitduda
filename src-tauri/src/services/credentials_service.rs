@@ -532,6 +532,8 @@ pub struct TransferAbort {
     pub timed_out: Arc<AtomicBool>,
     /// The user cancelled the operation.
     pub cancelled: Arc<AtomicBool>,
+    /// Per-reference rejection reason reported by the server in `push_update_reference`.
+    pub server_rejection: Arc<Mutex<Option<String>>>,
 }
 
 impl TransferAbort {
@@ -541,6 +543,29 @@ impl TransferAbort {
 
     pub fn cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
+    }
+
+    pub fn server_rejection(&self) -> Option<String> {
+        self.server_rejection
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+}
+
+fn record_push_update_reference(
+    server_rejection: &Arc<Mutex<Option<String>>>,
+    refname: &str,
+    status: Option<&str>,
+) -> std::result::Result<(), git2::Error> {
+    match status {
+        Some(msg) => {
+            let formatted = format!("{}: {}", refname, msg);
+            let mut slot = server_rejection.lock().unwrap_or_else(|e| e.into_inner());
+            *slot = Some(formatted.clone());
+            Err(git2::Error::from_str(&formatted))
+        }
+        None => Ok(()),
     }
 }
 
@@ -618,9 +643,9 @@ pub fn get_push_options_with_monitor<'a>(
     // "Pushed to origin/main" while nothing had reached the remote — the worst
     // possible lie to tell someone before they reset or delete a branch.
     // (Plain non-fast-forward is already caught by libgit2's local pre-check.)
-    callbacks.push_update_reference(|refname, status| match status {
-        Some(msg) => Err(git2::Error::from_str(&format!("{}: {}", refname, msg))),
-        None => Ok(()),
+    let server_rejection = abort.server_rejection.clone();
+    callbacks.push_update_reference(move |refname, status| {
+        record_push_update_reference(&server_rejection, refname, status)
     });
 
     push_opts.remote_callbacks(callbacks);
@@ -758,23 +783,28 @@ mod tests {
     /// and the UI reported "Pushed to origin/main" while nothing had landed.
     #[test]
     fn push_options_reject_a_ref_the_server_refused() {
-        // Exercise the callback contract directly: the closure registered in
-        // get_push_options must turn a Some(msg) status into an Err.
-        let to_result = |status: Option<&str>| -> Result<(), git2::Error> {
-            match status {
-                Some(msg) => Err(git2::Error::from_str(&format!("refs/heads/main: {}", msg))),
-                None => Ok(()),
-            }
-        };
+        let abort = TransferAbort::default();
+        assert_eq!(abort.server_rejection(), None);
 
-        assert!(to_result(None).is_ok(), "an accepted ref is not an error");
+        let ok = record_push_update_reference(&abort.server_rejection, "refs/heads/main", None);
+        assert!(ok.is_ok(), "an accepted ref is not an error");
+        assert_eq!(abort.server_rejection(), None);
 
-        let rejected = to_result(Some("pre-receive hook declined"));
+        let cloned_abort = abort.clone();
+        let rejected = record_push_update_reference(
+            &abort.server_rejection,
+            "refs/heads/main",
+            Some("pre-receive hook declined"),
+        );
         assert!(rejected.is_err(), "a rejected ref must not report success");
         assert!(rejected
             .unwrap_err()
             .message()
             .contains("pre-receive hook declined"));
+        assert_eq!(
+            cloned_abort.server_rejection().as_deref(),
+            Some("refs/heads/main: pre-receive hook declined")
+        );
     }
 
     #[test]
@@ -783,6 +813,8 @@ mod tests {
         // is registered (a borrow error here would break every push).
         let _opts = get_push_options(Some("tok".to_string()));
         let _opts_no_token = get_push_options(None);
+        let (_opts, abort) = get_push_options_with_monitor(None, TransferMonitor::disabled());
+        assert_eq!(abort.server_rejection(), None);
     }
 
     /// Clear the global credential cache between tests to avoid cross-contamination.

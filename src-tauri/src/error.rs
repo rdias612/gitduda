@@ -138,6 +138,12 @@ pub enum GitdudaError {
     /// see services/remote_ops.rs.
     #[error("{0}")]
     RemoteOperationInFlight(String),
+
+    /// A push was rejected by the remote server itself (branch/author policy,
+    /// pre-receive hook, unpack error), as opposed to local/remote branch
+    /// divergence (`non-fast-forward`).
+    #[error("{0}")]
+    PushRejectedByServer(String),
 }
 
 /// Serializable error response for IPC
@@ -184,6 +190,7 @@ impl From<GitdudaError> for ErrorResponse {
             GitdudaError::OperationCancelled => "OPERATION_CANCELLED",
             GitdudaError::NetworkBlocked(_) => "BLOCKED",
             GitdudaError::RemoteOperationInFlight(_) => "REMOTE_OPERATION_IN_FLIGHT",
+            GitdudaError::PushRejectedByServer(_) => "PUSH_REJECTED_BY_SERVER",
         };
 
         ErrorResponse {
@@ -233,6 +240,7 @@ impl serde::Serialize for GitdudaError {
                 GitdudaError::OperationCancelled => "OPERATION_CANCELLED",
                 GitdudaError::NetworkBlocked(_) => "BLOCKED",
                 GitdudaError::RemoteOperationInFlight(_) => "REMOTE_OPERATION_IN_FLIGHT",
+                GitdudaError::PushRejectedByServer(_) => "PUSH_REJECTED_BY_SERVER",
             }
             .to_string(),
             message: self.to_string(),

@@ -149,7 +149,7 @@ test.describe('Repository Tabs - multiple repos', () => {
   })
 })
 
-test('the toolbar opens a workspace and still switches individual repositories', async ({ page }) => {
+test('the toolbar previews a workspace and opens only the clicked repository', async ({ page }) => {
   const workspaceRepo = {
     path: '/tmp/client-api',
     name: 'client-api',
@@ -166,6 +166,15 @@ test('the toolbar opens a workspace and still switches individual repositories',
         description: '',
         color: '#4fc3f7',
         repositories: [{ path: workspaceRepo.path, name: workspaceRepo.name }],
+        createdAt: '2026-01-01T00:00:00Z',
+        lastOpened: null,
+      },
+      {
+        id: 'empty',
+        name: 'Empty',
+        description: '',
+        color: '#4fc3f7',
+        repositories: [],
         createdAt: '2026-01-01T00:00:00Z',
         lastOpened: null,
       },
@@ -190,12 +199,29 @@ test('the toolbar opens a workspace and still switches individual repositories',
   expect(menuBox.y).toBeGreaterThan(triggerBox.y + triggerBox.height)
   expect((await workspaceColumn.boundingBox())!.x).toBeLessThan((await repoColumn.boundingBox())!.x)
   await expect(initialRepo).toHaveAttribute('aria-current', 'true')
-  await workspaceButton.press('Enter')
 
-  await expect(workspaceColumn).toHaveCount(0)
+  // A workspace without repositories only shows the empty state and the menu stays open
+  await workspaceColumn.getByRole('button', { name: 'Empty', exact: true }).click()
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('group', { name: 'Empty', exact: true })).toContainText('No repositories in this workspace')
+
+  // Clicking a workspace only previews its repositories
+  await workspaceButton.click()
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  const previewColumn = page.getByRole('group', { name: 'Client', exact: true })
+  const previewedRepo = previewColumn.getByRole('button', { name: /client-api/ })
+  await expect(previewedRepo).toBeVisible()
+
+  // Clicking a previewed repository opens ONLY that repository
+  await previewedRepo.click()
+
+  await expect(page.locator('gn-toolbar .tab-list-menu')).toHaveCount(0)
   await expect(page.locator('gn-toolbar .tab.active')).toHaveAttribute('title', workspaceRepo.path)
   expect(await findCommand(page, 'open_repository')).toEqual([expect.objectContaining({ args: { path: workspaceRepo.path } })])
   await waitForCommand(page, 'update_workspace_last_opened')
+
+  // The workspace becomes active and the trigger label shows it
+  await expect(trigger).toHaveText('Client')
 
   await trigger.click()
   await expect(workspaceButton).toHaveAttribute('aria-current', 'true')
@@ -209,7 +235,7 @@ test('the toolbar opens a workspace and still switches individual repositories',
   await expect(trigger).toHaveAttribute('aria-expanded', 'false')
 })
 
-test('switching workspaces removes unrelated tabs and keeps the shared tab active', async ({ page }) => {
+test('selecting workspace repositories one by one keeps unrelated tabs open', async ({ page }) => {
   const mobile = ['bus-jam', 'sudoku', 'gate_runner']
   const personal = ['gitduda', 'sudoku', 'racha']
   const workspaces = [
@@ -242,38 +268,27 @@ test('switching workspaces removes unrelated tabs and keeps the shared tab activ
   }, repository)
 
   const trigger = page.getByRole('button', { name: 'Switch workspace or repository' })
-  const toolbar = page.locator('gn-toolbar')
   const workspacesColumn = page.getByRole('group', { name: 'Workspaces', exact: true })
-  const repositoryColumn = page.getByRole('group', { name: 'Open repositories' })
-  const sharedTab = toolbar.getByRole('tab', { name: 'sudoku', exact: true })
+  const toolbar = page.locator('gn-toolbar')
 
-  await expect(trigger.locator('.tab-list-label')).toHaveCount(0)
-  await trigger.click()
-  await workspacesColumn.getByRole('button', { name: 'Projetos pessoas' }).click()
-  await expect(trigger).toHaveAttribute('aria-expanded', 'false')
-  await expect(trigger).toHaveText('Projetos pessoas')
-  const selectorBox = (await trigger.boundingBox())!
-  const firstTabBox = (await toolbar.getByRole('tab').first().boundingBox())!
-  expect(selectorBox.x + selectorBox.width).toBeLessThanOrEqual(firstTabBox.x)
-  expect(selectorBox.y + selectorBox.height / 2).toBeCloseTo(firstTabBox.y + firstTabBox.height / 2)
-  await sharedTab.click()
-  await expect(trigger).toHaveText('Projetos pessoas')
+  async function previewAndOpen(workspaceName: string, repoName: string): Promise<void> {
+    await trigger.click()
+    await workspacesColumn.getByRole('button', { name: workspaceName, exact: true }).click()
+    const previewColumn = page.getByRole('group', { name: workspaceName, exact: true })
+    await previewColumn.getByRole('button', { name: repoName, exact: true }).click()
+  }
 
-  await trigger.click()
-  await workspacesColumn.getByRole('button', { name: 'Jogos Mobile' }).click()
-  await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  await previewAndOpen('Projetos pessoas', 'sudoku')
+  await expect(toolbar.locator('.tab.active')).toHaveAttribute('title', '/work/sudoku')
+  // The previously open, unrelated startup tab survives the selection
+  await expect(toolbar.locator('.tab[title="/tmp/test-repo"]')).toHaveCount(1)
+
+  await previewAndOpen('Jogos Mobile', 'gate_runner')
+  await expect(toolbar.locator('.tab.active')).toHaveAttribute('title', '/work/gate_runner')
+
+  // Nothing was replaced: every opened tab remains
+  await expect(toolbar.locator('.tab-name')).toHaveText(['test-repo', 'sudoku', 'gate_runner'])
   await expect(trigger).toHaveText('Jogos Mobile')
-  await expect(trigger).toHaveAccessibleName('Jogos Mobile — Switch workspace or repository')
-  await expect(toolbar.locator('.tab-name')).toHaveText(mobile)
-  await expect(sharedTab).toHaveAttribute('aria-selected', 'true')
-
-  await trigger.click()
-  await expect(workspacesColumn.getByRole('button', { name: 'Jogos Mobile' })).toHaveAttribute('aria-current', 'true')
-  await expect(repositoryColumn.locator('.item-name')).toHaveText(mobile)
-  await workspacesColumn.getByRole('button', { name: 'Projetos pessoas' }).click()
-  await expect(toolbar.locator('.tab-name')).toHaveText(personal)
-  await expect(sharedTab).toHaveAttribute('aria-selected', 'true')
-  await expect(trigger).toHaveText('Projetos pessoas')
 })
 
 test('long workspaces and repositories lists scroll independently', async ({ page }) => {

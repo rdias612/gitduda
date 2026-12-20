@@ -1044,6 +1044,7 @@ export async function setupRemoteOperationListeners(): Promise<void> {
           operation: result.operation,
           repoPath: result.repoPath,
           remote: result.remote,
+          errorCode: result.errorCode ?? undefined,
         })
       }
     })

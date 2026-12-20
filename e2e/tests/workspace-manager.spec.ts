@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { setupOpenRepository } from '../fixtures/tauri-mock'
-import { findCommand, injectCommandMock, openViaCommandPalette, startCommandCaptureWithMocks } from '../fixtures/test-helpers'
+import { defaultMockData, setupOpenRepository } from '../fixtures/tauri-mock'
+import { findCommand, injectCommandMock, openViaCommandPalette, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
 
 async function openWorkspaceManager(page: import('@playwright/test').Page): Promise<void> {
   await openViaCommandPalette(page, 'workspaces')
@@ -101,6 +101,88 @@ test.describe('Workspace Manager - open-repo-file handler', () => {
 
     // Should show an error toast
     await expect(page.locator('gn-toast-container .toast.error, gn-toast-container .toast-error')).toBeVisible({ timeout: 5000 })
+  })
+})
+
+test.describe('Workspace Manager - Open Workspace button', () => {
+  const workspaces = [
+    { id: 'personal', name: 'Projetos pessoas', repos: ['gitduda', 'sudoku', 'racha'] },
+    { id: 'mobile', name: 'Jogos Mobile', repos: ['bus-jam', 'sudoku', 'gate_runner'] },
+  ].map(({ id, name, repos }) => ({
+    id,
+    name,
+    color: '#4fc3f7',
+    description: '',
+    repositories: repos.map(name => ({ name, path: `/work/${name}` })),
+    createdAt: '2026-01-01T00:00:00Z',
+    lastOpened: null,
+  }))
+
+  /**
+   * Opens the dialog, selects the named workspace and clicks "Open Workspace",
+   * the entry point that runs the full openWorkspace() batch (replacing the
+   * open tabs when switching workspaces). The dynamic open_repository mock
+   * answers each repository with its own path/name.
+   */
+  async function openWorkspaceFromDialog(page: import('@playwright/test').Page, workspaceName: string): Promise<void> {
+    await startCommandCaptureWithMocks(page, {
+      get_workspaces: workspaces,
+      validate_workspace_repositories: [],
+      update_workspace_last_opened: null,
+    })
+    await page.evaluate(
+      template => {
+        const tauri = (
+          window as unknown as {
+            __TAURI_INTERNALS__: { invoke: (command: string, args?: { path: string }) => Promise<unknown> }
+          }
+        ).__TAURI_INTERNALS__
+        const invoke = tauri.invoke
+        tauri.invoke = async (command, args) => {
+          if (command === 'open_repository' && args?.path) {
+            return { ...template, path: args.path, name: args.path.split('/').at(-1) }
+          }
+          return invoke(command, args)
+        }
+      },
+      { ...defaultMockData.repository, path: '/work/gitduda', name: 'gitduda' },
+    )
+
+    await openWorkspaceManager(page)
+    const dialog = page.locator('gn-workspace-manager-dialog[open]')
+    await dialog.locator('.workspace-item', { hasText: workspaceName }).click()
+    await dialog.getByRole('button', { name: 'Open Workspace' }).click()
+    await expect(page.locator('gn-workspace-manager-dialog[open]')).toHaveCount(0)
+  }
+
+  test('opening a workspace replaces unrelated tabs with the workspace repositories', async ({ page }) => {
+    const repository = { ...defaultMockData.repository, path: '/work/gitduda', name: 'gitduda' }
+    await setupOpenRepository(page, { repository, workspaces })
+
+    await openWorkspaceFromDialog(page, 'Projetos pessoas')
+
+    const toolbar = page.locator('gn-toolbar')
+    await expect(toolbar.locator('.tab-name')).toHaveText(['gitduda', 'sudoku', 'racha'])
+    // No shared tab with the startup repo: the last opened repo is active
+    await expect(toolbar.locator('.tab.active')).toHaveAttribute('title', '/work/racha')
+  })
+
+  test('switching workspaces removes unrelated tabs and keeps the shared tab active', async ({ page }) => {
+    const repository = { ...defaultMockData.repository, path: '/work/sudoku', name: 'sudoku' }
+    await setupOpenRepository(page, { repository, workspaces })
+
+    await openWorkspaceFromDialog(page, 'Projetos pessoas')
+    const toolbar = page.locator('gn-toolbar')
+    await expect(toolbar.locator('.tab-name')).toHaveText(['gitduda', 'sudoku', 'racha'])
+
+    await openWorkspaceFromDialog(page, 'Jogos Mobile')
+
+    await expect(toolbar.locator('.tab-name')).toHaveText(['bus-jam', 'sudoku', 'gate_runner'])
+    // sudoku is shared between the workspaces AND was active: it stays active
+    await expect(toolbar.locator('.tab.active')).toHaveAttribute('title', '/work/sudoku')
+    await expect(toolbar.locator('.tab.active')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('gn-toolbar .tab-list-btn')).toHaveText('Jogos Mobile')
+    await waitForCommand(page, 'update_workspace_last_opened')
   })
 })
 

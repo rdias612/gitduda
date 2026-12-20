@@ -662,8 +662,70 @@ pub(super) fn build_push_cli_command_with_ssh_key(
     Ok(cmd)
 }
 
+fn is_ascii_word_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn has_vs_error_code(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i + 6 <= bytes.len() {
+        let starts_at_boundary = i == 0 || !is_ascii_word_char(bytes[i - 1]);
+        if starts_at_boundary && bytes[i] == b'V' && bytes[i + 1] == b'S' {
+            let mut digits = 0usize;
+            while i + 2 + digits < bytes.len() && bytes[i + 2 + digits].is_ascii_digit() {
+                digits += 1;
+            }
+            let ends_at_boundary =
+                i + 2 + digits == bytes.len() || !is_ascii_word_char(bytes[i + 2 + digits]);
+            if (4..=6).contains(&digits) && ends_at_boundary {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Returns true when a push rejection message describes branch divergence
+/// (`non-fast-forward`, `fetch first`, `--force-with-lease` stale info, etc.)
+/// rather than a server-side policy or hook refusal.
+pub(crate) fn is_divergence_push_rejection(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    [
+        "non-fast-forward",
+        "non-fastforwardable",
+        "fetch first",
+        "not present locally",
+        "stale info",
+        "tip of your current branch is behind",
+        "remote contains work that you do",
+    ]
+    .iter()
+    .any(|pattern| lower.contains(pattern))
+}
+
+/// Returns true when push error text indicates a server-side rejection
+/// (hooks, branch/author policy, unpack failure, `[remote rejected]`, `VS\d{4,6}`),
+/// excluding divergence messages so non-fast-forward pushes preserve their flow.
+pub(crate) fn is_server_push_rejection_text(text: &str) -> bool {
+    if is_divergence_push_rejection(text) {
+        return false;
+    }
+    let lower = text.to_ascii_lowercase();
+    [
+        "[remote rejected]",
+        "remote unpack failed",
+        "pre-receive hook declined",
+        "policy-specified patterns",
+    ]
+    .iter()
+    .any(|pattern| lower.contains(pattern))
+        || has_vs_error_code(text)
+}
+
 /// Format a failed `git push` CLI invocation with credentials and secrets redacted.
-fn format_push_cli_failure(stderr: &str, force_with_lease: bool) -> GitdudaError {
+pub(super) fn format_push_cli_failure(stderr: &str, force_with_lease: bool) -> GitdudaError {
     // git older than 2.30 has no --force-if-includes. Say so instead of
     // reporting a bare "unknown option", and do NOT retry without it: the
     // whole point of the flag is that the lease is unsafe on this app
@@ -678,7 +740,12 @@ fn format_push_cli_failure(stderr: &str, force_with_lease: bool) -> GitdudaError
     let redacted = crate::utils::redact_secrets(
         &crate::commands::credentials::redact_credentials_in_text(stderr),
     );
-    GitdudaError::OperationFailed(format!("git push failed: {}", redacted.trim()))
+    let message = format!("git push failed: {}", redacted.trim());
+    if is_server_push_rejection_text(&redacted) {
+        GitdudaError::PushRejectedByServer(message)
+    } else {
+        GitdudaError::OperationFailed(message)
+    }
 }
 
 /// Push via git CLI (used for SSH remotes, --force-with-lease, and --tags)
