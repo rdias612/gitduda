@@ -16,6 +16,27 @@ This guide covers how to register OAuth applications with each integration provi
 
 GitDuda opens GitHub in the browser and shows a code to enter there. The device flow uses the public Client ID and supports sign-in and refresh without a client secret. The GitHub consent screen uses the name and owner of the registered app.
 
+### Sign-in permissions (scopes)
+
+GitDuda never requests every GitHub scope at once. The default sign-in asks only for:
+
+```
+repo read:user
+```
+
+Two permissions are opt-in and requested only when you choose them:
+
+| UI checkbox | Scope granted | Why you would opt in |
+| :--- | :--- | :--- |
+| **Allow changes to GitHub Actions workflows** (in the GitHub dialog sign-in panel) | `workflow` | GitHub refuses pushes that create or change files under `.github/workflows/` with a token that lacks this scope |
+| SSH key registration (requested when you **Add to GitHub** in **SSH Key Management** for an account whose token lacks it) | `write:public_key` | Registering your public key on GitHub with `POST /user/keys` |
+
+Notes:
+
+- Already-connected accounts can re-authorize ("**Sign in again with GitHub**") to add a permission they skipped at first sign-in.
+- After sign-in GitDuda checks the scopes GitHub actually granted and warns if a permission you opted into was not granted.
+- When GitHub rejects a push because the token lacks `workflow`, Gitduda explains which permission is missing and offers to sign in again to grant it before retrying the push.
+
 ---
 
 ## GitLab OAuth Application

@@ -40,6 +40,7 @@ Native desktop speed. Zero telemetry. No accounts or subscriptions.
 - **Full `~/.ssh` key lifecycle** — Inspect local keys (SHA256 fingerprints, 1-click `.pub` copy) and generate **Ed25519**, **RSA-4096**, or **ECDSA** keys with optional passphrases.
 - **Agent & GitHub integration** — Check `ssh-agent` status, load keys directly, register public keys on **GitHub** in one click, and test connections (`ssh -T`) across hosts.
 - **Per-profile & per-repo transport policies** — Parse `~/.ssh/config`, enforce **Auto**, **SSH Only (Fail-Closed)**, or **Force Profile HTTPS** without mutating `.git/config`, and convert remotes `SSH ↔ HTTPS`.
+- **System Git Accounts** — Manage machine-level Git identities from the **Git** menu: list GitHub CLI accounts per host with the active account, protocol, and token scopes; switch the active one; sign in with **Web/Device Flow** or a **PAT**; and inspect, add/update, or erase system **Git HTTPS credentials** per host.
 - **Safe signing & cleanup** — Sign commits with **SSH or GPG** keys and block accidental removal of keys still referenced by profiles or repositories (see the [SSH & Transport Policy Guide](docs/ssh-and-transport.md)).
 
 ### Local-First Privacy & Agent Guardrails

@@ -128,6 +128,16 @@ When mapping between SSH and HTTPS (`resolve_canonical_https_url` and `build_sug
 
 Before deleting a key pair, `get_ssh_key_usage` returns `SshKeyUsage { profiles, repositories }`. Calling `delete_ssh_key(keyName, force?)` refuses deletion when the key is still referenced unless `force = true` is explicitly passed after confirmation.
 
+### GitHub Public Key Status & Registration
+
+**SSH Key Management** (Git menu) also checks each connected GitHub account's registered SSH keys against the local ones, so you can see and fix drift without leaving the dialog:
+
+- Per-account status of `GET /user/keys` (`list_github_ssh_keys`): `checking`, `ok`, `permission-pending`, `disconnected`, or `error`. Local public keys are fingerprint-matched against the account's registered keys (`matchKeyInGitHub`).
+- When a local key matches a key already on the account, the **Add to ssh-agent** and **Add to GitHub** buttons are hidden for it.
+- **Add to GitHub** registers the `.pub` content on the selected account (`create_github_ssh_key`, `POST /user/keys` with a title). The request needs the `write:public_key` OAuth permission — see [OAuth App Setup Guide](oauth-setup.md#sign-in-permissions-scopes).
+- `401`/`403` responses are mapped to a per-account **permission pending** state (the token lacks `write:public_key`), never a global error banner, with a **Retry** action and an inline `write:public_key` reauthorization path. A `404` from `/user/keys` is treated the same way, since GitHub returns it when the token lacks the scope.
+- Rejected public key material (private keys, malformed or empty bodies) is validated before any request is sent.
+
 ---
 
 ## Fail-Closed Anti-MITM & Post-Expansion Allowlist
@@ -175,8 +185,10 @@ This post-expansion check is enforced consistently across Git remote operations,
 
 ### Where to Configure & Inspect Transport in the UI
 
-- **SSH Key Management**: generate keys, copy public keys, run **Add to ssh-agent**, test hosts with **Test Connection**, and delete keys with a usage-impact confirmation listing affected profiles and repositories.
-- **Profile Manager** (**SSH Transport (optional)**): set **Default Transport Policy** (`Auto (default)`, `SSH Only`, `Force HTTPS Profile`) and **Default SSH Key**.
+All auth management lives in the **Git** menu (**Configuration**, **System Git Accounts**, **SSH Key Management**, **Repository Authentication**, **Profiles & Accounts**), reachable even with no repository open:
+
+- **SSH Key Management**: generate keys, copy public keys, run **Add to ssh-agent**, register keys on **GitHub** (per-account status, one-click **Add to GitHub**, permission handling — see [GitHub Public Key Status & Registration](#github-public-key-status--registration)), test hosts with **Test Connection**, and delete keys with a usage-impact confirmation listing affected profiles and repositories.
+- **Profiles & Accounts** (**SSH Transport (optional)**): set **Default Transport Policy** (`Auto (default)`, `SSH Only`, `Force HTTPS Profile`) and **Default SSH Key**.
 - **Remotes**: view per-remote credential/blocking badges, convert fetch URLs with **→ HTTPS** / **→ SSH**, and set **Repository Transport Policy** (**Policy**, **SSH Key (~/.ssh)**, **Save Transport**).
 - **Repository Health** (**Remote Transport & Effective Auth**): read-only summary of the primary remote, effective policy, credential source, resolved SSH host alias, blocking errors, the latest session `remote-transport-used` event, and a **Manage Remotes** shortcut.
 - **Repository Cards**: display an `SSH` or `HTTPS` transport chip for the primary remote.
