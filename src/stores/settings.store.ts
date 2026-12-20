@@ -40,6 +40,15 @@ export function clampCommitSubjectLimit(value: number): number {
   return Math.min(MAX_COMMIT_SUBJECT_LIMIT, Math.max(MIN_COMMIT_SUBJECT_LIMIT, Math.trunc(value)))
 }
 
+export const MIN_RECENT_BRANCH_COUNT = 1
+export const DEFAULT_RECENT_BRANCH_COUNT = 3
+
+/** Clamp any user- or storage-supplied recent-branch count to an integer >= 1. */
+export function clampRecentBranchCount(value: number): number {
+  if (!Number.isFinite(value)) return MIN_RECENT_BRANCH_COUNT
+  return Math.max(MIN_RECENT_BRANCH_COUNT, Math.trunc(value))
+}
+
 /**
  * Labels for the whitespace modes the backend implements, in menu order.
  *
@@ -107,6 +116,7 @@ export interface SettingsState {
   // contrast. Derived from matchMedia at startup and on every change, never a
   // user setting.
   systemHighContrast: boolean
+  recentBranchCount: number // Number of branches kept visible by the graph's "Show Latest" action
 
   // Diff settings
   diffContextLines: number
@@ -168,6 +178,7 @@ export interface SettingsState {
   setShowDateColumn: (show: boolean) => void
   setShowMinimap: (show: boolean) => void
   setGraphRowHeight: (height: number) => void
+  setRecentBranchCount: (count: number) => void
   setDiffContextLines: (lines: number) => void
   setWordWrap: (wrap: boolean) => void
   setDiffIgnoreWhitespace: (mode: DiffWhitespaceMode) => void
@@ -214,6 +225,8 @@ const defaultSettings = {
   graphRowHeight: 40,
   graphColorScheme: 'default' as GraphColorScheme,
   graphColorSchemeAuto: true,
+  // Default number of most-recently-updated branches kept visible by "Show Latest".
+  recentBranchCount: DEFAULT_RECENT_BRANCH_COUNT,
   diffContextLines: 3,
   // Defaults OFF: until it was wired up nothing read this, and the diff view's
   // own copy — the only word wrap anyone has ever seen — defaulted to off.
@@ -368,6 +381,9 @@ export function migrateSettings(persisted: unknown, fromVersion: number): Settin
   if (state.commitSubjectLimit !== undefined) {
     state.commitSubjectLimit = clampCommitSubjectLimit(Number(state.commitSubjectLimit))
   }
+  if (state.recentBranchCount !== undefined) {
+    state.recentBranchCount = clampRecentBranchCount(Number(state.recentBranchCount))
+  }
   return state as SettingsState
 }
 
@@ -443,6 +459,8 @@ export const settingsStore = createStore<SettingsState>()(
       setShowMinimap: showMinimap => set({ showMinimap }),
 
       setGraphRowHeight: graphRowHeight => set({ graphRowHeight }),
+
+      setRecentBranchCount: recentBranchCount => set({ recentBranchCount: clampRecentBranchCount(recentBranchCount) }),
 
       // Clamped here rather than at each control, so a stepper, the Settings
       // dialog and a hand-edited persisted value can never disagree about what

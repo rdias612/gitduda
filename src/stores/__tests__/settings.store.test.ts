@@ -4,7 +4,9 @@ import {
   applyPersistedLocale,
   clampCommitSubjectLimit,
   clampDiffContextLines,
+  clampRecentBranchCount,
   DEFAULT_COMMIT_SUBJECT_LIMIT,
+  DEFAULT_RECENT_BRANCH_COUNT,
   DIFF_WHITESPACE_MODES,
   getDiffWhitespaceModes,
   getGraphColorSchemes,
@@ -13,6 +15,7 @@ import {
   migrateSettings,
   MIN_COMMIT_SUBJECT_LIMIT,
   MIN_DIFF_CONTEXT_LINES,
+  MIN_RECENT_BRANCH_COUNT,
   settingsStore,
   watchSystemContrast,
   type SettingsState,
@@ -38,6 +41,30 @@ describe('settings.store', () => {
     it('falls back to git’s default for a non-numeric value', () => {
       expect(clampDiffContextLines(Number.NaN)).to.equal(3)
       expect(clampDiffContextLines(Number.POSITIVE_INFINITY)).to.equal(3)
+    })
+  })
+
+  describe('clampRecentBranchCount', () => {
+    it('keeps valid integers >= 1 untouched', () => {
+      expect(MIN_RECENT_BRANCH_COUNT).to.equal(1)
+      expect(clampRecentBranchCount(1)).to.equal(MIN_RECENT_BRANCH_COUNT)
+      expect(clampRecentBranchCount(3)).to.equal(3)
+    })
+
+    it('clamps zero and negative values to the minimum', () => {
+      expect(clampRecentBranchCount(0)).to.equal(MIN_RECENT_BRANCH_COUNT)
+      expect(clampRecentBranchCount(-5)).to.equal(MIN_RECENT_BRANCH_COUNT)
+    })
+
+    it('truncates decimals before clamping', () => {
+      expect(clampRecentBranchCount(2.7)).to.equal(2)
+      expect(clampRecentBranchCount(0.5)).to.equal(MIN_RECENT_BRANCH_COUNT)
+    })
+
+    it('falls back to the minimum for non-finite values', () => {
+      expect(clampRecentBranchCount(Number.NaN)).to.equal(MIN_RECENT_BRANCH_COUNT)
+      expect(clampRecentBranchCount(Number.POSITIVE_INFINITY)).to.equal(MIN_RECENT_BRANCH_COUNT)
+      expect(clampRecentBranchCount(Number.NEGATIVE_INFINITY)).to.equal(MIN_RECENT_BRANCH_COUNT)
     })
   })
 
@@ -95,6 +122,11 @@ describe('settings.store', () => {
 
     it('should show minimap by default', () => {
       expect(settingsStore.getState().showMinimap).to.be.true
+    })
+
+    it('should show 3 recent branches by default', () => {
+      expect(DEFAULT_RECENT_BRANCH_COUNT).to.equal(3)
+      expect(settingsStore.getState().recentBranchCount).to.equal(DEFAULT_RECENT_BRANCH_COUNT)
     })
 
     it('should have 3 diff context lines by default', () => {
@@ -284,6 +316,23 @@ describe('settings.store', () => {
       expect(settingsStore.getState().graphRowHeight).to.equal(50)
     })
 
+    it('should set recent branch count and clamp into range', () => {
+      settingsStore.getState().setRecentBranchCount(5)
+      expect(settingsStore.getState().recentBranchCount).to.equal(5)
+
+      settingsStore.getState().setRecentBranchCount(0)
+      expect(settingsStore.getState().recentBranchCount).to.equal(MIN_RECENT_BRANCH_COUNT)
+
+      settingsStore.getState().setRecentBranchCount(-1)
+      expect(settingsStore.getState().recentBranchCount).to.equal(MIN_RECENT_BRANCH_COUNT)
+
+      settingsStore.getState().setRecentBranchCount(Number.NaN)
+      expect(settingsStore.getState().recentBranchCount).to.equal(MIN_RECENT_BRANCH_COUNT)
+
+      settingsStore.getState().setRecentBranchCount(2.7)
+      expect(settingsStore.getState().recentBranchCount).to.equal(2)
+    })
+
     it('should set diff context lines', () => {
       settingsStore.getState().setDiffContextLines(5)
       expect(settingsStore.getState().diffContextLines).to.equal(5)
@@ -388,6 +437,7 @@ describe('settings.store', () => {
       settingsStore.getState().setAutoFetchInterval(10)
       settingsStore.getState().setConfirmBeforeDiscard(false)
       settingsStore.getState().setCommitSubjectLimit(100)
+      settingsStore.getState().setRecentBranchCount(7)
 
       settingsStore.getState().resetToDefaults()
 
@@ -395,6 +445,7 @@ describe('settings.store', () => {
       expect(settingsStore.getState().autoFetchInterval).to.equal(0)
       expect(settingsStore.getState().confirmBeforeDiscard).to.be.true
       expect(settingsStore.getState().commitSubjectLimit).to.equal(DEFAULT_COMMIT_SUBJECT_LIMIT)
+      expect(settingsStore.getState().recentBranchCount).to.equal(DEFAULT_RECENT_BRANCH_COUNT)
     })
 
     it('should reset theme to dark', () => {
@@ -468,6 +519,12 @@ describe('settings.store', () => {
       settingsStore.getState().setAutoFetchInterval(15)
       const stored = JSON.parse(localStorage.getItem('gitduda-settings')!)
       expect(stored.state.autoFetchInterval).to.equal(15)
+    })
+
+    it('should persist recentBranchCount in localStorage', () => {
+      settingsStore.getState().setRecentBranchCount(5)
+      const stored = JSON.parse(localStorage.getItem('gitduda-settings')!)
+      expect(stored.state.recentBranchCount).to.equal(5)
     })
   })
 
@@ -1186,6 +1243,14 @@ describe('settings.store', () => {
       expect(migrateSettings({ commitSubjectLimit: 500 } as Partial<SettingsState>, 8).commitSubjectLimit).to.equal(MAX_COMMIT_SUBJECT_LIMIT)
       expect(migrateSettings({ commitSubjectLimit: Number.NaN } as Partial<SettingsState>, 8).commitSubjectLimit).to.equal(DEFAULT_COMMIT_SUBJECT_LIMIT)
       expect(clampCommitSubjectLimit(88)).to.equal(88)
+    })
+
+    it('clamps a stored recent branch count into range', () => {
+      expect(migrateSettings({ recentBranchCount: 0 } as Partial<SettingsState>, 8).recentBranchCount).to.equal(MIN_RECENT_BRANCH_COUNT)
+      expect(migrateSettings({ recentBranchCount: -3 } as Partial<SettingsState>, 8).recentBranchCount).to.equal(MIN_RECENT_BRANCH_COUNT)
+      expect(migrateSettings({ recentBranchCount: 2.7 } as Partial<SettingsState>, 8).recentBranchCount).to.equal(2)
+      expect(migrateSettings({ recentBranchCount: Number.NaN } as Partial<SettingsState>, 8).recentBranchCount).to.equal(MIN_RECENT_BRANCH_COUNT)
+      expect(migrateSettings({ recentBranchCount: 5 } as Partial<SettingsState>, 8).recentBranchCount, 'an in-range value is untouched').to.equal(5)
     })
 
     it('applies every step for a v3 install upgrading to the current version', () => {
