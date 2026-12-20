@@ -3334,6 +3334,14 @@ La suppression de cette clé effacera automatiquement ces références de clé S
   <source>To date</source>
   <target>Date de fin</target>
 </trans-unit>
+<trans-unit id="sbca4267bd6d96d04">
+  <source>Number of recent branches</source>
+  <target>Nombre de branches récentes</target>
+</trans-unit>
+<trans-unit id="s83aecebbd30709bf">
+  <source>Show Latest</source>
+  <target>Afficher les récentes</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

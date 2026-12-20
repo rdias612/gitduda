@@ -1,10 +1,10 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
-import type { Commit, RefsByCommit } from '../../../types/git.types.ts'
+import type { Branch, Commit, RefInfo, RefsByCommit } from '../../../types/git.types.ts'
 // Import the actual component — registers <gn-graph-canvas> custom element
 import '../gn-graph-canvas.ts'
 import { searchIndexService } from '../../../services/search-index.service.ts'
-import { settingsStore } from '../../../stores/settings.store.ts'
+import { DEFAULT_RECENT_BRANCH_COUNT, settingsStore } from '../../../stores/settings.store.ts'
 import { clearGraphCacheForTests, evictGraphCache, type GnGraphCanvas } from '../gn-graph-canvas.ts'
 
 /**
@@ -122,6 +122,7 @@ function setupDefaultMocks(
   opts: {
     commits?: Commit[]
     refs?: RefsByCommit
+    branches?: Branch[]
     hasMore?: boolean
     moreCommits?: Commit[]
     total?: number
@@ -146,6 +147,8 @@ function setupDefaultMocks(
         return opts.total ?? commits.length + moreCommits.length
       case 'get_refs_by_commit':
         return refs
+      case 'get_branches':
+        return opts.branches ?? []
       case 'detect_github_repo':
         return null
       case 'get_commits_stats':
@@ -384,6 +387,252 @@ describe('gn-graph-canvas', () => {
       branchBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
       await el.updateComplete
       expect(el.shadowRoot!.querySelector('.branch-panel')).to.be.null
+    })
+
+    describe('Show Latest', () => {
+      const OTHER_REPO_PATH = '/test/other-repo'
+      const storageKey = (path: string) => `gitduda-hidden-branches-${path}`
+
+      beforeEach(() => {
+        settingsStore.getState().setRecentBranchCount(DEFAULT_RECENT_BRANCH_COUNT)
+        localStorage.removeItem(storageKey(OTHER_REPO_PATH))
+      })
+
+      afterEach(() => {
+        settingsStore.getState().setRecentBranchCount(DEFAULT_RECENT_BRANCH_COUNT)
+      })
+
+      // Five branches forking from one base. Tip dates do not follow
+      // alphabetical order, and the newest tip is a remote whose Branch.name
+      // (origin/dev) differs from its shorthand (dev), as the backend reports it.
+      const tipDates: Array<[name: string, lastCommitTimestamp: number]> = [
+        ['main', 3000],
+        ['old', 5000],
+        ['origin/main', 7000],
+        ['feature', 9000],
+        ['origin/dev', 11000],
+      ]
+      const oidOf = (index: number) => (100 + index).toString(16).padStart(40, '0')
+      const base = makeCommit({ oid: oidOf(0), shortId: oidOf(0).slice(0, 7), summary: 'Base commit', message: 'Base commit', timestamp: 1000, parentIds: [] })
+
+      function tipCommit(index: number, name: string, timestamp: number): Commit {
+        const oid = oidOf(index + 1)
+        return makeCommit({ oid, shortId: oid.slice(0, 7), summary: `${name} tip`, message: `${name} tip`, timestamp, parentIds: [base.oid] })
+      }
+
+      const tipCommits = tipDates.map(([name, timestamp], index) => tipCommit(index, name, timestamp))
+      // Newest first, like the backend returns
+      const latestCommits: Commit[] = [...tipCommits].reverse().concat(base)
+
+      function ref(name: string): RefInfo {
+        const isRemote = name.startsWith('origin/')
+        return { name: isRemote ? `refs/remotes/${name}` : `refs/heads/${name}`, shorthand: name, refType: isRemote ? 'remoteBranch' : 'localBranch', isHead: name === 'main' }
+      }
+
+      const latestRefs: RefsByCommit = Object.fromEntries(tipCommits.map((commit, index) => [commit.oid, [ref(tipDates[index][0])]] as const))
+
+      const latestBranches: Branch[] = tipDates.map(([name, lastCommitTimestamp]) => {
+        const isRemote = name.startsWith('origin/')
+        return { name, shorthand: isRemote ? name.slice('origin/'.length) : name, isHead: name === 'main', isRemote, upstream: null, targetOid: '', lastCommitTimestamp, isStale: false }
+      })
+      // Every branch but the newest one (origin/dev), sorted
+      const allButNewest = ['feature', 'main', 'old', 'origin/main']
+
+      function mockLatestRepo(branches: Branch[] = latestBranches): void {
+        setupDefaultMocks({ commits: latestCommits, refs: latestRefs, branches })
+      }
+
+      async function openBranchPanel(el: GnGraphCanvas): Promise<void> {
+        const branchBtn = Array.from(el.shadowRoot!.querySelectorAll('.toolbar-btn')).find(b => b.textContent?.trim().includes('Branches'))
+        branchBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        await el.updateComplete
+      }
+
+      async function renderLatestRepo(branches: Branch[] = latestBranches): Promise<GnGraphCanvas> {
+        mockLatestRepo(branches)
+        const el = await renderCanvas()
+        await openBranchPanel(el)
+        return el
+      }
+
+      const recentCountInput = (el: GnGraphCanvas): HTMLInputElement => el.shadowRoot!.querySelector<HTMLInputElement>('.branch-recent-count')!
+
+      async function setRecentCount(el: GnGraphCanvas, value: string): Promise<void> {
+        const input = recentCountInput(el)
+        input.value = value
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+        await el.updateComplete
+      }
+
+      async function clickShowLatest(el: GnGraphCanvas): Promise<void> {
+        el.shadowRoot!.querySelector<HTMLButtonElement>('.branch-panel-recent button')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        // get_branches resolves asynchronously — give the whole chain time to settle
+        await el.updateComplete
+        await new Promise(r => setTimeout(r, 50))
+        await el.updateComplete
+      }
+
+      // The hidden names, sorted, so the assertions do not depend on the panel's order
+      const hiddenBranches = (el: GnGraphCanvas): string[] => [...(el as unknown as { hiddenBranches: Set<string> }).hiddenBranches].sort()
+      const storedHiddenBranches = (path: string): string[] => JSON.parse(localStorage.getItem(storageKey(path)) ?? '[]').sort()
+
+      function checkboxStates(el: GnGraphCanvas): Record<string, boolean> {
+        const states: Record<string, boolean> = {}
+        for (const item of el.shadowRoot!.querySelectorAll<HTMLElement>('.branch-item')) {
+          states[item.querySelector('.branch-name')!.textContent!.trim()] = item.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked
+        }
+        return states
+      }
+
+      it('opens with the recent-branch count field set to the default and a Show Latest button', async () => {
+        const el = await renderLatestRepo()
+
+        const input = recentCountInput(el)
+        expect(input.value).to.equal(String(DEFAULT_RECENT_BRANCH_COUNT))
+        expect(input.getAttribute('aria-label')).to.equal('Number of recent branches')
+        expect(input.type).to.equal('number')
+        expect(input.getAttribute('min')).to.equal('1')
+        expect(input.getAttribute('step')).to.equal('1')
+        expect(el.shadowRoot!.querySelector('.branch-panel-recent button')!.textContent?.trim()).to.equal('Show Latest')
+      })
+
+      it('reads the count from the settings every time the panel opens and never writes a typed value back', async () => {
+        const el = await renderCanvas()
+        // Changed after connect: the field follows the setting when the panel opens, not when the canvas does
+        settingsStore.getState().setRecentBranchCount(5)
+        await openBranchPanel(el)
+        expect(recentCountInput(el).value).to.equal('5')
+
+        await setRecentCount(el, '7')
+        expect(recentCountInput(el).value).to.equal('7')
+        expect(settingsStore.getState().recentBranchCount).to.equal(5)
+
+        // Closed and reopened: the typed value is gone and the setting is back
+        await openBranchPanel(el)
+        await openBranchPanel(el)
+        expect(recentCountInput(el).value).to.equal('5')
+      })
+
+      it('keeps only the N most recent branches visible, ranking local and remote branches together', async () => {
+        const el = await renderLatestRepo()
+        await setRecentCount(el, '2')
+        await clickShowLatest(el)
+
+        expect(findCommands('get_branches')[0].args).to.deep.include({ path: REPO_PATH })
+        // origin/dev has the newest tip: it is found through its name, never through the shorthand "dev"
+        expect(hiddenBranches(el)).to.deep.equal(['main', 'old', 'origin/main'])
+        expect(storedHiddenBranches(REPO_PATH)).to.deep.equal(['main', 'old', 'origin/main'])
+        expect(checkboxStates(el)).to.deep.equal({ feature: true, main: false, old: false, 'origin/dev': true, 'origin/main': false })
+      })
+
+      it('keeps only the most recent branch when the count is 1', async () => {
+        const el = await renderLatestRepo()
+        await setRecentCount(el, '1')
+        await clickShowLatest(el)
+
+        expect(hiddenBranches(el)).to.deep.equal(allButNewest)
+      })
+
+      it('normalises zero, empty and negative counts to 1, rewrites the field and applies 1', async () => {
+        const el = await renderLatestRepo()
+
+        for (const entry of ['0', '', '-2']) {
+          // Back to "nothing hidden", so the check below only passes if 1 is applied again
+          const showAll = Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.branch-panel-actions button')).find(b => b.textContent?.trim() === 'Show All')
+          showAll!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+          await el.updateComplete
+
+          await setRecentCount(el, entry)
+          expect(recentCountInput(el).value, JSON.stringify(entry)).to.equal('1')
+
+          await clickShowLatest(el)
+          expect(hiddenBranches(el), JSON.stringify(entry)).to.deep.equal(allButNewest)
+        }
+      })
+
+      it('hides nothing when the count exceeds the number of branches', async () => {
+        const el = await renderLatestRepo()
+        // A branch hidden beforehand is shown again: Show Latest replaces the selection
+        el.toggleBranch('old')
+        await el.updateComplete
+        await setRecentCount(el, '99')
+        await clickShowLatest(el)
+
+        expect(hiddenBranches(el)).to.deep.equal([])
+        expect(storedHiddenBranches(REPO_PATH)).to.deep.equal([])
+        expect(checkboxStates(el)).to.deep.equal({ feature: true, main: true, old: true, 'origin/dev': true, 'origin/main': true })
+      })
+
+      it('ranks a branch without a tip date last', async () => {
+        // Dated, feature would be the second newest of five; undated it loses to every dated branch
+        const undated = latestBranches.map(branch => (branch.name === 'feature' ? { ...branch, lastCommitTimestamp: null } : branch)) as Branch[]
+        const el = await renderLatestRepo(undated)
+        await setRecentCount(el, '4')
+        await clickShowLatest(el)
+
+        expect(hiddenBranches(el)).to.deep.equal(['feature'])
+      })
+
+      it('ranks a branch that get_branches does not list last', async () => {
+        const el = await renderLatestRepo(latestBranches.filter(branch => branch.name !== 'feature'))
+        await setRecentCount(el, '4')
+        await clickShowLatest(el)
+
+        expect(hiddenBranches(el)).to.deep.equal(['feature'])
+      })
+
+      it('does not file the selection under the new repository when the repository changes while get_branches is pending', async () => {
+        mockLatestRepo()
+        let resolveBranches: ((branches: Branch[]) => void) | null = null
+        const baseInvoke = mockInvoke
+        mockInvoke = async (command, args) => {
+          // Stall get_branches so the repository can change while it is in flight
+          if (command === 'get_branches') {
+            return new Promise<Branch[]>(resolve => {
+              resolveBranches = resolve
+            })
+          }
+          return baseInvoke(command, args)
+        }
+
+        const el = await renderCanvas()
+        await openBranchPanel(el)
+        el.shadowRoot!.querySelector<HTMLButtonElement>('.branch-panel-recent button')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        await el.updateComplete
+        expect(resolveBranches, 'get_branches is in flight').to.not.be.null
+
+        // Switch to a repository with no filter of its own before the branches arrive
+        el.repositoryPath = OTHER_REPO_PATH
+        await el.updateComplete
+
+        resolveBranches!(latestBranches)
+        await new Promise(r => setTimeout(r, 50))
+        await el.updateComplete
+
+        expect(hiddenBranches(el)).to.deep.equal([])
+        expect(localStorage.getItem(storageKey(REPO_PATH))).to.be.null
+        expect(localStorage.getItem(storageKey(OTHER_REPO_PATH))).to.be.null
+      })
+
+      it('keeps the current visibility when get_branches fails', async () => {
+        mockLatestRepo()
+        const baseInvoke = mockInvoke
+        mockInvoke = async (command, args) => {
+          if (command === 'get_branches') throw new Error('not a repository')
+          return baseInvoke(command, args)
+        }
+
+        const el = await renderCanvas()
+        // A selection Show Latest would never produce on its own
+        el.toggleBranch('old')
+        await el.updateComplete
+        await openBranchPanel(el)
+        await clickShowLatest(el)
+
+        expect(hiddenBranches(el)).to.deep.equal(['old'])
+        expect(storedHiddenBranches(REPO_PATH)).to.deep.equal(['old'])
+        expect(checkboxStates(el)).to.deep.equal({ feature: true, main: true, old: false, 'origin/dev': true, 'origin/main': true })
+      })
     })
   })
 

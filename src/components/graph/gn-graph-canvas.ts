@@ -8,14 +8,15 @@ import { appendLanes, type GraphCommit } from '../../graph/lane-assignment.ts'
 import { SpatialIndex, type HitTestResult } from '../../graph/spatial-index.ts'
 import { ScrollStateManager, VirtualScrollManager, type GraphPullRequest, type RenderData, type Viewport } from '../../graph/virtual-scroll.ts'
 import { embeddingIndexService } from '../../services/embedding-index.service.ts'
-import { checkGitHubConnection, detectGitHubRepo, getBranchHistory, getCommitHistory, getCommitsSignatures, getCommitsStats, getCommitTotal, getRefsByCommit, listPullRequests, searchCommits } from '../../services/git.service.ts'
+import { checkGitHubConnection, detectGitHubRepo, getBranches, getBranchHistory, getCommitHistory, getCommitsSignatures, getCommitsStats, getCommitTotal, getRefsByCommit, listPullRequests, searchCommits } from '../../services/git.service.ts'
 import { searchIndexService } from '../../services/search-index.service.ts'
 import { commitsStore } from '../../stores/commits.store.ts'
-import { settingsStore } from '../../stores/settings.store.ts'
+import { clampRecentBranchCount, DEFAULT_RECENT_BRANCH_COUNT, settingsStore } from '../../stores/settings.store.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import type { CommandResult } from '../../types/api.types.ts'
 import type { BranchHistoryPage, Commit, RefInfo, RefsByCommit } from '../../types/git.types.ts'
 import { shouldFetchAvatars } from '../../utils/avatar-policy.ts'
+import { getRecentBranchNames } from '../../utils/branch-recency.ts'
 import { loggers, openExternalUrl } from '../../utils/index.ts'
 
 const log = loggers.graph
@@ -490,7 +491,16 @@ export class GnGraphCanvas extends LitElement {
         gap: var(--spacing-xs);
       }
 
-      .branch-panel-actions button {
+      .branch-panel-recent {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-xs);
+        padding: var(--spacing-sm) var(--spacing-md);
+        border-bottom: 1px solid var(--color-border);
+      }
+
+      .branch-panel-actions button,
+      .branch-panel-recent button {
         font-size: var(--font-size-xs);
         padding: 2px 6px;
         border: 1px solid var(--color-border);
@@ -500,9 +510,20 @@ export class GnGraphCanvas extends LitElement {
         cursor: pointer;
       }
 
-      .branch-panel-actions button:hover {
+      .branch-panel-actions button:hover,
+      .branch-panel-recent button:hover {
         background: var(--color-bg-hover);
         color: var(--color-text-primary);
+      }
+
+      .branch-recent-count {
+        width: 56px;
+        padding: 2px 6px;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+        background: var(--color-bg-primary);
+        color: var(--color-text-primary);
+        font-size: var(--font-size-xs);
       }
 
       .branch-panel-list {
@@ -641,7 +662,9 @@ export class GnGraphCanvas extends LitElement {
 
         .toolbar-btn:focus-visible,
         .export-menu-item:focus-visible,
-        .branch-item:focus-within {
+        .branch-item:focus-within,
+        .branch-panel-recent button:focus-visible,
+        .branch-recent-count:focus-visible {
           outline: 2px solid Highlight;
           outline-offset: -2px;
         }
@@ -650,7 +673,8 @@ export class GnGraphCanvas extends LitElement {
         .toolbar-btn:hover,
         .branch-item:hover,
         .export-menu-item:hover,
-        .branch-panel-actions button:hover {
+        .branch-panel-actions button:hover,
+        .branch-panel-recent button:hover {
           background: Highlight;
           color: HighlightText;
         }
@@ -702,6 +726,9 @@ export class GnGraphCanvas extends LitElement {
   // Branch visibility
   @state() private hiddenBranches: Set<string> = new Set()
   @state() private showBranchPanel = false
+  // Count used by "Show Latest". A one-shot value: re-read from the settings
+  // every time the panel opens, never written back from the field.
+  @state() private recentBranchCount = DEFAULT_RECENT_BRANCH_COUNT
 
   // Export
   @state() private showExportMenu = false
@@ -860,11 +887,12 @@ export class GnGraphCanvas extends LitElement {
     this.loadColumnWidths()
     this.loadHiddenBranches()
     this.loadZoomLevel()
-    const { showHashColumn, showAuthorColumn, showDateColumn, showMinimap } = settingsStore.getState()
+    const { showHashColumn, showAuthorColumn, showDateColumn, showMinimap, recentBranchCount } = settingsStore.getState()
     this.showHashColumn = showHashColumn
     this.showAuthorColumn = showAuthorColumn
     this.showDateColumn = showDateColumn
     this.showMinimap = showMinimap
+    this.recentBranchCount = recentBranchCount
   }
 
   /** Toggle the minimap overview strip */
@@ -3443,6 +3471,20 @@ export class GnGraphCanvas extends LitElement {
     this.applyBranchFilter()
   }
 
+  /**
+   * Open or close the Branch Visibility panel. The "Show Latest" count is a
+   * one-shot value: it is re-read from the settings on the way in, so the
+   * field never carries a number typed during an earlier opening.
+   */
+  private toggleBranchPanel(): void {
+    this.showBranchPanel = !this.showBranchPanel
+    this.showExportMenu = false
+    this.showColumnsMenu = false
+    if (this.showBranchPanel) {
+      this.recentBranchCount = settingsStore.getState().recentBranchCount
+    }
+  }
+
   private showAllBranches(): void {
     this.hiddenBranches = new Set()
     this.saveHiddenBranches()
@@ -3454,6 +3496,48 @@ export class GnGraphCanvas extends LitElement {
     this.hiddenBranches = new Set([...branches.local, ...branches.remote])
     this.saveHiddenBranches()
     this.applyBranchFilter()
+  }
+
+  /**
+   * Leave only the `recentBranchCount` most recently updated branches visible,
+   * locals and remotes ranked together. Recency comes from `get_branches`,
+   * keyed by `Branch.name` (`origin/main`) — the shorthand (`main`) drops the
+   * remote prefix and would never match a graph ref.
+   */
+  private async showLatestBranches(): Promise<void> {
+    const repoPath = this.repositoryPath
+    const count = clampRecentBranchCount(this.recentBranchCount)
+    this.recentBranchCount = count
+    const result = await getBranches(repoPath)
+    // The user may have switched repositories while the branches were loading:
+    // saving now would file the previous repo's selection under the new repo.
+    if (this.repositoryPath !== repoPath) return
+    if (!result.success) {
+      log.warn('Show Latest: fetch failed:', result.error?.message)
+      return
+    }
+    const { local, remote } = this.getAvailableBranches()
+    const available = [...local, ...remote]
+    const byName = new Map((result.data ?? []).map(branch => [branch.name, branch]))
+    // A branch get_branches did not list has no date, so it ranks last
+    const recent = new Set(
+      getRecentBranchNames(
+        available.map(name => byName.get(name) ?? { name }),
+        count,
+      ),
+    )
+    this.hiddenBranches = new Set(available.filter(name => !recent.has(name)))
+    this.saveHiddenBranches()
+    this.applyBranchFilter()
+  }
+
+  private handleRecentBranchCountChange(e: Event): void {
+    const input = e.target as HTMLInputElement
+    const value = clampRecentBranchCount(parseInt(input.value, 10))
+    // Write the clamped number back so an out-of-range entry does not sit in
+    // the field claiming to be in effect.
+    input.value = String(value)
+    this.recentBranchCount = value
   }
 
   private applyBranchFilter(): void {
@@ -3800,6 +3884,10 @@ export class GnGraphCanvas extends LitElement {
             <button @click=${() => this.hideAllBranches()}>Hide All</button>
           </div>
         </div>
+        <div class="branch-panel-recent">
+          <input class="branch-recent-count" type="number" min="1" step="1" aria-label=${msg('Number of recent branches')} .value=${String(this.recentBranchCount)} @change=${(e: Event) => this.handleRecentBranchCountChange(e)} />
+          <button @click=${() => this.showLatestBranches()}>${msg('Show Latest')}</button>
+        </div>
         <div class="branch-panel-list">
           ${
             branches.local.length > 0
@@ -4032,15 +4120,7 @@ export class GnGraphCanvas extends LitElement {
             </button>
             ${
               this.historyScope === 'repository'
-                ? html`<button
-                    class="toolbar-btn ${this.showBranchPanel ? 'active' : ''}"
-                    title="Toggle branch visibility"
-                    @click=${() => {
-                      this.showBranchPanel = !this.showBranchPanel
-                      this.showExportMenu = false
-                      this.showColumnsMenu = false
-                    }}
-                  >
+                ? html`<button class="toolbar-btn ${this.showBranchPanel ? 'active' : ''}" title="Toggle branch visibility" @click=${() => this.toggleBranchPanel()}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <line x1="6" y1="3" x2="6" y2="15"></line>
                       <circle cx="18" cy="6" r="3"></circle>

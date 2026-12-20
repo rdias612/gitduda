@@ -3333,6 +3333,14 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
   <source>To date</source>
   <target>Fecha hasta</target>
 </trans-unit>
+<trans-unit id="sbca4267bd6d96d04">
+  <source>Number of recent branches</source>
+  <target>Número de ramas recientes</target>
+</trans-unit>
+<trans-unit id="s83aecebbd30709bf">
+  <source>Show Latest</source>
+  <target>Mostrar recientes</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

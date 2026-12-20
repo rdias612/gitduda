@@ -3333,6 +3333,14 @@ Excluir esta chave limpará automaticamente essas referências de chave SSH dos 
   <source>To date</source>
   <target>Data final</target>
 </trans-unit>
+<trans-unit id="sbca4267bd6d96d04">
+  <source>Number of recent branches</source>
+  <target>Número de branches recentes</target>
+</trans-unit>
+<trans-unit id="s83aecebbd30709bf">
+  <source>Show Latest</source>
+  <target>Mostrar recentes</target>
+</trans-unit>
 </body>
 </file>
 </xliff>
