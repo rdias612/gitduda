@@ -144,6 +144,8 @@ npm run release:prepare -- patch   # or minor / major (interactive prompt if omi
 
 This checks for clean version files, runs `npm run test:contract`, updates and stages all version metadata, verifies `scripts/version-sync.test.mjs`, prints the diff, and optionally creates the version commit.
 
+When dispatching the release build, also check the **Build macOS (Apple Silicon) bundle** input (`build_macos`). It defaults to `false` — macOS bundles are opt-in since the Apple build was disabled — but the DMG is still required: the `publish-packages.yml` preflight job fails the whole run ("missing asset") without `Gitduda_<version>_aarch64.dmg`, and the Homebrew cask needs it, so a release dispatched without `build_macos` publishes no DMG and cannot push to the package managers.
+
 ## Assets must not change after publishing
 
 Every channel records the SHA-256 of the assets at the moment the release is
