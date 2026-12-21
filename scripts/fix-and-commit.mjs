@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { pathToFileURL } from 'node:url'
@@ -19,13 +20,15 @@ const MODES = {
     commitBody: 'Padroniza a formatação de código em src, e2e e scripts usando as regras do Prettier configuradas no repositório.',
   },
   all: {
-    targets: ['src', 'e2e', 'scripts'],
+    targets: ['src', 'e2e', 'scripts', 'src-tauri'],
     steps: [
       ['eslint/bin/eslint.js', ['src', 'e2e', '--fix']],
       ['prettier/bin/prettier.cjs', ['--write', 'src', 'e2e', 'scripts']],
     ],
+    rustFix: ['cargo', ['fmt', '--manifest-path', 'src-tauri/Cargo.toml']],
+    rustValidation: ['npm', ['run', 'lint:backend']],
     commitTitle: 'Corrigir lint e formatar código com Prettier',
-    commitBody: 'Aplica correções automáticas do ESLint e padroniza a formatação com Prettier em src, e2e e scripts.',
+    commitBody: 'Aplica correções do ESLint, padroniza front-end com Prettier e Rust com rustfmt, além de validar o backend.',
   },
 }
 
@@ -81,10 +84,17 @@ function runBin(cwd, binRelativePath, args) {
   execFileSync(process.execPath, [binPath, ...args], { cwd, stdio: 'inherit' })
 }
 
+function runCommand(cwd, command, args) {
+  execFileSync(command, args, { cwd, stdio: 'inherit' })
+}
+
 /**
  * Runs fix/format steps on a clean target scope and optionally commits applied changes.
  */
-export async function runFixAndCommit(argv, { cwd = rootDir, runStep = (binRelativePath, args) => runBin(cwd, binRelativePath, args), ask = promptConfirm, log = console.log } = {}) {
+export async function runFixAndCommit(
+  argv,
+  { cwd = rootDir, runStep = (binRelativePath, args) => runBin(cwd, binRelativePath, args), runCommand: runExternalCommand = (command, args) => runCommand(cwd, command, args), ask = promptConfirm, log = console.log } = {},
+) {
   const { mode, autoCommit } = parseArgs(argv)
   const config = MODES[mode]
 
@@ -95,6 +105,11 @@ export async function runFixAndCommit(argv, { cwd = rootDir, runStep = (binRelat
 
   for (const [binRelativePath, args] of config.steps) {
     runStep(binRelativePath, args)
+  }
+
+  if (config.rustFix && existsSync(join(cwd, 'src-tauri', 'Cargo.toml'))) {
+    runExternalCommand(...config.rustFix)
+    runExternalCommand(...config.rustValidation)
   }
 
   const changedFiles = getChangedFiles(cwd, config.targets)

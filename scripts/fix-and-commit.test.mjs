@@ -17,7 +17,9 @@ function createTempGitRepo() {
   mkdirSync(join(dir, 'src'), { recursive: true })
   mkdirSync(join(dir, 'e2e'), { recursive: true })
   mkdirSync(join(dir, 'scripts'), { recursive: true })
+  mkdirSync(join(dir, 'src-tauri'), { recursive: true })
   writeFileSync(join(dir, 'src', 'app.ts'), 'export const x = 1\n')
+  writeFileSync(join(dir, 'src-tauri', 'Cargo.toml'), '[package]\nname = "test"\nversion = "0.1.0"\n')
   writeFileSync(join(dir, 'README.md'), '# Repo\n')
   execFileSync('git', ['add', '.'], { cwd: dir })
   execFileSync('git', ['commit', '--quiet', '-m', 'Initial commit'], { cwd: dir })
@@ -129,11 +131,15 @@ test('runFixAndCommit auto-commits without prompting when --commit is passed', a
   try {
     let asked = false
     const steps = []
+    const commands = []
     const result = await runFixAndCommit(['all', '--commit'], {
       cwd: dir,
       runStep: (bin, args) => {
         steps.push([bin, args])
         writeFileSync(join(dir, 'scripts', 'helper.mjs'), 'export const ok = true\n')
+      },
+      runCommand: (command, args) => {
+        commands.push([command, args])
       },
       ask: async () => {
         asked = true
@@ -144,6 +150,10 @@ test('runFixAndCommit auto-commits without prompting when --commit is passed', a
     assert.deepEqual(result, { changed: true, committed: true })
     assert.equal(asked, false)
     assert.equal(steps.length, 2)
+    assert.deepEqual(commands, [
+      ['cargo', ['fmt', '--manifest-path', 'src-tauri/Cargo.toml']],
+      ['npm', ['run', 'lint:backend']],
+    ])
     const subject = execFileSync('git', ['log', '-1', '--pretty=%s'], { cwd: dir, encoding: 'utf8' }).trim()
     assert.ok(subject.length <= 72)
     assert.match(subject, /^[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ]/)
