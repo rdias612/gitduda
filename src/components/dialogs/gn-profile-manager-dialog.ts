@@ -12,8 +12,8 @@ import type { SshKey } from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
 import * as unifiedProfileService from '../../services/unified-profile.service.ts'
 import type { RegisteredRepositoryAuthSummary } from '../../services/unified-profile.service.ts'
-import { repositoryStore, type RecentRepository } from '../../stores/repository.store.ts'
 import type { ProfileManagerContext } from '../../stores/dialog.store.ts'
+import { repositoryStore, type RecentRepository } from '../../stores/repository.store.ts'
 import { unifiedProfileStore, type AccountConnectionStatus, type ConnectionStatus } from '../../stores/unified-profile.store.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import {
@@ -2154,18 +2154,12 @@ export class GnProfileManagerDialog extends LitElement {
                     <div class="suggested-account-info">
                       ${this.renderAccountIcon(suggested.integrationType)}
                       <div>
-                        <div class="suggested-account-text">
-                          Ready to connect <strong>@${suggested.username}</strong> on <strong>${suggested.host}</strong>
-                        </div>
-                        <div class="account-detail">
-                          Connect this ${INTEGRATION_TYPE_NAMES[suggested.integrationType]} account to use it in Profiles &amp; Accounts.
-                        </div>
+                        <div class="suggested-account-text">Ready to connect <strong>@${suggested.username}</strong> on <strong>${suggested.host}</strong></div>
+                        <div class="account-detail">Connect this ${INTEGRATION_TYPE_NAMES[suggested.integrationType]} account to use it in Profiles &amp; Accounts.</div>
                       </div>
                     </div>
                     <div class="suggested-account-actions">
-                      <button class="btn btn-primary btn-sm" @click=${() => this.dispatchIntegrationOpen(suggested.integrationType)}>
-                        Connect ${INTEGRATION_TYPE_NAMES[suggested.integrationType]}
-                      </button>
+                      <button class="btn btn-primary btn-sm" @click=${() => this.dispatchIntegrationOpen(suggested.integrationType)}>Connect ${INTEGRATION_TYPE_NAMES[suggested.integrationType]}</button>
                       <button class="btn btn-secondary btn-sm" @click=${() => this.clearSuggestedAccount()}>Dismiss</button>
                     </div>
                   </div>

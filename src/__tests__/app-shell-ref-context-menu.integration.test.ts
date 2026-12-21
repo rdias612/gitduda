@@ -454,9 +454,11 @@ describe('app-shell ref context menu handlers (integration)', () => {
   describe('handleRefRebase', () => {
     function stubRebaseConfirm(el: AppShell, answer: boolean): Array<{ repoPath: string; baseRef: string; onto: string; requiresCheckout?: boolean }> {
       const calls: Array<{ repoPath: string; baseRef: string; onto: string; requiresCheckout?: boolean }> = []
-      ;(el as unknown as {
-        confirmRebase: (options: { repoPath: string; baseRef: string; onto: string; requiresCheckout?: boolean }) => Promise<boolean>
-      }).confirmRebase = async (options) => {
+      ;(
+        el as unknown as {
+          confirmRebase: (options: { repoPath: string; baseRef: string; onto: string; requiresCheckout?: boolean }) => Promise<boolean>
+        }
+      ).confirmRebase = async options => {
         calls.push(options)
         return answer
       }
@@ -471,9 +473,7 @@ describe('app-shell ref context menu handlers (integration)', () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await (el as any).handleRefRebase()
 
-      expect(confirmCalls).to.deep.equal([
-        { repoPath: REPO_PATH, baseRef: 'HEAD', onto: 'main', requiresCheckout: false },
-      ])
+      expect(confirmCalls).to.deep.equal([{ repoPath: REPO_PATH, baseRef: 'HEAD', onto: 'main', requiresCheckout: false }])
       const calls = findCommands('rebase')
       expect(calls.length).to.equal(1)
       expect(calls[0].args).to.deep.include({

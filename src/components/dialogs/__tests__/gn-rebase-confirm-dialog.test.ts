@@ -1,4 +1,7 @@
 import { expect, fixture, html } from '@open-wc/testing'
+import type { GnRebaseConfirmDialog } from '../gn-rebase-confirm-dialog.ts'
+import '../gn-rebase-confirm-dialog.ts'
+import type { GnModal } from '../gn-modal.ts'
 
 type MockInvoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>
 
@@ -14,16 +17,12 @@ const invokeCalls: Array<{ command: string; args?: Record<string, unknown> }> = 
   transformCallback: () => cbId++,
 }
 
-import type { GnRebaseConfirmDialog } from '../gn-rebase-confirm-dialog.ts'
-import '../gn-rebase-confirm-dialog.ts'
-import type { GnModal } from '../gn-modal.ts'
-
 const REPO_PATH = '/test/repo'
 
 async function flushUi(el: GnRebaseConfirmDialog): Promise<void> {
   await Promise.resolve()
   await el.updateComplete
-  await new Promise((r) => setTimeout(r, 0))
+  await new Promise(r => setTimeout(r, 0))
   await el.updateComplete
 }
 
@@ -35,9 +34,9 @@ describe('gn-rebase-confirm-dialog', () => {
 
   it('shows loading state while preview is pending and resolves true on confirm', async () => {
     let resolveCommits!: (value: unknown) => void
-    mockInvoke = (command) => {
+    mockInvoke = command => {
       if (command === 'get_rebase_commits') {
-        return new Promise((resolve) => {
+        return new Promise(resolve => {
           resolveCommits = resolve
         })
       }
@@ -70,7 +69,7 @@ describe('gn-rebase-confirm-dialog', () => {
   })
 
   it('shows error notice when preview fails while keeping cancel/confirm available', async () => {
-    mockInvoke = (command) => {
+    mockInvoke = command => {
       if (command === 'get_rebase_commits') {
         return Promise.reject(new Error('git failed'))
       }
@@ -95,7 +94,7 @@ describe('gn-rebase-confirm-dialog', () => {
   })
 
   it('resolves false on Escape (modal close event)', async () => {
-    mockInvoke = (command) => {
+    mockInvoke = command => {
       if (command === 'get_rebase_commits') {
         return Promise.resolve({ commits: [], mergeCount: 0 })
       }
@@ -154,9 +153,7 @@ describe('gn-rebase-confirm-dialog', () => {
       }
       if (command === 'get_commit_files') {
         if (args?.commitOid === 'aaa1111') {
-          return Promise.resolve([
-            { path: 'src/shared.ts', oldPath: null, status: 'modified', additions: 10, deletions: 2 },
-          ])
+          return Promise.resolve([{ path: 'src/shared.ts', oldPath: null, status: 'modified', additions: 10, deletions: 2 }])
         }
         return Promise.resolve([
           { path: 'src/shared.ts', oldPath: null, status: 'modified', additions: 3, deletions: 1 },
@@ -215,7 +212,7 @@ describe('gn-rebase-confirm-dialog', () => {
     mockInvoke = (command, args) => {
       if (command === 'get_rebase_commits') {
         const onto = String(args?.onto ?? '')
-        return new Promise((resolve) => {
+        return new Promise(resolve => {
           resolvers.set(onto, resolve)
         })
       }

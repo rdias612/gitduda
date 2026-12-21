@@ -9,11 +9,7 @@ import { css, html, LitElement, nothing } from 'lit'
 import { customElement, state } from 'lit/decorators.js'
 import { animationStyles, buttonStyles, sharedStyles } from '../../styles/shared-styles.ts'
 import type { CommitFileEntry, FileStatus } from '../../types/git.types.ts'
-import {
-  loadRebasePreview,
-  type RebasePreviewCommit,
-  type RebasePreviewData,
-} from '../../utils/rebase-preview-summary.ts'
+import { loadRebasePreview, type RebasePreviewCommit, type RebasePreviewData } from '../../utils/rebase-preview-summary.ts'
 import './gn-modal.ts'
 
 export interface RebaseConfirmOptions {
@@ -240,7 +236,9 @@ export class GnRebaseConfirmDialog extends LitElement {
         color: var(--color-text-secondary);
         border-bottom: 2px solid transparent;
         margin-bottom: -1px;
-        transition: color var(--transition-fast), border-color var(--transition-fast);
+        transition:
+          color var(--transition-fast),
+          border-color var(--transition-fast);
       }
 
       .tab-btn:hover {
@@ -486,7 +484,7 @@ export class GnRebaseConfirmDialog extends LitElement {
       void this.fetchPreview(currentRequestId, options)
     }
 
-    return new Promise<boolean>((resolve) => {
+    return new Promise<boolean>(resolve => {
       this.resolver = resolve
     })
   }
@@ -585,35 +583,16 @@ export class GnRebaseConfirmDialog extends LitElement {
 
     return html`
       <div class="commit-item">
-        <button
-          type="button"
-          class="commit-header"
-          aria-expanded=${String(expanded)}
-          @click=${() => this.toggleCommit(commit.oid)}
-        >
+        <button type="button" class="commit-header" aria-expanded=${String(expanded)} @click=${() => this.toggleCommit(commit.oid)}>
           <svg class="chevron ${expanded ? 'expanded' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="9 18 15 12 9 6"></polyline>
           </svg>
           <span class="commit-hash">${commit.shortId}</span>
           <span class="commit-summary" title=${commit.summary}>${commit.summary}</span>
           ${commit.hasConflict ? html`<span class="conflict-badge">${msg('Conflict')}</span>` : nothing}
-          <span class="commit-file-count">
-            ${fileCount === 1 ? msg('1 file') : msg(str`${fileCount} files`)}
-          </span>
+          <span class="commit-file-count"> ${fileCount === 1 ? msg('1 file') : msg(str`${fileCount} files`)} </span>
         </button>
-        ${
-          expanded
-            ? html`
-                <div class="commit-files">
-                  ${
-                    fileCount === 0
-                      ? html`<div class="empty-files">${msg('No file changes')}</div>`
-                      : commit.files.map((file) => this.renderFileRow(file, commitConflictSet))
-                  }
-                </div>
-              `
-            : nothing
-        }
+        ${expanded ? html` <div class="commit-files">${fileCount === 0 ? html`<div class="empty-files">${msg('No file changes')}</div>` : commit.files.map(file => this.renderFileRow(file, commitConflictSet))}</div> ` : nothing}
       </div>
     `
   }
@@ -689,32 +668,16 @@ export class GnRebaseConfirmDialog extends LitElement {
 
       ${
         this.activeTab === 'commits'
-          ? html`
-              <div class="panel-list" role="tabpanel">
-                ${this.data.commits.map((commit) => this.renderCommitItem(commit))}
-              </div>
-            `
+          ? html` <div class="panel-list" role="tabpanel">${this.data.commits.map(commit => this.renderCommitItem(commit))}</div> `
           : html`
               <div class="files-summary-bar">
-                <span>
-                  ${
-                    this.data.uniqueFiles.length === 1
-                      ? msg('1 unique file changed')
-                      : msg(str`${this.data.uniqueFiles.length} unique files changed`)
-                  }
-                </span>
+                <span> ${this.data.uniqueFiles.length === 1 ? msg('1 unique file changed') : msg(str`${this.data.uniqueFiles.length} unique files changed`)} </span>
                 <span class="stats">
                   <span class="stat-add">+${this.data.totalAdditions}</span>
                   <span class="stat-del">-${this.data.totalDeletions}</span>
                 </span>
               </div>
-              <div class="panel-list" role="tabpanel">
-                ${
-                  this.data.uniqueFiles.length === 0
-                    ? html`<div class="state-box">${msg('No file changes')}</div>`
-                    : this.data.uniqueFiles.map((file) => this.renderFileRow(file, conflictFiles))
-                }
-              </div>
+              <div class="panel-list" role="tabpanel">${this.data.uniqueFiles.length === 0 ? html`<div class="state-box">${msg('No file changes')}</div>` : this.data.uniqueFiles.map(file => this.renderFileRow(file, conflictFiles))}</div>
             `
       }
     `
@@ -767,15 +730,12 @@ export class GnRebaseConfirmDialog extends LitElement {
                       <line x1="12" y1="8" x2="12.01" y2="8"></line>
                     </svg>
                     <div class="notice-content">
-                      <span>
-                        ${msg(str`"${baseRef}" will be checked out before rebasing. Preview of commits and conflicts is unavailable before switching branches.`)}
-                      </span>
+                      <span> ${msg(str`"${baseRef}" will be checked out before rebasing. Preview of commits and conflicts is unavailable before switching branches.`)} </span>
                     </div>
                   </div>
                 `
               : nothing
           }
-
           ${
             conflictingCommits > 0
               ? html`
@@ -786,18 +746,12 @@ export class GnRebaseConfirmDialog extends LitElement {
                       <line x1="12" y1="17" x2="12.01" y2="17"></line>
                     </svg>
                     <div class="notice-content">
-                      <strong>
-                        ${
-                          conflictingCommits === 1
-                            ? msg('Predicted conflicts in 1 commit')
-                            : msg(str`Predicted conflicts in ${conflictingCommits} commits`)
-                        }
-                      </strong>
+                      <strong> ${conflictingCommits === 1 ? msg('Predicted conflicts in 1 commit') : msg(str`Predicted conflicts in ${conflictingCommits} commits`)} </strong>
                       ${
                         conflictFileList.length > 0
                           ? html`
                               <ul class="conflict-file-list">
-                                ${conflictFileList.map((filePath) => html`<li>${filePath}</li>`)}
+                                ${conflictFileList.map(filePath => html`<li>${filePath}</li>`)}
                               </ul>
                             `
                           : nothing
@@ -807,7 +761,6 @@ export class GnRebaseConfirmDialog extends LitElement {
                 `
               : nothing
           }
-
           ${
             mergeCount > 0
               ? html`
@@ -830,17 +783,12 @@ export class GnRebaseConfirmDialog extends LitElement {
                 `
               : nothing
           }
-
           ${this.renderPreviewContent()}
         </div>
 
         <div slot="footer">
-          <button type="button" class="btn btn-secondary" @click=${this.handleCancel}>
-            ${msg('Cancel')}
-          </button>
-          <button type="button" class="btn btn-primary" @click=${this.handleConfirm}>
-            ${msg('Rebase')}
-          </button>
+          <button type="button" class="btn btn-secondary" @click=${this.handleCancel}>${msg('Cancel')}</button>
+          <button type="button" class="btn btn-primary" @click=${this.handleConfirm}>${msg('Rebase')}</button>
         </div>
       </gn-modal>
     `

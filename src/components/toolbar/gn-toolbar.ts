@@ -1556,7 +1556,14 @@ export class GnToolbar extends LitElement {
                     const isActive = workspace.id === this.activeWorkspaceId
                     const isPreview = workspace.id === this.previewWorkspaceId
                     return html`
-                      <button class="tab-list-item ${isPreview ? 'preview' : ''}" aria-current=${isActive ? 'true' : nothing} ?disabled=${this.isOpeningWorkspace} title=${workspace.name} @mouseenter=${() => this.handleWorkspaceHoverPreview(workspace)} @click=${() => this.handleWorkspacePreviewSelect(workspace)}>
+                      <button
+                        class="tab-list-item ${isPreview ? 'preview' : ''}"
+                        aria-current=${isActive ? 'true' : nothing}
+                        ?disabled=${this.isOpeningWorkspace}
+                        title=${workspace.name}
+                        @mouseenter=${() => this.handleWorkspaceHoverPreview(workspace)}
+                        @click=${() => this.handleWorkspacePreviewSelect(workspace)}
+                      >
                         ${this.renderTabListCheck(isActive)}
                         <span class="item-texts"><span class="item-name">${workspace.name}</span></span>
                       </button>
@@ -1575,7 +1582,15 @@ export class GnToolbar extends LitElement {
                   ? this.previewWorkspace.repositories.map(repo => {
                       const isActive = this.openRepositories.some(open => open.repository.path === repo.path)
                       return html`
-                        <button class="tab-list-item" aria-current=${isActive ? 'true' : nothing} ?disabled=${this.isOpeningWorkspace || this.isLoading} title=${repo.path} @mousedown=${this.handleTabMouseDown} @click=${() => this.handleWorkspaceRepositorySelect(repo)} @auxclick=${(e: MouseEvent) => void this.handleWorkspaceRepositoryAuxClick(e, repo)}>
+                        <button
+                          class="tab-list-item"
+                          aria-current=${isActive ? 'true' : nothing}
+                          ?disabled=${this.isOpeningWorkspace || this.isLoading}
+                          title=${repo.path}
+                          @mousedown=${this.handleTabMouseDown}
+                          @click=${() => this.handleWorkspaceRepositorySelect(repo)}
+                          @auxclick=${(e: MouseEvent) => void this.handleWorkspaceRepositoryAuxClick(e, repo)}
+                        >
                           ${this.renderTabListCheck(isActive)}
                           <span class="item-texts">
                             <span class="item-name">${repo.name}</span>

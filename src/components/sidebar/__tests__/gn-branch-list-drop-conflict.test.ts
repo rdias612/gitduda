@@ -270,9 +270,7 @@ describe('the drag-drop rebase confirm dispatches request-rebase-confirm', () =>
     // Alt-drag onto HEAD is the rebase gesture.
     await (el as unknown as { handleDrop: (e: DragEvent, b: unknown) => Promise<void> }).handleDrop(fakeDragEvent(true), head)
 
-    expect(rebaseRequests).to.deep.equal([
-      { repoPath: REPO_PATH, baseRef: 'main', onto: 'feature/source', requiresCheckout: false },
-    ])
+    expect(rebaseRequests).to.deep.equal([{ repoPath: REPO_PATH, baseRef: 'main', onto: 'feature/source', requiresCheckout: false }])
     expect(prompts).to.have.length(0)
     expect(
       invokeCalls.some(c => c.command === 'rebase'),
@@ -290,9 +288,7 @@ describe('the drag-drop rebase confirm dispatches request-rebase-confirm', () =>
 
     await (el as unknown as { handleDrop: (e: DragEvent, b: unknown) => Promise<void> }).handleDrop(fakeDragEvent(true), target)
 
-    expect(rebaseRequests).to.deep.equal([
-      { repoPath: REPO_PATH, baseRef: 'feature/target', onto: 'feature/source', requiresCheckout: true },
-    ])
+    expect(rebaseRequests).to.deep.equal([{ repoPath: REPO_PATH, baseRef: 'feature/target', onto: 'feature/source', requiresCheckout: true }])
     expect(prompts).to.have.length(0)
   })
 

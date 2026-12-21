@@ -1,4 +1,7 @@
 import { expect } from '@open-wc/testing'
+import type { RebasePreview } from '../../services/git/merge-rebase.ts'
+import type { CommitFileEntry, RebaseCommit } from '../../types/git.types.ts'
+import { loadRebasePreview } from '../rebase-preview-summary.ts'
 
 type MockInvoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>
 
@@ -14,10 +17,6 @@ const invokeCalls: Array<{ command: string; args?: Record<string, unknown> }> = 
   transformCallback: () => cbId++,
 }
 
-import { loadRebasePreview } from '../rebase-preview-summary.ts'
-import type { CommitFileEntry, RebaseCommit } from '../../types/git.types.ts'
-import type { RebasePreview } from '../../services/git/merge-rebase.ts'
-
 const REPO_PATH = '/test/repo'
 
 function makeCommit(oid: string, summary: string, shortId = oid.slice(0, 7)): RebaseCommit {
@@ -30,13 +29,7 @@ function makeCommit(oid: string, summary: string, shortId = oid.slice(0, 7)): Re
   }
 }
 
-function makeFile(
-  path: string,
-  status: CommitFileEntry['status'],
-  additions: number,
-  deletions: number,
-  oldPath: string | null = null
-): CommitFileEntry {
+function makeFile(path: string, status: CommitFileEntry['status'], additions: number, deletions: number, oldPath: string | null = null): CommitFileEntry {
   return { path, oldPath, status, additions, deletions }
 }
 
@@ -72,11 +65,7 @@ describe('loadRebasePreview', () => {
   })
 
   it('aggregates unique files with FileStatus precedence, oldPath preservation, and summed stats', async () => {
-    const commits = [
-      makeCommit('1111111aaa', 'first commit'),
-      makeCommit('2222222bbb', 'second commit'),
-      makeCommit('3333333ccc', 'third commit'),
-    ]
+    const commits = [makeCommit('1111111aaa', 'first commit'), makeCommit('2222222bbb', 'second commit'), makeCommit('3333333ccc', 'third commit')]
 
     mockInvoke = async (command, args) => {
       if (command === 'get_rebase_commits') {
@@ -87,22 +76,13 @@ describe('loadRebasePreview', () => {
       }
       if (command === 'get_commit_files') {
         if (args?.commitOid === '1111111aaa') {
-          return [
-            makeFile('src/renamed.ts', 'renamed', 10, 2, 'src/old.ts'),
-            makeFile('src/lifecycle.ts', 'new', 20, 0),
-          ]
+          return [makeFile('src/renamed.ts', 'renamed', 10, 2, 'src/old.ts'), makeFile('src/lifecycle.ts', 'new', 20, 0)]
         }
         if (args?.commitOid === '2222222bbb') {
-          return [
-            makeFile('src/renamed.ts', 'modified', 5, 1),
-            makeFile('src/lifecycle.ts', 'modified', 3, 4),
-          ]
+          return [makeFile('src/renamed.ts', 'modified', 5, 1), makeFile('src/lifecycle.ts', 'modified', 3, 4)]
         }
         if (args?.commitOid === '3333333ccc') {
-          return [
-            makeFile('src/lifecycle.ts', 'deleted', 0, 19),
-            makeFile('src/copied.ts', 'copied', 7, 0, 'src/template.ts'),
-          ]
+          return [makeFile('src/lifecycle.ts', 'deleted', 0, 19), makeFile('src/copied.ts', 'copied', 7, 0, 'src/template.ts')]
         }
       }
       return null
@@ -123,13 +103,9 @@ describe('loadRebasePreview', () => {
   })
 
   it('matches predicted conflicts only for exact unique commit summaries', async () => {
-    const commits = [
-      makeCommit('aaaa1111', 'Unique feature commit'),
-      makeCommit('bbbb2222', 'Duplicate message'),
-      makeCommit('cccc3333', 'Duplicate message'),
-    ]
+    const commits = [makeCommit('aaaa1111', 'Unique feature commit'), makeCommit('bbbb2222', 'Duplicate message'), makeCommit('cccc3333', 'Duplicate message')]
 
-    mockInvoke = async (command) => {
+    mockInvoke = async command => {
       if (command === 'get_rebase_commits') {
         return { commits, mergeCount: 0 }
       }
@@ -168,15 +144,13 @@ describe('loadRebasePreview', () => {
   })
 
   it('fetches commit files in batches of at most 8', async () => {
-    const commits = Array.from({ length: 10 }, (_, idx) =>
-      makeCommit(`oid-${String(idx).padStart(4, '0')}`, `commit ${idx}`)
-    )
+    const commits = Array.from({ length: 10 }, (_, idx) => makeCommit(`oid-${String(idx).padStart(4, '0')}`, `commit ${idx}`))
 
     let inFlight = 0
     let maxInFlight = 0
     const deferreds: Array<() => void> = []
 
-    mockInvoke = (command) => {
+    mockInvoke = command => {
       if (command === 'get_rebase_commits') {
         return Promise.resolve({ commits, mergeCount: 0 })
       }
@@ -186,14 +160,14 @@ describe('loadRebasePreview', () => {
       if (command === 'get_commit_files') {
         inFlight++
         if (inFlight > maxInFlight) maxInFlight = inFlight
-        return new Promise((resolve) => {
+        return new Promise(resolve => {
           deferreds.push(() => {
             inFlight--
             resolve([])
           })
           // Release a batch once 8 are queued (or after the remaining 2).
           if (deferreds.length === 8) {
-            deferreds.splice(0).forEach((fn) => fn())
+            deferreds.splice(0).forEach(fn => fn())
           }
         })
       }
@@ -202,8 +176,8 @@ describe('loadRebasePreview', () => {
 
     const promise = loadRebasePreview(REPO_PATH, 'main')
     // Flush microtasks so the second batch of 2 starts and can be resolved.
-    await new Promise((r) => setTimeout(r, 0))
-    deferreds.splice(0).forEach((fn) => fn())
+    await new Promise(r => setTimeout(r, 0))
+    deferreds.splice(0).forEach(fn => fn())
 
     const result = await promise
     expect(result.commits).to.have.length(10)
@@ -211,10 +185,7 @@ describe('loadRebasePreview', () => {
   })
 
   it('tolerates failures in previewRebase and individual getCommitFiles calls', async () => {
-    const commits = [
-      makeCommit('1111111', 'ok commit'),
-      makeCommit('2222222', 'failing files commit'),
-    ]
+    const commits = [makeCommit('1111111', 'ok commit'), makeCommit('2222222', 'failing files commit')]
 
     mockInvoke = async (command, args) => {
       if (command === 'get_rebase_commits') {
@@ -243,7 +214,7 @@ describe('loadRebasePreview', () => {
   })
 
   it('handles empty rebase plan', async () => {
-    mockInvoke = async (command) => {
+    mockInvoke = async command => {
       if (command === 'get_rebase_commits') {
         return { commits: [], mergeCount: 0 }
       }
@@ -263,7 +234,7 @@ describe('loadRebasePreview', () => {
   })
 
   it('returns error when getRebaseCommits fails while preserving preview if available', async () => {
-    mockInvoke = async (command) => {
+    mockInvoke = async command => {
       if (command === 'get_rebase_commits') {
         throw new Error('cannot compute commits')
       }

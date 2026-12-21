@@ -3086,7 +3086,11 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       // Whitespace-only: show inline diff with yellow background
       const filteredSegments = sl.inlineSegments.filter(s => (side === 'left' ? s.type !== 'added' : s.type !== 'removed'))
       return html`
-        <div class="split-line code-ws-change ${isSelected ? 'selected' : ''} ${isContextHunk ? 'context-target' : ''} ${isContextBlock ? 'context-block-target' : ''}" @contextmenu=${(e: MouseEvent) => this.handleLineContextMenu(e, line, sl.hunk)} @click=${handleClick}>
+        <div
+          class="split-line code-ws-change ${isSelected ? 'selected' : ''} ${isContextHunk ? 'context-target' : ''} ${isContextBlock ? 'context-block-target' : ''}"
+          @contextmenu=${(e: MouseEvent) => this.handleLineContextMenu(e, line, sl.hunk)}
+          @click=${handleClick}
+        >
           ${checkbox}
           <span class="split-line-no">${lineNo ?? ''}</span>
           <span class="split-line-content">${this.renderInlineWhitespaceContent(filteredSegments)}</span>
@@ -3099,7 +3103,11 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     else if (line.origin === 'addition') lineClass = 'code-addition'
 
     return html`
-      <div class="split-line ${lineClass} ${isSelected ? 'selected' : ''} ${isContextHunk ? 'context-target' : ''} ${isContextBlock ? 'context-block-target' : ''}" @contextmenu=${(e: MouseEvent) => this.handleLineContextMenu(e, line, sl.hunk)} @click=${handleClick}>
+      <div
+        class="split-line ${lineClass} ${isSelected ? 'selected' : ''} ${isContextHunk ? 'context-target' : ''} ${isContextBlock ? 'context-block-target' : ''}"
+        @contextmenu=${(e: MouseEvent) => this.handleLineContextMenu(e, line, sl.hunk)}
+        @click=${handleClick}
+      >
         ${checkbox}
         <span class="split-line-no">${lineNo ?? ''}</span>
         <span class="split-line-content">${this.renderHighlightedContent(line.content)}</span>
@@ -3382,7 +3390,13 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
           ${
             this.file && !this.commitFile
               ? html`
-                  <button class="view-btn ${this.lineSelectionMode ? 'active' : ''}" @click=${this.toggleLineSelectionMode} title="Toggle line selection mode for staging individual lines" aria-pressed="${this.lineSelectionMode ? 'true' : 'false'}" aria-label=${msg('Toggle line selection mode for staging individual lines')}>
+                  <button
+                    class="view-btn ${this.lineSelectionMode ? 'active' : ''}"
+                    @click=${this.toggleLineSelectionMode}
+                    title="Toggle line selection mode for staging individual lines"
+                    aria-pressed="${this.lineSelectionMode ? 'true' : 'false'}"
+                    aria-label=${msg('Toggle line selection mode for staging individual lines')}
+                  >
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <path d="M9 11l3 3L22 4"></path>
                       <path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"></path>

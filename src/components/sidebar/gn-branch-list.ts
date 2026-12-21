@@ -1946,7 +1946,7 @@ export class GnBranchList extends LitElement {
   }
 
   private requestRebaseConfirm(options: RebaseConfirmOptions): Promise<boolean> {
-    return new Promise<boolean>((resolve) => {
+    return new Promise<boolean>(resolve => {
       const event = new CustomEvent<{
         options: RebaseConfirmOptions
         resolve: (confirmed: boolean) => void
@@ -1971,7 +1971,7 @@ export class GnBranchList extends LitElement {
     // invoked on, even if the user switches tabs while the confirm is up.
     const repoPath = this.repositoryPath
     try {
-      const baseRef = Array.from(this.localBranchesByName.values()).find((b) => b.isHead)?.name ?? 'HEAD'
+      const baseRef = Array.from(this.localBranchesByName.values()).find(b => b.isHead)?.name ?? 'HEAD'
       const confirmed = await this.requestRebaseConfirm({
         repoPath,
         baseRef,
@@ -2671,11 +2671,7 @@ export class GnBranchList extends LitElement {
         // target out first and merges into that, so a prediction against the
         // branch the user is leaving would describe a different merge.
         const prediction = await mergePreviewSummary(repoPath, sourceBranch.name, targetBranch.name)
-        confirmed = await showConfirm(
-          'Merge Branch',
-          `This will checkout "${targetBranch.name}" and merge "${sourceBranch.name}". Continue?` + prediction,
-          'info',
-        )
+        confirmed = await showConfirm('Merge Branch', `This will checkout "${targetBranch.name}" and merge "${sourceBranch.name}". Continue?` + prediction, 'info')
       }
       if (!confirmed) return
 

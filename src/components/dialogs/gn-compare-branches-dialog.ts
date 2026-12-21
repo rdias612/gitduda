@@ -630,11 +630,7 @@ export class GnCompareBranchesDialog extends LitElement {
     return this.branches.find(branch => branch.name === ref)
   }
 
-  private dispatchCompareAction(
-    eventName: 'compare-open-pr' | 'compare-merge' | 'compare-rebase',
-    baseRef: string,
-    compareRef: string,
-  ): void {
+  private dispatchCompareAction(eventName: 'compare-open-pr' | 'compare-merge' | 'compare-rebase', baseRef: string, compareRef: string): void {
     this.dispatchEvent(
       new CustomEvent(eventName, {
         detail: { baseRef, compareRef, repositoryPath: this.pinnedRepoPath },
@@ -721,38 +717,9 @@ export class GnCompareBranchesDialog extends LitElement {
 
     return html`
       <div slot="footer" class="compare-actions">
-        <button
-          class="compare-action-btn"
-          type="button"
-          data-testid="compare-action-open-pr"
-          aria-label=${openPrLabel}
-          title=${openPrLabel}
-          @click=${() => this.handleOpenPr(c.baseRef, c.compareRef)}
-        >
-          ${openPrLabel}
-        </button>
-        <button
-          class="compare-action-btn"
-          type="button"
-          data-testid="compare-action-merge"
-          aria-label=${mergeLabel}
-          title=${mergeTitle}
-          ?disabled=${isRemoteBase}
-          @click=${() => this.handleMerge(c.baseRef, c.compareRef)}
-        >
-          ${mergeLabel}
-        </button>
-        <button
-          class="compare-action-btn"
-          type="button"
-          data-testid="compare-action-rebase"
-          aria-label=${rebaseLabel}
-          title=${rebaseTitle}
-          ?disabled=${isRemoteBase}
-          @click=${() => this.handleRebase(c.baseRef, c.compareRef)}
-        >
-          ${rebaseLabel}
-        </button>
+        <button class="compare-action-btn" type="button" data-testid="compare-action-open-pr" aria-label=${openPrLabel} title=${openPrLabel} @click=${() => this.handleOpenPr(c.baseRef, c.compareRef)}>${openPrLabel}</button>
+        <button class="compare-action-btn" type="button" data-testid="compare-action-merge" aria-label=${mergeLabel} title=${mergeTitle} ?disabled=${isRemoteBase} @click=${() => this.handleMerge(c.baseRef, c.compareRef)}>${mergeLabel}</button>
+        <button class="compare-action-btn" type="button" data-testid="compare-action-rebase" aria-label=${rebaseLabel} title=${rebaseTitle} ?disabled=${isRemoteBase} @click=${() => this.handleRebase(c.baseRef, c.compareRef)}>${rebaseLabel}</button>
       </div>
     `
   }

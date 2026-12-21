@@ -101,8 +101,8 @@ import type { GnExportImportDialog } from './components/dialogs/gn-export-import
 import type { GnGitHubDialog } from './components/dialogs/gn-github-dialog.ts'
 import type { GnGitLabDialog } from './components/dialogs/gn-gitlab-dialog.ts'
 import type { GnInteractiveRebaseDialog } from './components/dialogs/gn-interactive-rebase-dialog.ts'
-import type { GnRebaseConfirmDialog, RebaseConfirmOptions } from './components/dialogs/gn-rebase-confirm-dialog.ts'
 import type { GnProfileManagerDialog } from './components/dialogs/gn-profile-manager-dialog.ts'
+import type { GnRebaseConfirmDialog, RebaseConfirmOptions } from './components/dialogs/gn-rebase-confirm-dialog.ts'
 import type { GnReflogDialog } from './components/dialogs/gn-reflog-dialog.ts'
 import type { GnRemoteDialog } from './components/dialogs/gn-remote-dialog.ts'
 import type { GnRepositoryHealthDialog } from './components/dialogs/gn-repository-health-dialog.ts'
@@ -3368,7 +3368,7 @@ export class AppShell extends LitElement {
     }>
     const detail = customEvent.detail
     if (!detail?.options || typeof detail.resolve !== 'function') return
-    void this.confirmRebase(detail.options).then(detail.resolve, (error) => {
+    void this.confirmRebase(detail.options).then(detail.resolve, error => {
       log.error('Rebase confirm dialog failed:', error)
       detail.resolve(false)
     })
@@ -3460,7 +3460,7 @@ export class AppShell extends LitElement {
       return false
     }
 
-    const baseBranch = result.data.find((b) => b.name === baseRef)
+    const baseBranch = result.data.find(b => b.name === baseRef)
     if (!baseBranch) {
       showToast(`Branch "${baseRef}" not found`, 'error')
       return false
@@ -3501,7 +3501,7 @@ export class AppShell extends LitElement {
     if (!this.claimRefOperation(repoPath)) return
     try {
       const branchesResult = await gitService.getBranches(repoPath)
-      const isBaseHead = branchesResult.success && !!branchesResult.data?.some((b) => b.name === baseRef && b.isHead)
+      const isBaseHead = branchesResult.success && !!branchesResult.data?.some(b => b.name === baseRef && b.isHead)
       const prediction = isBaseHead ? await mergePreviewSummary(repoPath, compareRef) : ''
       if (!(await showConfirm('Merge Branch', `Merge "${compareRef}" into "${baseRef}"?${prediction}`, 'info'))) {
         return

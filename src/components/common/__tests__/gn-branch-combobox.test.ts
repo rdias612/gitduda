@@ -6,9 +6,7 @@ describe('gn-branch-combobox', () => {
   const sampleBranches = ['main', 'develop', 'feature/login', 'feature/search', 'release/v1.0']
 
   it('opens on focus and closes on blur', async () => {
-    const el = await fixture<GnBranchCombobox>(html`
-      <gn-branch-combobox .options=${sampleBranches} ariaLabel="Base Branch"></gn-branch-combobox>
-    `)
+    const el = await fixture<GnBranchCombobox>(html` <gn-branch-combobox .options=${sampleBranches} ariaLabel="Base Branch"></gn-branch-combobox> `)
     const input = el.shadowRoot!.querySelector('input')!
 
     expect(input.getAttribute('role')).to.equal('combobox')
@@ -30,9 +28,7 @@ describe('gn-branch-combobox', () => {
   })
 
   it('toggles dropdown with the chevron button', async () => {
-    const el = await fixture<GnBranchCombobox>(html`
-      <gn-branch-combobox .options=${sampleBranches}></gn-branch-combobox>
-    `)
+    const el = await fixture<GnBranchCombobox>(html` <gn-branch-combobox .options=${sampleBranches}></gn-branch-combobox> `)
     const button = el.shadowRoot!.querySelector('button.toggle-button') as HTMLButtonElement
 
     button.click()
@@ -45,9 +41,7 @@ describe('gn-branch-combobox', () => {
   })
 
   it('shows all options when opened with a pre-filled value before typing', async () => {
-    const el = await fixture<GnBranchCombobox>(html`
-      <gn-branch-combobox .value=${'main'} .options=${sampleBranches}></gn-branch-combobox>
-    `)
+    const el = await fixture<GnBranchCombobox>(html` <gn-branch-combobox .value=${'main'} .options=${sampleBranches}></gn-branch-combobox> `)
     const input = el.shadowRoot!.querySelector('input')!
     input.dispatchEvent(new FocusEvent('focus'))
     await el.updateComplete
@@ -57,9 +51,7 @@ describe('gn-branch-combobox', () => {
   })
 
   it('filters options case-insensitively when typing', async () => {
-    const el = await fixture<GnBranchCombobox>(html`
-      <gn-branch-combobox .options=${sampleBranches}></gn-branch-combobox>
-    `)
+    const el = await fixture<GnBranchCombobox>(html` <gn-branch-combobox .options=${sampleBranches}></gn-branch-combobox> `)
     const input = el.shadowRoot!.querySelector('input')!
     let lastValue: string | undefined
     el.addEventListener('value-change', (e: Event) => {
@@ -70,17 +62,13 @@ describe('gn-branch-combobox', () => {
     input.dispatchEvent(new InputEvent('input', { bubbles: true }))
     await el.updateComplete
 
-    const options = Array.from(el.shadowRoot!.querySelectorAll('[role="option"]')).map((node) =>
-      node.textContent?.trim(),
-    )
+    const options = Array.from(el.shadowRoot!.querySelectorAll('[role="option"]')).map(node => node.textContent?.trim())
     expect(options).to.deep.equal(['feature/login', 'feature/search'])
     expect(lastValue).to.equal('FEATURE')
   })
 
   it('selects an option on mousedown and emits value-change', async () => {
-    const el = await fixture<GnBranchCombobox>(html`
-      <gn-branch-combobox .options=${sampleBranches}></gn-branch-combobox>
-    `)
+    const el = await fixture<GnBranchCombobox>(html` <gn-branch-combobox .options=${sampleBranches}></gn-branch-combobox> `)
     const input = el.shadowRoot!.querySelector('input')!
     let emitted: string | undefined
     el.addEventListener('value-change', (e: Event) => {
@@ -101,9 +89,7 @@ describe('gn-branch-combobox', () => {
   })
 
   it('supports keyboard navigation with ArrowDown, Enter, and Escape', async () => {
-    const el = await fixture<GnBranchCombobox>(html`
-      <gn-branch-combobox .options=${sampleBranches}></gn-branch-combobox>
-    `)
+    const el = await fixture<GnBranchCombobox>(html` <gn-branch-combobox .options=${sampleBranches}></gn-branch-combobox> `)
     const input = el.shadowRoot!.querySelector('input')!
     let emitted: string | undefined
     el.addEventListener('value-change', (e: Event) => {
@@ -137,9 +123,7 @@ describe('gn-branch-combobox', () => {
   })
 
   it('preserves free-typed and pre-filled values outside the options list', async () => {
-    const el = await fixture<GnBranchCombobox>(html`
-      <gn-branch-combobox .value=${'custom/branch'} .options=${sampleBranches}></gn-branch-combobox>
-    `)
+    const el = await fixture<GnBranchCombobox>(html` <gn-branch-combobox .value=${'custom/branch'} .options=${sampleBranches}></gn-branch-combobox> `)
     const input = el.shadowRoot!.querySelector('input')!
     expect(input.value).to.equal('custom/branch')
 
@@ -158,9 +142,7 @@ describe('gn-branch-combobox', () => {
   })
 
   it('renders loading, error, and empty states clearly', async () => {
-    const el = await fixture<GnBranchCombobox>(html`
-      <gn-branch-combobox .loading=${true} .options=${[]}></gn-branch-combobox>
-    `)
+    const el = await fixture<GnBranchCombobox>(html` <gn-branch-combobox .loading=${true} .options=${[]}></gn-branch-combobox> `)
     const input = el.shadowRoot!.querySelector('input')!
     input.dispatchEvent(new FocusEvent('focus'))
     await el.updateComplete

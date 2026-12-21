@@ -155,16 +155,13 @@ export class GnBranchCombobox extends LitElement {
     if (!q) {
       return this.options
     }
-    return this.options.filter((option) => option.toLowerCase().includes(q))
+    return this.options.filter(option => option.toLowerCase().includes(q))
   }
 
   render() {
     const filtered = this.filteredOptions
     const inputValue = this.isFiltering ? this.query : this.value
-    const activeOptionId =
-      this.open && this.activeIndex >= 0 && this.activeIndex < filtered.length
-        ? `gn-branch-option-${this.activeIndex}`
-        : nothing
+    const activeOptionId = this.open && this.activeIndex >= 0 && this.activeIndex < filtered.length ? `gn-branch-option-${this.activeIndex}` : nothing
 
     return html`
       <div class="combobox-wrapper">
@@ -185,27 +182,8 @@ export class GnBranchCombobox extends LitElement {
           @input=${this.handleInput}
           @keydown=${this.handleKeydown}
         />
-        <button
-          type="button"
-          class="toggle-button"
-          tabindex="-1"
-          aria-label="Toggle branch list"
-          ?disabled=${this.disabled}
-          @mousedown=${this.handleToggleMousedown}
-          @click=${this.handleToggleClick}
-        >
-          <svg
-            class="chevron ${this.open ? 'open' : ''}"
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
+        <button type="button" class="toggle-button" tabindex="-1" aria-label="Toggle branch list" ?disabled=${this.disabled} @mousedown=${this.handleToggleMousedown} @click=${this.handleToggleClick}>
+          <svg class="chevron ${this.open ? 'open' : ''}" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M4 6l4 4 4-4"></path>
           </svg>
         </button>

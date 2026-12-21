@@ -473,7 +473,14 @@ export class GnSearchBar extends LitElement {
             <path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001c.03.04.062.078.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1.007 1.007 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z" />
           </svg>
 
-          <input type="text" placeholder="${this.searchMode === 'semantic' ? 'Search commits by meaning...' : 'Search commits...'}" aria-label=${this.searchMode === 'semantic' ? msg('Search commits by meaning') : msg('Search commits')} .value=${this.query} @input=${this.handleInput} @keydown=${this.handleKeyDown} />
+          <input
+            type="text"
+            placeholder="${this.searchMode === 'semantic' ? 'Search commits by meaning...' : 'Search commits...'}"
+            aria-label=${this.searchMode === 'semantic' ? msg('Search commits by meaning') : msg('Search commits')}
+            .value=${this.query}
+            @input=${this.handleInput}
+            @keydown=${this.handleKeyDown}
+          />
 
           ${this.showResultCount && hasQuery ? html`<span class="result-count">${this.resultCount} results</span>` : null}
           ${
@@ -490,7 +497,13 @@ export class GnSearchBar extends LitElement {
           ${
             this.semanticAvailable
               ? html`
-                  <button class="semantic-btn ${this.searchMode === 'semantic' ? 'active' : ''}" @click=${this.toggleSearchMode} title="${this.searchMode === 'semantic' ? 'Switch to keyword search' : 'Switch to semantic search'}" aria-pressed="${this.searchMode === 'semantic' ? 'true' : 'false'}" aria-label=${this.searchMode === 'semantic' ? msg('Switch to keyword search') : msg('Switch to semantic search')}>
+                  <button
+                    class="semantic-btn ${this.searchMode === 'semantic' ? 'active' : ''}"
+                    @click=${this.toggleSearchMode}
+                    title="${this.searchMode === 'semantic' ? 'Switch to keyword search' : 'Switch to semantic search'}"
+                    aria-pressed="${this.searchMode === 'semantic' ? 'true' : 'false'}"
+                    aria-label=${this.searchMode === 'semantic' ? msg('Switch to keyword search') : msg('Switch to semantic search')}
+                  >
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
                       <path
                         d="M8 1a3.5 3.5 0 0 0-3.5 3.5c0 1.193.603 2.26 1.5 2.898V9.5a1 1 0 0 0 .293.707l1 1a1 1 0 0 0 1.414 0l1-1A1 1 0 0 0 10 9.5V7.398A3.496 3.496 0 0 0 11.5 4.5 3.5 3.5 0 0 0 8 1zm0 1.5a2 2 0 0 1 2 2 2 2 0 0 1-2 2 2 2 0 0 1-2-2 2 2 0 0 1 2-2zM5.5 12a.5.5 0 0 0 0 1h5a.5.5 0 0 0 0-1h-5zm1 2a.5.5 0 0 0 0 1h3a.5.5 0 0 0 0-1h-3z"

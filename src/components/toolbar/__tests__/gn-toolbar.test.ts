@@ -349,10 +349,7 @@ describe('gn-toolbar repository tabs', () => {
         if (command === 'open_repository') openCalls += 1
         return Promise.resolve(null)
       }
-      workspaceStore.getState().setWorkspaces([
-        mockWorkspace('ws-1', 'Current', [{ path: '/ws/current/app', name: 'app' }]),
-        mockWorkspace('ws-2', 'Client', [{ path: '/ws/client/api', name: 'api' }]),
-      ])
+      workspaceStore.getState().setWorkspaces([mockWorkspace('ws-1', 'Current', [{ path: '/ws/current/app', name: 'app' }]), mockWorkspace('ws-2', 'Client', [{ path: '/ws/client/api', name: 'api' }])])
       workspaceStore.getState().setActiveWorkspaceId('ws-1')
       const el = await createToolbar()
 
@@ -411,9 +408,7 @@ describe('gn-toolbar repository tabs', () => {
         if (command === 'open_repository') openCalls += 1
         return Promise.resolve(null)
       }
-      workspaceStore.getState().setWorkspaces([
-        mockWorkspace('ws-1', 'Client', [{ path: '/ws/client/api', name: 'api' }]),
-      ])
+      workspaceStore.getState().setWorkspaces([mockWorkspace('ws-1', 'Client', [{ path: '/ws/client/api', name: 'api' }])])
       const el = await createToolbar()
 
       await hoverWorkspace(el, 'Client')

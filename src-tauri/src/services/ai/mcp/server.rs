@@ -1047,7 +1047,10 @@ impl McpServer {
             .get("repo_path")
             .and_then(Value::as_str)
             .ok_or_else(|| {
-                format_tool_error(ERR_INVALID_ARGUMENTS, "Missing required argument: repo_path")
+                format_tool_error(
+                    ERR_INVALID_ARGUMENTS,
+                    "Missing required argument: repo_path",
+                )
             })?;
         tools::validate_repo_path(repo_path, open_repos)?;
         insight::call(tool, arguments, repo_path, context).await
@@ -1070,7 +1073,10 @@ impl McpServer {
             .get("repo_path")
             .and_then(Value::as_str)
             .ok_or_else(|| {
-                format_tool_error(ERR_INVALID_ARGUMENTS, "Missing required argument: repo_path")
+                format_tool_error(
+                    ERR_INVALID_ARGUMENTS,
+                    "Missing required argument: repo_path",
+                )
             })?
             .to_string();
         // Writes are confined to repositories open in Gitduda — never "any
@@ -2902,7 +2908,10 @@ mod tests {
     #[test]
     fn test_format_tool_error_prefixes_and_avoids_duplication() {
         assert_eq!(
-            format_tool_error(ERR_INVALID_ARGUMENTS, "Missing required argument: repo_path"),
+            format_tool_error(
+                ERR_INVALID_ARGUMENTS,
+                "Missing required argument: repo_path"
+            ),
             "Error [INVALID_ARGUMENTS]: Missing required argument: repo_path"
         );
         let already = "Error [REPO_NOT_OPEN]: No repositories are open in Gitduda";
@@ -2919,7 +2928,10 @@ mod tests {
             ("Write tools are turned off.", ERR_WRITE_NOT_ALLOWED),
             ("The user declined: commit", ERR_WRITE_POLICY_DENIED),
             ("Denied by policy", ERR_WRITE_POLICY_DENIED),
-            ("No one approved this in Gitduda in time", ERR_WRITE_CONSENT_EXPIRED),
+            (
+                "No one approved this in Gitduda in time",
+                ERR_WRITE_CONSENT_EXPIRED,
+            ),
             ("Request timed out", ERR_WRITE_CONSENT_EXPIRED),
             ("No local branch named 'ghost'", ERR_BRANCH_NOT_FOUND),
             ("Branch not found: ghost", ERR_BRANCH_NOT_FOUND),
@@ -2936,7 +2948,10 @@ mod tests {
             ("Merge conflict in file.txt", ERR_CONFLICT),
             ("Branch 'main' already exists", ERR_CONFLICT),
             ("Unknown tool: nope", ERR_TOOL_NOT_FOUND),
-            ("Missing required argument: repo_path", ERR_INVALID_ARGUMENTS),
+            (
+                "Missing required argument: repo_path",
+                ERR_INVALID_ARGUMENTS,
+            ),
             ("Invalid branch name", ERR_INVALID_ARGUMENTS),
             ("Path must be absolute", ERR_INVALID_ARGUMENTS),
             ("Message must be non-empty", ERR_INVALID_ARGUMENTS),
@@ -2949,11 +2964,7 @@ mod tests {
         ];
 
         for (message, expected) in cases {
-            assert_eq!(
-                classify_tool_error(message),
-                expected,
-                "message: {message}"
-            );
+            assert_eq!(classify_tool_error(message), expected, "message: {message}");
         }
     }
 
@@ -3009,9 +3020,8 @@ mod tests {
                 "arguments": { "repo_path": missing_str }
             })),
         );
-        let (text, is_error) = tool_text(
-            &McpServer::handle_tools_call(&call, &[missing_str], &gate_off, &ctx).await,
-        );
+        let (text, is_error) =
+            tool_text(&McpServer::handle_tools_call(&call, &[missing_str], &gate_off, &ctx).await);
         assert!(is_error);
         assert!(text.starts_with("Error [REPO_NOT_FOUND]:"), "{text}");
 

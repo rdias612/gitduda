@@ -443,10 +443,8 @@ mod tests {
     #[test]
     fn insight_tools_annotations() {
         for tool in insight_tool_list() {
-            let expected_open_world = matches!(
-                tool.name.as_str(),
-                "explain_commit" | "get_pr_comments"
-            );
+            let expected_open_world =
+                matches!(tool.name.as_str(), "explain_commit" | "get_pr_comments");
             let value = serde_json::to_value(&tool).expect("serialize tool");
             assert_eq!(
                 value["annotations"],

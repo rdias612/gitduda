@@ -112,10 +112,7 @@ function aggregateUniqueFiles(commits: RebasePreviewCommit[]): {
 
       const nextWins = FILE_STATUS_PRECEDENCE[entry.status] > FILE_STATUS_PRECEDENCE[existing.status]
       const status = nextWins ? entry.status : existing.status
-      const oldPath =
-        status === 'renamed' || status === 'copied'
-          ? (nextWins ? (entry.oldPath ?? existing.oldPath) : (existing.oldPath ?? entry.oldPath))
-          : null
+      const oldPath = status === 'renamed' || status === 'copied' ? (nextWins ? (entry.oldPath ?? existing.oldPath) : (existing.oldPath ?? entry.oldPath)) : null
 
       byPath.set(entry.path, {
         path: entry.path,
@@ -138,17 +135,12 @@ function aggregateUniqueFiles(commits: RebasePreviewCommit[]): {
   return { uniqueFiles, totalAdditions, totalDeletions }
 }
 
-async function fetchCommitFilesInBatches(
-  repoPath: string,
-  commits: RebaseCommit[]
-): Promise<Map<string, CommitFileEntry[]>> {
+async function fetchCommitFilesInBatches(repoPath: string, commits: RebaseCommit[]): Promise<Map<string, CommitFileEntry[]>> {
   const filesByOid = new Map<string, CommitFileEntry[]>()
 
   for (let i = 0; i < commits.length; i += COMMIT_FILES_BATCH_SIZE) {
     const batch = commits.slice(i, i + COMMIT_FILES_BATCH_SIZE)
-    const results = await Promise.allSettled(
-      batch.map((commit) => getCommitFiles(repoPath, commit.oid))
-    )
+    const results = await Promise.allSettled(batch.map(commit => getCommitFiles(repoPath, commit.oid)))
 
     for (let j = 0; j < batch.length; j++) {
       const result = results[j]
@@ -163,24 +155,14 @@ async function fetchCommitFilesInBatches(
   return filesByOid
 }
 
-export async function loadRebasePreview(
-  repoPath: string,
-  onto: string,
-  options?: { requiresCheckout?: boolean }
-): Promise<RebasePreviewData> {
+export async function loadRebasePreview(repoPath: string, onto: string, options?: { requiresCheckout?: boolean }): Promise<RebasePreviewData> {
   if (options?.requiresCheckout) {
     return emptyPreviewData()
   }
 
-  const [planResult, previewResult] = await Promise.allSettled([
-    getRebaseCommits(repoPath, onto),
-    previewRebase(repoPath, onto),
-  ])
+  const [planResult, previewResult] = await Promise.allSettled([getRebaseCommits(repoPath, onto), previewRebase(repoPath, onto)])
 
-  const preview: RebasePreview | null =
-    previewResult.status === 'fulfilled' && previewResult.value.success && previewResult.value.data
-      ? previewResult.value.data
-      : null
+  const preview: RebasePreview | null = previewResult.status === 'fulfilled' && previewResult.value.success && previewResult.value.data ? previewResult.value.data : null
 
   if (planResult.status === 'rejected') {
     return emptyPreviewData(formatError(planResult.reason), preview)
@@ -195,7 +177,7 @@ export async function loadRebasePreview(
   const filesByOid = await fetchCommitFilesInBatches(repoPath, rawCommits)
   const conflictsByOid = buildConflictMap(rawCommits, preview)
 
-  const commits: RebasePreviewCommit[] = rawCommits.map((commit) => {
+  const commits: RebasePreviewCommit[] = rawCommits.map(commit => {
     const conflictFiles = conflictsByOid.get(commit.oid) ?? []
     return {
       oid: commit.oid,

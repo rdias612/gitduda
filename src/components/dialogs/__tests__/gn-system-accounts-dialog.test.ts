@@ -329,12 +329,7 @@ describe('gn-system-accounts-dialog', () => {
     await el.updateComplete
 
     const tabs = Array.from(el.shadowRoot!.querySelectorAll('[role="tab"]'))
-    expect(tabs.map(t => t.textContent?.trim())).to.deep.equal([
-      'GitHub CLI (gh)',
-      'GitLab CLI (glab)',
-      'Azure CLI (az)',
-      'Git HTTPS Credentials',
-    ])
+    expect(tabs.map(t => t.textContent?.trim())).to.deep.equal(['GitHub CLI (gh)', 'GitLab CLI (glab)', 'Azure CLI (az)', 'Git HTTPS Credentials'])
 
     // Switch to GitLab CLI (glab) tab dynamically
     ;(tabs[1] as HTMLButtonElement).click()
@@ -445,9 +440,7 @@ describe('gn-system-accounts-dialog', () => {
     await flush()
     expect(clipboardText).to.equal('ABCD-1234')
 
-    const cancelBtn = Array.from(el.shadowRoot!.querySelectorAll('[data-testid="cli-add-account-panel"] button')).find(
-      b => b.textContent?.trim() === 'Cancel',
-    ) as HTMLButtonElement
+    const cancelBtn = Array.from(el.shadowRoot!.querySelectorAll('[data-testid="cli-add-account-panel"] button')).find(b => b.textContent?.trim() === 'Cancel') as HTMLButtonElement
     cancelBtn.click()
     await flush()
 
@@ -487,9 +480,7 @@ describe('gn-system-accounts-dialog', () => {
 
     // First reject confirmation
     confirmAccepted = false
-    const firstLogoutBtn = Array.from(el.shadowRoot!.querySelectorAll('[data-testid="cli-account-card"] button')).find(
-      b => b.textContent?.trim() === 'Log out',
-    ) as HTMLButtonElement
+    const firstLogoutBtn = Array.from(el.shadowRoot!.querySelectorAll('[data-testid="cli-account-card"] button')).find(b => b.textContent?.trim() === 'Log out') as HTMLButtonElement
     firstLogoutBtn.click()
     await flush()
 
@@ -708,9 +699,7 @@ describe('gn-system-accounts-dialog', () => {
       capturedDetail = (e as CustomEvent<ImportToProfilesDetail>).detail
     })
 
-    const importBtn = Array.from(el.shadowRoot!.querySelectorAll('[data-testid="cli-account-card"] button')).find(b =>
-      b.textContent?.includes('Import to Profiles & Accounts'),
-    ) as HTMLButtonElement
+    const importBtn = Array.from(el.shadowRoot!.querySelectorAll('[data-testid="cli-account-card"] button')).find(b => b.textContent?.includes('Import to Profiles & Accounts')) as HTMLButtonElement
     expect(importBtn).to.not.be.undefined
     importBtn.click()
 

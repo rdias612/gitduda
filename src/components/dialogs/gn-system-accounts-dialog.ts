@@ -14,14 +14,7 @@ import { customElement, property, state } from 'lit/decorators.js'
 import { showConfirm } from '../../services/dialog.service.ts'
 import { showToast } from '../../services/notification.service.ts'
 import * as systemAccountsService from '../../services/system-accounts.service.ts'
-import type {
-  SystemCliAccount,
-  SystemCliLoginEvent,
-  SystemCliProviderId,
-  SystemCliProviderStatus,
-  SystemGitCredentialEntry,
-  SystemGitCredentialOverview,
-} from '../../services/system-accounts.service.ts'
+import type { SystemCliAccount, SystemCliLoginEvent, SystemCliProviderId, SystemCliProviderStatus, SystemGitCredentialEntry, SystemGitCredentialOverview } from '../../services/system-accounts.service.ts'
 import * as unifiedProfileService from '../../services/unified-profile.service.ts'
 import { repositoryStore } from '../../stores/repository.store.ts'
 import { animationStyles, sharedStyles } from '../../styles/shared-styles.ts'
@@ -964,11 +957,7 @@ export class GnSystemAccountsDialog extends LitElement {
   }
 
   private async handleLogoutAccount(status: SystemCliProviderStatus, account: SystemCliAccount): Promise<void> {
-    const confirmed = await showConfirm(
-      msg('Log out account'),
-      msg(str`Are you sure you want to log out @${account.username} from ${account.host}?`),
-      'warning',
-    )
+    const confirmed = await showConfirm(msg('Log out account'), msg(str`Are you sure you want to log out @${account.username} from ${account.host}?`), 'warning')
     if (!confirmed) return
 
     const key = `${status.info.id}:${account.host}:${account.username}`
@@ -1094,11 +1083,7 @@ export class GnSystemAccountsDialog extends LitElement {
   }
 
   private async handleEraseCredential(entry: SystemGitCredentialEntry): Promise<void> {
-    const confirmed = await showConfirm(
-      msg('Erase credential'),
-      msg(str`Are you sure you want to erase the saved HTTPS credential for ${entry.host}?`),
-      'warning',
-    )
+    const confirmed = await showConfirm(msg('Erase credential'), msg(str`Are you sure you want to erase the saved HTTPS credential for ${entry.host}?`), 'warning')
     if (!confirmed) return
 
     const key = `${entry.protocol}:${entry.host}`
@@ -1202,12 +1187,7 @@ export class GnSystemAccountsDialog extends LitElement {
           </div>
         </div>
 
-        ${
-          this.loginFormError
-            ? html`<div class="status-banner error" role="alert"><span>${this.loginFormError}</span></div>`
-            : nothing
-        }
-
+        ${this.loginFormError ? html`<div class="status-banner error" role="alert"><span>${this.loginFormError}</span></div>` : nothing}
         ${
           this.loginMethod === 'web' && status.info.supportsWebLogin
             ? webLogin
@@ -1228,18 +1208,8 @@ export class GnSystemAccountsDialog extends LitElement {
                               <div class="device-code">${webLogin.oneTimeCode}</div>
                             </div>
                             <div class="card-actions">
-                              <button type="button" class="btn btn-secondary btn-sm" @click=${() => this.handleCopyOneTimeCode(webLogin.oneTimeCode!)}>
-                                ${this.copiedCode ? msg('Copied!') : msg('Copy code')}
-                              </button>
-                              ${
-                                webLogin.verificationUrl
-                                  ? html`
-                                      <button type="button" class="btn btn-primary btn-sm" @click=${() => void openExternalUrl(webLogin.verificationUrl!)}>
-                                        ${msg('Open verification page')}
-                                      </button>
-                                    `
-                                  : nothing
-                              }
+                              <button type="button" class="btn btn-secondary btn-sm" @click=${() => this.handleCopyOneTimeCode(webLogin.oneTimeCode!)}>${this.copiedCode ? msg('Copied!') : msg('Copy code')}</button>
+                              ${webLogin.verificationUrl ? html` <button type="button" class="btn btn-primary btn-sm" @click=${() => void openExternalUrl(webLogin.verificationUrl!)}>${msg('Open verification page')}</button> ` : nothing}
                             </div>
                           </div>
                         `
@@ -1268,9 +1238,7 @@ export class GnSystemAccountsDialog extends LitElement {
                       />
                     </div>
                     <div class="form-actions" style="margin-top: var(--spacing-sm);">
-                      <button type="submit" class="btn btn-primary" ?disabled=${this.tokenSubmitting || !this.loginToken.trim()}>
-                        ${this.tokenSubmitting ? msg('Signing in...') : msg('Sign in with token')}
-                      </button>
+                      <button type="submit" class="btn btn-primary" ?disabled=${this.tokenSubmitting || !this.loginToken.trim()}>${this.tokenSubmitting ? msg('Signing in...') : msg('Sign in with token')}</button>
                     </div>
                   </form>
                 `
@@ -1290,50 +1258,29 @@ export class GnSystemAccountsDialog extends LitElement {
         <div class="card-header">
           <div class="card-title-row">
             <span class="username">@${account.username}</span>
-            ${account.active ? html`<span class="badge success">${msg('Active')}</span>` : nothing}
-            ${account.state === 'invalid' ? html`<span class="badge error">${msg('Invalid')}</span>` : nothing}
+            ${account.active ? html`<span class="badge success">${msg('Active')}</span>` : nothing} ${account.state === 'invalid' ? html`<span class="badge error">${msg('Invalid')}</span>` : nothing}
           </div>
           <div class="card-actions">
             ${
               !account.active && status.info.supportsSwitchActive
-                ? html`
-                    <button type="button" class="btn btn-secondary btn-sm" ?disabled=${isSwitching || isLoggingOut} @click=${() => this.handleSwitchActive(status, account)}>
-                      ${isSwitching ? msg('Switching...') : msg('Set active')}
-                    </button>
-                  `
+                ? html` <button type="button" class="btn btn-secondary btn-sm" ?disabled=${isSwitching || isLoggingOut} @click=${() => this.handleSwitchActive(status, account)}>${isSwitching ? msg('Switching...') : msg('Set active')}</button> `
                 : nothing
             }
             ${
               status.info.integrationType
-                ? html`
-                    <button type="button" class="btn btn-secondary btn-sm" ?disabled=${isSwitching || isLoggingOut} @click=${() => this.handleImportToProfiles(status, account)}>
-                      ${msg('Import to Profiles & Accounts')}
-                    </button>
-                  `
+                ? html` <button type="button" class="btn btn-secondary btn-sm" ?disabled=${isSwitching || isLoggingOut} @click=${() => this.handleImportToProfiles(status, account)}>${msg('Import to Profiles & Accounts')}</button> `
                 : nothing
             }
-            <button type="button" class="btn btn-danger btn-sm" ?disabled=${isSwitching || isLoggingOut} @click=${() => this.handleLogoutAccount(status, account)}>
-              ${isLoggingOut ? msg('Logging out...') : msg('Log out')}
-            </button>
+            <button type="button" class="btn btn-danger btn-sm" ?disabled=${isSwitching || isLoggingOut} @click=${() => this.handleLogoutAccount(status, account)}>${isLoggingOut ? msg('Logging out...') : msg('Log out')}</button>
           </div>
         </div>
 
         <div class="meta-row">
-          ${account.gitProtocol ? html`<span>${msg(str`Protocol: ${account.gitProtocol}`)}</span>` : nothing}
-          ${account.tokenPreview ? html`<span class="badge mono">${account.tokenPreview}</span>` : nothing}
+          ${account.gitProtocol ? html`<span>${msg(str`Protocol: ${account.gitProtocol}`)}</span>` : nothing} ${account.tokenPreview ? html`<span class="badge mono">${account.tokenPreview}</span>` : nothing}
           ${account.tokenSource ? html`<span>${msg(str`Source: ${account.tokenSource}`)}</span>` : nothing}
         </div>
 
-        ${
-          account.scopes.length > 0
-            ? html`
-                <div class="scopes-row">
-                  ${account.scopes.map(scope => html`<span class="scope-tag">${scope}</span>`)}
-                </div>
-              `
-            : nothing
-        }
-
+        ${account.scopes.length > 0 ? html` <div class="scopes-row">${account.scopes.map(scope => html`<span class="scope-tag">${scope}</span>`)}</div> ` : nothing}
         ${
           account.state === 'invalid'
             ? html`
@@ -1359,17 +1306,12 @@ export class GnSystemAccountsDialog extends LitElement {
           ${status.installed && status.version ? html`<span class="badge mono">${status.version}</span>` : nothing}
         </div>
         <div class="toolbar-actions">
-          ${
-            status.installed && canLogin && !isAdding
-              ? html`<button type="button" class="btn btn-primary btn-sm" @click=${() => this.openAddAccountPanel(status)}>${msg('Add account')}</button>`
-              : nothing
-          }
+          ${status.installed && canLogin && !isAdding ? html`<button type="button" class="btn btn-primary btn-sm" @click=${() => this.openAddAccountPanel(status)}>${msg('Add account')}</button>` : nothing}
           <button type="button" class="btn btn-secondary btn-sm" ?disabled=${this.cliLoading} @click=${() => this.loadCliProviders()}>${msg('Refresh')}</button>
         </div>
       </div>
 
       ${status.error ? html`<div class="status-banner warning" role="alert"><span>${status.error}</span></div>` : nothing}
-
       ${
         !status.installed
           ? html`
@@ -1377,18 +1319,8 @@ export class GnSystemAccountsDialog extends LitElement {
                 <strong>${msg(str`${status.info.displayName} (${status.info.cliName}) is not installed.`)}</strong>
                 <span>${msg('Install the CLI on your system to manage its authenticated accounts from Gitduda.')}</span>
                 <div class="info-card-actions">
-                  ${
-                    status.info.installUrl
-                      ? html`
-                          <button type="button" class="btn btn-primary btn-sm" @click=${() => void openExternalUrl(status.info.installUrl)}>
-                            ${msg(str`Install ${status.info.cliName}`)}
-                          </button>
-                        `
-                      : nothing
-                  }
-                  <button type="button" class="btn btn-secondary btn-sm" ?disabled=${this.cliLoading} @click=${() => this.loadCliProviders()}>
-                    ${msg('Check again')}
-                  </button>
+                  ${status.info.installUrl ? html` <button type="button" class="btn btn-primary btn-sm" @click=${() => void openExternalUrl(status.info.installUrl)}>${msg(str`Install ${status.info.cliName}`)}</button> ` : nothing}
+                  <button type="button" class="btn btn-secondary btn-sm" ?disabled=${this.cliLoading} @click=${() => this.loadCliProviders()}>${msg('Check again')}</button>
                 </div>
               </div>
             `
@@ -1399,11 +1331,7 @@ export class GnSystemAccountsDialog extends LitElement {
                   ? html`
                       <div class="empty-state" data-testid="cli-empty-accounts">
                         <p>${msg(str`No authenticated accounts found in ${status.info.cliName}.`)}</p>
-                        ${
-                          canLogin && !isAdding
-                            ? html`<button type="button" class="btn btn-primary btn-sm" @click=${() => this.openAddAccountPanel(status)}>${msg('Add account')}</button>`
-                            : nothing
-                        }
+                        ${canLogin && !isAdding ? html`<button type="button" class="btn btn-primary btn-sm" @click=${() => this.openAddAccountPanel(status)}>${msg('Add account')}</button>` : nothing}
                       </div>
                     `
                   : grouped.map(
@@ -1440,23 +1368,12 @@ export class GnSystemAccountsDialog extends LitElement {
             }
           </div>
           <div class="card-actions">
-            <button type="button" class="btn btn-secondary btn-sm" ?disabled=${isErasing} @click=${() => this.openCredentialEdit(entry)}>
-              ${entry.hasCredential ? msg('Update') : msg('Save')}
-            </button>
-            ${
-              entry.hasCredential
-                ? html`
-                    <button type="button" class="btn btn-danger btn-sm" ?disabled=${isErasing} @click=${() => this.handleEraseCredential(entry)}>
-                      ${isErasing ? msg('Erasing...') : msg('Erase')}
-                    </button>
-                  `
-                : nothing
-            }
+            <button type="button" class="btn btn-secondary btn-sm" ?disabled=${isErasing} @click=${() => this.openCredentialEdit(entry)}>${entry.hasCredential ? msg('Update') : msg('Save')}</button>
+            ${entry.hasCredential ? html` <button type="button" class="btn btn-danger btn-sm" ?disabled=${isErasing} @click=${() => this.handleEraseCredential(entry)}>${isErasing ? msg('Erasing...') : msg('Erase')}</button> ` : nothing}
           </div>
         </div>
 
         ${entry.error ? html`<div class="status-banner error" role="alert"><span>${entry.error}</span></div>` : nothing}
-
         ${
           isEditing
             ? html`
@@ -1505,10 +1422,7 @@ export class GnSystemAccountsDialog extends LitElement {
 
   private renderHttpsTab() {
     const overview = this.httpsOverview
-    const extraCustomEntry =
-      this.customHostEntry && !overview?.entries.some(entry => entry.host === this.customHostEntry!.host && entry.protocol === this.customHostEntry!.protocol)
-        ? this.customHostEntry
-        : null
+    const extraCustomEntry = this.customHostEntry && !overview?.entries.some(entry => entry.host === this.customHostEntry!.host && entry.protocol === this.customHostEntry!.protocol) ? this.customHostEntry : null
 
     return html`
       <div class="section-toolbar">
@@ -1530,28 +1444,18 @@ export class GnSystemAccountsDialog extends LitElement {
             `
           : nothing
       }
-
       ${this.httpsError ? html`<div class="status-banner error" role="alert"><span>${this.httpsError}</span></div>` : nothing}
-
       ${
         overview
           ? html`
               <div class="overview-box" data-testid="https-overview">
                 <div class="overview-row">
                   <strong>${msg('Credential helpers:')}</strong>
-                  ${
-                    overview.configuredHelpers.length > 0
-                      ? overview.configuredHelpers.map(helper => html`<span class="badge mono">${helper}</span>`)
-                      : html`<span>${msg('None configured')}</span>`
-                  }
+                  ${overview.configuredHelpers.length > 0 ? overview.configuredHelpers.map(helper => html`<span class="badge mono">${helper}</span>`) : html`<span>${msg('None configured')}</span>`}
                 </div>
                 <div class="overview-row">
                   <strong>${msg('Git Credential Manager:')}</strong>
-                  ${
-                    overview.gcmAvailable
-                      ? html`<span class="badge success">${overview.gcmVersion ? msg(str`Available (${overview.gcmVersion})`) : msg('Available')}</span>`
-                      : html`<span class="badge">${msg('Not detected')}</span>`
-                  }
+                  ${overview.gcmAvailable ? html`<span class="badge success">${overview.gcmVersion ? msg(str`Available (${overview.gcmVersion})`) : msg('Available')}</span>` : html`<span class="badge">${msg('Not detected')}</span>`}
                 </div>
               </div>
 
@@ -1568,17 +1472,12 @@ export class GnSystemAccountsDialog extends LitElement {
                       this.customHostInput = (e.target as HTMLInputElement).value
                     }}
                   />
-                  <button type="submit" class="btn btn-secondary btn-sm" ?disabled=${this.customHostLoading}>
-                    ${this.customHostLoading ? msg('Inspecting...') : msg('Inspect')}
-                  </button>
+                  <button type="submit" class="btn btn-secondary btn-sm" ?disabled=${this.customHostLoading}>${this.customHostLoading ? msg('Inspecting...') : msg('Inspect')}</button>
                 </div>
-                ${this.customHostError ? html`<div class="status-banner error" role="alert"><span>${this.customHostError}</span></div>` : nothing}
-                ${extraCustomEntry ? this.renderCredentialCard(extraCustomEntry) : nothing}
+                ${this.customHostError ? html`<div class="status-banner error" role="alert"><span>${this.customHostError}</span></div>` : nothing} ${extraCustomEntry ? this.renderCredentialCard(extraCustomEntry) : nothing}
               </form>
 
-              <div class="credential-list">
-                ${overview.entries.map(entry => this.renderCredentialCard(entry))}
-              </div>
+              <div class="credential-list">${overview.entries.map(entry => this.renderCredentialCard(entry))}</div>
             `
           : nothing
       }

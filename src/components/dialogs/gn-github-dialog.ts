@@ -992,14 +992,7 @@ export class GnGitHubDialog extends GnProviderDialogBase<DetectedGitHubRepo, Git
         this.detectedRepo = result.data
         // SAFETY: IPC calls are batched with Promise.all to avoid N+1 sequential calls.
         if (loadData && !this.isAddingAccount && this.connectionStatus?.connected) {
-          await Promise.all([
-            this.loadPullRequests(),
-            this.loadWorkflowRuns(),
-            this.loadIssues(),
-            this.loadLabels(),
-            this.loadReleases(),
-            this.loadRepositoryBranches(),
-          ])
+          await Promise.all([this.loadPullRequests(), this.loadWorkflowRuns(), this.loadIssues(), this.loadLabels(), this.loadReleases(), this.loadRepositoryBranches()])
         }
       } else {
         this.detectedRepo = null
@@ -2206,7 +2199,9 @@ export class GnGitHubDialog extends GnProviderDialogBase<DetectedGitHubRepo, Git
               void this.loadRepositoryBranches()
             }
           }}
-        >+ New PR</button>
+        >
+          + New PR
+        </button>
       </div>
 
       ${this.isLoading ? html`<div class="loading">Loading pull requests...</div>` : ''}

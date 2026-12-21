@@ -695,7 +695,14 @@ export class GnWorktreeList extends LitElement {
     const busy = this.operationInProgress
 
     return html`
-      <div class="context-menu" role="menu" aria-label="Worktree actions" style="left: ${this.contextMenu.x}px; top: ${this.contextMenu.y}px" @click=${(e: Event) => e.stopPropagation()} @keydown=${(e: KeyboardEvent) => this.handleContextMenuKeydown(e)}>
+      <div
+        class="context-menu"
+        role="menu"
+        aria-label="Worktree actions"
+        style="left: ${this.contextMenu.x}px; top: ${this.contextMenu.y}px"
+        @click=${(e: Event) => e.stopPropagation()}
+        @keydown=${(e: KeyboardEvent) => this.handleContextMenuKeydown(e)}
+      >
         ${
           !isCurrent
             ? html`
