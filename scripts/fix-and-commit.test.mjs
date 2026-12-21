@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { parseArgs, runFixAndCommit } from './fix-and-commit.mjs'
+import { parseArgs, resolveExecutable, runFixAndCommit } from './fix-and-commit.mjs'
 
 const root = join(import.meta.dirname, '..')
 const packageJson = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -34,6 +34,12 @@ test('parseArgs parses modes and --commit flag', () => {
   assert.throws(() => parseArgs([]), /Uso:/)
   assert.throws(() => parseArgs(['unknown']), /Uso:/)
   assert.throws(() => parseArgs(['lint', '--bad']), /Uso:/)
+})
+
+test('resolveExecutable uses Windows command extensions', () => {
+  assert.equal(resolveExecutable('npm', 'win32'), 'npm.cmd')
+  assert.equal(resolveExecutable('cargo', 'win32'), 'cargo.exe')
+  assert.equal(resolveExecutable('npm', 'linux'), 'npm')
 })
 
 test('package.json wires lint:fix, format, and lint:format:commit scripts', () => {

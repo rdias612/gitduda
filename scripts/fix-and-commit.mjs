@@ -84,8 +84,21 @@ function runBin(cwd, binRelativePath, args) {
   execFileSync(process.execPath, [binPath, ...args], { cwd, stdio: 'inherit' })
 }
 
+export function resolveExecutable(command, platform = process.platform) {
+  if (platform !== 'win32') {
+    return command
+  }
+  if (command === 'npm') {
+    return 'npm.cmd'
+  }
+  if (command === 'cargo') {
+    return 'cargo.exe'
+  }
+  return command
+}
+
 function runCommand(cwd, command, args) {
-  execFileSync(command, args, { cwd, stdio: 'inherit' })
+  execFileSync(resolveExecutable(command), args, { cwd, stdio: 'inherit' })
 }
 
 /**
