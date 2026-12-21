@@ -98,7 +98,12 @@ export function resolveExecutable(command, platform = process.platform) {
 }
 
 function runCommand(cwd, command, args) {
-  execFileSync(resolveExecutable(command), args, { cwd, stdio: 'inherit' })
+  const executable = resolveExecutable(command)
+  const options = { cwd, stdio: 'inherit' }
+  if (process.platform === 'win32' && executable.endsWith('.cmd')) {
+    options.shell = true
+  }
+  execFileSync(executable, args, options)
 }
 
 /**
