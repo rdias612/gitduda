@@ -39,8 +39,9 @@ test('navigates the menus by keyboard and follows repository availability', asyn
   await page.keyboard.press('F10')
   await expect(titleBar.getByRole('menuitem', { name: 'Open Repository' })).toBeFocused()
   await page.keyboard.press('ArrowRight')
-  await expect(gitMenu.getByRole('menuitem')).toHaveText(['Configuration', 'SSH Key Management', 'Repository Authentication', 'Profiles & Accounts'])
+  await expect(gitMenu.getByRole('menuitem')).toHaveText(['Configuration', 'System Git Accounts', 'SSH Key Management', 'Repository Authentication', 'Profiles & Accounts'])
   await expect(gitMenu.getByRole('menuitem', { name: 'Configuration', exact: true })).toBeEnabled()
+  await expect(gitMenu.getByRole('menuitem', { name: 'System Git Accounts', exact: true })).toBeEnabled()
   await expect(gitMenu.getByRole('menuitem', { name: 'SSH Key Management', exact: true })).toBeEnabled()
   await expect(gitMenu.getByRole('menuitem', { name: 'Repository Authentication', exact: true })).toBeEnabled()
   await expect(gitMenu.getByRole('menuitem', { name: 'Profiles & Accounts', exact: true })).toBeEnabled()
@@ -73,17 +74,26 @@ test('Open menu exposes Workspaces without a repository and omits Close Window',
   await expect(page.locator('gn-workspace-manager-dialog[open]')).toBeVisible()
 })
 
-test('Git menu exposes all 4 auth and configuration items enabled without a repository and opens each dialog', async ({ page }) => {
+test('Git menu exposes all 5 auth and configuration items enabled without a repository and opens each dialog', async ({ page }) => {
   const titleBar = page.locator('gn-title-bar')
   const menubar = titleBar.getByRole('menubar')
   const gitMenu = titleBar.getByRole('menu', { name: 'Git' })
 
+  await injectCommandMock(page, {
+    list_system_cli_providers: [],
+    get_system_git_credential_overview: { configuredHelpers: [], gcmAvailable: false, gcmVersion: null, entries: [] },
+  })
   await menubar.getByRole('menuitem', { name: 'Git', exact: true }).click()
   await expect(gitMenu).toBeVisible()
-  await expect(gitMenu.getByRole('menuitem')).toHaveText(['Configuration', 'SSH Key Management', 'Repository Authentication', 'Profiles & Accounts'])
+  await expect(gitMenu.getByRole('menuitem')).toHaveText(['Configuration', 'System Git Accounts', 'SSH Key Management', 'Repository Authentication', 'Profiles & Accounts'])
 
   await gitMenu.getByRole('menuitem', { name: 'Configuration', exact: true }).click()
   await expect(page.locator('gn-config-dialog[scope="global"] gn-modal[open]')).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  await menubar.getByRole('menuitem', { name: 'Git', exact: true }).click()
+  await gitMenu.getByRole('menuitem', { name: 'System Git Accounts', exact: true }).click()
+  await expect(page.locator('gn-system-accounts-dialog gn-modal[open]')).toBeVisible()
   await page.keyboard.press('Escape')
 
   await menubar.getByRole('menuitem', { name: 'Git', exact: true }).click()

@@ -156,14 +156,14 @@ test.describe('Workspace Manager - Open Workspace button', () => {
   }
 
   test('opening a workspace replaces unrelated tabs with the workspace repositories', async ({ page }) => {
-    const repository = { ...defaultMockData.repository, path: '/work/gitduda', name: 'gitduda' }
+    const repository = { ...defaultMockData.repository, path: '/work/unrelated', name: 'unrelated' }
     await setupOpenRepository(page, { repository, workspaces })
 
     await openWorkspaceFromDialog(page, 'Projetos pessoas')
 
     const toolbar = page.locator('gn-toolbar')
     await expect(toolbar.locator('.tab-name')).toHaveText(['gitduda', 'sudoku', 'racha'])
-    // No shared tab with the startup repo: the last opened repo is active
+    // The startup repository is not in the workspace: the last opened repo is active
     await expect(toolbar.locator('.tab.active')).toHaveAttribute('title', '/work/racha')
   })
 

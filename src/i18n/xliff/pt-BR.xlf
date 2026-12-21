@@ -3349,6 +3349,86 @@ Excluir esta chave limpará automaticamente essas referências de chave SSH dos 
   <source>Number of branches the "Show Latest" action in the graph keeps visible. Changing it does not change what the graph currently shows.</source>
   <target>Número de branches que a ação "Mostrar recentes" mantém visíveis no grafo. Alterar esse valor não muda o que o grafo mostra atualmente.</target>
 </trans-unit>
+<trans-unit id="s4e4bf859a9914e0f">
+  <source>Conflict</source>
+  <target>Conflito</target>
+</trans-unit>
+<trans-unit id="s6b6be52b94e084e2">
+  <source>1 file</source>
+  <target>1 arquivo</target>
+</trans-unit>
+<trans-unit id="s3387292fb77bd39a">
+  <source><x id="0" equiv-text="${fileCount}"/> files</source>
+  <target><x id="0" equiv-text="${fileCount}"/> arquivos</target>
+</trans-unit>
+<trans-unit id="s7ecb73d61bf64cd9">
+  <source>No file changes</source>
+  <target>Nenhuma alteração de arquivo</target>
+</trans-unit>
+<trans-unit id="sad0df4433a6aac0d">
+  <source>Loading rebase preview...</source>
+  <target>Carregando prévia do rebase...</target>
+</trans-unit>
+<trans-unit id="sd382b199bfead3eb">
+  <source>Could not load rebase preview.</source>
+  <target>Não foi possível carregar a prévia do rebase.</target>
+</trans-unit>
+<trans-unit id="s71df9718d1fcaa9e">
+  <source>You can cancel or continue with the rebase anyway.</source>
+  <target>Você pode cancelar ou continuar com o rebase mesmo assim.</target>
+</trans-unit>
+<trans-unit id="s0b46df2b46cf7032">
+  <source>No commits to replay onto the target branch.</source>
+  <target>Nenhum commit para reaplicar na branch de destino.</target>
+</trans-unit>
+<trans-unit id="sbc12f8ac5ca095c4">
+  <source>Files changed</source>
+  <target>Arquivos alterados</target>
+</trans-unit>
+<trans-unit id="sb2d79fd87f06fa9b">
+  <source>1 unique file changed</source>
+  <target>1 arquivo exclusivo alterado</target>
+</trans-unit>
+<trans-unit id="sf2e3e5baa4242223">
+  <source><x id="0" equiv-text="${this.data.uniqueFiles.length}"/> unique files changed</source>
+  <target><x id="0" equiv-text="${this.data.uniqueFiles.length}"/> arquivos exclusivos alterados</target>
+</trans-unit>
+<trans-unit id="s63271b2d8993191f">
+  <source>Rebase Branch</source>
+  <target>Rebasear branch</target>
+</trans-unit>
+<trans-unit id="s60e8e5b7cccbe495">
+  <source>Rebase</source>
+  <target>Rebase</target>
+</trans-unit>
+<trans-unit id="s06dbc8b46aaa21f9">
+  <source>onto</source>
+  <target>sobre</target>
+</trans-unit>
+<trans-unit id="s59a658624bfb7964">
+  <source>This action will rewrite commit history on the rebased branch.</source>
+  <target>Esta ação reescreverá o histórico de commits na branch rebased.</target>
+</trans-unit>
+<trans-unit id="se7fadeb0328f457b">
+  <source>"<x id="0" equiv-text="${baseRef}"/>" will be checked out before rebasing. Preview of commits and conflicts is unavailable before switching branches.</source>
+  <target>"<x id="0" equiv-text="${baseRef}"/>" sofrerá checkout antes do rebase. A prévia de commits e conflitos não está disponível antes de trocar de branch.</target>
+</trans-unit>
+<trans-unit id="sc4e07e13208dc4a9">
+  <source>Predicted conflicts in 1 commit</source>
+  <target>Conflitos previstos em 1 commit</target>
+</trans-unit>
+<trans-unit id="safd5335342347563">
+  <source>Predicted conflicts in <x id="0" equiv-text="${conflictingCommits}"/> commits</source>
+  <target>Conflitos previstos em <x id="0" equiv-text="${conflictingCommits}"/> commits</target>
+</trans-unit>
+<trans-unit id="s9ce5ea81592dd72d">
+  <source>This range includes 1 merge commit, which may be flattened or require manual resolution.</source>
+  <target>Este intervalo inclui 1 commit de merge, que pode ser achatado ou exigir resolução manual.</target>
+</trans-unit>
+<trans-unit id="s2601821f01f2d787">
+  <source>This range includes <x id="0" equiv-text="${mergeCount}"/> merge commits, which may be flattened or require manual resolution.</source>
+  <target>Este intervalo inclui <x id="0" equiv-text="${mergeCount}"/> commits de merge, que podem ser achatados ou exigir resolução manual.</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

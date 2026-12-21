@@ -149,7 +149,7 @@ test.describe('Repository Tabs - multiple repos', () => {
   })
 })
 
-test('the toolbar previews a workspace and opens only the clicked repository', async ({ page }) => {
+test('the toolbar loads a workspace in the background and opens the chosen repository', async ({ page }) => {
   const workspaceRepo = {
     path: '/tmp/client-api',
     name: 'client-api',
@@ -204,19 +204,23 @@ test('the toolbar previews a workspace and opens only the clicked repository', a
   await workspaceColumn.getByRole('button', { name: 'Empty', exact: true }).click()
   await expect(trigger).toHaveAttribute('aria-expanded', 'true')
   await expect(page.getByRole('group', { name: 'Empty', exact: true })).toContainText('No repositories in this workspace')
+  await expect(trigger).toHaveText('Empty')
 
-  // Clicking a workspace only previews its repositories
+  // Clicking a workspace loads it in the background while the popup stays open
   await workspaceButton.click()
   await expect(trigger).toHaveAttribute('aria-expanded', 'true')
   const previewColumn = page.getByRole('group', { name: 'Client', exact: true })
   const previewedRepo = previewColumn.getByRole('button', { name: /client-api/ })
   await expect(previewedRepo).toBeVisible()
+  await expect(trigger).toHaveText('Client')
+  await expect(page.locator('gn-toolbar .tab.active')).toHaveAttribute('title', workspaceRepo.path)
 
-  // Clicking a previewed repository opens ONLY that repository
+  // Clicking a repository of the loaded workspace activates it and closes the popup
   await previewedRepo.click()
 
   await expect(page.locator('gn-toolbar .tab-list-menu')).toHaveCount(0)
   await expect(page.locator('gn-toolbar .tab.active')).toHaveAttribute('title', workspaceRepo.path)
+  await expect(page.locator('gn-toolbar .tab-name')).toHaveText(['client-api'])
   expect(await findCommand(page, 'open_repository')).toEqual([expect.objectContaining({ args: { path: workspaceRepo.path } })])
   await waitForCommand(page, 'update_workspace_last_opened')
 
@@ -226,8 +230,8 @@ test('the toolbar previews a workspace and opens only the clicked repository', a
   await trigger.click()
   await expect(workspaceButton).toHaveAttribute('aria-current', 'true')
   await expect(repoColumn.getByRole('button', { name: /client-api/ })).toHaveAttribute('aria-current', 'true')
-  await initialRepo.click()
-  await expect(page.locator('gn-toolbar .tab.active')).toHaveAttribute('title', '/tmp/test-repo')
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
 
   await trigger.press('Enter')
   await page.keyboard.press('Escape')
@@ -235,7 +239,7 @@ test('the toolbar previews a workspace and opens only the clicked repository', a
   await expect(trigger).toHaveAttribute('aria-expanded', 'false')
 })
 
-test('selecting workspace repositories one by one keeps unrelated tabs open', async ({ page }) => {
+test('loading workspaces replaces unrelated tabs and selecting a repository activates it', async ({ page }) => {
   const mobile = ['bus-jam', 'sudoku', 'gate_runner']
   const personal = ['gitduda', 'sudoku', 'racha']
   const workspaces = [
@@ -271,23 +275,24 @@ test('selecting workspace repositories one by one keeps unrelated tabs open', as
   const workspacesColumn = page.getByRole('group', { name: 'Workspaces', exact: true })
   const toolbar = page.locator('gn-toolbar')
 
-  async function previewAndOpen(workspaceName: string, repoName: string): Promise<void> {
+  async function loadWorkspaceAndSelect(workspaceName: string, repoName: string, expectedTabs: string[]): Promise<void> {
     await trigger.click()
     await workspacesColumn.getByRole('button', { name: workspaceName, exact: true }).click()
+    // The click loads the workspace behind without closing the popup
+    await expect(page.getByRole('region', { name: 'Switch workspace or repository' })).toBeVisible()
+    await expect(toolbar.locator('.tab-name')).toHaveText(expectedTabs)
+    await expect(trigger).toHaveText(workspaceName)
     const previewColumn = page.getByRole('group', { name: workspaceName, exact: true })
-    await previewColumn.getByRole('button', { name: repoName, exact: true }).click()
+    await previewColumn.getByRole('button', { name: new RegExp(repoName) }).click()
+    await expect(page.locator('gn-toolbar .tab-list-menu')).toHaveCount(0)
   }
 
-  await previewAndOpen('Projetos pessoas', 'sudoku')
+  await loadWorkspaceAndSelect('Projetos pessoas', 'sudoku', personal)
   await expect(toolbar.locator('.tab.active')).toHaveAttribute('title', '/work/sudoku')
-  // The previously open, unrelated startup tab survives the selection
-  await expect(toolbar.locator('.tab[title="/tmp/test-repo"]')).toHaveCount(1)
 
-  await previewAndOpen('Jogos Mobile', 'gate_runner')
+  await loadWorkspaceAndSelect('Jogos Mobile', 'gate_runner', mobile)
   await expect(toolbar.locator('.tab.active')).toHaveAttribute('title', '/work/gate_runner')
-
-  // Nothing was replaced: every opened tab remains
-  await expect(toolbar.locator('.tab-name')).toHaveText(['test-repo', 'sudoku', 'gate_runner'])
+  await expect(toolbar.locator('.tab-name')).toHaveText(mobile)
   await expect(trigger).toHaveText('Jogos Mobile')
 })
 
@@ -310,14 +315,16 @@ test('long workspaces and repositories lists scroll independently', async ({ pag
   }
 
   const label = 'Switch workspace or repository'
-  await page.getByRole('button', { name: label }).click()
+  const trigger = page.getByRole('button', { name: label })
+  await trigger.click()
   const menu = page.getByRole('region', { name: label })
-  const workspaces = menu.getByRole('group', { name: 'Workspaces', exact: true })
-  const repos = menu.getByRole('group', { name: 'Open repositories' })
+  const columns = menu.locator('.tab-list-column')
+  const workspaces = columns.nth(0)
+  const repos = columns.nth(1)
   const workspaceList = workspaces.locator('.tab-list-entries')
   const repoList = repos.locator('.tab-list-entries')
-  const workspaceHeading = workspaces.getByRole('heading')
-  const repoHeading = repos.getByRole('heading')
+  const workspaceHeading = workspaces.locator('#tab-list-workspaces')
+  const repoHeading = repos.locator('#tab-list-repositories')
   const workspaceHeadingTop = (await workspaceHeading.boundingBox())!.y
   const repoHeadingTop = (await repoHeading.boundingBox())!.y
   expect((await menu.boundingBox())!.height).toBeLessThanOrEqual(300)
@@ -328,14 +335,28 @@ test('long workspaces and repositories lists scroll independently', async ({ pag
   expect(await repoList.evaluate(el => el.scrollTop)).toBe(0)
   expect((await workspaceHeading.boundingBox())!.y).toBe(workspaceHeadingTop)
 
-  const workspaceScroll = await workspaceList.evaluate(el => el.scrollTop)
-  await repoList.hover()
+  // Hovering a workspace previews it; reopen the popup to restore the open repositories list
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await trigger.click()
+  const reopenedMenu = page.getByRole('region', { name: label })
+  const reopenedColumns = reopenedMenu.locator('.tab-list-column')
+  const reopenedWorkspaceList = reopenedColumns.nth(0).locator('.tab-list-entries')
+  const reopenedRepoList = reopenedColumns.nth(1).locator('.tab-list-entries')
+  const reopenedWorkspaceHeading = reopenedColumns.nth(0).locator('#tab-list-workspaces')
+  const reopenedRepoHeading = reopenedColumns.nth(1).locator('#tab-list-repositories')
+  const workspaceScroll = await reopenedWorkspaceList.evaluate(el => el.scrollTop)
+  await reopenedRepoList.hover()
   await page.mouse.wheel(0, 1000)
-  await expect.poll(() => repoList.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
-  expect(await workspaceList.evaluate(el => el.scrollTop)).toBe(workspaceScroll)
-  expect((await repoHeading.boundingBox())!.y).toBe(repoHeadingTop)
+  await expect.poll(() => reopenedRepoList.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  expect(await reopenedWorkspaceList.evaluate(el => el.scrollTop)).toBe(workspaceScroll)
+  expect((await reopenedWorkspaceHeading.boundingBox())!.y).toBe(workspaceHeadingTop)
+  expect((await reopenedRepoHeading.boundingBox())!.y).toBe(repoHeadingTop)
 
-  await repos.getByRole('button', { name: /repo-24/ }).click()
+  await reopenedColumns
+    .nth(1)
+    .getByRole('button', { name: /repo-24/ })
+    .click()
   await expect(page.locator('gn-toolbar .tab.active')).toHaveAttribute('title', '/tmp/repo-24')
 })
 

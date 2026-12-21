@@ -22,6 +22,7 @@ call site is here, and nothing else in `src/` has one.
 - `src/components/panels/gn-diff-view.ts` — accessible labels of the diff toolbar buttons.
 - `src/components/panels/gn-file-history.ts` — the close button's accessible label.
 - `src/components/dialogs/gn-modal.ts` — modal back and close accessible labels.
+- `src/components/dialogs/gn-rebase-confirm-dialog.ts` — the rebase confirmation modal title, branch flow, warnings, commit and file preview states, conflict counts and accessible labels.
 - `src/components/dialogs/gn-repo-auth-dialog.ts` — repository authentication and SSH inspector, controls, conversion previews, status messages, and accessible labels.
 - `src/components/dialogs/gn-settings-dialog.ts` — everything the dialog
   renders (section titles, setting names and descriptions, options, buttons,

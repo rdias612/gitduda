@@ -272,6 +272,9 @@ describe('gn-branch-list merge preview', () => {
 
   it('does not preview an alt-drag rebase', async () => {
     const el = await createComponent()
+    el.addEventListener('request-rebase-confirm', event => {
+      ;(event as CustomEvent<{ resolve: (confirmed: boolean) => void }>).detail.resolve(false)
+    })
     mockInvoke = (command, args) => {
       if (command === 'checkout_with_autostash') {
         return Promise.resolve({ success: true, stashed: false, message: '' })
