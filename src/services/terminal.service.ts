@@ -11,10 +11,14 @@
  * shell outlives the repository it was opened for.
  */
 
+import { msg } from '@lit/localize'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import { repositoryStore } from '../stores/repository.store.ts'
+import { settingsStore } from '../stores/settings.store.ts'
+import type { TerminalShell } from '../types/api.types.ts'
+import { getPlatform, type Platform } from '../utils/platform.ts'
 import { copyToClipboard } from './git/ai-workspace.ts'
 import { showToast } from './notification.service.ts'
 import { invokeCommand } from './tauri-api.ts'
@@ -26,6 +30,16 @@ export interface PtySessionInfo {
   id: number
   cwd: string
   program: string
+  /**
+   * Shell preference this session was started from. Undefined for an explicit
+   * `command` and on systems that always start the login shell.
+   */
+  requestedShell?: TerminalShell
+  /**
+   * Shell that is actually running. Undefined whenever `requestedShell` is;
+   * differs from it when the preferred shell is not available.
+   */
+  shell?: TerminalShell
   pid: number | null
   cols: number
   rows: number
@@ -69,6 +83,10 @@ export interface CreateTerminalOptions {
   label?: string
   /** Program and arguments to run instead of the user's shell. */
   command?: string[]
+  /** Start the shell chosen in Settings instead of the platform default; only for interactive user terminals. */
+  useShellSetting?: boolean
+  /** Explicit shell preference, taking precedence over the setting; ignored when `command` is given (used by agent sessions to pin cmd). */
+  shell?: TerminalShell
   /** Extra environment variables for the session. */
   env?: Record<string, string>
 }
@@ -212,6 +230,14 @@ function markExited(session: TerminalSession, exitCode: number | null): void {
   notify()
 }
 
+function shellFallbackNotice(requested: TerminalShell, launched: TerminalShell): string | null {
+  if (requested === launched) return null
+  if (requested === 'wsl') {
+    return msg('WSL is not available on this machine, so this terminal opened another shell instead. Install WSL or choose another shell in the Behavior settings.')
+  }
+  return msg('PowerShell was not found on this machine, so this terminal runs the Command Prompt instead.')
+}
+
 /** Start listening for backend PTY events. Idempotent. */
 export async function startTerminalEvents(): Promise<void> {
   ensureRepoWatch()
@@ -254,6 +280,15 @@ function labelFor(cwd: string, repoPath: string): string {
   const base = cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd
   const count = sessions.filter(s => s.repoPath === repoPath).length + 1
   return count > 1 ? `${base} (${count})` : base
+}
+
+/**
+ * Shell preference sent with a user terminal. The "Terminal Shell" setting
+ * is Windows-only; elsewhere nothing is sent, so the backend payload is
+ * exactly what it was before the setting existed.
+ */
+export function shellPreference(shell: TerminalShell, platform: Platform = getPlatform()): TerminalShell | undefined {
+  return platform === 'windows' ? shell : undefined
 }
 
 /**
@@ -304,12 +339,15 @@ export async function createTerminalSession(options: CreateTerminalOptions): Pro
     void invokeCommand<void>('pty_write', { id: session.ptyId, data })
   })
 
+  const shell = options.command === undefined ? (options.shell ?? (options.useShellSetting ? shellPreference(settingsStore.getState().terminalShell) : undefined)) : undefined
+
   const result = await invokeCommand<PtySessionInfo>('pty_spawn', {
     options: {
       cwd,
       cols: term.cols,
       rows: term.rows,
       command: options.command,
+      shell,
       env: options.env,
     },
   })
@@ -333,6 +371,13 @@ export async function createTerminalSession(options: CreateTerminalOptions): Pro
   session.ptyId = result.data.id
   session.program = result.data.program
   session.status = 'running'
+
+  if (result.data.requestedShell && result.data.shell) {
+    const notice = shellFallbackNotice(result.data.requestedShell, result.data.shell)
+    if (notice) {
+      term.write(`\x1b[2m${notice}\x1b[0m\r\n`)
+    }
+  }
 
   const queued = pendingOutput.get(session.ptyId)
   if (queued) {

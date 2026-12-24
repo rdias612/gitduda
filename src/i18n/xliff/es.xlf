@@ -3349,6 +3349,94 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
   <source>Number of branches the "Show Latest" action in the graph keeps visible. Changing it does not change what the graph currently shows.</source>
   <target>Número de ramas que la acción «Mostrar recientes» mantiene visibles en el grafo. Cambiarlo no cambia lo que el grafo muestra actualmente.</target>
 </trans-unit>
+<trans-unit id="s4e4bf859a9914e0f">
+  <source>Conflict</source>
+  <target>Conflicto</target>
+</trans-unit>
+<trans-unit id="s6b6be52b94e084e2">
+  <source>1 file</source>
+  <target>1 archivo</target>
+</trans-unit>
+<trans-unit id="s3387292fb77bd39a">
+  <source><x id="0" equiv-text="${fileCount}"/> files</source>
+  <target><x id="0" equiv-text="${fileCount}"/> archivos</target>
+</trans-unit>
+<trans-unit id="s7ecb73d61bf64cd9">
+  <source>No file changes</source>
+  <target>Sin cambios en archivos</target>
+</trans-unit>
+<trans-unit id="sad0df4433a6aac0d">
+  <source>Loading rebase preview...</source>
+  <target>Cargando vista previa del rebase...</target>
+</trans-unit>
+<trans-unit id="sd382b199bfead3eb">
+  <source>Could not load rebase preview.</source>
+  <target>No se pudo cargar la vista previa del rebase.</target>
+</trans-unit>
+<trans-unit id="s71df9718d1fcaa9e">
+  <source>You can cancel or continue with the rebase anyway.</source>
+  <target>Puedes cancelar o continuar con el rebase de todos modos.</target>
+</trans-unit>
+<trans-unit id="s0b46df2b46cf7032">
+  <source>No commits to replay onto the target branch.</source>
+  <target>No hay commits para reaplicar sobre la rama de destino.</target>
+</trans-unit>
+<trans-unit id="sbc12f8ac5ca095c4">
+  <source>Files changed</source>
+  <target>Archivos modificados</target>
+</trans-unit>
+<trans-unit id="sb2d79fd87f06fa9b">
+  <source>1 unique file changed</source>
+  <target>1 archivo único modificado</target>
+</trans-unit>
+<trans-unit id="sf2e3e5baa4242223">
+  <source><x id="0" equiv-text="${this.data.uniqueFiles.length}"/> unique files changed</source>
+  <target><x id="0" equiv-text="${this.data.uniqueFiles.length}"/> archivos únicos modificados</target>
+</trans-unit>
+<trans-unit id="s63271b2d8993191f">
+  <source>Rebase Branch</source>
+  <target>Hacer rebase de la rama</target>
+</trans-unit>
+<trans-unit id="s60e8e5b7cccbe495">
+  <source>Rebase</source>
+  <target>Rebase</target>
+</trans-unit>
+<trans-unit id="s06dbc8b46aaa21f9">
+  <source>onto</source>
+  <target>sobre</target>
+</trans-unit>
+<trans-unit id="s59a658624bfb7964">
+  <source>This action will rewrite commit history on the rebased branch.</source>
+  <target>Esta acción reescribirá el historial de commits en la rama con rebase.</target>
+</trans-unit>
+<trans-unit id="se7fadeb0328f457b">
+  <source>"<x id="0" equiv-text="${baseRef}"/>" will be checked out before rebasing. Preview of commits and conflicts is unavailable before switching branches.</source>
+  <target>Se hará checkout de «<x id="0" equiv-text="${baseRef}"/>» antes del rebase. La vista previa de commits y conflictos no está disponible antes de cambiar de rama.</target>
+</trans-unit>
+<trans-unit id="sc4e07e13208dc4a9">
+  <source>Predicted conflicts in 1 commit</source>
+  <target>Conflictos previstos en 1 commit</target>
+</trans-unit>
+<trans-unit id="safd5335342347563">
+  <source>Predicted conflicts in <x id="0" equiv-text="${conflictingCommits}"/> commits</source>
+  <target>Conflictos previstos en <x id="0" equiv-text="${conflictingCommits}"/> commits</target>
+</trans-unit>
+<trans-unit id="s9ce5ea81592dd72d">
+  <source>This range includes 1 merge commit, which may be flattened or require manual resolution.</source>
+  <target>Este rango incluye 1 commit de fusión, que podría aplanarse o requerir resolución manual.</target>
+</trans-unit>
+<trans-unit id="s2601821f01f2d787">
+  <source>This range includes <x id="0" equiv-text="${mergeCount}"/> merge commits, which may be flattened or require manual resolution.</source>
+  <target>Este rango incluye <x id="0" equiv-text="${mergeCount}"/> commits de fusión, que podrían aplanarse o requerir resolución manual.</target>
+</trans-unit>
+<trans-unit id="s1eab64dedcbd1a34">
+  <source>WSL is not available on this machine, so this terminal opened another shell instead. Install WSL or choose another shell in the Behavior settings.</source>
+  <target>WSL no está disponible en este equipo, así que este terminal abrió otro shell. Instala WSL o elige otro shell en los ajustes de Comportamiento.</target>
+</trans-unit>
+<trans-unit id="s08d69b1c18a46916">
+  <source>PowerShell was not found on this machine, so this terminal runs the Command Prompt instead.</source>
+  <target>No se encontró PowerShell en este equipo, así que este terminal usa el Símbolo del sistema.</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

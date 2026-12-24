@@ -578,6 +578,13 @@ export interface GetDiffCommand {
 export type DiffWhitespaceMode = 'all' | 'change' | 'eol' | 'none'
 
 /**
+ * Shell a terminal starts when the user asked for no explicit command.
+ * Mirrors the backend's `TerminalShell`; only honoured on Windows, where the
+ * platform default (cmd.exe) cannot run `.ps1` scripts.
+ */
+export type TerminalShell = 'powershell' | 'cmd' | 'wsl'
+
+/**
  * Advanced diff options command - supports whitespace handling, context lines,
  * and diff algorithm selection.
  */

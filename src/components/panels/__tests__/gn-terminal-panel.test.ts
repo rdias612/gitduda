@@ -2,6 +2,7 @@ import { expect, fixture, html, waitUntil } from '@open-wc/testing'
 import '../gn-terminal-panel.ts'
 import { getTerminalSessions, handlePtyExit, resetTerminalsForTests } from '../../../services/terminal.service.ts'
 import { repositoryStore, type OpenRepository } from '../../../stores/repository.store.ts'
+import { settingsStore } from '../../../stores/settings.store.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
 import type { GnTerminalPanel } from '../gn-terminal-panel.ts'
 
@@ -125,6 +126,29 @@ describe('gn-terminal-panel', () => {
     expect(tabs(panel)[0].textContent).to.contain('main')
     // The xterm renders inside the panel.
     await waitUntil(() => panel.shadowRoot!.querySelector('.terminal-container .xterm'))
+  })
+
+  it('starts terminals with the shell chosen in Settings on Windows', async () => {
+    const originalUserAgent = Object.getOwnPropertyDescriptor(navigator, 'userAgent')
+    Object.defineProperty(navigator, 'userAgent', {
+      value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+      configurable: true,
+    })
+    settingsStore.getState().setTerminalShell('wsl')
+    try {
+      const panel = await renderPanel()
+      await waitUntil(() => calls('pty_spawn').length === 1, 'no pty_spawn call')
+      await panel.updateComplete
+      const spawn = calls('pty_spawn')[0].args as { options: { shell?: string } }
+      expect(spawn.options.shell).to.equal('wsl')
+    } finally {
+      settingsStore.getState().setTerminalShell('powershell')
+      if (originalUserAgent) {
+        Object.defineProperty(navigator, 'userAgent', originalUserAgent)
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).userAgent
+      }
+    }
   })
 
   it('adds another tab with the + button and makes it active', async () => {

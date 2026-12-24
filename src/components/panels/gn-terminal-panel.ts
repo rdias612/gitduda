@@ -336,6 +336,7 @@ export class GnTerminalPanel extends LitElement {
       const session = await createTerminalSession({
         repoPath,
         cwd: this.selectedCwd || repoPath,
+        useShellSetting: true,
       })
       if (repoPath === this.repositoryPath) {
         this.activeKey = session.key

@@ -22,6 +22,7 @@ call site is here, and nothing else in `src/` has one.
 - `src/components/panels/gn-diff-view.ts` — accessible labels of the diff toolbar buttons.
 - `src/components/panels/gn-file-history.ts` — the close button's accessible label.
 - `src/components/dialogs/gn-modal.ts` — modal back and close accessible labels.
+- `src/components/dialogs/gn-rebase-confirm-dialog.ts` — rebase confirmation preview, conflict warnings, file change summaries, and confirmation controls.
 - `src/components/dialogs/gn-repo-auth-dialog.ts` — repository authentication and SSH inspector, controls, conversion previews, status messages, and accessible labels.
 - `src/components/dialogs/gn-settings-dialog.ts` — everything the dialog
   renders (section titles, setting names and descriptions, options, buttons,
@@ -42,6 +43,7 @@ call site is here, and nothing else in `src/` has one.
   switcher, tab actions, toolbar shortcuts and their accessible labels.
 - `src/components/welcome/gn-welcome.ts` — the whole component, including its
   toast messages and accessible labels.
+- `src/services/terminal.service.ts` — the notice printed when the chosen terminal shell is unavailable.
 - `src/services/workspace.service.ts` — feedback when opening a workspace.
 - `src/stores/settings.store.ts` — the whitespace-mode menu and the graph
   palette names (`getGraphColorSchemes()`), both built where the setting lives

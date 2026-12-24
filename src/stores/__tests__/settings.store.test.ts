@@ -178,6 +178,10 @@ describe('settings.store', () => {
       expect(settingsStore.getState().commitSubjectLimit).to.equal(DEFAULT_COMMIT_SUBJECT_LIMIT)
     })
 
+    it('should default the terminal shell to PowerShell', () => {
+      expect(settingsStore.getState().terminalShell).to.equal('powershell')
+    })
+
     it('should have 90 stale branch days by default', () => {
       expect(settingsStore.getState().staleBranchDays).to.equal(90)
     })
@@ -408,6 +412,14 @@ describe('settings.store', () => {
 
       settingsStore.getState().setCommitSubjectLimit(Number.NaN)
       expect(settingsStore.getState().commitSubjectLimit).to.equal(DEFAULT_COMMIT_SUBJECT_LIMIT)
+    })
+
+    it('should set the terminal shell', () => {
+      settingsStore.getState().setTerminalShell('wsl')
+      expect(settingsStore.getState().terminalShell).to.equal('wsl')
+
+      settingsStore.getState().setTerminalShell('cmd')
+      expect(settingsStore.getState().terminalShell).to.equal('cmd')
     })
 
     it('should set stale branch days', () => {

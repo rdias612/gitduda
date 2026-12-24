@@ -126,8 +126,10 @@ describe('gn-start-agent-dialog', () => {
       newBranch: 'agent/proj-7-fix-login-rm-rf-whoami',
       commit: 'main',
     })
-    const spawn = calls('pty_spawn')[0].args as { options: { cwd: string; env: Record<string, string> } }
+    const spawn = calls('pty_spawn')[0].args as { options: { cwd: string; env: Record<string, string>; shell?: string } }
     expect(spawn.options.cwd).to.equal('/home/u/code/app.worktrees/proj-7-fix-login-rm-rf-whoami')
+    // Agent sessions pin cmd: PowerShell blocks npm's `.ps1` shims under Restricted policy.
+    expect(spawn.options.shell).to.equal('cmd')
     expect(spawn.options.env.GITDUDA_TASK_PROMPT).to.equal('Issue: PROJ-7\n\nFix "login"; rm -rf $(whoami)')
     // The prompt is never typed into the shell, only the variable name.
     expect(calls('pty_write')[0].args).to.deep.equal({ id: 1, data: 'claude "$GITDUDA_TASK_PROMPT"\r' })

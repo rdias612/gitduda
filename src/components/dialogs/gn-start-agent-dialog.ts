@@ -184,6 +184,9 @@ export class GnStartAgentDialog extends GnRepoScopedDialogBase {
         repoPath,
         cwd: worktreePath,
         label: `${agent.label} · ${branch}`,
+        // npm shims: cmd runs the `.cmd` shim under any execution policy,
+        // whereas PowerShell prefers `.ps1` and blocks under Restricted.
+        shell: 'cmd',
         env: { [TASK_PROMPT_ENV]: prompt },
       })
       dialogs.open('terminalPanel')

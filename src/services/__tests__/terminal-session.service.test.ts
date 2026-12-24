@@ -1,6 +1,18 @@
 import { expect, waitUntil } from '@open-wc/testing'
 import { repositoryStore, type OpenRepository } from '../../stores/repository.store.ts'
-import { attachTerminalSession, closeTerminalSession, createTerminalSession, getTerminalSessions, handlePtyExit, handlePtyOutput, handleTerminalClipboardKeyEvent, resetTerminalsForTests, subscribeTerminals } from '../terminal.service.ts'
+import { settingsStore } from '../../stores/settings.store.ts'
+import {
+  attachTerminalSession,
+  closeTerminalSession,
+  createTerminalSession,
+  getTerminalSessions,
+  handlePtyExit,
+  handlePtyOutput,
+  handleTerminalClipboardKeyEvent,
+  resetTerminalsForTests,
+  shellPreference,
+  subscribeTerminals,
+} from '../terminal.service.ts'
 
 // Mock the Tauri IPC bridge before importing anything that reaches for it.
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
@@ -258,5 +270,104 @@ describe('terminal.service', () => {
     expect(last.cols).to.equal(session.term.cols)
     expect(last.rows).to.equal(session.term.rows)
     host.remove()
+  })
+
+  describe('terminal shell preference', () => {
+    const WINDOWS_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+    const LINUX_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36'
+    let originalUserAgent: PropertyDescriptor | undefined
+
+    function setUserAgent(ua: string): void {
+      Object.defineProperty(navigator, 'userAgent', { value: ua, configurable: true })
+    }
+
+    beforeEach(() => {
+      originalUserAgent = Object.getOwnPropertyDescriptor(navigator, 'userAgent')
+      settingsStore.getState().setTerminalShell('powershell')
+    })
+
+    afterEach(() => {
+      settingsStore.getState().setTerminalShell('powershell')
+      if (originalUserAgent) {
+        Object.defineProperty(navigator, 'userAgent', originalUserAgent)
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).userAgent
+      }
+    })
+
+    it('returns the shell only on Windows', () => {
+      expect(shellPreference('wsl', 'windows')).to.equal('wsl')
+      expect(shellPreference('cmd', 'windows')).to.equal('cmd')
+      expect(shellPreference('powershell', 'windows')).to.equal('powershell')
+      expect(shellPreference('wsl', 'linux')).to.be.undefined
+      expect(shellPreference('wsl', 'macos')).to.be.undefined
+    })
+
+    it('sends the configured shell on Windows when useShellSetting is set', async () => {
+      setUserAgent(WINDOWS_UA)
+      settingsStore.getState().setTerminalShell('wsl')
+
+      await createTerminalSession({ repoPath: '/repo/a', useShellSetting: true })
+      const opts = (calls('pty_spawn')[0].args as { options: { shell?: string } }).options
+      expect(opts.shell).to.equal('wsl')
+    })
+
+    it('omits the configured shell on Linux even when useShellSetting is set', async () => {
+      setUserAgent(LINUX_UA)
+      settingsStore.getState().setTerminalShell('wsl')
+
+      await createTerminalSession({ repoPath: '/repo/a', useShellSetting: true })
+      const opts = (calls('pty_spawn')[0].args as { options: { shell?: string } }).options
+      expect(opts.shell).to.be.undefined
+    })
+
+    it('omits the shell without useShellSetting and lets explicit command win', async () => {
+      setUserAgent(WINDOWS_UA)
+      settingsStore.getState().setTerminalShell('wsl')
+
+      await createTerminalSession({ repoPath: '/repo/a' })
+      const plainOpts = (calls('pty_spawn')[0].args as { options: { shell?: string } }).options
+      expect(plainOpts.shell).to.be.undefined
+
+      await createTerminalSession({ repoPath: '/repo/a', command: ['claude', '--help'], useShellSetting: true })
+      const cmdOpts = (calls('pty_spawn')[1].args as { options: { shell?: string } }).options
+      expect(cmdOpts.shell).to.be.undefined
+    })
+
+    it('prints a fallback notice only when the backend started a different shell', async () => {
+      setUserAgent(WINDOWS_UA)
+      spawnResult = {
+        id: 1,
+        cwd: '/repo/a',
+        program: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+        requestedShell: 'wsl',
+        shell: 'powershell',
+        pid: 1234,
+        cols: 80,
+        rows: 24,
+        startedAt: 0,
+      }
+
+      const fallbackSession = await createTerminalSession({ repoPath: '/repo/a', useShellSetting: true })
+      await flushWrites(fallbackSession)
+      expect(bufferText(fallbackSession)).to.contain('WSL is not available')
+
+      spawnResult = {
+        id: 2,
+        cwd: '/repo/a',
+        program: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+        requestedShell: 'powershell',
+        shell: 'powershell',
+        pid: 1235,
+        cols: 80,
+        rows: 24,
+        startedAt: 0,
+      }
+
+      const normalSession = await createTerminalSession({ repoPath: '/repo/a', useShellSetting: true })
+      await flushWrites(normalSession)
+      expect(bufferText(normalSession)).to.not.contain('WSL is not available')
+      expect(bufferText(normalSession)).to.not.contain('PowerShell was not found')
+    })
   })
 })

@@ -7,7 +7,7 @@ import { msg } from '@lit/localize'
 import { persist } from 'zustand/middleware'
 import { createStore } from 'zustand/vanilla'
 import { detectSystemLocale, resolveLocale, setAppLocale, type Locale } from '../i18n/index.ts'
-import type { DiffWhitespaceMode } from '../types/api.types.ts'
+import type { DiffWhitespaceMode, TerminalShell } from '../types/api.types.ts'
 
 export type Theme = 'dark' | 'light' | 'system'
 export type FontSize = 'small' | 'medium' | 'large'
@@ -132,6 +132,7 @@ export interface SettingsState {
   autoStashOnCheckout: boolean // Automatically stash/pop when switching branches
   alwaysSignOff: boolean // Start every new commit message with Sign off enabled
   commitSubjectLimit: number // Soft recommended character limit for commit subject lines
+  terminalShell: TerminalShell // Shell for new terminals on Windows (Settings > Behavior)
 
   // Branch settings
   staleBranchDays: number // Days without commits before a branch is considered stale (0 = disabled)
@@ -189,6 +190,7 @@ export interface SettingsState {
   setAutoStashOnCheckout: (enabled: boolean) => void
   setAlwaysSignOff: (enabled: boolean) => void
   setCommitSubjectLimit: (limit: number) => void
+  setTerminalShell: (shell: TerminalShell) => void
   setStaleBranchDays: (days: number) => void
   setPushGuardrail: (mode: PushGuardrailMode) => void
   setPushGuardrailScope: (scope: PushGuardrailScope) => void
@@ -245,6 +247,9 @@ const defaultSettings = {
   // adding a trailer nobody asked for would rewrite every commit message.
   alwaysSignOff: false,
   commitSubjectLimit: DEFAULT_COMMIT_SUBJECT_LIMIT,
+  // Default on every install, including existing ones: Windows terminals
+  // start PowerShell unless the user explicitly picks cmd or WSL.
+  terminalShell: 'powershell' as TerminalShell,
   staleBranchDays: 90,
   // Warn, not block, by default and only on agent branches: a guardrail that
   // interrupts every push of a person's own work gets switched off.
@@ -484,6 +489,8 @@ export const settingsStore = createStore<SettingsState>()(
       setAlwaysSignOff: alwaysSignOff => set({ alwaysSignOff }),
 
       setCommitSubjectLimit: commitSubjectLimit => set({ commitSubjectLimit: clampCommitSubjectLimit(commitSubjectLimit) }),
+
+      setTerminalShell: terminalShell => set({ terminalShell }),
 
       setStaleBranchDays: staleBranchDays => set({ staleBranchDays }),
       setPushGuardrail: pushGuardrail => set({ pushGuardrail }),
