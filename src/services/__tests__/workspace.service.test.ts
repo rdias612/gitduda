@@ -190,6 +190,29 @@ describe('workspace.service', () => {
       expect(workspaceStore.getState().activeWorkspaceId).to.equal(mockWorkspace.id)
     })
 
+    it('replaces startup tabs in workspace order and keeps a shared active tab', async () => {
+      repositoryStore.getState().reset()
+      workspaceStore.getState().reset()
+      repositoryStore.getState().addRepository(makeRepository('/repo/startup'))
+      repositoryStore.getState().addRepository(makeRepository(sharedPath))
+      const active = repositoryStore.getState().getActiveRepository()
+      mockInvoke = async (command, args) => (command === 'open_repository' ? makeRepository((args as { path: string }).path) : null)
+
+      await openWorkspace({
+        ...mockWorkspace,
+        repositories: [
+          { path: '/repo/one', name: 'one' },
+          { path: sharedPath, name: 'Shared' },
+          { path: '/repo/two', name: 'two' },
+        ],
+      })
+
+      const store = repositoryStore.getState()
+      expect(store.getActiveRepository()).to.equal(active)
+      expect(store.openRepositories.map(({ repository }) => repository.path)).to.deep.equal(['/repo/one', sharedPath, '/repo/two'])
+      expect(workspaceStore.getState().activeWorkspaceId).to.equal(mockWorkspace.id)
+    })
+
     it('keeps the current workspace and tabs if every destination repository fails', async () => {
       const current = repositoryStore.getState()
       mockInvoke = async () => {

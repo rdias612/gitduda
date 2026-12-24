@@ -57,7 +57,6 @@ export async function updateWorkspaceLastOpened(workspaceId: string): Promise<Co
 export async function openWorkspace(workspace: Workspace, repoStatuses?: ReadonlyMap<string, WorkspaceRepoStatus>): Promise<void> {
   const workspaceState = workspaceStore.getState()
   if (workspaceState.isLoading) return
-  const switchingWorkspace = workspaceState.activeWorkspaceId !== null && workspaceState.activeWorkspaceId !== workspace.id
   workspaceState.setLoading(true)
 
   try {
@@ -83,17 +82,12 @@ export async function openWorkspace(workspace: Workspace, repoStatuses?: Readonl
       return
     }
 
-    const store = repositoryStore.getState()
-    if (switchingWorkspace) {
-      store.replaceRepositories(openedRepositories)
-    } else {
-      // Activate once after the batch to avoid starting index builds for every repo.
-      for (const repo of openedRepositories) {
-        store.addRepository(repo, { activate: false })
-      }
-      const lastOpened = openedRepositories.at(-1)
-      if (lastOpened) store.setActiveByPath(lastOpened.path)
-    }
+    // Opening a workspace always leaves exactly its repositories open, in the
+    // workspace's configured order: unrelated tabs from the current workspace
+    // (or startup session) go away, while a shared repository stays loaded and
+    // keeps focus if it was the active tab. Without a surviving active tab the
+    // last opened repository becomes active.
+    repositoryStore.getState().replaceRepositories(openedRepositories)
     workspaceState.setActiveWorkspaceId(workspace.id)
     await updateWorkspaceLastOpened(workspace.id)
 
