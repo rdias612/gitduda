@@ -23,6 +23,7 @@ use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, Pt
 use serde::{Deserialize, Serialize};
 
 use crate::error::{GitdudaError, Result};
+use crate::services::terminal_shell::TerminalShell;
 
 /// Event name for streamed terminal output.
 pub const PTY_OUTPUT_EVENT: &str = "pty-output";
@@ -67,6 +68,10 @@ pub struct PtySpawnOptions {
     /// Program and arguments to run instead of the user's login shell.
     #[serde(default)]
     pub command: Option<Vec<String>>,
+    /// Preferred shell when `command` is `None`. Only honoured on Windows;
+    /// other platforms always start the user's login shell.
+    #[serde(default)]
+    pub shell: Option<TerminalShell>,
     /// Extra environment variables for the session. Used to hand text (an
     /// agent's task prompt) to the shell without quoting it into a command
     /// line. Names must be plain identifiers.
@@ -82,6 +87,14 @@ pub struct PtySessionInfo {
     pub cwd: String,
     /// The program that was started (shell path or the first command word).
     pub program: String,
+    /// Shell preference this session was started from. `None` for an explicit
+    /// `command` and on systems that always start the login shell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_shell: Option<TerminalShell>,
+    /// Shell that is actually running. `None` whenever `requested_shell` is;
+    /// differs from it when the preferred shell is not available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<TerminalShell>,
     pub pid: Option<u32>,
     pub cols: u16,
     pub rows: u16,
@@ -132,6 +145,47 @@ fn now_secs() -> i64 {
 
 fn op_failed(context: &str, err: impl std::fmt::Display) -> GitdudaError {
     GitdudaError::OperationFailed(format!("{context}: {err}"))
+}
+
+/// What a session with no explicit `command` runs.
+struct DefaultShell {
+    cmd: CommandBuilder,
+    /// Value for `PtySessionInfo::program`.
+    program: String,
+    requested_shell: Option<TerminalShell>,
+    shell: Option<TerminalShell>,
+}
+
+impl DefaultShell {
+    #[cfg(windows)]
+    fn resolve(preferred: Option<TerminalShell>) -> Self {
+        use crate::services::terminal_shell::{resolve_shell, ShellSearch};
+
+        let requested = preferred.unwrap_or_default();
+        let resolved = resolve_shell(requested, &ShellSearch::from_env());
+        let mut cmd = CommandBuilder::new(&resolved.program);
+        cmd.args(&resolved.args);
+        Self {
+            cmd,
+            program: resolved.program.to_string_lossy().into_owned(),
+            requested_shell: Some(requested),
+            shell: Some(resolved.launched),
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn resolve(preferred: Option<TerminalShell>) -> Self {
+        // A shell preference only means something on Windows; everywhere
+        // else the login shell stays the default.
+        let _ = preferred;
+        let cmd = CommandBuilder::new_default_prog();
+        Self {
+            program: cmd.get_shell(),
+            cmd,
+            requested_shell: None,
+            shell: None,
+        }
+    }
 }
 
 /// Decode a chunk of PTY output as UTF-8, carrying an incomplete trailing
@@ -186,18 +240,26 @@ impl PtyRegistry {
             pixel_height: 0,
         };
 
-        let mut cmd = match opts.command.as_deref() {
+        let (mut cmd, program, requested_shell, shell) = match opts.command.as_deref() {
             Some([program, args @ ..]) if !program.trim().is_empty() => {
                 let mut cmd = CommandBuilder::new(program);
                 cmd.args(args);
-                cmd
+                (cmd, program.clone(), None, None)
             }
             Some(_) => {
                 return Err(GitdudaError::OperationFailed(
                     "Terminal command must not be empty".to_string(),
                 ))
             }
-            None => CommandBuilder::new_default_prog(),
+            None => {
+                let resolved = DefaultShell::resolve(opts.shell);
+                (
+                    resolved.cmd,
+                    resolved.program,
+                    resolved.requested_shell,
+                    resolved.shell,
+                )
+            }
         };
         cmd.cwd(cwd);
         if let Some(env) = &opts.env {
@@ -216,11 +278,6 @@ impl PtyRegistry {
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
         cmd.env("TERM_PROGRAM", "gitduda");
-
-        let program = match opts.command.as_deref() {
-            Some([program, ..]) => program.clone(),
-            _ => cmd.get_shell(),
-        };
 
         let pair = native_pty_system()
             .openpty(size)
@@ -247,6 +304,8 @@ impl PtyRegistry {
             id,
             cwd: opts.cwd.clone(),
             program,
+            requested_shell,
+            shell,
             pid: child.process_id(),
             cols: size.cols,
             rows: size.rows,
@@ -265,7 +324,24 @@ impl PtyRegistry {
             .map_err(|_| op_failed("Terminal registry", "lock poisoned"))?
             .insert(id, session);
 
-        let inner = Arc::downgrade(&self.inner);
+        let (exit_tx, exit_rx) = std::sync::mpsc::channel();
+        let waiter_inner = Arc::downgrade(&self.inner);
+        std::thread::Builder::new()
+            .name(format!("pty-waiter-{id}"))
+            .spawn(move || {
+                let exit_code = child.wait().ok().map(|status| status.exit_code() as i32);
+                // Dropping the session closes the PTY master (HPCON on Windows),
+                // which unblocks the reader thread with EOF once buffered output
+                // has been drained.
+                if let Some(inner) = waiter_inner.upgrade() {
+                    if let Ok(mut sessions) = inner.sessions.lock() {
+                        sessions.remove(&id);
+                    }
+                }
+                let _ = exit_tx.send(exit_code);
+            })
+            .map_err(|e| op_failed("Failed to start terminal waiter", e))?;
+
         std::thread::Builder::new()
             .name(format!("pty-reader-{id}"))
             .spawn(move || {
@@ -289,12 +365,7 @@ impl PtyRegistry {
                 if !carry.is_empty() {
                     sink.output(id, String::from_utf8_lossy(&carry).into_owned());
                 }
-                let exit_code = child.wait().ok().map(|status| status.exit_code() as i32);
-                if let Some(inner) = inner.upgrade() {
-                    if let Ok(mut sessions) = inner.sessions.lock() {
-                        sessions.remove(&id);
-                    }
-                }
+                let exit_code = exit_rx.recv().ok().flatten();
                 sink.exit(id, exit_code);
             })
             .map_err(|e| op_failed("Failed to start terminal reader", e))?;
@@ -373,14 +444,13 @@ fn not_found(id: u32) -> GitdudaError {
     GitdudaError::OperationFailed(format!("Terminal session {id} is not running"))
 }
 
-#[cfg(all(test, unix))]
-mod tests {
+#[cfg(test)]
+mod test_util {
     use super::*;
     use std::sync::mpsc;
-    use std::time::Duration;
 
     #[derive(Debug)]
-    enum Event {
+    pub(super) enum Event {
         Output(u32, String),
         Exit(u32, Option<i32>),
     }
@@ -396,16 +466,17 @@ mod tests {
         }
     }
 
-    fn sink() -> (Arc<dyn PtySink>, mpsc::Receiver<Event>) {
+    pub(super) fn sink() -> (Arc<dyn PtySink>, mpsc::Receiver<Event>) {
         let (tx, rx) = mpsc::channel();
         (Arc::new(ChannelSink(Mutex::new(tx))), rx)
     }
 
     /// Collect output until exit; returns (all output, exit code).
-    fn drain(rx: &mpsc::Receiver<Event>, id: u32) -> (String, Option<i32>) {
+    #[cfg(unix)]
+    pub(super) fn drain(rx: &mpsc::Receiver<Event>, id: u32) -> (String, Option<i32>) {
         let mut out = String::new();
         loop {
-            match rx.recv_timeout(Duration::from_secs(20)) {
+            match rx.recv_timeout(std::time::Duration::from_secs(20)) {
                 Ok(Event::Output(i, data)) if i == id => out.push_str(&data),
                 Ok(Event::Exit(i, code)) if i == id => return (out, code),
                 Ok(_) => {}
@@ -413,6 +484,13 @@ mod tests {
             }
         }
     }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::test_util::{drain, sink};
+    use super::*;
+    use std::time::Duration;
 
     fn opts(cwd: &Path, command: &[&str]) -> PtySpawnOptions {
         PtySpawnOptions {
@@ -420,6 +498,7 @@ mod tests {
             cols: 80,
             rows: 24,
             command: Some(command.iter().map(|s| s.to_string()).collect()),
+            shell: None,
             env: None,
         }
     }
@@ -518,6 +597,7 @@ mod tests {
             cols: 80,
             rows: 24,
             command: None,
+            shell: None,
             env: None,
         };
         assert!(matches!(
@@ -608,6 +688,8 @@ mod tests {
             id: 1,
             cwd: "/x".into(),
             program: "sh".into(),
+            requested_shell: None,
+            shell: None,
             pid: None,
             cols: 80,
             rows: 24,
@@ -615,9 +697,115 @@ mod tests {
         };
         let json = serde_json::to_string(&info).unwrap();
         assert!(json.contains("\"startedAt\":5"));
+        assert!(!json.contains("requestedShell"));
+        assert!(!json.contains("\"shell\""));
+
+        let with_shell = PtySessionInfo {
+            requested_shell: Some(TerminalShell::Wsl),
+            shell: Some(TerminalShell::PowerShell),
+            ..info
+        };
+        let json = serde_json::to_string(&with_shell).unwrap();
+        assert!(json.contains("\"requestedShell\":\"wsl\""));
+        assert!(json.contains("\"shell\":\"powershell\""));
+
         let opts: PtySpawnOptions =
             serde_json::from_str(r#"{"cwd":"/x","cols":80,"rows":24}"#).unwrap();
         assert!(opts.command.is_none());
+        assert!(opts.shell.is_none());
         assert!(opts.env.is_none());
+
+        let with_pref: PtySpawnOptions =
+            serde_json::from_str(r#"{"cwd":"/x","cols":80,"rows":24,"shell":"wsl"}"#).unwrap();
+        assert_eq!(with_pref.shell, Some(TerminalShell::Wsl));
+        assert!(serde_json::from_str::<PtySpawnOptions>(
+            r#"{"cwd":"/x","cols":80,"rows":24,"shell":"fish"}"#
+        )
+        .is_err());
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::test_util::{sink, Event};
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// Collect output until exit, replying to ConPTY/PSReadLine cursor-position
+    /// queries (DSR `ESC[6n`) with CPR (`ESC[1;1R`) so PowerShell does not block
+    /// waiting for a terminal emulator.
+    fn drain_windows(
+        registry: &PtyRegistry,
+        rx: &mpsc::Receiver<Event>,
+        id: u32,
+    ) -> (String, Option<i32>) {
+        let mut out = String::new();
+        loop {
+            match rx.recv_timeout(Duration::from_secs(20)) {
+                Ok(Event::Output(i, data)) if i == id => {
+                    if data.contains("\x1b[6n") {
+                        let _ = registry.write(id, "\x1b[1;1R");
+                    }
+                    out.push_str(&data);
+                }
+                Ok(Event::Exit(i, code)) if i == id => return (out, code),
+                Ok(_) => {}
+                Err(e) => panic!("timed out waiting for session {id}: {e}; output so far: {out:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn powershell_preference_starts_a_powershell_in_the_cwd() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let registry = PtyRegistry::default();
+        let (sink, rx) = sink();
+        let info = registry
+            .spawn(
+                PtySpawnOptions {
+                    cwd: dir.path().to_string_lossy().into_owned(),
+                    cols: 120,
+                    rows: 30,
+                    command: None,
+                    shell: Some(TerminalShell::PowerShell),
+                    env: None,
+                },
+                sink,
+            )
+            .unwrap();
+
+        assert_eq!(info.requested_shell, Some(TerminalShell::PowerShell));
+        assert_eq!(info.shell, Some(TerminalShell::PowerShell));
+        let exe = Path::new(&info.program)
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .to_ascii_lowercase();
+        assert!(
+            exe == "pwsh.exe" || exe == "powershell.exe",
+            "unexpected program: {}",
+            info.program
+        );
+
+        registry
+            .write(info.id, "Get-Location | Out-Host; exit\r")
+            .unwrap();
+        let (out, code) = drain_windows(&registry, &rx, info.id);
+        assert_eq!(code, Some(0), "output: {out:?}");
+        let name = dir
+            .path()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        assert!(
+            out.contains(&name),
+            "Get-Location output {out:?} should name {name}"
+        );
+        assert!(
+            !out.contains("Copyright (C) Microsoft Corporation"),
+            "expected -NoLogo to suppress the banner, got: {out:?}"
+        );
     }
 }

@@ -28,8 +28,8 @@ impl PtySink for TauriPtySink {
     }
 }
 
-/// Start a terminal session in `options.cwd` (the user's shell unless
-/// `options.command` is given).
+/// Start a terminal session in `options.cwd` (the shell the user asked for via
+/// `options.shell`, the platform default, or `options.command`).
 #[command]
 pub async fn pty_spawn(
     app_handle: AppHandle,
