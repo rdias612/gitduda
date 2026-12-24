@@ -24,7 +24,7 @@ import {
   type Theme,
 } from '../../stores/settings.store.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
-import type { DiffWhitespaceMode } from '../../types/api.types.ts'
+import type { DiffWhitespaceMode, TerminalShell } from '../../types/api.types.ts'
 import '../mcp/gn-mcp-write-settings.ts'
 import '../mcp/gn-mcp-clients.ts'
 import '../mcp/gn-mcp-external-servers.ts'
@@ -47,6 +47,7 @@ import { showToast } from '../../services/notification.service.ts'
 import { emitSecuritySettings } from '../../services/security-sync.service.ts'
 import { repositoryStore } from '../../stores/repository.store.ts'
 import { avatarBlockedExplanation, GRAVATAR_HOST } from '../../utils/avatar-policy.ts'
+import { isWindows } from '../../utils/platform.ts'
 import '../common/gn-toggle.ts'
 
 const settingsSectionTitles = {
@@ -1310,6 +1311,7 @@ export class GnSettingsDialog extends LitElement {
   @state() private pushGuardrailScope: PushGuardrailScope = 'agent'
   @state() private agentBranchPattern = 'agent/*'
   @state() private networkOperationTimeout = 300
+  @state() private terminalShell: TerminalShell = 'powershell'
 
   // Network & sync settings
   @state() private autoFetchInterval = 0
@@ -1447,6 +1449,7 @@ export class GnSettingsDialog extends LitElement {
     // ever set before the options exist.
     this.syncSelectValue('#graph-scheme-select', this.graphColorScheme)
     this.syncSelectValue('#diff-whitespace-select', this.diffIgnoreWhitespace)
+    this.syncSelectValue('#terminal-shell-select', this.terminalShell)
     // Same hazard again: the language select and its options render in the same
     // update, so a non-default locale would fall back to the first option.
     this.syncSelectValue('#language-select', this.language)
@@ -1813,6 +1816,7 @@ export class GnSettingsDialog extends LitElement {
     this.pushGuardrailScope = settings.pushGuardrailScope
     this.agentBranchPattern = settings.agentBranchPattern
     this.networkOperationTimeout = settings.networkOperationTimeout
+    this.terminalShell = settings.terminalShell
     this.autoFetchInterval = settings.autoFetchInterval
     this.fetchOnFocus = settings.fetchOnFocus
     this.minimizeToTray = settings.minimizeToTray
@@ -2301,6 +2305,13 @@ export class GnSettingsDialog extends LitElement {
     input.value = String(value)
     this.recentBranchCount = value
     settingsStore.getState().setRecentBranchCount(value)
+    window.dispatchEvent(new CustomEvent('settings-changed'))
+  }
+
+  private handleTerminalShellChange(e: Event): void {
+    const shell = (e.target as HTMLSelectElement).value as TerminalShell
+    this.terminalShell = shell
+    settingsStore.getState().setTerminalShell(shell)
     window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
@@ -3843,6 +3854,23 @@ export class GnSettingsDialog extends LitElement {
                 <input type="number" min="0" .value=${String(this.networkOperationTimeout)} @change=${this.handleNetworkOperationTimeoutChange} style="width: 80px;" />
               </div>
 
+              ${
+                isWindows()
+                  ? html`
+                      <div class="setting-row">
+                        <div class="setting-label">
+                          <span class="setting-name" id="terminal-shell-label">${msg('Terminal Shell')}</span>
+                          <span class="setting-description">${msg('Shell opened by new terminals. Terminals that are already open keep the one they were started with.')}</span>
+                        </div>
+                        <select id="terminal-shell-select" aria-labelledby="terminal-shell-label" .value=${this.terminalShell} @change=${this.handleTerminalShellChange}>
+                          <option value="powershell" ?selected=${this.terminalShell === 'powershell'}>${msg('PowerShell')}</option>
+                          <option value="cmd" ?selected=${this.terminalShell === 'cmd'}>${msg('Command Prompt')}</option>
+                          <option value="wsl" ?selected=${this.terminalShell === 'wsl'}>${msg('WSL')}</option>
+                        </select>
+                      </div>
+                    `
+                  : nothing
+              }
               ${this.renderToggleRow(msg('Minimize to Tray'), msg('Minimize to system tray instead of closing'), this.minimizeToTray, 'minimizeToTray')}
               ${this.renderToggleRow(msg('Native Notifications'), msg('Show system notifications for background events'), this.showNativeNotifications, 'showNativeNotifications')}
             `,

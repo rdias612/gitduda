@@ -3438,6 +3438,26 @@ La suppression de cette clé effacera automatiquement ces références de clé S
   <source>PowerShell was not found on this machine, so this terminal runs the Command Prompt instead.</source>
   <target>PowerShell est introuvable sur cette machine ; ce terminal utilise l'Invite de commandes à la place.</target>
 </trans-unit>
+<trans-unit id="s552c0ba4c17fe137">
+  <source>Terminal Shell</source>
+  <target>Shell du terminal</target>
+</trans-unit>
+<trans-unit id="s751c6b4e8c0b92e0">
+  <source>Shell opened by new terminals. Terminals that are already open keep the one they were started with.</source>
+  <target>Shell ouvert par les nouveaux terminaux. Les terminaux déjà ouverts conservent celui avec lequel ils ont été démarrés.</target>
+</trans-unit>
+<trans-unit id="s34535ecdb540e8f8">
+  <source>PowerShell</source>
+  <target>PowerShell</target>
+</trans-unit>
+<trans-unit id="s5f4b95f43983db3c">
+  <source>Command Prompt</source>
+  <target>Invite de commandes</target>
+</trans-unit>
+<trans-unit id="s74e6ff19e65ed609">
+  <source>WSL</source>
+  <target>WSL</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

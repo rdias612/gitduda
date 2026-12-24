@@ -3437,6 +3437,26 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
   <source>PowerShell was not found on this machine, so this terminal runs the Command Prompt instead.</source>
   <target>No se encontró PowerShell en este equipo, así que este terminal usa el Símbolo del sistema.</target>
 </trans-unit>
+<trans-unit id="s552c0ba4c17fe137">
+  <source>Terminal Shell</source>
+  <target>Shell del terminal</target>
+</trans-unit>
+<trans-unit id="s751c6b4e8c0b92e0">
+  <source>Shell opened by new terminals. Terminals that are already open keep the one they were started with.</source>
+  <target>Shell que abren los terminales nuevos. Los terminales ya abiertos conservan aquel con el que se iniciaron.</target>
+</trans-unit>
+<trans-unit id="s34535ecdb540e8f8">
+  <source>PowerShell</source>
+  <target>PowerShell</target>
+</trans-unit>
+<trans-unit id="s5f4b95f43983db3c">
+  <source>Command Prompt</source>
+  <target>Símbolo del sistema</target>
+</trans-unit>
+<trans-unit id="s74e6ff19e65ed609">
+  <source>WSL</source>
+  <target>WSL</target>
+</trans-unit>
 </body>
 </file>
 </xliff>
