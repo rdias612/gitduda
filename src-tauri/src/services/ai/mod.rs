@@ -10,13 +10,14 @@ pub mod mcp;
 pub mod mcp_client;
 pub mod providers;
 
+use crate::services::cancellation::CancellationToken;
 use async_trait::async_trait;
 use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tokio::sync::RwLock;
+use tokio::sync::{mpsc, RwLock};
 
 use config::{api_key_account_for, ConfigLoadError, KeyringSecretStore, SecretStore};
 pub use config::{
@@ -363,7 +364,46 @@ pub trait AiProvider: Send + Sync {
         )
         .await
     }
+
+    /// Generate free-form text as a stream of incremental text chunks with full
+    /// request options and cooperative cancellation.
+    ///
+    /// The default implementation falls back to `generate_text_with_options`,
+    /// racing it against `cancel_token.cancelled()` and emitting the complete
+    /// response as a single chunk upon completion.
+    async fn generate_text_stream_with_options(
+        &self,
+        system_prompt: &str,
+        user_prompt: &str,
+        options: AiRequestOptions<'_>,
+        chunk_tx: mpsc::Sender<String>,
+        cancel_token: CancellationToken,
+    ) -> Result<String, String> {
+        if cancel_token.is_cancelled() {
+            return Err(AI_CANCELLED_ERROR.to_string());
+        }
+        let result = tokio::select! {
+            biased;
+            _ = cancel_token.cancelled() => {
+                return Err(AI_CANCELLED_ERROR.to_string());
+            }
+            res = self.generate_text_with_options(system_prompt, user_prompt, options) => res,
+        };
+        match result {
+            Ok(text) => {
+                if !text.is_empty() {
+                    let _ = chunk_tx.send(text.clone()).await;
+                }
+                Ok(text)
+            }
+            Err(err) => Err(err),
+        }
+    }
 }
+
+/// Standardized error message returned when an AI streaming operation is
+/// cancelled by the user.
+pub const AI_CANCELLED_ERROR: &str = "Cancelled by user";
 
 /// Default instructions for commit message generation (without trailing diff header).
 pub const DEFAULT_COMMIT_MESSAGE_INSTRUCTIONS: &str = r#"Generate a concise git commit message for the following diff.
@@ -1726,6 +1766,121 @@ impl AiService {
         }
 
         result
+    }
+
+    /// Generate free-form text as a stream for a feature in the active repository
+    /// directory, recording completion, partial failures, and cancellations in
+    /// the AI Privacy & Activity Ledger.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn generate_text_stream_for_feature_in_dir(
+        &self,
+        feature: &str,
+        tier: AiTaskTier,
+        system_prompt: &str,
+        user_prompt: &str,
+        max_tokens: Option<u32>,
+        cwd: Option<&std::path::Path>,
+        chunk_tx: mpsc::Sender<String>,
+        cancel_token: CancellationToken,
+    ) -> Result<String, String> {
+        let resolved = self.resolve_route_for_tier(tier).await?;
+        let provider = resolved.provider;
+        let provider_type = resolved.provider_type;
+        let model_override = resolved.model;
+
+        let model_name = model_override
+            .clone()
+            .unwrap_or_else(|| provider_type.default_model().to_string());
+        let is_local = self.is_local_provider(provider_type);
+        let prompt_bytes = system_prompt.len() + user_prompt.len();
+        let full_prompt = if system_prompt.is_empty() {
+            user_prompt.to_string()
+        } else {
+            format!("=== System Prompt ===\n{system_prompt}\n\n=== User Prompt ===\n{user_prompt}")
+        };
+        let start = std::time::Instant::now();
+
+        let (inner_tx, mut inner_rx) = mpsc::channel::<String>(128);
+        let provider_cancel = cancel_token.clone();
+
+        let provider_fut = provider.generate_text_stream_with_options(
+            system_prompt,
+            user_prompt,
+            AiRequestOptions {
+                model: model_override.as_deref(),
+                reasoning_effort: resolved.reasoning_effort,
+                context_tier: resolved.context_tier.as_deref(),
+                max_tokens,
+                cwd,
+            },
+            inner_tx,
+            provider_cancel,
+        );
+
+        let forward_fut = async move {
+            let mut accumulated = String::new();
+            while let Some(chunk) = inner_rx.recv().await {
+                accumulated.push_str(&chunk);
+                let _ = chunk_tx.send(chunk).await;
+            }
+            accumulated
+        };
+
+        let (result, accumulated) = tokio::join!(provider_fut, forward_fut);
+        let duration_ms = start.elapsed().as_millis() as u64;
+
+        match result {
+            Ok(response) => {
+                let final_text = if response.is_empty() && !accumulated.is_empty() {
+                    accumulated
+                } else {
+                    response
+                };
+                self.record_ledger_entry(NewAiLedgerEntry {
+                    feature: feature.to_string(),
+                    task_tier: tier,
+                    provider_type,
+                    model: model_name,
+                    is_local,
+                    prompt_bytes,
+                    response_bytes: final_text.len(),
+                    duration_ms,
+                    success: true,
+                    error_message: None,
+                    prompt: full_prompt,
+                    response: Some(final_text.clone()),
+                });
+                Ok(final_text)
+            }
+            Err(err) => {
+                let error_message = if cancel_token.is_cancelled() {
+                    AI_CANCELLED_ERROR.to_string()
+                } else {
+                    err
+                };
+                let response_bytes = accumulated.len();
+                let partial_response = if accumulated.is_empty() {
+                    None
+                } else {
+                    Some(accumulated)
+                };
+                self.record_ledger_entry(NewAiLedgerEntry {
+                    feature: feature.to_string(),
+                    task_tier: tier,
+                    provider_type,
+                    model: model_name,
+                    is_local,
+                    prompt_bytes,
+                    response_bytes,
+                    duration_ms,
+                    success: false,
+                    error_message: Some(error_message.clone()),
+                    prompt: full_prompt,
+                    response: partial_response,
+                });
+                Err(error_message)
+            }
+        }
     }
 
     /// Generate free-form text using the active provider
@@ -3579,6 +3734,331 @@ rl.on('line', (line) => {
             assert_eq!(
                 copilot_unprobed.selected_context_tier.as_deref(),
                 Some("200k")
+            );
+        }
+
+        #[tokio::test]
+        async fn default_stream_impl_emits_single_chunk_and_cancels_cooperatively() {
+            struct FallbackProvider {
+                delay_ms: u64,
+                reply: String,
+            }
+
+            #[async_trait]
+            impl AiProvider for FallbackProvider {
+                fn provider_type(&self) -> AiProviderType {
+                    AiProviderType::Ollama
+                }
+
+                fn name(&self) -> &str {
+                    "FallbackStub"
+                }
+
+                async fn is_available(&self) -> bool {
+                    true
+                }
+
+                async fn list_models(&self) -> Result<Vec<String>, String> {
+                    Ok(vec!["stub-model".to_string()])
+                }
+
+                async fn generate_commit_message(
+                    &self,
+                    _diff: &str,
+                    _model: Option<&str>,
+                ) -> Result<GeneratedCommitMessage, String> {
+                    Ok(GeneratedCommitMessage {
+                        summary: "chore: stub".to_string(),
+                        body: None,
+                    })
+                }
+
+                async fn generate_text(
+                    &self,
+                    _system_prompt: &str,
+                    _user_prompt: &str,
+                    _model: Option<&str>,
+                    _max_tokens: Option<u32>,
+                ) -> Result<String, String> {
+                    if self.delay_ms > 0 {
+                        tokio::time::sleep(std::time::Duration::from_millis(self.delay_ms)).await;
+                    }
+                    Ok(self.reply.clone())
+                }
+            }
+
+            // 1. Successful fallback emits a single chunk
+            let fast = FallbackProvider {
+                delay_ms: 0,
+                reply: "hello stream".to_string(),
+            };
+            let (tx, mut rx) = mpsc::channel(8);
+            let res = fast
+                .generate_text_stream_with_options(
+                    "sys",
+                    "usr",
+                    AiRequestOptions::default(),
+                    tx,
+                    CancellationToken::new(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res, "hello stream");
+            let mut chunks = Vec::new();
+            while let Some(c) = rx.recv().await {
+                chunks.push(c);
+            }
+            assert_eq!(chunks, vec!["hello stream"]);
+
+            // 2. Cooperative cancellation aborts pending fallback immediately
+            let slow = FallbackProvider {
+                delay_ms: 5_000,
+                reply: "too late".to_string(),
+            };
+            let (tx_cancel, mut rx_cancel) = mpsc::channel(8);
+            let token = CancellationToken::new();
+            let cancel_handle = token.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                cancel_handle.cancel();
+            });
+            let cancelled_res = tokio::time::timeout(
+                std::time::Duration::from_millis(500),
+                slow.generate_text_stream_with_options(
+                    "sys",
+                    "usr",
+                    AiRequestOptions::default(),
+                    tx_cancel,
+                    token,
+                ),
+            )
+            .await
+            .expect("default stream impl must abort promptly on cancel");
+            assert_eq!(cancelled_res, Err(AI_CANCELLED_ERROR.to_string()));
+            assert!(rx_cancel.recv().await.is_none());
+        }
+
+        #[tokio::test]
+        async fn stream_service_records_ledger_on_success_partial_failure_and_cancellation() {
+            #[derive(Clone)]
+            enum StreamMode {
+                Success(Vec<String>),
+                PartialFailure(Vec<String>, String),
+                WaitForCancel(Vec<String>),
+            }
+
+            struct StreamingStubProvider {
+                mode: StreamMode,
+            }
+
+            #[async_trait]
+            impl AiProvider for StreamingStubProvider {
+                fn provider_type(&self) -> AiProviderType {
+                    AiProviderType::Ollama
+                }
+
+                fn name(&self) -> &str {
+                    "StreamingStub"
+                }
+
+                async fn is_available(&self) -> bool {
+                    true
+                }
+
+                async fn list_models(&self) -> Result<Vec<String>, String> {
+                    Ok(vec!["stub-model".to_string()])
+                }
+
+                async fn generate_commit_message(
+                    &self,
+                    _diff: &str,
+                    _model: Option<&str>,
+                ) -> Result<GeneratedCommitMessage, String> {
+                    Ok(GeneratedCommitMessage {
+                        summary: "chore: stub".to_string(),
+                        body: None,
+                    })
+                }
+
+                async fn generate_text(
+                    &self,
+                    _system_prompt: &str,
+                    _user_prompt: &str,
+                    _model: Option<&str>,
+                    _max_tokens: Option<u32>,
+                ) -> Result<String, String> {
+                    Ok(String::new())
+                }
+
+                async fn generate_text_stream_with_options(
+                    &self,
+                    _system_prompt: &str,
+                    _user_prompt: &str,
+                    _options: AiRequestOptions<'_>,
+                    chunk_tx: mpsc::Sender<String>,
+                    cancel_token: CancellationToken,
+                ) -> Result<String, String> {
+                    match &self.mode {
+                        StreamMode::Success(chunks) => {
+                            let mut full = String::new();
+                            for c in chunks {
+                                full.push_str(c);
+                                let _ = chunk_tx.send(c.clone()).await;
+                            }
+                            Ok(full)
+                        }
+                        StreamMode::PartialFailure(chunks, err) => {
+                            for c in chunks {
+                                let _ = chunk_tx.send(c.clone()).await;
+                            }
+                            Err(err.clone())
+                        }
+                        StreamMode::WaitForCancel(chunks) => {
+                            for c in chunks {
+                                let _ = chunk_tx.send(c.clone()).await;
+                            }
+                            cancel_token.cancelled().await;
+                            Err(AI_CANCELLED_ERROR.to_string())
+                        }
+                    }
+                }
+            }
+
+            let _policy = no_policy();
+            let dir = tempfile::tempdir().unwrap();
+            let store = Arc::new(MemorySecretStore::default());
+            let mut service = store_service(&dir, &store);
+            service.set_active_provider(AiProviderType::Ollama).unwrap();
+
+            // 1. Success
+            service.providers.insert(
+                AiProviderType::Ollama,
+                Arc::new(StreamingStubProvider {
+                    mode: StreamMode::Success(vec!["Hello ".to_string(), "world!".to_string()]),
+                }),
+            );
+            let (tx1, mut rx1) = mpsc::channel(16);
+            let ok_res = service
+                .generate_text_stream_for_feature_in_dir(
+                    "explain_stream",
+                    AiTaskTier::FastText,
+                    "sys",
+                    "prompt",
+                    Some(128),
+                    None,
+                    tx1,
+                    CancellationToken::new(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(ok_res, "Hello world!");
+            let mut got1 = Vec::new();
+            while let Some(c) = rx1.recv().await {
+                got1.push(c);
+            }
+            assert_eq!(got1, vec!["Hello ", "world!"]);
+            let entries = service.ledger.lock().unwrap().list();
+            assert_eq!(entries.len(), 1);
+            assert!(entries[0].success);
+            assert_eq!(entries[0].error_message, None);
+            assert_eq!(entries[0].response_bytes, "Hello world!".len());
+            assert_eq!(entries[0].response_text.as_deref(), Some("Hello world!"));
+
+            // 2. Partial failure
+            service.providers.insert(
+                AiProviderType::Ollama,
+                Arc::new(StreamingStubProvider {
+                    mode: StreamMode::PartialFailure(
+                        vec!["partial ".to_string(), "output".to_string()],
+                        "upstream disconnect".to_string(),
+                    ),
+                }),
+            );
+            let (tx2, mut rx2) = mpsc::channel(16);
+            let err_res = service
+                .generate_text_stream_for_feature_in_dir(
+                    "review_stream",
+                    AiTaskTier::CodeReview,
+                    "sys",
+                    "prompt",
+                    Some(256),
+                    None,
+                    tx2,
+                    CancellationToken::new(),
+                )
+                .await;
+            assert_eq!(err_res, Err("upstream disconnect".to_string()));
+            let mut got2 = Vec::new();
+            while let Some(c) = rx2.recv().await {
+                got2.push(c);
+            }
+            assert_eq!(got2, vec!["partial ", "output"]);
+            let entries = service.ledger.lock().unwrap().list();
+            assert_eq!(entries.len(), 2);
+            assert!(!entries[0].success);
+            assert_eq!(
+                entries[0].error_message.as_deref(),
+                Some("upstream disconnect")
+            );
+            assert_eq!(entries[0].response_bytes, "partial output".len());
+            assert_eq!(entries[0].response_text.as_deref(), Some("partial output"));
+
+            // 3. Cancellation with partial output containing a secret token (must be redacted)
+            let secret_token = "ghp_1234567890abcdefghijklmnopqrstuvwxyz";
+            let partial_with_secret = format!("Draft token={secret_token}");
+            service.providers.insert(
+                AiProviderType::Ollama,
+                Arc::new(StreamingStubProvider {
+                    mode: StreamMode::WaitForCancel(vec![
+                        "Draft ".to_string(),
+                        format!("token={secret_token}"),
+                    ]),
+                }),
+            );
+            let (tx3, mut rx3) = mpsc::channel(16);
+            let cancel_token = CancellationToken::new();
+            let cancel_trigger = cancel_token.clone();
+
+            let collector = tokio::spawn(async move {
+                let mut chunks = Vec::new();
+                while let Some(c) = rx3.recv().await {
+                    chunks.push(c);
+                    if chunks.len() == 2 {
+                        cancel_trigger.cancel();
+                    }
+                }
+                chunks
+            });
+
+            let cancel_res = service
+                .generate_text_stream_for_feature_in_dir(
+                    "conflict_stream",
+                    AiTaskTier::CodeReview,
+                    "sys",
+                    "prompt",
+                    Some(256),
+                    None,
+                    tx3,
+                    cancel_token,
+                )
+                .await;
+            let got3 = collector.await.unwrap();
+            assert_eq!(cancel_res, Err(AI_CANCELLED_ERROR.to_string()));
+            assert_eq!(got3.concat(), partial_with_secret);
+
+            let entries = service.ledger.lock().unwrap().list();
+            assert_eq!(entries.len(), 3);
+            assert!(!entries[0].success);
+            assert_eq!(entries[0].error_message.as_deref(), Some(AI_CANCELLED_ERROR));
+            assert_eq!(entries[0].response_bytes, partial_with_secret.len());
+            let stored = entries[0]
+                .response_text
+                .as_deref()
+                .expect("partial response must be recorded on cancellation");
+            assert!(stored.starts_with("Draft token="));
+            assert!(
+                !stored.contains(secret_token),
+                "partial response in ledger must be sanitized"
             );
         }
     }

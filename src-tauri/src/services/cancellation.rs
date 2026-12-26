@@ -3,28 +3,50 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use tokio::sync::Notify;
 
 /// A token that can be used to check if an operation has been cancelled
 #[derive(Clone)]
 pub struct CancellationToken {
     cancelled: Arc<AtomicBool>,
+    notify: Arc<Notify>,
 }
 
 impl CancellationToken {
     pub fn new() -> Self {
         Self {
             cancelled: Arc::new(AtomicBool::new(false)),
+            notify: Arc::new(Notify::new()),
         }
     }
 
     /// Cancel the operation
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
+        self.notify.notify_waiters();
     }
 
     /// Check if the operation has been cancelled
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
+    }
+
+    /// Asynchronously wait until the operation is cancelled.
+    ///
+    /// Returns immediately if the token has already been cancelled.
+    pub async fn cancelled(&self) {
+        loop {
+            let notified = self.notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.is_cancelled() {
+                return;
+            }
+            notified.await;
+            if self.is_cancelled() {
+                return;
+            }
+        }
     }
 
     /// Get the underlying atomic flag for use in callbacks
@@ -276,5 +298,39 @@ mod tests {
         assert_eq!(guard.operation_id(), None);
         assert!(!guard.is_cancelled());
         assert!(registry.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_cancellation_token_cancelled_returns_immediately_when_already_cancelled() {
+        let token = CancellationToken::new();
+        token.cancel();
+
+        tokio::time::timeout(std::time::Duration::from_millis(100), token.cancelled())
+            .await
+            .expect("cancelled() must return immediately for an already-cancelled token");
+    }
+
+    #[tokio::test]
+    async fn test_cancellation_token_cancelled_wakes_async_waiters() {
+        let token = CancellationToken::new();
+        let waiter_a = token.clone();
+        let waiter_b = token.clone();
+
+        let task_a = tokio::spawn(async move {
+            waiter_a.cancelled().await;
+        });
+        let task_b = tokio::spawn(async move {
+            waiter_b.cancelled().await;
+        });
+
+        tokio::task::yield_now().await;
+        token.cancel();
+
+        tokio::time::timeout(std::time::Duration::from_millis(200), async {
+            task_a.await.expect("waiter A should join cleanly");
+            task_b.await.expect("waiter B should join cleanly");
+        })
+        .await
+        .expect("all async waiters must wake promptly on cancel()");
     }
 }

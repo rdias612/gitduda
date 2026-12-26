@@ -6,6 +6,7 @@ mod gemini;
 mod github_copilot;
 mod ollama;
 mod openai_compatible;
+pub(crate) mod stream_parser;
 
 pub use anthropic::AnthropicProvider;
 pub use gemini::GeminiProvider;
