@@ -1,0 +1,11 @@
+# Cargo config discovery walks up from the current working directory, so a
+# config at the repo root covers npm scripts that run cargo from the root
+# (lint:backend, test) as well as tauri/cargo invocations from src-tauri.
+
+# aws-lc-sys (via aws-lc-rs, in the tree through jsonwebtoken) needs NASM on
+# PATH to assemble crypto sources on Windows x86_64 MSVC. Instead of
+# requiring every Windows dev to install NASM, tell the build to use the
+# prebuilt NASM objects the crate ships in builder/prebuilt-nasm. Inert on
+# Linux/macOS: the NASM path only exists for that target.
+[env]
+AWS_LC_SYS_PREBUILT_NASM = "1"
