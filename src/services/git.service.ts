@@ -5,6 +5,7 @@
  * Re-exports all domain modules under `./git/` for full backwards compatibility.
  */
 
+export { clearGitReadCaches, invalidateRemotesAndGitHubRepoCache, invalidateWorktreesCache } from './git/read-cache.ts'
 export { type NetworkBlockReason, isNetworkPolicyActive, checkOutboundHostAllowed, isNetworkGateRefusal, isOperationCancelled } from './git/shared.ts'
 export * from './git/repository.ts'
 export * from './git/branches-tags.ts'

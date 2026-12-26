@@ -1,5 +1,6 @@
 import type { CommandResult } from '../../types/api.types.ts'
 import { invokeCommand } from '../tauri-api.ts'
+import { githubRepoReadCache } from './read-cache.ts'
 import { storeGitCredentials } from './security-credentials.ts'
 import { blockedResult, checkNetworkAllowed, invokeProviderCommand, isNetworkPolicyActive } from './shared.ts'
 
@@ -247,10 +248,13 @@ export async function createGitHubSshKey(title: string, publicKey: string, token
 
 // Repository Detection
 export async function detectGitHubRepo(path: string, remoteName?: string): Promise<CommandResult<DetectedGitHubRepo | null>> {
-  return invokeCommand<DetectedGitHubRepo | null>('detect_github_repo', {
-    path,
-    ...(remoteName ? { remoteName } : {}),
-  })
+  const key = `${path}::${remoteName ?? ''}`
+  return githubRepoReadCache.get(key, () =>
+    invokeCommand<DetectedGitHubRepo | null>('detect_github_repo', {
+      path,
+      ...(remoteName ? { remoteName } : {}),
+    }),
+  )
 }
 
 // Pull Requests

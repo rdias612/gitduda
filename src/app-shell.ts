@@ -109,7 +109,7 @@ import type { GnRepositoryHealthDialog } from './components/dialogs/gn-repositor
 import type { SearchDialogMode } from './components/dialogs/gn-search-dialog.ts'
 import type { SettingsSection } from './components/dialogs/gn-settings-dialog.ts'
 import type { ImportToProfilesDetail } from './components/dialogs/gn-system-accounts-dialog.ts'
-import { evictGraphCache, type CommitSelectedEvent, type GnGraphCanvas, type HistoryScope } from './components/graph/gn-graph-canvas.ts'
+import { evictGraphCache, type CommitSelectedEvent, type GnGraphCanvas, type HistoryScope, type RefreshSource } from './components/graph/gn-graph-canvas.ts'
 import type { SearchFilter } from './components/toolbar/gn-search-bar.ts'
 import { buildPaletteCommands, type PaletteCommandHost } from './palette-commands.ts'
 import { resolveManualCheckoutOptions, showConfirm, showPrompt } from './services/dialog.service.ts'
@@ -141,6 +141,20 @@ import { stackStep } from './utils/stack-navigation.ts'
 import { confirmDeleteTag, offerRemoteTagDelete } from './utils/tag-delete.ts'
 
 const log = loggers.app
+
+export type { RefreshSource }
+
+const REFRESH_SOURCE_PRIORITY: Record<RefreshSource, number> = {
+  watcher: 0,
+  default: 1,
+  remote: 2,
+  manual: 3,
+}
+
+export function mergeRefreshSource(current: RefreshSource | null, incoming: RefreshSource): RefreshSource {
+  if (!current) return incoming
+  return REFRESH_SOURCE_PRIORITY[incoming] > REFRESH_SOURCE_PRIORITY[current] ? incoming : current
+}
 
 type RepositoryView = 'history' | 'changes'
 type RepositoryTab = RepositoryView | 'analytics'
@@ -1663,7 +1677,7 @@ export class AppShell extends LitElement {
    */
   private handleRemoteOperationRefresh = (e: Event): void => {
     const detail = (e as CustomEvent).detail as { repoPath?: string } | undefined
-    this.refreshConflictDialogRepo(detail?.repoPath ?? null)
+    this.refreshConflictDialogRepo(detail?.repoPath ?? null, { source: 'remote' })
   }
 
   // Cycle the active repository tab by offset (wraps around both ends)
@@ -1777,9 +1791,10 @@ export class AppShell extends LitElement {
     // opened a dialog that listed it. A background repo self-heals through
     // `staleRepoPaths`; the active one, the common case, did not.
     if (event.eventType === 'config-changed') {
+      gitService.invalidateRemotesAndGitHubRepoCache(event.repoPath)
       this.scheduleRemotesReload(event.repoPath)
       if (this.historyScope === 'branch' && this.graphCanvas?.repositoryPath === event.repoPath) {
-        this.graphCanvas.refresh()
+        this.graphCanvas.refresh({ source: 'watcher' })
       }
     }
   }
@@ -2705,7 +2720,7 @@ export class AppShell extends LitElement {
       commit: () => {
         /* handled by commit panel */
       },
-      refresh: () => this.handleRefresh(),
+      refresh: () => this.handleRefresh({ source: 'manual' }),
       search: () => this.handleToggleSearch(),
       openSettings: () => {
         dialogs.open('settings')
@@ -5204,9 +5219,9 @@ export class AppShell extends LitElement {
    * (plus a badge hydration so its tab updates promptly) when it is
    * backgrounded.
    */
-  refreshConflictDialogRepo(pinnedPath: string | null): void {
+  refreshConflictDialogRepo(pinnedPath: string | null, options?: { source?: RefreshSource }): void {
     if (!pinnedPath || (this.activeRepository && samePath(pinnedPath, this.activeRepository.repository.path))) {
-      this.handleRefresh()
+      this.handleRefresh(options)
       return
     }
     // Only for a repo that is still OPEN. A slow operation can land after its
@@ -5708,13 +5723,15 @@ export class AppShell extends LitElement {
   // Re-entrancy state for handleRefresh. Multiple callers (file-watcher,
   // @file-edited, @status-changed, child @repository-refresh) can call
   // handleRefresh concurrently; coalesce them into one follow-up pass so the
-  // final state always reflects the most recent request.
+  // final state always reflects the strongest pending source (manual > remote
+  // > default > watcher).
   private refreshInFlight = false
-  private refreshQueued = false
+  private pendingRefreshSource: RefreshSource | null = null
 
-  async handleRefresh(): Promise<void> {
+  async handleRefresh(options?: { source?: RefreshSource }): Promise<void> {
+    const source: RefreshSource = options?.source ?? 'default'
     if (this.refreshInFlight) {
-      this.refreshQueued = true
+      this.pendingRefreshSource = mergeRefreshSource(this.pendingRefreshSource, source)
       return
     }
     this.refreshInFlight = true
@@ -5750,7 +5767,7 @@ export class AppShell extends LitElement {
         await this.loadRepositoryRemotes(refreshingPath)
       }
       // Trigger refresh of the graph
-      this.graphCanvas?.refresh?.()
+      this.graphCanvas?.refresh?.({ source })
       // Refresh search index incrementally
       if (this.activeRepository) {
         searchIndexService.refresh(this.activeRepository.repository.path)
@@ -5775,9 +5792,10 @@ export class AppShell extends LitElement {
     }
     // If a refresh request landed while we were awaiting above, run one more
     // pass and AWAIT it so callers awaiting handleRefresh see the final state.
-    if (this.refreshQueued) {
-      this.refreshQueued = false
-      await this.handleRefresh()
+    if (this.pendingRefreshSource !== null) {
+      const nextSource = this.pendingRefreshSource
+      this.pendingRefreshSource = null
+      await this.handleRefresh({ source: nextSource })
     }
   }
 
@@ -6932,8 +6950,8 @@ export class AppShell extends LitElement {
             .file=${file}
             .commitFile=${commitFile}
             .hasPartialStaging=${file !== null && this.diffFilePartiallyStaged}
-            @file-edited=${() => this.handleRefresh()}
-            @status-changed=${(e: CustomEvent<{ repositoryPath?: string }>) => this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)}
+            @file-edited=${() => this.handleRefresh({ source: 'watcher' })}
+            @status-changed=${(e: CustomEvent<{ repositoryPath?: string }>) => this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null, { source: 'watcher' })}
             @file-cleared=${() => this.handleCloseDiff(view)}
           ></gn-diff-view>
         </div>

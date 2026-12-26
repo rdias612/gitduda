@@ -1,5 +1,5 @@
 import { expect } from '@open-wc/testing'
-import { addWorktree, getWorktrees, lockWorktree, pruneWorktrees, removeWorktree, unlockWorktree, type Worktree } from '../git.service.ts'
+import { addWorktree, clearGitReadCaches, getWorktrees, lockWorktree, pruneWorktrees, removeWorktree, unlockWorktree, type Worktree } from '../git.service.ts'
 
 // Mock Tauri API
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
@@ -17,6 +17,7 @@ let lastInvokedArgs: unknown = null
 
 describe('git.service - Worktree operations', () => {
   beforeEach(() => {
+    clearGitReadCaches()
     lastInvokedCommand = null
     lastInvokedArgs = null
   })

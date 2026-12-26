@@ -5,7 +5,7 @@ import type { GnCreateTagDialog } from './components/dialogs/gn-create-tag-dialo
 import type { GnDescribeDialog } from './components/dialogs/gn-describe-dialog.ts'
 import type { GnExportImportDialog } from './components/dialogs/gn-export-import-dialog.ts'
 import type { SearchDialogMode } from './components/dialogs/gn-search-dialog.ts'
-import type { GnGraphCanvas } from './components/graph/gn-graph-canvas.ts'
+import type { GnGraphCanvas, RefreshSource } from './components/graph/gn-graph-canvas.ts'
 import { showConfirm, showPrompt } from './services/dialog.service.ts'
 import { createCheckpoint } from './services/git/checkpoints.ts'
 import { showToast } from './services/notification.service.ts'
@@ -45,7 +45,7 @@ export interface PaletteCommandHost {
   handleFetch(): Promise<void>
   handlePull(pinnedRepoPath?: string): Promise<void>
   handlePush(): Promise<void>
-  handleRefresh(): Promise<void>
+  handleRefresh(options?: { source?: RefreshSource }): Promise<void>
   handleStageAll(): void
   handleUnstageAll(): void
   handleCreateStash(): Promise<void>
@@ -61,7 +61,7 @@ export interface PaletteCommandHost {
   undoLastRecompose(): Promise<void>
   openSearchDialog(mode: SearchDialogMode): void
   openIntegrationStandalone(type: IntegrationType): void
-  refreshConflictDialogRepo(pinnedPath: string | null): void
+  refreshConflictDialogRepo(pinnedPath: string | null, options?: { source?: RefreshSource }): void
   revealCommitInGraph(oid: string): void
   toggleLeftPanel(): void
   toggleTerminalPanel(): void
@@ -107,7 +107,7 @@ export function buildPaletteCommands(shell: PaletteCommandHost): PaletteCommand[
       category: 'action',
       icon: 'refresh',
       shortcut: `${mod}R`,
-      action: () => shell.handleRefresh(),
+      action: () => shell.handleRefresh({ source: 'manual' }),
     },
     {
       id: 'graph-jump-head',

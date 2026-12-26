@@ -21,6 +21,7 @@ import { showErrorWithSuggestion } from '../error-suggestion.service.ts'
 import { showToast } from '../notification.service.ts'
 import { invokeCommand, listenToEvent } from '../tauri-api.ts'
 import { formatFallbackReason, recordTransportEvent } from '../transport-history.service.ts'
+import { invalidateRemotesAndGitHubRepoCache, invalidateWorktreesCache, remotesReadCache, worktreesReadCache } from './read-cache.ts'
 import type { RemoteTransportUsedEvent } from './security-credentials.ts'
 import {
   adoUrlOrganization,
@@ -81,7 +82,7 @@ export async function fetchInBackground(repoPath: string): Promise<CommandResult
  * Remote operations
  */
 export async function getRemotes(path: string): Promise<CommandResult<Remote[]>> {
-  return invokeCommand<Remote[]>('get_remotes', { path })
+  return remotesReadCache.get(path, () => invokeCommand<Remote[]>('get_remotes', { path }))
 }
 
 interface SyncRefsArgs {
@@ -110,28 +111,44 @@ export async function applySyncRefs(args: SyncRefsArgs & { revision: string; rep
 }
 
 export async function addRemote(repoPath: string, name: string, url: string): Promise<CommandResult<Remote>> {
-  return invokeCommand<Remote>('add_remote', { path: repoPath, name, url })
+  try {
+    return await invokeCommand<Remote>('add_remote', { path: repoPath, name, url })
+  } finally {
+    invalidateRemotesAndGitHubRepoCache(repoPath)
+  }
 }
 
 export async function removeRemote(repoPath: string, name: string): Promise<CommandResult<void>> {
-  return invokeCommand<void>('remove_remote', { path: repoPath, name })
+  try {
+    return await invokeCommand<void>('remove_remote', { path: repoPath, name })
+  } finally {
+    invalidateRemotesAndGitHubRepoCache(repoPath)
+  }
 }
 
 export async function renameRemote(repoPath: string, oldName: string, newName: string): Promise<CommandResult<Remote>> {
-  return invokeCommand<Remote>('rename_remote', {
-    path: repoPath,
-    oldName,
-    newName,
-  })
+  try {
+    return await invokeCommand<Remote>('rename_remote', {
+      path: repoPath,
+      oldName,
+      newName,
+    })
+  } finally {
+    invalidateRemotesAndGitHubRepoCache(repoPath)
+  }
 }
 
 export async function setRemoteUrl(repoPath: string, name: string, url: string, push?: boolean): Promise<CommandResult<Remote>> {
-  return invokeCommand<Remote>('set_remote_url', {
-    path: repoPath,
-    name,
-    url,
-    push,
-  })
+  try {
+    return await invokeCommand<Remote>('set_remote_url', {
+      path: repoPath,
+      name,
+      url,
+      push,
+    })
+  } finally {
+    invalidateRemotesAndGitHubRepoCache(repoPath)
+  }
 }
 
 export async function fetch(args?: FetchCommand & { silent?: boolean }): Promise<CommandResult<void>> {
@@ -674,7 +691,7 @@ export interface Worktree {
 }
 
 export async function getWorktrees(repoPath: string): Promise<CommandResult<Worktree[]>> {
-  return invokeCommand<Worktree[]>('get_worktrees', { path: repoPath })
+  return worktreesReadCache.get(repoPath, () => invokeCommand<Worktree[]>('get_worktrees', { path: repoPath }))
 }
 
 export async function addWorktree(
@@ -688,45 +705,65 @@ export async function addWorktree(
     detach?: boolean
   },
 ): Promise<CommandResult<Worktree>> {
-  return invokeCommand<Worktree>('add_worktree', {
-    path: repoPath,
-    worktreePath,
-    branch: options?.branch,
-    newBranch: options?.newBranch,
-    commit: options?.commit,
-    force: options?.force,
-    detach: options?.detach,
-  })
+  try {
+    return await invokeCommand<Worktree>('add_worktree', {
+      path: repoPath,
+      worktreePath,
+      branch: options?.branch,
+      newBranch: options?.newBranch,
+      commit: options?.commit,
+      force: options?.force,
+      detach: options?.detach,
+    })
+  } finally {
+    invalidateWorktreesCache(repoPath)
+  }
 }
 
 export async function removeWorktree(repoPath: string, worktreePath: string, force?: boolean): Promise<CommandResult<void>> {
-  return invokeCommand<void>('remove_worktree', {
-    path: repoPath,
-    worktreePath,
-    force,
-  })
+  try {
+    return await invokeCommand<void>('remove_worktree', {
+      path: repoPath,
+      worktreePath,
+      force,
+    })
+  } finally {
+    invalidateWorktreesCache(repoPath)
+  }
 }
 
 export async function pruneWorktrees(repoPath: string, dryRun?: boolean): Promise<CommandResult<string>> {
-  return invokeCommand<string>('prune_worktrees', {
-    path: repoPath,
-    dryRun,
-  })
+  try {
+    return await invokeCommand<string>('prune_worktrees', {
+      path: repoPath,
+      dryRun,
+    })
+  } finally {
+    invalidateWorktreesCache(repoPath)
+  }
 }
 
 export async function lockWorktree(repoPath: string, worktreePath: string, reason?: string): Promise<CommandResult<void>> {
-  return invokeCommand<void>('lock_worktree', {
-    path: repoPath,
-    worktreePath,
-    reason,
-  })
+  try {
+    return await invokeCommand<void>('lock_worktree', {
+      path: repoPath,
+      worktreePath,
+      reason,
+    })
+  } finally {
+    invalidateWorktreesCache(repoPath)
+  }
 }
 
 export async function unlockWorktree(repoPath: string, worktreePath: string): Promise<CommandResult<void>> {
-  return invokeCommand<void>('unlock_worktree', {
-    path: repoPath,
-    worktreePath,
-  })
+  try {
+    return await invokeCommand<void>('unlock_worktree', {
+      path: repoPath,
+      worktreePath,
+    })
+  } finally {
+    invalidateWorktreesCache(repoPath)
+  }
 }
 
 /**

@@ -48,6 +48,35 @@ function cacheGraphPage(path: string, entry: GraphCacheEntry): void {
   }
 }
 
+export type RefreshSource = 'watcher' | 'default' | 'remote' | 'manual'
+export type PrRefreshPolicy = 'skip' | 'ttl' | 'force'
+
+export const PR_REFRESH_TTL_MS = 120_000
+
+const PR_REFRESH_POLICY_PRIORITY: Record<PrRefreshPolicy, number> = {
+  skip: 0,
+  ttl: 1,
+  force: 2,
+}
+
+export function refreshSourceToPrPolicy(source?: RefreshSource): PrRefreshPolicy {
+  if (source === 'watcher') return 'skip'
+  if (source === 'manual') return 'force'
+  return 'ttl'
+}
+
+export function mergePrRefreshPolicy(current: PrRefreshPolicy | null, incoming: PrRefreshPolicy): PrRefreshPolicy {
+  if (!current) return incoming
+  return PR_REFRESH_POLICY_PRIORITY[incoming] > PR_REFRESH_POLICY_PRIORITY[current] ? incoming : current
+}
+
+// Keyed by `${repoPath}::${owner}/${repo}` -> timestamp (ms) of last successful PR fetch
+const prLastFetchedAt = new Map<string, number>()
+
+function makePrCacheKey(repoPath: string, owner: string, repo: string): string {
+  return `${repoPath}::${owner}/${repo}`
+}
+
 /**
  * Evict a repo's cached graph page — called when its tab closes so a
  * different repository later opened at the same path can't flash the old
@@ -55,11 +84,18 @@ function cacheGraphPage(path: string, entry: GraphCacheEntry): void {
  */
 export function evictGraphCache(path: string): void {
   graphCache.delete(path)
+  const prefix = `${path}::`
+  for (const key of prLastFetchedAt.keys()) {
+    if (key.startsWith(prefix)) {
+      prLastFetchedAt.delete(key)
+    }
+  }
 }
 
 /** Test hook: clear the module-level graph cache */
 export function clearGraphCacheForTests(): void {
   graphCache.clear()
+  prLastFetchedAt.clear()
 }
 
 export interface CommitSelectedEvent {
@@ -825,8 +861,8 @@ export class GnGraphCanvas extends LitElement {
   private loadedCommitsNotifyQueued = false
   // A refresh arrived while a load was in flight; that load's snapshot may
   // predate the mutation the refresh was for, so one follow-up load runs
-  // when it finishes
-  private reloadQueued = false
+  // when it finishes, preserving the strongest queued PR refresh policy
+  private queuedReloadPolicy: PrRefreshPolicy | null = null
   private pullRequestsByCommit: Record<string, GraphPullRequest[]> = {}
   private githubRepo: { owner: string; repo: string } | null = null
   private renderer: CanvasRenderer | null = null
@@ -1081,7 +1117,7 @@ export class GnGraphCanvas extends LitElement {
       this.loadHiddenBranches()
 
       // A reload queued for the PREVIOUS repo must not leak into this one
-      this.reloadQueued = false
+      this.queuedReloadPolicy = null
       this.commitTotal = null
       // The new repo's first page must be free to prune its own selection —
       // the previous repo's paging depth says nothing about this one
@@ -1118,7 +1154,7 @@ export class GnGraphCanvas extends LitElement {
       this.showBranchPanel = false
       this.hoveredNode = null
       this.renderer?.setMultiSelection(this.selectedNodes, null)
-      this.reloadQueued = false
+      this.queuedReloadPolicy = null
       this.scrollState?.setScroll(0, 0)
       this.syncScrollbarPosition()
       this.notifyLoadedCommitsChanged()
@@ -1374,7 +1410,7 @@ export class GnGraphCanvas extends LitElement {
     return this.branchHistory
   }
 
-  private async loadCommits(options: { background?: boolean } = {}): Promise<void> {
+  private async loadCommits(options: { background?: boolean; prRefreshPolicy?: PrRefreshPolicy } = {}): Promise<void> {
     if (!this.repositoryPath) {
       this.loadError = 'No repository path specified'
       // Nothing was loaded and nothing will be — the error panel owns this
@@ -1382,6 +1418,8 @@ export class GnGraphCanvas extends LitElement {
       this.hasCompletedLoad = false
       return
     }
+
+    const prRefreshPolicy: PrRefreshPolicy = options.prRefreshPolicy ?? 'ttl'
 
     // Increment version to cancel any in-flight requests from previous loads
     this.loadVersion++
@@ -1405,22 +1443,28 @@ export class GnGraphCanvas extends LitElement {
     try {
       const hasSearch = this.hasActiveSearch()
 
-      const [commitsResult, refsResult, githubRepoResult] = await Promise.all([this.loadHistoryPage(repoPath, this.commitCount), getRefsByCommit(repoPath), detectGitHubRepo(repoPath)])
+      const [commitsResult, refsResult, githubRepoResult] = await Promise.all([
+        this.loadHistoryPage(repoPath, this.commitCount),
+        getRefsByCommit(repoPath),
+        prRefreshPolicy === 'skip' ? Promise.resolve(null) : detectGitHubRepo(repoPath),
+      ])
 
       // Abort if a newer load has started
       if (this.loadVersion !== currentVersion) return
 
-      // Check if we have a GitHub repo and fetch PRs
-      if (githubRepoResult.success && githubRepoResult.data) {
-        this.githubRepo = {
-          owner: githubRepoResult.data.owner,
-          repo: githubRepoResult.data.repo,
+      // Check if we have a GitHub repo and fetch PRs according to policy
+      if (prRefreshPolicy !== 'skip') {
+        if (githubRepoResult?.success && githubRepoResult.data) {
+          this.githubRepo = {
+            owner: githubRepoResult.data.owner,
+            repo: githubRepoResult.data.repo,
+          }
+          // Load PRs in background (don't block render)
+          void this.loadPullRequests({ force: prRefreshPolicy === 'force', repoPath })
+        } else {
+          this.githubRepo = null
+          this.pullRequestsByCommit = {}
         }
-        // Load PRs in background (don't block render)
-        this.loadPullRequests()
-      } else {
-        this.githubRepo = null
-        this.pullRequestsByCommit = {}
       }
 
       if (!commitsResult.success || !commitsResult.data) {
@@ -1578,16 +1622,17 @@ export class GnGraphCanvas extends LitElement {
         // empty-state panel is now allowed to make a judgement about zero
         // commits instead of flashing before the first walk ever finished
         this.hasCompletedLoad = true
-        if (this.reloadQueued) {
-          // A refresh was requested mid-load. reloadQueued is only ever set
-          // by refresh() — i.e. a user/mutation-triggered reload (commit,
+        if (this.queuedReloadPolicy !== null) {
+          // A refresh was requested mid-load. queuedReloadPolicy is only ever
+          // set by refresh() — i.e. a user/mutation-triggered reload (commit,
           // pull, merge, watcher refs-changed) — so run it in the FOREGROUND
           // so its failures surface (a silent background reload would hide
           // errors the user expects to see after acting). Tab-switch cache
           // revalidation uses a separate direct background load, not this
           // queue.
-          this.reloadQueued = false
-          this.loadCommits()
+          const nextPolicy = this.queuedReloadPolicy
+          this.queuedReloadPolicy = null
+          this.loadCommits({ prRefreshPolicy: nextPolicy })
         }
       }
     }
@@ -1768,14 +1813,23 @@ export class GnGraphCanvas extends LitElement {
    * Load pull requests for GitHub repositories
    * Maps PRs to their head commit SHA for display
    */
-  private async loadPullRequests(): Promise<void> {
+  private async loadPullRequests(options: { force?: boolean; repoPath?: string } = {}): Promise<void> {
     // Capture the repo identity at the start: a repo switch while the
     // fetches are in flight must not attach this repo's PRs to the new
     // repo's commits (the branch-name fallback below would happily match
     // a same-named branch like "main" in an unrelated repository)
     const requestedRepo = this.githubRepo
-    if (!requestedRepo) {
+    const repoPath = options.repoPath ?? this.repositoryPath
+    if (!requestedRepo || !repoPath) {
       return
+    }
+
+    const cacheKey = makePrCacheKey(repoPath, requestedRepo.owner, requestedRepo.repo)
+    if (!options.force) {
+      const lastFetched = prLastFetchedAt.get(cacheKey)
+      if (lastFetched !== undefined && Date.now() - lastFetched < PR_REFRESH_TTL_MS) {
+        return
+      }
     }
 
     try {
@@ -1791,6 +1845,10 @@ export class GnGraphCanvas extends LitElement {
       // Abort if the repository changed while the fetches were in flight
       if (this.githubRepo !== requestedRepo) {
         return
+      }
+
+      if (openPrs.success && closedPrs.success) {
+        prLastFetchedAt.set(cacheKey, Date.now())
       }
 
       const prsByCommit: Record<string, GraphPullRequest[]> = {}
@@ -3179,18 +3237,19 @@ export class GnGraphCanvas extends LitElement {
   /**
    * Refresh the commit graph
    */
-  public refresh(): void {
+  public refresh(options?: { source?: RefreshSource }): void {
+    const prRefreshPolicy = refreshSourceToPrPolicy(options?.source)
     // A load for this repo is already in flight (e.g. the cache
     // revalidation kicked off by a tab switch) — starting another now would
     // just cancel it and repeat the same backend walk with a spinner. But
     // the in-flight snapshot may predate whatever this refresh is about
     // (a commit, a pull), so queue exactly one follow-up load instead of
-    // dropping the request.
+    // dropping the request, preserving the strongest PR refresh policy.
     if (this.inFlightLoadPath === this.repositoryPath) {
-      this.reloadQueued = true
+      this.queuedReloadPolicy = mergePrRefreshPolicy(this.queuedReloadPolicy, prRefreshPolicy)
       return
     }
-    this.loadCommits()
+    this.loadCommits({ prRefreshPolicy })
   }
 
   private selectByIndex(index: number): void {

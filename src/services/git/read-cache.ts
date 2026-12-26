@@ -1,0 +1,112 @@
+import type { CommandResult } from '../../types/api.types.ts'
+import type { Remote } from '../../types/git.types.ts'
+import type { DetectedGitHubRepo } from './providers.ts'
+import type { Worktree } from './remotes.ts'
+
+export const GIT_READ_CACHE_TTL_MS = 1_500
+
+interface CacheEntry<T> {
+  value: CommandResult<T>
+  expiresAt: number
+}
+
+export interface GitReadCache<T> {
+  get(key: string, fetcher: () => Promise<CommandResult<T>>): Promise<CommandResult<T>>
+  invalidate(key: string): void
+  invalidatePrefix(prefix: string): void
+  clear(): void
+}
+
+const registeredCaches: Array<{ clear(): void }> = []
+
+export function createGitReadCache<T>(ttlMs = GIT_READ_CACHE_TTL_MS): GitReadCache<T> {
+  const inFlight = new Map<string, Promise<CommandResult<T>>>()
+  const entries = new Map<string, CacheEntry<T>>()
+
+  const cache: GitReadCache<T> = {
+    get(key: string, fetcher: () => Promise<CommandResult<T>>): Promise<CommandResult<T>> {
+      const now = Date.now()
+      const cached = entries.get(key)
+      if (cached) {
+        if (now < cached.expiresAt) {
+          return Promise.resolve(cached.value)
+        }
+        entries.delete(key)
+      }
+
+      const existing = inFlight.get(key)
+      if (existing) {
+        return existing
+      }
+
+      const promise = fetcher().then(
+        result => {
+          if (inFlight.get(key) === promise) {
+            inFlight.delete(key)
+            if (result.success) {
+              entries.set(key, {
+                value: result,
+                expiresAt: Date.now() + ttlMs,
+              })
+            }
+          }
+          return result
+        },
+        error => {
+          if (inFlight.get(key) === promise) {
+            inFlight.delete(key)
+          }
+          throw error
+        },
+      )
+
+      inFlight.set(key, promise)
+      return promise
+    },
+
+    invalidate(key: string): void {
+      entries.delete(key)
+      inFlight.delete(key)
+    },
+
+    invalidatePrefix(prefix: string): void {
+      for (const key of entries.keys()) {
+        if (key.startsWith(prefix)) {
+          entries.delete(key)
+        }
+      }
+      for (const key of inFlight.keys()) {
+        if (key.startsWith(prefix)) {
+          inFlight.delete(key)
+        }
+      }
+    },
+
+    clear(): void {
+      entries.clear()
+      inFlight.clear()
+    },
+  }
+
+  registeredCaches.push(cache)
+  return cache
+}
+
+export const remotesReadCache = createGitReadCache<Remote[]>()
+export const worktreesReadCache = createGitReadCache<Worktree[]>()
+export const githubRepoReadCache = createGitReadCache<DetectedGitHubRepo | null>()
+
+export function invalidateRemotesAndGitHubRepoCache(repoPath: string): void {
+  remotesReadCache.invalidate(repoPath)
+  githubRepoReadCache.invalidatePrefix(`${repoPath}::`)
+}
+
+export function invalidateWorktreesCache(repoPath: string): void {
+  worktreesReadCache.invalidate(repoPath)
+}
+
+export function clearGitReadCaches(): void {
+  for (const cache of registeredCaches) {
+    cache.clear()
+  }
+}

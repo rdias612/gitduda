@@ -5,6 +5,7 @@ import type { Remote } from '../../types/git.types.ts'
 import { createEmptyIntegrationAccount, type IntegrationAccount } from '../../types/unified-profile.types.ts'
 import {
   addRemote,
+  clearGitReadCaches,
   fetch,
   fetchInBackground,
   getRemotes,
@@ -40,6 +41,7 @@ const invokeHistory: Array<{ command: string; args: unknown }> = []
 
 describe('git.service - Remote operations', () => {
   beforeEach(() => {
+    clearGitReadCaches()
     lastInvokedCommand = null
     lastInvokedArgs = null
     invokeHistory.length = 0
