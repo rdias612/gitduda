@@ -1,12 +1,25 @@
-//! Background commit index for fast searching
+//! Persistent SQLite FTS5 commit search index with BM25 ranking.
 
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use rusqlite::types::Value;
+use rusqlite::{params, params_from_iter, Connection};
+use sha2::{Digest, Sha256};
 use tokio::sync::RwLock;
 
-use crate::error::Result;
+use crate::error::{GitdudaError, Result};
 
-/// An indexed commit for fast search
+/// Ceiling on how many commits an index holds, shared by the full build and the
+/// incremental refresh so one cannot outgrow the other.
+const MAX_INDEXED_COMMITS: usize = 100_000;
+
+/// Maximum number of changed file paths indexed per commit.
+const MAX_DIFF_FILES: usize = 100;
+
+/// An indexed commit for fast search.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IndexedCommit {
@@ -18,101 +31,82 @@ pub struct IndexedCommit {
     pub author_email: String,
     pub author_date: i64,
     pub parent_count: usize,
+    #[serde(default)]
+    pub matched_files: Vec<String>,
+    #[serde(default)]
+    pub score: Option<f64>,
 }
 
-/// In-memory commit index for a repository
-/// Ceiling on how many commits an index holds, shared by the full build and the
-/// incremental refresh so one cannot outgrow the other.
-const MAX_INDEXED_COMMITS: usize = 100_000;
+/// Internal row captured from git2 before batch insertion into SQLite.
+struct CommitRecord {
+    oid: String,
+    short_oid: String,
+    summary: String,
+    body: String,
+    author_name: String,
+    author_email: String,
+    author_date: i64,
+    parent_count: i64,
+    files_text: String,
+}
 
-/// The index is kept newest-first by author date.
+/// Persistent SQLite FTS5 commit index for a single repository.
 ///
-/// This is not cosmetic: `search` scans in stored order and returns the first
-/// `limit` matches, so the ORDER IS THE RANKING. Anything that disturbs it
-/// changes which results a capped search returns.
-fn sort_newest_first(commits: &mut [IndexedCommit]) {
-    commits.sort_by_key(|c| std::cmp::Reverse(c.author_date));
-}
-
-/// Rebuild the oid -> position map. Positions are only meaningful against the
-/// vector they were built from, so this runs after anything that reorders it.
-fn index_by_oid(commits: &[IndexedCommit]) -> HashMap<String, usize> {
-    commits
-        .iter()
-        .enumerate()
-        .map(|(i, c)| (c.oid.clone(), i))
-        .collect()
-}
-
+/// Wraps `rusqlite::Connection` in `Arc<Mutex<Connection>>` so the index is
+/// `Clone + Send + Sync` and callers can clone a lightweight handle out of the
+/// async `RwLock` before running blocking SQLite queries via `spawn_blocking`.
+#[derive(Clone)]
 pub struct CommitIndex {
-    commits: Vec<IndexedCommit>,
-    oid_map: HashMap<String, usize>,
+    conn: Arc<Mutex<Connection>>,
     repo_path: String,
+    base_dir: Option<PathBuf>,
 }
 
 impl CommitIndex {
-    /// Build an index from a repository path
-    pub fn build(repo_path: &str) -> Result<Self> {
-        let repo = git2::Repository::open(repo_path)?;
-        let mut revwalk = repo.revwalk()?;
-
-        // Walk all refs
-        crate::utils::push_visible_refs(&repo, &mut revwalk)?;
-        revwalk.set_sorting(git2::Sort::TIME)?;
-
-        let mut commits = Vec::new();
-        let mut oid_map = HashMap::new();
-        let max_commits = MAX_INDEXED_COMMITS;
-
-        for oid_result in revwalk {
-            if commits.len() >= max_commits {
-                break;
-            }
-
-            let oid = match oid_result {
-                Ok(o) => o,
-                Err(_) => continue,
-            };
-
-            let commit = match repo.find_commit(oid) {
-                Ok(c) => c,
-                Err(_) => continue,
-            };
-
-            let oid_str = oid.to_string();
-            let short_oid = oid_str[..7.min(oid_str.len())].to_string();
-            let summary = commit.summary().ok().flatten().unwrap_or("").to_string();
-            let message = commit.message().ok().unwrap_or("").to_lowercase();
-            let author = commit.author();
-
-            let indexed = IndexedCommit {
-                oid: oid_str.clone(),
-                short_oid,
-                summary,
-                message_lower: message,
-                author_name: author.name().ok().unwrap_or("").to_string(),
-                author_email: author.email().ok().unwrap_or("").to_string(),
-                author_date: author.when().seconds(),
-                parent_count: commit.parent_count(),
-            };
-
-            oid_map.insert(oid_str, commits.len());
-            commits.push(indexed);
-        }
-
-        // State the ordering rather than inheriting it from the walk, so the
-        // incremental path has something definite to preserve.
-        sort_newest_first(&mut commits);
-        let oid_map = index_by_oid(&commits);
+    /// Open or create a persistent SQLite FTS5 index for `repo_path` inside `base_dir`.
+    pub fn open_persistent(repo_path: &str, base_dir: &Path) -> Result<Self> {
+        std::fs::create_dir_all(base_dir)?;
+        let db_path = db_path_for_repo(base_dir, repo_path);
+        let conn = Connection::open(&db_path)?;
+        init_schema(&conn)?;
 
         Ok(Self {
-            commits,
-            oid_map,
+            conn: Arc::new(Mutex::new(conn)),
             repo_path: repo_path.to_string(),
+            base_dir: Some(base_dir.to_path_buf()),
         })
     }
 
-    /// Search the index with filters
+    /// Open an in-memory SQLite FTS5 index (used in unit tests and fallback mode).
+    pub fn open_in_memory(repo_path: &str) -> Result<Self> {
+        let conn = Connection::open_in_memory()?;
+        init_schema(&conn)?;
+
+        Ok(Self {
+            conn: Arc::new(Mutex::new(conn)),
+            repo_path: repo_path.to_string(),
+            base_dir: None,
+        })
+    }
+
+    /// Build an in-memory index from a repository path.
+    pub fn build(repo_path: &str) -> Result<Self> {
+        Self::build_in_dir(repo_path, None)
+    }
+
+    /// Open (persistent when `base_dir` is `Some`, otherwise in-memory) and
+    /// index all reachable commits not yet present in the SQLite database.
+    pub fn build_in_dir(repo_path: &str, base_dir: Option<&Path>) -> Result<Self> {
+        let mut index = match base_dir {
+            Some(dir) => Self::open_persistent(repo_path, dir)?,
+            None => Self::open_in_memory(repo_path)?,
+        };
+        index.index_missing_commits(repo_path)?;
+        Ok(index)
+    }
+
+    /// Search the index with optional FTS5 query, SHA prefix lookup, and
+    /// structured filters (`author`, `date_from`, `date_to`).
     pub fn search(
         &self,
         query: Option<&str>,
@@ -120,70 +114,136 @@ impl CommitIndex {
         date_from: Option<i64>,
         date_to: Option<i64>,
         limit: Option<usize>,
-    ) -> Vec<&IndexedCommit> {
-        let query_lower = query.map(|q| q.to_lowercase());
-        let author_lower = author.map(|a| a.to_lowercase());
+    ) -> Result<Vec<IndexedCommit>> {
         let limit = limit.unwrap_or(500);
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
 
-        self.commits
-            .iter()
-            .filter(|c| {
-                // Query filter: search in message and short_oid
-                if let Some(ref q) = query_lower {
-                    if !c.message_lower.contains(q.as_str())
-                        && !c.short_oid.starts_with(q.as_str())
-                        && !c.oid.starts_with(q.as_str())
-                    {
-                        return false;
-                    }
-                }
+        let trimmed_query = query.map(str::trim).filter(|q| !q.is_empty());
+        let author_pattern = author
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+            .map(|a| format!("%{}%", escape_like_pattern(&a.to_lowercase())));
 
-                // Author filter
-                if let Some(ref a) = author_lower {
-                    if !c.author_name.to_lowercase().contains(a.as_str())
-                        && !c.author_email.to_lowercase().contains(a.as_str())
-                    {
-                        return false;
-                    }
-                }
+        let conn = self.lock_conn()?;
 
-                // Date filters
-                if let Some(from) = date_from {
-                    if c.author_date < from {
-                        return false;
-                    }
-                }
-                if let Some(to) = date_to {
-                    if c.author_date > to {
-                        return false;
-                    }
-                }
+        let Some(raw_query) = trimmed_query else {
+            return search_structured_only(
+                &conn,
+                author_pattern.as_deref(),
+                date_from,
+                date_to,
+                limit,
+            );
+        };
 
-                true
-            })
-            .take(limit)
-            .collect()
+        let mut results = Vec::new();
+        let mut seen_oids = HashSet::new();
+
+        // When the query looks like a hexadecimal SHA prefix (4..=40 hex chars),
+        // prioritize prefix matches against `commits_meta.oid`.
+        if is_sha_prefix(raw_query) {
+            let sha_matches = search_by_sha_prefix(
+                &conn,
+                raw_query,
+                author_pattern.as_deref(),
+                date_from,
+                date_to,
+                limit,
+            )?;
+            for commit in sha_matches {
+                if seen_oids.insert(commit.oid.clone()) {
+                    results.push(commit);
+                }
+            }
+        }
+
+        if results.len() < limit {
+            let fts_matches = search_fts_with_fallback(
+                &conn,
+                raw_query,
+                author_pattern.as_deref(),
+                date_from,
+                date_to,
+                limit,
+            )?;
+
+            for commit in fts_matches {
+                if results.len() >= limit {
+                    break;
+                }
+                if seen_oids.insert(commit.oid.clone()) {
+                    results.push(commit);
+                }
+            }
+        }
+
+        Ok(results)
     }
 
-    /// Incrementally update the index with new commits
+    /// Incrementally update the index with new commits from `repo_path`.
     pub fn update_incremental(&mut self, repo_path: &str) -> Result<usize> {
-        // An incremental walk stops at the first already-known commit. If this
-        // index was built from a DIFFERENT repository, no commit ever matches
-        // and the entire other history would be prepended into this index.
-        // Rebuild from scratch instead.
+        // If this index was built for a different repository, rebuild for the
+        // target repository instead of merging unrelated histories.
         if self.repo_path != repo_path {
-            let rebuilt = Self::build(repo_path)?;
+            let rebuilt = Self::build_in_dir(repo_path, self.base_dir.as_deref())?;
             let count = rebuilt.len();
             *self = rebuilt;
             return Ok(count);
         }
+
+        let added = self.index_missing_commits(repo_path)?;
+        self.repo_path = repo_path.to_string();
+        Ok(added)
+    }
+
+    /// Number of indexed commits.
+    pub fn len(&self) -> usize {
+        match self.count_commits() {
+            Ok(count) => count,
+            Err(err) => {
+                tracing::warn!("Failed to count indexed commits: {}", err);
+                0
+            }
+        }
+    }
+
+    /// Whether the index is empty.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn count_commits(&self) -> Result<usize> {
+        let conn = self.lock_conn()?;
+        let count: i64 =
+            conn.query_row("SELECT COUNT(*) FROM commits_meta", [], |row| row.get(0))?;
+        Ok(usize::try_from(count).unwrap_or(0))
+    }
+
+    fn lock_conn(&self) -> Result<MutexGuard<'_, Connection>> {
+        self.conn
+            .lock()
+            .map_err(|_| GitdudaError::OperationFailed("Search index lock poisoned".to_string()))
+    }
+
+    /// Walk all visible refs in `repo_path`, skip commits already stored in
+    /// SQLite, extract changed file paths without patch/symbol parsing, and
+    /// insert the new commits in a single SQLite transaction.
+    fn index_missing_commits(&mut self, repo_path: &str) -> Result<usize> {
+        let existing_oids = {
+            let conn = self.lock_conn()?;
+            load_existing_oids(&conn)?
+        };
+        let existing_count = existing_oids.len();
+
         let repo = git2::Repository::open(repo_path)?;
         let mut revwalk = repo.revwalk()?;
 
         crate::utils::push_visible_refs(&repo, &mut revwalk)?;
         revwalk.set_sorting(git2::Sort::TIME)?;
 
-        let mut new_commits = Vec::new();
+        let mut new_records = Vec::new();
 
         for oid_result in revwalk.take(MAX_INDEXED_COMMITS) {
             let oid = match oid_result {
@@ -192,23 +252,7 @@ impl CommitIndex {
             };
 
             let oid_str = oid.to_string();
-
-            // SKIP a known commit — do not stop.
-            //
-            // The walk is TIME-sorted across every ref, so the newest commit
-            // anywhere is visited first. That is almost always a local commit
-            // this index already has, and breaking there ended the walk
-            // immediately. Commits that arrived on OTHER refs with older
-            // timestamps — the normal case after a fetch, where upstream work
-            // predates your latest local commit — were never indexed at all,
-            // so search silently could not find them until a full rebuild.
-            //
-            // Skipping instead of stopping means the walk enumerates the whole
-            // history each refresh. Known commits cost only a hash lookup, and
-            // correctness here is worth more than the walk: an index that
-            // quietly lacks the commits you just fetched is worse than a slower
-            // refresh.
-            if self.oid_map.contains_key(&oid_str) {
+            if existing_oids.contains(&oid_str) {
                 continue;
             }
 
@@ -219,72 +263,545 @@ impl CommitIndex {
 
             let short_oid = oid_str[..7.min(oid_str.len())].to_string();
             let summary = commit.summary().ok().flatten().unwrap_or("").to_string();
-            let message = commit.message().ok().unwrap_or("").to_lowercase();
+            let body = commit.body().ok().flatten().unwrap_or("").to_string();
             let author = commit.author();
+            let author_name = author.name().ok().unwrap_or("").to_string();
+            let author_email = author.email().ok().unwrap_or("").to_string();
+            let author_date = author.when().seconds();
+            let parent_count = i64::try_from(commit.parent_count()).unwrap_or(0);
+            let files_text = extract_changed_files(&repo, &commit);
 
-            new_commits.push(IndexedCommit {
+            new_records.push(CommitRecord {
                 oid: oid_str,
                 short_oid,
                 summary,
-                message_lower: message,
-                author_name: author.name().ok().unwrap_or("").to_string(),
-                author_email: author.email().ok().unwrap_or("").to_string(),
-                author_date: author.when().seconds(),
-                parent_count: commit.parent_count(),
+                body,
+                author_name,
+                author_email,
+                author_date,
+                parent_count,
+                files_text,
             });
         }
 
-        let count = new_commits.len();
-
-        if count > 0 {
-            // MERGE and re-sort — do not prepend.
-            //
-            // Prepending assumed everything new was newer than everything
-            // known, which was true only while the walk stopped at the first
-            // known commit. Now that it continues, the new commits are mostly
-            // BACKFILL: fetched work older than the local tip. Putting those at
-            // the front broke the newest-first order that search() relies on —
-            // it returns the first `limit` matches it finds, so the order is
-            // the ranking, and a fetch could bury recent commits behind old
-            // ones.
-            self.commits.append(&mut new_commits);
-            sort_newest_first(&mut self.commits);
-
-            // Same ceiling build() applies. Without it an index built from a
-            // shallow or partial history could grow past the cap now that the
-            // walk enumerates everything; the oldest go first, matching how
-            // build() truncates.
-            self.commits.truncate(MAX_INDEXED_COMMITS);
-            self.oid_map = index_by_oid(&self.commits);
+        if new_records.is_empty() {
+            return Ok(0);
         }
 
-        self.repo_path = repo_path.to_string();
-        Ok(count)
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+
+        let mut inserted = 0usize;
+        {
+            let mut insert_meta = tx.prepare(
+                "INSERT OR IGNORE INTO commits_meta (
+                    oid, short_oid, summary, body, author_name, author_email,
+                    author_date, parent_count, files_text
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            )?;
+            let mut insert_fts = tx.prepare(
+                "INSERT INTO commits_fts (oid, summary, body, author, files)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?;
+
+            for record in &new_records {
+                let rows = insert_meta.execute(params![
+                    record.oid,
+                    record.short_oid,
+                    record.summary,
+                    record.body,
+                    record.author_name,
+                    record.author_email,
+                    record.author_date,
+                    record.parent_count,
+                    record.files_text,
+                ])?;
+
+                if rows > 0 {
+                    let author_fts = format!("{} {}", record.author_name, record.author_email);
+                    insert_fts.execute(params![
+                        record.oid,
+                        record.summary,
+                        record.body,
+                        author_fts.trim(),
+                        record.files_text,
+                    ])?;
+                    inserted += 1;
+                }
+            }
+        }
+
+        if existing_count + inserted > MAX_INDEXED_COMMITS {
+            let max_commits = i64::try_from(MAX_INDEXED_COMMITS).unwrap_or(i64::MAX);
+            tx.execute(
+                "DELETE FROM commits_fts WHERE oid IN (
+                    SELECT oid FROM commits_meta
+                    ORDER BY author_date DESC
+                    LIMIT -1 OFFSET ?1
+                )",
+                params![max_commits],
+            )?;
+            tx.execute(
+                "DELETE FROM commits_meta WHERE oid IN (
+                    SELECT oid FROM commits_meta
+                    ORDER BY author_date DESC
+                    LIMIT -1 OFFSET ?1
+                )",
+                params![max_commits],
+            )?;
+        }
+
+        tx.commit()?;
+        Ok(inserted)
     }
 
-    /// Number of indexed commits
-    pub fn len(&self) -> usize {
-        self.commits.len()
-    }
-
-    /// Whether the index is empty
-    pub fn is_empty(&self) -> bool {
-        self.commits.is_empty()
+    #[cfg(test)]
+    fn contains_oid(&self, oid: &str) -> bool {
+        let Ok(conn) = self.lock_conn() else {
+            return false;
+        };
+        conn.query_row(
+            "SELECT 1 FROM commits_meta WHERE oid = ?1 LIMIT 1",
+            params![oid],
+            |_| Ok(()),
+        )
+        .is_ok()
     }
 }
 
-/// Commit index store: the per-path indexes plus a per-path generation
-/// counter. The generation is bumped whenever a path is dropped, so a build
-/// or refresh that started before a drop can detect (on completion) that its
-/// result is stale and must not overwrite a fresher index inserted after the
-/// drop (e.g. by a rebuild for a reopened tab).
+/// Compute `<base_dir>/<sha256(canonical_repo_path)>.db`.
+fn db_path_for_repo(base_dir: &Path, repo_path: &str) -> PathBuf {
+    let canonical = std::fs::canonicalize(repo_path).unwrap_or_else(|_| PathBuf::from(repo_path));
+    let canonical_str = canonical.to_string_lossy();
+
+    let mut hasher = Sha256::new();
+    hasher.update(canonical_str.as_bytes());
+    let digest = hasher.finalize();
+
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+
+    base_dir.join(format!("{hex}.db"))
+}
+
+/// Initialize SQLite pragmas, metadata table, date index, and FTS5 virtual table.
+fn init_schema(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "
+        PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = NORMAL;
+
+        CREATE TABLE IF NOT EXISTS commits_meta (
+            oid TEXT PRIMARY KEY,
+            short_oid TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            body TEXT NOT NULL,
+            author_name TEXT NOT NULL,
+            author_email TEXT NOT NULL,
+            author_date INTEGER NOT NULL,
+            parent_count INTEGER NOT NULL,
+            files_text TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_commits_meta_author_date
+            ON commits_meta (author_date DESC);
+
+        CREATE VIRTUAL TABLE IF NOT EXISTS commits_fts USING fts5(
+            oid UNINDEXED,
+            summary,
+            body,
+            author,
+            files,
+            tokenize = 'porter unicode61 remove_diacritics 2'
+        );
+        ",
+    )?;
+    Ok(())
+}
+
+fn load_existing_oids(conn: &Connection) -> Result<HashSet<String>> {
+    let mut stmt = conn.prepare("SELECT oid FROM commits_meta")?;
+    let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+    let mut oids = HashSet::new();
+    for oid in rows {
+        oids.insert(oid?);
+    }
+    Ok(oids)
+}
+
+/// Extract changed file paths for a commit via tree-to-tree diff deltas only
+/// (no patch generation, no blob loading, no symbol parsing).
+fn extract_changed_files(repo: &git2::Repository, commit: &git2::Commit<'_>) -> String {
+    let Ok(tree) = commit.tree() else {
+        return String::new();
+    };
+    let parent_tree = if commit.parent_count() > 0 {
+        commit.parent(0).ok().and_then(|p| p.tree().ok())
+    } else {
+        None
+    };
+
+    let mut diff_opts = git2::DiffOptions::new();
+    diff_opts.skip_binary_check(true);
+
+    let Ok(diff) = repo.diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), Some(&mut diff_opts))
+    else {
+        return String::new();
+    };
+
+    let mut files = Vec::new();
+    for delta in diff.deltas().take(MAX_DIFF_FILES) {
+        let path = delta.new_file().path().or_else(|| delta.old_file().path());
+        if let Some(p) = path {
+            let path_str = p.to_string_lossy();
+            if !path_str.is_empty() {
+                files.push(path_str.into_owned());
+            }
+        }
+    }
+
+    files.join("\n")
+}
+
+fn is_sha_prefix(query: &str) -> bool {
+    (4..=40).contains(&query.len()) && query.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn escape_like_pattern(input: &str) -> String {
+    let mut escaped = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '\\' | '%' | '_' => {
+                escaped.push('\\');
+                escaped.push(ch);
+            }
+            _ => escaped.push(ch),
+        }
+    }
+    escaped
+}
+
+fn escape_fts5_query(raw: &str) -> Option<String> {
+    let tokens: Vec<String> = raw
+        .split_whitespace()
+        .filter(|t| !t.is_empty())
+        .map(|token| format!("\"{}\"", token.replace('"', "\"\"")))
+        .collect();
+    if tokens.is_empty() {
+        None
+    } else {
+        Some(tokens.join(" "))
+    }
+}
+
+fn build_message_lower(summary: &str, body: &str) -> String {
+    if body.is_empty() {
+        summary.to_lowercase()
+    } else {
+        format!("{summary}\n\n{body}").to_lowercase()
+    }
+}
+
+fn extract_file_match_terms(query: &str) -> Vec<String> {
+    let mut terms = Vec::new();
+    for raw_token in query.split_whitespace() {
+        if matches!(raw_token, "AND" | "OR" | "NOT" | "NEAR") {
+            continue;
+        }
+
+        let token = if let Some(rest) = raw_token.strip_prefix("files:") {
+            rest
+        } else if raw_token.starts_with("summary:")
+            || raw_token.starts_with("body:")
+            || raw_token.starts_with("author:")
+        {
+            continue;
+        } else {
+            raw_token
+        };
+
+        let cleaned = token.trim_matches(['"', '*', '(', ')']);
+        if cleaned.len() >= 2 {
+            terms.push(cleaned.to_lowercase());
+        }
+    }
+    terms
+}
+
+fn compute_matched_files(files_text: &str, query: &str) -> Vec<String> {
+    if files_text.is_empty() {
+        return Vec::new();
+    }
+    let terms = extract_file_match_terms(query);
+    if terms.is_empty() {
+        return Vec::new();
+    }
+
+    files_text
+        .lines()
+        .filter(|file| {
+            let lower = file.to_lowercase();
+            terms.iter().any(|term| lower.contains(term.as_str()))
+        })
+        .map(ToString::to_string)
+        .collect()
+}
+
+fn append_structured_filters(
+    sql: &mut String,
+    params: &mut Vec<Value>,
+    table_alias: &str,
+    author_pattern: Option<&str>,
+    date_from: Option<i64>,
+    date_to: Option<i64>,
+) {
+    if let Some(pattern) = author_pattern {
+        let _ = write!(
+            sql,
+            " AND (LOWER({table_alias}.author_name) LIKE ? ESCAPE '\\' OR LOWER({table_alias}.author_email) LIKE ? ESCAPE '\\')"
+        );
+        params.push(Value::Text(pattern.to_string()));
+        params.push(Value::Text(pattern.to_string()));
+    }
+    if let Some(from) = date_from {
+        let _ = write!(sql, " AND {table_alias}.author_date >= ?");
+        params.push(Value::Integer(from));
+    }
+    if let Some(to) = date_to {
+        let _ = write!(sql, " AND {table_alias}.author_date <= ?");
+        params.push(Value::Integer(to));
+    }
+}
+
+fn search_structured_only(
+    conn: &Connection,
+    author_pattern: Option<&str>,
+    date_from: Option<i64>,
+    date_to: Option<i64>,
+    limit: usize,
+) -> Result<Vec<IndexedCommit>> {
+    let mut sql = String::from(
+        "SELECT m.oid, m.short_oid, m.summary, m.body, m.author_name, m.author_email,
+                m.author_date, m.parent_count
+         FROM commits_meta m
+         WHERE 1 = 1",
+    );
+    let mut params = Vec::new();
+    append_structured_filters(
+        &mut sql,
+        &mut params,
+        "m",
+        author_pattern,
+        date_from,
+        date_to,
+    );
+    sql.push_str(" ORDER BY m.author_date DESC LIMIT ?");
+    params.push(Value::Integer(i64::try_from(limit).unwrap_or(i64::MAX)));
+
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(params_from_iter(params.iter()), |row| {
+        let summary: String = row.get(2)?;
+        let body: String = row.get(3)?;
+        let parent_count: i64 = row.get(7)?;
+        Ok(IndexedCommit {
+            oid: row.get(0)?,
+            short_oid: row.get(1)?,
+            message_lower: build_message_lower(&summary, &body),
+            summary,
+            author_name: row.get(4)?,
+            author_email: row.get(5)?,
+            author_date: row.get(6)?,
+            parent_count: usize::try_from(parent_count).unwrap_or(0),
+            matched_files: Vec::new(),
+            score: None,
+        })
+    })?;
+
+    let mut results = Vec::new();
+    for item in rows {
+        results.push(item?);
+    }
+    Ok(results)
+}
+
+fn search_by_sha_prefix(
+    conn: &Connection,
+    sha_prefix: &str,
+    author_pattern: Option<&str>,
+    date_from: Option<i64>,
+    date_to: Option<i64>,
+    limit: usize,
+) -> Result<Vec<IndexedCommit>> {
+    let mut sql = String::from(
+        "SELECT m.oid, m.short_oid, m.summary, m.body, m.author_name, m.author_email,
+                m.author_date, m.parent_count
+         FROM commits_meta m
+         WHERE m.oid LIKE ? ESCAPE '\\'",
+    );
+    let mut params = vec![Value::Text(format!(
+        "{}%",
+        escape_like_pattern(&sha_prefix.to_ascii_lowercase())
+    ))];
+    append_structured_filters(
+        &mut sql,
+        &mut params,
+        "m",
+        author_pattern,
+        date_from,
+        date_to,
+    );
+    sql.push_str(" ORDER BY m.author_date DESC LIMIT ?");
+    params.push(Value::Integer(i64::try_from(limit).unwrap_or(i64::MAX)));
+
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(params_from_iter(params.iter()), |row| {
+        let summary: String = row.get(2)?;
+        let body: String = row.get(3)?;
+        let parent_count: i64 = row.get(7)?;
+        Ok(IndexedCommit {
+            oid: row.get(0)?,
+            short_oid: row.get(1)?,
+            message_lower: build_message_lower(&summary, &body),
+            summary,
+            author_name: row.get(4)?,
+            author_email: row.get(5)?,
+            author_date: row.get(6)?,
+            parent_count: usize::try_from(parent_count).unwrap_or(0),
+            matched_files: Vec::new(),
+            score: None,
+        })
+    })?;
+
+    let mut results = Vec::new();
+    for item in rows {
+        results.push(item?);
+    }
+    Ok(results)
+}
+
+fn execute_fts_query(
+    conn: &Connection,
+    fts_expr: &str,
+    original_query: &str,
+    author_pattern: Option<&str>,
+    date_from: Option<i64>,
+    date_to: Option<i64>,
+    limit: usize,
+) -> rusqlite::Result<Vec<IndexedCommit>> {
+    let mut sql = String::from(
+        "SELECT m.oid, m.short_oid, m.summary, m.body, m.author_name, m.author_email,
+                m.author_date, m.parent_count, m.files_text,
+                bm25(commits_fts, 0.0, 10.0, 4.0, 3.0, 2.0) AS rank
+         FROM commits_fts
+         JOIN commits_meta m ON m.oid = commits_fts.oid
+         WHERE commits_fts MATCH ?",
+    );
+    let mut params = vec![Value::Text(fts_expr.to_string())];
+    append_structured_filters(
+        &mut sql,
+        &mut params,
+        "m",
+        author_pattern,
+        date_from,
+        date_to,
+    );
+    sql.push_str(" ORDER BY rank ASC, m.author_date DESC LIMIT ?");
+    params.push(Value::Integer(i64::try_from(limit).unwrap_or(i64::MAX)));
+
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(params_from_iter(params.iter()), |row| {
+        let summary: String = row.get(2)?;
+        let body: String = row.get(3)?;
+        let parent_count: i64 = row.get(7)?;
+        let files_text: String = row.get(8)?;
+        let rank: f64 = row.get(9)?;
+        Ok(IndexedCommit {
+            oid: row.get(0)?,
+            short_oid: row.get(1)?,
+            message_lower: build_message_lower(&summary, &body),
+            summary,
+            author_name: row.get(4)?,
+            author_email: row.get(5)?,
+            author_date: row.get(6)?,
+            parent_count: usize::try_from(parent_count).unwrap_or(0),
+            matched_files: compute_matched_files(&files_text, original_query),
+            score: Some(rank),
+        })
+    })?;
+
+    let mut results = Vec::new();
+    for item in rows {
+        results.push(item?);
+    }
+    Ok(results)
+}
+
+fn search_fts_with_fallback(
+    conn: &Connection,
+    raw_query: &str,
+    author_pattern: Option<&str>,
+    date_from: Option<i64>,
+    date_to: Option<i64>,
+    limit: usize,
+) -> Result<Vec<IndexedCommit>> {
+    match execute_fts_query(
+        conn,
+        raw_query,
+        raw_query,
+        author_pattern,
+        date_from,
+        date_to,
+        limit,
+    ) {
+        Ok(results) => Ok(results),
+        Err(first_err) => {
+            let Some(escaped) = escape_fts5_query(raw_query) else {
+                return Ok(Vec::new());
+            };
+            if escaped == raw_query {
+                return Err(first_err.into());
+            }
+            execute_fts_query(
+                conn,
+                &escaped,
+                raw_query,
+                author_pattern,
+                date_from,
+                date_to,
+                limit,
+            )
+            .map_err(Into::into)
+        }
+    }
+}
+
+/// Commit index store: the per-path indexes, a per-path generation counter,
+/// and the optional base directory where persistent SQLite index files live.
+///
+/// The generation is bumped whenever a path is dropped, so a build or refresh
+/// that started before a drop can detect (on completion) that its result is
+/// stale and must not overwrite a fresher index inserted after the drop (e.g.
+/// by a rebuild for a reopened tab).
 #[derive(Default)]
 pub struct CommitIndexStore {
     indexes: HashMap<String, CommitIndex>,
     generations: HashMap<String, u64>,
+    indexes_dir: Option<PathBuf>,
 }
 
 impl CommitIndexStore {
+    /// Configure the base directory for persistent SQLite FTS5 index files.
+    pub fn set_indexes_dir(&mut self, dir: PathBuf) {
+        self.indexes_dir = Some(dir);
+    }
+
+    /// Base directory for persistent SQLite FTS5 index files, if configured.
+    pub fn indexes_dir(&self) -> Option<PathBuf> {
+        self.indexes_dir.clone()
+    }
+
     /// Current generation for a path (0 if never dropped).
     pub fn generation(&self, path: &str) -> u64 {
         self.generations.get(path).copied().unwrap_or(0)
@@ -328,6 +845,37 @@ impl CommitIndexStore {
 /// repository keeps its own independent index.
 pub type SharedCommitIndex = Arc<RwLock<CommitIndexStore>>;
 
+/// Return an existing index handle for `repo_path` or open/build it on demand.
+pub async fn get_or_build_index(store: &SharedCommitIndex, repo_path: &str) -> Result<CommitIndex> {
+    let (existing, start_generation, base_dir) = {
+        let guard = store.read().await;
+        (
+            guard.get(repo_path).cloned(),
+            guard.generation(repo_path),
+            guard.indexes_dir(),
+        )
+    };
+
+    if let Some(index) = existing {
+        return Ok(index);
+    }
+
+    let path_owned = repo_path.to_string();
+    let built = tokio::task::spawn_blocking(move || {
+        CommitIndex::build_in_dir(&path_owned, base_dir.as_deref())
+    })
+    .await
+    .map_err(|e| GitdudaError::Custom(format!("Index build failed: {}", e)))??;
+
+    let mut guard = store.write().await;
+    if let Some(already) = guard.get(repo_path) {
+        return Ok(already.clone());
+    }
+    let handle = built.clone();
+    let _ = guard.insert_if_current(repo_path.to_string(), built, start_generation);
+    Ok(handle)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,24 +889,14 @@ mod tests {
     }
 
     /// A fetched commit older than the newest local one must still be indexed.
-    ///
-    /// The walk is TIME-sorted across every ref, so the newest commit anywhere
-    /// is visited first — almost always a local commit already in the index.
-    /// Breaking there ended the walk immediately, and commits that arrived on
-    /// other refs with older timestamps (the normal case after a fetch, where
-    /// upstream work predates your latest local commit) were never indexed.
-    /// Search then silently could not find them until a full rebuild.
     #[test]
     fn test_update_incremental_indexes_older_commits_on_other_refs() {
         let test_repo = TestRepo::with_initial_commit();
 
-        // A local commit with a NEW timestamp, indexed first.
         let local_tip = commit_at(&test_repo, "Local latest", "local.txt", 2_000_000_000);
         let mut index = CommitIndex::build(&test_repo.path_str()).unwrap();
-        assert!(index.oid_map.contains_key(&local_tip.to_string()));
+        assert!(index.contains_oid(&local_tip.to_string()));
 
-        // A commit that arrives on another ref with an OLDER timestamp, the way
-        // a fetch delivers upstream work committed before your latest local one.
         let fetched = commit_at(&test_repo, "Fetched upstream work", "up.txt", 1_000_000_000);
         {
             let repo = test_repo.repo();
@@ -369,21 +907,15 @@ mod tests {
         let added = index.update_incremental(&test_repo.path_str()).unwrap();
 
         assert!(
-            index.oid_map.contains_key(&fetched.to_string()),
+            index.contains_oid(&fetched.to_string()),
             "a fetched commit older than the local tip must be indexed, \
              otherwise search cannot find what was just fetched"
         );
         assert!(added >= 1, "the refresh must report the commit it added");
     }
 
-    /// Backfilled commits must not jump the queue.
-    ///
-    /// search() scans in stored order and returns the first `limit` matches, so
-    /// the order IS the ranking. The old code prepended everything new, which
-    /// was only right while the walk stopped at the first known commit. Once it
-    /// continues, the new commits are mostly fetched work OLDER than the local
-    /// tip — putting those at the front buried recent commits behind them, so a
-    /// capped search returned the wrong set after every fetch.
+    /// Structured search without a text query must stay newest-first even after
+    /// backfilling older fetched commits.
     #[test]
     fn test_update_incremental_keeps_the_index_newest_first() {
         let test_repo = TestRepo::with_initial_commit();
@@ -391,7 +923,6 @@ mod tests {
         let newest = commit_at(&test_repo, "Local latest", "local.txt", 2_000_000_000);
         let mut index = CommitIndex::build(&test_repo.path_str()).unwrap();
 
-        // Arrives on another ref, older than the local tip — what a fetch brings.
         let older = commit_at(&test_repo, "Fetched older work", "up.txt", 1_500_000_000);
         {
             let repo = test_repo.repo();
@@ -401,35 +932,24 @@ mod tests {
 
         index.update_incremental(&test_repo.path_str()).unwrap();
 
-        let positions: Vec<usize> = [newest, older]
+        let all = index.search(None, None, None, None, None).unwrap();
+        let newest_pos = all
             .iter()
-            .map(|oid| {
-                *index
-                    .oid_map
-                    .get(&oid.to_string())
-                    .expect("both commits must be indexed")
-            })
-            .collect();
+            .position(|c| c.oid == newest.to_string())
+            .expect("newest commit must be indexed");
+        let older_pos = all
+            .iter()
+            .position(|c| c.oid == older.to_string())
+            .expect("older commit must be indexed");
         assert!(
-            positions[0] < positions[1],
-            "the newer local commit must still rank ahead of the older fetched \
-             one — search returns the first matches it finds"
+            newest_pos < older_pos,
+            "the newer local commit must still rank ahead of the older fetched one"
         );
 
-        // The stored order itself must be non-increasing by date.
-        let dates: Vec<i64> = index.commits.iter().map(|c| c.author_date).collect();
+        let dates: Vec<i64> = all.iter().map(|c| c.author_date).collect();
         let mut sorted = dates.clone();
         sorted.sort_by(|a, b| b.cmp(a));
-        assert_eq!(dates, sorted, "the index must stay newest-first");
-
-        // And the position map must agree with the vector it describes.
-        for (i, commit) in index.commits.iter().enumerate() {
-            assert_eq!(
-                index.oid_map.get(&commit.oid),
-                Some(&i),
-                "oid_map must point at the right position after a re-sort"
-            );
-        }
+        assert_eq!(dates, sorted, "structured search must stay newest-first");
     }
 
     /// A refresh with nothing new must add nothing.
@@ -449,17 +969,28 @@ mod tests {
         assert_eq!(index.len(), before, "the index must not grow or duplicate");
     }
 
-    /// Commit on the current branch with an explicit timestamp.
-    fn commit_at(repo: &TestRepo, message: &str, file: &str, seconds: i64) -> git2::Oid {
+    /// Commit on the current branch with an explicit timestamp and author.
+    fn commit_with_author_at(
+        repo: &TestRepo,
+        message: &str,
+        file: &str,
+        author_name: &str,
+        author_email: &str,
+        seconds: i64,
+    ) -> git2::Oid {
         let git_repo = repo.repo();
-        std::fs::write(repo.path.join(file), "content").unwrap();
+        let full_path = repo.path.join(file);
+        if let Some(parent) = full_path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(&full_path, "content").unwrap();
         let mut index = git_repo.index().unwrap();
-        index.add_path(std::path::Path::new(file)).unwrap();
+        index.add_path(Path::new(file)).unwrap();
         index.write().unwrap();
         let tree = git_repo.find_tree(index.write_tree().unwrap()).unwrap();
 
         let when = git2::Time::new(seconds, 0);
-        let sig = git2::Signature::new("Test User", "test@example.com", &when).unwrap();
+        let sig = git2::Signature::new(author_name, author_email, &when).unwrap();
         let parent = git_repo.head().unwrap().peel_to_commit().unwrap();
 
         git_repo
@@ -467,28 +998,35 @@ mod tests {
             .unwrap()
     }
 
+    /// Commit on the current branch with an explicit timestamp.
+    fn commit_at(repo: &TestRepo, message: &str, file: &str, seconds: i64) -> git2::Oid {
+        commit_with_author_at(
+            repo,
+            message,
+            file,
+            "Test User",
+            "test@example.com",
+            seconds,
+        )
+    }
+
     #[test]
     fn test_store_insert_if_current_respects_generation() {
         let repo = TestRepo::with_initial_commit();
         let mut store = CommitIndexStore::default();
 
-        // A build that captured generation 0 and finished normally is stored
         let idx0 = CommitIndex::build(&repo.path_str()).unwrap();
         assert!(store.insert_if_current(repo.path_str(), idx0, 0));
         assert!(store.get(&repo.path_str()).is_some());
 
-        // Tab closed: drop bumps the generation to 1
         store.drop_index(&repo.path_str());
         assert!(store.get(&repo.path_str()).is_none());
         assert_eq!(store.generation(&repo.path_str()), 1);
 
-        // Reopen build (started at generation 1) inserts fine
         let reopen = CommitIndex::build(&repo.path_str()).unwrap();
         assert!(store.insert_if_current(repo.path_str(), reopen, 1));
         assert!(store.get(&repo.path_str()).is_some());
 
-        // A STALE pre-drop build (generation 0) finishing late must NOT
-        // overwrite the reopened tab's fresh index
         let stale = CommitIndex::build(&repo.path_str()).unwrap();
         assert!(!store.insert_if_current(repo.path_str(), stale, 0));
         assert!(
@@ -503,7 +1041,9 @@ mod tests {
         repo.create_commit("Add feature X", &[("feature.txt", "content")]);
 
         let index = CommitIndex::build(&repo.path_str()).unwrap();
-        let results = index.search(Some("feature X"), None, None, None, None);
+        let results = index
+            .search(Some("feature X"), None, None, None, None)
+            .unwrap();
         assert!(!results.is_empty());
         assert!(results[0].summary.contains("feature X"));
     }
@@ -512,7 +1052,9 @@ mod tests {
     fn test_search_by_author() {
         let repo = TestRepo::with_initial_commit();
         let index = CommitIndex::build(&repo.path_str()).unwrap();
-        let results = index.search(None, Some("Test User"), None, None, None);
+        let results = index
+            .search(None, Some("Test User"), None, None, None)
+            .unwrap();
         assert!(!results.is_empty());
     }
 
@@ -520,7 +1062,9 @@ mod tests {
     fn test_search_no_match() {
         let repo = TestRepo::with_initial_commit();
         let index = CommitIndex::build(&repo.path_str()).unwrap();
-        let results = index.search(Some("nonexistent_query_12345"), None, None, None, None);
+        let results = index
+            .search(Some("nonexistent_query_12345"), None, None, None, None)
+            .unwrap();
         assert!(results.is_empty());
     }
 
@@ -531,7 +1075,7 @@ mod tests {
         repo.create_commit("Third", &[("b.txt", "b")]);
 
         let index = CommitIndex::build(&repo.path_str()).unwrap();
-        let results = index.search(None, None, None, None, Some(1));
+        let results = index.search(None, None, None, None, Some(1)).unwrap();
         assert_eq!(results.len(), 1);
     }
 
@@ -541,7 +1085,6 @@ mod tests {
         let mut index = CommitIndex::build(&repo.path_str()).unwrap();
         let initial_count = index.len();
 
-        // Add a new commit
         repo.create_commit("New commit", &[("new.txt", "new")]);
 
         let new_count = index.update_incremental(&repo.path_str()).unwrap();
@@ -568,18 +1111,19 @@ mod tests {
         let mut index = CommitIndex::build(&repo_a.path_str()).unwrap();
         assert!(!index
             .search(Some("Repo A feature"), None, None, None, None)
+            .unwrap()
             .is_empty());
 
-        // Refreshing against a DIFFERENT repo must rebuild for that repo,
-        // never prepend its whole history into the existing index.
         index.update_incremental(&repo_b.path_str()).unwrap();
 
         assert!(!index
             .search(Some("Repo B feature"), None, None, None, None)
+            .unwrap()
             .is_empty());
         assert!(
             index
                 .search(Some("Repo A feature"), None, None, None, None)
+                .unwrap()
                 .is_empty(),
             "index must not contain commits from a different repository"
         );
@@ -590,9 +1134,216 @@ mod tests {
         let repo = TestRepo::with_initial_commit();
         let index = CommitIndex::build(&repo.path_str()).unwrap();
 
-        // Get the first commit's short oid
-        let short_oid = &index.commits[0].short_oid;
-        let results = index.search(Some(short_oid), None, None, None, None);
+        let all = index.search(None, None, None, None, None).unwrap();
+        let short_oid = &all[0].short_oid;
+        let results = index
+            .search(Some(short_oid), None, None, None, None)
+            .unwrap();
         assert!(!results.is_empty());
+        assert_eq!(results[0].short_oid, *short_oid);
+    }
+
+    #[test]
+    fn test_search_diacritics_insensitive() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_commit(
+            "Correção de autenticação",
+            &[("src/auth.rs", "fn auth() {}")],
+        );
+
+        let index = CommitIndex::build(&repo.path_str()).unwrap();
+        let results = index
+            .search(Some("correcao autenticacao"), None, None, None, None)
+            .unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].summary, "Correção de autenticação");
+    }
+
+    #[test]
+    fn test_search_porter_stemming() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_commit(
+            "Refactoring connection handlers",
+            &[("src/conn.rs", "fn handle() {}")],
+        );
+
+        let index = CommitIndex::build(&repo.path_str()).unwrap();
+        let results = index
+            .search(Some("refactor handler"), None, None, None, None)
+            .unwrap();
+        assert_eq!(results.len(), 1);
+        assert!(results[0].summary.contains("Refactoring"));
+    }
+
+    #[test]
+    fn test_search_phrases_prefixes_and_columns() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_commit(
+            "Implement OAuth login flow\n\nDetailed body about tokens",
+            &[("src/oauth/client.rs", "code")],
+        );
+        repo.create_commit("Unrelated login helper", &[("src/utils/helper.rs", "code")]);
+
+        let index = CommitIndex::build(&repo.path_str()).unwrap();
+
+        // Exact phrase
+        let phrase = index
+            .search(Some("\"OAuth login\""), None, None, None, None)
+            .unwrap();
+        assert_eq!(phrase.len(), 1);
+        assert!(phrase[0].summary.contains("OAuth login"));
+
+        // Prefix
+        let prefix = index.search(Some("oaut*"), None, None, None, None).unwrap();
+        assert_eq!(prefix.len(), 1);
+
+        // Column filters
+        let by_file = index
+            .search(Some("files:client"), None, None, None, None)
+            .unwrap();
+        assert_eq!(by_file.len(), 1);
+        assert_eq!(by_file[0].matched_files, vec!["src/oauth/client.rs"]);
+
+        let by_summary = index
+            .search(Some("summary:helper"), None, None, None, None)
+            .unwrap();
+        assert_eq!(by_summary.len(), 1);
+        assert!(by_summary[0].summary.contains("helper"));
+    }
+
+    #[test]
+    fn test_search_special_characters_fallback() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_commit(
+            "Merge branch with --no-ff",
+            &[("src/app-shell.ts", "export class AppShell {}")],
+        );
+
+        let index = CommitIndex::build(&repo.path_str()).unwrap();
+
+        let by_path = index
+            .search(Some("src/app-shell.ts"), None, None, None, None)
+            .unwrap();
+        assert_eq!(by_path.len(), 1);
+        assert_eq!(by_path[0].matched_files, vec!["src/app-shell.ts"]);
+
+        let by_flag = index
+            .search(Some("--no-ff"), None, None, None, None)
+            .unwrap();
+        assert_eq!(by_flag.len(), 1);
+        assert!(by_flag[0].summary.contains("--no-ff"));
+    }
+
+    #[test]
+    fn test_search_bm25_ranking_vs_chronological() {
+        let repo = TestRepo::with_initial_commit();
+
+        // Older commit matches directly in `summary` (weight 10.0)
+        let summary_oid = commit_at(
+            &repo,
+            "Fix cache invalidation bug",
+            "src/cache.rs",
+            1_700_000_000,
+        );
+        // Newer commit only mentions the term in `body` (weight 4.0)
+        let body_oid = commit_at(
+            &repo,
+            "Routine cleanup\n\nMentions cache briefly in body",
+            "src/other.rs",
+            1_800_000_000,
+        );
+
+        let index = CommitIndex::build(&repo.path_str()).unwrap();
+
+        // Full-text query ranks by BM25 (summary match beats newer body match)
+        let ranked = index.search(Some("cache"), None, None, None, None).unwrap();
+        assert_eq!(ranked.len(), 2);
+        assert_eq!(ranked[0].oid, summary_oid.to_string());
+        assert_eq!(ranked[1].oid, body_oid.to_string());
+        assert!(ranked[0].score.is_some());
+
+        // Empty query ranks chronologically (newest first)
+        let chrono = index.search(None, None, None, None, None).unwrap();
+        let body_pos = chrono
+            .iter()
+            .position(|c| c.oid == body_oid.to_string())
+            .unwrap();
+        let summary_pos = chrono
+            .iter()
+            .position(|c| c.oid == summary_oid.to_string())
+            .unwrap();
+        assert!(body_pos < summary_pos);
+    }
+
+    #[test]
+    fn test_search_date_range_and_author_filters() {
+        let repo = TestRepo::with_initial_commit();
+        let alice_oid = commit_with_author_at(
+            &repo,
+            "Sync database index",
+            "db.rs",
+            "Alice Dev",
+            "alice@example.com",
+            1_700_000_100,
+        );
+        let _bob_oid = commit_with_author_at(
+            &repo,
+            "Sync database schema",
+            "schema.rs",
+            "Bob Ops",
+            "bob@example.com",
+            1_700_000_500,
+        );
+
+        let index = CommitIndex::build(&repo.path_str()).unwrap();
+
+        let filtered = index
+            .search(
+                Some("database"),
+                Some("alice"),
+                Some(1_700_000_000),
+                Some(1_700_000_200),
+                None,
+            )
+            .unwrap();
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].oid, alice_oid.to_string());
+
+        let date_only = index
+            .search(None, None, Some(1_700_000_300), Some(1_700_000_600), None)
+            .unwrap();
+        assert_eq!(date_only.len(), 1);
+        assert_eq!(date_only[0].author_name, "Bob Ops");
+    }
+
+    #[test]
+    fn test_persistence_across_reopen_and_incremental_update() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_commit("Persisted search commit", &[("src/search.rs", "fn s() {}")]);
+
+        let temp_dir = tempfile::tempdir().unwrap();
+        {
+            let index = CommitIndex::build_in_dir(&repo.path_str(), Some(temp_dir.path())).unwrap();
+            assert_eq!(index.len(), 2);
+        }
+
+        // Reopen without rebuilding — data must already be on disk.
+        let mut reopened = CommitIndex::open_persistent(&repo.path_str(), temp_dir.path()).unwrap();
+        assert_eq!(reopened.len(), 2);
+        let found = reopened
+            .search(Some("Persisted"), None, None, None, None)
+            .unwrap();
+        assert_eq!(found.len(), 1);
+
+        // Add another commit and incrementally update the reopened persistent DB.
+        repo.create_commit("After reopen commit", &[("src/after.rs", "fn a() {}")]);
+        let added = reopened.update_incremental(&repo.path_str()).unwrap();
+        assert_eq!(added, 1);
+        assert_eq!(reopened.len(), 3);
+
+        let after = reopened
+            .search(Some("After reopen"), None, None, None, None)
+            .unwrap();
+        assert_eq!(after.len(), 1);
     }
 }

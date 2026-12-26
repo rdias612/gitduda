@@ -18,15 +18,17 @@ pub async fn build_search_index(
     // tab is closed while we build, drop_search_index bumps the generation
     // and our result is discarded on insert — so a build that started before
     // a close-then-reopen can't clobber the index the reopen build created.
-    let start_generation = {
+    let (start_generation, base_dir) = {
         let guard = index_state.read().await;
-        guard.generation(&path)
+        (guard.generation(&path), guard.indexes_dir())
     };
 
     let path_clone = path.clone();
-    let index = tokio::task::spawn_blocking(move || CommitIndex::build(&path_clone))
-        .await
-        .map_err(|e| GitdudaError::Custom(format!("Index build failed: {}", e)))??;
+    let index = tokio::task::spawn_blocking(move || {
+        CommitIndex::build_in_dir(&path_clone, base_dir.as_deref())
+    })
+    .await
+    .map_err(|e| GitdudaError::Custom(format!("Index build failed: {}", e)))??;
 
     let count = index.len();
     let mut guard = index_state.write().await;
@@ -53,20 +55,24 @@ pub async fn search_index(
     date_to: Option<i64>,
     limit: Option<usize>,
 ) -> Result<Vec<IndexedCommit>> {
-    let guard = index_state.read().await;
-    let index = guard
-        .get(&path)
-        .ok_or_else(|| GitdudaError::OperationFailed("Search index not built yet".to_string()))?;
+    let index = {
+        let guard = index_state.read().await;
+        guard.get(&path).cloned().ok_or_else(|| {
+            GitdudaError::OperationFailed("Search index not built yet".to_string())
+        })?
+    };
 
-    let results = index.search(
-        query.as_deref(),
-        author.as_deref(),
-        date_from,
-        date_to,
-        limit,
-    );
-
-    Ok(results.into_iter().cloned().collect())
+    tokio::task::spawn_blocking(move || {
+        index.search(
+            query.as_deref(),
+            author.as_deref(),
+            date_from,
+            date_to,
+            limit,
+        )
+    })
+    .await
+    .map_err(|e| GitdudaError::Custom(format!("Index search failed: {}", e)))?
 }
 
 /// Refresh the search index of a repository incrementally

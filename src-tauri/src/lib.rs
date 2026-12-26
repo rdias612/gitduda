@@ -230,6 +230,19 @@ pub fn run() {
                 }
             });
 
+            // Configure persistent SQLite FTS5 directory for commit search indexes
+            {
+                let search_indexes_dir = app
+                    .path()
+                    .app_data_dir()
+                    .unwrap_or_default()
+                    .join("search-indexes");
+                let commit_index: tauri::State<'_, SharedCommitIndex> = app.state();
+                commit_index
+                    .blocking_write()
+                    .set_indexes_dir(search_indexes_dir);
+            }
+
             // Initialize embedding index state
             let embedding_models_dir = app.path().app_data_dir().unwrap_or_default().join("models");
             let embedding_indexes_dir = app
