@@ -551,20 +551,57 @@ async fn run_probe(
     }
 }
 
+async fn wait_for_cancel(cancel: &mut Option<watch::Receiver<bool>>) {
+    let Some(receiver) = cancel.as_mut() else {
+        std::future::pending::<()>().await;
+        return;
+    };
+    if *receiver.borrow() {
+        return;
+    }
+    loop {
+        if receiver.changed().await.is_err() {
+            std::future::pending::<()>().await;
+            return;
+        }
+        if *receiver.borrow() {
+            return;
+        }
+    }
+}
+
 pub(crate) async fn prompt(
     config: AcpConfig,
     system_prompt: &str,
     user_prompt: &str,
     cancel: Option<watch::Receiver<bool>>,
 ) -> Result<AcpPromptResult, AcpError> {
+    prompt_stream(config, system_prompt, user_prompt, cancel, None).await
+}
+
+pub(crate) async fn prompt_stream(
+    config: AcpConfig,
+    system_prompt: &str,
+    user_prompt: &str,
+    mut cancel: Option<watch::Receiver<bool>>,
+    on_chunk: Option<mpsc::UnboundedSender<String>>,
+) -> Result<AcpPromptResult, AcpError> {
+    if cancel.as_ref().is_some_and(|r| *r.borrow()) {
+        return Err(AcpError::Cancelled);
+    }
     let deadline = tokio::time::Instant::now() + config.timeout;
-    let mut transport = AcpTransport::start(&config).await?;
+    let mut transport = tokio::select! {
+        biased;
+        _ = wait_for_cancel(&mut cancel) => return Err(AcpError::Cancelled),
+        started = AcpTransport::start(&config) => started?,
+    };
     let outcome = run_prompt(
         &mut transport,
         &config,
         system_prompt,
         user_prompt,
         cancel,
+        on_chunk,
         deadline,
     )
     .await;
@@ -579,25 +616,30 @@ async fn run_prompt(
     system_prompt: &str,
     user_prompt: &str,
     mut cancel: Option<watch::Receiver<bool>>,
+    on_chunk: Option<mpsc::UnboundedSender<String>>,
     deadline: tokio::time::Instant,
 ) -> Result<AcpPromptResult, AcpError> {
     let init_timeout = remaining_timeout(deadline)?;
-    transport
-        .request(
+    tokio::select! {
+        biased;
+        _ = wait_for_cancel(&mut cancel) => return Err(AcpError::Cancelled),
+        res = transport.request(
             "initialize",
             json!({"protocolVersion": 1, "clientCapabilities": {}}),
             init_timeout,
-        )
-        .await?;
+        ) => res?,
+    };
 
     let session_timeout = remaining_timeout(deadline)?;
-    let session = transport
-        .request(
+    let session = tokio::select! {
+        biased;
+        _ = wait_for_cancel(&mut cancel) => return Err(AcpError::Cancelled),
+        res = transport.request(
             "session/new",
             json!({"cwd": config.cwd.to_string_lossy(), "mcpServers": []}),
             session_timeout,
-        )
-        .await?;
+        ) => res?,
+    };
     let session_id = session
         .get("sessionId")
         .and_then(Value::as_str)
@@ -627,8 +669,10 @@ async fn run_prompt(
         if let Some(target_value) = maybe_value {
             if config_option_supports_value(&session, config_id, target_value) {
                 let option_timeout = remaining_timeout(deadline)?;
-                transport
-                    .request(
+                tokio::select! {
+                    biased;
+                    _ = wait_for_cancel(&mut cancel) => return Err(AcpError::Cancelled),
+                    res = transport.request(
                         "session/set_config_option",
                         json!({
                             "sessionId": session_id,
@@ -636,8 +680,8 @@ async fn run_prompt(
                             "value": target_value,
                         }),
                         option_timeout,
-                    )
-                    .await?;
+                    ) => res?,
+                };
             }
         }
     }
@@ -671,20 +715,12 @@ async fn run_prompt(
     tokio::pin!(sleep);
     loop {
         tokio::select! {
+            biased;
+            _ = wait_for_cancel(&mut cancel) => {
+                return Err(AcpError::Cancelled);
+            }
             _ = &mut sleep => {
                 return Err(AcpError::Timeout);
-            }
-            cancelled = async {
-                if let Some(receiver) = cancel.as_mut() {
-                    receiver.changed().await.ok();
-                    *receiver.borrow()
-                } else {
-                    std::future::pending::<bool>().await
-                }
-            } => {
-                if cancelled {
-                    return Err(AcpError::Cancelled);
-                }
             }
             message = transport.receiver.recv() => {
                 let Some(message) = message else {
@@ -703,7 +739,12 @@ async fn run_prompt(
                     }
                     if let Some(params) = message.get("params") {
                         if let Some(text) = extract_agent_message_chunk(params) {
-                            chunks.push(text);
+                            if !text.is_empty() {
+                                if let Some(tx) = &on_chunk {
+                                    let _ = tx.send(text.clone());
+                                }
+                                chunks.push(text);
+                            }
                         }
                     }
                     continue;
@@ -714,7 +755,10 @@ async fn run_prompt(
                     }
                     let result_text = extract_result_text(&message);
                     if !result_text.is_empty() && chunks.is_empty() {
-                        chunks.push(result_text.clone());
+                        if let Some(tx) = &on_chunk {
+                            let _ = tx.send(result_text.clone());
+                        }
+                        chunks.push(result_text);
                     }
                     return Ok(AcpPromptResult {
                         text: chunks.join(""),
@@ -1973,5 +2017,107 @@ rl.on('line', (line) => {
         let auto_res = prompt(auto_cfg, "", "Hello", None).await.unwrap();
         let auto_json: Value = serde_json::from_str(&auto_res.text).unwrap();
         assert_eq!(auto_json["applied"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn prompt_stream_emits_agent_message_chunks_incrementally_without_duplicating_result() {
+        let temp = TempDir::new().unwrap();
+        let script = r#"
+const readline = require('readline');
+const rl = readline.createInterface({ input: process.stdin });
+rl.on('line', (line) => {
+  let message;
+  try { message = JSON.parse(line); } catch (_) { return; }
+  if (!message.method) return;
+  if (message.method === 'initialize') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{protocolVersion:1}}) + '\n');
+  } else if (message.method === 'session/new') {
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{sessionId:'s-stream'}}) + '\n');
+  } else if (message.method === 'session/prompt') {
+    process.stdout.write(JSON.stringify({
+      jsonrpc:'2.0',
+      method:'session/update',
+      params:{ update:{ sessionUpdate:'agent_message_chunk', content:{ type:'text', text:'Hello ' } } }
+    }) + '\n');
+    setTimeout(() => {
+      process.stdout.write(JSON.stringify({
+        jsonrpc:'2.0',
+        method:'session/update',
+        params:{ update:{ sessionUpdate:'agent_message_chunk', content:{ type:'text', text:'ACP!' } } }
+      }) + '\n');
+      process.stdout.write(JSON.stringify({
+        jsonrpc:'2.0',
+        id:message.id,
+        result:{ content:[{ type:'text', text:'Hello ACP!' }] }
+      }) + '\n');
+    }, 60);
+  } else if (message.method === 'session/cancel') {
+    process.exit(0);
+  }
+});
+"#;
+        let executable = write_mock_js_executable(&temp, "mock-prompt-stream", script);
+        let cfg = config(
+            executable,
+            temp.path().to_path_buf(),
+            MOCK_PROCESS_TIMEOUT_MS,
+        );
+        let (chunk_tx, mut chunk_rx) = mpsc::unbounded_channel();
+
+        let prompt_task = tokio::spawn(prompt_stream(cfg, "", "Hi", None, Some(chunk_tx)));
+
+        let first = tokio::time::timeout(Duration::from_secs(3), chunk_rx.recv())
+            .await
+            .expect("first chunk should arrive before completion")
+            .expect("first chunk present");
+        assert_eq!(first, "Hello ");
+
+        let second = tokio::time::timeout(Duration::from_secs(3), chunk_rx.recv())
+            .await
+            .expect("second chunk should arrive")
+            .expect("second chunk present");
+        assert_eq!(second, "ACP!");
+
+        let result = prompt_task.await.unwrap().unwrap();
+        assert_eq!(result.text, "Hello ACP!");
+        // Final result text must not be re-emitted as a duplicate chunk
+        assert!(chunk_rx.recv().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn prompt_stream_cancels_during_handshake() {
+        let temp = TempDir::new().unwrap();
+        let script = r#"
+const readline = require('readline');
+const rl = readline.createInterface({ input: process.stdin });
+rl.on('line', (line) => {
+  let message;
+  try { message = JSON.parse(line); } catch (_) { return; }
+  if (message.method === 'session/cancel') {
+    process.exit(0);
+  }
+  // Intentionally stall during `initialize` handshake
+});
+"#;
+        let executable = write_mock_js_executable(&temp, "mock-handshake-cancel", script);
+        let cfg = config(executable, temp.path().to_path_buf(), 5_000);
+        let (cancel_tx, cancel_rx) = watch::channel(false);
+
+        let canceller = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            let _ = cancel_tx.send(true);
+        });
+
+        let started = std::time::Instant::now();
+        let err = prompt_stream(cfg, "", "Hi", Some(cancel_rx), None)
+            .await
+            .unwrap_err();
+        canceller.await.unwrap();
+
+        assert_eq!(err, AcpError::Cancelled);
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "cancellation during handshake should return promptly"
+        );
     }
 }

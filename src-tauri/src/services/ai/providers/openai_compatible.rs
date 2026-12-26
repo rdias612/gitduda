@@ -2,14 +2,17 @@
 //!
 //! This provider works with OpenAI API and compatible services like LM Studio
 
+use crate::services::ai::providers::stream_parser::SseParser;
 use crate::services::ai::{
     AiProvider, AiProviderType, AiReasoningEffort, AiRequestOptions, GeneratedCommitMessage,
-    COMMIT_MESSAGE_PROMPT,
+    AI_CANCELLED_ERROR, COMMIT_MESSAGE_PROMPT,
 };
+use crate::services::cancellation::CancellationToken;
 use async_trait::async_trait;
+use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
-use tokio::sync::Mutex;
+use tokio::sync::{mpsc, Mutex};
 
 const PROBE_TTL: Duration = Duration::from_secs(30);
 
@@ -22,6 +25,8 @@ struct ChatCompletionRequest {
     temperature: f32,
     #[serde(skip_serializing_if = "Option::is_none")]
     reasoning_effort: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stream: Option<bool>,
 }
 
 /// Chat message
@@ -47,6 +52,38 @@ struct ChatChoice {
 #[derive(Deserialize)]
 struct ResponseMessage {
     content: String,
+}
+
+/// Streaming chat completion chunk
+#[derive(Deserialize)]
+struct ChatCompletionChunk {
+    choices: Option<Vec<ChatChunkChoice>>,
+    error: Option<StreamErrorPayload>,
+}
+
+/// Choice within a streaming chunk
+#[derive(Deserialize)]
+struct ChatChunkChoice {
+    delta: Option<ChatDelta>,
+}
+
+/// Incremental delta within a streaming choice
+#[derive(Deserialize)]
+struct ChatDelta {
+    content: Option<String>,
+}
+
+/// Optional error payload delivered inside an SSE chunk
+#[derive(Deserialize)]
+struct StreamErrorPayload {
+    message: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum OpenAiSseEvent {
+    Delta(String),
+    Done,
+    Ignore,
 }
 
 /// OpenAI models list response
@@ -440,6 +477,40 @@ impl AiProvider for OpenAiCompatibleProvider {
 
         Ok(content.trim().to_string())
     }
+
+    async fn generate_text_stream_with_options(
+        &self,
+        system_prompt: &str,
+        user_prompt: &str,
+        options: AiRequestOptions<'_>,
+        chunk_tx: mpsc::Sender<String>,
+        cancel_token: CancellationToken,
+    ) -> Result<String, String> {
+        if cancel_token.is_cancelled() {
+            return Err(AI_CANCELLED_ERROR.to_string());
+        }
+
+        let model_name = options.model.unwrap_or(self.provider_type.default_model());
+        let mut request_body = build_text_request(
+            self.provider_type,
+            model_name,
+            system_prompt,
+            user_prompt,
+            options,
+        );
+        request_body.stream = Some(true);
+
+        let content = self
+            .send_chat_completion_stream(
+                &request_body,
+                Duration::from_secs(120),
+                chunk_tx,
+                cancel_token,
+            )
+            .await?;
+
+        Ok(content.trim().to_string())
+    }
 }
 
 fn map_reasoning_effort(
@@ -514,6 +585,7 @@ fn build_commit_request(
         max_tokens: options.max_tokens.unwrap_or(default_max_tokens),
         temperature: 0.3,
         reasoning_effort,
+        stream: None,
     }
 }
 
@@ -539,6 +611,45 @@ fn build_text_request(
         max_tokens: options.max_tokens.unwrap_or(2048),
         temperature: 0.2,
         reasoning_effort: map_reasoning_effort(provider_type, options.reasoning_effort),
+        stream: None,
+    }
+}
+
+fn parse_openai_sse_data(data: &str, api_key: Option<&str>) -> Result<OpenAiSseEvent, String> {
+    let trimmed = data.trim();
+    if trimmed.is_empty() {
+        return Ok(OpenAiSseEvent::Ignore);
+    }
+    if trimmed == "[DONE]" {
+        return Ok(OpenAiSseEvent::Done);
+    }
+
+    let chunk: ChatCompletionChunk = serde_json::from_str(trimmed).map_err(|e| {
+        format!(
+            "Failed to parse stream chunk: {}",
+            redact_secrets(&e.to_string(), api_key)
+        )
+    })?;
+
+    if let Some(error) = chunk.error {
+        let message = error
+            .message
+            .as_deref()
+            .map(|m| redact_secrets(m, api_key))
+            .unwrap_or_else(|| "Unknown stream error".to_string());
+        return Err(format!("Stream error: {}", message));
+    }
+
+    let delta = chunk
+        .choices
+        .as_ref()
+        .and_then(|choices| choices.first())
+        .and_then(|choice| choice.delta.as_ref())
+        .and_then(|delta| delta.content.as_deref());
+
+    match delta {
+        Some(text) if !text.is_empty() => Ok(OpenAiSseEvent::Delta(text.to_string())),
+        _ => Ok(OpenAiSseEvent::Ignore),
     }
 }
 
@@ -588,6 +699,105 @@ impl OpenAiCompatibleProvider {
             .first()
             .map(|c| c.message.content.clone())
             .ok_or_else(|| "No response from AI".to_string())
+    }
+
+    async fn send_chat_completion_stream(
+        &self,
+        request_body: &ChatCompletionRequest,
+        timeout: Duration,
+        chunk_tx: mpsc::Sender<String>,
+        cancel_token: CancellationToken,
+    ) -> Result<String, String> {
+        let mut request = self
+            .client
+            .post(self.chat_url())
+            .json(request_body)
+            .timeout(timeout);
+
+        if let Some(key) = &self.api_key {
+            request = request.header("Authorization", format!("Bearer {}", key));
+        }
+
+        let response = tokio::select! {
+            biased;
+            _ = cancel_token.cancelled() => return Err(AI_CANCELLED_ERROR.to_string()),
+            res = request.send() => res.map_err(|e| {
+                format!(
+                    "Failed to connect: {}",
+                    redact_secrets(&e.to_string(), self.api_key.as_deref())
+                )
+            })?,
+        };
+
+        if !response.status().is_success() {
+            let status = response.status();
+            let body = response.text().await.unwrap_or_default();
+            return Err(sanitize_and_format_api_error(
+                self.provider_type,
+                status,
+                &body,
+                self.api_key.as_deref(),
+            ));
+        }
+
+        let mut stream = response.bytes_stream();
+        let mut parser = SseParser::new();
+        let mut full_text = String::new();
+        let mut done = false;
+
+        while !done {
+            let next_chunk = tokio::select! {
+                biased;
+                _ = cancel_token.cancelled() => return Err(AI_CANCELLED_ERROR.to_string()),
+                item = stream.next() => item,
+            };
+
+            let Some(chunk_res) = next_chunk else {
+                break;
+            };
+
+            let bytes = chunk_res.map_err(|e| {
+                format!(
+                    "Stream read error: {}",
+                    redact_secrets(&e.to_string(), self.api_key.as_deref())
+                )
+            })?;
+
+            for event in parser.push_bytes(&bytes) {
+                match parse_openai_sse_data(&event.data, self.api_key.as_deref())? {
+                    OpenAiSseEvent::Delta(text) => {
+                        full_text.push_str(&text);
+                        tokio::select! {
+                            biased;
+                            _ = cancel_token.cancelled() => return Err(AI_CANCELLED_ERROR.to_string()),
+                            _ = chunk_tx.send(text) => {}
+                        }
+                    }
+                    OpenAiSseEvent::Done => {
+                        done = true;
+                        break;
+                    }
+                    OpenAiSseEvent::Ignore => {}
+                }
+            }
+        }
+
+        if !done {
+            if let Some(event) = parser.finish() {
+                if let OpenAiSseEvent::Delta(text) =
+                    parse_openai_sse_data(&event.data, self.api_key.as_deref())?
+                {
+                    full_text.push_str(&text);
+                    tokio::select! {
+                        biased;
+                        _ = cancel_token.cancelled() => return Err(AI_CANCELLED_ERROR.to_string()),
+                        _ = chunk_tx.send(text) => {}
+                    }
+                }
+            }
+        }
+
+        Ok(full_text)
     }
 }
 
@@ -1035,5 +1245,69 @@ mod tests {
         let text_json = serde_json::to_value(&text_req).unwrap();
         assert_eq!(text_json["reasoning_effort"], "xhigh");
         assert_eq!(text_json["max_tokens"], 512);
+        assert!(text_json.get("stream").is_none());
+    }
+
+    #[test]
+    fn test_openai_sse_parsing_deltas_and_done() {
+        let mut parser = SseParser::new();
+        let raw = concat!(
+            "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Hello \"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"world\"}}]}\n\n",
+            "data: [DONE]\n\n"
+        );
+        let events = parser.push_bytes(raw.as_bytes());
+        assert_eq!(events.len(), 4);
+        assert_eq!(
+            parse_openai_sse_data(&events[0].data, None).unwrap(),
+            OpenAiSseEvent::Ignore
+        );
+        assert_eq!(
+            parse_openai_sse_data(&events[1].data, None).unwrap(),
+            OpenAiSseEvent::Delta("Hello ".to_string())
+        );
+        assert_eq!(
+            parse_openai_sse_data(&events[2].data, None).unwrap(),
+            OpenAiSseEvent::Delta("world".to_string())
+        );
+        assert_eq!(
+            parse_openai_sse_data(&events[3].data, None).unwrap(),
+            OpenAiSseEvent::Done
+        );
+    }
+
+    #[test]
+    fn test_openai_sse_mid_stream_error_and_malformed_json() {
+        let err = parse_openai_sse_data(
+            r#"{"error":{"message":"rate limit exceeded for sk-secret"}}"#,
+            Some("sk-secret"),
+        )
+        .unwrap_err();
+        assert!(err.contains("rate limit exceeded"));
+        assert!(!err.contains("sk-secret"));
+        assert!(err.contains("[REDACTED]"));
+
+        let malformed = parse_openai_sse_data("{not-json", None).unwrap_err();
+        assert!(malformed.contains("Failed to parse stream chunk"));
+    }
+
+    #[tokio::test]
+    async fn test_openai_stream_pre_cancelled_returns_cancelled_error() {
+        let provider = OpenAiCompatibleProvider::new(
+            AiProviderType::OpenAi,
+            "OpenAI".to_string(),
+            "http://127.0.0.1:1".to_string(),
+            Some("test-key".to_string()),
+        );
+        let (tx, _rx) = mpsc::channel(8);
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+
+        let err = provider
+            .generate_text_stream_with_options("sys", "usr", AiRequestOptions::default(), tx, cancel)
+            .await
+            .unwrap_err();
+        assert_eq!(err, AI_CANCELLED_ERROR);
     }
 }

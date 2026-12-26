@@ -1,12 +1,16 @@
 //! Google Gemini AI provider
 
+use crate::services::ai::providers::stream_parser::SseParser;
 use crate::services::ai::{
     AiProvider, AiProviderType, AiReasoningEffort, AiRequestOptions, GeneratedCommitMessage,
-    COMMIT_MESSAGE_PROMPT,
+    AI_CANCELLED_ERROR, COMMIT_MESSAGE_PROMPT,
 };
+use crate::services::cancellation::CancellationToken;
 use async_trait::async_trait;
+use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
+use tokio::sync::mpsc;
 
 /// Gemini generateContent request
 #[derive(Serialize)]
@@ -25,10 +29,19 @@ struct Content {
     parts: Vec<Part>,
 }
 
-/// Part within content
-#[derive(Serialize, Deserialize)]
+/// Part within request content
+#[derive(Serialize)]
 struct Part {
     text: String,
+}
+
+/// Part within response candidate content (supports thought parts and parts without text, e.g. thoughtSignature)
+#[derive(Deserialize)]
+struct ResponsePart {
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    thought: bool,
 }
 
 /// Generation configuration
@@ -56,6 +69,13 @@ struct ThinkingConfig {
 #[derive(Deserialize)]
 struct GenerateContentResponse {
     candidates: Option<Vec<Candidate>>,
+    error: Option<GeminiErrorPayload>,
+}
+
+/// Error payload delivered inside a Gemini response/chunk
+#[derive(Deserialize)]
+struct GeminiErrorPayload {
+    message: Option<String>,
 }
 
 /// Candidate in response
@@ -67,7 +87,7 @@ struct Candidate {
 /// Content within a candidate
 #[derive(Deserialize)]
 struct CandidateContent {
-    parts: Option<Vec<Part>>,
+    parts: Option<Vec<ResponsePart>>,
 }
 
 /// Available Gemini models
@@ -116,6 +136,29 @@ impl GeminiProvider {
         self.client
             .post(url)
             .query(&[("key", key)])
+            .header("content-type", "application/json")
+    }
+
+    /// Build the streamGenerateContent endpoint URL for a given model.
+    /// Enforces HTTPS to prevent cleartext transmission of the API key.
+    fn stream_generate_url(&self, model: &str) -> String {
+        let base = self.endpoint.trim_end_matches('/');
+        let base = if base.starts_with("http://") {
+            base.replacen("http://", "https://", 1)
+        } else {
+            base.to_string()
+        };
+        format!("{}/v1beta/models/{}:streamGenerateContent", base, model)
+    }
+
+    /// Build a streaming POST request (`streamGenerateContent?alt=sse`),
+    /// attaching the API key as a query parameter over HTTPS only.
+    fn build_stream_request(&self, model: &str) -> reqwest::RequestBuilder {
+        let url = self.stream_generate_url(model);
+        let key = self.api_key.as_deref().unwrap_or("");
+        self.client
+            .post(url)
+            .query(&[("alt", "sse"), ("key", key)])
             .header("content-type", "application/json")
     }
 }
@@ -211,6 +254,35 @@ impl AiProvider for GeminiProvider {
 
         Ok(content.trim().to_string())
     }
+
+    async fn generate_text_stream_with_options(
+        &self,
+        system_prompt: &str,
+        user_prompt: &str,
+        options: AiRequestOptions<'_>,
+        chunk_tx: mpsc::Sender<String>,
+        cancel_token: CancellationToken,
+    ) -> Result<String, String> {
+        if cancel_token.is_cancelled() {
+            return Err(AI_CANCELLED_ERROR.to_string());
+        }
+
+        let model_name = options
+            .model
+            .unwrap_or(AiProviderType::GoogleGemini.default_model());
+        let request_body = build_text_request(system_prompt, user_prompt, options);
+        let content = self
+            .send_generate_content_stream(
+                model_name,
+                &request_body,
+                Duration::from_secs(120),
+                chunk_tx,
+                cancel_token,
+            )
+            .await?;
+
+        Ok(content.trim().to_string())
+    }
 }
 
 fn has_active_reasoning_effort(effort: Option<AiReasoningEffort>) -> bool {
@@ -293,6 +365,48 @@ fn build_text_request(
     }
 }
 
+fn extract_response_text(response: &GenerateContentResponse) -> Option<String> {
+    let parts = response
+        .candidates
+        .as_ref()?
+        .first()?
+        .content
+        .as_ref()?
+        .parts
+        .as_ref()?;
+
+    let combined: String = parts
+        .iter()
+        .filter(|part| !part.thought && part.text.is_some())
+        .filter_map(|part| part.text.as_deref())
+        .collect();
+
+    if combined.is_empty() {
+        None
+    } else {
+        Some(combined)
+    }
+}
+
+fn parse_gemini_sse_data(data: &str) -> Result<Option<String>, String> {
+    let trimmed = data.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+
+    let response: GenerateContentResponse = serde_json::from_str(trimmed)
+        .map_err(|e| format!("Failed to parse Gemini stream chunk: {}", e))?;
+
+    if let Some(error) = response.error {
+        let detail = error
+            .message
+            .unwrap_or_else(|| "Unknown stream error".to_string());
+        return Err(format!("Gemini stream error: {}", detail));
+    }
+
+    Ok(extract_response_text(&response))
+}
+
 impl GeminiProvider {
     async fn send_generate_content(
         &self,
@@ -319,15 +433,80 @@ impl GeminiProvider {
             .await
             .map_err(|e| format!("Failed to parse Gemini response: {}", e))?;
 
-        result
-            .candidates
-            .as_ref()
-            .and_then(|c| c.first())
-            .and_then(|c| c.content.as_ref())
-            .and_then(|c| c.parts.as_ref())
-            .and_then(|p| p.first())
-            .map(|p| p.text.clone())
-            .ok_or_else(|| "No response from Gemini".to_string())
+        if let Some(error) = result.error {
+            let detail = error.message.unwrap_or_else(|| "Unknown error".to_string());
+            return Err(format!("Gemini API error: {}", detail));
+        }
+
+        extract_response_text(&result).ok_or_else(|| "No response from Gemini".to_string())
+    }
+
+    async fn send_generate_content_stream(
+        &self,
+        model_name: &str,
+        request_body: &GenerateContentRequest,
+        timeout: Duration,
+        chunk_tx: mpsc::Sender<String>,
+        cancel_token: CancellationToken,
+    ) -> Result<String, String> {
+        let request = self
+            .build_stream_request(model_name)
+            .json(request_body)
+            .timeout(timeout);
+
+        let response = tokio::select! {
+            biased;
+            _ = cancel_token.cancelled() => return Err(AI_CANCELLED_ERROR.to_string()),
+            res = request.send() => res.map_err(|e| format!("Failed to connect to Gemini: {}", e))?,
+        };
+
+        if !response.status().is_success() {
+            let status = response.status();
+            let body = response.text().await.unwrap_or_default();
+            return Err(format!("Gemini API error ({}): {}", status, body));
+        }
+
+        let mut stream = response.bytes_stream();
+        let mut parser = SseParser::new();
+        let mut full_text = String::new();
+
+        loop {
+            let next_chunk = tokio::select! {
+                biased;
+                _ = cancel_token.cancelled() => return Err(AI_CANCELLED_ERROR.to_string()),
+                item = stream.next() => item,
+            };
+
+            let Some(chunk_res) = next_chunk else {
+                break;
+            };
+
+            let bytes = chunk_res.map_err(|e| format!("Gemini stream read error: {}", e))?;
+
+            for event in parser.push_bytes(&bytes) {
+                if let Some(text) = parse_gemini_sse_data(&event.data)? {
+                    full_text.push_str(&text);
+                    tokio::select! {
+                        biased;
+                        _ = cancel_token.cancelled() => return Err(AI_CANCELLED_ERROR.to_string()),
+                        _ = chunk_tx.send(text) => {}
+                    }
+                }
+            }
+        }
+
+        if let Some(event) = parser.finish() {
+            if let Some(text) = parse_gemini_sse_data(&event.data)? {
+                full_text.push_str(&text);
+                tokio::select! {
+                    biased;
+                    _ = cancel_token.cancelled() => return Err(AI_CANCELLED_ERROR.to_string()),
+                    _ = chunk_tx.send(text) => {}
+                }
+            }
+        }
+
+        Ok(full_text)
     }
 }
 
@@ -509,5 +688,61 @@ mod tests {
         let text_cfg = &text_json["generationConfig"];
         assert_eq!(text_cfg["thinkingConfig"]["thinkingLevel"], "XHIGH");
         assert_eq!(text_cfg["maxOutputTokens"], 768);
+    }
+
+    #[test]
+    fn test_gemini_sse_filters_thought_and_missing_text_parts() {
+        let mut parser = SseParser::new();
+        let raw = concat!(
+            "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"internal reasoning\",\"thought\":true}]}}]}\n\n",
+            "data: {\"candidates\":[{\"content\":{\"parts\":[{\"thoughtSignature\":\"sig-123\"}]}}]}\n\n",
+            "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hidden\",\"thought\":true},{\"text\":\"Hello \"},{\"thoughtSignature\":\"sig-456\"},{\"text\":\"Gemini\"}]}}]}\n\n"
+        );
+        let events = parser.push_bytes(raw.as_bytes());
+        assert_eq!(events.len(), 3);
+        assert_eq!(parse_gemini_sse_data(&events[0].data).unwrap(), None);
+        assert_eq!(parse_gemini_sse_data(&events[1].data).unwrap(), None);
+        assert_eq!(
+            parse_gemini_sse_data(&events[2].data).unwrap(),
+            Some("Hello Gemini".to_string())
+        );
+    }
+
+    #[test]
+    fn test_gemini_sse_error_and_malformed_json() {
+        let err = parse_gemini_sse_data(r#"{"error":{"message":"quota exceeded"}}"#).unwrap_err();
+        assert!(err.contains("quota exceeded"));
+
+        let bad = parse_gemini_sse_data("{broken-json").unwrap_err();
+        assert!(bad.contains("Failed to parse Gemini stream chunk"));
+    }
+
+    #[test]
+    fn test_gemini_stream_url_enforces_https() {
+        let provider = GeminiProvider::new(
+            "http://generativelanguage.googleapis.com".to_string(),
+            Some("key".to_string()),
+        );
+        assert_eq!(
+            provider.stream_generate_url("gemini-4-hydrogen"),
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:streamGenerateContent"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_gemini_stream_pre_cancelled_returns_cancelled_error() {
+        let provider = GeminiProvider::new(
+            "https://127.0.0.1:1".to_string(),
+            Some("test-key".to_string()),
+        );
+        let (tx, _rx) = mpsc::channel(8);
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+
+        let err = provider
+            .generate_text_stream_with_options("sys", "usr", AiRequestOptions::default(), tx, cancel)
+            .await
+            .unwrap_err();
+        assert_eq!(err, AI_CANCELLED_ERROR);
     }
 }

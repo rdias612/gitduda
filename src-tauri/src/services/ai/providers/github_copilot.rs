@@ -4,13 +4,14 @@ use super::acp_client::{self, AcpAuthStatus, AcpConfig, AcpError};
 use crate::services::ai::{
     AcpCapabilitiesSnapshot, AcpModelCapabilities, AiProvider, AiProviderType, AiReasoningEffort,
     AiRequestOptions, CliAvailabilityState, CliProviderStatus, GeneratedCommitMessage,
-    COMMIT_MESSAGE_PROMPT,
+    AI_CANCELLED_ERROR, COMMIT_MESSAGE_PROMPT,
 };
+use crate::services::cancellation::CancellationToken;
 use async_trait::async_trait;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use tokio::sync::Mutex;
+use tokio::sync::{mpsc, watch, Mutex};
 
 const COPILOT_MODELS: &[&str] = &["gpt-4o", "gpt-6-luna", "o1-mini", "o1-preview"];
 const PROBE_TTL: Duration = Duration::from_secs(60);
@@ -475,6 +476,66 @@ impl AiProvider for GithubCopilotProvider {
             .map(|result| result.text.trim().to_string())
             .map_err(|error| error.to_string())
     }
+
+    async fn generate_text_stream_with_options(
+        &self,
+        system_prompt: &str,
+        user_prompt: &str,
+        options: AiRequestOptions<'_>,
+        chunk_tx: mpsc::Sender<String>,
+        cancel_token: CancellationToken,
+    ) -> Result<String, String> {
+        if cancel_token.is_cancelled() {
+            return Err(AI_CANCELLED_ERROR.to_string());
+        }
+
+        let config = self.build_prompt_config(options, Duration::from_secs(120))?;
+        let (acp_cancel_tx, acp_cancel_rx) = watch::channel(false);
+        let cancel_bridge = {
+            let token = cancel_token.clone();
+            tokio::spawn(async move {
+                token.cancelled().await;
+                let _ = acp_cancel_tx.send(true);
+            })
+        };
+
+        let (unbounded_tx, mut unbounded_rx) = mpsc::unbounded_channel::<String>();
+        let forward_task = {
+            let token = cancel_token.clone();
+            tokio::spawn(async move {
+                while let Some(chunk) = unbounded_rx.recv().await {
+                    tokio::select! {
+                        biased;
+                        _ = token.cancelled() => break,
+                        res = chunk_tx.send(chunk) => {
+                            if res.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            })
+        };
+
+        let result = acp_client::prompt_stream(
+            config,
+            system_prompt,
+            user_prompt,
+            Some(acp_cancel_rx),
+            Some(unbounded_tx),
+        )
+        .await;
+
+        cancel_bridge.abort();
+        let _ = forward_task.await;
+
+        result
+            .map(|res| res.text.trim().to_string())
+            .map_err(|error| match error {
+                AcpError::Cancelled => AI_CANCELLED_ERROR.to_string(),
+                other => other.to_string(),
+            })
+    }
 }
 
 fn parse_commit_message(text: &str) -> Result<GeneratedCommitMessage, String> {
@@ -895,5 +956,19 @@ rl.on('line', (line) => {
             commit_log["applied"],
             serde_json::json!(["reasoning_effort=low", "contextTier=200K"])
         );
+    }
+
+    #[tokio::test]
+    async fn generate_text_stream_pre_cancelled_maps_to_ai_cancelled_error() {
+        let provider = GithubCopilotProvider::new(None);
+        let (tx, _rx) = mpsc::channel(8);
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+
+        let err = provider
+            .generate_text_stream_with_options("sys", "usr", AiRequestOptions::default(), tx, cancel)
+            .await
+            .unwrap_err();
+        assert_eq!(err, AI_CANCELLED_ERROR);
     }
 }

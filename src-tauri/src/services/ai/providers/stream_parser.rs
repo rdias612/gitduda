@@ -6,12 +6,10 @@ use serde::de::DeserializeOwned;
 /// (stripping trailing `\r`), preserving incomplete lines and multibyte UTF-8
 /// sequences across chunk boundaries.
 #[derive(Debug, Default)]
-#[allow(dead_code)]
 pub(crate) struct LineStreamBuffer {
     buf: Vec<u8>,
 }
 
-#[allow(dead_code)]
 impl LineStreamBuffer {
     pub fn new() -> Self {
         Self { buf: Vec::new() }
@@ -74,7 +72,6 @@ fn decode_utf8_owned_safe(bytes: Vec<u8>) -> String {
 
 /// A parsed Server-Sent Events (SSE) message.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)]
 pub(crate) struct SseEvent {
     pub event: Option<String>,
     pub data: String,
@@ -82,7 +79,6 @@ pub(crate) struct SseEvent {
 
 /// Extract the payload of an SSE `data:` line, removing at most one leading
 /// space after the colon per the WHATWG EventSource specification.
-#[allow(dead_code)]
 pub(crate) fn parse_sse_data_line(line: &str) -> Option<&str> {
     line.strip_prefix("data:")
         .map(|rest| rest.strip_prefix(' ').unwrap_or(rest))
@@ -90,17 +86,19 @@ pub(crate) fn parse_sse_data_line(line: &str) -> Option<&str> {
 
 /// Incremental parser for Server-Sent Events (SSE) byte streams.
 #[derive(Debug, Default)]
-#[allow(dead_code)]
 pub(crate) struct SseParser {
     lines: LineStreamBuffer,
     current_event: Option<String>,
     data_lines: Vec<String>,
 }
 
-#[allow(dead_code)]
 impl SseParser {
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            lines: LineStreamBuffer::new(),
+            current_event: None,
+            data_lines: Vec::new(),
+        }
     }
 
     /// Feed raw bytes and collect all complete SSE events delimited by blank lines.
@@ -157,15 +155,15 @@ impl SseParser {
 
 /// Incremental parser for newline-delimited JSON (NDJSON) byte streams.
 #[derive(Debug, Default)]
-#[allow(dead_code)]
 pub(crate) struct NdjsonParser {
     lines: LineStreamBuffer,
 }
 
-#[allow(dead_code)]
 impl NdjsonParser {
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            lines: LineStreamBuffer::new(),
+        }
     }
 
     /// Feed raw bytes and yield all complete non-empty trimmed JSON lines.
@@ -198,7 +196,6 @@ impl NdjsonParser {
 }
 
 /// Deserialize a single NDJSON line, returning `Ok(None)` for blank lines.
-#[allow(dead_code)]
 pub(crate) fn parse_ndjson_line<T: DeserializeOwned>(line: &str) -> Result<Option<T>, serde_json::Error> {
     let trimmed = line.trim();
     if trimmed.is_empty() {
