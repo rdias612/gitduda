@@ -611,6 +611,8 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
   private nextSegmentId = 1
   /** Invalidates in-flight loads when a newer one starts (rapid file switches). */
   private loadEpoch = 0
+  private activeLoadPromise: Promise<void> | null = null
+  private activeLoadFilePath: string | null = null
   /** Ownership tokens so stale async completions can't clobber newer state. */
   private resolveToken = 0
   private aiResolveAllToken = 0
@@ -800,8 +802,24 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     }
   }
 
-  private async loadContents(): Promise<void> {
-    if (!this.repositoryPath || !this.conflictFile) return
+  public async ensureLoaded(filePath: string): Promise<boolean> {
+    await this.updateComplete
+    if (this.conflictFile?.path !== filePath) {
+      return false
+    }
+    while (this.activeLoadPromise) {
+      const pending = this.activeLoadPromise
+      if (this.activeLoadFilePath !== filePath) {
+        return false
+      }
+      await pending
+      await this.updateComplete
+    }
+    return this.conflictFile?.path === filePath && !this.loadFailed
+  }
+
+  private loadContents(): Promise<void> {
+    if (!this.repositoryPath || !this.conflictFile) return Promise.resolve()
 
     // Rapid file switches start overlapping loads; only the NEWEST may write
     // state, or a slow earlier load would overwrite the panes/segments with
@@ -809,6 +827,19 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     // Resolved would then stage that wrong content.
     const epoch = ++this.loadEpoch
     const file = this.conflictFile
+    const promise = this.performLoadContents(file, epoch).finally(() => {
+      if (this.activeLoadPromise === promise) {
+        this.activeLoadPromise = null
+        this.activeLoadFilePath = null
+      }
+    })
+    this.activeLoadFilePath = file.path
+    this.activeLoadPromise = promise
+    return promise
+  }
+
+  private async performLoadContents(file: ConflictFile, epoch: number): Promise<void> {
+    if (!this.repositoryPath) return
 
     this.loading = true
     this.loadFailed = false
@@ -1791,6 +1822,14 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     void this.acceptWholeFile('base')
   }
 
+  public async reloadFromDisk(): Promise<void> {
+    if (this.resolving) return
+    this.aiStreamBuffer = ''
+    this.aiCancelledSegment = null
+    this.cancelled = false
+    await this.loadContents()
+  }
+
   /** Re-read the on-disk merge, discarding all in-editor resolutions. */
   private async handleReload(): Promise<void> {
     // Reloading mid-write would clear the resolve lock for THIS file and
@@ -1853,6 +1892,10 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     }
   }
 
+  public stopAiOperation(): void {
+    this.handleStopAiSuggestion()
+  }
+
   private handleStopAiSuggestion(): void {
     if (this.suggestingSegment === null && !this.suggestingAll && !this.activeAiOperationId) return
     this.cancelled = true
@@ -1868,9 +1911,18 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
 
   /** Resolve one conflict block via AI. Returns false when the call failed or was cancelled. */
   private async handleSuggestSegment(id: number): Promise<boolean> {
-    if (!this.conflictFile || this.suggestingSegment !== null || this.actionsBlocked) return false
+    const outcome = await this.suggestSegmentWithOutcome(id)
+    return outcome.status === 'resolved'
+  }
+
+  private async suggestSegmentWithOutcome(id: number): Promise<{ status: 'resolved' | 'failed' | 'cancelled'; reason?: string }> {
+    if (!this.conflictFile || this.suggestingSegment !== null || this.actionsBlocked) {
+      return { status: 'failed', reason: 'Editor is busy or no conflict file is loaded' }
+    }
     const segment = this.segments.find(s => s.id === id)
-    if (!segment || segment.type !== 'conflict') return false
+    if (!segment || segment.type !== 'conflict') {
+      return { status: 'failed', reason: 'Conflict block is no longer available' }
+    }
 
     const suggestToken = ++this.aiSuggestToken
     const operationId = this.createAiOperationId()
@@ -1883,7 +1935,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
 
     if (!this.aiConflictUnlisten && (globalThis as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__) {
       await this.ensureAiConflictStreamListener()
-      if (suggestToken !== this.aiSuggestToken) return false
+      if (suggestToken !== this.aiSuggestToken) return { status: 'cancelled' }
     }
 
     try {
@@ -1909,13 +1961,13 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         operationId,
       )
 
-      if (suggestToken !== this.aiSuggestToken) return false
+      if (suggestToken !== this.aiSuggestToken) return { status: 'cancelled' }
 
       // The user may have resolved this block manually while the call was in
       // flight — their explicit pick wins; never overwrite it. Not a failure,
       // so Resolve All continues past it.
       const current = this.segments.find(s => s.id === id)
-      if (!current || current.type !== 'conflict') return true
+      if (!current || current.type !== 'conflict') return { status: 'resolved' }
 
       if (result.success && result.data) {
         // AI output bypasses parseSegments, so it must be validated here:
@@ -1925,8 +1977,9 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         // untrusted, and being overly conservative just leaves the block
         // unresolved, which is safe.
         if (this.markerEchoPattern().test(result.data.resolvedContent)) {
-          showToast('AI suggestion contained conflict markers — block left unresolved', 'error')
-          return false
+          const reason = 'AI suggestion contained conflict markers — block left unresolved'
+          showToast(reason, 'error')
+          return { status: 'failed', reason }
         }
         this.userTouched = true
         this.aiStreamBuffer = ''
@@ -1944,26 +1997,28 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
           this.aiExplanations = new Map(this.aiExplanations)
           this.aiExplanations.set(id, result.data.explanation)
         }
-        return true
+        return { status: 'resolved' }
       }
 
       if (result.error?.code === 'OPERATION_CANCELLED' || this.cancelled || this.isCancelledError(result.error)) {
         this.cancelled = true
         this.aiCancelledSegment = id
-        return false
+        return { status: 'cancelled' }
       }
 
-      showToast(result.error?.message ?? 'AI suggestion failed', 'error')
-      return false
+      const reason = result.error?.message ?? 'AI suggestion failed'
+      showToast(reason, 'error')
+      return { status: 'failed', reason }
     } catch (err) {
-      if (suggestToken !== this.aiSuggestToken) return false
+      if (suggestToken !== this.aiSuggestToken) return { status: 'cancelled' }
       if (this.cancelled || (err instanceof Error && err.message.toLowerCase().includes('cancelled by user'))) {
         this.cancelled = true
         this.aiCancelledSegment = id
-        return false
+        return { status: 'cancelled' }
       }
-      showToast('Failed to get AI suggestion', 'error')
-      return false
+      const reason = 'Failed to get AI suggestion'
+      showToast(reason, 'error')
+      return { status: 'failed', reason }
     } finally {
       if (this.activeAiOperationId === operationId) {
         this.activeAiOperationId = null
@@ -1975,6 +2030,115 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         this.suggestingSegment = null
       }
     }
+  }
+
+  public async resolveFileWithAiAndStage(): Promise<{ status: 'resolved' | 'skipped' | 'failed' | 'cancelled'; reason?: string }> {
+    const file = this.conflictFile
+    if (!this.repositoryPath || !file) {
+      return { status: 'failed', reason: 'No conflict file is loaded' }
+    }
+    if (this.isBinaryConflict || this.isSubmoduleConflict || !file.ours || !file.theirs) {
+      return { status: 'skipped' }
+    }
+    if (this.loading) {
+      return { status: 'failed', reason: 'Conflict file is still loading' }
+    }
+    if (this.loadFailed) {
+      return { status: 'failed', reason: 'Failed to load conflict contents' }
+    }
+    if (this.sideReadErrors.base || this.sideReadErrors.ours || this.sideReadErrors.theirs) {
+      return { status: 'failed', reason: 'One or more conflict sides could not be read' }
+    }
+    if (this.actionsBlocked) {
+      return { status: 'failed', reason: 'Editor is busy with another operation' }
+    }
+    if (this.editingSegmentId !== null) {
+      return { status: 'failed', reason: 'Apply or cancel the open edit before resolving with AI' }
+    }
+    if (this.suggestingAll || this.suggestingSegment !== null) {
+      return { status: 'failed', reason: 'Another AI operation is already in progress' }
+    }
+
+    const conflictIds = this.segments.filter(s => s.type === 'conflict').map(s => s.id)
+    const epoch = this.loadEpoch
+    const token = ++this.aiResolveAllToken
+    this.suggestingAll = true
+    this.cancelled = false
+    let modifiedByRun = false
+    let finishedNormally = false
+
+    try {
+      for (const id of conflictIds) {
+        if (this.loadEpoch !== epoch || this.cancelled || token !== this.aiResolveAllToken) {
+          if (modifiedByRun && this.loadEpoch === epoch) {
+            await this.reloadFromDisk()
+          }
+          return { status: 'cancelled' }
+        }
+        const segment = this.segments.find(s => s.id === id)
+        if (!segment || segment.type !== 'conflict') continue
+
+        const outcome = await this.suggestSegmentWithOutcome(id)
+        if (outcome.status === 'cancelled' || this.loadEpoch !== epoch || this.cancelled || token !== this.aiResolveAllToken) {
+          if (modifiedByRun && this.loadEpoch === epoch) {
+            await this.reloadFromDisk()
+          }
+          return { status: 'cancelled' }
+        }
+        if (outcome.status === 'failed') {
+          if (this.loadEpoch === epoch) {
+            await this.reloadFromDisk()
+          }
+          return { status: 'failed', reason: outcome.reason }
+        }
+        modifiedByRun = true
+      }
+
+      if (this.loadEpoch !== epoch || this.cancelled || token !== this.aiResolveAllToken) {
+        if (modifiedByRun && this.loadEpoch === epoch) {
+          await this.reloadFromDisk()
+        }
+        return { status: 'cancelled' }
+      }
+      if (this.editingSegmentId !== null) {
+        if (modifiedByRun && this.loadEpoch === epoch) {
+          await this.reloadFromDisk()
+        }
+        return { status: 'failed', reason: 'Apply or cancel the open edit before resolving with AI' }
+      }
+      if (this.conflictCount > 0) {
+        if (modifiedByRun && this.loadEpoch === epoch) {
+          await this.reloadFromDisk()
+        }
+        return { status: 'failed', reason: 'Not all conflict blocks were resolved' }
+      }
+      if (this.hasOrphanConflictMarker()) {
+        await this.reloadFromDisk()
+        return { status: 'failed', reason: 'Resolved content still contains conflict markers' }
+      }
+
+      finishedNormally = true
+    } finally {
+      if (token === this.aiResolveAllToken) {
+        this.suggestingAll = false
+      }
+    }
+
+    if (!finishedNormally || this.loadEpoch !== epoch || this.conflictFile !== file) {
+      if (modifiedByRun && this.loadEpoch === epoch) {
+        await this.reloadFromDisk()
+      }
+      return { status: 'cancelled' }
+    }
+
+    const committed = await this.commitResolvedFile(file, this.buildResolvedContent())
+    if (!committed) {
+      if (this.loadEpoch === epoch) {
+        await this.reloadFromDisk()
+      }
+      return { status: 'failed', reason: 'Failed to mark file as resolved' }
+    }
+    return { status: 'resolved' }
   }
 
   private async handleAiResolveAll(): Promise<void> {
@@ -2007,6 +2171,59 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
   }
 
   // ── Completion ────────────────────────────────────────────────────────
+
+  private hasOrphanConflictMarker(): boolean {
+    const echo = this.markerEchoPattern()
+    return this.segments.some(s => s.type === 'resolved' && s.origin !== 'manual' && s.lines.some(l => echo.test(l) && !this.lineIsBlobContent(l)))
+  }
+
+  private async commitResolvedFile(file: ConflictFile, content: string): Promise<boolean> {
+    if (!this.repositoryPath) return false
+    const token = ++this.resolveToken
+    this.resolving = true
+    // Announce the write so the host can lock its own tool launcher against
+    // it (same pattern as the external-tool session events).
+    this.dispatchEvent(new CustomEvent('resolve-started', { bubbles: true, composed: true }))
+    try {
+      const result = await gitService.resolveConflict(this.repositoryPath, file.path, content)
+
+      if (result.success) {
+        // This exact output is on disk now — navigation away is safe. But
+        // only record it while this call still owns the editor's state: a
+        // file switch mid-write resets per-file state, and a stale write's
+        // content must not masquerade as the CURRENT file's saved state.
+        if (token === this.resolveToken) {
+          this.lastSavedContent = content
+        }
+        this.dispatchEvent(
+          new CustomEvent('conflict-resolved', {
+            detail: { file },
+            bubbles: true,
+            composed: true,
+          }),
+        )
+        return true
+      }
+
+      console.error('Failed to resolve conflict:', result.error)
+      showToast(`Failed to mark file as resolved: ${result.error?.message ?? 'Unknown error'}`, 'error')
+      return false
+    } catch (err) {
+      // invokeCommand is designed not to throw, but a silent failure here
+      // would strand the user with no feedback — same catch as the
+      // external-tool sibling.
+      console.error('Failed to resolve conflict:', err)
+      showToast('Failed to mark file as resolved', 'error')
+      return false
+    } finally {
+      // Only the call that owns the flag may clear it — a file switch resets
+      // it and a newer call may own it by now.
+      if (token === this.resolveToken) {
+        this.resolving = false
+      }
+      this.dispatchEvent(new CustomEvent('resolve-finished', { bubbles: true, composed: true }))
+    }
+  }
 
   private async handleMarkResolved(): Promise<void> {
     if (!this.repositoryPath || !this.conflictFile || this.actionsBlocked) return
@@ -2044,9 +2261,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     // inline-edit path does. Manual segments confirmed at apply time, and
     // marker-shaped lines that are blob content are legitimate; both stay
     // silent.
-    const echo = this.markerEchoPattern()
-    const hasOrphanMarker = this.segments.some(s => s.type === 'resolved' && s.origin !== 'manual' && s.lines.some(l => echo.test(l) && !this.lineIsBlobContent(l)))
-    if (hasOrphanMarker) {
+    if (this.hasOrphanConflictMarker()) {
       const proceed = await showConfirm(
         'Write conflict-marker-like text?',
         'The resolved content contains lines shaped like git conflict markers that are not part of either version. If a hand edit left real markers behind, cancel and remove them; if the text is intentional it will be written as-is.',
@@ -2065,49 +2280,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     // the dialog while the backend call runs, and dispatching that one would
     // mark the wrong file resolved (and let a stash Complete drop the stash
     // with a still-conflicted file).
-    const file = this.conflictFile
-    const token = ++this.resolveToken
-    const content = this.buildResolvedContent()
-    this.resolving = true
-    // Announce the write so the host can lock its own tool launcher against
-    // it (same pattern as the external-tool session events).
-    this.dispatchEvent(new CustomEvent('resolve-started', { bubbles: true, composed: true }))
-    try {
-      const result = await gitService.resolveConflict(this.repositoryPath, file.path, content)
-
-      if (result.success) {
-        // This exact output is on disk now — navigation away is safe. But
-        // only record it while this call still owns the editor's state: a
-        // file switch mid-write resets per-file state, and a stale write's
-        // content must not masquerade as the CURRENT file's saved state.
-        if (token === this.resolveToken) {
-          this.lastSavedContent = content
-        }
-        this.dispatchEvent(
-          new CustomEvent('conflict-resolved', {
-            detail: { file },
-            bubbles: true,
-            composed: true,
-          }),
-        )
-      } else {
-        console.error('Failed to resolve conflict:', result.error)
-        showToast(`Failed to mark file as resolved: ${result.error?.message ?? 'Unknown error'}`, 'error')
-      }
-    } catch (err) {
-      // invokeCommand is designed not to throw, but a silent failure here
-      // would strand the user with no feedback — same catch as the
-      // external-tool sibling.
-      console.error('Failed to resolve conflict:', err)
-      showToast('Failed to mark file as resolved', 'error')
-    } finally {
-      // Only the call that owns the flag may clear it — a file switch resets
-      // it and a newer call may own it by now.
-      if (token === this.resolveToken) {
-        this.resolving = false
-      }
-      this.dispatchEvent(new CustomEvent('resolve-finished', { bubbles: true, composed: true }))
-    }
+    await this.commitResolvedFile(this.conflictFile, this.buildResolvedContent())
   }
 
   private get isBinaryConflict(): boolean {
