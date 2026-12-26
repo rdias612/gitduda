@@ -140,4 +140,29 @@ export const codeStyles = css`
     height: 1px;
     background: var(--color-border);
   }
+
+  /* Shiki static syntax token color palette (github-dark & github-light) */
+  .tok-0 { color: #005cc5; }
+  .tok-1 { color: #032f62; }
+  .tok-2 { color: #22863a; }
+  .tok-3 { color: #24292e; }
+  .tok-4 { color: #2f363d; }
+  .tok-5 { color: #586069; }
+  .tok-6 { color: #6a737d; }
+  .tok-7 { color: #6f42c1; }
+  .tok-8 { color: #79b8ff; }
+  .tok-9 { color: #85e89d; }
+  .tok-10 { color: #9ecbff; }
+  .tok-11 { color: #b31d28; }
+  .tok-12 { color: #b392f0; }
+  .tok-13 { color: #d1d5da; }
+  .tok-14 { color: #d73a49; }
+  .tok-15 { color: #dbedff; }
+  .tok-16 { color: #e1e4e8; }
+  .tok-17 { color: #e36209; }
+  .tok-18 { color: #f6f8fa; }
+  .tok-19 { color: #f97583; }
+  .tok-20 { color: #fafbfc; }
+  .tok-21 { color: #fdaeb7; }
+  .tok-22 { color: #ffab70; }
 `

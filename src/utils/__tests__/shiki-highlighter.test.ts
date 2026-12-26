@@ -1,5 +1,18 @@
 import { expect } from '@open-wc/testing'
-import { detectLanguage, getCurrentTheme, getSupportedLanguages } from '../shiki-highlighter.ts'
+import { codeStyles } from '../../styles/code-styles.ts'
+import {
+  TOKEN_COLOR_CLASS_MAP,
+  clearHighlightCache,
+  detectLanguage,
+  escapeHtml,
+  getCurrentTheme,
+  getSupportedLanguages,
+  highlightLineToHtmlSync,
+  highlightLinesToHtmlSync,
+  initHighlighter,
+  preloadLanguage,
+  tokensToMergedHtml,
+} from '../shiki-highlighter.ts'
 
 describe('shiki-highlighter', () => {
   describe('detectLanguage', () => {
@@ -229,6 +242,189 @@ describe('shiki-highlighter', () => {
       expect(langs).to.include('python')
       expect(langs).to.include('rust')
       expect(langs).to.include('go')
+    })
+  })
+
+  describe('escapeHtml', () => {
+    it('should escape &, <, >, " and single quotes', () => {
+      expect(escapeHtml(`<script>alert("xss" & '1')</script>`)).to.equal(
+        '&lt;script&gt;alert(&quot;xss&quot; &amp; &#39;1&#39;)&lt;/script&gt;',
+      )
+      expect(escapeHtml('<img src=x onerror=1>')).to.equal('&lt;img src=x onerror=1&gt;')
+    })
+  })
+
+  describe('tokensToMergedHtml and palette', () => {
+    it('should declare all 23 palette classes in codeStyles', () => {
+      const entries = Object.entries(TOKEN_COLOR_CLASS_MAP)
+      expect(entries.length).to.equal(23)
+      for (const [hex, cls] of entries) {
+        expect(codeStyles.cssText).to.include(`.${cls}`)
+        expect(codeStyles.cssText.toLowerCase()).to.include(hex)
+      }
+    })
+
+    it('should merge adjacent tokens with the same color into a single span', () => {
+      const html = tokensToMergedHtml([
+        { content: 'const', color: '#F97583' },
+        { content: ' ', color: '#f97583' },
+        { content: 'x', color: '#79B8FF' },
+        { content: ' = 1', color: '#79b8ff' },
+      ])
+      expect(html).to.equal('<span class="tok-19">const </span><span class="tok-8">x = 1</span>')
+    })
+
+    it('should emit plain escaped text without span for inherit or empty color', () => {
+      const html = tokensToMergedHtml([
+        { content: 'a < b', color: 'inherit' },
+        { content: ' && ', color: '' },
+        { content: 'c > d' },
+      ])
+      expect(html).to.equal('a &lt; b &amp;&amp; c &gt; d')
+      expect(html).to.not.include('<span')
+    })
+
+    it('should fall back to inline style only for valid hex colors outside palette', () => {
+      const html = tokensToMergedHtml([
+        { content: 'valid', color: '#123456' },
+        { content: 'bad', color: 'red;background:url(javascript:alert(1))' },
+        { content: 'proto', color: 'toString' },
+      ])
+      expect(html).to.equal('<span style="color:#123456">valid</span>badproto')
+    })
+
+    it('should escape XSS payloads inside token content', () => {
+      const html = tokensToMergedHtml([
+        { content: '<script>alert(1)</script>', color: '#f97583' },
+        { content: '<img src=x onerror=1>', color: '#123456' },
+      ])
+      expect(html).to.not.include('<script>')
+      expect(html).to.not.include('<img')
+      expect(html).to.include('&lt;script&gt;alert(1)&lt;/script&gt;')
+      expect(html).to.include('&lt;img src=x onerror=1&gt;')
+    })
+  })
+
+  describe('JS engine, on-demand loading, batch highlighting and LRU cache', () => {
+    afterEach(() => {
+      clearHighlightCache()
+      document.documentElement.removeAttribute('data-theme')
+    })
+
+    it('should initialize with JS engine and zero preloaded languages', async () => {
+      const highlighter = await initHighlighter()
+      expect(highlighter.getLoadedLanguages()).to.deep.equal([])
+    })
+
+    it('should fall back to escaped HTML when language is not yet loaded and load on demand', async () => {
+      await initHighlighter()
+      const unsafeLine = '<script>alert(1)</script>'
+      // Language not loaded yet -> safe escaped fallback
+      const fallback = highlightLineToHtmlSync(unsafeLine, 'typescript')
+      expect(fallback).to.equal('&lt;script&gt;alert(1)&lt;/script&gt;')
+
+      const loaded = await preloadLanguage('typescript')
+      expect(loaded).to.be.true
+
+      const highlighter = await initHighlighter()
+      expect(highlighter.getLoadedLanguages()).to.include('typescript')
+    })
+
+    it('should preserve multiline grammar state in highlightLinesToHtmlSync and use .tok-* classes', async () => {
+      await preloadLanguage('typescript')
+      document.documentElement.setAttribute('data-theme', 'dark')
+
+      const lines = ['/* start comment', '   still inside comment */', 'const x = 1']
+      const htmlLines = highlightLinesToHtmlSync(lines, 'typescript')
+
+      expect(htmlLines).to.have.lengthOf(3)
+      // Both lines of the block comment share the github-dark comment color (#6a737d -> tok-6)
+      expect(htmlLines[0]).to.include('class="tok-6"')
+      expect(htmlLines[1]).to.include('class="tok-6"')
+      // Palette colors must use classes instead of inline style="color:..."
+      expect(htmlLines[2]).to.include('class="tok-')
+      expect(htmlLines[2]).to.not.include('style="color:')
+    })
+
+    it('should reflect theme switches between light and dark without stale cache hits', async () => {
+      await preloadLanguage('typescript')
+      const lines = ['const value = "hello"']
+
+      document.documentElement.setAttribute('data-theme', 'dark')
+      const darkHtml = highlightLinesToHtmlSync(lines, 'typescript')
+
+      document.documentElement.setAttribute('data-theme', 'light')
+      const lightHtml = highlightLinesToHtmlSync(lines, 'typescript')
+
+      expect(darkHtml[0]).to.not.equal(lightHtml[0])
+      expect(darkHtml[0]).to.include('class="tok-19"') // #f97583 keyword in github-dark
+      expect(lightHtml[0]).to.include('class="tok-14"') // #d73a49 keyword in github-light
+    })
+
+    it('should avoid repeated Shiki tokenization on cache hit and evict oldest entries on LRU overflow', async () => {
+      await preloadLanguage('typescript')
+      document.documentElement.setAttribute('data-theme', 'dark')
+      clearHighlightCache()
+
+      const highlighter = await initHighlighter()
+      const originalCodeToTokens = highlighter.codeToTokens.bind(highlighter)
+      let callCount = 0
+      highlighter.codeToTokens = ((...args: Parameters<typeof highlighter.codeToTokens>) => {
+        callCount++
+        return originalCodeToTokens(...args)
+      }) as typeof highlighter.codeToTokens
+
+      try {
+        // First call populates cache
+        const first = highlightLinesToHtmlSync(['const a = 0'], 'typescript')
+        expect(callCount).to.equal(1)
+
+        // Second identical call must hit cache (no extra codeToTokens call)
+        const second = highlightLinesToHtmlSync(['const a = 0'], 'typescript')
+        expect(callCount).to.equal(1)
+        expect(second).to.deep.equal(first)
+
+        // Fill 12 more distinct batches to evict 'const a = 0' (MAX_BATCH_CACHE_ENTRIES = 12)
+        for (let i = 1; i <= 12; i++) {
+          highlightLinesToHtmlSync([`const a = ${i}`], 'typescript')
+        }
+        expect(callCount).to.equal(13)
+
+        // Re-requesting the evicted first batch must re-tokenize
+        highlightLinesToHtmlSync(['const a = 0'], 'typescript')
+        expect(callCount).to.equal(14)
+      } finally {
+        highlighter.codeToTokens = originalCodeToTokens
+      }
+    })
+
+    it('should prevent XSS in highlightLinesToHtmlSync and highlightLineToHtmlSync', async () => {
+      await preloadLanguage('typescript')
+      document.documentElement.setAttribute('data-theme', 'dark')
+
+      const payloads = [
+        'const a = "<script>alert(1)</script>"',
+        'const b = `<img src=x onerror=1>`',
+        `const c = "&'<>\\""`,
+      ]
+
+      const batchHtml = highlightLinesToHtmlSync(payloads, 'typescript')
+      for (const html of batchHtml) {
+        expect(html).to.not.include('<script>')
+        expect(html).to.not.include('<img')
+      }
+      expect(batchHtml[0]).to.include('&lt;script&gt;alert(1)&lt;/script&gt;')
+      expect(batchHtml[1]).to.include('&lt;img src=x onerror=1&gt;')
+
+      const singleHtml = highlightLineToHtmlSync(payloads[0], 'typescript')
+      expect(singleHtml).to.not.include('<script>')
+      expect(singleHtml).to.include('&lt;script&gt;alert(1)&lt;/script&gt;')
+
+      // Null language fallback must also escape HTML
+      expect(highlightLineToHtmlSync('<img src=x onerror=1>', null)).to.equal('&lt;img src=x onerror=1&gt;')
+      expect(highlightLinesToHtmlSync(['<script>alert(1)</script>'], null)).to.deep.equal([
+        '&lt;script&gt;alert(1)&lt;/script&gt;',
+      ])
     })
   })
 })

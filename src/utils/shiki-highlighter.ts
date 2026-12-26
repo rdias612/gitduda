@@ -5,7 +5,13 @@
  * Provides line-by-line tokenization for integration with Lit templates.
  */
 
-import { bundledLanguages, createHighlighter, type BundledLanguage, type Highlighter } from 'shiki'
+import {
+  bundledLanguages,
+  createHighlighter,
+  createJavaScriptRegexEngine,
+  type BundledLanguage,
+  type Highlighter,
+} from 'shiki'
 
 // Singleton highlighter instance
 let highlighterInstance: Highlighter | null = null
@@ -38,9 +44,6 @@ function isLightMode(): boolean {
 export function getCurrentTheme(): 'github-dark' | 'github-light' {
   return isLightMode() ? THEME_LIGHT : THEME_DARK
 }
-
-// Common languages to load initially (others loaded on demand)
-const PRELOAD_LANGUAGES: BundledLanguage[] = ['javascript', 'typescript', 'json', 'html', 'css', 'python', 'rust', 'go', 'xml', 'yaml', 'markdown', 'sql', 'bash', 'csharp', 'java']
 
 /**
  * File extension to Shiki language mapping
@@ -263,7 +266,8 @@ export async function initHighlighter(): Promise<Highlighter> {
 
   initPromise = createHighlighter({
     themes: [THEME_DARK, THEME_LIGHT],
-    langs: PRELOAD_LANGUAGES,
+    langs: [],
+    engine: createJavaScriptRegexEngine(),
   })
 
   highlighterInstance = await initPromise
@@ -332,6 +336,244 @@ async function ensureLanguageLoaded(lang: BundledLanguage): Promise<boolean> {
 export interface HighlightToken {
   content: string
   color: string
+}
+
+/**
+ * Static CSS class palette covering all 23 unique hex colors from
+ * github-dark and github-light themes (declared in src/styles/code-styles.ts).
+ */
+export const TOKEN_COLOR_CLASS_MAP: Record<string, string> = {
+  '#005cc5': 'tok-0',
+  '#032f62': 'tok-1',
+  '#22863a': 'tok-2',
+  '#24292e': 'tok-3',
+  '#2f363d': 'tok-4',
+  '#586069': 'tok-5',
+  '#6a737d': 'tok-6',
+  '#6f42c1': 'tok-7',
+  '#79b8ff': 'tok-8',
+  '#85e89d': 'tok-9',
+  '#9ecbff': 'tok-10',
+  '#b31d28': 'tok-11',
+  '#b392f0': 'tok-12',
+  '#d1d5da': 'tok-13',
+  '#d73a49': 'tok-14',
+  '#dbedff': 'tok-15',
+  '#e1e4e8': 'tok-16',
+  '#e36209': 'tok-17',
+  '#f6f8fa': 'tok-18',
+  '#f97583': 'tok-19',
+  '#fafbfc': 'tok-20',
+  '#fdaeb7': 'tok-21',
+  '#ffab70': 'tok-22',
+}
+
+const VALID_HEX_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/
+
+// LRU cache for multiline batch HTML highlighting
+const MAX_BATCH_CACHE_ENTRIES = 12
+const MAX_BATCH_CACHE_BYTES = 4 * 1024 * 1024 // ~4 MB
+const batchHtmlCache = new Map<string, { htmlLines: string[]; bytes: number }>()
+let batchCacheBytes = 0
+
+// LRU cache for single-line HTML highlighting
+const MAX_LINE_CACHE_ENTRIES = 2000
+const lineHtmlCache = new Map<string, string>()
+
+/**
+ * Strict HTML escaping for untrusted code/token text before inserting into unsafeHTML.
+ */
+export function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function emitMergedSegment(color: string, content: string): string {
+  if (!content) return ''
+  const escaped = escapeHtml(content)
+  if (!color || color === 'inherit') {
+    return escaped
+  }
+  if (Object.prototype.hasOwnProperty.call(TOKEN_COLOR_CLASS_MAP, color)) {
+    return `<span class="${TOKEN_COLOR_CLASS_MAP[color]}">${escaped}</span>`
+  }
+  if (VALID_HEX_COLOR_RE.test(color)) {
+    return `<span style="color:${color}">${escaped}</span>`
+  }
+  return escaped
+}
+
+/**
+ * Convert Shiki tokens for a single line into escaped static HTML,
+ * merging adjacent tokens that share the same normalized color and
+ * mapping known palette colors to `.tok-*` CSS classes.
+ */
+export function tokensToMergedHtml(tokens: ReadonlyArray<{ content: string; color?: string }>): string {
+  if (tokens.length === 0) return ''
+
+  const parts: string[] = []
+  let currentColor = (tokens[0].color ?? '').trim().toLowerCase()
+  let currentContent = tokens[0].content
+
+  for (let i = 1; i < tokens.length; i++) {
+    const token = tokens[i]
+    const color = (token.color ?? '').trim().toLowerCase()
+    if (color === currentColor) {
+      currentContent += token.content
+    } else {
+      parts.push(emitMergedSegment(currentColor, currentContent))
+      currentColor = color
+      currentContent = token.content
+    }
+  }
+
+  parts.push(emitMergedSegment(currentColor, currentContent))
+  return parts.join('')
+}
+
+function setBatchCacheEntry(key: string, htmlLines: string[]): void {
+  let entryBytes = 0
+  for (let i = 0; i < htmlLines.length; i++) {
+    entryBytes += htmlLines[i].length * 2
+  }
+  if (entryBytes > MAX_BATCH_CACHE_BYTES) {
+    return
+  }
+
+  const existing = batchHtmlCache.get(key)
+  if (existing) {
+    batchCacheBytes -= existing.bytes
+    batchHtmlCache.delete(key)
+  }
+
+  while (
+    batchHtmlCache.size >= MAX_BATCH_CACHE_ENTRIES ||
+    (batchHtmlCache.size > 0 && batchCacheBytes + entryBytes > MAX_BATCH_CACHE_BYTES)
+  ) {
+    const oldestKey = batchHtmlCache.keys().next().value
+    if (oldestKey === undefined) break
+    const oldest = batchHtmlCache.get(oldestKey)
+    if (oldest) {
+      batchCacheBytes -= oldest.bytes
+    }
+    batchHtmlCache.delete(oldestKey)
+  }
+
+  batchHtmlCache.set(key, { htmlLines, bytes: entryBytes })
+  batchCacheBytes += entryBytes
+}
+
+function setLineCacheEntry(key: string, html: string): void {
+  if (lineHtmlCache.has(key)) {
+    lineHtmlCache.delete(key)
+  } else if (lineHtmlCache.size >= MAX_LINE_CACHE_ENTRIES) {
+    const oldestKey = lineHtmlCache.keys().next().value
+    if (oldestKey !== undefined) {
+      lineHtmlCache.delete(oldestKey)
+    }
+  }
+  lineHtmlCache.set(key, html)
+}
+
+/**
+ * Clear both batch and single-line HTML highlight LRU caches.
+ */
+export function clearHighlightCache(): void {
+  batchHtmlCache.clear()
+  batchCacheBytes = 0
+  lineHtmlCache.clear()
+}
+
+/**
+ * Synchronously highlight multiple lines as a single multiline batch,
+ * preserving grammar state across lines and returning escaped HTML per line.
+ * Results are cached in a bounded LRU cache keyed by (theme, language, content).
+ */
+export function highlightLinesToHtmlSync(lines: string[], language: BundledLanguage | null): string[] {
+  if (lines.length === 0) return []
+  if (!language || !highlighterInstance) {
+    return lines.map(escapeHtml)
+  }
+
+  const loadedLangs = highlighterInstance.getLoadedLanguages()
+  if (!loadedLangs.includes(language)) {
+    void ensureLanguageLoaded(language)
+    return lines.map(escapeHtml)
+  }
+
+  const theme = getCurrentTheme()
+  const joinedCode = lines.join('\n')
+  const cacheKey = `${theme}\0${language}\0${joinedCode}`
+
+  const cached = batchHtmlCache.get(cacheKey)
+  if (cached) {
+    // Refresh LRU recency
+    batchHtmlCache.delete(cacheKey)
+    batchHtmlCache.set(cacheKey, cached)
+    return cached.htmlLines
+  }
+
+  try {
+    const result = highlighterInstance.codeToTokens(joinedCode, {
+      lang: language,
+      theme,
+    })
+    const htmlLines = result.tokens.map(tokenLine => tokensToMergedHtml(tokenLine))
+    setBatchCacheEntry(cacheKey, htmlLines)
+    return htmlLines
+  } catch (e) {
+    console.warn('Failed to highlight lines:', e)
+    return lines.map(escapeHtml)
+  }
+}
+
+/**
+ * Synchronously highlight a single line and return escaped HTML.
+ * Results are cached in a bounded LRU cache keyed by (theme, language, line).
+ */
+export function highlightLineToHtmlSync(line: string, language: BundledLanguage | null): string {
+  if (!language || !highlighterInstance) {
+    return escapeHtml(line)
+  }
+
+  const loadedLangs = highlighterInstance.getLoadedLanguages()
+  if (!loadedLangs.includes(language)) {
+    void ensureLanguageLoaded(language)
+    return escapeHtml(line)
+  }
+
+  const theme = getCurrentTheme()
+  const cacheKey = `${theme}\0${language}\0${line}`
+
+  const cached = lineHtmlCache.get(cacheKey)
+  if (cached !== undefined) {
+    // Refresh LRU recency
+    lineHtmlCache.delete(cacheKey)
+    lineHtmlCache.set(cacheKey, cached)
+    return cached
+  }
+
+  try {
+    const result = highlighterInstance.codeToTokens(line, {
+      lang: language,
+      theme,
+    })
+    const html =
+      result.tokens.length === 0
+        ? ''
+        : result.tokens.length === 1
+          ? tokensToMergedHtml(result.tokens[0])
+          : result.tokens.map(tokenLine => tokensToMergedHtml(tokenLine)).join('\n')
+    setLineCacheEntry(cacheKey, html)
+    return html
+  } catch (e) {
+    console.warn('Failed to highlight line:', e)
+    return escapeHtml(line)
+  }
 }
 
 /**
