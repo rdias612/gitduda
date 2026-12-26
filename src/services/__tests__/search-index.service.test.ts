@@ -37,6 +37,8 @@ const mockInvoke = async (command: string, args?: Record<string, unknown>): Prom
           authorEmail: 'test@example.com',
           authorDate: 1700000000,
           parentCount: 1,
+          matchedFiles: ['src/auth/login.ts', 'src/app-shell.ts'],
+          score: -4.25,
         },
       ])
     default:
@@ -85,6 +87,37 @@ describe('SearchIndexService', () => {
       expect(buildCalls.length).to.equal(1)
     })
 
+    it('should await the same in-flight Promise for concurrent builds in the same epoch', async () => {
+      let releaseBuild!: () => void
+      pendingBuildGate = new Promise(resolve => {
+        releaseBuild = resolve
+      })
+
+      const first = searchIndexService.buildIndex('/repo/one')
+      const second = searchIndexService.buildIndex('/repo/one')
+      expect(second).to.equal(first)
+
+      let secondResolved = false
+      void second.then(() => {
+        secondResolved = true
+      })
+      await Promise.resolve()
+
+      expect(secondResolved).to.be.false
+      expect(searchIndexService.isReady('/repo/one')).to.be.false
+
+      releaseBuild()
+      await second
+
+      expect(secondResolved).to.be.true
+      expect(searchIndexService.isReady('/repo/one')).to.be.true
+      expect(invokeCallArgs.filter(c => c.command === 'build_search_index').length).to.equal(1)
+
+      const results = await searchIndexService.search('/repo/one', { query: 'test' })
+      expect(results).to.not.be.null
+      expect(results!.length).to.equal(1)
+    })
+
     it('should set index as ready after building', async () => {
       expect(searchIndexService.isReady()).to.be.false
       await searchIndexService.buildIndex('/path/to/repo')
@@ -115,6 +148,33 @@ describe('SearchIndexService', () => {
 
       const searchCall = invokeCallArgs.find(c => c.command === 'search_index')
       expect(searchCall).to.not.be.undefined
+    })
+
+    it('should preserve matchedFiles and score from FTS5 BM25 results', async () => {
+      await searchIndexService.buildIndex('/path/to/repo')
+      invokeCallArgs.length = 0
+
+      const result = await searchIndexService.search('/path/to/repo', {
+        query: 'auth',
+        author: 'Test',
+        dateFrom: 1690000000,
+        dateTo: 1710000000,
+        limit: 25,
+      })
+
+      expect(result).to.not.be.null
+      expect(result![0].matchedFiles).to.deep.equal(['src/auth/login.ts', 'src/app-shell.ts'])
+      expect(result![0].score).to.equal(-4.25)
+
+      const searchCall = invokeCallArgs.find(c => c.command === 'search_index')
+      expect(searchCall!.args).to.deep.equal({
+        path: '/path/to/repo',
+        query: 'auth',
+        author: 'Test',
+        dateFrom: 1690000000,
+        dateTo: 1710000000,
+        limit: 25,
+      })
     })
 
     it('should pass the repo path to the backend so results come from the right repo', async () => {

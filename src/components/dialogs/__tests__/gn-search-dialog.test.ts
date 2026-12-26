@@ -1,6 +1,7 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
 import { render } from 'lit'
+import { searchIndexService } from '../../../services/search-index.service.ts'
 import { deepActiveElement } from '../../../utils/focus.ts'
 import { pushOverlay, removeOverlay, resetOverlayStack } from '../../../utils/overlay-stack.ts'
 import '../gn-search-dialog.ts'
@@ -41,7 +42,7 @@ const REPO_B = '/repo/b'
 type Dialog = HTMLElement & {
   updateComplete: Promise<unknown>
   repositoryPath: string
-  mode: 'files' | 'diff' | 'commits'
+  mode: 'files' | 'diff' | 'commits' | 'fulltext'
   open: boolean
   pinnedRepositoryPathIfOpen: string | null
   close: () => void
@@ -130,6 +131,7 @@ describe('gn-search-dialog', () => {
   beforeEach(() => {
     invokeCalls.length = 0
     resetOverlayStack()
+    searchIndexService.invalidate()
     mockInvoke = () => Promise.resolve(null)
   })
 
@@ -485,5 +487,99 @@ describe('gn-search-dialog', () => {
     await new Promise(r => requestAnimationFrame(() => r(null)))
 
     expect(deepActiveElement()).to.equal(q(el, '.query-input'))
+  })
+
+  it('fulltext mode hides Regex/Ignore case options, renders matchedFiles without matchedSymbols, and reveals the commit', async () => {
+    mockInvoke = command => {
+      if (command === 'build_search_index') return Promise.resolve(10)
+      if (command === 'search_index') {
+        return Promise.resolve([
+          {
+            oid: 'def4567890abc',
+            shortOid: 'def4567',
+            summary: 'Fix auth token refresh',
+            messageLower: 'fix auth token refresh',
+            authorName: 'Ada',
+            authorEmail: 'ada@example.com',
+            authorDate: 1700000000,
+            parentCount: 1,
+            matchedFiles: ['src/auth.ts', 'src/token.ts', 'src/session.ts', 'src/extra.ts'],
+            score: -5.2,
+          },
+        ])
+      }
+      return Promise.resolve(null)
+    }
+
+    const el = await openOn()
+    setMode(el, 'Full-Text')
+    await el.updateComplete
+
+    expect(q(el, '.opt-regex'), 'Regex checkbox hidden in Full-Text mode').to.be.null
+    expect(q(el, '.opt-ignore-case'), 'Ignore case checkbox hidden in Full-Text mode').to.be.null
+    expect(q(el, '.opt-case'), 'Case sensitive checkbox hidden in Full-Text mode').to.be.null
+
+    await type(el, 'auth token')
+    await search(el)
+
+    expect(argsFor('build_search_index')).to.deep.equal({ path: REPO_A })
+    expect(argsFor('search_index')).to.deep.equal({
+      path: REPO_A,
+      query: 'auth token',
+      author: null,
+      dateFrom: null,
+      dateTo: null,
+      limit: 100,
+    })
+
+    const row = rows(el)[0]
+    expect(row, 'a full-text result row rendered').to.not.be.undefined
+    expect(row.textContent).to.contain('def4567')
+    expect(row.textContent).to.contain('Fix auth token refresh')
+    expect(row.textContent).to.contain('Ada')
+
+    const fileBadges = [...row.querySelectorAll('.file-badge')].map(b => b.textContent?.trim())
+    expect(fileBadges).to.deep.equal(['src/auth.ts', 'src/token.ts', 'src/session.ts'])
+    expect(row.querySelectorAll('.symbol-badge').length, 'no symbol badges rendered').to.equal(0)
+
+    const seen: Array<{ oid: string }> = []
+    el.addEventListener('show-commit', e => {
+      seen.push((e as CustomEvent<{ oid: string }>).detail)
+    })
+    row.click()
+    await el.updateComplete
+
+    expect(seen).to.deep.equal([{ oid: 'def4567890abc' }])
+    expect(el.open).to.be.false
+  })
+
+  it('fulltext mode renders the empty state when no commits match', async () => {
+    mockInvoke = command => {
+      if (command === 'build_search_index') return Promise.resolve(10)
+      if (command === 'search_index') return Promise.resolve([])
+      return Promise.resolve(null)
+    }
+
+    const el = await openOn(REPO_A, 'fulltext')
+    await type(el, 'nonexistent-fts-term')
+    await search(el)
+
+    expect(q(el, '.empty')!.textContent).to.contain('No matches found')
+    expect(rows(el).length).to.equal(0)
+  })
+
+  it('fulltext mode shows an inline error when the search index is unavailable', async () => {
+    mockInvoke = command => {
+      if (command === 'build_search_index') return Promise.reject({ message: 'SQLite index locked' })
+      return Promise.resolve(null)
+    }
+
+    const el = await openOn(REPO_A, 'fulltext')
+    await type(el, 'token')
+    await search(el)
+
+    expect(q(el, '.error')!.textContent).to.contain('Full-text search index is not ready')
+    expect(rows(el).length).to.equal(0)
+    expect(el.open).to.be.true
   })
 })

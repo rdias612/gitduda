@@ -673,24 +673,18 @@ test.describe('Search Bar - UI Outcome Verification', () => {
   })
 })
 
-test.describe('Semantic Search Fallback', () => {
+test.describe('Unified FTS5 Search', () => {
   test.beforeEach(async ({ page }) => {
     await setupOpenRepository(page)
   })
 
   /**
-   * Apply a semantic-mode filter to the graph canvas.
+   * Apply a unified search filter to the graph canvas.
    *
    * NOTE: this deliberately sets the same `.searchFilter` property app-shell's
-   * template binds, instead of typing into the search bar. gn-search-bar's
-   * `search-change` event is `composed`, so app-shell's listener on
-   * <gn-toolbar> receives BOTH the toolbar's re-dispatched `{ filter }` event
-   * and the search bar's own raw-filter event; the raw one arrives last and
-   * leaves app-shell's searchFilter `undefined`. That plumbing defect is out
-   * of scope here — driving the canvas property directly still exercises the
-   * real component and the real graph-notice -> toast wiring.
+   * template binds, driving the real component and FTS5/fallback wiring.
    */
-  async function applySemanticFilter(page: import('@playwright/test').Page, query: string): Promise<void> {
+  async function applySearchFilter(page: import('@playwright/test').Page, query: string): Promise<void> {
     await page.evaluate(q => {
       const shell = document.querySelector('gn-app-shell')
       const canvas = shell?.shadowRoot?.querySelector('gn-graph-canvas') as unknown as {
@@ -704,51 +698,64 @@ test.describe('Semantic Search Fallback', () => {
         dateTo: '',
         filePath: '',
         branch: '',
-        searchMode: 'semantic',
       }
     }, query)
   }
 
-  test('semantic search failure shows keyword results and an unavailable toast', async ({ page }) => {
-    await expect(page.locator('gn-graph-canvas')).toBeVisible()
-    await startCommandCaptureWithMocks(page, {
-      semantic_search: { __error__: 'Embedding model not downloaded' },
-      search_commits: [defaultMockData.commits[0]],
-    })
+  test('search bar renders unified input without a semantic mode toggle', async ({ page }) => {
+    const searchButton = page.locator('button[title*="Search commits"]')
+    await searchButton.click()
 
-    await applySemanticFilter(page, 'authentication rework')
-
-    // The failure must be announced, not silently read as "no matches"
-    await expect(
-      page.locator('gn-toast-container .toast .toast-message', {
-        hasText: 'Semantic search is unavailable',
-      }),
-    ).toBeVisible()
-
-    // ...and the promised keyword fallback must actually have run
-    const searches = await findCommand(page, 'search_commits')
-    expect(searches.length).toBeGreaterThan(0)
-    expect((searches[0].args as { query?: string }).query).toBe('authentication rework')
+    await expect(page.locator('gn-search-bar')).toBeVisible()
+    await expect(page.locator('gn-search-bar input[type="text"]').first()).toBeVisible()
+    await expect(page.locator('gn-search-bar .semantic-btn')).toHaveCount(0)
   })
 
-  test('successful semantic search neither falls back nor toasts', async ({ page }) => {
+  test('unified search uses FTS5 search_index when ready without falling back to search_commits', async ({ page }) => {
     await expect(page.locator('gn-graph-canvas')).toBeVisible()
+    const firstCommit = defaultMockData.commits[0]
     await startCommandCaptureWithMocks(page, {
-      semantic_search: [{ oid: defaultMockData.commits[0].oid, distance: 0.1, summary: 'Initial commit' }],
+      search_index: [
+        {
+          oid: firstCommit.oid,
+          shortOid: firstCommit.shortId,
+          summary: firstCommit.summary,
+          messageLower: firstCommit.summary.toLowerCase(),
+          authorName: firstCommit.author.name,
+          authorEmail: firstCommit.author.email,
+          authorDate: firstCommit.author.timestamp,
+          parentCount: firstCommit.parentIds.length,
+          matchedFiles: ['src/auth.ts'],
+          score: -3.5,
+        },
+      ],
       search_commits: [],
     })
 
-    await applySemanticFilter(page, 'authentication rework')
-    await waitForCommand(page, 'semantic_search')
-    // The load finishes with the commit refetch; wait for it so a late
-    // keyword fallback would still be captured before the assertions.
+    await applySearchFilter(page, 'authentication rework')
+    await waitForCommand(page, 'search_index')
     await waitForCommand(page, 'get_commit_total')
 
-    await expect(
-      page.locator('gn-toast-container .toast .toast-message', {
-        hasText: 'Semantic search is unavailable',
-      }),
-    ).toHaveCount(0)
+    const indexCalls = await findCommand(page, 'search_index')
+    expect(indexCalls.length).toBeGreaterThan(0)
+    expect((indexCalls[0].args as { query?: string }).query).toBe('authentication rework')
     expect(await findCommand(page, 'search_commits')).toHaveLength(0)
+    await expect(page.locator('gn-toast-container .toast')).toHaveCount(0)
+  })
+
+  test('unified search falls back to search_commits when search_index fails', async ({ page }) => {
+    await expect(page.locator('gn-graph-canvas')).toBeVisible()
+    await startCommandCaptureWithMocks(page, {
+      search_index: { __error__: 'FTS5 index unavailable' },
+      search_commits: [defaultMockData.commits[0]],
+    })
+
+    await applySearchFilter(page, 'authentication rework')
+    await waitForCommand(page, 'search_commits')
+
+    const searches = await findCommand(page, 'search_commits')
+    expect(searches.length).toBeGreaterThan(0)
+    expect((searches[0].args as { query?: string }).query).toBe('authentication rework')
+    await expect(page.locator('gn-toast-container .toast')).toHaveCount(0)
   })
 })
