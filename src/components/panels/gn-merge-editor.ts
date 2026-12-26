@@ -564,6 +564,11 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
    * launching an external tool then would race them.
    */
   @property({ type: Boolean }) externalToolLocked = false
+  /**
+   * Set by the host while an AI batch run owns the dialog — keeps manual
+   * editor controls locked without blocking the batch's own AI calls.
+   */
+  @property({ type: Boolean }) batchLocked = false
 
   @state() private baseContent = ''
   @state() private oursContent = ''
@@ -691,6 +696,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
       !this.repositoryPath ||
       !this.conflictFile ||
       this.externalToolLocked ||
+      this.batchLocked ||
       this.launchingExternalTool ||
       this.confirmingWholeFileOverwrite ||
       this.resolving ||
@@ -726,7 +732,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
       // the confirm was up. Launching now would edit a file the operation
       // no longer owns (e.g. write stale conflict text into a post-abort
       // clean tree). Same re-check as every sibling confirm.
-      if (this.externalToolLocked || this.resolving || this.resolvedAsDeleted || this.resolvedInPlace || this.conflictFile !== file) {
+      if (this.externalToolLocked || this.batchLocked || this.resolving || this.resolvedAsDeleted || this.resolvedInPlace || this.conflictFile !== file) {
         this.launchingExternalTool = false
         return
       }
@@ -815,7 +821,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
       await pending
       await this.updateComplete
     }
-    return this.conflictFile?.path === filePath && !this.loadFailed
+    return this.conflictFile?.path === filePath && Boolean(this.repositoryPath) && !this.loading && !this.loadFailed
   }
 
   private loadContents(): Promise<void> {
@@ -1519,8 +1525,12 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
    * abort/complete runs against this same file. A resolution that DELETED
    * the on-screen file is terminal: every further action would either fail
    * or resurrect the file. */
-  private get actionsBlocked(): boolean {
+  private get actionsBlockedExcludingBatch(): boolean {
     return this.resolving || this.launchingExternalTool || this.confirmingWholeFileOverwrite || this.externalToolLocked || this.resolvedAsDeleted || this.resolvedInPlace
+  }
+
+  private get actionsBlocked(): boolean {
+    return this.actionsBlockedExcludingBatch || this.batchLocked
   }
 
   /** Serialized output of the last successful Mark Resolved for this file —
@@ -1915,8 +1925,9 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     return outcome.status === 'resolved'
   }
 
-  private async suggestSegmentWithOutcome(id: number): Promise<{ status: 'resolved' | 'failed' | 'cancelled'; reason?: string }> {
-    if (!this.conflictFile || this.suggestingSegment !== null || this.actionsBlocked) {
+  private async suggestSegmentWithOutcome(id: number, allowBatchLock = false): Promise<{ status: 'resolved' | 'failed' | 'cancelled'; reason?: string }> {
+    const blocked = allowBatchLock ? this.actionsBlockedExcludingBatch : this.actionsBlocked
+    if (!this.conflictFile || this.suggestingSegment !== null || blocked) {
       return { status: 'failed', reason: 'Editor is busy or no conflict file is loaded' }
     }
     const segment = this.segments.find(s => s.id === id)
@@ -2049,7 +2060,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     if (this.sideReadErrors.base || this.sideReadErrors.ours || this.sideReadErrors.theirs) {
       return { status: 'failed', reason: 'One or more conflict sides could not be read' }
     }
-    if (this.actionsBlocked) {
+    if (this.actionsBlockedExcludingBatch) {
       return { status: 'failed', reason: 'Editor is busy with another operation' }
     }
     if (this.editingSegmentId !== null) {
@@ -2078,7 +2089,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         const segment = this.segments.find(s => s.id === id)
         if (!segment || segment.type !== 'conflict') continue
 
-        const outcome = await this.suggestSegmentWithOutcome(id)
+        const outcome = await this.suggestSegmentWithOutcome(id, true)
         if (outcome.status === 'cancelled' || this.loadEpoch !== epoch || this.cancelled || token !== this.aiResolveAllToken) {
           if (modifiedByRun && this.loadEpoch === epoch) {
             await this.reloadFromDisk()
@@ -2129,6 +2140,13 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         await this.reloadFromDisk()
       }
       return { status: 'cancelled' }
+    }
+
+    if (this.actionsBlockedExcludingBatch) {
+      if (modifiedByRun && this.loadEpoch === epoch) {
+        await this.reloadFromDisk()
+      }
+      return { status: 'failed', reason: 'Editor is busy with another operation' }
     }
 
     const committed = await this.commitResolvedFile(file, this.buildResolvedContent())
@@ -2875,7 +2893,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
                   <button
                     class="btn"
                     @click=${this.handleOpenExternalMergeTool}
-                    ?disabled=${this.launchingExternalTool || this.confirmingWholeFileOverwrite || this.externalToolLocked || this.resolving || this.resolvedAsDeleted || this.resolvedInPlace}
+                    ?disabled=${this.actionsBlocked}
                     title="Open in external merge tool"
                   >
                     ${this.launchingExternalTool ? 'Waiting for tool...' : 'External Tool'}

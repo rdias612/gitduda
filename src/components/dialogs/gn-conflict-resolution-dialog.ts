@@ -5,9 +5,11 @@
 
 import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
+import * as aiService from '../../services/ai.service.ts'
 import { showConfirm } from '../../services/dialog.service.ts'
 import * as gitService from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
+import { dialogStore } from '../../stores/dialog.store.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import type { CommandResult } from '../../types/api.types.ts'
 import type { ConflictFile } from '../../types/git.types.ts'
@@ -119,7 +121,47 @@ export class GnConflictResolutionDialog extends LitElement {
 
       .header-actions {
         display: flex;
+        align-items: center;
         gap: var(--spacing-sm);
+      }
+
+      .btn-ai {
+        border-color: var(--color-primary);
+        color: var(--color-primary);
+        font-weight: var(--font-weight-medium);
+      }
+
+      .btn-ai:hover:not(:disabled) {
+        background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+      }
+
+      .btn-ai:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      .btn-stop {
+        border-color: var(--color-error);
+        color: var(--color-error);
+        font-weight: var(--font-weight-medium);
+      }
+
+      .btn-stop:hover:not(:disabled) {
+        background: color-mix(in srgb, var(--color-error) 12%, transparent);
+      }
+
+      .btn-link {
+        padding: var(--spacing-xs) var(--spacing-sm);
+        border: none;
+        background: transparent;
+        color: var(--color-primary);
+        font-size: var(--font-size-xs);
+        cursor: pointer;
+        text-decoration: underline;
+      }
+
+      .btn-link:hover {
+        opacity: 0.85;
       }
 
       .content {
@@ -439,16 +481,62 @@ export class GnConflictResolutionDialog extends LitElement {
   @state() private hasMergeTool = false
   @state() private launchingExternalTool: string | null = null
   @state() private detectedMergeTool: string | null = null
+  @state() private aiAvailable = false
+  @state() private aiBlockedReason = ''
+  @state() private aiBatchResolving = false
+  @state() private aiBatchStopping = false
+  @state() private aiBatchCurrent = 0
+  @state() private aiBatchTotal = 0
+
+  private aiBatchCancelled = false
+  private aiBatchEpoch = 0
+
+  private boundHandleAiSettingsChanged = async () => {
+    await this.refreshAiAvailability()
+  }
+
+  private async refreshAiAvailability(): Promise<void> {
+    this.aiAvailable = await aiService.isAiAvailable()
+    if (this.aiAvailable) {
+      this.aiBlockedReason = ''
+      return
+    }
+    const unavailable = await aiService.getAiUnavailableReason()
+    this.aiBlockedReason = unavailable?.providerSelected ? unavailable.reason : ''
+  }
+
+  private isNonTextConflict(file: ConflictFile): boolean {
+    return file.isBinary || file.isSubmodule || !file.ours || !file.theirs
+  }
+
+  private get isBatchLocked(): boolean {
+    return this.aiBatchResolving
+  }
+
+  private get pendingTextConflicts(): ConflictFile[] {
+    return this.conflicts.filter(c => !this.resolvedFiles.has(c.path) && !this.isNonTextConflict(c))
+  }
 
   async connectedCallback(): Promise<void> {
     super.connectedCallback()
     document.addEventListener('keydown', this.handleKeyDown)
+    window.addEventListener('ai-settings-changed', this.boundHandleAiSettingsChanged)
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback()
     removeOverlay(this)
     document.removeEventListener('keydown', this.handleKeyDown)
+    window.removeEventListener('ai-settings-changed', this.boundHandleAiSettingsChanged)
+    if (this.aiBatchResolving) {
+      this.handleStopAiBatch()
+    }
+    this.aiBatchCancelled = true
+    this.aiBatchEpoch++
+    this.aiBatchResolving = false
+    this.aiBatchStopping = false
+    this.aiBatchCurrent = 0
+    this.aiBatchTotal = 0
   }
 
   protected updated(changedProperties: Map<string, unknown>): void {
@@ -493,6 +581,19 @@ export class GnConflictResolutionDialog extends LitElement {
       })
     }
 
+    // When open changes to false via prop, cancel any active or pending AI batch
+    if (changedProperties.has('open') && !this.open) {
+      if (this.aiBatchResolving) {
+        this.handleStopAiBatch()
+      }
+      this.aiBatchCancelled = true
+      this.aiBatchEpoch++
+      this.aiBatchResolving = false
+      this.aiBatchStopping = false
+      this.aiBatchCurrent = 0
+      this.aiBatchTotal = 0
+    }
+
     // When open changes to true, load conflicts
     if (changedProperties.has('open') && this.open) {
       this.resolvedFiles = new Set()
@@ -504,11 +605,18 @@ export class GnConflictResolutionDialog extends LitElement {
       this.editorResolveDepth = 0
       this.showAbortConfirm = false
       this.mergeCommitted = false
+      this.aiBatchResolving = false
+      this.aiBatchStopping = false
+      this.aiBatchCurrent = 0
+      this.aiBatchTotal = 0
+      this.aiBatchCancelled = false
+      this.aiBatchEpoch++
       // Seed from the finish context: a first-run release/hotfix whose master
       // merge + tag already landed before the develop conflict opens here with
       // this set, so Abort is honest about what survives even on this path
       // (not just the dialog-internal re-run).
       this.priorFinishCommitLanded = this.gitflowFinish?.priorFinishCommitLanded ?? false
+      void this.refreshAiAvailability()
       this.loadConflicts()
       // Capture the to-be-dropped stash entry's IDENTITY at open. Complete
       // may run much later, and an external `git stash drop` in a terminal
@@ -569,6 +677,15 @@ export class GnConflictResolutionDialog extends LitElement {
   }
 
   private close(): void {
+    if (this.aiBatchResolving) {
+      this.handleStopAiBatch()
+    }
+    this.aiBatchCancelled = true
+    this.aiBatchEpoch++
+    this.aiBatchResolving = false
+    this.aiBatchStopping = false
+    this.aiBatchCurrent = 0
+    this.aiBatchTotal = 0
     this.open = false
     this.conflicts = []
     this.resolvedFiles = new Set()
@@ -659,7 +776,7 @@ export class GnConflictResolutionDialog extends LitElement {
   private async handleOpenExternalTool(conflictPath: string): Promise<void> {
     // Re-entrancy + mutual exclusion: one tool session at a time, and never
     // under a running abort/complete.
-    if (!this.repositoryPath || this.launchingExternalTool !== null || this.aborting || this.continuing || this.skipping || this.editorToolActive || this.editorResolveDepth > 0) {
+    if (!this.repositoryPath || this.launchingExternalTool !== null || this.aborting || this.continuing || this.skipping || this.editorToolActive || this.editorResolveDepth > 0 || this.isBatchLocked) {
       return
     }
     // Claim the launch BEFORE any await: the confirm below yields to the
@@ -768,10 +885,11 @@ export class GnConflictResolutionDialog extends LitElement {
   }
 
   private async handleFileSelect(index: number): Promise<void> {
+    if (this.isBatchLocked) return
     if (index === this.selectedIndex) return
     if (this.navBlockedByResolve()) return
     if (!(await this.confirmLeaveInProgress())) return
-    if (this.editorResolveDepth > 0) return
+    if (this.editorResolveDepth > 0 || this.isBatchLocked) return
     // Re-validate the index after the confirm await, like handlePrevious/
     // handleNext: a runContinue reload (rebase --continue reporting fresh
     // conflicts) can replace/shrink this.conflicts while the confirm is up,
@@ -782,10 +900,11 @@ export class GnConflictResolutionDialog extends LitElement {
   }
 
   private async handlePrevious(): Promise<void> {
+    if (this.isBatchLocked) return
     if (this.selectedIndex > 0) {
       if (this.navBlockedByResolve()) return
       if (!(await this.confirmLeaveInProgress())) return
-      if (this.editorResolveDepth > 0) return
+      if (this.editorResolveDepth > 0 || this.isBatchLocked) return
       // Re-check the bound after the await: Alt+ArrowUp auto-repeat stacks
       // several of these behind one confirm, and each read the same stale
       // index — decrementing twice would drive the selection to -1 and
@@ -796,10 +915,11 @@ export class GnConflictResolutionDialog extends LitElement {
   }
 
   private async handleNext(): Promise<void> {
+    if (this.isBatchLocked) return
     if (this.selectedIndex < this.conflicts.length - 1) {
       if (this.navBlockedByResolve()) return
       if (!(await this.confirmLeaveInProgress())) return
-      if (this.editorResolveDepth > 0) return
+      if (this.editorResolveDepth > 0 || this.isBatchLocked) return
       // Same post-await bound re-check as handlePrevious — stacked calls
       // must not push the index past the last file.
       if (this.selectedIndex >= this.conflicts.length - 1) return
@@ -829,9 +949,145 @@ export class GnConflictResolutionDialog extends LitElement {
     const wasSelected = this.conflicts[this.selectedIndex]?.path === file.path
     this.resolvedFiles = new Set([...this.resolvedFiles, file.path])
     this.requestUpdate()
-    if (!wasSelected) return
+    if (this.aiBatchResolving || !wasSelected) return
 
     this.advanceToNextUnresolved()
+  }
+
+  private handleOpenAiSettings(): void {
+    dialogStore.getState().open('settings', { focusSection: 'ai-features' })
+  }
+
+  private handleStopAiBatch(): void {
+    if (!this.aiBatchResolving) return
+    this.aiBatchCancelled = true
+    this.aiBatchStopping = true
+    const editor = this.shadowRoot?.querySelector('gn-merge-editor') as GnMergeEditor | null
+    editor?.stopAiOperation()
+  }
+
+  private async handleResolveAllWithAi(): Promise<void> {
+    if (
+      !this.open ||
+      this.loading ||
+      this.loadFailed ||
+      this.aborting ||
+      this.continuing ||
+      this.skipping ||
+      this.launchingExternalTool !== null ||
+      this.editorToolActive ||
+      this.editorResolveDepth > 0 ||
+      this.showAbortConfirm ||
+      this.aiBatchResolving ||
+      !this.aiAvailable
+    ) {
+      return
+    }
+
+    const pending = this.conflicts.filter(c => !this.resolvedFiles.has(c.path))
+    const eligible: ConflictFile[] = []
+    let skippedCount = 0
+    for (const conflict of pending) {
+      if (this.isNonTextConflict(conflict)) {
+        skippedCount++
+      } else {
+        eligible.push(conflict)
+      }
+    }
+
+    if (eligible.length === 0) {
+      showToast(
+        skippedCount > 0
+          ? `No text conflicts to resolve with AI; ${skippedCount} non-text conflict${skippedCount === 1 ? '' : 's'} require${skippedCount === 1 ? 's' : ''} manual resolution`
+          : 'No unresolved text conflicts remaining',
+        'info',
+      )
+      return
+    }
+
+    this.aiBatchResolving = true
+    this.aiBatchStopping = false
+    this.aiBatchCancelled = false
+    this.aiBatchCurrent = 0
+    this.aiBatchTotal = eligible.length
+    const epoch = ++this.aiBatchEpoch
+
+    let resolvedCount = 0
+    let completedCleanly = false
+
+    try {
+      for (const file of eligible) {
+        if (!this.open || this.aiBatchCancelled || epoch !== this.aiBatchEpoch) {
+          return
+        }
+
+        const fileIndex = this.conflicts.findIndex(c => c.path === file.path)
+        if (fileIndex < 0) {
+          showToast(`${file.path}: Conflict file is no longer in the list`, 'error')
+          return
+        }
+
+        this.aiBatchCurrent++
+        this.selectedIndex = fileIndex
+        await this.updateComplete
+
+        if (!this.open || this.aiBatchCancelled || epoch !== this.aiBatchEpoch) {
+          return
+        }
+
+        const editor = this.shadowRoot?.querySelector('gn-merge-editor') as GnMergeEditor | null
+        const loaded = editor ? await editor.ensureLoaded(file.path) : false
+
+        if (!this.open || this.aiBatchCancelled || epoch !== this.aiBatchEpoch) {
+          return
+        }
+
+        if (!loaded || !editor) {
+          showToast(`${file.path}: Failed to load conflict file`, 'error')
+          return
+        }
+
+        const outcome = await editor.resolveFileWithAiAndStage()
+
+        if (!this.open || this.aiBatchCancelled || epoch !== this.aiBatchEpoch) {
+          return
+        }
+
+        if (outcome.status === 'resolved') {
+          resolvedCount++
+          continue
+        }
+        if (outcome.status === 'skipped') {
+          skippedCount++
+          continue
+        }
+        if (outcome.status === 'cancelled') {
+          return
+        }
+
+        showToast(`${file.path}: ${outcome.reason ?? 'AI resolution failed'}`, 'error')
+        return
+      }
+
+      completedCleanly = true
+    } finally {
+      if (epoch === this.aiBatchEpoch) {
+        this.aiBatchResolving = false
+        this.aiBatchStopping = false
+        this.aiBatchCurrent = 0
+        this.aiBatchTotal = 0
+      }
+    }
+
+    if (!completedCleanly || !this.open || this.aiBatchCancelled || epoch !== this.aiBatchEpoch) {
+      return
+    }
+
+    if (skippedCount > 0) {
+      showToast(`Resolved ${resolvedCount} file${resolvedCount === 1 ? '' : 's'} with AI; skipped ${skippedCount} non-text conflict${skippedCount === 1 ? '' : 's'} for manual resolution`, 'warning')
+    } else {
+      showToast(`Resolved ${resolvedCount} file${resolvedCount === 1 ? '' : 's'} with AI`, 'success')
+    }
   }
 
   private handleAbort(): void {
@@ -839,7 +1095,7 @@ export class GnConflictResolutionDialog extends LitElement {
     // while a stash-drop Complete is in flight would revert the files AND
     // lose the stash entry; aborting under an open external tool would let
     // its later save re-dirty the just-aborted working tree.
-    if (this.aborting || this.continuing || this.skipping || this.launchingExternalTool !== null || this.editorToolActive || this.editorResolveDepth > 0) {
+    if (this.aborting || this.continuing || this.skipping || this.launchingExternalTool !== null || this.editorToolActive || this.editorResolveDepth > 0 || this.isBatchLocked) {
       return
     }
     // Once the merge commit has landed (only the follow-up git-flow finish
@@ -1020,7 +1276,7 @@ export class GnConflictResolutionDialog extends LitElement {
    */
   private async handleSkip(): Promise<void> {
     if (this.operationType !== 'cherry-pick' && this.operationType !== 'revert') return
-    if (!this.repositoryPath || this.continuing || this.aborting || this.skipping || this.launchingExternalTool !== null || this.editorToolActive || this.editorResolveDepth > 0 || this.showAbortConfirm) {
+    if (!this.repositoryPath || this.continuing || this.aborting || this.skipping || this.launchingExternalTool !== null || this.editorToolActive || this.editorResolveDepth > 0 || this.showAbortConfirm || this.isBatchLocked) {
       return
     }
 
@@ -1129,6 +1385,7 @@ export class GnConflictResolutionDialog extends LitElement {
       this.launchingExternalTool !== null ||
       this.editorToolActive ||
       this.editorResolveDepth > 0 ||
+      this.isBatchLocked ||
       // The abort confirm is a plain overlay: its backdrop stops the mouse but
       // nothing stopped Enter on a still-focusable "Complete Merge" from
       // committing the merge out from under a confirm that says the resolved
@@ -1165,7 +1422,7 @@ export class GnConflictResolutionDialog extends LitElement {
         if (!proceed) return
         // Re-check the OTHER exclusion guards after the confirm's await (a
         // tool session or abort may have started). `continuing` is ours.
-        if (this.aborting || this.launchingExternalTool !== null || this.editorToolActive || this.editorResolveDepth > 0) {
+        if (this.aborting || this.launchingExternalTool !== null || this.editorToolActive || this.editorResolveDepth > 0 || this.isBatchLocked) {
           return
         }
       }
@@ -1503,6 +1760,23 @@ export class GnConflictResolutionDialog extends LitElement {
   render() {
     if (!this.open) return nothing
 
+    const otherActionBusy =
+      this.loading ||
+      this.loadFailed ||
+      this.aborting ||
+      this.continuing ||
+      this.skipping ||
+      this.launchingExternalTool !== null ||
+      this.editorToolActive ||
+      this.editorResolveDepth > 0 ||
+      this.showAbortConfirm
+    const hasEligibleTextConflicts = this.pendingTextConflicts.length > 0
+    const resolveAllTooltip = !this.aiAvailable
+      ? this.aiBlockedReason || 'No AI provider configured — click Configure AI'
+      : !hasEligibleTextConflicts
+        ? 'No unresolved text conflicts remaining'
+        : 'Resolve all unresolved text conflicts with AI and stage them'
+
     return html`
       <div class="backdrop"></div>
       <!-- tabindex="-1" so the open pass above can put focus inside the
@@ -1514,9 +1788,36 @@ export class GnConflictResolutionDialog extends LitElement {
             <div class="header-subtitle">${this.resolvedCount} of ${this.totalCount} file${this.totalCount === 1 ? '' : 's'} resolved${this.repositoryName ? ` · ${this.repositoryName}` : ''}</div>
           </div>
           <div class="header-actions">
+            ${
+              !this.aiAvailable && !this.aiBlockedReason
+                ? html`<button class="btn-link" data-testid="ai-configure-btn" @click=${this.handleOpenAiSettings}>Configure AI</button>`
+                : nothing
+            }
+            ${
+              this.aiBatchResolving
+                ? html`
+                    <button class="nav-btn btn-ai" data-testid="ai-resolve-all-files-btn" disabled title="Resolving conflicts with AI...">
+                      Resolving ${this.aiBatchCurrent}/${this.aiBatchTotal}...
+                    </button>
+                    <button class="nav-btn btn-stop" data-testid="ai-resolve-all-files-stop-btn" @click=${this.handleStopAiBatch} ?disabled=${this.aiBatchStopping} title="Stop AI batch resolution">
+                      ${this.aiBatchStopping ? 'Stopping...' : 'Stop'}
+                    </button>
+                  `
+                : html`
+                    <button
+                      class="nav-btn btn-ai"
+                      data-testid="ai-resolve-all-files-btn"
+                      @click=${this.handleResolveAllWithAi}
+                      ?disabled=${!this.aiAvailable || !hasEligibleTextConflicts || otherActionBusy}
+                      title=${resolveAllTooltip}
+                    >
+                      Resolve All with AI
+                    </button>
+                  `
+            }
             <div class="nav-buttons">
-              <button class="nav-btn" @click=${this.handlePrevious} ?disabled=${this.selectedIndex === 0 || this.editorResolveDepth > 0} title="Previous file (Alt+Up)">← Prev</button>
-              <button class="nav-btn" @click=${this.handleNext} ?disabled=${this.selectedIndex >= this.conflicts.length - 1 || this.editorResolveDepth > 0} title="Next file (Alt+Down)">Next →</button>
+              <button class="nav-btn" @click=${this.handlePrevious} ?disabled=${this.selectedIndex === 0 || this.editorResolveDepth > 0 || this.isBatchLocked} title="Previous file (Alt+Up)">← Prev</button>
+              <button class="nav-btn" @click=${this.handleNext} ?disabled=${this.selectedIndex >= this.conflicts.length - 1 || this.editorResolveDepth > 0 || this.isBatchLocked} title="Next file (Alt+Down)">Next →</button>
             </div>
           </div>
         </div>
@@ -1553,7 +1854,7 @@ export class GnConflictResolutionDialog extends LitElement {
                                     e.stopPropagation()
                                     this.handleOpenExternalTool(conflict.path)
                                   }}
-                                  ?disabled=${this.launchingExternalTool !== null || this.aborting || this.continuing || this.skipping || this.editorToolActive || this.editorResolveDepth > 0}
+                                  ?disabled=${this.launchingExternalTool !== null || this.aborting || this.continuing || this.skipping || this.editorToolActive || this.editorResolveDepth > 0 || this.isBatchLocked}
                                   title="Open in external merge tool"
                                 >
                                   ${this.launchingExternalTool === conflict.path ? '...' : 'External'}
@@ -1576,6 +1877,7 @@ export class GnConflictResolutionDialog extends LitElement {
                       .conflictFile=${this.selectedConflict}
                       .operationType=${this.operationType}
                       .externalToolLocked=${this.continuing || this.aborting || this.skipping || this.launchingExternalTool !== null}
+                      .batchLocked=${this.isBatchLocked}
                       @conflict-resolved=${this.handleConflictResolved}
                       @external-tool-started=${() => {
                         this.editorToolActive = true
@@ -1615,7 +1917,7 @@ export class GnConflictResolutionDialog extends LitElement {
             <button
               class="btn btn-danger"
               @click=${this.handleAbort}
-              ?disabled=${this.continuing || this.aborting || this.skipping || this.launchingExternalTool !== null || this.editorToolActive || this.editorResolveDepth > 0 || this.showAbortConfirm}
+              ?disabled=${this.continuing || this.aborting || this.skipping || this.launchingExternalTool !== null || this.editorToolActive || this.editorResolveDepth > 0 || this.showAbortConfirm || this.isBatchLocked}
             >
               Abort ${this.getOperationTitle()}
             </button>
@@ -1625,7 +1927,7 @@ export class GnConflictResolutionDialog extends LitElement {
                     <button
                       class="btn skip-btn"
                       @click=${this.handleSkip}
-                      ?disabled=${this.continuing || this.aborting || this.skipping || this.launchingExternalTool !== null || this.editorToolActive || this.editorResolveDepth > 0 || this.showAbortConfirm}
+                      ?disabled=${this.continuing || this.aborting || this.skipping || this.launchingExternalTool !== null || this.editorToolActive || this.editorResolveDepth > 0 || this.showAbortConfirm || this.isBatchLocked}
                       title="Do not apply this commit; keep the picks already applied and continue with the rest"
                     >
                       Skip ${this.getOperationTitle()}
@@ -1643,6 +1945,7 @@ export class GnConflictResolutionDialog extends LitElement {
                 this.launchingExternalTool !== null ||
                 this.editorToolActive ||
                 this.editorResolveDepth > 0 ||
+                this.isBatchLocked ||
                 // Matches handleContinue's guard so the button is not a dead
                 // control while the abort confirm is up.
                 this.showAbortConfirm ||
