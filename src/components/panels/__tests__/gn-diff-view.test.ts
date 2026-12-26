@@ -2143,6 +2143,224 @@ describe('gn-diff-view', () => {
 
       expect(whitespaceSelect(el).value, 'a restart keeps the choice visible').to.equal('change')
     })
+
+    // ── Show entire file toggle ───────────────────────────────────────────
+    describe('show entire file', () => {
+      // Full new-file content: new lines 3-5 belong to the hunk below, the
+      // rest are unchanged lines that only the entire-file view interpolates.
+      const FULL_FILE_LINES = ['gap1', 'gap2', 'ctx3', 'new4', 'ctx5', 'gap6', 'gap7']
+      const GAP_LINES = ['gap1', 'gap2', 'gap6', 'gap7']
+
+      function makeEntireFileDiff(overrides: Partial<DiffFile> = {}): DiffFile {
+        return makeDiffFile({
+          hunks: [
+            makeDiffHunk({
+              header: '@@ -3,3 +3,3 @@',
+              oldStart: 3,
+              oldLines: 3,
+              newStart: 3,
+              newLines: 3,
+              lines: [
+                makeDiffLine({ content: 'ctx3', origin: 'context', oldLineNo: 3, newLineNo: 3 }),
+                makeDiffLine({ content: 'old4', origin: 'deletion', oldLineNo: 4, newLineNo: null }),
+                makeDiffLine({ content: 'new4', origin: 'addition', oldLineNo: null, newLineNo: 4 }),
+                makeDiffLine({ content: 'ctx5', origin: 'context', oldLineNo: 5, newLineNo: 5 }),
+              ],
+            }),
+          ],
+          ...overrides,
+        })
+      }
+
+      function setupEntireFileMocks(opts: { diff?: DiffFile; contentFails?: boolean } = {}): void {
+        const diff = opts.diff ?? makeEntireFileDiff()
+        mockInvoke = async (command: string) => {
+          switch (command) {
+            case 'get_file_diff':
+            case 'get_commit_file_diff':
+              return diff
+            case 'get_diff_file_content':
+              if (opts.contentFails) throw new Error('content unavailable')
+              return FULL_FILE_LINES
+            case 'get_diff_tool':
+              return { tool: null }
+            default:
+              return null
+          }
+        }
+      }
+
+      function entireFileButton(el: GnDiffView): HTMLButtonElement | null {
+        return el.shadowRoot!.querySelector<HTMLButtonElement>('button[aria-label="Show entire file"]')
+      }
+
+      async function toggleEntireFile(el: GnDiffView): Promise<void> {
+        const btn = entireFileButton(el)
+        expect(btn, 'the entire-file toolbar button exists').to.not.be.null
+        btn!.click()
+        await settleAsyncUpdates(el)
+      }
+
+      async function switchToSplit(el: GnDiffView): Promise<void> {
+        const splitBtn = Array.from(el.shadowRoot!.querySelectorAll('.view-btn')).find(btn => btn.getAttribute('title') === 'Split view')
+        expect(splitBtn, 'the split view button exists').to.not.be.undefined
+        ;(splitBtn as HTMLElement).click()
+        await el.updateComplete
+      }
+
+      it('places the button between the context input and the word wrap button', async () => {
+        setupEntireFileMocks()
+        const el = await renderDiffView()
+        await settleAsyncUpdates(el)
+
+        const btn = entireFileButton(el)
+        expect(btn, 'the entire-file toolbar button exists').to.not.be.null
+        expect(btn!.getAttribute('aria-pressed')).to.equal('false')
+        expect(btn!.previousElementSibling, 'directly after the Context control').to.equal(contextInput(el).closest('.diff-option'))
+        expect(btn!.nextElementSibling, 'directly before the word wrap button').to.equal(findWordWrapButton(el))
+      })
+
+      it('disables the context input, keeps the setting and skips the line cap when enabled', async () => {
+        setupEntireFileMocks()
+        const el = await renderDiffView()
+        await settleAsyncUpdates(el)
+
+        expect(lastArgs('get_file_diff').maxLines, 'the default diff is capped').to.be.a('number')
+        expect(contextInput(el).disabled).to.be.false
+        clearHistory()
+
+        await toggleEntireFile(el)
+
+        expect(entireFileButton(el)!.getAttribute('aria-pressed')).to.equal('true')
+        expect(contextInput(el).disabled, 'context lines are meaningless for the whole file').to.be.true
+        expect(settingsStore.getState().diffContextLines, 'the toggle is ephemeral and never touches Settings').to.equal(3)
+        expect(lastArgs('get_file_diff').maxLines, 'the entire-file diff is not truncated').to.be.undefined
+        expect(findCommands('get_diff_file_content').length, 'the full content is fetched').to.equal(1)
+      })
+
+      it('renders the unchanged gap lines in unified view', async () => {
+        setupEntireFileMocks()
+        const el = await renderDiffView()
+        await settleAsyncUpdates(el)
+        expect(el.shadowRoot!.querySelector('.full-file-gap'), 'no gap lines before the toggle').to.be.null
+
+        await toggleEntireFile(el)
+
+        const gapText = Array.from(el.shadowRoot!.querySelectorAll('.full-file-gap .line.context')).map(line => line.textContent ?? '')
+        expect(gapText.length).to.equal(GAP_LINES.length)
+        GAP_LINES.forEach((content, i) => expect(gapText[i]).to.include(content))
+        // The real hunk is still rendered next to the gaps.
+        expect(el.shadowRoot!.querySelector('.stage-btn.stage')).to.not.be.null
+      })
+
+      it('renders the unchanged gap lines in split view', async () => {
+        setupEntireFileMocks()
+        const el = await renderDiffView()
+        await settleAsyncUpdates(el)
+        await toggleEntireFile(el)
+        await switchToSplit(el)
+
+        const panes = el.shadowRoot!.querySelectorAll('.split-pane')
+        expect(panes.length).to.equal(2)
+        for (const pane of Array.from(panes)) {
+          for (const content of GAP_LINES) {
+            expect(pane.textContent, `${content} appears on both sides`).to.include(content)
+          }
+        }
+      })
+
+      it('resets the toggle when the selected file changes', async () => {
+        setupEntireFileMocks()
+        const el = await renderDiffView()
+        await settleAsyncUpdates(el)
+        await toggleEntireFile(el)
+        expect(contextInput(el).disabled).to.be.true
+
+        el.file = makeStatusEntry({ path: 'src/other.ts' })
+        await settleAsyncUpdates(el)
+
+        expect(entireFileButton(el)!.getAttribute('aria-pressed')).to.equal('false')
+        expect(contextInput(el).disabled, 'the context input is usable again').to.be.false
+        expect(el.shadowRoot!.querySelector('.full-file-gap')).to.be.null
+      })
+
+      it('resets the toggle when the selected commit file changes', async () => {
+        setupEntireFileMocks()
+        const el = await renderDiffView({
+          file: null,
+          commitFile: { commitOid: 'abc123', filePath: 'src/main.ts' },
+        })
+        await settleAsyncUpdates(el)
+        await toggleEntireFile(el)
+        expect(entireFileButton(el)!.getAttribute('aria-pressed')).to.equal('true')
+
+        el.commitFile = { commitOid: 'def456', filePath: 'src/other.ts' }
+        await settleAsyncUpdates(el)
+
+        expect(entireFileButton(el)!.getAttribute('aria-pressed')).to.equal('false')
+        expect(contextInput(el).disabled).to.be.false
+      })
+
+      it('keeps the normal diff visible and the state consistent when the file content fails to load', async () => {
+        setupEntireFileMocks({ contentFails: true })
+        const el = await renderDiffView()
+        await settleAsyncUpdates(el)
+        uiStore.setState({ toasts: [] })
+
+        await toggleEntireFile(el)
+
+        expect(el.shadowRoot!.querySelector('.stage-btn.stage'), 'the normal diff is still rendered').to.not.be.null
+        expect(el.shadowRoot!.textContent).to.include('ctx3')
+        expect(el.shadowRoot!.querySelector('.full-file-gap'), 'no gap lines without content').to.be.null
+        expect(entireFileButton(el)!.getAttribute('aria-pressed'), 'the toggle falls back to off').to.equal('false')
+        expect(entireFileButton(el)!.disabled).to.be.false
+        expect(contextInput(el).disabled).to.be.false
+        expect(uiStore.getState().toasts.filter(t => t.type === 'error').length, 'the failure is surfaced').to.equal(1)
+      })
+
+      it('stages only the real hunk lines, never the gap lines', async () => {
+        setupEntireFileMocks()
+        const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+        await settleAsyncUpdates(el)
+        await toggleEntireFile(el)
+        expect(el.shadowRoot!.querySelector('.full-file-gap'), 'gap lines are on screen').to.not.be.null
+        clearHistory()
+
+        ;(el.shadowRoot!.querySelector('.stage-btn.stage') as HTMLElement).click()
+        await settleAsyncUpdates(el)
+
+        const calls = findCommands('stage_hunk')
+        expect(calls.length, 'stage_hunk was invoked once').to.equal(1)
+        const args = calls[0].args as Record<string, unknown>
+        const payload = (args?.args ?? args) as Record<string, unknown>
+        const patchLines = String(payload.patch ?? '').split('\n')
+        expect(patchLines).to.include('-old4')
+        expect(patchLines).to.include('+new4')
+        expect(patchLines.filter(line => line.includes('gap')), 'no padding line leaks into the patch').to.deep.equal([])
+        expect(patchLines.some(line => line.startsWith('@@ -3,3 +3,3 @@'))).to.be.true
+      })
+
+      for (const [label, diff] of [
+        ['a binary file', makeEntireFileDiff({ isBinary: true, hunks: [] })],
+        ['an image', makeEntireFileDiff({ isBinary: true, isImage: true, imageType: 'png', hunks: [] })],
+        ['a deleted file', makeEntireFileDiff({ status: 'deleted' })],
+      ] as const) {
+        it(`is unavailable for ${label}`, async () => {
+          setupEntireFileMocks({ diff })
+          const el = await renderDiffView()
+          await settleAsyncUpdates(el)
+
+          const btn = entireFileButton(el)
+          expect(btn === null || btn.disabled, 'the toggle is hidden or disabled').to.be.true
+          if (btn) {
+            btn.click()
+            await settleAsyncUpdates(el)
+            expect(btn.getAttribute('aria-pressed')).to.equal('false')
+          }
+          expect(findCommands('get_diff_file_content').length, 'no content is fetched').to.equal(0)
+        })
+      }
+    })
   })
 
   // ── Split view rendering ──────────────────────────────────────────────
