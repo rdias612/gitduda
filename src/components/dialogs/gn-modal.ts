@@ -237,6 +237,11 @@ export class GnModal extends LitElement {
     removeOverlay(this)
     this.style.zIndex = ''
     this.demoted = false
+    const restore = this.previouslyFocused
+    this.previouslyFocused = null
+    if (restore?.isConnected) {
+      restore.focus()
+    }
   }
 
   updated(changedProperties: PropertyValues): void {

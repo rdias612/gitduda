@@ -784,6 +784,9 @@ const SKIP = new Set([
   'onFileChange',
   'onOperationProgress',
   'isNetworkGateRefusal',
+  'clearGitReadCaches',
+  'invalidateRemotesAndGitHubRepoCache',
+  'invalidateWorktreesCache',
   // update.service: app-lifetime Tauri event listeners for the updater's
   // progress and result events. None of them invoke a command.
   'onUpdateAvailable',
@@ -980,6 +983,7 @@ describe('network gate coverage', () => {
   afterEach(() => {
     settingsStore.setState({ offlineMode: false, confirmNetworkOps: false, remoteAllowlist: [] })
     for (const key of Object.keys(responses)) delete responses[key]
+    gitService.clearGitReadCaches()
   })
 
   it('offline mode stops every exported function from reaching a network command', async () => {
@@ -1316,6 +1320,7 @@ describe('network gate coverage', () => {
     expect(mixed.success).to.equal(false)
 
     // Every remote on this machine: nothing to refuse.
+    gitService.clearGitReadCaches()
     responses.get_remotes = [
       { name: 'backup', url: '/mnt/usb/repo.git', pushUrl: null },
       { name: 'archive', url: 'file:///srv/git/app.git', pushUrl: null },

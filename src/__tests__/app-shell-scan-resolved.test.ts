@@ -5,6 +5,7 @@ import '../app-shell.ts'
 import type { GnScanRepositoriesDialog } from '../components/dialogs/gn-scan-repositories-dialog.ts'
 import type { RepositoryScanResult } from '../services/repo-scan.service.ts'
 import { REPOSITORY_SCAN_OFFER_EVENT, REPOSITORY_SCAN_RESOLVED_EVENT } from '../services/window-drop.service.ts'
+import { ensureDialogLoaded } from '../stores/dialog-loaders.ts'
 import { dialogs } from '../stores/dialog.store.ts'
 import { repositoryStore, uiStore } from '../stores/index.ts'
 
@@ -71,6 +72,7 @@ function scanDialog(el: AppShell): GnScanRepositoriesDialog {
 /** Drop a folder that is not a repository, as the drop service does. */
 async function openOffer(el: AppShell): Promise<GnScanRepositoriesDialog> {
   window.dispatchEvent(new CustomEvent<{ path: string }>(REPOSITORY_SCAN_OFFER_EVENT, { detail: { path: DROPPED } }))
+  await ensureDialogLoaded('repositoryScan')
   await el.updateComplete
   const dialog = scanDialog(el)
   await dialog.updateComplete
@@ -98,7 +100,8 @@ async function waitFor(predicate: () => boolean, timeout = 2000): Promise<void> 
 async function reportResolved(el: AppShell, path = DROPPED): Promise<void> {
   window.dispatchEvent(new CustomEvent<{ path: string }>(REPOSITORY_SCAN_RESOLVED_EVENT, { detail: { path } }))
   await el.updateComplete
-  await scanDialog(el).updateComplete
+  const dialog = el.shadowRoot!.querySelector('gn-scan-repositories-dialog')
+  if (dialog) await dialog.updateComplete
 }
 
 describe('app-shell: a folder that became a repository', () => {

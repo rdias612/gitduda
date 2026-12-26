@@ -3,6 +3,7 @@ import { expect } from '@open-wc/testing'
 import type { AppShell } from '../app-shell.ts'
 import { uiStore } from '../stores/ui.store.ts'
 import '../app-shell.ts'
+import { ensureDialogLoaded } from '../stores/dialog-loaders.ts'
 import { dialogs } from '../stores/dialog.store.ts'
 
 /**
@@ -101,6 +102,7 @@ describe('app-shell search dialog wiring', () => {
     document.body.appendChild(el)
     await (el as any).updateComplete
     getCommand(el, 'search-in-files').action()
+    await ensureDialogLoaded('search')
     await (el as any).updateComplete
 
     const dialog = el.shadowRoot!.querySelector('gn-search-dialog')

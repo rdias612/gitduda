@@ -2,6 +2,8 @@
 import { expect, waitUntil } from '@open-wc/testing'
 import type { AppShell } from '../app-shell.ts'
 import '../app-shell.ts'
+import { ensureDialogLoaded } from '../stores/dialog-loaders.ts'
+import { dialogs } from '../stores/dialog.store.ts'
 import { repositoryStore, uiStore } from '../stores/index.ts'
 import type { Repository } from '../types/git.types.ts'
 import { resetRefOpLocks, tryAcquireRefOp } from '../utils/ref-lock.ts'
@@ -1218,6 +1220,9 @@ describe('app-shell remote-operation feedback', () => {
 
     /** The dialog's own event, dispatched from the element that listens for it. */
     async function remotesChanged(el: AppShell): Promise<void> {
+      dialogs.open('remotes')
+      await ensureDialogLoaded('remotes')
+      await (el as any).updateComplete
       const dialog = el.shadowRoot!.querySelector('gn-remote-dialog')
       expect(dialog, 'the Remotes dialog is mounted for the open repository').to.exist
       dialog!.dispatchEvent(new CustomEvent('remotes-changed', { bubbles: true, composed: true }))

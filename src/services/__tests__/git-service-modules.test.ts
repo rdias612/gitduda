@@ -11,6 +11,7 @@ import * as checkpointsModule from '../git/checkpoints.ts'
 import * as diffBlameModule from '../git/diff-blame.ts'
 import * as mergeRebaseModule from '../git/merge-rebase.ts'
 import * as providersModule from '../git/providers.ts'
+import * as readCacheModule from '../git/read-cache.ts'
 import * as remotesModule from '../git/remotes.ts'
 import * as repositoryModule from '../git/repository.ts'
 import * as securityCredentialsModule from '../git/security-credentials.ts'
@@ -415,13 +416,18 @@ describe('git service domain modules', () => {
       }
     }
 
-    // Plus the 4 public runtime functions from shared.ts
+    // Plus the 4 public runtime functions from shared.ts and the 3 read-cache helpers
     const publicSharedFunctions = ['isNetworkPolicyActive', 'checkOutboundHostAllowed', 'isNetworkGateRefusal', 'isOperationCancelled'] as const
     for (const key of publicSharedFunctions) {
       expect(gitService[key], `gitService.${key}`).to.equal(sharedModule[key])
     }
 
-    expect(Object.keys(gitService).length).to.equal(totalDomainExports + publicSharedFunctions.length)
+    const publicReadCacheFunctions = ['clearGitReadCaches', 'invalidateRemotesAndGitHubRepoCache', 'invalidateWorktreesCache'] as const
+    for (const key of publicReadCacheFunctions) {
+      expect(gitService[key], `gitService.${key}`).to.equal(readCacheModule[key])
+    }
+
+    expect(Object.keys(gitService).length).to.equal(totalDomainExports + publicSharedFunctions.length + publicReadCacheFunctions.length)
     expect(Object.keys(gitService).length).to.be.greaterThanOrEqual(427)
   })
 })

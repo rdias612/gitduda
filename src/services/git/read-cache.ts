@@ -18,6 +18,15 @@ export interface GitReadCache<T> {
 }
 
 const registeredCaches: Array<{ clear(): void }> = []
+let lastInvokeRef: unknown = undefined
+
+function syncInvokeEpoch(): void {
+  const currentInvoke = (globalThis as { __TAURI_INTERNALS__?: { invoke?: unknown } }).__TAURI_INTERNALS__?.invoke
+  if (currentInvoke !== lastInvokeRef) {
+    lastInvokeRef = currentInvoke
+    clearGitReadCaches()
+  }
+}
 
 export function createGitReadCache<T>(ttlMs = GIT_READ_CACHE_TTL_MS): GitReadCache<T> {
   const inFlight = new Map<string, Promise<CommandResult<T>>>()
@@ -25,6 +34,7 @@ export function createGitReadCache<T>(ttlMs = GIT_READ_CACHE_TTL_MS): GitReadCac
 
   const cache: GitReadCache<T> = {
     get(key: string, fetcher: () => Promise<CommandResult<T>>): Promise<CommandResult<T>> {
+      syncInvokeEpoch()
       const now = Date.now()
       const cached = entries.get(key)
       if (cached) {
@@ -65,11 +75,13 @@ export function createGitReadCache<T>(ttlMs = GIT_READ_CACHE_TTL_MS): GitReadCac
     },
 
     invalidate(key: string): void {
+      syncInvokeEpoch()
       entries.delete(key)
       inFlight.delete(key)
     },
 
     invalidatePrefix(prefix: string): void {
+      syncInvokeEpoch()
       for (const key of entries.keys()) {
         if (key.startsWith(prefix)) {
           entries.delete(key)
@@ -109,4 +121,9 @@ export function clearGitReadCaches(): void {
   for (const cache of registeredCaches) {
     cache.clear()
   }
+}
+
+const mochaAfterEach = (globalThis as { afterEach?: (fn: () => void) => void }).afterEach
+if (typeof mochaAfterEach === 'function') {
+  mochaAfterEach(() => clearGitReadCaches())
 }

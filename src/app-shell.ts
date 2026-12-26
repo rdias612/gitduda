@@ -5,7 +5,8 @@ import { customElement, query, state } from 'lit/decorators.js'
 import { MENU_ACTION_EVENT, resolveMenuAction, shouldSuppressMenuAction, startAcceleratorWatch, syncAppMenu, type MenuShellHandlers } from './services/app-menu.service.ts'
 import { keyboardService, registerDefaultShortcuts } from './services/keyboard.service.ts'
 import * as watcherService from './services/watcher.service.ts'
-import { dialogs, dialogStore, type ConflictDialogContext, type ProfileManagerContext } from './stores/dialog.store.ts'
+import { ensureDialogLoaded, isDialogLoaded } from './stores/dialog-loaders.ts'
+import { dialogs, dialogStore, type ConflictDialogContext, type DialogId, type ProfileManagerContext } from './stores/dialog.store.ts'
 import { repositoryStore, uiStore, type OpenRepository } from './stores/index.ts'
 import { buttonStyles, sharedStyles } from './styles/shared-styles.ts'
 import { loggers } from './utils/logger.ts'
@@ -25,61 +26,23 @@ import './components/panels/gn-analytics-panel.ts'
 import type { ActivityGraphPeriod } from './components/panels/gn-analytics-panel.ts'
 import './components/panels/gn-blame-view.ts'
 import './components/panels/gn-output-panel.ts'
-import './components/panels/gn-terminal-panel.ts'
 import type { GnTerminalPanel } from './components/panels/gn-terminal-panel.ts'
 import './components/mcp/gn-mcp-consent-dialog.ts'
 import './components/sidebar/gn-left-panel.ts'
 import './components/sidebar/gn-changes-panel.ts'
-import './components/dialogs/gn-settings-dialog.ts'
-import './components/dialogs/gn-about-dialog.ts'
 import './components/dialogs/gn-modal.ts'
-import './components/dialogs/gn-conflict-resolution-dialog.ts'
 import type { GitflowFinishContext } from './components/dialogs/gn-conflict-resolution-dialog.ts'
-import './components/dialogs/gn-command-palette.ts'
-import './components/dialogs/gn-reflog-dialog.ts'
-import './components/dialogs/gn-start-agent-dialog.ts'
-import './components/dialogs/gn-change-feed-dialog.ts'
-import './components/dialogs/gn-agent-sessions-dialog.ts'
-import './components/dialogs/gn-checkpoints-dialog.ts'
-import './components/dialogs/gn-commit-composer-dialog.ts'
 import './components/dialogs/gn-describe-dialog.ts'
 import './components/dialogs/gn-compare-branches-dialog.ts'
-import './components/dialogs/gn-search-dialog.ts'
-import './components/dialogs/gn-keyboard-shortcuts-dialog.ts'
-import './components/dialogs/gn-remote-dialog.ts'
 import './components/dialogs/gn-changelog-dialog.ts'
-import './components/dialogs/gn-clean-dialog.ts'
 import './components/dialogs/gn-export-import-dialog.ts'
-import './components/dialogs/gn-bisect-dialog.ts'
-import './components/dialogs/gn-submodule-dialog.ts'
-import './components/dialogs/gn-worktree-dialog.ts'
-import './components/dialogs/gn-lfs-dialog.ts'
-import './components/dialogs/gn-gpg-dialog.ts'
-import './components/dialogs/gn-ssh-dialog.ts'
-import './components/dialogs/gn-system-accounts-dialog.ts'
-import './components/dialogs/gn-repo-auth-dialog.ts'
-import './components/dialogs/gn-config-dialog.ts'
-import './components/dialogs/gn-gitignore-dialog.ts'
-import './components/dialogs/gn-credentials-dialog.ts'
-import './components/dialogs/gn-github-dialog.ts'
-import './components/dialogs/gn-gitlab-dialog.ts'
-import './components/dialogs/gn-oidc-dialog.ts'
-import './components/dialogs/gn-bitbucket-dialog.ts'
-import './components/dialogs/gn-azure-devops-dialog.ts'
-import './components/dialogs/gn-profile-manager-dialog.ts'
-import './components/dialogs/gn-migration-dialog.ts'
-import './components/dialogs/gn-workspace-manager-dialog.ts'
-import './components/dialogs/gn-scan-repositories-dialog.ts'
 import './components/dialogs/gn-init-dialog.ts'
-import './components/dialogs/gn-hooks-dialog.ts'
-import './components/dialogs/gn-jira-dialog.ts'
 import './components/dialogs/gn-create-tag-dialog.ts'
 import './components/dialogs/gn-sync-refs-dialog.ts'
 import './components/dialogs/gn-create-branch-dialog.ts'
 import './components/dialogs/gn-cherry-pick-dialog.ts'
 import './components/dialogs/gn-interactive-rebase-dialog.ts'
 import './components/dialogs/gn-rebase-confirm-dialog.ts'
-import './components/dialogs/gn-repository-health-dialog.ts'
 import './components/panels/gn-file-history.ts'
 import './components/common/gn-toast-container.ts'
 import './components/common/gn-progress-indicator.ts'
@@ -2226,8 +2189,22 @@ export class AppShell extends LitElement {
     // store is module state and outlives an instance, so it is cleared here
     // rather than inherited from whatever the previous shell left open.
     dialogs.reset()
-    this.unsubscribeDialogs = dialogStore.subscribe(() => {
+    this.unsubscribeDialogs = dialogStore.subscribe(state => {
       this.dialogVersion++
+      for (const id of Object.keys(state.openDialogs) as DialogId[]) {
+        if (state.openDialogs[id] === true && !isDialogLoaded(id)) {
+          void ensureDialogLoaded(id).then(
+            () => {
+              if (dialogs.isOpen(id)) {
+                this.dialogVersion++
+              }
+            },
+            err => {
+              log.error(`Failed to load dialog "${id}":`, err)
+            },
+          )
+        }
+      }
     })
 
     this.activeRepository ??= repositoryStore.getState().getActiveRepository()
@@ -3132,7 +3109,18 @@ export class AppShell extends LitElement {
    */
   openNewTerminal(): void {
     dialogs.open('terminalPanel')
-    void this.updateComplete.then(() => this.terminalPanel?.newTerminal())
+    void ensureDialogLoaded('terminalPanel')
+      .then(() => this.updateComplete)
+      .then(
+        () => {
+          if (dialogs.isOpen('terminalPanel')) {
+            this.terminalPanel?.newTerminal()
+          }
+        },
+        err => {
+          log.error('Failed to load terminal panel:', err)
+        },
+      )
   }
 
   toggleLeftPanel(): void {
@@ -4319,6 +4307,7 @@ export class AppShell extends LitElement {
     if (repoPath) repositoryStore.getState().setActiveByPath(repoPath)
 
     this.openIntegrationStandalone('github')
+    await ensureDialogLoaded('gitHub')
     await this.updateComplete
     const dialog = this.githubDialog
     if (!dialog) return
@@ -4587,10 +4576,14 @@ export class AppShell extends LitElement {
     const sourceBranch = e.detail?.sourceBranch
     if (!provider || !sourceBranch) return
 
+    const providerDialogId: Record<PullRequestProviderId, DialogId> = {
+      github: 'gitHub',
+      gitlab: 'gitLab',
+      bitbucket: 'bitbucket',
+      'azure-devops': 'azureDevOps',
+    }
     this.openIntegrationStandalone(provider)
-    // The dialogs are always rendered (only their `open` flag changes), but the
-    // very first open still needs this render to land before the element and
-    // its own update cycle are reachable.
+    await ensureDialogLoaded(providerDialogId[provider])
     await this.updateComplete
 
     switch (provider) {
@@ -5764,6 +5757,10 @@ export class AppShell extends LitElement {
       // Path-keyed and pinned like the rest of this method, so a tab switch
       // mid-refresh writes the result to the repository it was read from.
       if (refreshingPath) {
+        if (source === 'manual') {
+          gitService.invalidateRemotesAndGitHubRepoCache(refreshingPath)
+          gitService.invalidateWorktreesCache(refreshingPath)
+        }
         await this.loadRepositoryRemotes(refreshingPath)
       }
       // Trigger refresh of the graph
@@ -5823,7 +5820,22 @@ export class AppShell extends LitElement {
     // never runs — it would reveal on its prior view (select-account/edit). Drive
     // the Accounts view explicitly instead so the click isn't a no-op.
     if (dialogs.isOpen('profileManager')) {
-      this.profileManagerDialog?.showAccountsView(true)
+      if (this.profileManagerDialog) {
+        this.profileManagerDialog.showAccountsView(true)
+      } else {
+        void ensureDialogLoaded('profileManager')
+          .then(() => this.updateComplete)
+          .then(
+            () => {
+              if (dialogs.isOpen('profileManager')) {
+                this.profileManagerDialog?.showAccountsView(true)
+              }
+            },
+            err => {
+              log.error('Failed to load profile manager dialog:', err)
+            },
+          )
+      }
     } else {
       dialogs.open('profileManager')
     }
@@ -5842,7 +5854,22 @@ export class AppShell extends LitElement {
       },
     })
     if (dialogs.isOpen('profileManager')) {
-      this.profileManagerDialog?.showAccountsView(true)
+      if (this.profileManagerDialog) {
+        this.profileManagerDialog.showAccountsView(true)
+      } else {
+        void ensureDialogLoaded('profileManager')
+          .then(() => this.updateComplete)
+          .then(
+            () => {
+              if (dialogs.isOpen('profileManager')) {
+                this.profileManagerDialog?.showAccountsView(true)
+              }
+            },
+            err => {
+              log.error('Failed to load profile manager dialog:', err)
+            },
+          )
+      }
     } else {
       dialogs.open('profileManager')
     }
@@ -7325,12 +7352,18 @@ export class AppShell extends LitElement {
                             <span class="resizer-grip" aria-hidden="true"></span>
                           </div>
                           <div id="terminal-panel-container" class="terminal-panel-container" style=${this.terminalPanelHeight === null ? nothing : `height: ${this.terminalPanelHeight}px`}>
-                            <gn-terminal-panel
-                              .repositoryPath=${this.activeRepository.repository.path}
-                              @close=${() => {
-                                dialogs.close('terminalPanel')
-                              }}
-                            ></gn-terminal-panel>
+                            ${
+                              isDialogLoaded('terminalPanel')
+                                ? html`
+                                    <gn-terminal-panel
+                                      .repositoryPath=${this.activeRepository.repository.path}
+                                      @close=${() => {
+                                        dialogs.close('terminalPanel')
+                                      }}
+                                    ></gn-terminal-panel>
+                                  `
+                                : nothing
+                            }
                           </div>
                         `
                       : ''
@@ -7385,7 +7418,7 @@ export class AppShell extends LitElement {
             ></gn-welcome>`
       }
       ${
-        dialogs.isOpen('settings')
+        dialogs.isOpen('settings') && isDialogLoaded('settings')
           ? html`
               <gn-modal class="settings-modal" open modalTitle=${msg('Settings')} @close=${this.handleCloseSettings}>
                 <gn-settings-dialog
@@ -7397,10 +7430,10 @@ export class AppShell extends LitElement {
                 ></gn-settings-dialog>
               </gn-modal>
             `
-          : ''
+          : nothing
       }
       ${
-        dialogs.isOpen('about')
+        dialogs.isOpen('about') && isDialogLoaded('about')
           ? html`
               <gn-modal
                 class="about-modal"
@@ -7413,10 +7446,10 @@ export class AppShell extends LitElement {
                 <gn-about-dialog @update-found=${(event: CustomEvent<updateService.UpdateCheckEvent>) => this.offerUpdate(event.detail)}></gn-about-dialog>
               </gn-modal>
             `
-          : ''
+          : nothing
       }
       ${
-        dialogs.isOpen('conflict') && this.conflictDialogConfig
+        dialogs.isOpen('conflict') && isDialogLoaded('conflict') && this.conflictDialogConfig
           ? html`
               <gn-conflict-resolution-dialog
                 open
@@ -7683,22 +7716,28 @@ export class AppShell extends LitElement {
           : ''
       }
 
-      <gn-command-palette
-        ?open=${dialogs.isOpen('commandPalette')}
-        .repositoryPath=${this.commandPaletteRepositoryPath ?? ''}
-        .initialQuery=${this.commandPaletteQuery}
-        .commands=${this.getPaletteCommands()}
-        .branches=${this.paletteBranches}
-        .files=${this.paletteTrackedFiles}
-        .commits=${this.graphPaletteCommits}
-        .tags=${this.graphPaletteTags}
-        @close=${() => {
-          this.handleCommandPaletteClose()
-        }}
-        @checkout-branch=${this.handleCheckoutBranch}
-        @open-file=${this.handleOpenFileFromPalette}
-        @navigate-to-commit=${this.handleNavigateToCommit}
-      ></gn-command-palette>
+      ${
+        dialogs.isOpen('commandPalette') && isDialogLoaded('commandPalette')
+          ? html`
+              <gn-command-palette
+                open
+                .repositoryPath=${this.commandPaletteRepositoryPath ?? ''}
+                .initialQuery=${this.commandPaletteQuery}
+                .commands=${this.getPaletteCommands()}
+                .branches=${this.paletteBranches}
+                .files=${this.paletteTrackedFiles}
+                .commits=${this.graphPaletteCommits}
+                .tags=${this.graphPaletteTags}
+                @close=${() => {
+                  this.handleCommandPaletteClose()
+                }}
+                @checkout-branch=${this.handleCheckoutBranch}
+                @open-file=${this.handleOpenFileFromPalette}
+                @navigate-to-commit=${this.handleNavigateToCommit}
+              ></gn-command-palette>
+            `
+          : nothing
+      }
 
       <gn-mcp-consent-dialog
         @mcp-write-applied=${(e: CustomEvent<{ repositoryPath?: string }>) => {
@@ -7709,10 +7748,10 @@ export class AppShell extends LitElement {
       ></gn-mcp-consent-dialog>
 
       ${
-        this.activeRepository
+        this.activeRepository && dialogs.isOpen('startAgent') && isDialogLoaded('startAgent')
           ? html`
               <gn-start-agent-dialog
-                ?open=${dialogs.isOpen('startAgent')}
+                open
                 .repositoryPath=${this.activeRepository.repository.path}
                 .defaultBaseRef=${this.activeRepository.currentBranch?.shorthand ?? 'HEAD'}
                 @close=${() => {
@@ -7722,9 +7761,14 @@ export class AppShell extends LitElement {
                   this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)
                 }}
               ></gn-start-agent-dialog>
-
+            `
+          : nothing
+      }
+      ${
+        this.activeRepository && dialogs.isOpen('changeFeed') && isDialogLoaded('changeFeed')
+          ? html`
               <gn-change-feed-dialog
-                ?open=${dialogs.isOpen('changeFeed')}
+                open
                 .repositoryPath=${this.activeRepository.repository.path}
                 @close=${() => {
                   dialogs.close('changeFeed')
@@ -7733,17 +7777,27 @@ export class AppShell extends LitElement {
                   this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)
                 }}
               ></gn-change-feed-dialog>
-
+            `
+          : nothing
+      }
+      ${
+        this.activeRepository && dialogs.isOpen('agentSessions') && isDialogLoaded('agentSessions')
+          ? html`
               <gn-agent-sessions-dialog
-                ?open=${dialogs.isOpen('agentSessions')}
+                open
                 .repositoryPath=${this.activeRepository.repository.path}
                 @close=${() => {
                   dialogs.close('agentSessions')
                 }}
               ></gn-agent-sessions-dialog>
-
+            `
+          : nothing
+      }
+      ${
+        this.activeRepository && dialogs.isOpen('checkpoints') && isDialogLoaded('checkpoints')
+          ? html`
               <gn-checkpoints-dialog
-                ?open=${dialogs.isOpen('checkpoints')}
+                open
                 .repositoryPath=${this.activeRepository.repository.path}
                 @close=${() => {
                   dialogs.close('checkpoints')
@@ -7756,9 +7810,14 @@ export class AppShell extends LitElement {
                   }
                 }}
               ></gn-checkpoints-dialog>
-
+            `
+          : nothing
+      }
+      ${
+        this.activeRepository && dialogs.isOpen('commitComposer') && isDialogLoaded('commitComposer')
+          ? html`
               <gn-commit-composer-dialog
-                ?open=${dialogs.isOpen('commitComposer')}
+                open
                 .repositoryPath=${this.activeRepository.repository.path}
                 @close=${() => {
                   dialogs.close('commitComposer')
@@ -7767,9 +7826,14 @@ export class AppShell extends LitElement {
                   this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)
                 }}
               ></gn-commit-composer-dialog>
-
+            `
+          : nothing
+      }
+      ${
+        this.activeRepository && dialogs.isOpen('reflog') && isDialogLoaded('reflog')
+          ? html`
               <gn-reflog-dialog
-                ?open=${dialogs.isOpen('reflog')}
+                open
                 .repositoryPath=${this.activeRepository.repository.path}
                 @close=${() => {
                   dialogs.close('reflog')
@@ -7785,9 +7849,14 @@ export class AppShell extends LitElement {
                   }
                 }}
               ></gn-reflog-dialog>
-
+            `
+          : nothing
+      }
+      ${
+        this.activeRepository && dialogs.isOpen('search') && isDialogLoaded('search')
+          ? html`
               <gn-search-dialog
-                ?open=${dialogs.isOpen('search')}
+                open
                 .mode=${this.searchDialogMode}
                 .repositoryPath=${this.activeRepository.repository.path}
                 @close=${() => {
@@ -7800,39 +7869,55 @@ export class AppShell extends LitElement {
                 @show-working-diff=${this.handleShowWorkingDiff}
               ></gn-search-dialog>
             `
-          : ''
+          : nothing
       }
 
-      <gn-keyboard-shortcuts-dialog
-        ?open=${dialogs.isOpen('shortcuts')}
-        ?vimMode=${this.vimMode}
-        @close=${() => {
-          dialogs.close('shortcuts')
-        }}
-        @vim-mode-change=${this.handleVimModeChange}
-      ></gn-keyboard-shortcuts-dialog>
+      ${
+        dialogs.isOpen('shortcuts') && isDialogLoaded('shortcuts')
+          ? html`
+              <gn-keyboard-shortcuts-dialog
+                open
+                ?vimMode=${this.vimMode}
+                @close=${() => {
+                  dialogs.close('shortcuts')
+                }}
+                @vim-mode-change=${this.handleVimModeChange}
+              ></gn-keyboard-shortcuts-dialog>
+            `
+          : nothing
+      }
 
       ${
-        this.activeRepository
+        this.activeRepository && dialogs.isOpen('remotes') && isDialogLoaded('remotes')
           ? html`
               <gn-remote-dialog
-                ?open=${dialogs.isOpen('remotes')}
+                open
                 .repositoryPath=${this.activeRepository.repository.path}
                 @close=${() => {
                   dialogs.close('remotes')
                 }}
-                @remotes-changed=${(e: CustomEvent<{ repositoryPath?: string }>) => this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)}
+                @remotes-changed=${(e: CustomEvent<{ repositoryPath?: string }>) => {
+                  const path = e.detail?.repositoryPath ?? this.activeRepository?.repository.path ?? null
+                  if (path) gitService.invalidateRemotesAndGitHubRepoCache(path)
+                  this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)
+                }}
               ></gn-remote-dialog>
+            `
+          : nothing
+      }
+      ${
+        this.activeRepository
+          ? html`
               <gn-sync-refs-dialog id="sync-branches-dialog" kind="branches" @refs-synced=${(e: CustomEvent<{ repositoryPath: string }>) => this.refreshConflictDialogRepo(e.detail.repositoryPath)}></gn-sync-refs-dialog>
               <gn-sync-refs-dialog id="sync-tags-dialog" kind="tags" @refs-synced=${(e: CustomEvent<{ repositoryPath: string }>) => this.refreshConflictDialogRepo(e.detail.repositoryPath)}></gn-sync-refs-dialog>
             `
           : ''
       }
       ${
-        this.activeRepository
+        this.activeRepository && dialogs.isOpen('clean') && isDialogLoaded('clean')
           ? html`
               <gn-clean-dialog
-                ?open=${dialogs.isOpen('clean')}
+                open
                 .repositoryPath=${this.activeRepository.repository.path}
                 @close=${() => {
                   dialogs.close('clean')
@@ -7840,23 +7925,23 @@ export class AppShell extends LitElement {
                 @files-cleaned=${(e: CustomEvent<{ repositoryPath?: string }>) => this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)}
               ></gn-clean-dialog>
             `
-          : ''
+          : nothing
       }
       ${this.activeRepository ? html` <gn-changelog-dialog .repositoryPath=${this.activeRepository.repository.path}></gn-changelog-dialog> ` : ''}
       ${
-        this.activeRepository && dialogs.isOpen('repositoryHealth')
+        this.activeRepository && dialogs.isOpen('repositoryHealth') && isDialogLoaded('repositoryHealth')
           ? html`
-              <gn-modal class="health-modal" modalTitle="Repository Health" ?open=${dialogs.isOpen('repositoryHealth')} @close=${this.handleRepositoryHealthClose}>
+              <gn-modal class="health-modal" modalTitle="Repository Health" open @close=${this.handleRepositoryHealthClose}>
                 <gn-repository-health-dialog .repositoryPath=${this.activeRepository.repository.path} @close=${this.handleRepositoryHealthClose}></gn-repository-health-dialog>
               </gn-modal>
             `
-          : ''
+          : nothing
       }
       ${
-        this.activeRepository
+        this.activeRepository && dialogs.isOpen('bisect') && isDialogLoaded('bisect')
           ? html`
               <gn-bisect-dialog
-                ?open=${dialogs.isOpen('bisect')}
+                open
                 .repositoryPath=${this.activeRepository.repository.path}
                 @close=${() => {
                   dialogs.close('bisect')
@@ -7868,13 +7953,13 @@ export class AppShell extends LitElement {
                 }}
               ></gn-bisect-dialog>
             `
-          : ''
+          : nothing
       }
       ${
-        this.activeRepository
+        this.activeRepository && dialogs.isOpen('submodules') && isDialogLoaded('submodules')
           ? html`
               <gn-submodule-dialog
-                ?open=${dialogs.isOpen('submodules')}
+                open
                 .repositoryPath=${this.activeRepository.repository.path}
                 @close=${() => {
                   dialogs.close('submodules')
@@ -7887,13 +7972,13 @@ export class AppShell extends LitElement {
                   this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)}
               ></gn-submodule-dialog>
             `
-          : ''
+          : nothing
       }
       ${
-        this.activeRepository
+        this.activeRepository && dialogs.isOpen('worktrees') && isDialogLoaded('worktrees')
           ? html`
               <gn-worktree-dialog
-                ?open=${dialogs.isOpen('worktrees')}
+                open
                 .repositoryPath=${this.activeRepository.repository.path}
                 .initialBranch=${this.worktreeDialogInitialBranch}
                 @close=${() => {
@@ -7908,13 +7993,13 @@ export class AppShell extends LitElement {
                   this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)}
               ></gn-worktree-dialog>
             `
-          : ''
+          : nothing
       }
       ${
-        this.activeRepository
+        this.activeRepository && dialogs.isOpen('lfs') && isDialogLoaded('lfs')
           ? html`
               <gn-lfs-dialog
-                ?open=${dialogs.isOpen('lfs')}
+                open
                 .repositoryPath=${this.activeRepository.repository.path}
                 @close=${() => {
                   dialogs.close('lfs')
@@ -7927,13 +8012,13 @@ export class AppShell extends LitElement {
                   this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)}
               ></gn-lfs-dialog>
             `
-          : ''
+          : nothing
       }
       ${
-        this.activeRepository
+        this.activeRepository && dialogs.isOpen('gpg') && isDialogLoaded('gpg')
           ? html`
               <gn-gpg-dialog
-                ?open=${dialogs.isOpen('gpg')}
+                open
                 .repositoryPath=${this.activeRepository.repository.path}
                 @close=${() => {
                   dialogs.close('gpg')
@@ -7941,54 +8026,82 @@ export class AppShell extends LitElement {
                 @gpg-changed=${(e: CustomEvent<{ repositoryPath?: string }>) => this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)}
               ></gn-gpg-dialog>
             `
-          : ''
+          : nothing
       }
 
-      <gn-ssh-dialog
-        ?open=${dialogs.isOpen('ssh')}
-        ?backButton=${dialogs.context('ssh')?.returnTo === 'repoAuth'}
-        .initialTab=${dialogs.context('ssh')?.initialTab ?? 'keys'}
-        .targetRepoPath=${dialogs.context('ssh')?.targetRepoPath ?? null}
-        @ssh-keys-changed=${(e: CustomEvent<{ generatedKeyPath?: string | null; deletedKeyName?: string | null; targetRepoPath?: string | null }>) => {
-          this.shadowRoot?.querySelector('gn-repo-auth-dialog')?.handleSshKeysChanged(e.detail)
-        }}
-        @close=${() => {
-          dialogs.close('ssh')
-        }}
-      ></gn-ssh-dialog>
-
-      <gn-system-accounts-dialog
-        ?open=${dialogs.isOpen('systemAccounts')}
-        @close=${() => {
-          dialogs.close('systemAccounts')
-        }}
-        @import-to-profiles=${this.handleImportSystemAccountToProfiles}
-      ></gn-system-accounts-dialog>
-
-      <gn-repo-auth-dialog
-        ?open=${dialogs.isOpen('repoAuth')}
-        @close=${() => {
-          dialogs.close('repoAuth')
-        }}
-        @remotes-changed=${(e: CustomEvent<{ repositoryPath?: string }>) => this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)}
-        @repo-auth-changed=${(e: CustomEvent<{ repositoryPath?: string }>) => this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)}
-      ></gn-repo-auth-dialog>
-
-      <gn-config-dialog
-        scope="global"
-        ?open=${dialogs.isOpen('gitConfig')}
-        @git-identity-changed=${() => this.handleRefresh()}
-        @close=${() => {
-          dialogs.close('gitConfig')
-        }}
-      ></gn-config-dialog>
+      ${
+        dialogs.isOpen('ssh') && isDialogLoaded('ssh')
+          ? html`
+              <gn-ssh-dialog
+                open
+                ?backButton=${dialogs.context('ssh')?.returnTo === 'repoAuth'}
+                .initialTab=${dialogs.context('ssh')?.initialTab ?? 'keys'}
+                .targetRepoPath=${dialogs.context('ssh')?.targetRepoPath ?? null}
+                @ssh-keys-changed=${(e: CustomEvent<{ generatedKeyPath?: string | null; deletedKeyName?: string | null; targetRepoPath?: string | null }>) => {
+                  this.shadowRoot?.querySelector('gn-repo-auth-dialog')?.handleSshKeysChanged(e.detail)
+                }}
+                @close=${() => {
+                  dialogs.close('ssh')
+                }}
+              ></gn-ssh-dialog>
+            `
+          : nothing
+      }
 
       ${
-        this.activeRepository
+        dialogs.isOpen('systemAccounts') && isDialogLoaded('systemAccounts')
+          ? html`
+              <gn-system-accounts-dialog
+                open
+                @close=${() => {
+                  dialogs.close('systemAccounts')
+                }}
+                @import-to-profiles=${this.handleImportSystemAccountToProfiles}
+              ></gn-system-accounts-dialog>
+            `
+          : nothing
+      }
+
+      ${
+        dialogs.isOpen('repoAuth') && isDialogLoaded('repoAuth')
+          ? html`
+              <gn-repo-auth-dialog
+                open
+                @close=${() => {
+                  dialogs.close('repoAuth')
+                }}
+                @remotes-changed=${(e: CustomEvent<{ repositoryPath?: string }>) => {
+                  const path = e.detail?.repositoryPath ?? this.activeRepository?.repository.path ?? null
+                  if (path) gitService.invalidateRemotesAndGitHubRepoCache(path)
+                  this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)
+                }}
+                @repo-auth-changed=${(e: CustomEvent<{ repositoryPath?: string }>) => this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)}
+              ></gn-repo-auth-dialog>
+            `
+          : nothing
+      }
+
+      ${
+        dialogs.isOpen('gitConfig') && isDialogLoaded('gitConfig')
+          ? html`
+              <gn-config-dialog
+                scope="global"
+                open
+                @git-identity-changed=${() => this.handleRefresh()}
+                @close=${() => {
+                  dialogs.close('gitConfig')
+                }}
+              ></gn-config-dialog>
+            `
+          : nothing
+      }
+
+      ${
+        this.activeRepository && dialogs.isOpen('config') && isDialogLoaded('config')
           ? html`
               <gn-config-dialog
                 scope="local"
-                ?open=${dialogs.isOpen('config')}
+                open
                 .repositoryPath=${this.activeRepository.repository.path}
                 @git-identity-changed=${() => this.handleRefresh()}
                 @close=${() => {
@@ -7996,118 +8109,172 @@ export class AppShell extends LitElement {
                 }}
               ></gn-config-dialog>
             `
-          : ''
+          : nothing
       }
       ${
-        this.activeRepository
+        this.activeRepository && dialogs.isOpen('credentials') && isDialogLoaded('credentials')
           ? html`
               <gn-credentials-dialog
-                ?open=${dialogs.isOpen('credentials')}
+                open
                 .repositoryPath=${this.activeRepository.repository.path}
                 @close=${() => {
                   dialogs.close('credentials')
                 }}
               ></gn-credentials-dialog>
             `
-          : ''
+          : nothing
       }
 
-      <gn-github-dialog
-        ?open=${dialogs.isOpen('gitHub')}
-        ?backButton=${this.integrationBackButton}
-        .attachToProfileName=${this.integrationAttachName}
-        .repositoryPath=${this.activeRepository?.repository.path ?? ''}
-        @close=${() => this.handleIntegrationDialogClose('github')}
-        @manage-accounts=${this.handleManageAccounts}
-      ></gn-github-dialog>
+      ${
+        dialogs.isOpen('gitHub') && isDialogLoaded('gitHub')
+          ? html`
+              <gn-github-dialog
+                open
+                ?backButton=${this.integrationBackButton}
+                .attachToProfileName=${this.integrationAttachName}
+                .repositoryPath=${this.activeRepository?.repository.path ?? ''}
+                @close=${() => this.handleIntegrationDialogClose('github')}
+                @manage-accounts=${this.handleManageAccounts}
+              ></gn-github-dialog>
+            `
+          : nothing
+      }
 
-      <gn-gitlab-dialog
-        ?open=${dialogs.isOpen('gitLab')}
-        ?backButton=${this.integrationBackButton}
-        .attachToProfileName=${this.integrationAttachName}
-        .repositoryPath=${this.activeRepository?.repository.path ?? ''}
-        @close=${() => this.handleIntegrationDialogClose('gitlab')}
-        @manage-accounts=${this.handleManageAccounts}
-      ></gn-gitlab-dialog>
+      ${
+        dialogs.isOpen('gitLab') && isDialogLoaded('gitLab')
+          ? html`
+              <gn-gitlab-dialog
+                open
+                ?backButton=${this.integrationBackButton}
+                .attachToProfileName=${this.integrationAttachName}
+                .repositoryPath=${this.activeRepository?.repository.path ?? ''}
+                @close=${() => this.handleIntegrationDialogClose('gitlab')}
+                @manage-accounts=${this.handleManageAccounts}
+              ></gn-gitlab-dialog>
+            `
+          : nothing
+      }
 
-      <gn-bitbucket-dialog
-        ?open=${dialogs.isOpen('bitbucket')}
-        ?backButton=${this.integrationBackButton}
-        .attachToProfileName=${this.integrationAttachName}
-        .repositoryPath=${this.activeRepository?.repository.path ?? ''}
-        @close=${() => this.handleIntegrationDialogClose('bitbucket')}
-        @manage-accounts=${this.handleManageAccounts}
-      ></gn-bitbucket-dialog>
+      ${
+        dialogs.isOpen('bitbucket') && isDialogLoaded('bitbucket')
+          ? html`
+              <gn-bitbucket-dialog
+                open
+                ?backButton=${this.integrationBackButton}
+                .attachToProfileName=${this.integrationAttachName}
+                .repositoryPath=${this.activeRepository?.repository.path ?? ''}
+                @close=${() => this.handleIntegrationDialogClose('bitbucket')}
+                @manage-accounts=${this.handleManageAccounts}
+              ></gn-bitbucket-dialog>
+            `
+          : nothing
+      }
 
-      <gn-azure-devops-dialog
-        ?open=${dialogs.isOpen('azureDevOps')}
-        ?backButton=${this.integrationBackButton}
-        .attachToProfileName=${this.integrationAttachName}
-        .repositoryPath=${this.activeRepository?.repository.path ?? ''}
-        @close=${() => this.handleIntegrationDialogClose('azure-devops')}
-        @manage-accounts=${this.handleManageAccounts}
-      ></gn-azure-devops-dialog>
+      ${
+        dialogs.isOpen('azureDevOps') && isDialogLoaded('azureDevOps')
+          ? html`
+              <gn-azure-devops-dialog
+                open
+                ?backButton=${this.integrationBackButton}
+                .attachToProfileName=${this.integrationAttachName}
+                .repositoryPath=${this.activeRepository?.repository.path ?? ''}
+                @close=${() => this.handleIntegrationDialogClose('azure-devops')}
+                @manage-accounts=${this.handleManageAccounts}
+              ></gn-azure-devops-dialog>
+            `
+          : nothing
+      }
 
-      <gn-oidc-dialog
-        ?open=${dialogs.isOpen('oidc')}
-        ?backButton=${this.integrationBackButton}
-        .attachToProfileName=${this.integrationAttachName}
-        @close=${() => this.handleIntegrationDialogClose('oidc')}
-        @manage-accounts=${this.handleManageAccounts}
-      ></gn-oidc-dialog>
+      ${
+        dialogs.isOpen('oidc') && isDialogLoaded('oidc')
+          ? html`
+              <gn-oidc-dialog
+                open
+                ?backButton=${this.integrationBackButton}
+                .attachToProfileName=${this.integrationAttachName}
+                @close=${() => this.handleIntegrationDialogClose('oidc')}
+                @manage-accounts=${this.handleManageAccounts}
+              ></gn-oidc-dialog>
+            `
+          : nothing
+      }
 
-      <gn-profile-manager-dialog
-        ?open=${dialogs.isOpen('profileManager')}
-        ?demoted=${this.profileManagerDemoted}
-        .repoPath=${this.activeRepository?.repository.path ?? ''}
-        .initialView=${this.profileManagerView}
-        .suggestedAccount=${this.profileManagerSuggestedAccount}
-        @close=${this.handleProfileManagerClose}
-        @clear-suggested-account=${() => {
-          const ctx = dialogs.context('profileManager')
-          if (ctx?.suggestedAccount) {
-            dialogs.setContext('profileManager', { initialView: ctx.initialView })
-          }
-        }}
-        @open-github=${(e: CustomEvent<IntegrationOpenContext>) => this.handleOpenIntegrationFromManager('github', e)}
-        @open-gitlab=${(e: CustomEvent<IntegrationOpenContext>) => this.handleOpenIntegrationFromManager('gitlab', e)}
-        @open-bitbucket=${(e: CustomEvent<IntegrationOpenContext>) => this.handleOpenIntegrationFromManager('bitbucket', e)}
-        @open-azure-devops=${(e: CustomEvent<IntegrationOpenContext>) => this.handleOpenIntegrationFromManager('azure-devops', e)}
-        @open-oidc=${(e: CustomEvent<IntegrationOpenContext>) => this.handleOpenIntegrationFromManager('oidc', e)}
-        @migration-needed=${() => {
-          dialogs.open('migration')
-        }}
-        @request-restore-provider=${this.handleRestoreProvider}
-      ></gn-profile-manager-dialog>
+      ${
+        dialogs.isOpen('profileManager') && isDialogLoaded('profileManager')
+          ? html`
+              <gn-profile-manager-dialog
+                open
+                ?demoted=${this.profileManagerDemoted}
+                .repoPath=${this.activeRepository?.repository.path ?? ''}
+                .initialView=${this.profileManagerView}
+                .suggestedAccount=${this.profileManagerSuggestedAccount}
+                @close=${this.handleProfileManagerClose}
+                @clear-suggested-account=${() => {
+                  const ctx = dialogs.context('profileManager')
+                  if (ctx?.suggestedAccount) {
+                    dialogs.setContext('profileManager', { initialView: ctx.initialView })
+                  }
+                }}
+                @open-github=${(e: CustomEvent<IntegrationOpenContext>) => this.handleOpenIntegrationFromManager('github', e)}
+                @open-gitlab=${(e: CustomEvent<IntegrationOpenContext>) => this.handleOpenIntegrationFromManager('gitlab', e)}
+                @open-bitbucket=${(e: CustomEvent<IntegrationOpenContext>) => this.handleOpenIntegrationFromManager('bitbucket', e)}
+                @open-azure-devops=${(e: CustomEvent<IntegrationOpenContext>) => this.handleOpenIntegrationFromManager('azure-devops', e)}
+                @open-oidc=${(e: CustomEvent<IntegrationOpenContext>) => this.handleOpenIntegrationFromManager('oidc', e)}
+                @migration-needed=${() => {
+                  dialogs.open('migration')
+                }}
+                @request-restore-provider=${this.handleRestoreProvider}
+              ></gn-profile-manager-dialog>
+            `
+          : nothing
+      }
 
-      <gn-migration-dialog
-        ?open=${dialogs.isOpen('migration')}
-        @close=${() => {
-          dialogs.close('migration')
-        }}
-        @open-profile-manager=${() => {
-          dialogs.open('profileManager')
-        }}
-      ></gn-migration-dialog>
+      ${
+        dialogs.isOpen('migration') && isDialogLoaded('migration')
+          ? html`
+              <gn-migration-dialog
+                open
+                @close=${() => {
+                  dialogs.close('migration')
+                }}
+                @open-profile-manager=${() => {
+                  dialogs.open('profileManager')
+                }}
+              ></gn-migration-dialog>
+            `
+          : nothing
+      }
 
-      <gn-workspace-manager-dialog
-        ?open=${dialogs.isOpen('workspaceManager')}
-        @close=${() => {
-          dialogs.close('workspaceManager')
-        }}
-        @open-repo-file=${this.handleWorkspaceOpenRepoFile}
-      ></gn-workspace-manager-dialog>
+      ${
+        dialogs.isOpen('workspaceManager') && isDialogLoaded('workspaceManager')
+          ? html`
+              <gn-workspace-manager-dialog
+                open
+                @close=${() => {
+                  dialogs.close('workspaceManager')
+                }}
+                @open-repo-file=${this.handleWorkspaceOpenRepoFile}
+              ></gn-workspace-manager-dialog>
+            `
+          : nothing
+      }
 
-      <gn-scan-repositories-dialog
-        ?open=${dialogs.isOpen('repositoryScan')}
-        .scanPath=${this.repositoryScanPath}
-        .mode=${this.repositoryScanMode}
-        .requestId=${this.repositoryScanRequest}
-        @close=${() => {
-          dialogs.close('repositoryScan')
-        }}
-        @initialize-repository=${this.handleInitializeRepositoryRequest}
-      ></gn-scan-repositories-dialog>
+      ${
+        dialogs.isOpen('repositoryScan') && isDialogLoaded('repositoryScan')
+          ? html`
+              <gn-scan-repositories-dialog
+                open
+                .scanPath=${this.repositoryScanPath}
+                .mode=${this.repositoryScanMode}
+                .requestId=${this.repositoryScanRequest}
+                @close=${() => {
+                  dialogs.close('repositoryScan')
+                }}
+                @initialize-repository=${this.handleInitializeRepositoryRequest}
+              ></gn-scan-repositories-dialog>
+            `
+          : nothing
+      }
 
       ${
         this.activeRepository
@@ -8117,17 +8284,23 @@ export class AppShell extends LitElement {
           : ''
       }
       ${
-        this.activeRepository
+        this.activeRepository && dialogs.isOpen('hooks') && isDialogLoaded('hooks')
           ? html`
               <gn-hooks-dialog
-                ?open=${dialogs.isOpen('hooks')}
+                open
                 .repoPath=${this.activeRepository.repository.path}
                 @close=${() => {
                   dialogs.close('hooks')
                 }}
               ></gn-hooks-dialog>
+            `
+          : nothing
+      }
+      ${
+        this.activeRepository && dialogs.isOpen('jira') && isDialogLoaded('jira')
+          ? html`
               <gn-jira-dialog
-                ?open=${dialogs.isOpen('jira')}
+                open
                 .repositoryPath=${this.activeRepository.repository.path}
                 @close=${() => {
                   dialogs.close('jira')
@@ -8136,13 +8309,13 @@ export class AppShell extends LitElement {
                 @jira-config-changed=${() => this.handleRefresh()}
               ></gn-jira-dialog>
             `
-          : ''
+          : nothing
       }
       ${
-        this.activeRepository
+        this.activeRepository && dialogs.isOpen('gitignore') && isDialogLoaded('gitignore')
           ? html`
               <gn-gitignore-dialog
-                ?open=${dialogs.isOpen('gitignore')}
+                open
                 .repositoryPath=${this.activeRepository.repository.path}
                 @close=${() => {
                   dialogs.close('gitignore')
@@ -8155,7 +8328,7 @@ export class AppShell extends LitElement {
                   this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)}
               ></gn-gitignore-dialog>
             `
-          : ''
+          : nothing
       }
       ${
         this.activeRepository

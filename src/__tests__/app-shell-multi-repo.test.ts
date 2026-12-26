@@ -3,6 +3,7 @@ import { expect, waitUntil } from '@open-wc/testing'
 import type { AppShell } from '../app-shell.ts'
 import '../app-shell.ts'
 import { searchIndexService } from '../services/search-index.service.ts'
+import { ensureDialogLoaded } from '../stores/dialog-loaders.ts'
 import { DIALOG_REGISTRY, dialogs, type DialogId } from '../stores/dialog.store.ts'
 import { repositoryStore, settingsStore, uiStore } from '../stores/index.ts'
 import type { Repository } from '../types/git.types.ts'
@@ -1324,6 +1325,7 @@ describe('app-shell multi-repo behavior', () => {
 
         // Stash-apply conflicts on repo A (clean state) open the dialog.
         ;(el as any).openConflictDialogFromState()
+        await ensureDialogLoaded('conflict')
         await el.updateComplete
         const dialog = () =>
           el.shadowRoot!.querySelector('gn-conflict-resolution-dialog') as HTMLElement & {
@@ -1426,6 +1428,7 @@ describe('app-shell multi-repo behavior', () => {
         await el.updateComplete
 
         ;(el as any).openConflictDialogFromState()
+        await ensureDialogLoaded('conflict')
         await el.updateComplete
 
         // User Ctrl+Tabs to repo B behind the dialog, then a NEW merge
@@ -1460,6 +1463,7 @@ describe('app-shell multi-repo behavior', () => {
         await el.updateComplete
 
         ;(el as any).handleMergeConflictEvent(new CustomEvent('merge-conflict', { detail: { repositoryPath: '/repo/a' } }))
+        await ensureDialogLoaded('conflict')
         await el.updateComplete
 
         expect((el as any).staleRepoPaths.has('/repo/a')).to.be.true
@@ -1721,6 +1725,7 @@ describe('app-shell multi-repo behavior', () => {
         await el.updateComplete
 
         dialogs.open('clean')
+        await ensureDialogLoaded('clean')
         await el.updateComplete
         const clean = stubPinnedDialog(el, 'gn-clean-dialog', '/repo/a', true)
         uiStore.setState({ toasts: [] })
@@ -1756,6 +1761,7 @@ describe('app-shell multi-repo behavior', () => {
         await el.updateComplete
 
         dialogs.open('clean')
+        await ensureDialogLoaded('clean')
         await el.updateComplete
         const clean = stubPinnedDialog(el, 'gn-clean-dialog', '/repo/a', false)
         uiStore.setState({ toasts: [] })
@@ -1831,6 +1837,7 @@ describe('app-shell multi-repo behavior', () => {
           await el.updateComplete
 
           dialogs.open(flag)
+          await ensureDialogLoaded(flag)
           await el.updateComplete
           stubPinnedDialog(el, tag, '/repo/a', true)
           uiStore.setState({ toasts: [] })
@@ -1861,6 +1868,7 @@ describe('app-shell multi-repo behavior', () => {
         await el.updateComplete
 
         dialogs.open('clean')
+        await ensureDialogLoaded('clean')
         await el.updateComplete
         stubPinnedDialog(el, 'gn-clean-dialog', '/repo/a', true)
         uiStore.setState({ toasts: [] })
@@ -1949,6 +1957,7 @@ describe('app-shell multi-repo behavior', () => {
         await el.updateComplete
 
         ;(el as any).openConflictDialogFromState()
+        await ensureDialogLoaded('conflict')
         await el.updateComplete
         const dialog = el.shadowRoot!.querySelector('gn-conflict-resolution-dialog') as HTMLElement & { repositoryPath: string }
         expect(dialog.repositoryPath).to.equal('/repo/b')
@@ -2281,6 +2290,7 @@ describe('closing the last repository closes its dialogs', () => {
 
     const internal = el as unknown as Record<string, unknown>
     dialogs.open('profileManager')
+    await ensureDialogLoaded('profileManager')
     await el.updateComplete
 
     // Drive the REAL handler: the manager stacks a provider dialog on itself to
@@ -2297,6 +2307,7 @@ describe('closing the last repository closes its dialogs', () => {
         },
       }),
     )
+    await ensureDialogLoaded('gitHub')
     await el.updateComplete
 
     expect(dialogs.isOpen('gitHub'), 'the connect flow opened the provider dialog').to.be.true
@@ -2504,6 +2515,7 @@ describe('the toolbar command-palette button loads the active repo', () => {
     await el.updateComplete
 
     await (el as unknown as { openCommandPalette: () => Promise<void> }).openCommandPalette()
+    await ensureDialogLoaded('commandPalette')
     await el.updateComplete
 
     const palette = el.shadowRoot!.querySelector('gn-command-palette')
@@ -2537,6 +2549,7 @@ describe('the toolbar command-palette button loads the active repo', () => {
       openCommandPalette: () => Promise<void>
     }
     await internal.openCommandPalette()
+    await ensureDialogLoaded('commandPalette')
     await el.updateComplete
     expect(dialogs.isOpen('commandPalette'), 'the palette is up to begin with').to.be.true
 
