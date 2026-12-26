@@ -12,7 +12,7 @@ import { sharedStyles } from '../../styles/shared-styles.ts'
 import type { DiffWhitespaceMode } from '../../types/api.types.ts'
 import type { DiffFile, DiffHunk, DiffLine, StatusEntry } from '../../types/git.types.ts'
 import { positionContextMenu } from '../../utils/context-menu-position.ts'
-import { computeInlineWhitespaceDiff, findWhitespaceOnlyPairs, isWhitespaceOnlyChange, type InlineDiffSegment } from '../../utils/diff-utils.ts'
+import { buildFullFileSegments, computeInlineWhitespaceDiff, findWhitespaceOnlyPairs, isWhitespaceOnlyChange, type FullFileGapLine, type InlineDiffSegment } from '../../utils/diff-utils.ts'
 import { isRefOpRunning, RefLockController, releaseRefOp, tryAcquireRefOpOrWarn } from '../../utils/ref-lock.ts'
 import './gn-image-diff.ts'
 import { DIFF_LINE_HEIGHT, DiffVirtualScrollManager, type VisibleRange } from './diff-virtual-scroll.ts'
@@ -132,7 +132,7 @@ interface SplitLine {
    * Split rows are addressed by the same (hunkIndex, lineIndex) keys as the
    * unified view, so both views select and stage through one code path.
    */
-  hunk: DiffHunk
+  hunk: DiffHunk | null
   hunkIndex: number
   leftIndex: number | null
   rightIndex: number | null
@@ -147,11 +147,12 @@ interface DiffContextMenuState {
 }
 
 interface FlatDiffItem {
-  type: 'hunk-header' | 'line'
+  type: 'hunk-header' | 'line' | 'gap-line'
   hunkIndex: number
   lineIndex?: number
   line?: DiffLine
   header?: string
+  gapLine?: FullFileGapLine
 }
 
 /** Unique key for a line within the diff */
@@ -286,6 +287,11 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
         border-color: var(--color-primary);
       }
 
+      .view-btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
       .view-btn svg {
         width: 14px;
         height: 14px;
@@ -323,6 +329,11 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       .diff-option input:focus-visible {
         outline: 2px solid var(--color-primary);
         outline-offset: 1px;
+      }
+
+      .diff-option input:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
       }
 
       .diff-option-label {
@@ -1101,6 +1112,10 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
   @state() private launchingDiffTool = false
   // When true, load the diff without a line cap (set by "Load full diff").
   @state() private showFullDiff = false
+  // Ephemeral per-file toggle to display the entire file with unchanged gap lines.
+  @state() private showEntireFile = false
+  @state() private fullFileLines: string[] | null = null
+  @state() private loadingFullFile = false
 
   private settingsUnsubscribe: (() => void) | null = null
   private virtualScrollManager = new DiffVirtualScrollManager()
@@ -1179,9 +1194,11 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
   }
 
   willUpdate(changedProperties: Map<string, unknown>): void {
-    if (changedProperties.has('diff')) {
+    if (changedProperties.has('diff') || changedProperties.has('fullFileLines') || changedProperties.has('showEntireFile')) {
       this.buildFlatLines()
-      this.diffScrollTop = 0
+      if (changedProperties.has('diff')) {
+        this.diffScrollTop = 0
+      }
     }
     if (changedProperties.has('contextMenu') || changedProperties.has('diff')) {
       const { visible, hunk, line } = this.contextMenu
@@ -1215,6 +1232,9 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     // are re-truncated by default.
     if (changedProperties.has('file') || changedProperties.has('commitFile') || changedProperties.has('repositoryPath')) {
       this.showFullDiff = false
+      this.showEntireFile = false
+      this.fullFileLines = null
+      this.loadingFullFile = false
       // The editor does NOT follow the selection. This pane is one reused
       // element, so selecting another file while the editor was open left the
       // header naming the new file and the textarea still holding the old
@@ -1364,82 +1384,204 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     }
   }
 
-  private async loadWorkingDiff(): Promise<void> {
+  private canShowEntireFileForDiff(diff: DiffFile | null): boolean {
+    return Boolean(diff && !diff.isBinary && !diff.isImage && diff.status !== 'deleted')
+  }
+
+  private get canShowEntireFile(): boolean {
+    return this.canShowEntireFileForDiff(this.diff)
+  }
+
+  private get shouldRenderFullFile(): boolean {
+    return Boolean(this.showEntireFile && this.fullFileLines && this.diff && this.diff.hunks.length > 0)
+  }
+
+  private async fetchFullFileLines(repositoryPath: string, filePath: string, options: { staged?: boolean; commit?: string }): Promise<{ ok: true; lines: string[] } | { ok: false; message: string }> {
+    try {
+      const contentResult = await gitService.getDiffFileContent(repositoryPath, filePath, options)
+      if (!contentResult.success) {
+        return { ok: false, message: contentResult.error?.message ?? 'Failed to load full file content' }
+      }
+      return { ok: true, lines: contentResult.data ?? [] }
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : 'Failed to load full file content' }
+    }
+  }
+
+  private async loadWorkingDiff(options?: { preserveCurrentDiff?: boolean }): Promise<void> {
     if (!this.repositoryPath || !this.file) return
+    const preserveCurrentDiff = options?.preserveCurrentDiff ?? false
     const requestId = ++this.diffRequestId
     const repositoryPath = this.repositoryPath
     const filePath = this.file.path
     const isStaged = this.file.isStaged
-    this.loadedWorkingDiffContext = null
     // Conflicted files render a redirect to the merge editor — don't load the
     // marker-laden diff at all.
     if (this.isConflicted) {
+      this.loadedWorkingDiffContext = null
       this.loading = false
+      this.loadingFullFile = false
       this.error = null
       this.diff = null
+      this.showEntireFile = false
+      this.fullFileLines = null
       return
     }
 
-    this.loading = true
-    this.error = null
-    this.diff = null
-    this.hunkLinePairsCache = new WeakMap()
-    this.wordDiffCache = new WeakMap()
+    if (preserveCurrentDiff) {
+      this.loadingFullFile = true
+    } else {
+      this.loadedWorkingDiffContext = null
+      this.loading = true
+      this.error = null
+      this.diff = null
+      this.hunkLinePairsCache = new WeakMap()
+      this.wordDiffCache = new WeakMap()
+    }
 
     void this.initCodeLanguage(filePath)
     try {
-      const result = await gitService.getFileDiff(repositoryPath, filePath, isStaged, this.showFullDiff ? undefined : DEFAULT_MAX_DIFF_LINES, this.diffRenderOptions())
+      const maxLines = this.showFullDiff || this.showEntireFile ? undefined : DEFAULT_MAX_DIFF_LINES
+      const result = await gitService.getFileDiff(repositoryPath, filePath, isStaged, maxLines, this.diffRenderOptions())
 
       if (requestId !== this.diffRequestId) return
-      if (result.success) {
-        this.diff = result.data!
-        this.loadedWorkingDiffContext = { repositoryPath, filePath, isStaged }
-      } else {
-        this.error = result.error?.message ?? 'Failed to load diff'
+      if (!result.success) {
+        const message = result.error?.message ?? 'Failed to load diff'
+        if (preserveCurrentDiff) {
+          this.showEntireFile = false
+          this.fullFileLines = null
+          showToast(message, 'error')
+          return
+        }
+        this.error = message
         if (this.error.includes('not found in diff')) {
           window.dispatchEvent(new CustomEvent('status-refresh', { detail: { repoPath: repositoryPath } }))
         }
+        return
       }
+
+      const nextDiff = result.data!
+      if (this.showEntireFile) {
+        if (!this.canShowEntireFileForDiff(nextDiff)) {
+          this.showEntireFile = false
+          this.fullFileLines = null
+        } else {
+          const contentResult = await this.fetchFullFileLines(repositoryPath, filePath, { staged: isStaged })
+          if (requestId !== this.diffRequestId) return
+          if (!contentResult.ok) {
+            this.showEntireFile = false
+            this.fullFileLines = null
+            showToast(contentResult.message, 'error')
+            if (preserveCurrentDiff) return
+          } else {
+            this.fullFileLines = contentResult.lines
+          }
+        }
+      } else {
+        this.fullFileLines = null
+      }
+
+      this.hunkLinePairsCache = new WeakMap()
+      this.wordDiffCache = new WeakMap()
+      this.diff = nextDiff
+      this.loadedWorkingDiffContext = { repositoryPath, filePath, isStaged }
     } catch (err) {
       if (requestId !== this.diffRequestId) return
-      this.error = err instanceof Error ? err.message : 'Unknown error'
+      const message = err instanceof Error ? err.message : 'Unknown error'
+      if (preserveCurrentDiff) {
+        this.showEntireFile = false
+        this.fullFileLines = null
+        showToast(message, 'error')
+        return
+      }
+      this.error = message
       if (this.error.includes('not found in diff')) {
         window.dispatchEvent(new CustomEvent('status-refresh', { detail: { repoPath: repositoryPath } }))
       }
     } finally {
-      if (requestId === this.diffRequestId) this.loading = false
+      if (requestId === this.diffRequestId) {
+        this.loading = false
+        this.loadingFullFile = false
+      }
     }
   }
 
-  private async loadCommitDiff(): Promise<void> {
+  private async loadCommitDiff(options?: { preserveCurrentDiff?: boolean }): Promise<void> {
     if (!this.repositoryPath || !this.commitFile) return
+    const preserveCurrentDiff = options?.preserveCurrentDiff ?? false
     const requestId = ++this.diffRequestId
     const repositoryPath = this.repositoryPath
     const commitOid = this.commitFile.commitOid
     const filePath = this.commitFile.filePath
-    this.loadedWorkingDiffContext = null
 
-    this.loading = true
-    this.error = null
-    this.diff = null
-    this.hunkLinePairsCache = new WeakMap()
-    this.wordDiffCache = new WeakMap()
+    if (preserveCurrentDiff) {
+      this.loadingFullFile = true
+    } else {
+      this.loadedWorkingDiffContext = null
+      this.loading = true
+      this.error = null
+      this.diff = null
+      this.hunkLinePairsCache = new WeakMap()
+      this.wordDiffCache = new WeakMap()
+    }
 
     void this.initCodeLanguage(filePath)
     try {
-      const result = await gitService.getCommitFileDiff(repositoryPath, commitOid, filePath, this.showFullDiff ? undefined : DEFAULT_MAX_DIFF_LINES, this.diffRenderOptions())
+      const maxLines = this.showFullDiff || this.showEntireFile ? undefined : DEFAULT_MAX_DIFF_LINES
+      const result = await gitService.getCommitFileDiff(repositoryPath, commitOid, filePath, maxLines, this.diffRenderOptions())
 
       if (requestId !== this.diffRequestId) return
-      if (result.success) {
-        this.diff = result.data!
-      } else {
-        this.error = result.error?.message ?? 'Failed to load diff'
+      if (!result.success) {
+        const message = result.error?.message ?? 'Failed to load diff'
+        if (preserveCurrentDiff) {
+          this.showEntireFile = false
+          this.fullFileLines = null
+          showToast(message, 'error')
+          return
+        }
+        this.error = message
+        return
       }
+
+      const nextDiff = result.data!
+      if (this.showEntireFile) {
+        if (!this.canShowEntireFileForDiff(nextDiff)) {
+          this.showEntireFile = false
+          this.fullFileLines = null
+        } else {
+          const contentResult = await this.fetchFullFileLines(repositoryPath, filePath, { commit: commitOid })
+          if (requestId !== this.diffRequestId) return
+          if (!contentResult.ok) {
+            this.showEntireFile = false
+            this.fullFileLines = null
+            showToast(contentResult.message, 'error')
+            if (preserveCurrentDiff) return
+          } else {
+            this.fullFileLines = contentResult.lines
+          }
+        }
+      } else {
+        this.fullFileLines = null
+      }
+
+      this.hunkLinePairsCache = new WeakMap()
+      this.wordDiffCache = new WeakMap()
+      this.diff = nextDiff
     } catch (err) {
       if (requestId !== this.diffRequestId) return
-      this.error = err instanceof Error ? err.message : 'Unknown error'
+      const message = err instanceof Error ? err.message : 'Unknown error'
+      if (preserveCurrentDiff) {
+        this.showEntireFile = false
+        this.fullFileLines = null
+        showToast(message, 'error')
+        return
+      }
+      this.error = message
     } finally {
-      if (requestId === this.diffRequestId) this.loading = false
+      if (requestId === this.diffRequestId) {
+        this.loading = false
+        this.loadingFullFile = false
+      }
     }
   }
 
@@ -2646,12 +2788,28 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       return
     }
     const items: FlatDiffItem[] = []
-    this.diff.hunks.forEach((hunk, hunkIndex) => {
-      items.push({ type: 'hunk-header', hunkIndex, header: hunk.header })
-      hunk.lines.forEach((line, lineIndex) => {
-        items.push({ type: 'line', hunkIndex, lineIndex, line })
+    if (this.shouldRenderFullFile && this.fullFileLines) {
+      const segments = buildFullFileSegments(this.diff.hunks, this.fullFileLines)
+      for (const segment of segments) {
+        if (segment.kind === 'gap') {
+          for (const gapLine of segment.lines) {
+            items.push({ type: 'gap-line', hunkIndex: -1, gapLine })
+          }
+        } else {
+          items.push({ type: 'hunk-header', hunkIndex: segment.hunkIndex, header: segment.hunk.header })
+          segment.hunk.lines.forEach((line, lineIndex) => {
+            items.push({ type: 'line', hunkIndex: segment.hunkIndex, lineIndex, line })
+          })
+        }
+      }
+    } else {
+      this.diff.hunks.forEach((hunk, hunkIndex) => {
+        items.push({ type: 'hunk-header', hunkIndex, header: hunk.header })
+        hunk.lines.forEach((line, lineIndex) => {
+          items.push({ type: 'line', hunkIndex, lineIndex, line })
+        })
       })
-    })
+    }
     this.flatLines = items
     this.virtualScrollManager.setTotalLines(items.length)
   }
@@ -2693,6 +2851,21 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     `
   }
 
+  private async toggleEntireFile(): Promise<void> {
+    if (this.showEntireFile) {
+      this.showEntireFile = false
+      this.fullFileLines = null
+      return
+    }
+    if (!this.canShowEntireFile || this.loadingFullFile) return
+    this.showEntireFile = true
+    if (this.commitFile) {
+      await this.loadCommitDiff({ preserveCurrentDiff: true })
+    } else if (this.file) {
+      await this.loadWorkingDiff({ preserveCurrentDiff: true })
+    }
+  }
+
   /**
    * Render one row of the virtualized diff. Rows carry the same staging
    * affordances as the hunk view (per-hunk Stage/Unstage buttons, line
@@ -2701,8 +2874,21 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
    * DIFF_LINE_HEIGHT tall or the virtual scroll offsets drift.
    */
   private renderVirtualizedItem(item: FlatDiffItem): TemplateResult {
+    if (item.type === 'gap-line' && item.gapLine) {
+      return html`
+        <div class="line context" style="height: ${DIFF_LINE_HEIGHT}px; line-height: ${DIFF_LINE_HEIGHT}px;">
+          <div class="line-numbers">
+            <span class="line-no old">${item.gapLine.oldLineNo}</span>
+            <span class="line-no new">${item.gapLine.newLineNo}</span>
+          </div>
+          <span class="line-origin"> </span>
+          <span class="line-content">${this.renderHighlightedContent(item.gapLine.content)}</span>
+        </div>
+      `
+    }
+
     const hunk = this.diff?.hunks[item.hunkIndex]
-    const isContextHunk = item.hunkIndex === this.contextMenuHunkIndex
+    const isContextHunk = item.hunkIndex >= 0 && item.hunkIndex === this.contextMenuHunkIndex
 
     if (item.type === 'hunk-header') {
       return html`
@@ -2943,10 +3129,11 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     `
   }
 
-  private convertToSplitLines(hunks: DiffHunk[]): SplitLine[] {
+  private convertToSplitLines(hunks: DiffHunk[], hunkIndexOffset = 0): SplitLine[] {
     const splitLines: SplitLine[] = []
 
-    hunks.forEach((hunk, hunkIndex) => {
+    hunks.forEach((hunk, localIndex) => {
+      const hunkIndex = hunkIndexOffset + localIndex
       // Add hunk separator as a special line
       splitLines.push({
         left: { content: hunk.header, origin: 'hunk-header', oldLineNo: null, newLineNo: null },
@@ -3030,7 +3217,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     return html`
       <div class="hunk-separator-split">
         <div class="hunk-separator-line"></div>
-        ${side === 'right' && showStageButton ? html`<div class="hunk-actions">${this.renderHunkActions(sl.hunk, sl.hunkIndex)}</div>` : nothing}
+        ${side === 'right' && showStageButton && sl.hunk ? html`<div class="hunk-actions">${this.renderHunkActions(sl.hunk, sl.hunkIndex)}</div>` : nothing}
       </div>
     `
   }
@@ -3038,7 +3225,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
   private renderSplitLineCell(sl: SplitLine, side: 'left' | 'right') {
     const line = side === 'left' ? sl.left : sl.right
     const lineIndex = side === 'left' ? sl.leftIndex : sl.rightIndex
-    const isContextHunk = sl.hunkIndex === this.contextMenuHunkIndex
+    const isContextHunk = sl.hunkIndex >= 0 && sl.hunkIndex === this.contextMenuHunkIndex
     const isContextBlock = isContextHunk && lineIndex !== null && this.contextMenuBlock.has(lineIndex)
 
     if (!line) {
@@ -3088,7 +3275,9 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       return html`
         <div
           class="split-line code-ws-change ${isSelected ? 'selected' : ''} ${isContextHunk ? 'context-target' : ''} ${isContextBlock ? 'context-block-target' : ''}"
-          @contextmenu=${(e: MouseEvent) => this.handleLineContextMenu(e, line, sl.hunk)}
+          @contextmenu=${(e: MouseEvent) => {
+            if (sl.hunk) this.handleLineContextMenu(e, line, sl.hunk)
+          }}
           @click=${handleClick}
         >
           ${checkbox}
@@ -3105,7 +3294,9 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     return html`
       <div
         class="split-line ${lineClass} ${isSelected ? 'selected' : ''} ${isContextHunk ? 'context-target' : ''} ${isContextBlock ? 'context-block-target' : ''}"
-        @contextmenu=${(e: MouseEvent) => this.handleLineContextMenu(e, line, sl.hunk)}
+        @contextmenu=${(e: MouseEvent) => {
+          if (sl.hunk) this.handleLineContextMenu(e, line, sl.hunk)
+        }}
         @click=${handleClick}
       >
         ${checkbox}
@@ -3125,7 +3316,34 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       return html`<div class="empty">${this.emptyDiffMessage}</div>`
     }
 
-    const splitLines = this.convertToSplitLines(this.diff.hunks)
+    const splitLines: SplitLine[] = []
+    if (this.shouldRenderFullFile && this.fullFileLines) {
+      const segments = buildFullFileSegments(this.diff.hunks, this.fullFileLines)
+      for (const segment of segments) {
+        if (segment.kind === 'gap') {
+          for (const gapLine of segment.lines) {
+            const line: DiffLine = {
+              content: gapLine.content,
+              origin: 'context',
+              oldLineNo: gapLine.oldLineNo,
+              newLineNo: gapLine.newLineNo,
+            }
+            splitLines.push({
+              left: line,
+              right: line,
+              hunk: null,
+              hunkIndex: -1,
+              leftIndex: null,
+              rightIndex: null,
+            })
+          }
+        } else {
+          splitLines.push(...this.convertToSplitLines([segment.hunk], segment.hunkIndex))
+        }
+      }
+    } else {
+      splitLines.push(...this.convertToSplitLines(this.diff.hunks))
+    }
 
     return html`
       <div class="split-container ${this.wordWrap ? 'word-wrap' : ''} ${this.lineSelectionMode ? 'line-selection-mode' : ''}">
@@ -3178,6 +3396,19 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     `
   }
 
+  private renderGapLine(gapLine: FullFileGapLine): TemplateResult {
+    return html`
+      <div class="line context">
+        <div class="line-numbers">
+          <span class="line-no old">${gapLine.oldLineNo}</span>
+          <span class="line-no new">${gapLine.newLineNo}</span>
+        </div>
+        <span class="line-origin"> </span>
+        <span class="line-content">${this.renderHighlightedContent(gapLine.content)}</span>
+      </div>
+    `
+  }
+
   private renderUnifiedView() {
     if (!this.diff) return nothing
 
@@ -3186,9 +3417,28 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       return this.renderVirtualizedUnifiedView()
     }
 
+    if (this.diff.hunks.length === 0) {
+      return html`
+        <div class="diff-content ${this.wordWrap ? 'word-wrap' : ''} ${this.lineSelectionMode ? 'line-selection-mode' : ''}">
+          <div class="empty">${this.emptyDiffMessage}</div>
+        </div>
+      `
+    }
+
+    if (this.shouldRenderFullFile && this.fullFileLines) {
+      const segments = buildFullFileSegments(this.diff.hunks, this.fullFileLines)
+      return html`
+        <div class="diff-content ${this.wordWrap ? 'word-wrap' : ''} ${this.lineSelectionMode ? 'line-selection-mode' : ''}">
+          ${segments.map(segment =>
+            segment.kind === 'gap' ? html`<div class="full-file-gap">${segment.lines.map(gapLine => this.renderGapLine(gapLine))}</div>` : this.renderHunk(segment.hunk, segment.hunkIndex),
+          )}
+        </div>
+      `
+    }
+
     return html`
       <div class="diff-content ${this.wordWrap ? 'word-wrap' : ''} ${this.lineSelectionMode ? 'line-selection-mode' : ''}">
-        ${this.diff.hunks.length === 0 ? html`<div class="empty">${this.emptyDiffMessage}</div>` : this.diff.hunks.map((hunk, i) => this.renderHunk(hunk, i))}
+        ${this.diff.hunks.map((hunk, i) => this.renderHunk(hunk, i))}
       </div>
     `
   }
@@ -3454,10 +3704,27 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
               step="1"
               aria-label="Lines of context around each change"
               title="Lines of unchanged context shown around each change (${MIN_DIFF_CONTEXT_LINES}-${MAX_DIFF_CONTEXT_LINES})"
+              ?disabled=${this.showEntireFile}
               .value=${String(this.contextLines)}
               @change=${this.handleContextLinesChange}
             />
           </div>
+          <button
+            class="view-btn ${this.showEntireFile ? 'active' : ''}"
+            @click=${this.toggleEntireFile}
+            ?disabled=${!this.canShowEntireFile || this.loadingFullFile}
+            title=${this.showEntireFile ? msg('Show changed hunks only') : msg('Show entire file')}
+            aria-pressed="${this.showEntireFile ? 'true' : 'false'}"
+            aria-label=${msg('Show entire file')}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="8 7 12 3 16 7"></polyline>
+              <line x1="12" y1="3" x2="12" y2="9"></line>
+              <line x1="4" y1="12" x2="20" y2="12"></line>
+              <line x1="12" y1="15" x2="12" y2="21"></line>
+              <polyline points="8 17 12 21 16 17"></polyline>
+            </svg>
+          </button>
           <button class="view-btn ${this.wordWrap ? 'active' : ''}" @click=${this.toggleWordWrap} title="Toggle word wrap" aria-pressed="${this.wordWrap ? 'true' : 'false'}" aria-label=${msg('Toggle word wrap')}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="3" y1="6" x2="21" y2="6"></line>
