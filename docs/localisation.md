@@ -16,6 +16,7 @@ call site is here, and nothing else in `src/` has one.
 
 - `src/app-shell.ts` — repository view tabs and headings, the Settings and About modal titles, the update confirmation dialog, and the terminal panel resize handle's accessible labels.
 - `src/components/dialogs/gn-about-dialog.ts` — application description, version label, and update check status and action.
+- `src/components/dialogs/gn-checkout-dirty-dialog.ts` — uncommitted changes decision prompt, remember-choice checkbox, and action buttons when switching branches.
 - `src/components/dialogs/gn-clone-dialog.ts` — the recursive submodule clone option.
 - `src/components/dialogs/gn-account-selector.ts` — the account menu's accessible name.
 - `src/components/panels/gn-blame-view.ts` — the blame context menu's accessible name.

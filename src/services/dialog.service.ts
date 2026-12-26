@@ -178,3 +178,27 @@ export async function showPrompt(title: string, messageText: string, defaultValu
     return null
   }
 }
+
+/**
+ * Show a themed decision dialog when checking out a branch with uncommitted changes.
+ * Returns the chosen action and remember flag, or null if cancelled or unavailable.
+ */
+export async function showCheckoutDirtyDialog(targetBranch: string): Promise<import('../components/dialogs/gn-checkout-dirty-dialog.ts').CheckoutDirtyDialogResult | null> {
+  try {
+    // Lazy-import to avoid circular dependencies; side-effect import registers the element
+    await import('../components/dialogs/gn-checkout-dirty-dialog.ts')
+
+    type CheckoutDirtyDialog = import('../components/dialogs/gn-checkout-dirty-dialog.ts').GnCheckoutDirtyDialog
+
+    let dialog = document.querySelector<CheckoutDirtyDialog>('gn-checkout-dirty-dialog')
+    if (!dialog) {
+      dialog = document.createElement('gn-checkout-dirty-dialog') as CheckoutDirtyDialog
+      document.body.appendChild(dialog)
+      await dialog.updateComplete
+    }
+
+    return await dialog.open(targetBranch)
+  } catch {
+    return null
+  }
+}

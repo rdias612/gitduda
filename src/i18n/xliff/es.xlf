@@ -3459,6 +3459,26 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
   <source>Always stash</source>
   <target>Guardar en stash siempre</target>
 </trans-unit>
+<trans-unit id="s41296f3aef832bc1">
+  <source>Uncommitted Changes</source>
+  <target>Cambios sin confirmar</target>
+</trans-unit>
+<trans-unit id="s2e415a41b15853c3">
+  <source>You have uncommitted changes in the working tree. What would you like to do before switching to "<x id="0" equiv-text="${this.targetBranch}"/>"?</source>
+  <target>Tienes cambios sin confirmar en la copia de trabajo. ¿Qué te gustaría hacer antes de cambiar a "<x id="0" equiv-text="${this.targetBranch}"/>"?</target>
+</trans-unit>
+<trans-unit id="s802166f0020dc0d7">
+  <source>Remember my choice (can be changed in Settings)</source>
+  <target>Recordar mi elección (se puede cambiar en Configuración)</target>
+</trans-unit>
+<trans-unit id="sae199d13b7bec1a2">
+  <source>Stash</source>
+  <target>Guardar en stash</target>
+</trans-unit>
+<trans-unit id="s585dfb304d416806">
+  <source>Bring changes</source>
+  <target>Traer cambios</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

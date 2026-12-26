@@ -3460,6 +3460,26 @@ La suppression de cette clé effacera automatiquement ces références de clé S
   <source>Always stash</source>
   <target>Toujours remiser</target>
 </trans-unit>
+<trans-unit id="s41296f3aef832bc1">
+  <source>Uncommitted Changes</source>
+  <target>Modifications non validées</target>
+</trans-unit>
+<trans-unit id="s2e415a41b15853c3">
+  <source>You have uncommitted changes in the working tree. What would you like to do before switching to "<x id="0" equiv-text="${this.targetBranch}"/>"?</source>
+  <target>Vous avez des modifications non validées dans la copie de travail. Que souhaitez-vous faire avant de basculer vers « <x id="0" equiv-text="${this.targetBranch}"/> » ?</target>
+</trans-unit>
+<trans-unit id="s802166f0020dc0d7">
+  <source>Remember my choice (can be changed in Settings)</source>
+  <target>Mémoriser mon choix (modifiable dans les Paramètres)</target>
+</trans-unit>
+<trans-unit id="sae199d13b7bec1a2">
+  <source>Stash</source>
+  <target>Remiser</target>
+</trans-unit>
+<trans-unit id="s585dfb304d416806">
+  <source>Bring changes</source>
+  <target>Apporter les modifications</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

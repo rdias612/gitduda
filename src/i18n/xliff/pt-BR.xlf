@@ -3459,6 +3459,26 @@ Excluir esta chave limpará automaticamente essas referências de chave SSH dos 
   <source>Always stash</source>
   <target>Sempre fazer stash</target>
 </trans-unit>
+<trans-unit id="s41296f3aef832bc1">
+  <source>Uncommitted Changes</source>
+  <target>Alterações não commitadas</target>
+</trans-unit>
+<trans-unit id="s2e415a41b15853c3">
+  <source>You have uncommitted changes in the working tree. What would you like to do before switching to "<x id="0" equiv-text="${this.targetBranch}"/>"?</source>
+  <target>Você tem alterações não commitadas no working tree. O que gostaria de fazer antes de trocar para "<x id="0" equiv-text="${this.targetBranch}"/>"?</target>
+</trans-unit>
+<trans-unit id="s802166f0020dc0d7">
+  <source>Remember my choice (can be changed in Settings)</source>
+  <target>Lembrar minha escolha (pode ser alterado nas Configurações)</target>
+</trans-unit>
+<trans-unit id="sae199d13b7bec1a2">
+  <source>Stash</source>
+  <target>Fazer stash</target>
+</trans-unit>
+<trans-unit id="s585dfb304d416806">
+  <source>Bring changes</source>
+  <target>Levar mudanças</target>
+</trans-unit>
 </body>
 </file>
 </xliff>
