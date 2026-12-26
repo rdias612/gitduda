@@ -266,6 +266,8 @@ export interface StatusEntry {
   status: FileStatus
   isStaged: boolean
   isConflicted: boolean
+  additions?: number
+  deletions?: number
 }
 
 export type FileStatus = 'new' | 'modified' | 'deleted' | 'renamed' | 'copied' | 'ignored' | 'untracked' | 'typechange' | 'conflicted'

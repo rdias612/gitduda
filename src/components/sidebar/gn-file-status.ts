@@ -296,9 +296,29 @@ export class GnFileStatus extends LitElement {
         user-select: none;
       }
 
+      .file-stats {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex-shrink: 0;
+        font-family: var(--font-family-mono);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      .file-stats .additions {
+        color: var(--graph-stat-additions);
+      }
+
+      .file-stats .deletions {
+        color: var(--graph-stat-deletions);
+      }
+
       .file-actions {
         display: none;
         gap: 2px;
+        flex-shrink: 0;
       }
 
       .file-item:hover .file-actions {
@@ -439,6 +459,7 @@ export class GnFileStatus extends LitElement {
 
       .tree-file-item .file-name {
         flex: 1;
+        min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
       }
@@ -1574,7 +1595,14 @@ export class GnFileStatus extends LitElement {
     if (a.length !== b.length) return false
 
     for (let i = 0; i < a.length; i++) {
-      if (a[i].path !== b[i].path || a[i].status !== b[i].status || a[i].isStaged !== b[i].isStaged || a[i].isConflicted !== b[i].isConflicted) {
+      if (
+        a[i].path !== b[i].path ||
+        a[i].status !== b[i].status ||
+        a[i].isStaged !== b[i].isStaged ||
+        a[i].isConflicted !== b[i].isConflicted ||
+        (a[i].additions ?? 0) !== (b[i].additions ?? 0) ||
+        (a[i].deletions ?? 0) !== (b[i].deletions ?? 0)
+      ) {
         return false
       }
     }
@@ -2353,6 +2381,21 @@ export class GnFileStatus extends LitElement {
     }
   }
 
+  private renderFileStats(file: StatusEntry) {
+    const additions = file.additions ?? 0
+    const deletions = file.deletions ?? 0
+    if (additions <= 0 && deletions <= 0) {
+      return nothing
+    }
+
+    return html`
+      <span class="file-stats">
+        ${additions > 0 ? html`<span class="additions">+${additions}</span>` : nothing}
+        ${deletions > 0 ? html`<span class="deletions">-${deletions}</span>` : nothing}
+      </span>
+    `
+  }
+
   private renderFileItem(file: StatusEntry, staged: boolean, index: number) {
     const isFocused = this.focusedIndex === index
     const isSelected = this.selectedFiles.has(file.path)
@@ -2373,6 +2416,7 @@ export class GnFileStatus extends LitElement {
           <span class="file-name">${name}</span>
           ${dir ? html`<span class="file-dir">${dir}</span>` : nothing} ${isPartial ? html`<span class="partial-badge" title="This file has both staged and unstaged changes">partial</span>` : nothing}
         </span>
+        ${this.renderFileStats(file)}
         <div class="file-actions">
           ${
             staged
@@ -2424,6 +2468,7 @@ export class GnFileStatus extends LitElement {
           ${isPartial ? html`<span class="partial-indicator"></span>` : nothing}
           <span class="file-status ${file.status}">${this.getStatusLabel(file.status)}</span>
           <span class="file-name"><span>${name}</span>${isPartial ? html`<span class="partial-badge">partial</span>` : nothing}</span>
+          ${this.renderFileStats(file)}
           <div class="file-actions">
             ${
               staged
