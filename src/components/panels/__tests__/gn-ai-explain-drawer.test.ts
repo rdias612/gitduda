@@ -250,9 +250,7 @@ describe('gn-ai-explain-drawer', () => {
   it('streams Markdown tokens incrementally by operationId including filePath', async () => {
     deferNextExplain = true
 
-    const el = await fixture<GnAiExplainDrawer>(
-      html` <gn-ai-explain-drawer .repositoryPath=${'/test/repo'} .targetType=${'commit'} .targetId=${'abc1234567890'} .filePath=${'src/auth.ts'} .open=${true}></gn-ai-explain-drawer> `,
-    )
+    const el = await fixture<GnAiExplainDrawer>(html` <gn-ai-explain-drawer .repositoryPath=${'/test/repo'} .targetType=${'commit'} .targetId=${'abc1234567890'} .filePath=${'src/auth.ts'} .open=${true}></gn-ai-explain-drawer> `)
 
     await new Promise(r => setTimeout(r, 10))
     await el.updateComplete

@@ -3429,18 +3429,12 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       const segments = buildFullFileSegments(this.diff.hunks, this.fullFileLines)
       return html`
         <div class="diff-content ${this.wordWrap ? 'word-wrap' : ''} ${this.lineSelectionMode ? 'line-selection-mode' : ''}">
-          ${segments.map(segment =>
-            segment.kind === 'gap' ? html`<div class="full-file-gap">${segment.lines.map(gapLine => this.renderGapLine(gapLine))}</div>` : this.renderHunk(segment.hunk, segment.hunkIndex),
-          )}
+          ${segments.map(segment => (segment.kind === 'gap' ? html`<div class="full-file-gap">${segment.lines.map(gapLine => this.renderGapLine(gapLine))}</div>` : this.renderHunk(segment.hunk, segment.hunkIndex)))}
         </div>
       `
     }
 
-    return html`
-      <div class="diff-content ${this.wordWrap ? 'word-wrap' : ''} ${this.lineSelectionMode ? 'line-selection-mode' : ''}">
-        ${this.diff.hunks.map((hunk, i) => this.renderHunk(hunk, i))}
-      </div>
-    `
+    return html` <div class="diff-content ${this.wordWrap ? 'word-wrap' : ''} ${this.lineSelectionMode ? 'line-selection-mode' : ''}">${this.diff.hunks.map((hunk, i) => this.renderHunk(hunk, i))}</div> `
   }
 
   private renderContextMenu() {

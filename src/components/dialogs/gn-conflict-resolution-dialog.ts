@@ -999,12 +999,7 @@ export class GnConflictResolutionDialog extends LitElement {
     }
 
     if (eligible.length === 0) {
-      showToast(
-        skippedCount > 0
-          ? `No text conflicts to resolve with AI; ${skippedCount} non-text conflict${skippedCount === 1 ? '' : 's'} require${skippedCount === 1 ? 's' : ''} manual resolution`
-          : 'No unresolved text conflicts remaining',
-        'info',
-      )
+      showToast(skippedCount > 0 ? `No text conflicts to resolve with AI; ${skippedCount} non-text conflict${skippedCount === 1 ? '' : 's'} require${skippedCount === 1 ? 's' : ''} manual resolution` : 'No unresolved text conflicts remaining', 'info')
       return
     }
 
@@ -1763,16 +1758,7 @@ export class GnConflictResolutionDialog extends LitElement {
   render() {
     if (!this.open) return nothing
 
-    const otherActionBusy =
-      this.loading ||
-      this.loadFailed ||
-      this.aborting ||
-      this.continuing ||
-      this.skipping ||
-      this.launchingExternalTool !== null ||
-      this.editorToolActive ||
-      this.editorResolveDepth > 0 ||
-      this.showAbortConfirm
+    const otherActionBusy = this.loading || this.loadFailed || this.aborting || this.continuing || this.skipping || this.launchingExternalTool !== null || this.editorToolActive || this.editorResolveDepth > 0 || this.showAbortConfirm
     const hasEligibleTextConflicts = this.pendingTextConflicts.length > 0
     const resolveAllTooltip = !this.aiAvailable
       ? this.aiBlockedReason || 'No AI provider configured — click Configure AI'
@@ -1791,29 +1777,17 @@ export class GnConflictResolutionDialog extends LitElement {
             <div class="header-subtitle">${this.resolvedCount} of ${this.totalCount} file${this.totalCount === 1 ? '' : 's'} resolved${this.repositoryName ? ` · ${this.repositoryName}` : ''}</div>
           </div>
           <div class="header-actions">
-            ${
-              !this.aiAvailable && !this.aiBlockedReason
-                ? html`<button class="btn-link" data-testid="ai-configure-btn" @click=${this.handleOpenAiSettings}>Configure AI</button>`
-                : nothing
-            }
+            ${!this.aiAvailable && !this.aiBlockedReason ? html`<button class="btn-link" data-testid="ai-configure-btn" @click=${this.handleOpenAiSettings}>Configure AI</button>` : nothing}
             ${
               this.aiBatchResolving
                 ? html`
-                    <button class="header-action-btn btn-ai" data-testid="ai-resolve-all-files-btn" disabled title="Resolving conflicts with AI...">
-                      Resolving ${this.aiBatchCurrent}/${this.aiBatchTotal}...
-                    </button>
+                    <button class="header-action-btn btn-ai" data-testid="ai-resolve-all-files-btn" disabled title="Resolving conflicts with AI...">Resolving ${this.aiBatchCurrent}/${this.aiBatchTotal}...</button>
                     <button class="header-action-btn btn-stop" data-testid="ai-resolve-all-files-stop-btn" @click=${this.handleStopAiBatch} ?disabled=${this.aiBatchStopping} title="Stop AI batch resolution">
                       ${this.aiBatchStopping ? 'Stopping...' : 'Stop'}
                     </button>
                   `
                 : html`
-                    <button
-                      class="header-action-btn btn-ai"
-                      data-testid="ai-resolve-all-files-btn"
-                      @click=${this.handleResolveAllWithAi}
-                      ?disabled=${!this.aiAvailable || !hasEligibleTextConflicts || otherActionBusy}
-                      title=${resolveAllTooltip}
-                    >
+                    <button class="header-action-btn btn-ai" data-testid="ai-resolve-all-files-btn" @click=${this.handleResolveAllWithAi} ?disabled=${!this.aiAvailable || !hasEligibleTextConflicts || otherActionBusy} title=${resolveAllTooltip}>
                       Resolve All with AI
                     </button>
                   `

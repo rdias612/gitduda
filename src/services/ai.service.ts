@@ -734,15 +734,7 @@ export async function explainConflict(filePath: string, oursContent: string, the
  * Stream a plain-language conflict explanation using AI, emitting `ai-conflict-token`
  * events and resolving with the final `ConflictExplanation`.
  */
-export async function explainConflictStream(
-  filePath: string,
-  oursContent: string,
-  theirsContent: string,
-  baseContent?: string,
-  ourRef?: string,
-  theirRef?: string,
-  operationId?: string,
-): Promise<CommandResult<ConflictExplanation>> {
+export async function explainConflictStream(filePath: string, oursContent: string, theirsContent: string, baseContent?: string, ourRef?: string, theirRef?: string, operationId?: string): Promise<CommandResult<ConflictExplanation>> {
   const blocked = await checkAiNetworkAllowed<ConflictExplanation>()
   if (blocked) return blocked
   return invokeCommand<ConflictExplanation>('explain_conflict_stream', {

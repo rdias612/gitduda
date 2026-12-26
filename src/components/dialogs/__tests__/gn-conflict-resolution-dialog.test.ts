@@ -3157,11 +3157,7 @@ describe('gn-conflict-resolution-dialog', () => {
     it('batch resolves 2 text files, skips 1 binary file, shows summary toast, and does not call commit_merge', async () => {
       aiAvailable = true
       aiUnavailable = null
-      const conflicts: ConflictFile[] = [
-        makeConflict('src/a.ts'),
-        { ...makeConflict('assets/logo.png'), isBinary: true },
-        makeConflict('src/b.ts'),
-      ]
+      const conflicts: ConflictFile[] = [makeConflict('src/a.ts'), { ...makeConflict('assets/logo.png'), isBinary: true }, makeConflict('src/b.ts')]
 
       const el = await openDialog(conflicts)
       const internal = el as unknown as { aiBatchResolving: boolean; resolvedFiles: Set<string> }
@@ -3177,7 +3173,10 @@ describe('gn-conflict-resolution-dialog', () => {
       expect(internal.resolvedFiles.has('src/a.ts')).to.be.true
       expect(internal.resolvedFiles.has('src/b.ts')).to.be.true
       expect(internal.resolvedFiles.has('assets/logo.png')).to.be.false
-      expect(invokeHistory.some(h => h.command === 'commit_merge'), 'must NOT trigger Complete Merge').to.be.false
+      expect(
+        invokeHistory.some(h => h.command === 'commit_merge'),
+        'must NOT trigger Complete Merge',
+      ).to.be.false
       expect(el.open).to.be.true
 
       const summaryToast = uiStore.getState().toasts.find(t => t.type === 'warning' && t.message.includes('Resolved 2 files with AI') && t.message.includes('skipped 1 non-text conflict'))

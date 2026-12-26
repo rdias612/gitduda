@@ -2818,13 +2818,25 @@ mod tests {
                 .unwrap_or_else(|| panic!("missing untracked entry {p}"))
         };
 
-        assert_eq!((find("with_lf.txt").additions, find("with_lf.txt").deletions), (2, 0));
         assert_eq!(
-            (find("no_trailing_lf.txt").additions, find("no_trailing_lf.txt").deletions),
+            (find("with_lf.txt").additions, find("with_lf.txt").deletions),
             (2, 0)
         );
-        assert_eq!((find("crlf.txt").additions, find("crlf.txt").deletions), (2, 0));
-        assert_eq!((find("empty.txt").additions, find("empty.txt").deletions), (0, 0));
+        assert_eq!(
+            (
+                find("no_trailing_lf.txt").additions,
+                find("no_trailing_lf.txt").deletions
+            ),
+            (2, 0)
+        );
+        assert_eq!(
+            (find("crlf.txt").additions, find("crlf.txt").deletions),
+            (2, 0)
+        );
+        assert_eq!(
+            (find("empty.txt").additions, find("empty.txt").deletions),
+            (0, 0)
+        );
     }
 
     #[tokio::test]
@@ -2835,8 +2847,11 @@ mod tests {
         repo.create_commit("add bin", &[]);
 
         // Staged binary change
-        std::fs::write(repo.path.join("staged.bin"), [0x89u8, 0x50, 0x4E, 0x47, 0x00, 0x01])
-            .unwrap();
+        std::fs::write(
+            repo.path.join("staged.bin"),
+            [0x89u8, 0x50, 0x4E, 0x47, 0x00, 0x01],
+        )
+        .unwrap();
         repo.stage_file("staged.bin");
 
         // Unstaged binary change

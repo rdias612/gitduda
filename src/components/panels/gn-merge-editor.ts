@@ -2653,11 +2653,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
                   `
                 : nothing
             }
-            ${
-              isSuggesting
-                ? html`<button class="btn btn-stop conflict-pick-btn" type="button" data-testid="ai-conflict-stop-btn" @click=${this.handleStopAiSuggestion}>Stop</button>`
-                : nothing
-            }
+            ${isSuggesting ? html`<button class="btn btn-stop conflict-pick-btn" type="button" data-testid="ai-conflict-stop-btn" @click=${this.handleStopAiSuggestion}>Stop</button>` : nothing}
           </div>
         </div>
         ${isSuggesting && this.aiStreamBuffer ? html`<pre class="ai-stream-preview" data-testid="ai-conflict-stream-preview">${this.aiStreamBuffer}</pre>` : nothing}
@@ -2889,16 +2885,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         <div class="toolbar-actions">
           ${
             this.hasMergeTool
-              ? html`
-                  <button
-                    class="btn"
-                    @click=${this.handleOpenExternalMergeTool}
-                    ?disabled=${this.actionsBlocked}
-                    title="Open in external merge tool"
-                  >
-                    ${this.launchingExternalTool ? 'Waiting for tool...' : 'External Tool'}
-                  </button>
-                `
+              ? html` <button class="btn" @click=${this.handleOpenExternalMergeTool} ?disabled=${this.actionsBlocked} title="Open in external merge tool">${this.launchingExternalTool ? 'Waiting for tool...' : 'External Tool'}</button> `
               : nothing
           }
           <button class="btn" @click=${this.handleReload} ?disabled=${this.actionsBlocked} title="Reload the file from disk, discarding resolutions made here">Reload</button>

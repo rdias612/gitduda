@@ -2336,7 +2336,10 @@ describe('gn-diff-view', () => {
         const patchLines = String(payload.patch ?? '').split('\n')
         expect(patchLines).to.include('-old4')
         expect(patchLines).to.include('+new4')
-        expect(patchLines.filter(line => line.includes('gap')), 'no padding line leaks into the patch').to.deep.equal([])
+        expect(
+          patchLines.filter(line => line.includes('gap')),
+          'no padding line leaks into the patch',
+        ).to.deep.equal([])
         expect(patchLines.some(line => line.startsWith('@@ -3,3 +3,3 @@'))).to.be.true
       })
 

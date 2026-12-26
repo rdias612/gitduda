@@ -3307,14 +3307,10 @@ mod tests {
         repo.create_commit("base", &[("notes.txt", "line1\nline2\n")]);
         repo.create_file("notes.txt", "line1\r\nline2\r\nline3\r\n");
 
-        let lines = get_diff_file_content(
-            repo.path_str(),
-            "notes.txt".to_string(),
-            Some(false),
-            None,
-        )
-        .await
-        .unwrap();
+        let lines =
+            get_diff_file_content(repo.path_str(), "notes.txt".to_string(), Some(false), None)
+                .await
+                .unwrap();
 
         assert_eq!(lines, vec!["line1", "line2", "line3"]);
     }
@@ -3327,14 +3323,10 @@ mod tests {
         repo.stage_file("notes.txt");
         repo.create_file("notes.txt", "worktree-only\n");
 
-        let lines = get_diff_file_content(
-            repo.path_str(),
-            "notes.txt".to_string(),
-            Some(true),
-            None,
-        )
-        .await
-        .unwrap();
+        let lines =
+            get_diff_file_content(repo.path_str(), "notes.txt".to_string(), Some(true), None)
+                .await
+                .unwrap();
 
         assert_eq!(lines, vec!["staged-1", "staged-2"]);
     }
@@ -3370,14 +3362,10 @@ mod tests {
         )
         .await
         .unwrap();
-        let staged = get_diff_file_content(
-            repo.path_str(),
-            "missing.txt".to_string(),
-            Some(true),
-            None,
-        )
-        .await
-        .unwrap();
+        let staged =
+            get_diff_file_content(repo.path_str(), "missing.txt".to_string(), Some(true), None)
+                .await
+                .unwrap();
         let from_commit = get_diff_file_content(
             repo.path_str(),
             "missing.txt".to_string(),

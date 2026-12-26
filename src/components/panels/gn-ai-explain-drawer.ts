@@ -482,11 +482,7 @@ export class GnAiExplainDrawer extends LitElement {
           </div>
 
           <div class="header-actions">
-            ${
-              this.loading
-                ? html`<button class="action-btn stop-btn" type="button" title="Stop generation" data-testid="stop-btn" @click=${this.handleStopGeneration}>Stop</button>`
-                : nothing
-            }
+            ${this.loading ? html`<button class="action-btn stop-btn" type="button" title="Stop generation" data-testid="stop-btn" @click=${this.handleStopGeneration}>Stop</button>` : nothing}
             <button class="action-btn" type="button" title="Regenerate explanation" data-testid="regenerate-btn" ?disabled=${this.loading} @click=${this.handleRegenerate}>Regenerate</button>
             <button class="action-btn" type="button" title="Copy explanation as Markdown" data-testid="copy-markdown-btn" ?disabled=${this.loading || !exp} @click=${this.handleCopyMarkdown}>Copy Markdown</button>
             <button class="action-btn" type="button" title="Close explanation" aria-label="Close explanation" data-testid="close-explain-btn" @click=${this.handleClose}>Close</button>

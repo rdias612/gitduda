@@ -4309,8 +4309,14 @@ describe('gn-merge-editor', () => {
       expect(outcome.status).to.equal('failed')
       expect(outcome.reason).to.include('provider failure')
       expect(streamCalls).to.equal(2)
-      expect(invokeHistory.some(h => h.command === 'read_file_content'), 'reloaded from disk').to.be.true
-      expect(invokeHistory.some(h => h.command === 'resolve_conflict'), 'must not stage').to.be.false
+      expect(
+        invokeHistory.some(h => h.command === 'read_file_content'),
+        'reloaded from disk',
+      ).to.be.true
+      expect(
+        invokeHistory.some(h => h.command === 'resolve_conflict'),
+        'must not stage',
+      ).to.be.false
       expect(internalOf(el).segments.filter(s => s.type === 'conflict').length).to.equal(2)
     })
 
@@ -4337,8 +4343,14 @@ describe('gn-merge-editor', () => {
       const outcome = await el.resolveFileWithAiAndStage()
       expect(outcome.status).to.equal('failed')
       expect(outcome.reason).to.include('conflict markers')
-      expect(invokeHistory.some(h => h.command === 'read_file_content'), 'reloaded from disk').to.be.true
-      expect(invokeHistory.some(h => h.command === 'resolve_conflict'), 'must not stage').to.be.false
+      expect(
+        invokeHistory.some(h => h.command === 'read_file_content'),
+        'reloaded from disk',
+      ).to.be.true
+      expect(
+        invokeHistory.some(h => h.command === 'resolve_conflict'),
+        'must not stage',
+      ).to.be.false
       expect(internalOf(el).segments.filter(s => s.type === 'conflict').length).to.equal(2)
     })
 
@@ -4378,8 +4390,14 @@ describe('gn-merge-editor', () => {
 
         const outcome = await el.resolveFileWithAiAndStage()
         expect(outcome, tc.name).to.deep.equal({ status: 'skipped' })
-        expect(invokeHistory.some(h => h.command === 'suggest_conflict_resolution_stream' || h.command === 'suggest_conflict_resolution'), `${tc.name}: AI not invoked`).to.be.false
-        expect(invokeHistory.some(h => h.command === 'resolve_conflict'), `${tc.name}: resolve_conflict not invoked`).to.be.false
+        expect(
+          invokeHistory.some(h => h.command === 'suggest_conflict_resolution_stream' || h.command === 'suggest_conflict_resolution'),
+          `${tc.name}: AI not invoked`,
+        ).to.be.false
+        expect(
+          invokeHistory.some(h => h.command === 'resolve_conflict'),
+          `${tc.name}: resolve_conflict not invoked`,
+        ).to.be.false
       }
     })
 

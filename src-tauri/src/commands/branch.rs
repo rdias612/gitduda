@@ -2701,13 +2701,9 @@ mod tests {
         std::fs::write(test_repo.path.join("a.txt"), "MY PRECIOUS EDIT\n").unwrap();
         let head_before = test_repo.head_oid();
 
-        let result = checkout_with_autostash(
-            test_repo.path_str(),
-            "feat".to_string(),
-            Some(true),
-            None,
-        )
-        .await;
+        let result =
+            checkout_with_autostash(test_repo.path_str(), "feat".to_string(), Some(true), None)
+                .await;
 
         assert!(
             result.is_err(),
@@ -2740,13 +2736,8 @@ mod tests {
         let repo = TestRepo::with_initial_commit();
         repo.create_branch("feature");
 
-        let result = checkout_with_autostash(
-            repo.path_str(),
-            "feature".to_string(),
-            Some(true),
-            None,
-        )
-        .await;
+        let result =
+            checkout_with_autostash(repo.path_str(), "feature".to_string(), Some(true), None).await;
         assert!(result.is_ok());
         let data = result.unwrap();
         assert!(data.success);
@@ -2980,13 +2971,8 @@ mod tests {
         repo.create_file("README.md", "modified content");
         repo.stage_file("README.md");
 
-        let result = checkout_with_autostash(
-            repo.path_str(),
-            "feature".to_string(),
-            Some(true),
-            None,
-        )
-        .await;
+        let result =
+            checkout_with_autostash(repo.path_str(), "feature".to_string(), Some(true), None).await;
         assert!(result.is_ok());
         let data = result.unwrap();
         assert!(data.success);
@@ -3002,13 +2988,9 @@ mod tests {
         let repo = TestRepo::with_initial_commit();
         repo.create_branch("feature");
 
-        let result = checkout_with_autostash(
-            repo.path_str(),
-            "feature".to_string(),
-            Some(false),
-            None,
-        )
-        .await;
+        let result =
+            checkout_with_autostash(repo.path_str(), "feature".to_string(), Some(false), None)
+                .await;
         assert!(result.is_ok());
         let data = result.unwrap();
         assert!(data.success);
@@ -3028,13 +3010,9 @@ mod tests {
         repo.create_branch("feature");
         repo.create_file("README.md", "modified content");
 
-        let result = checkout_with_autostash(
-            repo.path_str(),
-            "feature".to_string(),
-            Some(false),
-            None,
-        )
-        .await;
+        let result =
+            checkout_with_autostash(repo.path_str(), "feature".to_string(), Some(false), None)
+                .await;
 
         if let Ok(data) = result {
             assert!(
@@ -3066,13 +3044,9 @@ mod tests {
     async fn test_checkout_with_autostash_nonexistent_ref_fails() {
         let repo = TestRepo::with_initial_commit();
 
-        let result = checkout_with_autostash(
-            repo.path_str(),
-            "nonexistent".to_string(),
-            Some(true),
-            None,
-        )
-        .await;
+        let result =
+            checkout_with_autostash(repo.path_str(), "nonexistent".to_string(), Some(true), None)
+                .await;
         assert!(result.is_err());
         // Should still be on original branch
         assert_eq!(repo.current_branch(), "main");
@@ -3173,13 +3147,8 @@ mod tests {
         let repo = TestRepo::with_initial_commit();
         repo.create_branch("feature");
 
-        let result = checkout_with_autostash(
-            repo.path_str(),
-            "feature".to_string(),
-            Some(true),
-            None,
-        )
-        .await;
+        let result =
+            checkout_with_autostash(repo.path_str(), "feature".to_string(), Some(true), None).await;
         assert!(result.is_ok());
 
         let branches = get_branches(repo.path_str()).await.unwrap();
@@ -3538,13 +3507,9 @@ mod tests {
         let repo = TestRepo::with_initial_commit();
         repo.create_file("README.md", "# modified content");
 
-        let result = checkout_with_autostash(
-            repo.path_str(),
-            "no-such-ref".to_string(),
-            Some(true),
-            None,
-        )
-        .await;
+        let result =
+            checkout_with_autostash(repo.path_str(), "no-such-ref".to_string(), Some(true), None)
+                .await;
         let err = result.expect_err("checkout of a nonexistent ref must fail");
         let msg = err.to_string();
         assert!(
@@ -3640,14 +3605,10 @@ mod tests {
         let repo = TestRepo::with_initial_commit();
         setup_autostash_conflict(&repo, false);
 
-        let result = checkout_with_autostash(
-            repo.path_str(),
-            "feature".to_string(),
-            Some(true),
-            None,
-        )
-        .await
-        .expect("checkout_with_autostash should not hard-error");
+        let result =
+            checkout_with_autostash(repo.path_str(), "feature".to_string(), Some(true), None)
+                .await
+                .expect("checkout_with_autostash should not hard-error");
 
         assert!(result.success);
         assert!(result.stashed);
@@ -3702,14 +3663,10 @@ mod tests {
         repo.stage_file("shared.txt");
         repo.create_file("shared.txt", working_ver);
 
-        let result = checkout_with_autostash(
-            repo.path_str(),
-            "feature".to_string(),
-            Some(true),
-            None,
-        )
-        .await
-        .expect("checkout_with_autostash should not hard-error");
+        let result =
+            checkout_with_autostash(repo.path_str(), "feature".to_string(), Some(true), None)
+                .await
+                .expect("checkout_with_autostash should not hard-error");
 
         assert!(result.success);
         assert!(result.stashed);
@@ -3757,14 +3714,10 @@ mod tests {
         let repo = TestRepo::with_initial_commit();
         setup_autostash_conflict(&repo, true);
 
-        let result = checkout_with_autostash(
-            repo.path_str(),
-            "feature".to_string(),
-            Some(true),
-            None,
-        )
-        .await
-        .expect("checkout_with_autostash should not hard-error");
+        let result =
+            checkout_with_autostash(repo.path_str(), "feature".to_string(), Some(true), None)
+                .await
+                .expect("checkout_with_autostash should not hard-error");
 
         assert!(result.success);
         assert!(result.stashed);
