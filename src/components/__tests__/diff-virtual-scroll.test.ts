@@ -1,5 +1,5 @@
 import { expect } from '@open-wc/testing'
-import { DIFF_LINE_HEIGHT, DiffVirtualScrollManager } from '../panels/diff-virtual-scroll.ts'
+import { DIFF_LINE_HEIGHT, DiffVirtualScrollManager, LARGE_DIFF_THRESHOLD } from '../panels/diff-virtual-scroll.ts'
 
 // Mock Tauri API before importing any modules that use it
 const mockInvoke = (_command: string): Promise<unknown> => {
@@ -24,12 +24,13 @@ describe('DiffVirtualScrollManager', () => {
     })
 
     it('should not virtualize diffs at threshold boundary', () => {
-      manager.setTotalLines(5000)
+      expect(LARGE_DIFF_THRESHOLD).to.equal(2000)
+      manager.setTotalLines(2000)
       expect(manager.shouldVirtualize()).to.be.false
     })
 
     it('should virtualize diffs above threshold', () => {
-      manager.setTotalLines(5001)
+      manager.setTotalLines(2001)
       expect(manager.shouldVirtualize()).to.be.true
     })
 

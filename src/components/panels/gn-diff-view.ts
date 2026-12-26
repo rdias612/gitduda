@@ -23,6 +23,7 @@ type DiffViewMode = 'unified' | 'split'
 // exceeds this, the backend sets diff.truncated=true and we show a "Load full
 // diff" affordance that re-fetches with no limit.
 const DEFAULT_MAX_DIFF_LINES = 3000
+const CONTENT_VISIBILITY_CHUNK_SIZE = 50
 
 interface DiffSegment {
   text: string
@@ -345,6 +346,16 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       .diff-content {
         flex: 1;
         overflow: auto;
+      }
+
+      .cv-auto {
+        content-visibility: auto;
+        min-width: max-content;
+      }
+
+      .diff-content.word-wrap .cv-auto,
+      .split-container.word-wrap .cv-auto {
+        min-width: 0;
       }
 
       /* Unified view styles */
@@ -1121,6 +1132,11 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
   private virtualScrollManager = new DiffVirtualScrollManager()
   private flatLines: FlatDiffItem[] = []
   private diffScrollTop = 0
+  private virtualViewportHeight = 600
+  private virtualResizeObserver: ResizeObserver | null = null
+  private observedVirtualContainer: HTMLElement | null = null
+  private scrollRafId: number | null = null
+  private pendingScrollTop = 0
   private diffRequestId = 0
   // Reactive: the stage/unstage buttons bind `?disabled` to it, so a second
   // click while a mutation is in flight is visibly refused rather than
@@ -1192,12 +1208,24 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     this.removeEventListener('keydown', this.handleKeydown)
     this.settingsUnsubscribe?.()
     this.settingsUnsubscribe = null
+    if (this.scrollRafId !== null) {
+      cancelAnimationFrame(this.scrollRafId)
+      this.scrollRafId = null
+    }
+    this.virtualResizeObserver?.disconnect()
+    this.virtualResizeObserver = null
+    this.observedVirtualContainer = null
   }
 
   willUpdate(changedProperties: Map<string, unknown>): void {
     if (changedProperties.has('diff') || changedProperties.has('fullFileLines') || changedProperties.has('showEntireFile')) {
       this.buildFlatLines()
       if (changedProperties.has('diff')) {
+        if (this.scrollRafId !== null) {
+          cancelAnimationFrame(this.scrollRafId)
+          this.scrollRafId = null
+        }
+        this.pendingScrollTop = 0
         this.diffScrollTop = 0
       }
     }
@@ -1216,6 +1244,33 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
   }
 
   async updated(changedProperties: Map<string, unknown>): Promise<void> {
+    const virtualContainer = this.shadowRoot?.querySelector<HTMLElement>('.diff-virtualized-container') ?? null
+    if (virtualContainer) {
+      if (virtualContainer !== this.observedVirtualContainer) {
+        this.virtualResizeObserver?.disconnect()
+        this.observedVirtualContainer = virtualContainer
+        const measuredHeight = virtualContainer.clientHeight || 600
+        if (measuredHeight !== this.virtualViewportHeight) {
+          this.virtualViewportHeight = measuredHeight
+          this.requestUpdate()
+        }
+        if (typeof ResizeObserver !== 'undefined') {
+          this.virtualResizeObserver = new ResizeObserver(entries => {
+            const height = Math.round(entries[0]?.contentRect.height ?? virtualContainer.clientHeight) || 600
+            if (height !== this.virtualViewportHeight) {
+              this.virtualViewportHeight = height
+              this.requestUpdate()
+            }
+          })
+          this.virtualResizeObserver.observe(virtualContainer)
+        }
+      }
+    } else if (this.virtualResizeObserver || this.observedVirtualContainer) {
+      this.virtualResizeObserver?.disconnect()
+      this.virtualResizeObserver = null
+      this.observedVirtualContainer = null
+    }
+
     if (changedProperties.has('contextMenu') && this.contextMenu.visible) {
       const menu = this.renderRoot.querySelector<HTMLElement>('.context-menu')
       if (menu) positionContextMenu(menu, this.contextMenu.x, this.contextMenu.y)
@@ -2585,7 +2640,23 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     this.scrollToHunk(this.currentHunkIndex)
   }
 
+  private get shouldUseVirtualScroll(): boolean {
+    return this.viewMode === 'unified' && !this.wordWrap && this.virtualScrollManager.shouldVirtualize()
+  }
+
   private scrollToHunk(index: number): void {
+    if (this.shouldUseVirtualScroll) {
+      const container = this.shadowRoot?.querySelector<HTMLElement>('.diff-virtualized-container')
+      const flatIndex = this.flatLines.findIndex(item => item.type === 'hunk-header' && item.hunkIndex === index)
+      if (container && flatIndex !== -1) {
+        const targetTop = flatIndex * DIFF_LINE_HEIGHT
+        container.scrollTop = targetTop
+        this.diffScrollTop = targetTop
+        this.requestUpdate()
+      }
+      return
+    }
+
     const container = this.shadowRoot?.querySelector('.diff-content') ?? this.shadowRoot?.querySelector('.split-container')
     if (!container) return
 
@@ -2909,8 +2980,14 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
 
   private handleDiffScroll(e: Event): void {
     const target = e.target as HTMLElement
-    this.diffScrollTop = target.scrollTop
-    this.requestUpdate()
+    this.pendingScrollTop = target.scrollTop
+    if (this.scrollRafId === null) {
+      this.scrollRafId = requestAnimationFrame(() => {
+        this.scrollRafId = null
+        this.diffScrollTop = this.pendingScrollTop
+        this.requestUpdate()
+      })
+    }
   }
 
   private async handleLoadFullDiff(): Promise<void> {
@@ -2928,7 +3005,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     const contentHeight = this.virtualScrollManager.getContentHeight()
     const range: VisibleRange = this.virtualScrollManager.getVisibleRange({
       scrollTop: this.diffScrollTop,
-      clientHeight: 600,
+      clientHeight: this.virtualViewportHeight,
     })
 
     const visibleItems = this.flatLines.slice(range.startLine, range.endLine + 1)
@@ -3135,10 +3212,11 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     `
   }
 
-  private renderHunk(hunk: DiffHunk, hunkIndex: number) {
+  private renderHunk(hunk: DiffHunk, hunkIndex: number, isFirstBlock = hunkIndex === 0) {
     // Only show stage/unstage button for working directory diffs (not commit diffs)
     const showStageButton = this.file !== null && !this.commitFile
     const isActive = this.currentHunkIndex === hunkIndex
+    const isOffscreenCandidate = !isFirstBlock
 
     // Find whitespace-only pairs for this hunk
     const wsPairs = findWhitespaceOnlyPairs(hunk.lines)
@@ -3184,7 +3262,10 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     }
 
     return html`
-      <div class="hunk ${isActive ? 'active' : ''} ${hunkIndex === this.contextMenuHunkIndex ? 'context-target' : ''}">
+      <div
+        class="hunk ${isOffscreenCandidate ? 'cv-auto' : ''} ${isActive ? 'active' : ''} ${hunkIndex === this.contextMenuHunkIndex ? 'context-target' : ''}"
+        style=${isOffscreenCandidate ? `contain-intrinsic-block-size: auto ${hunk.lines.length * DIFF_LINE_HEIGHT}px` : nothing}
+      >
         ${
           hunkIndex > 0
             ? html`
@@ -3447,6 +3528,20 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       }
     }
 
+    const renderSplitChunks = (side: 'left' | 'right', highlighted: Array<string | undefined>): TemplateResult[] => {
+      const chunks: TemplateResult[] = []
+      for (let offset = 0; offset < splitLines.length; offset += CONTENT_VISIBILITY_CHUNK_SIZE) {
+        const chunk = splitLines.slice(offset, offset + CONTENT_VISIBILITY_CHUNK_SIZE)
+        const renderedCells = chunk.map((sl, i) => this.renderSplitLineCell(sl, side, highlighted[offset + i]))
+        if (offset === 0) {
+          chunks.push(html`${renderedCells}`)
+        } else {
+          chunks.push(html`<div class="diff-chunk cv-auto" style="contain-intrinsic-block-size: auto ${chunk.length * DIFF_LINE_HEIGHT}px">${renderedCells}</div>`)
+        }
+      }
+      return chunks
+    }
+
     return html`
       <div
         class="split-container ${this.wordWrap ? 'word-wrap' : ''} ${this.lineSelectionMode ? 'line-selection-mode' : ''}"
@@ -3456,11 +3551,11 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       >
         <div class="split-pane">
           <div class="split-pane-header">Original</div>
-          ${splitLines.map((sl, idx) => this.renderSplitLineCell(sl, 'left', leftHighlighted[idx]))}
+          ${renderSplitChunks('left', leftHighlighted)}
         </div>
         <div class="split-pane">
           <div class="split-pane-header">Modified</div>
-          ${splitLines.map((sl, idx) => this.renderSplitLineCell(sl, 'right', rightHighlighted[idx]))}
+          ${renderSplitChunks('right', rightHighlighted)}
         </div>
       </div>
     `
@@ -3520,7 +3615,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     if (!this.diff) return nothing
 
     // Use virtualized rendering for very large diffs
-    if (this.virtualScrollManager.shouldVirtualize()) {
+    if (this.shouldUseVirtualScroll) {
       return this.renderVirtualizedUnifiedView()
     }
 
@@ -3534,6 +3629,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
 
     if (this.shouldRenderFullFile && this.fullFileLines) {
       const segments = buildFullFileSegments(this.diff.hunks, this.fullFileLines)
+      let blockIndex = 0
       return html`
         <div
           class="diff-content ${this.wordWrap ? 'word-wrap' : ''} ${this.lineSelectionMode ? 'line-selection-mode' : ''}"
@@ -3544,9 +3640,23 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
           ${segments.map(segment => {
             if (segment.kind === 'gap') {
               const gapHtml = this.highlightLinesBatch(segment.lines.map(l => l.content))
-              return html`<div class="full-file-gap">${segment.lines.map((gapLine, idx) => this.renderGapLine(gapLine, gapHtml[idx]))}</div>`
+              const chunks: TemplateResult[] = []
+              for (let offset = 0; offset < segment.lines.length; offset += CONTENT_VISIBILITY_CHUNK_SIZE) {
+                const chunk = segment.lines.slice(offset, offset + CONTENT_VISIBILITY_CHUNK_SIZE)
+                const isOffscreenCandidate = blockIndex > 0
+                blockIndex++
+                const renderedLines = chunk.map((gapLine, i) => this.renderGapLine(gapLine, gapHtml[offset + i]))
+                chunks.push(
+                  isOffscreenCandidate
+                    ? html`<div class="diff-chunk cv-auto" style="contain-intrinsic-block-size: auto ${chunk.length * DIFF_LINE_HEIGHT}px">${renderedLines}</div>`
+                    : html`<div class="diff-chunk">${renderedLines}</div>`,
+                )
+              }
+              return html`<div class="full-file-gap">${chunks}</div>`
             }
-            return this.renderHunk(segment.hunk, segment.hunkIndex)
+            const isFirstBlock = blockIndex === 0
+            blockIndex++
+            return this.renderHunk(segment.hunk, segment.hunkIndex, isFirstBlock)
           })}
         </div>
       `
@@ -3559,7 +3669,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
         @change=${this.handleDiffChange}
         @contextmenu=${this.handleDiffContextMenu}
       >
-        ${this.diff.hunks.map((hunk, i) => this.renderHunk(hunk, i))}
+        ${this.diff.hunks.map((hunk, i) => this.renderHunk(hunk, i, i === 0))}
       </div>
     `
   }

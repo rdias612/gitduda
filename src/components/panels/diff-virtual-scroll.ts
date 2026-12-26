@@ -15,7 +15,7 @@ export interface VisibleRange {
 
 export const DIFF_LINE_HEIGHT = 20
 const OVERSCAN_LINES = 30
-const LARGE_DIFF_THRESHOLD = 5000
+export const LARGE_DIFF_THRESHOLD = 2000
 
 /**
  * Manager for diff view virtualization

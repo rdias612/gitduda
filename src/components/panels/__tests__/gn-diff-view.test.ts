@@ -7,6 +7,7 @@ import '../gn-diff-view.ts'
 import { settingsStore } from '../../../stores/settings.store.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
 import { releaseRefOp, resetRefOpLocks, tryAcquireRefOp } from '../../../utils/ref-lock.ts'
+import { DIFF_LINE_HEIGHT } from '../diff-virtual-scroll.ts'
 
 /**
  * Unit tests for gn-diff-view component.
@@ -4774,6 +4775,125 @@ describe('gn-diff-view', () => {
 
       // Restore default context lines
       settingsStore.setState({ diffContextLines: 3 })
+    })
+  })
+
+  // ── content-visibility: auto & extreme virtual scroll ─────────────────
+  describe('content-visibility: auto and virtual scroll extreme diffs', () => {
+    function makeMultiHunkDiff(hunkCount: number, linesPerHunk = 4): DiffFile {
+      const hunks: DiffHunk[] = []
+      let lineNo = 1
+      for (let h = 0; h < hunkCount; h++) {
+        const lines: DiffLine[] = []
+        for (let i = 0; i < linesPerHunk; i++) {
+          lines.push(makeDiffLine({ content: `hunk-${h}-line-${i}`, origin: i === 1 ? 'addition' : 'context', oldLineNo: i === 1 ? null : lineNo, newLineNo: lineNo }))
+          lineNo++
+        }
+        hunks.push(
+          makeDiffHunk({
+            header: `@@ -${lineNo - linesPerHunk},${linesPerHunk} +${lineNo - linesPerHunk},${linesPerHunk} @@`,
+            oldStart: lineNo - linesPerHunk,
+            oldLines: linesPerHunk,
+            newStart: lineNo - linesPerHunk,
+            newLines: linesPerHunk,
+            lines,
+          }),
+        )
+        lineNo += 10
+      }
+      return makeDiffFile({ hunks, additions: hunkCount, deletions: 0 })
+    }
+
+    it('applies cv-auto and contain-intrinsic-block-size only to 2nd+ hunks in unified view', async () => {
+      setupDefaultMocks({ diff: makeMultiHunkDiff(3, 5) })
+      const el = await renderDiffView()
+
+      const hunks = el.shadowRoot!.querySelectorAll<HTMLElement>('.diff-content .hunk')
+      expect(hunks.length).to.equal(3)
+
+      // 1st hunk must NEVER have cv-auto
+      expect(hunks[0].classList.contains('cv-auto')).to.be.false
+      expect(hunks[0].getAttribute('style')).to.be.null
+
+      // 2nd and 3rd hunks must have cv-auto + contain-intrinsic-block-size
+      for (let i = 1; i < hunks.length; i++) {
+        expect(hunks[i].classList.contains('cv-auto')).to.be.true
+        expect(hunks[i].getAttribute('style')).to.include(`contain-intrinsic-block-size: auto ${5 * DIFF_LINE_HEIGHT}px`)
+      }
+    })
+
+    it('chunks split view rows into 50-line blocks with cv-auto only on 2nd+ chunks in both panes', async () => {
+      // 120 lines + 1 hunk header = 121 split rows => 3 chunks (50, 50, 21)
+      setupDefaultMocks({ diff: makeMultiHunkDiff(1, 120) })
+      const el = await renderDiffView()
+
+      const splitBtn = Array.from(el.shadowRoot!.querySelectorAll('.view-btn')).find(b => b.getAttribute('title') === 'Split view') as HTMLElement
+      splitBtn.click()
+      await el.updateComplete
+
+      const panes = el.shadowRoot!.querySelectorAll<HTMLElement>('.split-pane')
+      expect(panes.length).to.equal(2)
+
+      for (const pane of panes) {
+        // First chunk rows are rendered directly without cv-auto
+        const cvChunks = pane.querySelectorAll<HTMLElement>('.diff-chunk.cv-auto')
+        expect(cvChunks.length).to.equal(2)
+        expect(cvChunks[0].getAttribute('style')).to.include(`contain-intrinsic-block-size: auto ${50 * DIFF_LINE_HEIGHT}px`)
+        expect(cvChunks[1].getAttribute('style')).to.include(`contain-intrinsic-block-size: auto ${21 * DIFF_LINE_HEIGHT}px`)
+        // First hunk separator / initial lines are outside .cv-auto
+        const firstLine = pane.querySelector<HTMLElement>('.split-line')!
+        expect(firstLine.closest('.cv-auto')).to.be.null
+      }
+    })
+
+    it('virtualizes diffs above 2000 lines when wordWrap is false and falls back to unified with cv-auto when wordWrap is true', async () => {
+      // 2 hunks x 1050 lines = 2102 flat items (> 2000 threshold)
+      setupDefaultMocks({ diff: makeMultiHunkDiff(2, 1050) })
+      const prevWordWrap = settingsStore.getState().wordWrap
+      settingsStore.setState({ wordWrap: false })
+      try {
+        const el = await renderDiffView()
+        expect(el.shadowRoot!.querySelector('.diff-virtualized-container')).to.not.be.null
+        expect(el.shadowRoot!.querySelector('.diff-content')).to.be.null
+
+        // Enabling wordWrap disables virtual scroll and restores unified view with cv-auto on 2nd hunk
+        settingsStore.setState({ wordWrap: true })
+        await el.updateComplete
+
+        expect(el.shadowRoot!.querySelector('.diff-virtualized-container')).to.be.null
+        const diffContent = el.shadowRoot!.querySelector('.diff-content')
+        expect(diffContent).to.not.be.null
+        expect(diffContent!.classList.contains('word-wrap')).to.be.true
+        const hunks = diffContent!.querySelectorAll<HTMLElement>('.hunk')
+        expect(hunks.length).to.equal(2)
+        expect(hunks[0].classList.contains('cv-auto')).to.be.false
+        expect(hunks[1].classList.contains('cv-auto')).to.be.true
+      } finally {
+        settingsStore.setState({ wordWrap: prevWordWrap })
+      }
+    })
+
+    it('scrolls to the target hunk in virtualized mode via scrollToHunk', async () => {
+      // Hunk 0: header (flatIndex 0) + 1050 lines (flatIndex 1..1050)
+      // Hunk 1: header (flatIndex 1051) + 1050 lines
+      setupDefaultMocks({ diff: makeMultiHunkDiff(2, 1050) })
+      const prevWordWrap = settingsStore.getState().wordWrap
+      settingsStore.setState({ wordWrap: false })
+      try {
+        const el = await renderDiffView()
+        const container = el.shadowRoot!.querySelector<HTMLElement>('.diff-virtualized-container')!
+        expect(container).to.not.be.null
+
+        // Navigate to next hunk via ']' keyboard shortcut (triggers goToNextHunk -> scrollToHunk(1))
+        el.dispatchEvent(new KeyboardEvent('keydown', { key: ']', bubbles: true, cancelable: true }))
+        await el.updateComplete
+
+        const expectedTop = 1051 * DIFF_LINE_HEIGHT
+        expect((el as unknown as { diffScrollTop: number }).diffScrollTop).to.equal(expectedTop)
+        expect(container.textContent).to.include('hunk-1-line-0')
+      } finally {
+        settingsStore.setState({ wordWrap: prevWordWrap })
+      }
     })
   })
 })
