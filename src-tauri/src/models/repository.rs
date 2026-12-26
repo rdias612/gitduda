@@ -66,6 +66,10 @@ pub struct StatusEntry {
     pub status: FileStatus,
     pub is_staged: bool,
     pub is_conflicted: bool,
+    #[serde(default)]
+    pub additions: usize,
+    #[serde(default)]
+    pub deletions: usize,
 }
 
 /// File status in the working directory

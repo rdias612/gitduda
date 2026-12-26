@@ -1,7 +1,8 @@
 //! Staging command handlers
 
-use std::io::Write;
-use std::path::Path;
+use std::collections::HashMap;
+use std::io::{BufReader, Read, Write};
+use std::path::{Component, Path};
 use tauri::command;
 
 use super::path_utils::{literal_git_pathspec, validate_path_within_repo};
@@ -47,6 +48,41 @@ pub async fn get_status(path: String) -> Result<Vec<StatusEntry>> {
             }
             if let Some(entry) = unstaged_entry {
                 entries.push(entry);
+            }
+        }
+
+        if !entries.is_empty() {
+            let has_staged = entries.iter().any(|e| e.is_staged && !e.is_conflicted);
+            let has_unstaged_tracked = entries
+                .iter()
+                .any(|e| !e.is_staged && !e.is_conflicted && e.status != FileStatus::Untracked);
+
+            let staged_stats = if has_staged {
+                compute_staged_stats(&repo)
+            } else {
+                HashMap::new()
+            };
+            let unstaged_stats = if has_unstaged_tracked {
+                compute_unstaged_stats(&repo)
+            } else {
+                HashMap::new()
+            };
+            let workdir = repo.workdir();
+
+            for entry in &mut entries {
+                let (additions, deletions) = if entry.is_conflicted {
+                    (0, 0)
+                } else if entry.is_staged {
+                    staged_stats.get(&entry.path).copied().unwrap_or((0, 0))
+                } else if entry.status == FileStatus::Untracked {
+                    workdir
+                        .map(|wd| count_untracked_file_lines(wd, &entry.path))
+                        .unwrap_or((0, 0))
+                } else {
+                    unstaged_stats.get(&entry.path).copied().unwrap_or((0, 0))
+                };
+                entry.additions = additions;
+                entry.deletions = deletions;
             }
         }
 
@@ -277,6 +313,8 @@ fn get_staged_status(status: git2::Status, path: &str) -> Option<StatusEntry> {
             status: FileStatus::Conflicted,
             is_staged: false,
             is_conflicted: true,
+            additions: 0,
+            deletions: 0,
         });
     }
 
@@ -299,6 +337,8 @@ fn get_staged_status(status: git2::Status, path: &str) -> Option<StatusEntry> {
         status: s,
         is_staged: true,
         is_conflicted: false,
+        additions: 0,
+        deletions: 0,
     })
 }
 
@@ -329,7 +369,121 @@ fn get_unstaged_status(status: git2::Status, path: &str) -> Option<StatusEntry> 
         status: s,
         is_staged: false,
         is_conflicted: false,
+        additions: 0,
+        deletions: 0,
     })
+}
+
+fn collect_diff_line_stats(diff: &git2::Diff<'_>) -> HashMap<String, (usize, usize)> {
+    let mut stats = HashMap::new();
+
+    for idx in 0..diff.deltas().len() {
+        let Some(delta) = diff.get_delta(idx) else {
+            continue;
+        };
+        if delta.flags().is_binary() {
+            continue;
+        }
+        let Some(rel_path) = delta
+            .new_file()
+            .path()
+            .or_else(|| delta.old_file().path())
+            .and_then(|p| p.to_str())
+        else {
+            continue;
+        };
+        let Ok(Some(patch)) = git2::Patch::from_diff(diff, idx) else {
+            continue;
+        };
+        if patch.delta().flags().is_binary() {
+            continue;
+        }
+        let Ok((_, additions, deletions)) = patch.line_stats() else {
+            continue;
+        };
+        stats.insert(rel_path.to_string(), (additions, deletions));
+    }
+
+    stats
+}
+
+fn compute_staged_stats(repo: &git2::Repository) -> HashMap<String, (usize, usize)> {
+    let head_tree = repo.head().ok().and_then(|h| h.peel_to_tree().ok());
+    let mut opts = git2::DiffOptions::new();
+    match repo.diff_tree_to_index(head_tree.as_ref(), None, Some(&mut opts)) {
+        Ok(diff) => collect_diff_line_stats(&diff),
+        Err(_) => HashMap::new(),
+    }
+}
+
+fn compute_unstaged_stats(repo: &git2::Repository) -> HashMap<String, (usize, usize)> {
+    let mut opts = git2::DiffOptions::new();
+    opts.include_untracked(false);
+    match repo.diff_index_to_workdir(None, Some(&mut opts)) {
+        Ok(diff) => collect_diff_line_stats(&diff),
+        Err(_) => HashMap::new(),
+    }
+}
+
+fn count_untracked_file_lines(workdir: &Path, rel_path: &str) -> (usize, usize) {
+    const BINARY_SNIFF_BYTES: usize = 8000;
+
+    let rel = Path::new(rel_path);
+    if rel.is_absolute()
+        || rel.components().any(|c| {
+            matches!(
+                c,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
+    {
+        return (0, 0);
+    }
+
+    let full_path = workdir.join(rel);
+    let Ok(meta) = std::fs::symlink_metadata(&full_path) else {
+        return (0, 0);
+    };
+    if !meta.file_type().is_file() {
+        return (0, 0);
+    }
+
+    let Ok(file) = std::fs::File::open(&full_path) else {
+        return (0, 0);
+    };
+
+    let mut reader = BufReader::new(file);
+    let mut buf = [0u8; 8192];
+    let mut total_bytes: usize = 0;
+    let mut newlines: usize = 0;
+    let mut last_byte: Option<u8> = None;
+
+    loop {
+        let n = match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(_) => return (0, 0),
+        };
+        let chunk = &buf[..n];
+
+        if total_bytes < BINARY_SNIFF_BYTES {
+            let sniff_len = (BINARY_SNIFF_BYTES - total_bytes).min(n);
+            if chunk[..sniff_len].contains(&0) {
+                return (0, 0);
+            }
+        }
+
+        total_bytes = total_bytes.saturating_add(n);
+        newlines += chunk.iter().filter(|&&b| b == b'\n').count();
+        last_byte = Some(chunk[n - 1]);
+    }
+
+    let lines = match last_byte {
+        None => 0,
+        Some(b'\n') => newlines,
+        Some(_) => newlines + 1,
+    };
+    (lines, 0)
 }
 
 /// Stage files
@@ -2552,5 +2706,230 @@ mod tests {
             std::fs::read_to_string(repo.path.join("f.txt")).unwrap(),
             "a\r\nB\r\nc\r\nd\r\n"
         );
+    }
+
+    #[tokio::test]
+    async fn test_get_status_line_stats_staged_and_unstaged_mod_add_del() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_commit(
+            "seed",
+            &[
+                ("mod_staged.txt", "a\nb\nc\n"),
+                ("del_staged.txt", "x\ny\n"),
+                ("mod_unstaged.txt", "1\n2\n3\n"),
+                ("del_unstaged.txt", "p\nq\nr\n"),
+            ],
+        );
+
+        // Staged: modified (+2/-1), added (+3/-0), deleted (+0/-2)
+        repo.create_file("mod_staged.txt", "a\nB1\nB2\nc\n");
+        repo.stage_file("mod_staged.txt");
+
+        repo.create_file("add_staged.txt", "n1\nn2\nn3\n");
+        repo.stage_file("add_staged.txt");
+
+        std::fs::remove_file(repo.path.join("del_staged.txt")).unwrap();
+        stage_files(repo.path_str(), vec!["del_staged.txt".to_string()])
+            .await
+            .unwrap();
+
+        // Unstaged: modified (+1/-2), deleted (+0/-3)
+        repo.create_file("mod_unstaged.txt", "1\nTWO\n");
+        std::fs::remove_file(repo.path.join("del_unstaged.txt")).unwrap();
+
+        let entries = get_status(repo.path_str()).await.unwrap();
+        let find = |p: &str, staged: bool| {
+            entries
+                .iter()
+                .find(|e| e.path == p && e.is_staged == staged)
+                .unwrap_or_else(|| panic!("missing entry {p} (staged={staged})"))
+        };
+
+        let ms = find("mod_staged.txt", true);
+        assert_eq!((ms.additions, ms.deletions), (2, 1));
+
+        let as_entry = find("add_staged.txt", true);
+        assert_eq!((as_entry.additions, as_entry.deletions), (3, 0));
+
+        let ds = find("del_staged.txt", true);
+        assert_eq!((ds.additions, ds.deletions), (0, 2));
+
+        let mu = find("mod_unstaged.txt", false);
+        assert_eq!((mu.additions, mu.deletions), (1, 2));
+
+        let du = find("del_unstaged.txt", false);
+        assert_eq!((du.additions, du.deletions), (0, 3));
+    }
+
+    #[tokio::test]
+    async fn test_get_status_line_stats_partial_staging() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_commit("base", &[("dual.txt", "l1\nl2\nl3\n")]);
+
+        // Stage +2/-1 relative to HEAD
+        repo.create_file("dual.txt", "l1\nL2a\nL2b\nl3\n");
+        repo.stage_file("dual.txt");
+
+        // Then modify workdir: +1/-2 relative to index
+        repo.create_file("dual.txt", "l1\nL2a\nEND\n");
+
+        let entries = get_status(repo.path_str()).await.unwrap();
+        let staged = entries
+            .iter()
+            .find(|e| e.path == "dual.txt" && e.is_staged)
+            .expect("missing staged entry");
+        let unstaged = entries
+            .iter()
+            .find(|e| e.path == "dual.txt" && !e.is_staged)
+            .expect("missing unstaged entry");
+
+        assert_eq!((staged.additions, staged.deletions), (2, 1));
+        assert_eq!((unstaged.additions, unstaged.deletions), (1, 2));
+    }
+
+    #[tokio::test]
+    async fn test_get_status_line_stats_unborn_head() {
+        let repo = TestRepo::new();
+        repo.create_file("first.txt", "one\ntwo\nthree\n");
+        repo.stage_file("first.txt");
+
+        let entries = get_status(repo.path_str()).await.unwrap();
+        let entry = entries
+            .iter()
+            .find(|e| e.path == "first.txt" && e.is_staged)
+            .expect("missing staged entry on unborn head");
+
+        assert_eq!((entry.additions, entry.deletions), (3, 0));
+    }
+
+    #[tokio::test]
+    async fn test_get_status_line_stats_untracked_text_variants() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_file("with_lf.txt", "a\nb\n");
+        repo.create_file("no_trailing_lf.txt", "a\nb");
+        repo.create_file("crlf.txt", "a\r\nb\r\n");
+        repo.create_file("empty.txt", "");
+
+        let entries = get_status(repo.path_str()).await.unwrap();
+        let find = |p: &str| {
+            entries
+                .iter()
+                .find(|e| e.path == p)
+                .unwrap_or_else(|| panic!("missing untracked entry {p}"))
+        };
+
+        assert_eq!((find("with_lf.txt").additions, find("with_lf.txt").deletions), (2, 0));
+        assert_eq!(
+            (find("no_trailing_lf.txt").additions, find("no_trailing_lf.txt").deletions),
+            (2, 0)
+        );
+        assert_eq!((find("crlf.txt").additions, find("crlf.txt").deletions), (2, 0));
+        assert_eq!((find("empty.txt").additions, find("empty.txt").deletions), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn test_get_status_line_stats_binary_files_return_zero() {
+        let repo = TestRepo::with_initial_commit();
+        std::fs::write(repo.path.join("tracked.bin"), [0u8, 1, 2, 3]).unwrap();
+        repo.stage_file("tracked.bin");
+        repo.create_commit("add bin", &[]);
+
+        // Staged binary change
+        std::fs::write(repo.path.join("staged.bin"), [0x89u8, 0x50, 0x4E, 0x47, 0x00, 0x01])
+            .unwrap();
+        repo.stage_file("staged.bin");
+
+        // Unstaged binary change
+        std::fs::write(repo.path.join("tracked.bin"), [0u8, 9, 8, 7, 6]).unwrap();
+
+        // Untracked binary file containing NUL byte
+        std::fs::write(repo.path.join("untracked.bin"), b"abc\x00def\nline2\n").unwrap();
+
+        let entries = get_status(repo.path_str()).await.unwrap();
+        let find = |p: &str| {
+            entries
+                .iter()
+                .find(|e| e.path == p)
+                .unwrap_or_else(|| panic!("missing binary entry {p}"))
+        };
+
+        let staged = find("staged.bin");
+        assert!(staged.is_staged);
+        assert_eq!((staged.additions, staged.deletions), (0, 0));
+
+        let unstaged = find("tracked.bin");
+        assert!(!unstaged.is_staged);
+        assert_eq!((unstaged.additions, unstaged.deletions), (0, 0));
+
+        let untracked = find("untracked.bin");
+        assert_eq!(untracked.status, FileStatus::Untracked);
+        assert_eq!((untracked.additions, untracked.deletions), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn test_get_status_line_stats_conflicted_returns_zero() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_commit("base", &[("conflict.txt", "line1\nline2\n")]);
+
+        let git_repo = repo.repo();
+        let base_oid = git_repo.blob(b"line1\nline2\n").unwrap();
+        let ours_oid = git_repo.blob(b"ours1\nline2\n").unwrap();
+        let theirs_oid = git_repo.blob(b"theirs1\nline2\n").unwrap();
+
+        let make_entry = |id: git2::Oid, stage: u16| git2::IndexEntry {
+            ctime: git2::IndexTime::new(0, 0),
+            mtime: git2::IndexTime::new(0, 0),
+            dev: 0,
+            ino: 0,
+            mode: 0o100644,
+            uid: 0,
+            gid: 0,
+            file_size: 0,
+            id,
+            flags: stage << 12,
+            flags_extended: 0,
+            path: b"conflict.txt".to_vec(),
+        };
+
+        let mut index = git_repo.index().unwrap();
+        index.remove_path(Path::new("conflict.txt")).unwrap();
+        index.add(&make_entry(base_oid, 1)).unwrap();
+        index.add(&make_entry(ours_oid, 2)).unwrap();
+        index.add(&make_entry(theirs_oid, 3)).unwrap();
+        index.write().unwrap();
+
+        repo.create_file(
+            "conflict.txt",
+            "<<<<<<< ours\nours1\n=======\ntheirs1\n>>>>>>> theirs\nline2\n",
+        );
+
+        let entries = get_status(repo.path_str()).await.unwrap();
+        let conflict = entries
+            .iter()
+            .find(|e| e.path == "conflict.txt")
+            .expect("missing conflicted entry");
+
+        assert!(conflict.is_conflicted);
+        assert_eq!((conflict.additions, conflict.deletions), (0, 0));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_get_status_line_stats_untracked_symlink_returns_zero() {
+        let repo = TestRepo::with_initial_commit();
+        let outside = tempfile::tempdir().unwrap();
+        let target = outside.path().join("target.txt");
+        std::fs::write(&target, "line1\nline2\nline3\n").unwrap();
+
+        std::os::unix::fs::symlink(&target, repo.path.join("link.txt")).unwrap();
+
+        let entries = get_status(repo.path_str()).await.unwrap();
+        let link = entries
+            .iter()
+            .find(|e| e.path == "link.txt")
+            .expect("missing untracked symlink entry");
+
+        assert_eq!(link.status, FileStatus::Untracked);
+        assert_eq!((link.additions, link.deletions), (0, 0));
     }
 }
