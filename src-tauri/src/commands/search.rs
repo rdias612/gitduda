@@ -2,11 +2,18 @@
 //! Search in files, diffs, commits, and commit messages
 
 use std::collections::HashMap;
-use std::io::BufRead;
-use std::process::Command;
+use std::io::{BufRead, BufReader, Read};
+use std::process::{Command, Stdio};
 use tauri::command;
 
 use crate::error::{GitdudaError, Result};
+
+/// Maximum stdout bytes read from streaming `git grep` / `git diff` searches (16 MiB).
+const MAX_SEARCH_STDOUT_BYTES: usize = 16 * 1024 * 1024;
+/// Maximum number of matches returned by `search_in_diff`.
+const MAX_DIFF_SEARCH_RESULTS: usize = 2_000;
+/// Maximum stderr bytes drained concurrently from search child processes.
+const MAX_SEARCH_STDERR_BYTES: u64 = 64 * 1024;
 
 /// A single search match within a file
 #[derive(Debug, Clone, serde::Serialize)]
@@ -107,6 +114,149 @@ pub(crate) fn read_grep_records<R: BufRead>(
     Ok(records)
 }
 
+fn search_in_files_with_limit(
+    path: &str,
+    query: &str,
+    case_sensitive: bool,
+    use_regex: bool,
+    file_pattern: Option<&str>,
+    max_results: u32,
+    max_stdout_bytes: usize,
+) -> Result<Vec<SearchFileResult>> {
+    let mut cmd = Command::new("git");
+    // `--no-color` and `--no-column` because the output is parsed field by
+    // field: `color.grep` (or `color.ui`) set to `always` wraps the path and
+    // the line number in SGR escapes even into a pipe, so the line-number
+    // parse fails and every match is silently dropped, and `grep.column`
+    // inserts an extra column field that would end up prefixed to the reported
+    // line content. `-z` because the default `path:line:content` framing is
+    // ambiguous and lossy: a path containing a colon shifts every field (and
+    // the match is then dropped by the line-number parse), a path containing a
+    // newline splits one record into two, and `core.quotePath` — on by default
+    // — emits any path with a non-ASCII byte double-quoted and octal-escaped,
+    // which would be shown to the user and opened as a file that does not
+    // exist. `-I` because `git grep -z` still prints an unframed
+    // `Binary file <path> matches` line, which would desynchronise the
+    // NUL-framed reader. Kept in step with the workspace grep, which parses the
+    // same records.
+    cmd.arg("-C")
+        .arg(path)
+        .arg("grep")
+        .arg("--no-color")
+        .arg("--no-column")
+        .arg("-n")
+        .arg("-z")
+        .arg("-I");
+
+    if !case_sensitive {
+        cmd.arg("-i");
+    }
+
+    if use_regex {
+        cmd.arg("-E");
+    } else {
+        // Non-regex ("plain text") search must match the query literally, exactly
+        // like `git grep -F`. Without -F, git grep treats the pattern as a basic
+        // regular expression: literal queries like "a.c" over-match ("abc") and
+        // queries containing regex metacharacters like "a[" fatally error.
+        cmd.arg("-F");
+    }
+
+    cmd.arg("--").arg(query);
+
+    if let Some(pattern) = file_pattern {
+        cmd.arg(pattern);
+    }
+
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| GitdudaError::OperationFailed(format!("Failed to execute git grep: {}", e)))?;
+
+    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(GitdudaError::OperationFailed(
+            "Failed to capture git grep pipes".into(),
+        ));
+    };
+
+    let stderr_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stderr.take(MAX_SEARCH_STDERR_BYTES).read_to_end(&mut buf);
+        buf
+    });
+
+    let mut reader = BufReader::new(stdout.take(max_stdout_bytes as u64));
+    let records_result = read_grep_records(&mut reader, max_results as usize);
+    let hit_byte_cap = reader.into_inner().limit() == 0;
+
+    let records = match records_result {
+        Ok(records) => records,
+        Err(e) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = stderr_handle.join();
+            return Err(GitdudaError::OperationFailed(format!(
+                "Failed to read git grep output: {}",
+                e
+            )));
+        }
+    };
+
+    let truncated = records.len() >= max_results as usize || hit_byte_cap;
+    if truncated {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = stderr_handle.join();
+    } else {
+        let status_result = child.wait();
+        let stderr_bytes = stderr_handle.join().unwrap_or_default();
+        let status = status_result.map_err(|e| {
+            GitdudaError::OperationFailed(format!("Failed to wait for git grep: {}", e))
+        })?;
+        // git grep returns exit code 1 when no matches are found (not an error)
+        if !status.success() && status.code() != Some(1) {
+            let stderr = String::from_utf8_lossy(&stderr_bytes);
+            return Err(GitdudaError::OperationFailed(format!(
+                "git grep failed: {}",
+                stderr
+            )));
+        }
+    }
+
+    let mut file_map: HashMap<String, Vec<SearchResult>> = HashMap::new();
+
+    for (file_path, line_number, line_content) in records {
+        let (match_start, match_end) = find_match_position(&line_content, query, case_sensitive);
+
+        let result = SearchResult {
+            file_path: file_path.clone(),
+            line_number,
+            line_content,
+            match_start,
+            match_end,
+        };
+
+        file_map.entry(file_path).or_default().push(result);
+    }
+
+    let results: Vec<SearchFileResult> = file_map
+        .into_iter()
+        .map(|(file_path, matches)| {
+            let match_count = matches.len() as u32;
+            SearchFileResult {
+                file_path,
+                matches,
+                match_count,
+            }
+        })
+        .collect();
+
+    Ok(results)
+}
+
 /// Search for a pattern in repository files using git grep
 #[command]
 pub async fn search_in_files(
@@ -118,108 +268,196 @@ pub async fn search_in_files(
     max_results: Option<u32>,
 ) -> Result<Vec<SearchFileResult>> {
     crate::utils::blocking_git(move || {
-        let case_sensitive = case_sensitive.unwrap_or(false);
-        let use_regex = regex.unwrap_or(false);
-        let max_results = max_results.unwrap_or(1000);
+        search_in_files_with_limit(
+            &path,
+            &query,
+            case_sensitive.unwrap_or(false),
+            regex.unwrap_or(false),
+            file_pattern.as_deref(),
+            max_results.unwrap_or(1000),
+            MAX_SEARCH_STDOUT_BYTES,
+        )
+    })
+    .await
+}
 
-        let mut cmd = Command::new("git");
-        // `--no-color` and `--no-column` because the output is parsed field by
-        // field: `color.grep` (or `color.ui`) set to `always` wraps the path and
-        // the line number in SGR escapes even into a pipe, so the line-number
-        // parse fails and every match is silently dropped, and `grep.column`
-        // inserts an extra column field that would end up prefixed to the reported
-        // line content. `-z` because the default `path:line:content` framing is
-        // ambiguous and lossy: a path containing a colon shifts every field (and
-        // the match is then dropped by the line-number parse), a path containing a
-        // newline splits one record into two, and `core.quotePath` — on by default
-        // — emits any path with a non-ASCII byte double-quoted and octal-escaped,
-        // which would be shown to the user and opened as a file that does not
-        // exist. `-I` because `git grep -z` still prints an unframed
-        // `Binary file <path> matches` line, which would desynchronise the
-        // NUL-framed reader. Kept in step with the workspace grep, which parses the
-        // same records.
-        cmd.arg("-C")
-            .arg(&path)
-            .arg("grep")
-            .arg("--no-color")
-            .arg("--no-column")
-            .arg("-n")
-            .arg("-z")
-            .arg("-I");
+fn search_in_diff_with_limits(
+    path: &str,
+    query: &str,
+    staged: bool,
+    max_stdout_bytes: usize,
+    max_results: usize,
+) -> Result<Vec<SearchResult>> {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(path).arg("diff").arg("--unified=0");
 
-        if !case_sensitive {
-            cmd.arg("-i");
+    if staged {
+        cmd.arg("--cached");
+    }
+
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| GitdudaError::OperationFailed(format!("Failed to execute git diff: {}", e)))?;
+
+    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(GitdudaError::OperationFailed(
+            "Failed to capture git diff pipes".into(),
+        ));
+    };
+
+    let stderr_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stderr.take(MAX_SEARCH_STDERR_BYTES).read_to_end(&mut buf);
+        buf
+    });
+
+    let query_lower = query.to_lowercase();
+    let mut results: Vec<SearchResult> = Vec::new();
+    let mut current_file = String::new();
+    // The old-side path parsed from the "--- a/<path>" header. Needed for deleted
+    // files, whose new-side header is "+++ /dev/null" and thus carries no path.
+    let mut old_file = String::new();
+    // Separate counters for the two sides of the hunk: added lines advance the
+    // new-side counter, removed lines advance the old-side counter.
+    let mut current_new_line: u32 = 0;
+    let mut current_old_line: u32 = 0;
+
+    let mut reader = BufReader::new(stdout.take(max_stdout_bytes as u64));
+    let mut raw_line = Vec::new();
+    let mut read_error = None;
+
+    while results.len() < max_results {
+        raw_line.clear();
+        match reader.read_until(b'\n', &mut raw_line) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(e) => {
+                read_error = Some(e);
+                break;
+            }
         }
 
-        if use_regex {
-            cmd.arg("-E");
-        } else {
-            // Non-regex ("plain text") search must match the query literally, exactly
-            // like `git grep -F`. Without -F, git grep treats the pattern as a basic
-            // regular expression: literal queries like "a.c" over-match ("abc") and
-            // queries containing regex metacharacters like "a[" fatally error.
-            cmd.arg("-F");
+        if raw_line.last() == Some(&b'\n') {
+            raw_line.pop();
+        }
+        if raw_line.last() == Some(&b'\r') {
+            raw_line.pop();
         }
 
-        cmd.arg("--").arg(&query);
+        let line = String::from_utf8_lossy(&raw_line);
 
-        if let Some(ref pattern) = file_pattern {
-            cmd.arg(pattern);
+        // Track the old-side path from the "--- a/<path>" header (or /dev/null
+        // for added files). Must be checked before the generic "-" line handling.
+        if let Some(rest) = line.strip_prefix("--- ") {
+            old_file = rest.strip_prefix("a/").unwrap_or(rest).to_string();
+            continue;
+        }
+        // Track the current file from the new-side header. Deleted files report
+        // "+++ /dev/null", so fall back to the old-side path parsed above.
+        if let Some(rest) = line.strip_prefix("+++ ") {
+            current_file = match rest.strip_prefix("b/") {
+                Some(path) => path.to_string(),
+                None => old_file.clone(),
+            };
+            continue;
         }
 
-        let output = cmd.output().map_err(|e| {
-            GitdudaError::OperationFailed(format!("Failed to execute git grep: {}", e))
+        // Parse hunk header for line numbers: @@ -oldStart,count +newStart,count @@
+        if line.starts_with("@@") {
+            let mut tokens = line.split(' ');
+            let _ = tokens.next(); // "@@"
+            if let Some(old_tok) = tokens.next() {
+                current_old_line = old_tok
+                    .trim_start_matches('-')
+                    .split(',')
+                    .next()
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(0);
+            }
+            if let Some(new_tok) = tokens.next() {
+                current_new_line = new_tok
+                    .trim_start_matches('+')
+                    .split(',')
+                    .next()
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(0);
+            }
+            continue;
+        }
+
+        // Check added lines for the query (new-side numbering).
+        if line.starts_with('+') && !line.starts_with("+++") {
+            let content = &line[1..]; // Strip the '+' prefix
+
+            if content.to_lowercase().contains(&query_lower) {
+                let (match_start, match_end) = find_match_position(content, query, false);
+
+                results.push(SearchResult {
+                    file_path: current_file.clone(),
+                    line_number: current_new_line,
+                    line_content: content.to_string(),
+                    match_start,
+                    match_end,
+                });
+            }
+
+            current_new_line += 1;
+        } else if line.starts_with('-') && !line.starts_with("---") {
+            let content = &line[1..]; // Strip the '-' prefix
+
+            if content.to_lowercase().contains(&query_lower) {
+                let (match_start, match_end) = find_match_position(content, query, false);
+
+                results.push(SearchResult {
+                    file_path: current_file.clone(),
+                    line_number: current_old_line,
+                    line_content: content.to_string(),
+                    match_start,
+                    match_end,
+                });
+            }
+
+            current_old_line += 1;
+        }
+    }
+
+    let hit_byte_cap = reader.into_inner().limit() == 0;
+
+    if let Some(e) = read_error {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = stderr_handle.join();
+        return Err(GitdudaError::OperationFailed(format!(
+            "Failed to read git diff output: {}",
+            e
+        )));
+    }
+
+    let truncated = results.len() >= max_results || hit_byte_cap;
+    if truncated {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = stderr_handle.join();
+    } else {
+        let status_result = child.wait();
+        let stderr_bytes = stderr_handle.join().unwrap_or_default();
+        let status = status_result.map_err(|e| {
+            GitdudaError::OperationFailed(format!("Failed to wait for git diff: {}", e))
         })?;
-
-        // git grep returns exit code 1 when no matches are found (not an error)
-        if !output.status.success() && output.status.code() != Some(1) {
-            let stderr = String::from_utf8_lossy(&output.stderr);
+        if !status.success() {
+            let stderr = String::from_utf8_lossy(&stderr_bytes);
             return Err(GitdudaError::OperationFailed(format!(
-                "git grep failed: {}",
+                "git diff failed: {}",
                 stderr
             )));
         }
+    }
 
-        let records = read_grep_records(
-            &mut std::io::Cursor::new(&output.stdout),
-            max_results as usize,
-        )
-        .map_err(|e| {
-            GitdudaError::OperationFailed(format!("Failed to read git grep output: {}", e))
-        })?;
-
-        let mut file_map: HashMap<String, Vec<SearchResult>> = HashMap::new();
-
-        for (file_path, line_number, line_content) in records {
-            let (match_start, match_end) =
-                find_match_position(&line_content, &query, case_sensitive);
-
-            let result = SearchResult {
-                file_path: file_path.clone(),
-                line_number,
-                line_content,
-                match_start,
-                match_end,
-            };
-
-            file_map.entry(file_path).or_default().push(result);
-        }
-
-        let results: Vec<SearchFileResult> = file_map
-            .into_iter()
-            .map(|(file_path, matches)| {
-                let match_count = matches.len() as u32;
-                SearchFileResult {
-                    file_path,
-                    matches,
-                    match_count,
-                }
-            })
-            .collect();
-
-        Ok(results)
-    })
-    .await
+    Ok(results)
 }
 
 /// Search for a pattern within the current diff (staged or unstaged)
@@ -230,116 +468,13 @@ pub async fn search_in_diff(
     staged: Option<bool>,
 ) -> Result<Vec<SearchResult>> {
     crate::utils::blocking_git(move || {
-        let is_staged = staged.unwrap_or(false);
-
-        let mut cmd = Command::new("git");
-        cmd.arg("-C").arg(&path).arg("diff").arg("--unified=0");
-
-        if is_staged {
-            cmd.arg("--cached");
-        }
-
-        let output = cmd.output().map_err(|e| {
-            GitdudaError::OperationFailed(format!("Failed to execute git diff: {}", e))
-        })?;
-
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(GitdudaError::OperationFailed(format!(
-                "git diff failed: {}",
-                stderr
-            )));
-        }
-
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let query_lower = query.to_lowercase();
-        let mut results: Vec<SearchResult> = Vec::new();
-        let mut current_file = String::new();
-        // The old-side path parsed from the "--- a/<path>" header. Needed for deleted
-        // files, whose new-side header is "+++ /dev/null" and thus carries no path.
-        let mut old_file = String::new();
-        // Separate counters for the two sides of the hunk: added lines advance the
-        // new-side counter, removed lines advance the old-side counter.
-        let mut current_new_line: u32 = 0;
-        let mut current_old_line: u32 = 0;
-
-        for line in stdout.lines() {
-            // Track the old-side path from the "--- a/<path>" header (or /dev/null
-            // for added files). Must be checked before the generic "-" line handling.
-            if let Some(rest) = line.strip_prefix("--- ") {
-                old_file = rest.strip_prefix("a/").unwrap_or(rest).to_string();
-                continue;
-            }
-            // Track the current file from the new-side header. Deleted files report
-            // "+++ /dev/null", so fall back to the old-side path parsed above.
-            if let Some(rest) = line.strip_prefix("+++ ") {
-                current_file = match rest.strip_prefix("b/") {
-                    Some(path) => path.to_string(),
-                    None => old_file.clone(),
-                };
-                continue;
-            }
-
-            // Parse hunk header for line numbers: @@ -oldStart,count +newStart,count @@
-            if line.starts_with("@@") {
-                let mut tokens = line.split(' ');
-                let _ = tokens.next(); // "@@"
-                if let Some(old_tok) = tokens.next() {
-                    current_old_line = old_tok
-                        .trim_start_matches('-')
-                        .split(',')
-                        .next()
-                        .and_then(|n| n.parse().ok())
-                        .unwrap_or(0);
-                }
-                if let Some(new_tok) = tokens.next() {
-                    current_new_line = new_tok
-                        .trim_start_matches('+')
-                        .split(',')
-                        .next()
-                        .and_then(|n| n.parse().ok())
-                        .unwrap_or(0);
-                }
-                continue;
-            }
-
-            // Check added lines for the query (new-side numbering).
-            if line.starts_with('+') && !line.starts_with("+++") {
-                let content = &line[1..]; // Strip the '+' prefix
-
-                if content.to_lowercase().contains(&query_lower) {
-                    let (match_start, match_end) = find_match_position(content, &query, false);
-
-                    results.push(SearchResult {
-                        file_path: current_file.clone(),
-                        line_number: current_new_line,
-                        line_content: content.to_string(),
-                        match_start,
-                        match_end,
-                    });
-                }
-
-                current_new_line += 1;
-            } else if line.starts_with('-') && !line.starts_with("---") {
-                let content = &line[1..]; // Strip the '-' prefix
-
-                if content.to_lowercase().contains(&query_lower) {
-                    let (match_start, match_end) = find_match_position(content, &query, false);
-
-                    results.push(SearchResult {
-                        file_path: current_file.clone(),
-                        line_number: current_old_line,
-                        line_content: content.to_string(),
-                        match_start,
-                        match_end,
-                    });
-                }
-
-                current_old_line += 1;
-            }
-        }
-
-        Ok(results)
+        search_in_diff_with_limits(
+            &path,
+            &query,
+            staged.unwrap_or(false),
+            MAX_SEARCH_STDOUT_BYTES,
+            MAX_DIFF_SEARCH_RESULTS,
+        )
     })
     .await
 }
@@ -1552,5 +1687,65 @@ mod tests {
         assert!(commit.is_some());
         let commit = commit.unwrap();
         assert!(commit.matches.len() >= 2);
+    }
+
+    #[test]
+    fn test_search_in_files_streaming_truncation_by_results_and_bytes() {
+        let repo = TestRepo::with_initial_commit();
+        let content = "needle match line with some extra padding text\n".repeat(200);
+        repo.create_commit("Add many matches", &[("matches.txt", &content)]);
+
+        // Truncation by max_results
+        let by_results = search_in_files_with_limit(
+            &repo.path_str(),
+            "needle",
+            false,
+            false,
+            None,
+            5,
+            MAX_SEARCH_STDOUT_BYTES,
+        )
+        .unwrap();
+        let total_matches: u32 = by_results.iter().map(|f| f.match_count).sum();
+        assert_eq!(total_matches, 5);
+
+        // Truncation by stdout byte cap
+        let by_bytes =
+            search_in_files_with_limit(&repo.path_str(), "needle", false, false, None, 1000, 180)
+                .unwrap();
+        let byte_capped_matches: u32 = by_bytes.iter().map(|f| f.match_count).sum();
+        assert!(byte_capped_matches > 0);
+        assert!(byte_capped_matches < 200);
+    }
+
+    #[test]
+    fn test_search_in_diff_streaming_truncation_and_non_utf8() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_commit("Initial file", &[("diff.txt", "header\n")]);
+
+        let mut bytes = Vec::from(&b"header\n"[..]);
+        bytes.extend_from_slice(b"needle non-utf8 \xff\xfe line\n");
+        for i in 0..200 {
+            bytes.extend_from_slice(format!("needle added line {i} with padding\n").as_bytes());
+        }
+        std::fs::write(repo.path.join("diff.txt"), &bytes).unwrap();
+
+        // Truncation by result limit (and non-UTF-8 tolerance)
+        let by_results = search_in_diff_with_limits(
+            &repo.path_str(),
+            "needle",
+            false,
+            MAX_SEARCH_STDOUT_BYTES,
+            5,
+        )
+        .unwrap();
+        assert_eq!(by_results.len(), 5);
+        assert!(by_results[0].line_content.contains("non-utf8"));
+
+        // Truncation by stdout byte cap
+        let by_bytes =
+            search_in_diff_with_limits(&repo.path_str(), "needle", false, 300, 2_000).unwrap();
+        assert!(!by_bytes.is_empty());
+        assert!(by_bytes.len() < 200);
     }
 }

@@ -11,7 +11,9 @@
 //! no network — so it is fast and deterministic enough to sit in front of
 //! every push.
 
+use std::io::Read;
 use std::path::Path;
+use std::process::Stdio;
 
 use serde::Serialize;
 use tauri::command;
@@ -23,6 +25,8 @@ use crate::utils::create_command;
 
 /// Diff text beyond this is not scanned; the result says so.
 const MAX_SCAN_BYTES: usize = 20 * 1024 * 1024;
+/// Maximum stderr bytes drained concurrently from the git child process.
+const MAX_STDERR_BYTES: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -77,6 +81,14 @@ fn risk_of(findings: &[AnalysisFinding]) -> RiskLevel {
 }
 
 pub fn scan_outgoing_in(repo: &str, branch: &str) -> Result<OutgoingScan> {
+    scan_outgoing_in_with_limit(repo, branch, MAX_SCAN_BYTES)
+}
+
+fn scan_outgoing_in_with_limit(
+    repo: &str,
+    branch: &str,
+    max_scan_bytes: usize,
+) -> Result<OutgoingScan> {
     if branch.starts_with('-') {
         return Err(GitdudaError::OperationFailed(
             "Branch name must not start with '-'".into(),
@@ -111,9 +123,10 @@ pub fn scan_outgoing_in(repo: &str, branch: &str) -> Result<OutgoingScan> {
         });
     }
 
-    let log = git(
-        repo,
-        &[
+    let mut child = create_command("git")
+        .arg("-C")
+        .arg(repo)
+        .args([
             "log",
             "-p",
             "--no-color",
@@ -122,17 +135,63 @@ pub fn scan_outgoing_in(repo: &str, branch: &str) -> Result<OutgoingScan> {
             &refname,
             "--not",
             "--remotes",
-        ],
-    )?;
-    if !log.status.success() {
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| GitdudaError::OperationFailed(format!("Failed to run git: {e}")))?;
+
+    let (Some(mut stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(GitdudaError::OperationFailed(
+            "Failed to capture git log pipes".into(),
+        ));
+    };
+
+    let stderr_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stderr.take(MAX_STDERR_BYTES).read_to_end(&mut buf);
+        buf
+    });
+
+    let mut buf = Vec::new();
+    let read_result = stdout
+        .by_ref()
+        .take(max_scan_bytes.saturating_add(1) as u64)
+        .read_to_end(&mut buf);
+    drop(stdout);
+
+    if let Err(e) = read_result {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = stderr_handle.join();
         return Err(GitdudaError::OperationFailed(format!(
-            "Could not read the commits to push: {}",
-            String::from_utf8_lossy(&log.stderr).trim()
+            "Failed to read git log output: {e}"
         )));
     }
-    let truncated = log.stdout.len() > MAX_SCAN_BYTES;
-    let bytes = &log.stdout[..log.stdout.len().min(MAX_SCAN_BYTES)];
-    let added = added_lines_only(&String::from_utf8_lossy(bytes));
+
+    let truncated = buf.len() > max_scan_bytes;
+    if truncated {
+        buf.truncate(max_scan_bytes);
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = stderr_handle.join();
+    } else {
+        let status_result = child.wait();
+        let stderr_bytes = stderr_handle.join().unwrap_or_default();
+        let status = status_result.map_err(|e| {
+            GitdudaError::OperationFailed(format!("Failed to wait for git log: {e}"))
+        })?;
+        if !status.success() {
+            return Err(GitdudaError::OperationFailed(format!(
+                "Could not read the commits to push: {}",
+                String::from_utf8_lossy(&stderr_bytes).trim()
+            )));
+        }
+    }
+
+    let added = added_lines_only(&String::from_utf8_lossy(&buf));
 
     let mut findings = detect_secrets(&added);
     // One finding per (file, message): the same key repeated across several
@@ -265,5 +324,22 @@ mod tests {
         let patch =
             "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old secret\n+new line\n context\n";
         assert_eq!(added_lines_only(patch), "\n+++ b/x\n+new line\n");
+    }
+
+    #[test]
+    fn streaming_truncation_stops_cleanly_without_spurious_error() {
+        let t = pushed_repo();
+        let padding = "padding line content\n".repeat(500);
+        let payload = format!("{AWS}{padding}");
+        t.create_commit("large diff", &[("config/aws.env", &payload)]);
+
+        let scan = scan_outgoing_in_with_limit(&t.path_str(), "main", 512).unwrap();
+        assert!(scan.truncated);
+        assert_eq!(scan.commits, 1);
+        assert_eq!(scan.findings.len(), 1);
+        assert_eq!(
+            scan.findings[0].file_path.as_deref(),
+            Some("config/aws.env")
+        );
     }
 }

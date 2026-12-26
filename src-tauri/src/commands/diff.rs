@@ -5,7 +5,7 @@ use std::path::Path;
 use tauri::command;
 
 use super::path_utils::validate_path_within_repo;
-use crate::error::Result;
+use crate::error::{GitdudaError, Result};
 use crate::models::diff::{get_image_type, is_image_file};
 use crate::models::{DiffFile, DiffHunk, DiffLine, DiffLineOrigin, FileStatus};
 
@@ -1073,6 +1073,15 @@ pub struct BlameResult {
     pub total_lines: u32,
 }
 
+/// Maximum file size allowed for blame operations (5 MiB).
+const MAX_BLAME_BYTES: usize = 5 * 1024 * 1024;
+/// Maximum image size allowed for base64 encoding in image diff (10 MiB).
+const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
+/// Maximum file size allowed when loading entire file content for diff expansion (2 MiB).
+const MAX_ENTIRE_FILE_BYTES: usize = 2 * 1024 * 1024;
+/// Maximum line count allowed when loading entire file content for diff expansion.
+const MAX_ENTIRE_FILE_LINES: usize = 20_000;
+
 /// Get blame information for a file
 ///
 /// # Arguments
@@ -1092,6 +1101,39 @@ pub async fn get_file_blame(
     crate::utils::blocking_git(move || {
         let repo = git2::Repository::open(Path::new(&path))?;
 
+        // Validate size and read the file content before running blame
+        let file_content = if let Some(ref oid_str) = commit_oid {
+            // Read from specific commit
+            let commit = repo.find_commit(git2::Oid::from_str(oid_str)?)?;
+            let tree = commit.tree()?;
+            let entry = tree.get_path(Path::new(&file_path))?;
+            let blob = repo.find_blob(entry.id())?;
+            if blob.size() > MAX_BLAME_BYTES {
+                return Err(GitdudaError::OperationFailed(format!(
+                    "File exceeds blame size limit ({} bytes > {} bytes)",
+                    blob.size(),
+                    MAX_BLAME_BYTES
+                )));
+            }
+            String::from_utf8_lossy(blob.content()).to_string()
+        } else {
+            // Read from working directory
+            let full_path = validate_path_within_repo(Path::new(&path), &file_path)?;
+            match std::fs::metadata(&full_path) {
+                Ok(meta) if meta.len() > MAX_BLAME_BYTES as u64 => {
+                    return Err(GitdudaError::OperationFailed(format!(
+                        "File exceeds blame size limit ({} bytes > {} bytes)",
+                        meta.len(),
+                        MAX_BLAME_BYTES
+                    )));
+                }
+                Ok(_) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => return Err(err.into()),
+            }
+            std::fs::read_to_string(full_path).unwrap_or_default()
+        };
+
         let mut blame_opts = git2::BlameOptions::new();
 
         // If a specific commit is provided, blame up to that commit
@@ -1109,20 +1151,6 @@ pub async fn get_file_blame(
         }
 
         let blame = repo.blame_file(Path::new(&file_path), Some(&mut blame_opts))?;
-
-        // Read the file content
-        let file_content = if let Some(ref oid_str) = commit_oid {
-            // Read from specific commit
-            let commit = repo.find_commit(git2::Oid::from_str(oid_str)?)?;
-            let tree = commit.tree()?;
-            let entry = tree.get_path(Path::new(&file_path))?;
-            let blob = repo.find_blob(entry.id())?;
-            String::from_utf8_lossy(blob.content()).to_string()
-        } else {
-            // Read from working directory
-            let full_path = validate_path_within_repo(Path::new(&path), &file_path)?;
-            std::fs::read_to_string(full_path).unwrap_or_default()
-        };
 
         // For a working-tree blame (no explicit commit), libgit2 blamed the file
         // as of HEAD, which misaligns with a modified working copy. Reconcile the
@@ -1272,7 +1300,11 @@ pub async fn get_image_versions(
             if let Ok(index) = repo.index() {
                 if let Some(entry) = index.get_path(Path::new(&file_path), 0) {
                     if let Ok(blob) = repo.find_blob(entry.id) {
-                        Some(STANDARD.encode(blob.content()))
+                        if blob.size() <= MAX_IMAGE_BYTES {
+                            Some(STANDARD.encode(blob.content()))
+                        } else {
+                            None
+                        }
                     } else {
                         None
                     }
@@ -1302,11 +1334,15 @@ pub async fn get_image_versions(
                 .ok()
                 .and_then(|index| index.get_path(Path::new(&file_path), 0))
                 .and_then(|entry| repo.find_blob(entry.id).ok())
+                .filter(|blob| blob.size() <= MAX_IMAGE_BYTES)
                 .map(|blob| STANDARD.encode(blob.content()))
         } else {
             // For working directory changes, read from disk
             let full_path = validate_path_within_repo(Path::new(&path), &file_path)?;
-            if full_path.exists() {
+            if std::fs::metadata(&full_path)
+                .map(|meta| meta.len() <= MAX_IMAGE_BYTES as u64)
+                .unwrap_or(false)
+            {
                 std::fs::read(&full_path)
                     .ok()
                     .map(|data| STANDARD.encode(&data))
@@ -1331,6 +1367,9 @@ pub async fn get_image_versions(
 fn get_blob_base64(repo: &git2::Repository, tree: &git2::Tree, file_path: &str) -> Option<String> {
     let entry = tree.get_path(Path::new(file_path)).ok()?;
     let blob = repo.find_blob(entry.id()).ok()?;
+    if blob.size() > MAX_IMAGE_BYTES {
+        return None;
+    }
     Some(STANDARD.encode(blob.content()))
 }
 
@@ -1352,20 +1391,51 @@ pub async fn get_diff_file_content(
             let commit_obj = repo.find_commit(git2::Oid::from_str(oid_str)?)?;
             let tree = commit_obj.tree()?;
             match tree.get_path(Path::new(&normalized_file_path)) {
-                Ok(entry) => Some(repo.find_blob(entry.id())?.content().to_vec()),
+                Ok(entry) => {
+                    let blob = repo.find_blob(entry.id())?;
+                    if blob.size() > MAX_ENTIRE_FILE_BYTES {
+                        return Err(GitdudaError::OperationFailed(format!(
+                            "File exceeds full-content size limit ({} bytes > {} bytes)",
+                            blob.size(),
+                            MAX_ENTIRE_FILE_BYTES
+                        )));
+                    }
+                    Some(blob.content().to_vec())
+                }
                 Err(err) if err.code() == git2::ErrorCode::NotFound => None,
                 Err(err) => return Err(err.into()),
             }
         } else if staged == Some(true) {
             let index = repo.index()?;
             match index.get_path(Path::new(&normalized_file_path), 0) {
-                Some(entry) => Some(repo.find_blob(entry.id)?.content().to_vec()),
+                Some(entry) => {
+                    let blob = repo.find_blob(entry.id)?;
+                    if blob.size() > MAX_ENTIRE_FILE_BYTES {
+                        return Err(GitdudaError::OperationFailed(format!(
+                            "File exceeds full-content size limit ({} bytes > {} bytes)",
+                            blob.size(),
+                            MAX_ENTIRE_FILE_BYTES
+                        )));
+                    }
+                    Some(blob.content().to_vec())
+                }
                 None => None,
             }
         } else {
             let full_path = validate_path_within_repo(Path::new(&path), &file_path)?;
-            match std::fs::read(full_path) {
-                Ok(bytes) => Some(bytes),
+            match std::fs::metadata(&full_path) {
+                Ok(meta) if meta.len() > MAX_ENTIRE_FILE_BYTES as u64 => {
+                    return Err(GitdudaError::OperationFailed(format!(
+                        "File exceeds full-content size limit ({} bytes > {} bytes)",
+                        meta.len(),
+                        MAX_ENTIRE_FILE_BYTES
+                    )));
+                }
+                Ok(_) => match std::fs::read(&full_path) {
+                    Ok(bytes) => Some(bytes),
+                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(err) => return Err(err.into()),
+                },
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
                 Err(err) => return Err(err.into()),
             }
@@ -1376,7 +1446,17 @@ pub async fn get_diff_file_content(
         };
 
         let text = String::from_utf8_lossy(&bytes);
-        Ok(text.lines().map(String::from).collect())
+        let line_count = text.lines().take(MAX_ENTIRE_FILE_LINES + 1).count();
+        if line_count > MAX_ENTIRE_FILE_LINES {
+            return Err(GitdudaError::OperationFailed(format!(
+                "File exceeds full-content line limit (more than {} lines)",
+                MAX_ENTIRE_FILE_LINES
+            )));
+        }
+
+        let mut lines = Vec::with_capacity(line_count);
+        lines.extend(text.lines().map(String::from));
+        Ok(lines)
     })
     .await
 }
@@ -3393,5 +3473,113 @@ mod tests {
         .await;
 
         assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_get_diff_file_content_rejects_oversized_file() {
+        let repo = TestRepo::with_initial_commit();
+        let oversized = "x".repeat(MAX_ENTIRE_FILE_BYTES + 1);
+        let oid = repo.create_commit("big", &[("big.txt", &oversized)]);
+
+        // Worktree
+        let worktree_err =
+            get_diff_file_content(repo.path_str(), "big.txt".to_string(), Some(false), None).await;
+        assert!(worktree_err.is_err());
+
+        // Index (staged)
+        let staged_err =
+            get_diff_file_content(repo.path_str(), "big.txt".to_string(), Some(true), None).await;
+        assert!(staged_err.is_err());
+
+        // Commit blob
+        let commit_err = get_diff_file_content(
+            repo.path_str(),
+            "big.txt".to_string(),
+            None,
+            Some(oid.to_string()),
+        )
+        .await;
+        assert!(commit_err.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_get_diff_file_content_rejects_too_many_lines() {
+        let repo = TestRepo::with_initial_commit();
+        let many_lines = "a\n".repeat(MAX_ENTIRE_FILE_LINES + 1);
+        repo.create_commit("many lines", &[("many.txt", &many_lines)]);
+
+        let result =
+            get_diff_file_content(repo.path_str(), "many.txt".to_string(), Some(false), None).await;
+
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_get_image_versions_skips_oversized_images() {
+        let repo = TestRepo::with_initial_commit();
+        let small = vec![0x89u8, b'P', b'N', b'G'];
+        let big = vec![0u8; MAX_IMAGE_BYTES + 1];
+
+        let img_path = repo.path.join("photo.png");
+        std::fs::write(&img_path, &small).unwrap();
+        let git_repo = repo.repo();
+        let mut index = git_repo.index().unwrap();
+        index.add_path(Path::new("photo.png")).unwrap();
+        index.write().unwrap();
+        let tree_id = index.write_tree().unwrap();
+        let tree = git_repo.find_tree(tree_id).unwrap();
+        let parent = git_repo.head().unwrap().peel_to_commit().unwrap();
+        let sig = git_repo.signature().unwrap();
+        git_repo
+            .commit(Some("HEAD"), &sig, &sig, "small img", &tree, &[&parent])
+            .unwrap();
+
+        // Overwrite worktree with an oversized image (> 10 MiB)
+        std::fs::write(&img_path, &big).unwrap();
+
+        let unstaged =
+            get_image_versions(repo.path_str(), "photo.png".to_string(), Some(false), None)
+                .await
+                .unwrap();
+        assert!(unstaged.old_data.is_some());
+        assert!(unstaged.new_data.is_none());
+
+        // Stage the oversized image and verify staged new_data is skipped
+        let mut index = git_repo.index().unwrap();
+        index.add_path(Path::new("photo.png")).unwrap();
+        index.write().unwrap();
+
+        let staged = get_image_versions(repo.path_str(), "photo.png".to_string(), Some(true), None)
+            .await
+            .unwrap();
+        assert!(staged.old_data.is_some());
+        assert!(staged.new_data.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_get_file_blame_rejects_oversized_file() {
+        let repo = TestRepo::with_initial_commit();
+        let oversized = "b".repeat(MAX_BLAME_BYTES + 1);
+        let oid = repo.create_commit("big blame", &[("big_blame.txt", &oversized)]);
+
+        let worktree_err = get_file_blame(
+            repo.path_str(),
+            "big_blame.txt".to_string(),
+            None,
+            None,
+            None,
+        )
+        .await;
+        assert!(worktree_err.is_err());
+
+        let commit_err = get_file_blame(
+            repo.path_str(),
+            "big_blame.txt".to_string(),
+            Some(oid.to_string()),
+            None,
+            None,
+        )
+        .await;
+        assert!(commit_err.is_err());
     }
 }
