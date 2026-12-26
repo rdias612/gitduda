@@ -4,14 +4,7 @@ import { mergeRefreshSource } from '../../../app-shell.ts'
 import { clearGitReadCaches } from '../../../services/git.service.ts'
 import type { Commit, RefsByCommit } from '../../../types/git.types.ts'
 import '../gn-graph-canvas.ts'
-import {
-  clearGraphCacheForTests,
-  evictGraphCache,
-  mergePrRefreshPolicy,
-  PR_REFRESH_TTL_MS,
-  refreshSourceToPrPolicy,
-  type GnGraphCanvas,
-} from '../gn-graph-canvas.ts'
+import { clearGraphCacheForTests, evictGraphCache, mergePrRefreshPolicy, PR_REFRESH_TTL_MS, refreshSourceToPrPolicy, type GnGraphCanvas } from '../gn-graph-canvas.ts'
 
 // ── Tauri mock ─────────────────────────────────────────────────────────────
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
@@ -147,9 +140,7 @@ describe('RefreshSource & PR refresh policy', () => {
     })
 
     it('skips GitHub PR calls on watcher refresh, enforces 2-min TTL on automatic refreshes, and bypasses TTL on manual refresh', async () => {
-      const el = await fixture<GnGraphCanvas>(
-        html`<gn-graph-canvas .repositoryPath=${REPO_PATH} .commitCount=${100}></gn-graph-canvas>`,
-      )
+      const el = await fixture<GnGraphCanvas>(html`<gn-graph-canvas .repositoryPath=${REPO_PATH} .commitCount=${100}></gn-graph-canvas>`)
 
       // Initial load uses 'ttl' and populates PRs once
       await waitUntil(() => countCommand('list_pull_requests') === 2, 'initial PR fetch should complete')
@@ -199,9 +190,7 @@ describe('RefreshSource & PR refresh policy', () => {
     })
 
     it('preserves stronger queued policy when manual and watcher refreshes coalesce mid-load', async () => {
-      const el = await fixture<GnGraphCanvas>(
-        html`<gn-graph-canvas .repositoryPath=${REPO_PATH} .commitCount=${100}></gn-graph-canvas>`,
-      )
+      const el = await fixture<GnGraphCanvas>(html`<gn-graph-canvas .repositoryPath=${REPO_PATH} .commitCount=${100}></gn-graph-canvas>`)
       await waitUntil(() => countCommand('list_pull_requests') === 2, 'initial PR fetch should complete')
 
       // Block the next get_commit_history so we can queue manual + watcher while in flight

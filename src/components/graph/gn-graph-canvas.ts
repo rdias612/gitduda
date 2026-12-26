@@ -1443,11 +1443,7 @@ export class GnGraphCanvas extends LitElement {
     try {
       const hasSearch = this.hasActiveSearch()
 
-      const [commitsResult, refsResult, githubRepoResult] = await Promise.all([
-        this.loadHistoryPage(repoPath, this.commitCount),
-        getRefsByCommit(repoPath),
-        prRefreshPolicy === 'skip' ? Promise.resolve(null) : detectGitHubRepo(repoPath),
-      ])
+      const [commitsResult, refsResult, githubRepoResult] = await Promise.all([this.loadHistoryPage(repoPath, this.commitCount), getRefsByCommit(repoPath), prRefreshPolicy === 'skip' ? Promise.resolve(null) : detectGitHubRepo(repoPath)])
 
       // Abort if a newer load has started
       if (this.loadVersion !== currentVersion) return

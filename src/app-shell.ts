@@ -7715,7 +7715,6 @@ export class AppShell extends LitElement {
             `
           : ''
       }
-
       ${
         dialogs.isOpen('commandPalette') && isDialogLoaded('commandPalette')
           ? html`
@@ -7871,7 +7870,6 @@ export class AppShell extends LitElement {
             `
           : nothing
       }
-
       ${
         dialogs.isOpen('shortcuts') && isDialogLoaded('shortcuts')
           ? html`
@@ -7886,7 +7884,6 @@ export class AppShell extends LitElement {
             `
           : nothing
       }
-
       ${
         this.activeRepository && dialogs.isOpen('remotes') && isDialogLoaded('remotes')
           ? html`
@@ -8028,7 +8025,6 @@ export class AppShell extends LitElement {
             `
           : nothing
       }
-
       ${
         dialogs.isOpen('ssh') && isDialogLoaded('ssh')
           ? html`
@@ -8047,7 +8043,6 @@ export class AppShell extends LitElement {
             `
           : nothing
       }
-
       ${
         dialogs.isOpen('systemAccounts') && isDialogLoaded('systemAccounts')
           ? html`
@@ -8061,7 +8056,6 @@ export class AppShell extends LitElement {
             `
           : nothing
       }
-
       ${
         dialogs.isOpen('repoAuth') && isDialogLoaded('repoAuth')
           ? html`
@@ -8080,7 +8074,6 @@ export class AppShell extends LitElement {
             `
           : nothing
       }
-
       ${
         dialogs.isOpen('gitConfig') && isDialogLoaded('gitConfig')
           ? html`
@@ -8095,7 +8088,6 @@ export class AppShell extends LitElement {
             `
           : nothing
       }
-
       ${
         this.activeRepository && dialogs.isOpen('config') && isDialogLoaded('config')
           ? html`
@@ -8124,7 +8116,6 @@ export class AppShell extends LitElement {
             `
           : nothing
       }
-
       ${
         dialogs.isOpen('gitHub') && isDialogLoaded('gitHub')
           ? html`
@@ -8139,7 +8130,6 @@ export class AppShell extends LitElement {
             `
           : nothing
       }
-
       ${
         dialogs.isOpen('gitLab') && isDialogLoaded('gitLab')
           ? html`
@@ -8154,7 +8144,6 @@ export class AppShell extends LitElement {
             `
           : nothing
       }
-
       ${
         dialogs.isOpen('bitbucket') && isDialogLoaded('bitbucket')
           ? html`
@@ -8169,7 +8158,6 @@ export class AppShell extends LitElement {
             `
           : nothing
       }
-
       ${
         dialogs.isOpen('azureDevOps') && isDialogLoaded('azureDevOps')
           ? html`
@@ -8184,21 +8172,13 @@ export class AppShell extends LitElement {
             `
           : nothing
       }
-
       ${
         dialogs.isOpen('oidc') && isDialogLoaded('oidc')
           ? html`
-              <gn-oidc-dialog
-                open
-                ?backButton=${this.integrationBackButton}
-                .attachToProfileName=${this.integrationAttachName}
-                @close=${() => this.handleIntegrationDialogClose('oidc')}
-                @manage-accounts=${this.handleManageAccounts}
-              ></gn-oidc-dialog>
+              <gn-oidc-dialog open ?backButton=${this.integrationBackButton} .attachToProfileName=${this.integrationAttachName} @close=${() => this.handleIntegrationDialogClose('oidc')} @manage-accounts=${this.handleManageAccounts}></gn-oidc-dialog>
             `
           : nothing
       }
-
       ${
         dialogs.isOpen('profileManager') && isDialogLoaded('profileManager')
           ? html`
@@ -8228,7 +8208,6 @@ export class AppShell extends LitElement {
             `
           : nothing
       }
-
       ${
         dialogs.isOpen('migration') && isDialogLoaded('migration')
           ? html`
@@ -8244,7 +8223,6 @@ export class AppShell extends LitElement {
             `
           : nothing
       }
-
       ${
         dialogs.isOpen('workspaceManager') && isDialogLoaded('workspaceManager')
           ? html`
@@ -8258,7 +8236,6 @@ export class AppShell extends LitElement {
             `
           : nothing
       }
-
       ${
         dialogs.isOpen('repositoryScan') && isDialogLoaded('repositoryScan')
           ? html`
@@ -8275,7 +8252,6 @@ export class AppShell extends LitElement {
             `
           : nothing
       }
-
       ${
         this.activeRepository
           ? // The welcome screen mounts its own init dialog, so this one exists
