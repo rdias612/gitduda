@@ -199,11 +199,7 @@ export interface CheckoutWithStashResult {
  * 3. Re-applies stash after checkout (unless `options.reapplyStash === false`)
  * 4. Reports if stash apply had conflicts
  */
-export async function checkoutWithAutoStash(
-  path: string,
-  refName: string,
-  options?: { autoStash?: boolean; reapplyStash?: boolean },
-): Promise<CommandResult<CheckoutWithStashResult>> {
+export async function checkoutWithAutoStash(path: string, refName: string, options?: { autoStash?: boolean; reapplyStash?: boolean }): Promise<CommandResult<CheckoutWithStashResult>> {
   const autoStash = options?.autoStash ?? true
   const reapplyStash = options?.reapplyStash ?? true
   return invokeCommand<CheckoutWithStashResult>('checkout_with_autostash', {

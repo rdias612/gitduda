@@ -1,6 +1,6 @@
 import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property, query, state } from 'lit/decorators.js'
-import { showConfirm, showPrompt } from '../../services/dialog.service.ts'
+import { resolveManualCheckoutOptions, showConfirm, showPrompt } from '../../services/dialog.service.ts'
 import { dragDropService, type DragItem } from '../../services/drag-drop.service.ts'
 import { showErrorWithSuggestion } from '../../services/error-suggestion.service.ts'
 import * as gitService from '../../services/git.service.ts'
@@ -1533,10 +1533,13 @@ export class GnBranchList extends LitElement {
     // operation actually ran on, even if the prop is rebound mid-flight.
     const repoPath = this.repositoryPath
     try {
+      const checkoutOptions = await resolveManualCheckoutOptions(repoPath, branch.shorthand || branch.name)
+      if (!checkoutOptions) return
+
       // Use branch.name for both local and remote branches
       // - For local branches: branch.name is the branch name (e.g., "main", "feature/my-branch")
       // - For remote branches: branch.name is the full remote reference (e.g., "origin/feature/my-branch")
-      const result = await gitService.checkoutWithAutoStash(repoPath, branch.name)
+      const result = await gitService.checkoutWithAutoStash(repoPath, branch.name, checkoutOptions)
 
       if (result.success && result.data?.success) {
         const data = result.data
@@ -1560,6 +1563,8 @@ export class GnBranchList extends LitElement {
           )
         } else if (data.stashed && data.stashApplied) {
           showToast(data.message, data.message.includes('staged status was not preserved') ? 'warning' : 'info')
+        } else if (data.stashKept) {
+          showToast(data.message, 'info')
         } else if (data.stashed && !data.stashApplied) {
           showToast(data.message, 'warning')
         }

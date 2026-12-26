@@ -112,7 +112,7 @@ import type { ImportToProfilesDetail } from './components/dialogs/gn-system-acco
 import { evictGraphCache, type CommitSelectedEvent, type GnGraphCanvas, type HistoryScope } from './components/graph/gn-graph-canvas.ts'
 import type { SearchFilter } from './components/toolbar/gn-search-bar.ts'
 import { buildPaletteCommands, type PaletteCommandHost } from './palette-commands.ts'
-import { showConfirm, showPrompt } from './services/dialog.service.ts'
+import { resolveManualCheckoutOptions, showConfirm, showPrompt } from './services/dialog.service.ts'
 import { getGitHubWorkflowPushSuggestion, showErrorWithSuggestion } from './services/error-suggestion.service.ts'
 import { startGitCommandLogging, stopGitCommandLogging } from './services/git-output.service.ts'
 import * as gitService from './services/git.service.ts'
@@ -3258,7 +3258,13 @@ export class AppShell extends LitElement {
     }
 
     try {
-      const result = await gitService.checkoutWithAutoStash(repoPath, checkoutRef)
+      let checkoutOptions: { autoStash: boolean; reapplyStash: boolean } | undefined
+      if (refType !== 'tag') {
+        const resolved = await resolveManualCheckoutOptions(repoPath, refName)
+        if (!resolved) return
+        checkoutOptions = resolved
+      }
+      const result = await gitService.checkoutWithAutoStash(repoPath, checkoutRef, checkoutOptions)
 
       if (result.success && result.data?.success) {
         this.handleAutoStashToast(result.data, refName, repoPath)
@@ -3291,6 +3297,8 @@ export class AppShell extends LitElement {
       this.refreshConflictDialogRepo(repoPath)
     } else if (data.stashed && data.stashApplied) {
       showToast(data.message, data.message.includes('staged status was not preserved') ? 'warning' : 'info')
+    } else if (data.stashKept) {
+      showToast(data.message, 'info')
     } else if (data.stashed && !data.stashApplied) {
       showToast(data.message, 'warning')
     }
@@ -5501,7 +5509,14 @@ export class AppShell extends LitElement {
 
   private async checkoutBranchFromGraph(e: CustomEvent<{ branchName: string }>, repoPath: string): Promise<void> {
     const branchName = e.detail.branchName
-    const result = await gitService.checkoutWithAutoStash(repoPath, branchName)
+    const activeRepo = this.activeRepository?.repository.path === repoPath ? this.activeRepository : null
+    const current = activeRepo?.currentBranch
+    if (current && (current.name === branchName || current.shorthand === branchName)) return
+
+    const checkoutOptions = await resolveManualCheckoutOptions(repoPath, branchName)
+    if (!checkoutOptions) return
+
+    const result = await gitService.checkoutWithAutoStash(repoPath, branchName, checkoutOptions)
 
     if (result.success && result.data?.success) {
       this.handleAutoStashToast(result.data, branchName, repoPath)
@@ -6673,7 +6688,17 @@ export class AppShell extends LitElement {
   }
 
   private async checkoutBranchFromPalette(repoPath: string, branch: string): Promise<void> {
-    const result = await gitService.checkoutWithAutoStash(repoPath, branch)
+    const activeRepo = this.activeRepository?.repository.path === repoPath ? this.activeRepository : null
+    const current = activeRepo?.currentBranch
+    if (current && (current.name === branch || current.shorthand === branch)) {
+      showToast('Already on this branch', 'info')
+      return
+    }
+
+    const checkoutOptions = await resolveManualCheckoutOptions(repoPath, branch)
+    if (!checkoutOptions) return
+
+    const result = await gitService.checkoutWithAutoStash(repoPath, branch, checkoutOptions)
 
     if (result.success && result.data?.success) {
       this.handleAutoStashToast(result.data, branch, repoPath)

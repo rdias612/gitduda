@@ -4,7 +4,9 @@
  */
 
 import { ask, confirm, message, open, save } from '@tauri-apps/plugin-dialog'
+import { settingsStore } from '../stores/settings.store.ts'
 import { loggers } from '../utils/logger.ts'
+import { hasUncommittedChanges } from './git/branches-tags.ts'
 
 const log = loggers.dialog
 
@@ -201,4 +203,37 @@ export async function showCheckoutDirtyDialog(targetBranch: string): Promise<imp
   } catch {
     return null
   }
+}
+
+/**
+ * Resolve auto-stash options for a manual branch checkout.
+ * - 'bring': stash and re-apply changes on the target branch
+ * - 'stash': stash changes and leave them in the stash list
+ * - 'ask': check for uncommitted changes and prompt the user when dirty
+ * Returns null when the user cancels the dialog.
+ */
+export async function resolveManualCheckoutOptions(repoPath: string, targetBranch: string): Promise<{ autoStash: boolean; reapplyStash: boolean } | null> {
+  const mode = settingsStore.getState().checkoutDirtyMode
+  if (mode === 'bring') {
+    return { autoStash: true, reapplyStash: true }
+  }
+  if (mode === 'stash') {
+    return { autoStash: true, reapplyStash: false }
+  }
+
+  const dirty = await hasUncommittedChanges(repoPath)
+  if (!(dirty.success && dirty.data === true)) {
+    return { autoStash: true, reapplyStash: true }
+  }
+
+  const decision = await showCheckoutDirtyDialog(targetBranch)
+  if (!decision) {
+    return null
+  }
+
+  if (decision.remember) {
+    settingsStore.getState().setCheckoutDirtyMode(decision.action)
+  }
+
+  return { autoStash: true, reapplyStash: decision.action === 'bring' }
 }
