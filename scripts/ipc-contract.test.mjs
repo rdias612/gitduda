@@ -31,7 +31,7 @@ import { invoke } from '@tauri-apps/api/core';
 await invokeCommand<Branch[]>("get_branches", { path });
 await invokeCommand<void>('checkout', { path, name });
 await invokeProviderCommand<Pr[]>("list_pull_requests", { token });
-await invoke<number>('build_embedding_index', { path });
+await invoke<number>('build_search_index', { path });
 await invokeCommand<MultiPushResult>(
   "push_multiple",
   { path, remotes },
@@ -41,7 +41,7 @@ await invokeCommand<MultiPushResult>(
 
   assert.deepEqual(
     literals.map(l => l.command),
-    ['get_branches', 'checkout', 'list_pull_requests', 'build_embedding_index', 'push_multiple'],
+    ['get_branches', 'checkout', 'list_pull_requests', 'build_search_index', 'push_multiple'],
   )
   assert.deepEqual(dynamic, [])
 })

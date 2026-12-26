@@ -4,8 +4,6 @@ import { customElement, property, query, state } from 'lit/decorators.js'
 import { showPrompt } from '../../services/dialog.service.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 
-export type SearchMode = 'keyword' | 'semantic'
-
 export interface SearchFilter {
   query: string
   author: string
@@ -13,7 +11,6 @@ export interface SearchFilter {
   dateTo: string
   filePath: string
   branch: string
-  searchMode: SearchMode
 }
 
 export interface FilterPreset {
@@ -104,29 +101,6 @@ export class GnSearchBar extends LitElement {
       }
 
       .filter-btn.active {
-        color: var(--accent-color);
-        background: var(--accent-background);
-      }
-
-      .semantic-btn {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 28px;
-        height: 28px;
-        border: none;
-        background: transparent;
-        color: var(--text-secondary);
-        cursor: pointer;
-        border-radius: 4px;
-        font-size: 14px;
-      }
-
-      .semantic-btn:hover {
-        background: var(--hover-background);
-      }
-
-      .semantic-btn.active {
         color: var(--accent-color);
         background: var(--accent-background);
       }
@@ -278,7 +252,6 @@ export class GnSearchBar extends LitElement {
   @property({ type: Boolean }) expanded = false
   @property({ type: Number }) resultCount = 0
   @property({ type: Boolean }) showResultCount = false
-  @property({ type: Boolean }) semanticAvailable = false
 
   @state() private query = ''
   @state() private author = ''
@@ -286,7 +259,6 @@ export class GnSearchBar extends LitElement {
   @state() private dateTo = ''
   @state() private filePath = ''
   @state() private branch = ''
-  @state() private searchMode: SearchMode = 'keyword'
   @state() private showFilters = false
   @state() private presets: FilterPreset[] = []
 
@@ -326,7 +298,6 @@ export class GnSearchBar extends LitElement {
         dateTo: this.dateTo,
         filePath: this.filePath,
         branch: this.branch,
-        searchMode: this.searchMode,
       },
     }
 
@@ -346,8 +317,6 @@ export class GnSearchBar extends LitElement {
     this.dateTo = preset.filter.dateTo
     this.filePath = preset.filter.filePath
     this.branch = preset.filter.branch
-    // Restore search mode; older presets may lack the field, so default to keyword.
-    this.searchMode = preset.filter.searchMode ?? 'keyword'
     this.emitSearch()
   }
 
@@ -433,11 +402,6 @@ export class GnSearchBar extends LitElement {
     this.emitSearch()
   }
 
-  private toggleSearchMode(): void {
-    this.searchMode = this.searchMode === 'keyword' ? 'semantic' : 'keyword'
-    this.emitSearch()
-  }
-
   private emitSearch(): void {
     const filter: SearchFilter = {
       query: this.query,
@@ -446,7 +410,6 @@ export class GnSearchBar extends LitElement {
       dateTo: this.dateTo,
       filePath: this.filePath,
       branch: this.branch,
-      searchMode: this.searchMode,
     }
 
     this.dispatchEvent(
@@ -473,14 +436,7 @@ export class GnSearchBar extends LitElement {
             <path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001c.03.04.062.078.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1.007 1.007 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z" />
           </svg>
 
-          <input
-            type="text"
-            placeholder="${this.searchMode === 'semantic' ? 'Search commits by meaning...' : 'Search commits...'}"
-            aria-label=${this.searchMode === 'semantic' ? msg('Search commits by meaning') : msg('Search commits')}
-            .value=${this.query}
-            @input=${this.handleInput}
-            @keydown=${this.handleKeyDown}
-          />
+          <input type="text" placeholder="Search commits..." aria-label=${msg('Search commits')} .value=${this.query} @input=${this.handleInput} @keydown=${this.handleKeyDown} />
 
           ${this.showResultCount && hasQuery ? html`<span class="result-count">${this.resultCount} results</span>` : null}
           ${
@@ -489,25 +445,6 @@ export class GnSearchBar extends LitElement {
                   <button class="clear-btn" @click=${this.handleClear} title="Clear search" aria-label=${msg('Clear search')}>
                     <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
                       <path d="M6 4.586L1.707.293A1 1 0 00.293 1.707L4.586 6 .293 10.293a1 1 0 101.414 1.414L6 7.414l4.293 4.293a1 1 0 001.414-1.414L7.414 6l4.293-4.293A1 1 0 0010.293.293L6 4.586z" />
-                    </svg>
-                  </button>
-                `
-              : null
-          }
-          ${
-            this.semanticAvailable
-              ? html`
-                  <button
-                    class="semantic-btn ${this.searchMode === 'semantic' ? 'active' : ''}"
-                    @click=${this.toggleSearchMode}
-                    title="${this.searchMode === 'semantic' ? 'Switch to keyword search' : 'Switch to semantic search'}"
-                    aria-pressed="${this.searchMode === 'semantic' ? 'true' : 'false'}"
-                    aria-label=${this.searchMode === 'semantic' ? msg('Switch to keyword search') : msg('Switch to semantic search')}
-                  >
-                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-                      <path
-                        d="M8 1a3.5 3.5 0 0 0-3.5 3.5c0 1.193.603 2.26 1.5 2.898V9.5a1 1 0 0 0 .293.707l1 1a1 1 0 0 0 1.414 0l1-1A1 1 0 0 0 10 9.5V7.398A3.496 3.496 0 0 0 11.5 4.5 3.5 3.5 0 0 0 8 1zm0 1.5a2 2 0 0 1 2 2 2 2 0 0 1-2 2 2 2 0 0 1-2-2 2 2 0 0 1 2-2zM5.5 12a.5.5 0 0 0 0 1h5a.5.5 0 0 0 0-1h-5zm1 2a.5.5 0 0 0 0 1h3a.5.5 0 0 0 0-1h-3z"
-                      />
                     </svg>
                   </button>
                 `

@@ -3301,21 +3301,9 @@ Excluir esta chave limpará automaticamente essas referências de chave SSH dos 
   <source>Discard changes for <x id="0" equiv-text="${name}"/></source>
   <target>Descartar alterações de <x id="0" equiv-text="${name}"/></target>
 </trans-unit>
-<trans-unit id="sc5b13d6f1a41ebe7">
-  <source>Search commits by meaning</source>
-  <target>Buscar commits por significado</target>
-</trans-unit>
 <trans-unit id="s5f4586bc1e2740e6">
   <source>Clear search</source>
   <target>Limpar busca</target>
-</trans-unit>
-<trans-unit id="sa78eb8465331d04b">
-  <source>Switch to keyword search</source>
-  <target>Mudar para busca por palavra-chave</target>
-</trans-unit>
-<trans-unit id="s96b6ad4fa32f751e">
-  <source>Switch to semantic search</source>
-  <target>Mudar para busca semântica</target>
 </trans-unit>
 <trans-unit id="s21f36bf012d767c0">
   <source>Advanced filters</source>

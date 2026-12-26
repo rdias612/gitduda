@@ -480,14 +480,12 @@ const SKIP_COMMANDS = new Set([
   'classify_repository_path',
   'scan_for_repositories',
   'cancel_repository_scan',
-  // Search/embedding index maintenance: background bookkeeping the user never
-  // ran, and — because none of them has a git line — a stray claimant for the
-  // real invocations of the operations the user DID run.
+  // Search index maintenance: background bookkeeping the user never ran, and
+  // — because none of them has a git line — a stray claimant for the real
+  // invocations of the operations the user DID run.
   'refresh_search_index',
   'build_search_index',
   'drop_search_index',
-  'build_embedding_index',
-  'cancel_embedding_build',
   // Cancelling a fetch/pull/push or a clone: the operation being cancelled
   // already has its row, and the cancel carries no repo path, so it used to
   // add a bare `cancel_operation` row to EVERY repository's panel per click.

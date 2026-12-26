@@ -7,7 +7,6 @@ import { computeGraphLayout, type GraphLayout, type LayoutNode } from '../../gra
 import { appendLanes, type GraphCommit } from '../../graph/lane-assignment.ts'
 import { SpatialIndex, type HitTestResult } from '../../graph/spatial-index.ts'
 import { ScrollStateManager, VirtualScrollManager, type GraphPullRequest, type RenderData, type Viewport } from '../../graph/virtual-scroll.ts'
-import { embeddingIndexService } from '../../services/embedding-index.service.ts'
 import { checkGitHubConnection, detectGitHubRepo, getBranches, getBranchHistory, getCommitHistory, getCommitsSignatures, getCommitsStats, getCommitTotal, getRefsByCommit, listPullRequests, searchCommits } from '../../services/git.service.ts'
 import { searchIndexService } from '../../services/search-index.service.ts'
 import { commitsStore } from '../../stores/commits.store.ts'
@@ -699,7 +698,7 @@ export class GnGraphCanvas extends LitElement {
   @property({ type: Number }) commitCount = 1000
   @property({ type: String }) repositoryPath = ''
   @property({ type: String }) historyScope: HistoryScope = 'repository'
-  @property({ type: Object }) searchFilter: { query: string; author: string; dateFrom: string; dateTo: string; filePath: string; branch: string; searchMode?: string } | null = null
+  @property({ type: Object }) searchFilter: { query: string; author: string; dateFrom: string; dateTo: string; filePath: string; branch: string } | null = null
 
   @state() private layout: GraphLayout | null = null
   @state() private selectedNode: LayoutNode | null = null // Primary selection (for details panel)
@@ -812,12 +811,8 @@ export class GnGraphCanvas extends LitElement {
   private commits: GraphCommit[] = []
   private realCommits: Map<string, Commit> = new Map()
   private matchedCommitOids: Set<string> = new Set() // For search highlighting
-  // Semantic search re-runs on every keystroke (the search bar has no
-  // debounce), so the "semantic search unavailable" notice is shown once per
-  // repo and re-armed only when a semantic search succeeds again.
-  private semanticFailureNotifiedFor: string | null = null
-  // Same no-debounce reasoning for the direct commit search: a failing
-  // pathspec or branch name would otherwise toast once per keystroke.
+  // The search bar has no debounce, so a failing pathspec or branch name
+  // would otherwise toast once per keystroke.
   private searchFailureNotifiedFor: string | null = null
   private refsByCommit: RefsByCommit = {}
   private loadVersion = 0 // Incremented on each load to cancel stale requests
@@ -1450,51 +1445,12 @@ export class GnGraphCanvas extends LitElement {
 
       // If search is active, also fetch matching commits for highlighting
       this.matchedCommitOids.clear()
-      // A semantic search that never RAN (model missing, embedding index not
-      // built, ONNX error) must not read as "no matches" — remember it so the
-      // keyword block below still runs.
-      let semanticFailed = false
-      if (hasSearch && this.searchFilter?.searchMode === 'semantic' && this.searchFilter?.query) {
-        // Semantic search via embedding index
-        try {
-          const semanticResults = await embeddingIndexService.semanticSearch(repoPath, this.searchFilter.query, this.commitCount)
-
-          // Abort if a newer load has started
-          if (this.loadVersion !== currentVersion) return
-
-          for (const result of semanticResults) {
-            this.matchedCommitOids.add(result.oid)
-          }
-          // Semantic search works again — re-arm the unavailable notice
-          this.semanticFailureNotifiedFor = null
-          log.debug(`Semantic search matched ${this.matchedCommitOids.size} commits`)
-        } catch (err) {
-          log.warn('Semantic search failed, falling back to keyword search:', err)
-          // A superseded load must not notify over the newest one
-          if (this.loadVersion !== currentVersion) return
-          semanticFailed = true
-          // The component can't toast itself — app-shell listens for
-          // graph-notice (same wiring as the jump-to-HEAD notice).
-          if (this.semanticFailureNotifiedFor !== repoPath) {
-            this.semanticFailureNotifiedFor = repoPath
-            this.dispatchEvent(
-              new CustomEvent('graph-notice', {
-                detail: {
-                  message: 'Semantic search is unavailable — showing keyword results instead',
-                  type: 'info',
-                },
-                bubbles: true,
-                composed: true,
-              }),
-            )
-          }
-        }
-      }
-      if (hasSearch && this.matchedCommitOids.size === 0 && (this.searchFilter?.searchMode !== 'semantic' || semanticFailed)) {
-        // Keyword search: try the search index first for faster results.
-        // The index has no file or branch dimension, so a path/branch filter
-        // must go straight to the direct search below — asking the index
-        // would silently drop that filter and highlight every loaded commit.
+      if (hasSearch) {
+        // Try the FTS5 search index first for fast full-text + BM25 results.
+        // The index has no branch filter or glob pathspec dimension, so a
+        // path/branch filter goes straight to the direct search below — asking
+        // the index would silently drop that filter and highlight every loaded
+        // commit.
         const indexCanAnswer = !this.searchFilter?.filePath && !this.searchFilter?.branch
         const indexResults = indexCanAnswer
           ? await searchIndexService.search(repoPath, {

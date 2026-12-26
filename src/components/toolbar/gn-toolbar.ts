@@ -8,7 +8,6 @@ import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property, query, state } from 'lit/decorators.js'
 import appIcon from '../../../src-tauri/icons/32x32.png'
 import { openRepositoryDialog } from '../../services/dialog.service.ts'
-import { embeddingIndexService } from '../../services/embedding-index.service.ts'
 import { showToast } from '../../services/notification.service.ts'
 import { openRepositoryInEditor, openRepositoryInFileManager, openRepositoryInTerminal } from '../../services/open-location.service.ts'
 import { openRepositoryPath, openRepositoryPaths, reportOpenRepositoriesOutcome } from '../../services/repository-open.service.ts'
@@ -703,7 +702,6 @@ export class GnToolbar extends LitElement {
   @query('.tab-list-menu') private tabListMenu!: HTMLElement | null
 
   @state() private showSearch = false
-  @state() private semanticAvailable = false
   @state() private canScrollLeft = false
   @state() private canScrollRight = false
   // Anchor for the workspace and repository dropdown (null = closed)
@@ -728,18 +726,10 @@ export class GnToolbar extends LitElement {
     this.activeIndex = initial.activeIndex
     this.isLoading = initial.isLoading
     // Subscribe to store changes
-    this.unsubscribe = repositoryStore.subscribe((state, previousState) => {
+    this.unsubscribe = repositoryStore.subscribe(state => {
       this.openRepositories = state.openRepositories
       this.activeIndex = state.activeIndex
       this.isLoading = state.isLoading
-
-      // Check semantic availability when active repo changes
-      const activePath = state.openRepositories[state.activeIndex]?.repository.path
-      const previousPath = previousState.openRepositories[previousState.activeIndex]?.repository.path
-      if (activePath !== previousPath) {
-        this.semanticAvailable = false
-        if (activePath) void this.checkSemanticAvailability(activePath)
-      }
     })
 
     this.syncWorkspaces(workspaceStore.getState())
@@ -1213,19 +1203,6 @@ export class GnToolbar extends LitElement {
     this.requestUpdate()
   }
 
-  private async checkSemanticAvailability(repoPath: string): Promise<void> {
-    let isReady = false
-    try {
-      const status = await embeddingIndexService.getStatus(repoPath)
-      isReady = status.isReady
-    } catch {
-      // An unavailable index leaves keyword search enabled.
-    }
-    if (this.activeRepo?.repository.path === repoPath) {
-      this.semanticAvailable = isReady
-    }
-  }
-
   private handleSearchChange(e: CustomEvent<SearchFilter>): void {
     this.dispatchEvent(
       new CustomEvent('search-change', {
@@ -1242,7 +1219,7 @@ export class GnToolbar extends LitElement {
     // Clear search
     this.dispatchEvent(
       new CustomEvent('search-change', {
-        detail: { filter: { query: '', author: '', dateFrom: '', dateTo: '', filePath: '', branch: '', searchMode: 'keyword' as const } },
+        detail: { filter: { query: '', author: '', dateFrom: '', dateTo: '', filePath: '', branch: '' } },
         bubbles: true,
         composed: true,
       }),
@@ -1828,7 +1805,7 @@ export class GnToolbar extends LitElement {
         ${this.integratedTitleBar ? nothing : html` <button class="menu-btn" type="button" title=${msg('Settings')} aria-label=${msg('Settings')} @click=${this.handleOpenSettings}>${settingsIcon}</button> `}
       </div>
 
-      ${this.showSearch && this.activeRepo ? html` <gn-search-bar class="toolbar-search" ?semanticAvailable=${this.semanticAvailable} @search-change=${this.handleSearchChange} @close=${this.handleSearchClose}></gn-search-bar> ` : ''}
+      ${this.showSearch && this.activeRepo ? html` <gn-search-bar class="toolbar-search" @search-change=${this.handleSearchChange} @close=${this.handleSearchClose}></gn-search-bar> ` : ''}
     `
   }
 }

@@ -113,7 +113,6 @@ import { evictGraphCache, type CommitSelectedEvent, type GnGraphCanvas, type His
 import type { SearchFilter } from './components/toolbar/gn-search-bar.ts'
 import { buildPaletteCommands, type PaletteCommandHost } from './palette-commands.ts'
 import { showConfirm, showPrompt } from './services/dialog.service.ts'
-import { embeddingIndexService } from './services/embedding-index.service.ts'
 import { getGitHubWorkflowPushSuggestion, showErrorWithSuggestion } from './services/error-suggestion.service.ts'
 import { startGitCommandLogging, stopGitCommandLogging } from './services/git-output.service.ts'
 import * as gitService from './services/git.service.ts'
@@ -1805,11 +1804,6 @@ export class AppShell extends LitElement {
     // Without this the backend keeps fetching (and toasting about) the
     // closed repo forever
     this.stopAutoFetchLogged(path)
-    // An ONNX embedding build can run for minutes — don't keep burning CPU
-    // for a tab that no longer exists (no-op when nothing builds)
-    embeddingIndexService.cancelBuild(path).catch(() => {
-      /* nothing to cancel */
-    })
     // A later repo at the same path must not flash this repo's graph
     evictGraphCache(path)
     this.staleRepoPaths.delete(path)
@@ -5742,10 +5736,9 @@ export class AppShell extends LitElement {
       }
       // Trigger refresh of the graph
       this.graphCanvas?.refresh?.()
-      // Refresh search indexes incrementally
+      // Refresh search index incrementally
       if (this.activeRepository) {
         searchIndexService.refresh(this.activeRepository.repository.path)
-        embeddingIndexService.refreshIndex(this.activeRepository.repository.path)
       }
       // Dispatch event for OTHER listeners (context dashboard, etc.). The
       // `source: 'app-shell'` tag lets handleWindowRefresh ignore our own
@@ -5967,7 +5960,6 @@ export class AppShell extends LitElement {
       dateTo: new Date(`${dateTo}T23:59:59`).toISOString(),
       filePath: '',
       branch: refName,
-      searchMode: 'keyword',
     }
   }
 
@@ -6286,29 +6278,14 @@ export class AppShell extends LitElement {
   }
 
   /**
-   * Kick off background search/embedding index builds for a repo if they
-   * aren't ready yet. Safe to call repeatedly — build deduplication and
-   * readiness tracking are per repo.
+   * Kick off a background search index build for a repo if it isn't ready yet.
+   * Safe to call repeatedly — build deduplication and readiness tracking are
+   * per repo.
    */
   private ensureRepoIndexes(repoPath: string): void {
     if (!searchIndexService.isReady(repoPath)) {
       searchIndexService.buildIndex(repoPath)
     }
-    embeddingIndexService
-      .getStatus(repoPath)
-      .then(status => {
-        // The tab may have been closed during the status round-trip — don't
-        // launch a multi-minute ONNX build for a repo that's gone (the
-        // close-time cancelBuild can't cancel a build that hadn't started).
-        const stillOpen = repositoryStore.getState().openRepositories.some(r => r.repository.path === repoPath)
-        if (!status.isReady && stillOpen) {
-          return embeddingIndexService.buildIndex(repoPath).then(() => undefined)
-        }
-        return undefined
-      })
-      .catch(() => {
-        /* semantic search is optional — missing model/status is not an error */
-      })
   }
 
   private async loadWorkspaces(): Promise<void> {

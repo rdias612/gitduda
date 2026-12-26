@@ -2,7 +2,6 @@ import { expect } from '@open-wc/testing'
 import { settingsStore } from '../../stores/settings.store.ts'
 import * as aiService from '../ai.service.ts'
 import * as credentialService from '../credential.service.ts'
-import { embeddingIndexService } from '../embedding-index.service.ts'
 import * as gitService from '../git.service.ts'
 import * as mcpService from '../mcp.service.ts'
 import * as oauthService from '../oauth.service.ts'
@@ -244,8 +243,6 @@ const NETWORK_COMMANDS = new Set([
   // a plain API read.
   'configure_github_app',
   'list_github_app_installations',
-  // model weights, fetched from huggingface.co
-  'download_embedding_model',
   // the auto-updater: `check_for_update` fetches latest.json from the release
   // host and `download_and_install_update` pulls a binary and runs it.
   'check_for_update',
@@ -341,12 +338,6 @@ const LOCAL_COMMANDS = new Set([
   'get_jira_config',
   'save_jira_config',
   'delete_jira_config',
-  'build_embedding_index',
-  'refresh_embedding_index',
-  'semantic_search',
-  'get_embedding_index_status',
-  'cancel_embedding_build',
-  'is_embedding_model_downloaded',
   'get_issue_templates',
   'get_issue_template_content',
   'lfs_prune',
@@ -789,8 +780,6 @@ const SKIP = new Set([
   'onFileChange',
   'onOperationProgress',
   'isNetworkGateRefusal',
-  // embedding-index.service: same, for the index progress events.
-  'onProgress',
   // update.service: app-lifetime Tauri event listeners for the updater's
   // progress and result events. None of them invoke a command.
   'onUpdateAvailable',
@@ -856,14 +845,6 @@ const SWEPT_MODULES: Array<{ label: string; entries: Array<[string, unknown]> }>
   // only the code exchange afterwards hit the backend guard and refused.
   { label: 'oauth.service', entries: Object.entries(oauthService) },
   { label: 'system-accounts.service', entries: Object.entries(systemAccountsService) },
-  {
-    label: 'embedding-index.service',
-    // A class instance: its methods live on the prototype, so Object.entries
-    // would return nothing and the sweep would pass vacuously.
-    entries: Object.getOwnPropertyNames(Object.getPrototypeOf(embeddingIndexService) as object)
-      .filter(name => name !== 'constructor')
-      .map(name => [name, (embeddingIndexService as unknown as Record<string, unknown>)[name]]) as Array<[string, unknown]>,
-  },
 ]
 
 /**
@@ -1503,16 +1484,8 @@ describe('network gate coverage', () => {
    * message in the GitHub App flow), so the text has to name the setting and
    * where to change it.
    */
-  it('a refused download or GitHub App call explains itself', async () => {
+  it('a refused GitHub App call explains itself', async () => {
     settingsStore.setState({ offlineMode: true, confirmNetworkOps: false, remoteAllowlist: [] })
-
-    let embeddingError: string | null = null
-    try {
-      await embeddingIndexService.downloadModel()
-    } catch (err) {
-      embeddingError = (err as Error).message
-    }
-    expect(embeddingError, 'the embedding model download must refuse too').to.contain('Offline mode')
 
     let appError: string | null = null
     try {
@@ -1598,7 +1571,6 @@ describe('network gate coverage', () => {
     // exercising them (an argument shape drifting, an export renamed) and the
     // offline assertion above would pass without proving anything.
     for (const command of [
-      'download_embedding_model',
       'configure_github_app',
       'list_github_app_installations',
       'check_for_update',

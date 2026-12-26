@@ -17,6 +17,8 @@ export interface IndexedCommit {
   authorEmail: string
   authorDate: number
   parentCount: number
+  matchedFiles?: string[]
+  score?: number
 }
 
 export interface SearchOptions {
@@ -29,10 +31,11 @@ export interface SearchOptions {
 
 class SearchIndexService {
   private readyRepos = new Set<string>()
-  // In-flight builds, keyed by path, storing the drop epoch each build
-  // started under. Deduplication is epoch-aware: a build started BEFORE the
-  // repo was dropped must not block a rebuild after the repo is reopened.
-  private buildingRepos = new Map<string, number>()
+  // In-flight builds, keyed by path, storing the drop epoch and promise for
+  // each build. Deduplication is epoch-aware: a build started BEFORE the repo
+  // was dropped must not block a rebuild after the repo is reopened, while
+  // callers in the SAME epoch await the in-flight build before searching.
+  private buildingRepos = new Map<string, { epoch: number; token: symbol; promise: Promise<void> }>()
   // Bumped by drop(); a build/refresh that finishes after its repo was
   // dropped must not resurrect readiness (or leak the backend index) for a
   // closed tab
@@ -48,37 +51,43 @@ class SearchIndexService {
    * Builds for different repositories can run concurrently; only a build for
    * the SAME repository is deduplicated.
    */
-  async buildIndex(repoPath: string): Promise<void> {
+  buildIndex(repoPath: string): Promise<void> {
     const epoch = this.dropEpochs.get(repoPath) ?? 0
     // Dedupe only builds from the SAME epoch: a pre-drop build still in
     // flight must not block the rebuild for a reopened tab (it will discard
     // itself on completion via the epoch check below).
-    if (this.buildingRepos.get(repoPath) === epoch) return
-    this.buildingRepos.set(repoPath, epoch)
+    const existing = this.buildingRepos.get(repoPath)
+    if (existing && existing.epoch === epoch) return existing.promise
 
-    try {
-      const result = await invokeCommand<number>('build_search_index', { path: repoPath })
-      if ((this.dropEpochs.get(repoPath) ?? 0) !== epoch) {
-        // The repo was closed while this build ran. The BACKEND guards its
-        // own insert by generation, so it already discarded this stale
-        // build (and a reopen build's fresh index is untouched) — nothing to
-        // clean up here; just don't mark this closed epoch as ready.
-        return
+    const token = Symbol('build')
+    const promise = (async () => {
+      try {
+        const result = await invokeCommand<number>('build_search_index', { path: repoPath })
+        if ((this.dropEpochs.get(repoPath) ?? 0) !== epoch) {
+          // The repo was closed while this build ran. The BACKEND guards its
+          // own insert by generation, so it already discarded this stale
+          // build (and a reopen build's fresh index is untouched) — nothing to
+          // clean up here; just don't mark this closed epoch as ready.
+          return
+        }
+        if (result.success) {
+          this.readyRepos.add(repoPath)
+          console.log(`[SearchIndex] Built index for ${repoPath} with ${result.data} commits`)
+        } else {
+          this.readyRepos.delete(repoPath)
+          console.warn('[SearchIndex] Failed to build index:', result.error?.message)
+        }
+      } finally {
+        // Only remove the marker if it still belongs to THIS build — a newer
+        // (post-drop) build may have replaced it
+        if (this.buildingRepos.get(repoPath)?.token === token) {
+          this.buildingRepos.delete(repoPath)
+        }
       }
-      if (result.success) {
-        this.readyRepos.add(repoPath)
-        console.log(`[SearchIndex] Built index for ${repoPath} with ${result.data} commits`)
-      } else {
-        this.readyRepos.delete(repoPath)
-        console.warn('[SearchIndex] Failed to build index:', result.error?.message)
-      }
-    } finally {
-      // Only remove the marker if it still belongs to THIS build — a newer
-      // (post-drop) build may have replaced it
-      if (this.buildingRepos.get(repoPath) === epoch) {
-        this.buildingRepos.delete(repoPath)
-      }
-    }
+    })()
+
+    this.buildingRepos.set(repoPath, { epoch, token, promise })
+    return promise
   }
 
   /**

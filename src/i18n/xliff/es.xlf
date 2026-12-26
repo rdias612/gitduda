@@ -3301,21 +3301,9 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
   <source>Discard changes for <x id="0" equiv-text="${name}"/></source>
   <target>Descartar cambios de <x id="0" equiv-text="${name}"/></target>
 </trans-unit>
-<trans-unit id="sc5b13d6f1a41ebe7">
-  <source>Search commits by meaning</source>
-  <target>Buscar commits por significado</target>
-</trans-unit>
 <trans-unit id="s5f4586bc1e2740e6">
   <source>Clear search</source>
   <target>Borrar búsqueda</target>
-</trans-unit>
-<trans-unit id="sa78eb8465331d04b">
-  <source>Switch to keyword search</source>
-  <target>Cambiar a búsqueda por palabras clave</target>
-</trans-unit>
-<trans-unit id="s96b6ad4fa32f751e">
-  <source>Switch to semantic search</source>
-  <target>Cambiar a búsqueda semántica</target>
 </trans-unit>
 <trans-unit id="s21f36bf012d767c0">
   <source>Advanced filters</source>
