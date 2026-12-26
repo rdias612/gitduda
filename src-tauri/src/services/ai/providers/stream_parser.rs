@@ -251,7 +251,7 @@ mod tests {
         let stream = concat!(
             ": keep-alive\r\n",
             "event: content_block_delta\r\n",
-            "data: {\"text\":\"Ol\xC3\xA1\"}\r\n",
+            "data: {\"text\":\"Olá\"}\r\n",
             "\r\n",
             "data: line1\n",
             "data: line2\n",
