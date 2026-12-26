@@ -243,30 +243,15 @@ pub fn run() {
                     .set_indexes_dir(search_indexes_dir);
             }
 
-            // Initialize embedding index state
-            let embedding_models_dir = app.path().app_data_dir().unwrap_or_default().join("models");
-            let embedding_indexes_dir = app
-                .path()
-                .app_data_dir()
-                .unwrap_or_default()
-                .join("embedding-indexes");
-            let embedding_index: crate::services::embedding::embedding_index::SharedEmbeddingIndex =
-                std::sync::Arc::new(tokio::sync::RwLock::new(
-                    crate::services::embedding::EmbeddingIndexState::new(
-                        embedding_models_dir,
-                        embedding_indexes_dir,
-                    ),
-                ));
-            app.manage(embedding_index.clone());
-
-            // Let the MCP insight tools (explain_commit, semantic_search_history)
-            // use the same AI service and semantic index as the UI.
+            // Let the MCP insight tools (explain_commit, search_commit_history)
+            // use the same AI service and commit search index as the UI.
             {
                 let ai_state: tauri::State<'_, AiState> = app.state();
+                let commit_index: tauri::State<'_, SharedCommitIndex> = app.state();
                 let mcp: tauri::State<'_, services::ai::mcp::McpState> = app.state();
                 let context = mcp.blocking_read().context();
                 context.set_ai(ai_state.inner().clone());
-                context.set_embeddings(embedding_index);
+                context.set_search_index(commit_index.inner().clone());
             }
 
             tracing::info!("Application setup complete");
@@ -932,14 +917,6 @@ pub fn run() {
             commands::search_index::search_index,
             commands::search_index::refresh_search_index,
             commands::search_index::drop_search_index,
-            // Embedding index (semantic search)
-            commands::embedding_index::build_embedding_index,
-            commands::embedding_index::refresh_embedding_index,
-            commands::embedding_index::semantic_search,
-            commands::embedding_index::get_embedding_index_status,
-            commands::embedding_index::cancel_embedding_build,
-            commands::embedding_index::is_embedding_model_downloaded,
-            commands::embedding_index::download_embedding_model,
             // Sparse checkout
             commands::sparse_checkout::get_sparse_checkout_config,
             commands::sparse_checkout::enable_sparse_checkout,

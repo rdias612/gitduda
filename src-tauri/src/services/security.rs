@@ -3080,32 +3080,6 @@ mod tests {
         pem::encode(&pem::Pem::new("PRIVATE KEY", der.as_ref()))
     }
 
-    #[test]
-    fn offline_mode_refuses_ai_model_downloads() {
-        use crate::services::embedding::embedding_model::guard_embedding_model_download;
-
-        let _guard = test_support::offline();
-
-        // Both the command that starts the download and the request that opens
-        // the socket run exactly this guard.
-        expect_blocked(guard_embedding_model_download(), "download_embedding_model");
-    }
-
-    #[test]
-    fn an_allowlist_without_huggingface_refuses_model_downloads() {
-        use crate::services::embedding::embedding_model::guard_embedding_model_download;
-
-        {
-            let _guard = test_support::allowlist(&["github.com"]);
-            expect_blocked(guard_embedding_model_download(), "download_embedding_model");
-        }
-
-        // Naming the host is what makes the download possible again — a guard
-        // that refused either way would just be offline mode by another name.
-        let _guard = test_support::allowlist(&["huggingface.co"]);
-        assert!(guard_embedding_model_download().is_ok());
-    }
-
     // ---- the auto-updater ----
     //
     // The last unguarded outbound path in the tree, and the one that mattered

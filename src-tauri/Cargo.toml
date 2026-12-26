@@ -62,13 +62,6 @@ futures-util = "0.3"
 # System process detection (agent sessions)
 sysinfo = "0.40"
 
-# Embedding & semantic search
-sqlite-vec = "0.1.8-alpha.1"
-candle-core = "0.11"
-candle-nn = "0.11"
-candle-transformers = "0.11"
-tokenizers = { version = "0.23", default-features = false, features = ["onig"] }
-
 # Secret detection
 regex = "1"
 
@@ -90,11 +83,6 @@ tauri-plugin-window-state = "2"
 # Linux uses keyutils with Secret Service backing so credentials survive reboot.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 keyring = { version = "3", features = ["windows-native", "linux-native-sync-persistent"] }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-candle-core = { version = "0.11", features = ["metal", "accelerate"] }
-candle-nn = { version = "0.11", features = ["metal", "accelerate"] }
-candle-transformers = { version = "0.11", features = ["metal", "accelerate"] }
 
 # tauri-plugin-deep-link 2.6.2 constructs `ini::ParseOption` with a two-field
 # struct literal on Linux; rust-ini 0.21.2+ added two public fields to
@@ -124,11 +112,6 @@ version = "3"
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 msix-store = []
-cuda = [
-  "candle-core/cuda",
-  "candle-nn/cuda",
-  "candle-transformers/cuda",
-]
 
 [profile.release]
 panic = "abort"

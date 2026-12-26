@@ -476,7 +476,7 @@ pub struct McpServer {
     auth: Arc<StdRwLock<AuthSettings>>,
     /// Write tools: on/off, saved policies and pending consent requests
     write_gate: Arc<WriteGate>,
-    /// App services (AI, semantic index) the insight tools call into
+    /// App services (AI, full-text search index) the insight tools call into
     context: Arc<McpContext>,
     /// Named per-client tokens accepted alongside the master token
     clients: Arc<ClientRegistry>,

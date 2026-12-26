@@ -8,7 +8,6 @@ pub mod autofetch_service;
 pub mod cancellation;
 pub mod commit_index;
 pub mod credentials_service;
-pub mod embedding;
 pub mod git_service;
 pub mod github_app;
 #[cfg(not(target_os = "macos"))]

@@ -4,15 +4,15 @@
 //!
 //! - `get_conflicts` — files currently in conflict in the working tree
 //! - `predict_rebase_conflicts` — the "Ghost Rebase" dry run
-//! - `semantic_search_history` — meaning-based commit search (embedding index)
+//! - `search_commit_history` — full-text commit search (SQLite FTS5 + BM25)
 //! - `explain_commit` — a plain-language explanation from the configured AI
 //! - `get_pr_comments` — review and discussion comments on a GitHub PR
 //!
-//! The AI service and embedding index live in Tauri state; the app hands them
-//! to the MCP server through [`McpContext`] at startup. Every tool degrades to
-//! a clear error when its feature is unavailable (no AI provider, no embedding
-//! model, no GitHub remote) rather than failing obscurely. AI and network
-//! access go through the same paranoid-mode guards as the UI.
+//! The AI service and commit search index live in Tauri state; the app hands
+//! them to the MCP server through [`McpContext`] at startup. Every tool
+//! degrades to a clear error when its feature is unavailable (no AI provider,
+//! no search index, no GitHub remote) rather than failing obscurely. AI and
+//! network access go through the same paranoid-mode guards as the UI.
 
 use std::sync::RwLock as StdRwLock;
 
@@ -20,12 +20,12 @@ use serde_json::{json, Value};
 
 use super::tools::{McpTool, ToolAnnotations};
 use crate::services::ai::AiState;
-use crate::services::embedding::embedding_index::SharedEmbeddingIndex;
+use crate::services::commit_index::{get_or_build_index, SharedCommitIndex};
 
 pub const INSIGHT_TOOLS: [&str; 5] = [
     "get_conflicts",
     "predict_rebase_conflicts",
-    "semantic_search_history",
+    "search_commit_history",
     "explain_commit",
     "get_pr_comments",
 ];
@@ -39,7 +39,7 @@ pub fn is_insight_tool(name: &str) -> bool {
 #[derive(Default)]
 pub struct McpContext {
     ai: StdRwLock<Option<AiState>>,
-    embeddings: StdRwLock<Option<SharedEmbeddingIndex>>,
+    search_index: StdRwLock<Option<SharedCommitIndex>>,
 }
 
 impl McpContext {
@@ -47,16 +47,16 @@ impl McpContext {
         *self.ai.write().unwrap_or_else(|e| e.into_inner()) = Some(ai);
     }
 
-    pub fn set_embeddings(&self, index: SharedEmbeddingIndex) {
-        *self.embeddings.write().unwrap_or_else(|e| e.into_inner()) = Some(index);
+    pub fn set_search_index(&self, index: SharedCommitIndex) {
+        *self.search_index.write().unwrap_or_else(|e| e.into_inner()) = Some(index);
     }
 
     fn ai(&self) -> Option<AiState> {
         self.ai.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    fn embeddings(&self) -> Option<SharedEmbeddingIndex> {
-        self.embeddings
+    fn search_index(&self) -> Option<SharedCommitIndex> {
+        self.search_index
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
@@ -180,26 +180,25 @@ pub async fn call(
                 .map_err(err_string)?;
             serde_json::to_value(preview).map_err(|e| e.to_string())
         }
-        "semantic_search_history" => {
+        "search_commit_history" => {
             let query = str_arg(args, "query")?.to_string();
             let limit = args
                 .get("limit")
                 .and_then(Value::as_u64)
                 .unwrap_or(10)
                 .clamp(1, 50) as usize;
-            let index = ctx.embeddings().ok_or_else(|| {
-                "Semantic search is not available in this Gitduda session".to_string()
+            let store = ctx.search_index().ok_or_else(|| {
+                "Commit search index is not available in this Gitduda session".to_string()
             })?;
-            let results = crate::services::embedding::embedding_index::semantic_search(
-                &index,
-                repo_path.to_string(),
-                query,
-                limit,
-            )
+            let index = get_or_build_index(&store, repo_path)
+                .await
+                .map_err(|e| format!("Commit search failed: {e}"))?;
+            let results = tokio::task::spawn_blocking(move || {
+                index.search(Some(&query), None, None, None, Some(limit))
+            })
             .await
-            .map_err(|e| {
-                format!("Semantic search failed ({e}). Build the semantic index in Gitduda first.")
-            })?;
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("Commit search failed: {e}"))?;
             serde_json::to_value(results).map_err(|e| e.to_string())
         }
         "explain_commit" => {
@@ -270,8 +269,8 @@ pub fn insight_tool_list() -> Vec<McpTool> {
             ToolAnnotations::read_only(),
         ),
         tool(
-            "semantic_search_history",
-            "Find commits by meaning rather than exact words, using Gitduda's local semantic index.",
+            "search_commit_history",
+            "Search commit history by keywords, phrases, prefixes, author, or changed file paths using Gitduda's local SQLite FTS5 index with BM25 ranking.",
             json!({ "repo_path": repo_prop(), "query": { "type": "string" }, "limit": { "type": "integer", "minimum": 1, "maximum": 50 } }),
             vec!["repo_path", "query"],
             ToolAnnotations::read_only(),
@@ -361,11 +360,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn search_commit_history_finds_matching_commits() {
+        let t = TestRepo::with_initial_commit();
+        t.create_commit(
+            "Fix authentication token refresh",
+            &[("src/auth/token.rs", "fn refresh() {}")],
+        );
+        t.create_commit(
+            "Update documentation",
+            &[("docs/readme.md", "updated docs")],
+        );
+
+        let store = SharedCommitIndex::default();
+        let ctx = McpContext::default();
+        ctx.set_search_index(store);
+
+        let out = call(
+            "search_commit_history",
+            &json!({ "query": "authentication", "limit": 5 }),
+            &t.path_str(),
+            &ctx,
+        )
+        .await
+        .unwrap();
+
+        let results = out.as_array().expect("expected JSON array of commits");
+        assert_eq!(results.len(), 1, "{out}");
+        assert_eq!(results[0]["summary"], "Fix authentication token refresh");
+    }
+
+    #[tokio::test]
     async fn unavailable_features_fail_clearly() {
         let t = TestRepo::with_initial_commit();
         let ctx = McpContext::default();
         let err = call(
-            "semantic_search_history",
+            "search_commit_history",
             &json!({ "query": "x" }),
             &t.path_str(),
             &ctx,
