@@ -336,7 +336,8 @@ export class GnConflictResolutionDialog extends LitElement {
         gap: var(--spacing-xs);
       }
 
-      .nav-btn {
+      .nav-btn,
+      .header-action-btn {
         padding: var(--spacing-xs) var(--spacing-sm);
         background: var(--color-bg-tertiary);
         border: 1px solid var(--color-border);
@@ -346,11 +347,13 @@ export class GnConflictResolutionDialog extends LitElement {
         font-size: var(--font-size-xs);
       }
 
-      .nav-btn:hover:not(:disabled) {
+      .nav-btn:hover:not(:disabled),
+      .header-action-btn:hover:not(:disabled) {
         background: var(--color-bg-hover);
       }
 
-      .nav-btn:disabled {
+      .nav-btn:disabled,
+      .header-action-btn:disabled {
         opacity: 0.5;
         cursor: not-allowed;
       }
@@ -1796,16 +1799,16 @@ export class GnConflictResolutionDialog extends LitElement {
             ${
               this.aiBatchResolving
                 ? html`
-                    <button class="nav-btn btn-ai" data-testid="ai-resolve-all-files-btn" disabled title="Resolving conflicts with AI...">
+                    <button class="header-action-btn btn-ai" data-testid="ai-resolve-all-files-btn" disabled title="Resolving conflicts with AI...">
                       Resolving ${this.aiBatchCurrent}/${this.aiBatchTotal}...
                     </button>
-                    <button class="nav-btn btn-stop" data-testid="ai-resolve-all-files-stop-btn" @click=${this.handleStopAiBatch} ?disabled=${this.aiBatchStopping} title="Stop AI batch resolution">
+                    <button class="header-action-btn btn-stop" data-testid="ai-resolve-all-files-stop-btn" @click=${this.handleStopAiBatch} ?disabled=${this.aiBatchStopping} title="Stop AI batch resolution">
                       ${this.aiBatchStopping ? 'Stopping...' : 'Stop'}
                     </button>
                   `
                 : html`
                     <button
-                      class="nav-btn btn-ai"
+                      class="header-action-btn btn-ai"
                       data-testid="ai-resolve-all-files-btn"
                       @click=${this.handleResolveAllWithAi}
                       ?disabled=${!this.aiAvailable || !hasEligibleTextConflicts || otherActionBusy}

@@ -4219,4 +4219,209 @@ describe('gn-merge-editor', () => {
       expect((el as unknown as { hasMergeTool: boolean }).hasMergeTool).to.be.false
     })
   })
+
+  // ── Batch AI resolution & ensureLoaded ──────────────────────────────────
+  describe('batch AI resolution and ensureLoaded', () => {
+    const TWO_CONFLICTS_CONTENT = ['ctx-start', '<<<<<<< HEAD', 'a-ours', '=======', 'a-theirs', '>>>>>>> other', 'ctx-mid', '<<<<<<< HEAD', 'b-ours', '=======', 'b-theirs', '>>>>>>> other', 'ctx-end'].join('\n')
+
+    async function loadFile(el: GnMergeEditor, file: ConflictFile): Promise<void> {
+      const internal = internalOf(el)
+      internal.conflictFile = file
+      await el.updateComplete
+      for (let i = 0; i < 100; i++) {
+        await new Promise(r => setTimeout(r, 20))
+        if (!internal.loading && (internal.segments.length > 0 || internal.loadFailed || file.isBinary || file.isSubmodule)) break
+      }
+      await el.updateComplete
+    }
+
+    it('ensureLoaded returns true when loaded, and false on mismatched path, load failure, or empty repositoryPath', async () => {
+      const el = await renderLoadedEditor('src/test.ts')
+      expect(await el.ensureLoaded('src/test.ts')).to.be.true
+      expect(await el.ensureLoaded('src/other.ts')).to.be.false
+
+      setupDefaultMocks()
+      workdirContent = () => Promise.reject(new Error('read failed'))
+      const failedEl = await renderLoadedEditor('src/test.ts')
+      expect(internalOf(failedEl).loadFailed).to.be.true
+      expect(await failedEl.ensureLoaded('src/test.ts')).to.be.false
+
+      setupDefaultMocks()
+      const noRepoEl = await fixture<GnMergeEditor>(html`<gn-merge-editor .repositoryPath=${''}></gn-merge-editor>`)
+      internalOf(noRepoEl).conflictFile = makeConflictFile('src/test.ts')
+      await noRepoEl.updateComplete
+      expect(await noRepoEl.ensureLoaded('src/test.ts')).to.be.false
+    })
+
+    it('resolveFileWithAiAndStage resolves multiple blocks via suggest_conflict_resolution_stream and stages with resolve_conflict', async () => {
+      setupDefaultMocks()
+      aiAvailable = true
+      workdirContent = TWO_CONFLICTS_CONTENT
+      let streamCalls = 0
+      const baseMock = mockInvoke
+      mockInvoke = async (command: string, args?: unknown) => {
+        if (command === 'suggest_conflict_resolution_stream') {
+          streamCalls++
+          return { resolvedContent: `ai-block-${streamCalls}`, explanation: `merged ${streamCalls}` }
+        }
+        return baseMock(command, args)
+      }
+
+      const el = await renderLoadedEditor('src/test.ts')
+      let resolvedFired = false
+      el.addEventListener('conflict-resolved', () => {
+        resolvedFired = true
+      })
+      invokeHistory.length = 0
+
+      const outcome = await el.resolveFileWithAiAndStage()
+      expect(outcome).to.deep.equal({ status: 'resolved' })
+      expect(streamCalls).to.equal(2)
+      expect(invokeHistory.filter(h => h.command === 'suggest_conflict_resolution_stream').length).to.equal(2)
+
+      const resolveCall = invokeHistory.find(h => h.command === 'resolve_conflict')
+      expect(resolveCall, 'resolve_conflict called to stage file').to.exist
+      expect((resolveCall!.args as { content: string }).content).to.equal(['ctx-start', 'ai-block-1', 'ctx-mid', 'ai-block-2', 'ctx-end'].join('\n'))
+      expect(resolvedFired).to.be.true
+    })
+
+    it('reverts the 1st block by reloading from disk without calling resolve_conflict when the 2nd block fails', async () => {
+      setupDefaultMocks()
+      aiAvailable = true
+      workdirContent = TWO_CONFLICTS_CONTENT
+      let streamCalls = 0
+      const baseMock = mockInvoke
+      mockInvoke = async (command: string, args?: unknown) => {
+        if (command === 'suggest_conflict_resolution_stream') {
+          streamCalls++
+          if (streamCalls === 1) {
+            return { resolvedContent: 'ai-block-1', explanation: 'ok' }
+          }
+          throw { code: 'AI_ERROR', message: 'provider failure' }
+        }
+        return baseMock(command, args)
+      }
+
+      const el = await renderLoadedEditor('src/test.ts')
+      invokeHistory.length = 0
+
+      const outcome = await el.resolveFileWithAiAndStage()
+      expect(outcome.status).to.equal('failed')
+      expect(outcome.reason).to.include('provider failure')
+      expect(streamCalls).to.equal(2)
+      expect(invokeHistory.some(h => h.command === 'read_file_content'), 'reloaded from disk').to.be.true
+      expect(invokeHistory.some(h => h.command === 'resolve_conflict'), 'must not stage').to.be.false
+      expect(internalOf(el).segments.filter(s => s.type === 'conflict').length).to.equal(2)
+    })
+
+    it('fails and reverts without calling resolve_conflict when AI output contains conflict markers', async () => {
+      setupDefaultMocks()
+      aiAvailable = true
+      workdirContent = TWO_CONFLICTS_CONTENT
+      let streamCalls = 0
+      const baseMock = mockInvoke
+      mockInvoke = async (command: string, args?: unknown) => {
+        if (command === 'suggest_conflict_resolution_stream') {
+          streamCalls++
+          if (streamCalls === 1) {
+            return { resolvedContent: 'ai-block-1', explanation: 'ok' }
+          }
+          return { resolvedContent: '<<<<<<< HEAD\nleft\n=======\nright\n>>>>>>> feature', explanation: 'bad' }
+        }
+        return baseMock(command, args)
+      }
+
+      const el = await renderLoadedEditor('src/test.ts')
+      invokeHistory.length = 0
+
+      const outcome = await el.resolveFileWithAiAndStage()
+      expect(outcome.status).to.equal('failed')
+      expect(outcome.reason).to.include('conflict markers')
+      expect(invokeHistory.some(h => h.command === 'read_file_content'), 'reloaded from disk').to.be.true
+      expect(invokeHistory.some(h => h.command === 'resolve_conflict'), 'must not stage').to.be.false
+      expect(internalOf(el).segments.filter(s => s.type === 'conflict').length).to.equal(2)
+    })
+
+    it('returns skipped without invoking AI or resolve_conflict for binary, submodule, and delete-vs-modify conflicts', async () => {
+      const cases: Array<{ name: string; file: ConflictFile }> = [
+        {
+          name: 'binary',
+          file: { ...makeConflictFile('image.png'), isBinary: true },
+        },
+        {
+          name: 'submodule',
+          file: {
+            path: 'sub',
+            ancestor: { oid: 'a'.repeat(40), path: 'sub', mode: 0o160000 },
+            ours: { oid: 'b'.repeat(40), path: 'sub', mode: 0o160000 },
+            theirs: { oid: 'c'.repeat(40), path: 'sub', mode: 0o160000 },
+            isBinary: false,
+            isSubmodule: true,
+          },
+        },
+        {
+          name: 'ours deleted',
+          file: { ...makeConflictFile('src/test.ts'), ours: null },
+        },
+        {
+          name: 'theirs deleted',
+          file: { ...makeConflictFile('src/test.ts'), theirs: null },
+        },
+      ]
+
+      for (const tc of cases) {
+        setupDefaultMocks()
+        aiAvailable = true
+        const el = await renderEditor()
+        await loadFile(el, tc.file)
+        invokeHistory.length = 0
+
+        const outcome = await el.resolveFileWithAiAndStage()
+        expect(outcome, tc.name).to.deep.equal({ status: 'skipped' })
+        expect(invokeHistory.some(h => h.command === 'suggest_conflict_resolution_stream' || h.command === 'suggest_conflict_resolution'), `${tc.name}: AI not invoked`).to.be.false
+        expect(invokeHistory.some(h => h.command === 'resolve_conflict'), `${tc.name}: resolve_conflict not invoked`).to.be.false
+      }
+    })
+
+    it('batchLocked disables manual and External Tool UI controls without blocking resolveFileWithAiAndStage', async () => {
+      setupDefaultMocks()
+      aiAvailable = true
+      const baseMock = mockInvoke
+      mockInvoke = async (command: string, args?: unknown) => {
+        if (command === 'get_merge_tool_config') {
+          return { toolName: 'meld' }
+        }
+        return baseMock(command, args)
+      }
+
+      const el = await renderLoadedEditor('src/test.ts')
+      // Wait for async merge tool check so External Tool renders.
+      for (let i = 0; i < 50; i++) {
+        await el.updateComplete
+        if ((el as unknown as { hasMergeTool: boolean }).hasMergeTool) break
+        await new Promise(r => setTimeout(r, 10))
+      }
+      el.batchLocked = true
+      await el.updateComplete
+
+      const findToolbarBtn = (label: string) => Array.from(el.shadowRoot!.querySelectorAll('.toolbar-actions button')).find(b => b.textContent?.trim() === label) as HTMLButtonElement | undefined
+
+      for (const label of ['External Tool', 'Reload', 'Use Base', 'Use Ours', 'Use Theirs', 'AI Resolve All', 'Mark Resolved']) {
+        const btn = findToolbarBtn(label)
+        expect(btn, `toolbar button "${label}"`).to.exist
+        expect(btn!.disabled, `"${label}" must be disabled while batchLocked`).to.be.true
+      }
+
+      for (const label of ['Use Ours', 'Use Theirs', 'Use Both', 'Edit', 'AI Suggest']) {
+        const btn = findConflictButton(el, label)
+        expect(btn.disabled, `conflict button "${label}" must be disabled while batchLocked`).to.be.true
+      }
+
+      invokeHistory.length = 0
+      const outcome = await el.resolveFileWithAiAndStage()
+      expect(outcome).to.deep.equal({ status: 'resolved' })
+      expect(invokeHistory.some(h => h.command === 'suggest_conflict_resolution_stream')).to.be.true
+      expect(invokeHistory.some(h => h.command === 'resolve_conflict')).to.be.true
+    })
+  })
 })

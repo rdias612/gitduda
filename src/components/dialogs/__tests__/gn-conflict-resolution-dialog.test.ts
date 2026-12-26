@@ -1,6 +1,7 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
 import '../gn-conflict-resolution-dialog.ts'
+import { dialogStore } from '../../../stores/dialog.store.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
 import type { ConflictFile } from '../../../types/git.types.ts'
 import type { GnConflictResolutionDialog } from '../gn-conflict-resolution-dialog.ts'
@@ -3030,6 +3031,252 @@ describe('gn-conflict-resolution-dialog', () => {
       expect(el.open).to.be.false
       const internal = el as unknown as { loadFailed: boolean }
       expect(internal.loadFailed).to.be.false
+    })
+  })
+
+  // ── AI batch resolution ───────────────────────────────────────────────────
+  describe('AI batch resolution', () => {
+    const WORKDIR_CONFLICT = 'line1\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> feature\nline3'
+
+    let aiAvailable = false
+    let aiUnavailable: { reason: string; providerSelected: boolean } | null = null
+    let streamHandler: (args: { filePath?: string; file_path?: string; path?: string; operationId?: string }) => Promise<unknown> = async () => ({
+      resolvedContent: 'ai-merged',
+      explanation: 'merged by ai',
+    })
+
+    function setupAiMocks(conflicts: ConflictFile[]): void {
+      mockInvoke = async (command: string, args?: unknown) => {
+        switch (command) {
+          case 'get_conflicts':
+            return conflicts
+          case 'get_merge_tool_config':
+          case 'auto_detect_merge_tool':
+            return null
+          case 'get_blob_content': {
+            const oid = (args as { oid?: string })?.oid
+            if (oid === 'base123') return 'line1\nbase\nline3'
+            if (oid === 'ours123') return 'line1\nours\nline3'
+            if (oid === 'theirs123') return 'line1\ntheirs\nline3'
+            return ''
+          }
+          case 'read_file_content':
+            return WORKDIR_CONFLICT
+          case 'is_ai_available':
+            return aiAvailable
+          case 'ai_unavailable_reason':
+            return aiUnavailable
+          case 'suggest_conflict_resolution_stream':
+            return streamHandler((args as { filePath?: string; file_path?: string; path?: string; operationId?: string }) ?? {})
+          case 'resolve_conflict':
+            return { success: true }
+          case 'cancel_operation':
+            return true
+          default:
+            return null
+        }
+      }
+    }
+
+    async function waitFor(predicate: () => boolean, timeoutMs = 4000): Promise<void> {
+      const start = Date.now()
+      while (!predicate()) {
+        if (Date.now() - start > timeoutMs) {
+          throw new Error('Timed out waiting for condition')
+        }
+        await new Promise(r => setTimeout(r, 20))
+      }
+    }
+
+    async function openDialog(conflicts: ConflictFile[] = TEST_CONFLICTS): Promise<GnConflictResolutionDialog> {
+      setupAiMocks(conflicts)
+      const el = await renderDialog('merge')
+      el.open = true
+      await el.updateComplete
+      await waitFor(() => !(el as unknown as { loading: boolean }).loading && (el as unknown as { conflicts: ConflictFile[] }).conflicts.length === conflicts.length)
+      await el.updateComplete
+      return el
+    }
+
+    beforeEach(() => {
+      clearToasts()
+      dialogStore.getState().reset()
+      aiAvailable = false
+      aiUnavailable = { reason: 'No AI provider configured', providerSelected: false }
+      streamHandler = async () => ({ resolvedContent: 'ai-merged', explanation: 'merged by ai' })
+    })
+
+    it('keeps Resolve All with AI visible and disabled without a provider, and Configure AI opens settings on ai-features', async () => {
+      const el = await openDialog()
+
+      const resolveAllBtn = el.shadowRoot!.querySelector('[data-testid="ai-resolve-all-files-btn"]') as HTMLButtonElement | null
+      expect(resolveAllBtn, 'Resolve All with AI button visible').to.exist
+      expect(resolveAllBtn!.disabled).to.be.true
+
+      const configureBtn = el.shadowRoot!.querySelector('[data-testid="ai-configure-btn"]') as HTMLButtonElement | null
+      expect(configureBtn, 'Configure AI button visible').to.exist
+      configureBtn!.click()
+
+      expect(dialogStore.getState().isOpen('settings')).to.be.true
+      expect(dialogStore.getState().context('settings')).to.deep.equal({ focusSection: 'ai-features' })
+    })
+
+    it('re-enables Resolve All with AI when ai-settings-changed fires after configuring a provider', async () => {
+      const el = await openDialog()
+      const resolveAllBtn = () => el.shadowRoot!.querySelector('[data-testid="ai-resolve-all-files-btn"]') as HTMLButtonElement
+
+      expect(resolveAllBtn().disabled).to.be.true
+      expect(el.shadowRoot!.querySelector('[data-testid="ai-configure-btn"]')).to.exist
+
+      aiAvailable = true
+      aiUnavailable = null
+      window.dispatchEvent(new CustomEvent('ai-settings-changed'))
+      await waitFor(() => !resolveAllBtn().disabled)
+      await el.updateComplete
+
+      expect(resolveAllBtn().disabled).to.be.false
+      expect(el.shadowRoot!.querySelector('[data-testid="ai-configure-btn"]')).to.be.null
+    })
+
+    it('keeps Resolve All with AI disabled with policy reason tooltip when selected provider is blocked', async () => {
+      const blockedReason = 'AI disabled by organization policy'
+      aiAvailable = false
+      aiUnavailable = { reason: blockedReason, providerSelected: true }
+
+      const el = await openDialog()
+      await waitFor(() => (el as unknown as { aiBlockedReason: string }).aiBlockedReason === blockedReason)
+      await el.updateComplete
+
+      const resolveAllBtn = el.shadowRoot!.querySelector('[data-testid="ai-resolve-all-files-btn"]') as HTMLButtonElement
+      expect(resolveAllBtn).to.exist
+      expect(resolveAllBtn.disabled).to.be.true
+      expect(resolveAllBtn.title).to.include(blockedReason)
+      expect(el.shadowRoot!.querySelector('[data-testid="ai-configure-btn"]')).to.be.null
+    })
+
+    it('batch resolves 2 text files, skips 1 binary file, shows summary toast, and does not call commit_merge', async () => {
+      aiAvailable = true
+      aiUnavailable = null
+      const conflicts: ConflictFile[] = [
+        makeConflict('src/a.ts'),
+        { ...makeConflict('assets/logo.png'), isBinary: true },
+        makeConflict('src/b.ts'),
+      ]
+
+      const el = await openDialog(conflicts)
+      const internal = el as unknown as { aiBatchResolving: boolean; resolvedFiles: Set<string> }
+      const resolveAllBtn = el.shadowRoot!.querySelector('[data-testid="ai-resolve-all-files-btn"]') as HTMLButtonElement
+      expect(resolveAllBtn.disabled).to.be.false
+
+      invokeHistory.length = 0
+      resolveAllBtn.click()
+      await waitFor(() => internal.aiBatchResolving)
+      await waitFor(() => !internal.aiBatchResolving)
+      await el.updateComplete
+
+      expect(internal.resolvedFiles.has('src/a.ts')).to.be.true
+      expect(internal.resolvedFiles.has('src/b.ts')).to.be.true
+      expect(internal.resolvedFiles.has('assets/logo.png')).to.be.false
+      expect(invokeHistory.some(h => h.command === 'commit_merge'), 'must NOT trigger Complete Merge').to.be.false
+      expect(el.open).to.be.true
+
+      const summaryToast = uiStore.getState().toasts.find(t => t.type === 'warning' && t.message.includes('Resolved 2 files with AI') && t.message.includes('skipped 1 non-text conflict'))
+      expect(summaryToast, 'summary toast shown').to.exist
+    })
+
+    it('stops the batch on the 2nd file error, keeps the 1st resolved, and leaves the 2nd selected', async () => {
+      aiAvailable = true
+      aiUnavailable = null
+      const conflicts: ConflictFile[] = [makeConflict('src/a.ts'), makeConflict('src/b.ts'), makeConflict('src/c.ts')]
+      let calls = 0
+      streamHandler = async () => {
+        calls++
+        if (calls === 1) {
+          return { resolvedContent: 'ai-a', explanation: 'ok' }
+        }
+        throw { code: 'AI_ERROR', message: 'boom on b' }
+      }
+
+      const el = await openDialog(conflicts)
+      const internal = el as unknown as {
+        aiBatchResolving: boolean
+        resolvedFiles: Set<string>
+        selectedIndex: number
+      }
+
+      const resolveAllBtn = el.shadowRoot!.querySelector('[data-testid="ai-resolve-all-files-btn"]') as HTMLButtonElement
+      invokeHistory.length = 0
+      resolveAllBtn.click()
+      await waitFor(() => internal.aiBatchResolving)
+      await waitFor(() => !internal.aiBatchResolving)
+      await el.updateComplete
+
+      expect(calls).to.equal(2)
+      expect(internal.resolvedFiles.has('src/a.ts')).to.be.true
+      expect(internal.resolvedFiles.has('src/b.ts')).to.be.false
+      expect(internal.resolvedFiles.has('src/c.ts')).to.be.false
+      expect(internal.selectedIndex).to.equal(1)
+      expect(invokeHistory.some(h => h.command === 'commit_merge')).to.be.false
+
+      const errorToast = uiStore.getState().toasts.find(t => t.type === 'error' && t.message.includes('src/b.ts') && t.message.includes('boom on b'))
+      expect(errorToast, 'error toast shown for 2nd file').to.exist
+    })
+
+    it('Stop cancels the batch and re-enables Abort, Complete unlock, and navigation after the in-flight call finishes', async () => {
+      aiAvailable = true
+      aiUnavailable = null
+      const conflicts: ConflictFile[] = [makeConflict('src/a.ts'), makeConflict('src/b.ts')]
+      let calls = 0
+      let rejectInFlight!: (reason?: unknown) => void
+      streamHandler = () => {
+        calls++
+        return new Promise((_resolve, reject) => {
+          rejectInFlight = reject
+        })
+      }
+
+      const el = await openDialog(conflicts)
+      const internal = el as unknown as {
+        aiBatchResolving: boolean
+        resolvedFiles: Set<string>
+        isBatchLocked: boolean
+      }
+      const abortBtn = () => el.shadowRoot!.querySelector('.footer-actions .btn-danger') as HTMLButtonElement
+      const completeBtn = () => el.shadowRoot!.querySelector('.footer-actions .btn-primary') as HTMLButtonElement
+      const nextBtn = () => el.shadowRoot!.querySelectorAll('.nav-buttons .nav-btn')[1] as HTMLButtonElement
+
+      const resolveAllBtn = el.shadowRoot!.querySelector('[data-testid="ai-resolve-all-files-btn"]') as HTMLButtonElement
+      resolveAllBtn.click()
+
+      await waitFor(() => Boolean(el.shadowRoot!.querySelector('[data-testid="ai-resolve-all-files-stop-btn"]')) && calls === 1)
+      await el.updateComplete
+
+      expect(abortBtn().disabled, 'Abort locked during batch').to.be.true
+      expect(completeBtn().disabled, 'Complete locked during batch').to.be.true
+      expect(nextBtn().disabled, 'Next locked during batch').to.be.true
+
+      const stopBtn = el.shadowRoot!.querySelector('[data-testid="ai-resolve-all-files-stop-btn"]') as HTMLButtonElement
+      stopBtn.click()
+      await el.updateComplete
+
+      // Still locked until the in-flight operation settles.
+      expect(internal.aiBatchResolving).to.be.true
+      expect(abortBtn().disabled, 'Abort stays locked until in-flight call settles').to.be.true
+      expect(nextBtn().disabled, 'Next stays locked until in-flight call settles').to.be.true
+
+      rejectInFlight({ code: 'OPERATION_CANCELLED', message: 'Cancelled by user' })
+      await waitFor(() => !internal.aiBatchResolving)
+      await el.updateComplete
+
+      expect(calls).to.equal(1)
+      expect(internal.resolvedFiles.size).to.equal(0)
+      expect(internal.isBatchLocked).to.be.false
+      expect(el.shadowRoot!.querySelector('[data-testid="ai-resolve-all-files-stop-btn"]')).to.be.null
+      expect(abortBtn().disabled, 'Abort re-enabled after stop settles').to.be.false
+      expect(nextBtn().disabled, 'Next re-enabled after stop settles').to.be.false
+      expect((el.shadowRoot!.querySelector('gn-merge-editor') as unknown as { batchLocked: boolean }).batchLocked).to.be.false
+      // Complete remains disabled only because conflicts are still unresolved (batch lock released).
+      expect(completeBtn().disabled).to.be.true
     })
   })
 })
