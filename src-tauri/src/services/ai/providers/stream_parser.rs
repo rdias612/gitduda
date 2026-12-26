@@ -196,7 +196,9 @@ impl NdjsonParser {
 }
 
 /// Deserialize a single NDJSON line, returning `Ok(None)` for blank lines.
-pub(crate) fn parse_ndjson_line<T: DeserializeOwned>(line: &str) -> Result<Option<T>, serde_json::Error> {
+pub(crate) fn parse_ndjson_line<T: DeserializeOwned>(
+    line: &str,
+) -> Result<Option<T>, serde_json::Error> {
     let trimmed = line.trim();
     if trimmed.is_empty() {
         return Ok(None);
@@ -214,7 +216,10 @@ mod tests {
         let mut buf = LineStreamBuffer::new();
         assert!(buf.push_bytes(b"hel").is_empty());
         assert!(buf.push_bytes(b"lo\r").is_empty());
-        assert_eq!(buf.push_bytes(b"\nworld\r\ntrailing"), vec!["hello", "world"]);
+        assert_eq!(
+            buf.push_bytes(b"\nworld\r\ntrailing"),
+            vec!["hello", "world"]
+        );
         assert_eq!(buf.finish().as_deref(), Some("trailing"));
         assert_eq!(buf.finish(), None);
     }

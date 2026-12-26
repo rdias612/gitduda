@@ -1305,7 +1305,13 @@ mod tests {
         cancel.cancel();
 
         let err = provider
-            .generate_text_stream_with_options("sys", "usr", AiRequestOptions::default(), tx, cancel)
+            .generate_text_stream_with_options(
+                "sys",
+                "usr",
+                AiRequestOptions::default(),
+                tx,
+                cancel,
+            )
             .await
             .unwrap_err();
         assert_eq!(err, AI_CANCELLED_ERROR);

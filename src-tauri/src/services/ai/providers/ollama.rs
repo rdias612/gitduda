@@ -269,10 +269,7 @@ fn parse_ollama_ndjson_line(line: &str) -> Result<OllamaNdjsonAction, String> {
         return Err(format!("Ollama stream error: {}", err));
     }
 
-    let delta = chunk
-        .message
-        .and_then(|msg| msg.content)
-        .or(chunk.response);
+    let delta = chunk.message.and_then(|msg| msg.content).or(chunk.response);
 
     match delta {
         Some(text) if !text.is_empty() => Ok(OllamaNdjsonAction::Delta {
@@ -532,7 +529,13 @@ mod tests {
         cancel.cancel();
 
         let err = provider
-            .generate_text_stream_with_options("sys", "usr", AiRequestOptions::default(), tx, cancel)
+            .generate_text_stream_with_options(
+                "sys",
+                "usr",
+                AiRequestOptions::default(),
+                tx,
+                cancel,
+            )
             .await
             .unwrap_err();
         assert_eq!(err, AI_CANCELLED_ERROR);

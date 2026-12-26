@@ -1516,11 +1516,8 @@ index 1111111..2222222 100644
             suggested_fix: None,
         }];
 
-        let cancelled = finalize_branch_review_ai_result(
-            Err(AI_CANCELLED_ERROR.to_string()),
-            local.clone(),
-            1,
-        );
+        let cancelled =
+            finalize_branch_review_ai_result(Err(AI_CANCELLED_ERROR.to_string()), local.clone(), 1);
         assert_eq!(cancelled.unwrap_err(), AI_CANCELLED_ERROR);
 
         let provider_err =

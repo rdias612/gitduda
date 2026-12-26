@@ -4051,7 +4051,10 @@ rl.on('line', (line) => {
             let entries = service.ledger.lock().unwrap().list();
             assert_eq!(entries.len(), 3);
             assert!(!entries[0].success);
-            assert_eq!(entries[0].error_message.as_deref(), Some(AI_CANCELLED_ERROR));
+            assert_eq!(
+                entries[0].error_message.as_deref(),
+                Some(AI_CANCELLED_ERROR)
+            );
             assert_eq!(entries[0].response_bytes, partial_with_secret.len());
             let stored = entries[0]
                 .response_text
