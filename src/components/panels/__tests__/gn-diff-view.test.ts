@@ -4535,4 +4535,245 @@ describe('gn-diff-view', () => {
       })
     })
   })
+
+  // ── Event delegation and listener lifecycle (N2) ──────────────────────
+  describe('event delegation and listener lifecycle', () => {
+    function makeWhitespaceOnlyDiff(): DiffFile {
+      return makeDiffFile({
+        additions: 1,
+        deletions: 1,
+        hunks: [
+          makeDiffHunk({
+            header: '@@ -1,3 +1,3 @@',
+            oldStart: 1,
+            oldLines: 3,
+            newStart: 1,
+            newLines: 3,
+            lines: [
+              makeDiffLine({ content: 'const a = 1', origin: 'context', oldLineNo: 1, newLineNo: 1 }),
+              makeDiffLine({ content: '  const b = 2', origin: 'deletion', oldLineNo: 2, newLineNo: null }),
+              makeDiffLine({ content: '    const b = 2', origin: 'addition', oldLineNo: null, newLineNo: 2 }),
+              makeDiffLine({ content: 'const c = 3', origin: 'context', oldLineNo: 3, newLineNo: 3 }),
+            ],
+          }),
+        ],
+      })
+    }
+
+    function makeLargeDiffForVirtualization(): DiffFile {
+      const lines: DiffLine[] = [
+        makeDiffLine({ content: 'first ctx', origin: 'context', oldLineNo: 1, newLineNo: 1 }),
+        makeDiffLine({ content: 'old virtual line', origin: 'deletion', oldLineNo: 2, newLineNo: null }),
+        makeDiffLine({ content: 'new virtual line', origin: 'addition', oldLineNo: null, newLineNo: 2 }),
+      ]
+      for (let i = 3; i <= 5100; i++) {
+        lines.push(makeDiffLine({ content: `padding ${i}`, origin: 'context', oldLineNo: i, newLineNo: i }))
+      }
+      return makeDiffFile({
+        additions: 1,
+        deletions: 1,
+        hunks: [
+          makeDiffHunk({
+            header: '@@ -1,5100 +1,5100 @@',
+            oldStart: 1,
+            oldLines: 5100,
+            newStart: 1,
+            newLines: 5100,
+            lines,
+          }),
+        ],
+      })
+    }
+
+    async function enableLineSelection(el: GnDiffView): Promise<void> {
+      const btn = Array.from(el.shadowRoot!.querySelectorAll('.view-btn')).find(
+        b => b.getAttribute('title') === 'Toggle line selection mode for staging individual lines',
+      ) as HTMLElement
+      expect(btn).to.not.be.undefined
+      btn.click()
+      await el.updateComplete
+    }
+
+    async function switchToSplitView(el: GnDiffView): Promise<void> {
+      const btn = Array.from(el.shadowRoot!.querySelectorAll('.view-btn')).find(b => b.getAttribute('title') === 'Split view') as HTMLElement
+      expect(btn).to.not.be.undefined
+      btn.click()
+      await el.updateComplete
+    }
+
+    it('delegates row clicks in unified view and only calls preventDefault on selectable lines', async () => {
+      const el = await renderDiffView()
+      await enableLineSelection(el)
+
+      const addLine = el.shadowRoot!.querySelector<HTMLElement>('.line.code-addition')!
+      const ctxLine = el.shadowRoot!.querySelector<HTMLElement>('.line.context')!
+      expect(addLine.dataset.hunkIndex).to.equal('0')
+      expect(addLine.dataset.lineIndex).to.equal('2')
+
+      // Selectable line: prevents default and toggles selection
+      const addEvent = new MouseEvent('click', { bubbles: true, cancelable: true })
+      addLine.dispatchEvent(addEvent)
+      await el.updateComplete
+      expect(addEvent.defaultPrevented).to.be.true
+      expect(addLine.classList.contains('selected')).to.be.true
+
+      // Context line: must NOT prevent default (preserves native text selection) and must NOT select
+      const ctxEvent = new MouseEvent('click', { bubbles: true, cancelable: true })
+      ctxLine.dispatchEvent(ctxEvent)
+      await el.updateComplete
+      expect(ctxEvent.defaultPrevented).to.be.false
+      expect(ctxLine.classList.contains('selected')).to.be.false
+    })
+
+    it('toggles checkbox selection once without double-toggling in unified, split, and virtualized views', async () => {
+      // Unified view
+      const el = await renderDiffView()
+      await enableLineSelection(el)
+
+      const unifiedCheckbox = el.shadowRoot!.querySelector<HTMLInputElement>('.line.code-addition input.line-checkbox')!
+      expect(unifiedCheckbox.checked).to.be.false
+      unifiedCheckbox.click()
+      await el.updateComplete
+      expect(el.shadowRoot!.querySelector('.line.code-addition')!.classList.contains('selected')).to.be.true
+      expect(el.shadowRoot!.querySelector<HTMLInputElement>('.line.code-addition input.line-checkbox')!.checked).to.be.true
+
+      // Clicking again unselects cleanly
+      el.shadowRoot!.querySelector<HTMLInputElement>('.line.code-addition input.line-checkbox')!.click()
+      await el.updateComplete
+      expect(el.shadowRoot!.querySelector('.line.code-addition')!.classList.contains('selected')).to.be.false
+
+      // Split view
+      await switchToSplitView(el)
+      const splitCheckbox = el.shadowRoot!.querySelector<HTMLInputElement>('.split-line.code-addition input.line-checkbox')!
+      expect(splitCheckbox.checked).to.be.false
+      splitCheckbox.click()
+      await el.updateComplete
+      expect(el.shadowRoot!.querySelector('.split-line.code-addition')!.classList.contains('selected')).to.be.true
+      expect(el.shadowRoot!.querySelector<HTMLInputElement>('.split-line.code-addition input.line-checkbox')!.checked).to.be.true
+
+      // Virtualized view
+      setupDefaultMocks({ diff: makeLargeDiffForVirtualization() })
+      const vEl = await renderDiffView()
+      await enableLineSelection(vEl)
+      expect(vEl.shadowRoot!.querySelector('.diff-virtualized-container')).to.not.be.null
+      const vCheckbox = vEl.shadowRoot!.querySelector<HTMLInputElement>('.diff-virtualized-container .line.code-addition input.line-checkbox')!
+      expect(vCheckbox.checked).to.be.false
+      vCheckbox.click()
+      await vEl.updateComplete
+      expect(vEl.shadowRoot!.querySelector('.diff-virtualized-container .line.code-addition')!.classList.contains('selected')).to.be.true
+    })
+
+    it('prioritizes delIndex/addIndex for whitespace-only rows on click, checkbox, and contextmenu in unified and split views', async () => {
+      setupDefaultMocks({ diff: makeWhitespaceOnlyDiff() })
+      const el = await renderDiffView()
+      await enableLineSelection(el)
+
+      // Unified whitespace-only row
+      const wsRow = el.shadowRoot!.querySelector<HTMLElement>('.line.code-ws-change')!
+      expect(wsRow).to.not.be.null
+      expect(wsRow.dataset.hunkIndex).to.equal('0')
+      expect(wsRow.dataset.delIndex).to.equal('1')
+      expect(wsRow.dataset.addIndex).to.equal('2')
+      expect(wsRow.dataset.lineIndex).to.be.undefined
+
+      wsRow.click()
+      await el.updateComplete
+      expect([...(el as unknown as { selectedLines: Set<string> }).selectedLines]).to.have.members(['0-1', '0-2'])
+
+      // Checkbox toggles both keys off together
+      wsRow.querySelector<HTMLInputElement>('input.line-checkbox')!.click()
+      await el.updateComplete
+      expect((el as unknown as { selectedLines: Set<string> }).selectedLines.size).to.equal(0)
+
+      // Context menu on unified whitespace-only row resolves addLine
+      wsRow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }))
+      await el.updateComplete
+      const unifiedMenu = el.shadowRoot!.querySelector('.context-menu')
+      expect(unifiedMenu).to.not.be.null
+      expect((el as unknown as { contextMenu: { line: DiffLine | null } }).contextMenu.line?.origin).to.equal('addition')
+
+      // Close menu and switch to split view
+      document.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await el.updateComplete
+      await switchToSplitView(el)
+
+      const splitWsRows = el.shadowRoot!.querySelectorAll<HTMLElement>('.split-line.code-ws-change')
+      expect(splitWsRows.length).to.equal(2)
+      // Both left and right cells carry delIndex + addIndex alongside their own lineIndex
+      expect(splitWsRows[0].dataset.delIndex).to.equal('1')
+      expect(splitWsRows[0].dataset.addIndex).to.equal('2')
+      expect(splitWsRows[0].dataset.lineIndex).to.equal('1')
+
+      // Clicking left whitespace-only cell must toggle BOTH 0-1 and 0-2 (delIndex/addIndex precedence)
+      splitWsRows[0].click()
+      await el.updateComplete
+      expect([...(el as unknown as { selectedLines: Set<string> }).selectedLines]).to.have.members(['0-1', '0-2'])
+
+      // Context menu on left split whitespace-only cell resolves the left (deletion) line
+      splitWsRows[0].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 30, clientY: 30 }))
+      await el.updateComplete
+      expect(el.shadowRoot!.querySelector('.context-menu')).to.not.be.null
+      expect((el as unknown as { contextMenu: { line: DiffLine | null } }).contextMenu.line?.origin).to.equal('deletion')
+    })
+
+    it('opens context menu via event delegation in unified, split, and virtualized views', async () => {
+      // Unified
+      const el = await renderDiffView()
+      const unifiedAdd = el.shadowRoot!.querySelector<HTMLElement>('.line.code-addition')!
+      unifiedAdd.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }))
+      await el.updateComplete
+      expect(el.shadowRoot!.querySelector('.context-menu')).to.not.be.null
+
+      // Split
+      document.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await el.updateComplete
+      await switchToSplitView(el)
+      const splitDel = el.shadowRoot!.querySelector<HTMLElement>('.split-line.code-deletion')!
+      splitDel.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 15, clientY: 15 }))
+      await el.updateComplete
+      expect(el.shadowRoot!.querySelector('.context-menu')).to.not.be.null
+
+      // Virtualized
+      setupDefaultMocks({ diff: makeLargeDiffForVirtualization() })
+      const vEl = await renderDiffView()
+      const vAdd = vEl.shadowRoot!.querySelector<HTMLElement>('.diff-virtualized-container .line.code-addition')!
+      vAdd.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 25, clientY: 25 }))
+      await vEl.updateComplete
+      expect(vEl.shadowRoot!.querySelector('.context-menu')).to.not.be.null
+    })
+
+    it('cleans up settings subscriptions and listeners across repeated connect/disconnect cycles without leaks', async () => {
+      const el = await renderDiffView()
+      await settleAsyncUpdates(el)
+
+      // Guard against duplicate connectedCallback invocations overwriting settingsUnsubscribe
+      el.connectedCallback()
+      el.connectedCallback()
+
+      // Disconnect and verify settingsStore updates no longer trigger reloadDiff
+      const parent = el.parentElement!
+      el.remove()
+      clearHistory()
+
+      settingsStore.setState({ diffContextLines: 5 })
+      await new Promise(r => setTimeout(r, 20))
+      expect(findCommands('get_file_diff').length, 'disconnected diff view must not react to settingsStore').to.equal(0)
+
+      // Reconnect multiple times cleanly
+      parent.appendChild(el)
+      await settleAsyncUpdates(el)
+      el.remove()
+      parent.appendChild(el)
+      await settleAsyncUpdates(el)
+      clearHistory()
+
+      // A single settings change should trigger at most one diff reload (no duplicated subscriptions)
+      settingsStore.setState({ diffContextLines: 4 })
+      await settleAsyncUpdates(el)
+      expect(findCommands('get_file_diff').length).to.equal(1)
+
+      // Restore default context lines
+      settingsStore.setState({ diffContextLines: 3 })
+    })
+  })
 })

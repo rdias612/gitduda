@@ -1168,6 +1168,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     this.wordWrap = initial.wordWrap
     this.ignoreWhitespace = initial.diffIgnoreWhitespace
     this.contextLines = initial.diffContextLines
+    this.settingsUnsubscribe?.()
     this.settingsUnsubscribe = settingsStore.subscribe(state => {
       this.wordWrap = state.wordWrap
       // Whitespace mode and context lines change what the backend renders, so
@@ -2603,6 +2604,98 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     this.contextMenu = { visible: true, x: e.clientX, y: e.clientY, line, hunk }
   }
 
+  private handleDiffClick(e: MouseEvent): void {
+    const target = e.target as HTMLElement | null
+    if (!target) return
+    if (target.closest('button, a, .hunk-actions, .hunk-separator-actions')) return
+    // Let handleDiffChange handle checkbox interactions to avoid double-toggling.
+    if (target.closest('input.line-checkbox')) return
+
+    if (!this.lineSelectionMode || !this.diff) return
+
+    const row = target.closest<HTMLElement>('.line[data-hunk-index], .split-line[data-hunk-index]')
+    if (!row) return
+
+    const hunkIndex = Number(row.dataset.hunkIndex)
+    const hunk = this.diff.hunks[hunkIndex]
+    if (!Number.isInteger(hunkIndex) || !hunk) return
+
+    if (row.dataset.delIndex !== undefined && row.dataset.addIndex !== undefined) {
+      const delIndex = Number(row.dataset.delIndex)
+      const addIndex = Number(row.dataset.addIndex)
+      if (!Number.isInteger(delIndex) || !Number.isInteger(addIndex)) return
+      e.preventDefault()
+      this.toggleSplitRowSelection([this.getLineKey(hunkIndex, delIndex), this.getLineKey(hunkIndex, addIndex)])
+      return
+    }
+
+    if (row.dataset.lineIndex !== undefined) {
+      const lineIndex = Number(row.dataset.lineIndex)
+      if (!Number.isInteger(lineIndex)) return
+      const line = hunk.lines[lineIndex]
+      if (!line || (line.origin !== 'addition' && line.origin !== 'deletion')) return
+      e.preventDefault()
+      this.toggleLineSelection(hunkIndex, lineIndex, line)
+    }
+  }
+
+  private handleDiffChange(e: Event): void {
+    const checkbox = (e.target as HTMLElement | null)?.closest<HTMLInputElement>('input.line-checkbox')
+    if (!checkbox || !this.diff) return
+
+    const row = checkbox.closest<HTMLElement>('.line[data-hunk-index], .split-line[data-hunk-index]')
+    if (!row) return
+
+    const hunkIndex = Number(row.dataset.hunkIndex)
+    const hunk = this.diff.hunks[hunkIndex]
+    if (!Number.isInteger(hunkIndex) || !hunk) return
+
+    e.stopPropagation()
+
+    if (row.dataset.delIndex !== undefined && row.dataset.addIndex !== undefined) {
+      const delIndex = Number(row.dataset.delIndex)
+      const addIndex = Number(row.dataset.addIndex)
+      if (!Number.isInteger(delIndex) || !Number.isInteger(addIndex)) return
+      this.toggleSplitRowSelection([this.getLineKey(hunkIndex, delIndex), this.getLineKey(hunkIndex, addIndex)])
+      return
+    }
+
+    if (row.dataset.lineIndex !== undefined) {
+      const lineIndex = Number(row.dataset.lineIndex)
+      if (!Number.isInteger(lineIndex)) return
+      const line = hunk.lines[lineIndex]
+      if (!line) return
+      this.toggleLineSelection(hunkIndex, lineIndex, line)
+    }
+  }
+
+  private handleDiffContextMenu(e: MouseEvent): void {
+    if (!this.diff) return
+    const row = (e.target as HTMLElement | null)?.closest<HTMLElement>('.line[data-hunk-index], .split-line[data-hunk-index]')
+    if (!row) return
+
+    const hunkIndex = Number(row.dataset.hunkIndex)
+    const hunk = this.diff.hunks[hunkIndex]
+    if (!Number.isInteger(hunkIndex) || !hunk) return
+
+    let line: DiffLine | undefined
+    if (row.dataset.lineIndex !== undefined) {
+      const lineIndex = Number(row.dataset.lineIndex)
+      if (Number.isInteger(lineIndex)) {
+        line = hunk.lines[lineIndex]
+      }
+    } else if (row.dataset.addIndex !== undefined) {
+      const addIndex = Number(row.dataset.addIndex)
+      if (Number.isInteger(addIndex)) {
+        line = hunk.lines[addIndex]
+      }
+    }
+
+    if (line) {
+      this.handleLineContextMenu(e, line, hunk)
+    }
+  }
+
   private async handleContextCopyLine(): Promise<void> {
     const line = this.contextMenu.line
     if (!line) return
@@ -2842,7 +2935,13 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     const offsetY = range.startLine * DIFF_LINE_HEIGHT
 
     return html`
-      <div class="diff-virtualized-container ${this.lineSelectionMode ? 'line-selection-mode' : ''}" @scroll=${this.handleDiffScroll}>
+      <div
+        class="diff-virtualized-container ${this.lineSelectionMode ? 'line-selection-mode' : ''}"
+        @scroll=${this.handleDiffScroll}
+        @click=${this.handleDiffClick}
+        @change=${this.handleDiffChange}
+        @contextmenu=${this.handleDiffContextMenu}
+      >
         ${this.flatLines.length > 10000 ? html` <div class="large-diff-info">Large diff (${this.flatLines.length.toLocaleString(getAppLocale())} lines) -- virtualized for performance</div> ` : nothing}
         <div style="height: ${contentHeight}px; position: relative;">
           <div style="position: absolute; top: ${offsetY}px; left: 0; right: 0;">${visibleItems.map(item => this.renderVirtualizedItem(item))}</div>
@@ -2916,32 +3015,10 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       <div
         class="line ${lineClass} ${isSelected ? 'selected' : ''} ${isContextHunk ? 'context-target' : ''} ${isContextBlock ? 'context-block-target' : ''}"
         style="min-height: ${DIFF_LINE_HEIGHT}px; line-height: ${DIFF_LINE_HEIGHT}px;"
-        @contextmenu=${(e: MouseEvent) => {
-          if (hunk) this.handleLineContextMenu(e, line, hunk)
-        }}
-        @click=${(e: MouseEvent) => {
-          if (this.lineSelectionMode && isSelectable) {
-            e.preventDefault()
-            this.toggleLineSelection(item.hunkIndex, lineIndex, line)
-          }
-        }}
+        data-hunk-index=${item.hunkIndex >= 0 ? item.hunkIndex : nothing}
+        data-line-index=${lineIndex}
       >
-        ${
-          this.lineSelectionMode && isSelectable
-            ? html`
-                <input
-                  type="checkbox"
-                  class="line-checkbox"
-                  .checked=${isSelected}
-                  @change=${(e: Event) => {
-                    e.stopPropagation()
-                    this.toggleLineSelection(item.hunkIndex, lineIndex, line)
-                  }}
-                  @click=${(e: Event) => e.stopPropagation()}
-                />
-              `
-            : nothing
-        }
+        ${this.lineSelectionMode && isSelectable ? html`<input type="checkbox" class="line-checkbox" .checked=${isSelected} />` : nothing}
         <div class="line-numbers">
           <span class="line-no old">${line.oldLineNo ?? ''}</span>
           <span class="line-no new">${line.newLineNo ?? ''}</span>
@@ -2957,18 +3034,6 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     const originChar = this.getOriginChar(line.origin)
     const isSelectable = line.origin === 'addition' || line.origin === 'deletion'
     const isSelected = this.isLineSelected(hunkIndex, lineIndex)
-
-    const handleClick = (e: MouseEvent) => {
-      if (this.lineSelectionMode && isSelectable) {
-        e.preventDefault()
-        this.toggleLineSelection(hunkIndex, lineIndex, line)
-      }
-    }
-
-    const handleCheckboxChange = (e: Event) => {
-      e.stopPropagation()
-      this.toggleLineSelection(hunkIndex, lineIndex, line)
-    }
 
     // Check if this line has a word-diff pair
     const pairs = this.getLinePairs(hunk)
@@ -2992,8 +3057,12 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     const isContextBlock = hunkIndex === this.contextMenuHunkIndex && this.contextMenuBlock.has(lineIndex)
 
     return html`
-      <div class="line ${lineClass} ${isSelected ? 'selected' : ''} ${isContextBlock ? 'context-block-target' : ''}" @contextmenu=${(e: MouseEvent) => this.handleLineContextMenu(e, line, hunk)} @click=${handleClick}>
-        ${this.lineSelectionMode && isSelectable ? html` <input type="checkbox" class="line-checkbox" .checked=${isSelected} @change=${handleCheckboxChange} @click=${(e: Event) => e.stopPropagation()} /> ` : nothing}
+      <div
+        class="line ${lineClass} ${isSelected ? 'selected' : ''} ${isContextBlock ? 'context-block-target' : ''}"
+        data-hunk-index=${hunkIndex >= 0 ? hunkIndex : nothing}
+        data-line-index=${lineIndex}
+      >
+        ${this.lineSelectionMode && isSelectable ? html`<input type="checkbox" class="line-checkbox" .checked=${isSelected} />` : nothing}
         <div class="line-numbers">
           <span class="line-no old">${line.oldLineNo ?? ''}</span>
           <span class="line-no new">${line.newLineNo ?? ''}</span>
@@ -3004,50 +3073,22 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     `
   }
 
-  private renderWhitespaceOnlyLine(delLine: DiffLine, addLine: DiffLine, hunk: DiffHunk, hunkIndex: number, delIndex: number, addIndex: number) {
+  private renderWhitespaceOnlyLine(delLine: DiffLine, addLine: DiffLine, hunkIndex: number, delIndex: number, addIndex: number) {
     const segments = computeInlineWhitespaceDiff(delLine.content, addLine.content)
     const isDelSelected = this.isLineSelected(hunkIndex, delIndex)
     const isAddSelected = this.isLineSelected(hunkIndex, addIndex)
     const isSelected = isDelSelected || isAddSelected
 
-    const handleClick = (e: MouseEvent) => {
-      if (this.lineSelectionMode) {
-        e.preventDefault()
-        // Toggle both underlying lines together
-        const newSelected = new Set(this.selectedLines)
-        const delKey = this.getLineKey(hunkIndex, delIndex)
-        const addKey = this.getLineKey(hunkIndex, addIndex)
-        if (isSelected) {
-          newSelected.delete(delKey)
-          newSelected.delete(addKey)
-        } else {
-          newSelected.add(delKey)
-          newSelected.add(addKey)
-        }
-        this.selectedLines = newSelected
-      }
-    }
-
-    const handleCheckboxChange = (e: Event) => {
-      e.stopPropagation()
-      const newSelected = new Set(this.selectedLines)
-      const delKey = this.getLineKey(hunkIndex, delIndex)
-      const addKey = this.getLineKey(hunkIndex, addIndex)
-      if (isSelected) {
-        newSelected.delete(delKey)
-        newSelected.delete(addKey)
-      } else {
-        newSelected.add(delKey)
-        newSelected.add(addKey)
-      }
-      this.selectedLines = newSelected
-    }
-
     const isContextBlock = hunkIndex === this.contextMenuHunkIndex && (this.contextMenuBlock.has(delIndex) || this.contextMenuBlock.has(addIndex))
 
     return html`
-      <div class="line code-ws-change ${isSelected ? 'selected' : ''} ${isContextBlock ? 'context-block-target' : ''}" @contextmenu=${(e: MouseEvent) => this.handleLineContextMenu(e, addLine, hunk)} @click=${handleClick}>
-        ${this.lineSelectionMode ? html` <input type="checkbox" class="line-checkbox" style="display: inline-block" .checked=${isSelected} @change=${handleCheckboxChange} @click=${(e: Event) => e.stopPropagation()} /> ` : nothing}
+      <div
+        class="line code-ws-change ${isSelected ? 'selected' : ''} ${isContextBlock ? 'context-block-target' : ''}"
+        data-hunk-index=${hunkIndex}
+        data-del-index=${delIndex}
+        data-add-index=${addIndex}
+      >
+        ${this.lineSelectionMode ? html`<input type="checkbox" class="line-checkbox" style="display: inline-block" .checked=${isSelected} />` : nothing}
         <div class="line-numbers">
           <span class="line-no old">${delLine.oldLineNo ?? ''}</span>
           <span class="line-no new">${addLine.newLineNo ?? ''}</span>
@@ -3160,7 +3201,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
           // Render whitespace-only pairs as a merged line
           if (wsPairs.has(lineIndex)) {
             const addIndex = wsPairs.get(lineIndex)!
-            return this.renderWhitespaceOnlyLine(line, hunk.lines[addIndex], hunk, hunkIndex, lineIndex, addIndex)
+            return this.renderWhitespaceOnlyLine(line, hunk.lines[addIndex], hunkIndex, lineIndex, addIndex)
           }
           return this.renderLine(line, hunk, hunkIndex, lineIndex, highlightedByIndex[lineIndex])
         })}
@@ -3293,20 +3334,8 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
           : []
     const isSelected = keys.some(k => this.selectedLines.has(k))
 
-    const handleClick = (e: MouseEvent) => {
-      if (this.lineSelectionMode && keys.length > 0) {
-        e.preventDefault()
-        this.toggleSplitRowSelection(keys)
-      }
-    }
-
-    const handleCheckboxChange = (e: Event) => {
-      e.stopPropagation()
-      this.toggleSplitRowSelection(keys)
-    }
-
     const checkbox =
-      this.lineSelectionMode && keys.length > 0 ? html` <input type="checkbox" class="line-checkbox" style="display: inline-block" .checked=${isSelected} @change=${handleCheckboxChange} @click=${(e: Event) => e.stopPropagation()} /> ` : nothing
+      this.lineSelectionMode && keys.length > 0 ? html`<input type="checkbox" class="line-checkbox" style="display: inline-block" .checked=${isSelected} />` : nothing
 
     if (sl.isWhitespaceOnly && sl.inlineSegments) {
       // Whitespace-only: show inline diff with yellow background
@@ -3314,10 +3343,11 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       return html`
         <div
           class="split-line code-ws-change ${isSelected ? 'selected' : ''} ${isContextHunk ? 'context-target' : ''} ${isContextBlock ? 'context-block-target' : ''}"
-          @contextmenu=${(e: MouseEvent) => {
-            if (sl.hunk) this.handleLineContextMenu(e, line, sl.hunk)
-          }}
-          @click=${handleClick}
+          data-hunk-index=${sl.hunkIndex >= 0 ? sl.hunkIndex : nothing}
+          data-line-index=${lineIndex !== null ? lineIndex : nothing}
+          data-side=${side}
+          data-del-index=${sl.isWhitespaceOnly && sl.leftIndex !== null ? sl.leftIndex : nothing}
+          data-add-index=${sl.isWhitespaceOnly && sl.rightIndex !== null ? sl.rightIndex : nothing}
         >
           ${checkbox}
           <span class="split-line-no">${lineNo ?? ''}</span>
@@ -3333,10 +3363,11 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     return html`
       <div
         class="split-line ${lineClass} ${isSelected ? 'selected' : ''} ${isContextHunk ? 'context-target' : ''} ${isContextBlock ? 'context-block-target' : ''}"
-        @contextmenu=${(e: MouseEvent) => {
-          if (sl.hunk) this.handleLineContextMenu(e, line, sl.hunk)
-        }}
-        @click=${handleClick}
+        data-hunk-index=${sl.hunkIndex >= 0 ? sl.hunkIndex : nothing}
+        data-line-index=${lineIndex !== null ? lineIndex : nothing}
+        data-side=${side}
+        data-del-index=${sl.isWhitespaceOnly && sl.leftIndex !== null ? sl.leftIndex : nothing}
+        data-add-index=${sl.isWhitespaceOnly && sl.rightIndex !== null ? sl.rightIndex : nothing}
       >
         ${checkbox}
         <span class="split-line-no">${lineNo ?? ''}</span>
@@ -3417,7 +3448,12 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     }
 
     return html`
-      <div class="split-container ${this.wordWrap ? 'word-wrap' : ''} ${this.lineSelectionMode ? 'line-selection-mode' : ''}">
+      <div
+        class="split-container ${this.wordWrap ? 'word-wrap' : ''} ${this.lineSelectionMode ? 'line-selection-mode' : ''}"
+        @click=${this.handleDiffClick}
+        @change=${this.handleDiffChange}
+        @contextmenu=${this.handleDiffContextMenu}
+      >
         <div class="split-pane">
           <div class="split-pane-header">Original</div>
           ${splitLines.map((sl, idx) => this.renderSplitLineCell(sl, 'left', leftHighlighted[idx]))}
@@ -3499,7 +3535,12 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     if (this.shouldRenderFullFile && this.fullFileLines) {
       const segments = buildFullFileSegments(this.diff.hunks, this.fullFileLines)
       return html`
-        <div class="diff-content ${this.wordWrap ? 'word-wrap' : ''} ${this.lineSelectionMode ? 'line-selection-mode' : ''}">
+        <div
+          class="diff-content ${this.wordWrap ? 'word-wrap' : ''} ${this.lineSelectionMode ? 'line-selection-mode' : ''}"
+          @click=${this.handleDiffClick}
+          @change=${this.handleDiffChange}
+          @contextmenu=${this.handleDiffContextMenu}
+        >
           ${segments.map(segment => {
             if (segment.kind === 'gap') {
               const gapHtml = this.highlightLinesBatch(segment.lines.map(l => l.content))
@@ -3511,7 +3552,16 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       `
     }
 
-    return html` <div class="diff-content ${this.wordWrap ? 'word-wrap' : ''} ${this.lineSelectionMode ? 'line-selection-mode' : ''}">${this.diff.hunks.map((hunk, i) => this.renderHunk(hunk, i))}</div> `
+    return html`
+      <div
+        class="diff-content ${this.wordWrap ? 'word-wrap' : ''} ${this.lineSelectionMode ? 'line-selection-mode' : ''}"
+        @click=${this.handleDiffClick}
+        @change=${this.handleDiffChange}
+        @contextmenu=${this.handleDiffContextMenu}
+      >
+        ${this.diff.hunks.map((hunk, i) => this.renderHunk(hunk, i))}
+      </div>
+    `
   }
 
   private renderContextMenu() {
