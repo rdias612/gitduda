@@ -169,6 +169,16 @@ export async function getBranchTrackingInfo(path: string, branch: string): Promi
 }
 
 /**
+ * Check whether the repository has any uncommitted changes
+ * (modified, staged, deleted, renamed, typechanged, or untracked files).
+ */
+export async function hasUncommittedChanges(path: string): Promise<CommandResult<boolean>> {
+  return invokeCommand<boolean>('has_uncommitted_changes', {
+    path,
+  })
+}
+
+/**
  * Result of checkout with auto-stash
  */
 export interface CheckoutWithStashResult {
@@ -176,6 +186,8 @@ export interface CheckoutWithStashResult {
   stashed: boolean
   stashApplied: boolean
   stashConflict: boolean
+  /** Whether changes were intentionally kept in the stash list (stash-only mode). */
+  stashKept?: boolean
   /** The auto-stash's oid. Identifies the entry to drop without trusting a position. */
   stashOid: string | null
   message: string
@@ -185,20 +197,26 @@ export interface CheckoutWithStashResult {
  * Checkout with automatic stash handling
  * 1. Stashes uncommitted changes before checkout
  * 2. Performs checkout
- * 3. Re-applies stash after checkout
+ * 3. Re-applies stash after checkout (unless `options.reapplyStash === false`)
  * 4. Reports if stash apply had conflicts
  */
-export async function checkoutWithAutoStash(path: string, refName: string): Promise<CommandResult<CheckoutWithStashResult>> {
+export async function checkoutWithAutoStash(
+  path: string,
+  refName: string,
+  options?: { autoStash?: boolean; reapplyStash?: boolean },
+): Promise<CommandResult<CheckoutWithStashResult>> {
   // The "Auto-Stash on Checkout" setting was persisted and rendered but never
   // read by anything: every checkout stashed, switched and popped regardless,
   // and a conflicting pop dropped the user into the conflict dialog they had
   // explicitly opted out of. With the setting off, let git refuse a checkout
   // that would clobber uncommitted work, the way `git checkout` does.
-  const autoStash = settingsStore.getState().autoStashOnCheckout
+  const autoStash = options?.autoStash ?? settingsStore.getState().autoStashOnCheckout
+  const reapplyStash = options?.reapplyStash ?? true
   return invokeCommand<CheckoutWithStashResult>('checkout_with_autostash', {
     path,
     refName,
     autoStash,
+    reapplyStash,
   })
 }
 

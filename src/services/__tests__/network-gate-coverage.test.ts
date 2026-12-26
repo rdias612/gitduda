@@ -642,6 +642,7 @@ const LOCAL_COMMANDS = new Set([
   'gitflow_start_feature',
   'gitflow_start_hotfix',
   'gitflow_start_release',
+  'has_uncommitted_changes',
   'init_gitflow',
   'init_lfs',
   'init_repository',

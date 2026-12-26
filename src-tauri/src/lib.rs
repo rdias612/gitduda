@@ -385,6 +385,7 @@ pub fn run() {
             commands::branch::rename_branch,
             commands::branch::checkout,
             commands::branch::checkout_with_autostash,
+            commands::branch::has_uncommitted_changes,
             commands::branch::set_upstream_branch,
             commands::branch::unset_upstream_branch,
             commands::branch::get_branch_tracking_info,

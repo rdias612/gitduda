@@ -162,9 +162,11 @@ const BUILDERS: Record<string, (args: Record<string, unknown>) => string[] | und
     if (!ref) return undefined
     // The autostash variant is a checkout wrapped in a stash push/pop; showing
     // the checkout alone would misrepresent what the operation does to the
-    // working tree, so spell out all three steps. (`&&` has nothing that needs
+    // working tree, so spell out all steps. (`&&` has nothing that needs
     // quoting, so it survives `quoteArg` as the operator it is.)
-    return bool(a, 'autoStash') ? ['stash', 'push', '&&', 'git', 'checkout', ref, '&&', 'git', 'stash', 'pop'] : ['checkout', ref]
+    if (!bool(a, 'autoStash')) return ['checkout', ref]
+    if (a.reapplyStash === false) return ['stash', 'push', '-u', '&&', 'git', 'checkout', ref]
+    return ['stash', 'push', '&&', 'git', 'checkout', ref, '&&', 'git', 'stash', 'pop']
   },
   create_branch: a => {
     const name = str(a, 'name')

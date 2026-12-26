@@ -1024,6 +1024,8 @@ pub struct CheckoutWithStashResult {
     pub stash_applied: bool,
     /// Whether stash apply had conflicts
     pub stash_conflict: bool,
+    /// Whether changes were intentionally kept in the stash list (stash-only mode)
+    pub stash_kept: bool,
     /// The auto-stash's oid, when one was created and still exists.
     ///
     /// The conflict flow has to drop this entry once the user resolves, and it
@@ -1036,6 +1038,41 @@ pub struct CheckoutWithStashResult {
     pub stash_oid: Option<String>,
     /// Message describing what happened
     pub message: String,
+}
+
+/// Returns `true` if the repository working tree or index has any uncommitted
+/// modifications, deletions, renames, typechanges, or untracked files.
+fn has_dirty_working_tree(repo: &git2::Repository) -> Result<bool> {
+    let statuses = repo.statuses(None)?;
+    Ok(statuses.iter().any(|s| {
+        let flags = s.status();
+        flags.intersects(
+            git2::Status::WT_MODIFIED
+                | git2::Status::WT_NEW
+                | git2::Status::WT_DELETED
+                | git2::Status::WT_RENAMED
+                | git2::Status::WT_TYPECHANGE
+                | git2::Status::INDEX_MODIFIED
+                | git2::Status::INDEX_NEW
+                | git2::Status::INDEX_DELETED
+                | git2::Status::INDEX_RENAMED
+                | git2::Status::INDEX_TYPECHANGE,
+        )
+    }))
+}
+
+/// Check whether the repository has any uncommitted changes (modified, staged,
+/// deleted, renamed, typechanged, or untracked files).
+///
+/// Uses the exact same status flags as `checkout_with_autostash` so the UI
+/// pre-check and the backend stash decision never disagree.
+#[command]
+pub async fn has_uncommitted_changes(path: String) -> Result<bool> {
+    crate::utils::blocking_git(move || {
+        let repo = git2::Repository::open(Path::new(&path))?;
+        has_dirty_working_tree(&repo)
+    })
+    .await
 }
 
 /// Delete a local branch created by an in-progress checkout that then failed.
@@ -1053,17 +1090,23 @@ fn rollback_created_branch(repo: &git2::Repository, name: Option<&str>) {
 /// Checkout a branch with automatic stash handling
 /// 1. If there are uncommitted changes, stash them
 /// 2. Perform the checkout
-/// 3. Try to apply the stash
+/// 3. Try to apply the stash (unless `reapply_stash` is `Some(false)`)
 /// 4. Return status including any conflicts
 #[command]
 /// `auto_stash` honours the "Auto-Stash on Checkout" setting. When false the
 /// checkout is attempted as-is, so git refuses one that would overwrite local
 /// changes instead of silently stashing and popping behind the user's back.
 /// Absent keeps the previous always-stash behaviour.
+///
+/// `reapply_stash` controls whether an auto-stash created before checkout is
+/// re-applied afterwards. Absent defaults to `true`. When `Some(false)`, the
+/// stash is kept untouched in the stash list and `stash_kept` is returned as
+/// `true`.
 pub async fn checkout_with_autostash(
     path: String,
     ref_name: String,
     auto_stash: Option<bool>,
+    reapply_stash: Option<bool>,
 ) -> Result<CheckoutWithStashResult> {
     crate::utils::blocking_git(move || {
         let mut repo = git2::Repository::open(Path::new(&path))?;
@@ -1077,24 +1120,7 @@ pub async fn checkout_with_autostash(
         let old_head = crate::commands::hooks::head_oid_string(&repo);
 
         // Check if there are uncommitted changes
-        let has_changes = auto_stash.unwrap_or(true) && {
-            let statuses = repo.statuses(None)?;
-            statuses.iter().any(|s| {
-                let flags = s.status();
-                flags.intersects(
-                    git2::Status::WT_MODIFIED
-                        | git2::Status::WT_NEW
-                        | git2::Status::WT_DELETED
-                        | git2::Status::WT_RENAMED
-                        | git2::Status::WT_TYPECHANGE
-                        | git2::Status::INDEX_MODIFIED
-                        | git2::Status::INDEX_NEW
-                        | git2::Status::INDEX_DELETED
-                        | git2::Status::INDEX_RENAMED
-                        | git2::Status::INDEX_TYPECHANGE,
-                )
-            })
-        }; // statuses is dropped here
+        let has_changes = auto_stash.unwrap_or(true) && has_dirty_working_tree(&repo)?;
 
         let mut stashed = false;
         let mut stash_oid: Option<git2::Oid> = None;
@@ -1119,6 +1145,7 @@ pub async fn checkout_with_autostash(
                         stashed: false,
                         stash_applied: false,
                         stash_conflict: false,
+                        stash_kept: false,
                         stash_oid: stash_oid.map(|o| o.to_string()),
                         message: format!("Failed to stash changes: {}", e.message()),
                     });
@@ -1364,8 +1391,23 @@ pub async fn checkout_with_autostash(
         let new_head = crate::commands::hooks::head_oid_string(&repo);
         crate::commands::hooks::run_post_checkout(&repo, &old_head, &new_head, true);
 
-        // If we stashed, try to re-apply the stash.
+        // If we stashed, either keep the stash untouched (stash-only mode) or try to re-apply it.
         if stashed {
+            if !reapply_stash.unwrap_or(true) {
+                return Ok(CheckoutWithStashResult {
+                    success: true,
+                    stashed: true,
+                    stash_applied: false,
+                    stash_conflict: false,
+                    stash_kept: true,
+                    stash_oid: stash_oid.map(|o| o.to_string()),
+                    message: format!(
+                        "Switched to {}. Your uncommitted changes were saved to the stash list.",
+                        ref_name
+                    ),
+                });
+            }
+
             // Use stash_APPLY (not stash_pop): the stash must survive until we KNOW
             // the changes landed cleanly. git2's stash_pop is unsafe here in two
             // empirically-verified ways:
@@ -1399,6 +1441,7 @@ pub async fn checkout_with_autostash(
                         stashed: true,
                         stash_applied: false,
                         stash_conflict: false,
+                        stash_kept: false,
                         stash_oid: stash_oid.map(|o| o.to_string()),
                         message: format!(
                             "Switched to {}, but your stashed changes could not be found to \
@@ -1420,6 +1463,7 @@ pub async fn checkout_with_autostash(
                             stashed: true,
                             stash_applied: false,
                             stash_conflict: true,
+                            stash_kept: false,
                             stash_oid: stash_oid.map(|o| o.to_string()),
                             message: conflict_message,
                         });
@@ -1430,6 +1474,7 @@ pub async fn checkout_with_autostash(
                         stashed: true,
                         stash_applied: true,
                         stash_conflict: false,
+                        stash_kept: false,
                         stash_oid: stash_oid.map(|o| o.to_string()),
                         message: format!("Switched to {} and re-applied stashed changes", ref_name),
                     });
@@ -1468,6 +1513,7 @@ pub async fn checkout_with_autostash(
                                     stashed: true,
                                     stash_applied: false,
                                     stash_conflict: false,
+                                    stash_kept: false,
                                     stash_oid: stash_oid.map(|o| o.to_string()),
                                     message: format!(
                                         "Switched to {}, but your stashed changes could not be \
@@ -1485,6 +1531,7 @@ pub async fn checkout_with_autostash(
                                     stashed: true,
                                     stash_applied: false,
                                     stash_conflict: true,
+                                    stash_kept: false,
                                     stash_oid: stash_oid.map(|o| o.to_string()),
                                     message: conflict_message,
                                 });
@@ -1501,6 +1548,7 @@ pub async fn checkout_with_autostash(
                                 stashed: true,
                                 stash_applied: true,
                                 stash_conflict: false,
+                                stash_kept: false,
                                 stash_oid: stash_oid.map(|o| o.to_string()),
                                 message: format!(
                                     "Switched to {} and re-applied stashed changes (staged status was not preserved)",
@@ -1516,6 +1564,7 @@ pub async fn checkout_with_autostash(
                         stashed: true,
                         stash_applied: false,
                         stash_conflict: false,
+                        stash_kept: false,
                         stash_oid: stash_oid.map(|o| o.to_string()),
                         message: format!(
                             "Switched to {} but failed to re-apply stash: {}. Your changes remain stashed.",
@@ -1532,6 +1581,7 @@ pub async fn checkout_with_autostash(
             stashed: false,
             stash_applied: false,
             stash_conflict: false,
+            stash_kept: false,
             stash_oid: stash_oid.map(|o| o.to_string()),
             message: format!("Switched to {}", ref_name),
         })
@@ -2495,6 +2545,7 @@ mod tests {
             test_repo.path_str(),
             "origin/feature".to_string(),
             Some(false),
+            None,
         )
         .await;
         assert!(
@@ -2599,6 +2650,7 @@ mod tests {
             wt_dir.to_string_lossy().to_string(),
             main_branch,
             Some(true),
+            None,
         )
         .await;
 
@@ -2649,8 +2701,13 @@ mod tests {
         std::fs::write(test_repo.path.join("a.txt"), "MY PRECIOUS EDIT\n").unwrap();
         let head_before = test_repo.head_oid();
 
-        let result =
-            checkout_with_autostash(test_repo.path_str(), "feat".to_string(), Some(true)).await;
+        let result = checkout_with_autostash(
+            test_repo.path_str(),
+            "feat".to_string(),
+            Some(true),
+            None,
+        )
+        .await;
 
         assert!(
             result.is_err(),
@@ -2683,8 +2740,13 @@ mod tests {
         let repo = TestRepo::with_initial_commit();
         repo.create_branch("feature");
 
-        let result =
-            checkout_with_autostash(repo.path_str(), "feature".to_string(), Some(true)).await;
+        let result = checkout_with_autostash(
+            repo.path_str(),
+            "feature".to_string(),
+            Some(true),
+            None,
+        )
+        .await;
         assert!(result.is_ok());
         let data = result.unwrap();
         assert!(data.success);
@@ -2756,10 +2818,14 @@ mod tests {
             .stash_save(&sig, "foreign", Some(git2::StashFlags::DEFAULT))
             .unwrap();
 
-        let result =
-            checkout_with_autostash(test_repo.path_str(), "feature".to_string(), Some(true))
-                .await
-                .expect("checkout");
+        let result = checkout_with_autostash(
+            test_repo.path_str(),
+            "feature".to_string(),
+            Some(true),
+            None,
+        )
+        .await
+        .expect("checkout");
         assert!(result.success);
 
         // Whatever happened to the auto-stash, the foreign one must survive.
@@ -2792,6 +2858,7 @@ mod tests {
             test_repo.path_str(),
             "no-such-branch".to_string(),
             Some(true),
+            None,
         )
         .await;
         assert!(
@@ -2827,8 +2894,13 @@ mod tests {
             .stash_save(&sig, "foreign", Some(git2::StashFlags::DEFAULT))
             .unwrap();
 
-        let _ =
-            checkout_with_autostash(test_repo.path_str(), "feature".to_string(), Some(true)).await;
+        let _ = checkout_with_autostash(
+            test_repo.path_str(),
+            "feature".to_string(),
+            Some(true),
+            None,
+        )
+        .await;
 
         // Whatever the outcome, the foreign stash must survive untouched.
         let mut repo = test_repo.repo();
@@ -2908,8 +2980,13 @@ mod tests {
         repo.create_file("README.md", "modified content");
         repo.stage_file("README.md");
 
-        let result =
-            checkout_with_autostash(repo.path_str(), "feature".to_string(), Some(true)).await;
+        let result = checkout_with_autostash(
+            repo.path_str(),
+            "feature".to_string(),
+            Some(true),
+            None,
+        )
+        .await;
         assert!(result.is_ok());
         let data = result.unwrap();
         assert!(data.success);
@@ -2925,8 +3002,13 @@ mod tests {
         let repo = TestRepo::with_initial_commit();
         repo.create_branch("feature");
 
-        let result =
-            checkout_with_autostash(repo.path_str(), "feature".to_string(), Some(false)).await;
+        let result = checkout_with_autostash(
+            repo.path_str(),
+            "feature".to_string(),
+            Some(false),
+            None,
+        )
+        .await;
         assert!(result.is_ok());
         let data = result.unwrap();
         assert!(data.success);
@@ -2946,8 +3028,13 @@ mod tests {
         repo.create_branch("feature");
         repo.create_file("README.md", "modified content");
 
-        let result =
-            checkout_with_autostash(repo.path_str(), "feature".to_string(), Some(false)).await;
+        let result = checkout_with_autostash(
+            repo.path_str(),
+            "feature".to_string(),
+            Some(false),
+            None,
+        )
+        .await;
 
         if let Ok(data) = result {
             assert!(
@@ -2969,7 +3056,8 @@ mod tests {
         repo.create_file("README.md", "modified content");
         repo.stage_file("README.md");
 
-        let result = checkout_with_autostash(repo.path_str(), "feature".to_string(), None).await;
+        let result =
+            checkout_with_autostash(repo.path_str(), "feature".to_string(), None, None).await;
         assert!(result.is_ok());
         assert!(result.unwrap().stashed);
     }
@@ -2978,8 +3066,13 @@ mod tests {
     async fn test_checkout_with_autostash_nonexistent_ref_fails() {
         let repo = TestRepo::with_initial_commit();
 
-        let result =
-            checkout_with_autostash(repo.path_str(), "nonexistent".to_string(), Some(true)).await;
+        let result = checkout_with_autostash(
+            repo.path_str(),
+            "nonexistent".to_string(),
+            Some(true),
+            None,
+        )
+        .await;
         assert!(result.is_err());
         // Should still be on original branch
         assert_eq!(repo.current_branch(), "main");
@@ -2997,6 +3090,7 @@ mod tests {
             repo.path_str(),
             "origin/feature-remote".to_string(),
             Some(true),
+            None,
         )
         .await;
         assert!(result.is_ok(), "checkout failed: {:?}", result.err());
@@ -3032,6 +3126,7 @@ mod tests {
             repo.path_str(),
             "origin/feature-existing".to_string(),
             Some(true),
+            None,
         )
         .await;
         assert!(result.is_ok());
@@ -3059,6 +3154,7 @@ mod tests {
             repo.path_str(),
             "origin/feature/my-branch".to_string(),
             Some(true),
+            None,
         )
         .await;
         assert!(result.is_ok());
@@ -3077,8 +3173,13 @@ mod tests {
         let repo = TestRepo::with_initial_commit();
         repo.create_branch("feature");
 
-        let result =
-            checkout_with_autostash(repo.path_str(), "feature".to_string(), Some(true)).await;
+        let result = checkout_with_autostash(
+            repo.path_str(),
+            "feature".to_string(),
+            Some(true),
+            None,
+        )
+        .await;
         assert!(result.is_ok());
 
         let branches = get_branches(repo.path_str()).await.unwrap();
@@ -3098,6 +3199,7 @@ mod tests {
             repo.path_str(),
             "origin/new-feature".to_string(),
             Some(true),
+            None,
         )
         .await;
         assert!(result.is_ok());
@@ -3308,7 +3410,8 @@ mod tests {
         repo.create_commit("Second commit", &[("file2.txt", "data")]);
 
         // Checkout a commit hash via autostash should detach HEAD
-        let result = checkout_with_autostash(repo.path_str(), oid.to_string(), Some(true)).await;
+        let result =
+            checkout_with_autostash(repo.path_str(), oid.to_string(), Some(true), None).await;
         assert!(result.is_ok());
         let data = result.unwrap();
         assert!(data.success);
@@ -3322,6 +3425,7 @@ mod tests {
             stashed: true,
             stash_applied: false,
             stash_conflict: true,
+            stash_kept: false,
             stash_oid: Some("abc123".to_string()),
             message: "test message".to_string(),
         };
@@ -3330,6 +3434,7 @@ mod tests {
         // Verify camelCase serialization
         assert!(json.contains("stashApplied"));
         assert!(json.contains("stashConflict"));
+        assert!(json.contains("stashKept"));
         // The conflict flow drops the auto-stash by oid, not by position.
         assert!(json.contains("stashOid"));
     }
@@ -3405,9 +3510,13 @@ mod tests {
         let commit_b = repo.create_commit("B on main", &[("newer.txt", "from B")]);
         repo.create_remote_branch("feature", commit_b);
 
-        let result =
-            checkout_with_autostash(repo.path_str(), "origin/feature".to_string(), Some(true))
-                .await;
+        let result = checkout_with_autostash(
+            repo.path_str(),
+            "origin/feature".to_string(),
+            Some(true),
+            None,
+        )
+        .await;
         assert!(result.is_ok(), "checkout failed: {:?}", result.err());
         assert!(result.unwrap().success);
 
@@ -3429,8 +3538,13 @@ mod tests {
         let repo = TestRepo::with_initial_commit();
         repo.create_file("README.md", "# modified content");
 
-        let result =
-            checkout_with_autostash(repo.path_str(), "no-such-ref".to_string(), Some(true)).await;
+        let result = checkout_with_autostash(
+            repo.path_str(),
+            "no-such-ref".to_string(),
+            Some(true),
+            None,
+        )
+        .await;
         let err = result.expect_err("checkout of a nonexistent ref must fail");
         let msg = err.to_string();
         assert!(
@@ -3466,7 +3580,7 @@ mod tests {
         repo.stage_file("README.md");
 
         let result =
-            checkout_with_autostash(repo.path_str(), "other".to_string(), Some(true)).await;
+            checkout_with_autostash(repo.path_str(), "other".to_string(), Some(true), None).await;
         assert!(result.is_ok(), "checkout failed: {:?}", result.err());
         let data = result.unwrap();
         assert!(data.success);
@@ -3526,9 +3640,14 @@ mod tests {
         let repo = TestRepo::with_initial_commit();
         setup_autostash_conflict(&repo, false);
 
-        let result = checkout_with_autostash(repo.path_str(), "feature".to_string(), Some(true))
-            .await
-            .expect("checkout_with_autostash should not hard-error");
+        let result = checkout_with_autostash(
+            repo.path_str(),
+            "feature".to_string(),
+            Some(true),
+            None,
+        )
+        .await
+        .expect("checkout_with_autostash should not hard-error");
 
         assert!(result.success);
         assert!(result.stashed);
@@ -3583,9 +3702,14 @@ mod tests {
         repo.stage_file("shared.txt");
         repo.create_file("shared.txt", working_ver);
 
-        let result = checkout_with_autostash(repo.path_str(), "feature".to_string(), Some(true))
-            .await
-            .expect("checkout_with_autostash should not hard-error");
+        let result = checkout_with_autostash(
+            repo.path_str(),
+            "feature".to_string(),
+            Some(true),
+            None,
+        )
+        .await
+        .expect("checkout_with_autostash should not hard-error");
 
         assert!(result.success);
         assert!(result.stashed);
@@ -3633,9 +3757,14 @@ mod tests {
         let repo = TestRepo::with_initial_commit();
         setup_autostash_conflict(&repo, true);
 
-        let result = checkout_with_autostash(repo.path_str(), "feature".to_string(), Some(true))
-            .await
-            .expect("checkout_with_autostash should not hard-error");
+        let result = checkout_with_autostash(
+            repo.path_str(),
+            "feature".to_string(),
+            Some(true),
+            None,
+        )
+        .await
+        .expect("checkout_with_autostash should not hard-error");
 
         assert!(result.success);
         assert!(result.stashed);
@@ -3723,7 +3852,7 @@ mod tests {
             &format!("#!/bin/sh\necho \"$1 $2 $3\" > \"{}\"\n", marker.display()),
         );
 
-        checkout_with_autostash(repo.path_str(), "feature".to_string(), Some(true))
+        checkout_with_autostash(repo.path_str(), "feature".to_string(), Some(true), None)
             .await
             .unwrap();
 
@@ -3747,5 +3876,125 @@ mod tests {
 
         let logged = std::fs::read_to_string(&marker).expect("post-checkout hook must run");
         assert_eq!(logged.trim(), "1", "branch-switch flag must be 1");
+    }
+
+    // ---- has_uncommitted_changes & stash-only checkout ----
+
+    #[tokio::test]
+    async fn test_has_uncommitted_changes_clean_repo() {
+        let repo = TestRepo::with_initial_commit();
+
+        let dirty = has_uncommitted_changes(repo.path_str())
+            .await
+            .expect("has_uncommitted_changes should succeed on a clean repo");
+        assert!(!dirty, "a clean working tree must report false");
+    }
+
+    #[tokio::test]
+    async fn test_has_uncommitted_changes_modified_file() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_file("README.md", "modified content\n");
+
+        let dirty = has_uncommitted_changes(repo.path_str())
+            .await
+            .expect("has_uncommitted_changes should succeed");
+        assert!(dirty, "a modified tracked file must report true");
+    }
+
+    #[tokio::test]
+    async fn test_has_uncommitted_changes_untracked_file() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_file("untracked.txt", "brand new\n");
+
+        let dirty = has_uncommitted_changes(repo.path_str())
+            .await
+            .expect("has_uncommitted_changes should succeed");
+        assert!(dirty, "an untracked file must report true");
+    }
+
+    #[tokio::test]
+    async fn test_has_uncommitted_changes_staged_file() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_file("staged.txt", "staged content\n");
+        repo.stage_file("staged.txt");
+
+        let dirty = has_uncommitted_changes(repo.path_str())
+            .await
+            .expect("has_uncommitted_changes should succeed");
+        assert!(dirty, "a staged file must report true");
+    }
+
+    #[tokio::test]
+    async fn test_checkout_with_autostash_stash_only_keeps_stash_and_cleans_tree() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_branch("feature");
+        repo.create_file("README.md", "local modification\n");
+        repo.create_file("untracked.txt", "untracked work\n");
+
+        let result = checkout_with_autostash(
+            repo.path_str(),
+            "feature".to_string(),
+            Some(true),
+            Some(false),
+        )
+        .await
+        .expect("stash-only checkout should succeed");
+
+        assert!(result.success);
+        assert!(result.stashed);
+        assert!(!result.stash_applied);
+        assert!(!result.stash_conflict);
+        assert!(result.stash_kept);
+        assert!(result.stash_oid.is_some());
+        assert_eq!(repo.current_branch(), "feature");
+
+        assert!(
+            !repo.path.join("untracked.txt").exists(),
+            "untracked file must have been moved into the stash"
+        );
+        assert!(
+            !has_uncommitted_changes(repo.path_str()).await.unwrap(),
+            "working tree must be clean after stash-only checkout"
+        );
+        assert_eq!(
+            stash_count(&repo),
+            1,
+            "the stash must remain in the stash list"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_checkout_with_autostash_stash_only_bad_ref_restores_stash() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_file("README.md", "local modification\n");
+        repo.create_file("untracked.txt", "untracked work\n");
+
+        let result = checkout_with_autostash(
+            repo.path_str(),
+            "no-such-ref".to_string(),
+            Some(true),
+            Some(false),
+        )
+        .await;
+        assert!(
+            result.is_err(),
+            "checkout of a nonexistent ref must fail even in stash-only mode"
+        );
+
+        assert_eq!(
+            std::fs::read_to_string(repo.path.join("README.md")).unwrap(),
+            "local modification\n",
+            "modified file must be restored after failed stash-only checkout"
+        );
+        assert_eq!(
+            std::fs::read_to_string(repo.path.join("untracked.txt")).unwrap(),
+            "untracked work\n",
+            "untracked file must be restored after failed stash-only checkout"
+        );
+        assert_eq!(
+            stash_count(&repo),
+            0,
+            "the auto-stash must be popped back on checkout failure"
+        );
     }
 }
