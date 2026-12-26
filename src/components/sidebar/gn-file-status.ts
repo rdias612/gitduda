@@ -1595,14 +1595,7 @@ export class GnFileStatus extends LitElement {
     if (a.length !== b.length) return false
 
     for (let i = 0; i < a.length; i++) {
-      if (
-        a[i].path !== b[i].path ||
-        a[i].status !== b[i].status ||
-        a[i].isStaged !== b[i].isStaged ||
-        a[i].isConflicted !== b[i].isConflicted ||
-        (a[i].additions ?? 0) !== (b[i].additions ?? 0) ||
-        (a[i].deletions ?? 0) !== (b[i].deletions ?? 0)
-      ) {
+      if (a[i].path !== b[i].path || a[i].status !== b[i].status || a[i].isStaged !== b[i].isStaged || a[i].isConflicted !== b[i].isConflicted || (a[i].additions ?? 0) !== (b[i].additions ?? 0) || (a[i].deletions ?? 0) !== (b[i].deletions ?? 0)) {
         return false
       }
     }
@@ -2388,12 +2381,7 @@ export class GnFileStatus extends LitElement {
       return nothing
     }
 
-    return html`
-      <span class="file-stats">
-        ${additions > 0 ? html`<span class="additions">+${additions}</span>` : nothing}
-        ${deletions > 0 ? html`<span class="deletions">-${deletions}</span>` : nothing}
-      </span>
-    `
+    return html` <span class="file-stats"> ${additions > 0 ? html`<span class="additions">+${additions}</span>` : nothing} ${deletions > 0 ? html`<span class="deletions">-${deletions}</span>` : nothing} </span> `
   }
 
   private renderFileItem(file: StatusEntry, staged: boolean, index: number) {

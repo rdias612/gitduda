@@ -95,10 +95,7 @@ describe('gn-file-status line stats', () => {
   })
 
   it('shows independent stats for staged and unstaged entries of a partially staged file', async () => {
-    const el = await renderWith([
-      entry('src/partial.ts', { isStaged: true, additions: 10, deletions: 2 }),
-      entry('src/partial.ts', { isStaged: false, additions: 3, deletions: 7 }),
-    ])
+    const el = await renderWith([entry('src/partial.ts', { isStaged: true, additions: 10, deletions: 2 }), entry('src/partial.ts', { isStaged: false, additions: 3, deletions: 7 })])
 
     const rows = fileRows(el).filter(item => item.getAttribute('title')?.startsWith('src/partial.ts'))
     expect(rows).to.have.lengthOf(2)
@@ -141,10 +138,7 @@ describe('gn-file-status line stats', () => {
   })
 
   it('positions .file-stats immediately before .file-actions in flat and tree modes', async () => {
-    const el = await renderWith([
-      entry('src/staged.ts', { isStaged: true, additions: 8, deletions: 3 }),
-      entry('src/nested/unstaged.ts', { isStaged: false, additions: 2, deletions: 1 }),
-    ])
+    const el = await renderWith([entry('src/staged.ts', { isStaged: true, additions: 8, deletions: 3 }), entry('src/nested/unstaged.ts', { isStaged: false, additions: 2, deletions: 1 })])
 
     for (const row of fileRows(el)) {
       const stats = row.querySelector('.file-stats')
@@ -169,10 +163,7 @@ describe('gn-file-status line stats', () => {
   })
 
   it('does not render .file-stats inside .section-header or .folder-item', async () => {
-    const el = await renderWith([
-      entry('src/components/a.ts', { isStaged: true, additions: 15, deletions: 4 }),
-      entry('src/utils/b.ts', { isStaged: false, additions: 9, deletions: 2 }),
-    ])
+    const el = await renderWith([entry('src/components/a.ts', { isStaged: true, additions: 15, deletions: 4 }), entry('src/utils/b.ts', { isStaged: false, additions: 9, deletions: 2 })])
 
     const flatHeaders = Array.from(el.shadowRoot!.querySelectorAll('.section-header'))
     expect(flatHeaders.length).to.be.greaterThan(0)
