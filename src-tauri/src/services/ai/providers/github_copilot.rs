@@ -960,7 +960,7 @@ rl.on('line', (line) => {
 
     #[tokio::test]
     async fn generate_text_stream_pre_cancelled_maps_to_ai_cancelled_error() {
-        let provider = GithubCopilotProvider::new(None);
+        let provider = GithubCopilotProvider::new(String::new(), None);
         let (tx, _rx) = mpsc::channel(8);
         let cancel = CancellationToken::new();
         cancel.cancel();
