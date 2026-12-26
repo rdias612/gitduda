@@ -7,6 +7,7 @@
  * this same list.
  */
 
+import { localized, msg, str } from '@lit/localize'
 import { css, html, nothing } from 'lit'
 import { customElement, state } from 'lit/decorators.js'
 import { showConfirm } from '../../services/dialog.service.ts'
@@ -20,12 +21,13 @@ import './gn-modal.ts'
 
 function timeAgo(seconds: number): string {
   const diff = Math.max(0, Math.floor(Date.now() / 1000) - seconds)
-  if (diff < 60) return 'just now'
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`
-  return `${Math.floor(diff / 86400)}d ago`
+  if (diff < 60) return msg('just now')
+  if (diff < 3600) return msg(str`${Math.floor(diff / 60)}m ago`)
+  if (diff < 86400) return msg(str`${Math.floor(diff / 3600)}h ago`)
+  return msg(str`${Math.floor(diff / 86400)}d ago`)
 }
 
+@localized()
 @customElement('gn-checkpoints-dialog')
 export class GnCheckpointsDialog extends GnRepoScopedDialogBase {
   static styles = [
@@ -254,7 +256,7 @@ export class GnCheckpointsDialog extends GnRepoScopedDialogBase {
       this.hooksError = null
     } else {
       this.hooksStatus = null
-      this.hooksError = result.error?.message ?? 'Could not read the Claude Code hook settings'
+      this.hooksError = result.error?.message ?? msg('Could not read the Claude Code hook settings')
     }
   }
 
@@ -265,14 +267,15 @@ export class GnCheckpointsDialog extends GnRepoScopedDialogBase {
     try {
       const result = enable ? await gitService.installAgentHooks(repoPath) : await gitService.uninstallAgentHooks(repoPath)
       if (!result.success || !result.data) {
-        showToast(`Failed to ${enable ? 'enable' : 'disable'} Claude Code checkpoints: ${result.error?.message ?? 'Unknown error'}`, 'error')
+        const detail = result.error?.message ?? msg('Unknown error')
+        showToast(enable ? msg(str`Failed to enable Claude Code checkpoints: ${detail}`) : msg(str`Failed to disable Claude Code checkpoints: ${detail}`), 'error')
         return
       }
       if (repoPath === this.pinnedRepoPath) {
         this.hooksStatus = result.data
         this.hooksError = null
       }
-      showToast(enable ? 'Claude Code will now take a checkpoint before and after every turn in this repository' : 'Automatic Claude Code checkpoints turned off', 'success')
+      showToast(enable ? msg('Claude Code will now take a checkpoint before and after every turn in this repository') : msg('Automatic Claude Code checkpoints turned off'), 'success')
     } finally {
       this.hooksBusy = false
     }
@@ -293,7 +296,7 @@ export class GnCheckpointsDialog extends GnRepoScopedDialogBase {
     if (gen !== this.loadGeneration || repoPath !== this.pinnedRepoPath) return
     this.loading = false
     if (!result.success || !result.data) {
-      this.loadError = result.error?.message ?? 'Failed to load checkpoints'
+      this.loadError = result.error?.message ?? msg('Failed to load checkpoints')
       this.checkpoints = []
       return
     }
@@ -311,10 +314,10 @@ export class GnCheckpointsDialog extends GnRepoScopedDialogBase {
     try {
       const result = await gitService.createCheckpoint(repoPath, this.newLabel.trim() || undefined)
       if (!result.success || !result.data) {
-        showToast(`Failed to create checkpoint: ${result.error?.message ?? 'Unknown error'}`, 'error')
+        showToast(msg(str`Failed to create checkpoint: ${result.error?.message ?? msg('Unknown error')}`), 'error')
         return
       }
-      showToast(`Checkpoint "${result.data.label}" created`, 'success')
+      showToast(msg(str`Checkpoint "${result.data.label}" created`), 'success')
       this.newLabel = ''
       this.notifyChanged(repoPath, false)
       await this.load()
@@ -340,11 +343,8 @@ export class GnCheckpointsDialog extends GnRepoScopedDialogBase {
     if (this.busy) return
     const repoPath = this.pinnedRepoPath
     const confirmed = await showConfirm(
-      'Restore checkpoint',
-      `Make the working tree match "${cp.label}"?\n\n` +
-        'Files created since then are removed and changed files are reverted. ' +
-        'HEAD and your commits are not touched, and the current state is saved ' +
-        'as a new checkpoint first, so this can be undone.',
+      msg('Restore checkpoint'),
+      msg(str`Make the working tree match "${cp.label}"?\n\nFiles created since then are removed and changed files are reverted. HEAD and your commits are not touched, and the current state is saved as a new checkpoint first, so this can be undone.`),
       'warning',
     )
     if (!confirmed) return
@@ -353,10 +353,10 @@ export class GnCheckpointsDialog extends GnRepoScopedDialogBase {
     try {
       const result = await gitService.restoreCheckpoint(repoPath, cp.id)
       if (!result.success || !result.data) {
-        showToast(`Failed to restore checkpoint: ${result.error?.message ?? 'Unknown error'}`, 'error')
+        showToast(msg(str`Failed to restore checkpoint: ${result.error?.message ?? msg('Unknown error')}`), 'error')
         return
       }
-      showToast(`Restored "${cp.label}". The previous state was saved as "${result.data.backup.label}".`, 'success')
+      showToast(msg(str`Restored "${cp.label}". The previous state was saved as "${result.data.backup.label}".`), 'success')
       this.notifyChanged(repoPath, true)
       await this.load()
     } finally {
@@ -368,16 +368,16 @@ export class GnCheckpointsDialog extends GnRepoScopedDialogBase {
   private async handleDelete(cp: Checkpoint): Promise<void> {
     if (this.busy) return
     const repoPath = this.pinnedRepoPath
-    const confirmed = await showConfirm('Delete checkpoint', `Delete checkpoint "${cp.label}"? This cannot be undone.`, 'warning')
+    const confirmed = await showConfirm(msg('Delete checkpoint'), msg(str`Delete checkpoint "${cp.label}"? This cannot be undone.`), 'warning')
     if (!confirmed) return
     this.busy = true
     try {
       const result = await gitService.deleteCheckpoint(repoPath, cp.id)
       if (!result.success) {
-        showToast(`Failed to delete checkpoint: ${result.error?.message ?? 'Unknown error'}`, 'error')
+        showToast(msg(str`Failed to delete checkpoint: ${result.error?.message ?? msg('Unknown error')}`), 'error')
         return
       }
-      showToast(`Checkpoint "${cp.label}" deleted`, 'success')
+      showToast(msg(str`Checkpoint "${cp.label}" deleted`), 'success')
       this.notifyChanged(repoPath, false)
       await this.load()
     } finally {
@@ -385,13 +385,35 @@ export class GnCheckpointsDialog extends GnRepoScopedDialogBase {
     }
   }
 
+  /**
+   * Human label for a checkpoint file's `status`, shown as the row's tooltip.
+   * `CheckpointFile.status` is a closed union, so every value is covered;
+   * anything else is shown as-is rather than guessed at.
+   */
+  private fileStatusLabel(status: string): string {
+    switch (status) {
+      case 'added':
+        return msg('Added')
+      case 'deleted':
+        return msg('Deleted')
+      case 'modified':
+        return msg('Modified')
+      case 'renamed':
+        return msg('Renamed')
+      case 'typechange':
+        return msg('Type changed')
+      default:
+        return status
+    }
+  }
+
   private renderFiles(cp: Checkpoint) {
     if (this.expandedId !== cp.id) return nothing
     const files = this.files.get(cp.id)
-    if (files === undefined) return html`<div class="loading">Loading files…</div>`
-    if (files === 'error') return html`<div class="error-state">Could not load the files in this checkpoint</div>`
+    if (files === undefined) return html`<div class="loading">${msg('Loading files…')}</div>`
+    if (files === 'error') return html`<div class="error-state">${msg('Could not load the files in this checkpoint')}</div>`
     if (files.length === 0) {
-      return html`<div class="empty-state">No changes compared to the commit it was taken on</div>`
+      return html`<div class="empty-state">${msg('No changes compared to the commit it was taken on')}</div>`
     }
     const mark: Record<string, string> = {
       added: 'A',
@@ -402,7 +424,7 @@ export class GnCheckpointsDialog extends GnRepoScopedDialogBase {
     }
     return html`
       <ul class="files">
-        ${files.map(f => html`<li><span class="file-status ${f.status}" title=${f.status}>${mark[f.status] ?? '?'}</span>${f.path}</li>`)}
+        ${files.map(f => html`<li><span class="file-status ${f.status}" title=${this.fileStatusLabel(f.status)}>${mark[f.status] ?? '?'}</span>${f.path}</li>`)}
       </ul>
     `
   }
@@ -414,21 +436,21 @@ export class GnCheckpointsDialog extends GnRepoScopedDialogBase {
     if (this.hooksError) {
       text = this.hooksError
     } else if (!status) {
-      text = 'Checking Claude Code hooks…'
+      text = msg('Checking Claude Code hooks…')
     } else if (status.installed) {
-      text = 'On — Claude Code takes a checkpoint before and after every turn, and its commits are marked with the session.'
+      text = msg('On — Claude Code takes a checkpoint before and after every turn, and its commits are marked with the session.')
       action = 'disable'
     } else if (status.partial) {
-      text = 'Incomplete — part of the Claude Code hook setup is missing.'
+      text = msg('Incomplete — part of the Claude Code hook setup is missing.')
       action = 'repair'
     } else {
-      text = 'Off — turn on to take a checkpoint before and after every Claude Code turn.'
+      text = msg('Off — turn on to take a checkpoint before and after every Claude Code turn.')
       action = 'enable'
     }
     return html`
       <div class="hooks-row ${this.hooksError ? 'error' : ''}">
         <div class="hooks-text">
-          <span class="hooks-title">Automatic checkpoints for Claude Code</span>
+          <span class="hooks-title">${msg('Automatic checkpoints for Claude Code')}</span>
           <span class="hooks-status">${text}</span>
         </div>
         ${
@@ -439,7 +461,7 @@ export class GnCheckpointsDialog extends GnRepoScopedDialogBase {
                 ?disabled=${this.hooksBusy}
                 title=${status?.settingsPath ?? ''}
                 @click=${() => void this.handleToggleHooks(action !== 'disable')}
-              >${action === 'enable' ? 'Turn On' : action === 'repair' ? 'Repair' : 'Turn Off'}</button>`
+              >${action === 'enable' ? msg('Turn On') : action === 'repair' ? msg('Repair') : msg('Turn Off')}</button>`
             : nothing
         }
       </div>
@@ -448,18 +470,18 @@ export class GnCheckpointsDialog extends GnRepoScopedDialogBase {
 
   private renderList() {
     if (this.loading && this.checkpoints.length === 0) {
-      return html`<div class="loading">Loading checkpoints…</div>`
+      return html`<div class="loading">${msg('Loading checkpoints…')}</div>`
     }
     if (this.loadError) {
       return html`
         <div class="error-state">
           ${this.loadError}
-          <div><button class="btn btn-secondary retry-btn" @click=${() => void this.load()}>Retry</button></div>
+          <div><button class="btn btn-secondary retry-btn" @click=${() => void this.load()}>${msg('Retry')}</button></div>
         </div>
       `
     }
     if (this.checkpoints.length === 0) {
-      return html` <div class="empty-state">No checkpoints yet. Create one before trying something risky, or let an agent session create them for you.</div> `
+      return html` <div class="empty-state">${msg('No checkpoints yet. Create one before trying something risky, or let an agent session create them for you.')}</div> `
     }
     return html`
       <ul class="list">
@@ -470,11 +492,11 @@ export class GnCheckpointsDialog extends GnRepoScopedDialogBase {
                 <button class="expand-btn" aria-expanded=${this.expandedId === cp.id ? 'true' : 'false'} @click=${() => void this.toggleFiles(cp)}>
                   <span class="label">${cp.label}</span>
                   <span class="meta">
-                    ${timeAgo(cp.createdAt)} · ${cp.filesChanged} file${cp.filesChanged === 1 ? '' : 's'} ${cp.branch ? html` · on ${cp.branch}` : nothing} ${cp.sessionId ? html` · agent <span class="session">${cp.sessionId}</span>` : nothing}
+                    ${timeAgo(cp.createdAt)} · ${cp.filesChanged === 1 ? msg('1 file') : msg(str`${cp.filesChanged} files`)} ${cp.branch ? html` · ${msg(str`on ${cp.branch}`)}` : nothing} ${cp.sessionId ? html` · ${msg('agent')} <span class="session">${cp.sessionId}</span>` : nothing}
                   </span>
                 </button>
-                <button class="btn btn-secondary restore-btn" ?disabled=${this.busy} @click=${() => void this.handleRestore(cp)}>Restore</button>
-                <button class="btn btn-ghost delete-btn" aria-label="Delete checkpoint ${cp.label}" ?disabled=${this.busy} @click=${() => void this.handleDelete(cp)}>Delete</button>
+                <button class="btn btn-secondary restore-btn" ?disabled=${this.busy} @click=${() => void this.handleRestore(cp)}>${msg('Restore')}</button>
+                <button class="btn btn-ghost delete-btn" aria-label=${msg(str`Delete checkpoint ${cp.label}`)} ?disabled=${this.busy} @click=${() => void this.handleDelete(cp)}>${msg('Delete')}</button>
               </div>
               ${this.renderFiles(cp)}
             </li>
@@ -488,7 +510,7 @@ export class GnCheckpointsDialog extends GnRepoScopedDialogBase {
     return html`
       <gn-modal
         .open=${this.open}
-        modalTitle="Checkpoints"
+        .modalTitle=${msg('Checkpoints')}
         @close=${() => {
           if (this.busy || this.hooksBusy) {
             // Keep the modal up: a restore is rewriting the working tree.
@@ -499,14 +521,14 @@ export class GnCheckpointsDialog extends GnRepoScopedDialogBase {
         }}
       >
         <div class="content">
-          <p class="intro">Snapshots of the working tree, including untracked files. Restoring one never changes your commits.</p>
+          <p class="intro">${msg('Snapshots of the working tree, including untracked files. Restoring one never changes your commits.')}</p>
           ${this.renderHooks()}
           <div class="create-row">
             <input
               type="text"
               class="label-input"
-              placeholder="Checkpoint name (optional)"
-              aria-label="Checkpoint name"
+              placeholder=${msg('Checkpoint name (optional)')}
+              aria-label=${msg('Checkpoint name')}
               maxlength="200"
               .value=${this.newLabel}
               @input=${(e: Event) => {
@@ -516,7 +538,7 @@ export class GnCheckpointsDialog extends GnRepoScopedDialogBase {
                 if (e.key === 'Enter') void this.handleCreate()
               }}
             />
-            <button class="btn btn-primary create-btn" ?disabled=${this.busy} @click=${() => void this.handleCreate()}>Create Checkpoint</button>
+            <button class="btn btn-primary create-btn" ?disabled=${this.busy} @click=${() => void this.handleCreate()}>${msg('Create Checkpoint')}</button>
           </div>
           ${this.renderList()}
         </div>

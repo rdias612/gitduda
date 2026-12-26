@@ -17,6 +17,7 @@ call site is here, and nothing else in `src/` has one.
 - `src/app-shell.ts` — repository view tabs and headings, the Settings and About modal titles, the update confirmation dialog, and the terminal panel resize handle's accessible labels.
 - `src/components/dialogs/gn-about-dialog.ts` — application description, version label, and update check status and action.
 - `src/components/dialogs/gn-checkout-dirty-dialog.ts` — uncommitted changes decision prompt, remember-choice checkbox, and action buttons when switching branches.
+- `src/components/dialogs/gn-checkpoints-dialog.ts` — the checkpoints dialog: title and intro, the Claude Code automatic-checkpoint switch, the name field, the checkpoint list with ages and file counts, file-status tooltips, restore and delete confirmations, empty and loading states, and toast messages.
 - `src/components/dialogs/gn-create-branch-dialog.ts` — the create-branch form: title, field labels, the AI name-suggestion button and its hint, validation and failure messages, and the action buttons.
 - `src/components/dialogs/gn-compare-branches-dialog.ts` — the dialog's own chrome: title, ref pickers and swap control, summary labels, commit and file list headings with their file-status tooltips, empty states, error messages, and the comparison action buttons. The AI explanation drawer embedded in it is a separate component.
 - `src/components/dialogs/gn-clone-dialog.ts` — the recursive submodule clone option.
@@ -39,6 +40,7 @@ call site is here, and nothing else in `src/` has one.
 - `src/components/sidebar/gn-changes-panel.ts` — commit panel height controls.
 - `src/components/sidebar/gn-commit-panel.ts` — draft indicator, issue search, commit references, and the summary, description, scope and body field labels.
 - `src/components/sidebar/gn-file-status.ts` — staging section headings and the per-file stage, unstage and discard button labels.
+- `src/components/sidebar/gn-stash-list.ts` — the stash panel: loading, empty and error states, the inline contents preview with its file counts, the context menu (show, apply, pop, drop) and its accessible name, the stash prompt and button, destructive confirmations, and toast messages.
 - `src/components/panels/gn-analytics-panel.ts` — activity periods, timeline, changed files, and repository inventory.
 - `src/components/toolbar/gn-search-bar.ts` — accessible labels of the search field, mode, filter and date inputs.
 - `src/components/toolbar/gn-title-bar.ts` — the Windows title bar and application menus.

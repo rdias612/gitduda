@@ -3691,6 +3691,334 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
   <source>Type changed</source>
   <target>Tipo cambiado</target>
 </trans-unit>
+<trans-unit id="s8c1837e74a81ad0d">
+  <source><x id="0" equiv-text="${Math.floor(diff / 60)}"/>m ago</source>
+  <target>hace <x id="0" equiv-text="${Math.floor(diff / 60)}"/> min</target>
+</trans-unit>
+<trans-unit id="sa86ea054ad5277ce">
+  <source><x id="0" equiv-text="${Math.floor(diff / 3600)}"/>h ago</source>
+  <target>hace <x id="0" equiv-text="${Math.floor(diff / 3600)}"/> h</target>
+</trans-unit>
+<trans-unit id="s4abcddbf0c24a4e2">
+  <source><x id="0" equiv-text="${Math.floor(diff / 86400)}"/>d ago</source>
+  <target>hace <x id="0" equiv-text="${Math.floor(diff / 86400)}"/> d</target>
+</trans-unit>
+<trans-unit id="s4fdced4c2ed14079">
+  <source>Could not read the Claude Code hook settings</source>
+  <target>No se pudo leer la configuración de hooks de Claude Code</target>
+</trans-unit>
+<trans-unit id="s3d03582b759e3154">
+  <source>Failed to enable Claude Code checkpoints: <x id="0" equiv-text="${detail}"/></source>
+  <target>No se pudieron activar los puntos de control de Claude Code: <x id="0" equiv-text="${detail}"/></target>
+</trans-unit>
+<trans-unit id="s6c1195565a90306f">
+  <source>Failed to disable Claude Code checkpoints: <x id="0" equiv-text="${detail}"/></source>
+  <target>No se pudieron desactivar los puntos de control de Claude Code: <x id="0" equiv-text="${detail}"/></target>
+</trans-unit>
+<trans-unit id="sf953190194f5d403">
+  <source>Claude Code will now take a checkpoint before and after every turn in this repository</source>
+  <target>Claude Code ahora creará un punto de control antes y después de cada turno en este repositorio</target>
+</trans-unit>
+<trans-unit id="sc9344d8b01eb4e1b">
+  <source>Automatic Claude Code checkpoints turned off</source>
+  <target>Puntos de control automáticos de Claude Code desactivados</target>
+</trans-unit>
+<trans-unit id="s806ab80067006384">
+  <source>Failed to load checkpoints</source>
+  <target>No se pudieron cargar los puntos de control</target>
+</trans-unit>
+<trans-unit id="s340363925d0a8f59">
+  <source>Failed to create checkpoint: <x id="0" equiv-text="${result.error?.message ?? msg('Unknown error')}"/></source>
+  <target>No se pudo crear el punto de control: <x id="0" equiv-text="${result.error?.message ?? msg('Unknown error')}"/></target>
+</trans-unit>
+<trans-unit id="s8f3ef5c522fb6685">
+  <source>Checkpoint "<x id="0" equiv-text="${result.data.label}"/>" created</source>
+  <target>Punto de control «<x id="0" equiv-text="${result.data.label}"/>» creado</target>
+</trans-unit>
+<trans-unit id="sf241a57cec04b151">
+  <source>Restore checkpoint</source>
+  <target>Restaurar punto de control</target>
+</trans-unit>
+<trans-unit id="s92ea1ef2a5ba878f">
+  <source>Make the working tree match "<x id="0" equiv-text="${cp.label}"/>"?
+
+Files created since then are removed and changed files are reverted. HEAD and your commits are not touched, and the current state is saved as a new checkpoint first, so this can be undone.</source>
+  <target>¿Dejar el árbol de trabajo como estaba en el punto de control «<x id="0" equiv-text="${cp.label}"/>»?
+
+Los archivos creados desde entonces se eliminan y los archivos modificados se revierten. HEAD y tus commits no se ven afectados, y el estado actual se guarda antes como un nuevo punto de control, así que esto se puede deshacer.</target>
+</trans-unit>
+<trans-unit id="s6b32b5d41af8d039">
+  <source>Failed to restore checkpoint: <x id="0" equiv-text="${result.error?.message ?? msg('Unknown error')}"/></source>
+  <target>No se pudo restaurar el punto de control: <x id="0" equiv-text="${result.error?.message ?? msg('Unknown error')}"/></target>
+</trans-unit>
+<trans-unit id="s42196a769f3365dc">
+  <source>Restored "<x id="0" equiv-text="${cp.label}"/>". The previous state was saved as "<x id="1" equiv-text="${result.data.backup.label}"/>".</source>
+  <target>Restaurado «<x id="0" equiv-text="${cp.label}"/>». El estado anterior se guardó como «<x id="1" equiv-text="${result.data.backup.label}"/>».</target>
+</trans-unit>
+<trans-unit id="s1f638ccc1df1a720">
+  <source>Delete checkpoint</source>
+  <target>Eliminar punto de control</target>
+</trans-unit>
+<trans-unit id="s2d02ff066a36b5aa">
+  <source>Delete checkpoint "<x id="0" equiv-text="${cp.label}"/>"? This cannot be undone.</source>
+  <target>¿Eliminar el punto de control «<x id="0" equiv-text="${cp.label}"/>»? Esta acción no se puede deshacer.</target>
+</trans-unit>
+<trans-unit id="s672664f9e956b772">
+  <source>Failed to delete checkpoint: <x id="0" equiv-text="${result.error?.message ?? msg('Unknown error')}"/></source>
+  <target>No se pudo eliminar el punto de control: <x id="0" equiv-text="${result.error?.message ?? msg('Unknown error')}"/></target>
+</trans-unit>
+<trans-unit id="s312ff24ac59c141c">
+  <source>Checkpoint "<x id="0" equiv-text="${cp.label}"/>" deleted</source>
+  <target>Punto de control «<x id="0" equiv-text="${cp.label}"/>» eliminado</target>
+</trans-unit>
+<trans-unit id="s1d4ebb09fe138f32">
+  <source>Loading files…</source>
+  <target>Cargando archivos…</target>
+</trans-unit>
+<trans-unit id="s5e39c3dfee17237e">
+  <source>Could not load the files in this checkpoint</source>
+  <target>No se pudieron cargar los archivos de este punto de control</target>
+</trans-unit>
+<trans-unit id="sc8f06b486f30dfe7">
+  <source>No changes compared to the commit it was taken on</source>
+  <target>Sin cambios respecto al commit sobre el que se creó</target>
+</trans-unit>
+<trans-unit id="s4d20144ba6cf5b18">
+  <source>Checking Claude Code hooks…</source>
+  <target>Comprobando los hooks de Claude Code…</target>
+</trans-unit>
+<trans-unit id="s8ebc26f402f1716a">
+  <source>On — Claude Code takes a checkpoint before and after every turn, and its commits are marked with the session.</source>
+  <target>Activado: Claude Code crea un punto de control antes y después de cada turno, y sus commits se marcan con la sesión.</target>
+</trans-unit>
+<trans-unit id="sa9c3ad2b45495f79">
+  <source>Incomplete — part of the Claude Code hook setup is missing.</source>
+  <target>Incompleto: falta parte de la configuración de hooks de Claude Code.</target>
+</trans-unit>
+<trans-unit id="s9889f830cfc9887c">
+  <source>Off — turn on to take a checkpoint before and after every Claude Code turn.</source>
+  <target>Desactivado: actívalo para crear un punto de control antes y después de cada turno de Claude Code.</target>
+</trans-unit>
+<trans-unit id="s7c3e4c9bf64ccb3f">
+  <source>Automatic checkpoints for Claude Code</source>
+  <target>Puntos de control automáticos para Claude Code</target>
+</trans-unit>
+<trans-unit id="s6b4629b249804d07">
+  <source>Turn On</source>
+  <target>Activar</target>
+</trans-unit>
+<trans-unit id="s20bada21bc8cb334">
+  <source>Repair</source>
+  <target>Reparar</target>
+</trans-unit>
+<trans-unit id="sc86a4af2e4eb1c4b">
+  <source>Turn Off</source>
+  <target>Desactivar</target>
+</trans-unit>
+<trans-unit id="se20396e5a4e9fcd6">
+  <source>Loading checkpoints…</source>
+  <target>Cargando puntos de control…</target>
+</trans-unit>
+<trans-unit id="sf5f4e3fc6cd55ba3">
+  <source>No checkpoints yet. Create one before trying something risky, or let an agent session create them for you.</source>
+  <target>Todavía no hay puntos de control. Crea uno antes de probar algo arriesgado o deja que una sesión de agente los cree por ti.</target>
+</trans-unit>
+<trans-unit id="s07de37b46b85d46a">
+  <source>on <x id="0" equiv-text="${cp.branch}"/></source>
+  <target>en <x id="0" equiv-text="${cp.branch}"/></target>
+</trans-unit>
+<trans-unit id="sd02d8a15c0f8e1e6">
+  <source>agent</source>
+  <target>agente</target>
+</trans-unit>
+<trans-unit id="s26f91b6796e33111">
+  <source>Restore</source>
+  <target>Restaurar</target>
+</trans-unit>
+<trans-unit id="sa3ece52160c8f1fa">
+  <source>Delete checkpoint <x id="0" equiv-text="${cp.label}"/></source>
+  <target>Eliminar punto de control <x id="0" equiv-text="${cp.label}"/></target>
+</trans-unit>
+<trans-unit id="sdc673e73b5c13aea">
+  <source>Delete</source>
+  <target>Eliminar</target>
+</trans-unit>
+<trans-unit id="sa7551ae0109d2164">
+  <source>Checkpoints</source>
+  <target>Puntos de control</target>
+</trans-unit>
+<trans-unit id="secbf304f062ad3b1">
+  <source>Snapshots of the working tree, including untracked files. Restoring one never changes your commits.</source>
+  <target>Instantáneas del árbol de trabajo, incluidos los archivos sin seguimiento. Restaurar una nunca cambia tus commits.</target>
+</trans-unit>
+<trans-unit id="sdea930f0afbabdcd">
+  <source>Checkpoint name (optional)</source>
+  <target>Nombre del punto de control (opcional)</target>
+</trans-unit>
+<trans-unit id="s006573510eb1c0ae">
+  <source>Checkpoint name</source>
+  <target>Nombre del punto de control</target>
+</trans-unit>
+<trans-unit id="sb5b493cda78ae065">
+  <source>Create Checkpoint</source>
+  <target>Crear punto de control</target>
+</trans-unit>
+<trans-unit id="s3ed6499ec6c4ad42">
+  <source>Failed to load stashes</source>
+  <target>No se pudieron cargar los stashes</target>
+</trans-unit>
+<trans-unit id="sae6e72402d92ac13">
+  <source>Stash Changes</source>
+  <target>Guardar cambios en stash</target>
+</trans-unit>
+<trans-unit id="s49e47995a0f17ae7">
+  <source>Message for this stash (optional):</source>
+  <target>Mensaje para este stash (opcional):</target>
+</trans-unit>
+<trans-unit id="s3db44d137d604bfe">
+  <source>No local changes to save</source>
+  <target>No hay cambios locales que guardar</target>
+</trans-unit>
+<trans-unit id="s978525f5431e4352">
+  <source>Stash created</source>
+  <target>Stash creado</target>
+</trans-unit>
+<trans-unit id="sc9fa091a93a637f2">
+  <source>Failed to create stash</source>
+  <target>No se pudo crear el stash</target>
+</trans-unit>
+<trans-unit id="s83e4a7ddb3b419bc">
+  <source>Could not read the stash list — nothing was applied</source>
+  <target>No se pudo leer la lista de stashes: no se aplicó nada</target>
+</trans-unit>
+<trans-unit id="s3909590c8de95683">
+  <source>Could not read the stash list — nothing was popped</source>
+  <target>No se pudo leer la lista de stashes: no se aplicó y eliminó ningún stash</target>
+</trans-unit>
+<trans-unit id="s95cd3e35aeedf52f">
+  <source>Could not read the stash list — nothing was dropped</source>
+  <target>No se pudo leer la lista de stashes: no se descartó nada</target>
+</trans-unit>
+<trans-unit id="s3ab1a95d5b910a78">
+  <source>Could not read the stash list — nothing was shown</source>
+  <target>No se pudo leer la lista de stashes: no se mostró nada</target>
+</trans-unit>
+<trans-unit id="sfd2d9315cd3969ad">
+  <source>"<x id="0" equiv-text="${stashMessage}"/>" is no longer in the stash list — nothing was applied</source>
+  <target>«<x id="0" equiv-text="${stashMessage}"/>» ya no está en la lista de stashes: no se aplicó nada</target>
+</trans-unit>
+<trans-unit id="sc74a5e4bfae63334">
+  <source>"<x id="0" equiv-text="${stashMessage}"/>" is no longer in the stash list — nothing was popped</source>
+  <target>«<x id="0" equiv-text="${stashMessage}"/>» ya no está en la lista de stashes: no se aplicó y eliminó ningún stash</target>
+</trans-unit>
+<trans-unit id="s660bc69b388ed8ae">
+  <source>"<x id="0" equiv-text="${stashMessage}"/>" is no longer in the stash list — nothing was dropped</source>
+  <target>«<x id="0" equiv-text="${stashMessage}"/>» ya no está en la lista de stashes: no se descartó nada</target>
+</trans-unit>
+<trans-unit id="s9d9ec075feec28dd">
+  <source>"<x id="0" equiv-text="${stashMessage}"/>" is no longer in the stash list — nothing was shown</source>
+  <target>«<x id="0" equiv-text="${stashMessage}"/>» ya no está en la lista de stashes: no se mostró nada</target>
+</trans-unit>
+<trans-unit id="sf31e4c3d4deb3e58">
+  <source>"<x id="0" equiv-text="${stash.message}"/>" moved in the stash list while it was being read — open it again</source>
+  <target>«<x id="0" equiv-text="${stash.message}"/>» cambió de posición en la lista de stashes mientras se leía. Vuelve a abrirlo</target>
+</trans-unit>
+<trans-unit id="sf3f6de047e9f6828">
+  <source>Failed to read stash contents</source>
+  <target>No se pudo leer el contenido del stash</target>
+</trans-unit>
+<trans-unit id="s41501814b52dea6f">
+  <source>Stash applied</source>
+  <target>Stash aplicado</target>
+</trans-unit>
+<trans-unit id="s78fc9a918f8ffd86">
+  <source>Stash applied — conflicts need resolution</source>
+  <target>Stash aplicado: los conflictos deben resolverse</target>
+</trans-unit>
+<trans-unit id="s1fce3abec8952afc">
+  <source>Failed to apply stash</source>
+  <target>No se pudo aplicar el stash</target>
+</trans-unit>
+<trans-unit id="sf2fb7c55538fa291">
+  <source>Pop Stash</source>
+  <target>Aplicar y eliminar el stash</target>
+</trans-unit>
+<trans-unit id="s0968c1a2bd80d409">
+  <source>This will apply the stash "<x id="0" equiv-text="${stash.message}"/>" and remove it from the stash list. Any conflicts will need to be resolved manually. Continue?</source>
+  <target>Esto aplicará el stash «<x id="0" equiv-text="${stash.message}"/>» y lo eliminará de la lista de stashes. Los conflictos tendrán que resolverse manualmente. ¿Continuar?</target>
+</trans-unit>
+<trans-unit id="s038613b76a052f8e">
+  <source>Stash popped</source>
+  <target>Stash aplicado y eliminado</target>
+</trans-unit>
+<trans-unit id="s93145ddc26164e2b">
+  <source>Stash popped — conflicts need resolution</source>
+  <target>Stash aplicado y eliminado: los conflictos deben resolverse</target>
+</trans-unit>
+<trans-unit id="scdb5c6a21ace6c53">
+  <source>Failed to pop stash</source>
+  <target>No se pudo aplicar y eliminar el stash</target>
+</trans-unit>
+<trans-unit id="s26e5d51126e5c315">
+  <source>Drop Stash</source>
+  <target>Descartar el stash</target>
+</trans-unit>
+<trans-unit id="saf940b817660ad3c">
+  <source>Are you sure you want to drop "<x id="0" equiv-text="${stash.message}"/>"?
+
+This action cannot be undone.</source>
+  <target>¿Seguro que quieres descartar «<x id="0" equiv-text="${stash.message}"/>»?
+
+Esta acción no se puede deshacer.</target>
+</trans-unit>
+<trans-unit id="sa81f4393ae64f368">
+  <source>Stash dropped</source>
+  <target>Stash descartado</target>
+</trans-unit>
+<trans-unit id="scd3e66b8d10d576f">
+  <source>Failed to drop stash</source>
+  <target>No se pudo descartar el stash</target>
+</trans-unit>
+<trans-unit id="s2ffbd6bd91dbe91f">
+  <source>Loading contents...</source>
+  <target>Cargando contenido...</target>
+</trans-unit>
+<trans-unit id="sf0fa3c1fcbdcfeed">
+  <source>Stash actions</source>
+  <target>Acciones del stash</target>
+</trans-unit>
+<trans-unit id="s02f8f348661e66b6">
+  <source>Show Contents</source>
+  <target>Mostrar contenido</target>
+</trans-unit>
+<trans-unit id="s8da37819f40688b0">
+  <source>Pop</source>
+  <target>Aplicar y eliminar</target>
+</trans-unit>
+<trans-unit id="s1c30a872de45cf8c">
+  <source>Drop</source>
+  <target>Descartar</target>
+</trans-unit>
+<trans-unit id="s1c02f9567ddf29c0">
+  <source>Loading stashes...</source>
+  <target>Cargando stashes...</target>
+</trans-unit>
+<trans-unit id="s7dcfe8e40b6f0a4b">
+  <source>No stashes</source>
+  <target>No hay stashes</target>
+</trans-unit>
+<trans-unit id="sf567faa211046712">
+  <source>Stash: <x id="0" equiv-text="${stash.message}"/></source>
+  <target>Stash: <x id="0" equiv-text="${stash.message}"/></target>
+</trans-unit>
+<trans-unit id="sda60c87cdfcd087a">
+  <source>Save your uncommitted changes to a new stash</source>
+  <target>Guarda tus cambios sin confirmar en un stash nuevo</target>
+</trans-unit>
+<trans-unit id="s9c734079913974bc">
+  <source>Stashing...</source>
+  <target>Guardando en stash...</target>
+</trans-unit>
 </body>
 </file>
 </xliff>
