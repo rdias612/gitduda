@@ -3487,6 +3487,210 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
   <source>Show entire file</source>
   <target>Mostrar el archivo completo</target>
 </trans-unit>
+<trans-unit id="sc2715b2789385035">
+  <source><x id="0" equiv-text="${b.name}"/> (current)</source>
+  <target><x id="0" equiv-text="${b.name}"/> (actual)</target>
+</trans-unit>
+<trans-unit id="sab9c37085b775129">
+  <source>Failed to load branches</source>
+  <target>No se pudieron cargar las ramas</target>
+</trans-unit>
+<trans-unit id="sc0a7cae5cd01a3ff">
+  <source>Select two refs to compare</source>
+  <target>Selecciona dos referencias para comparar</target>
+</trans-unit>
+<trans-unit id="s5e9d2bd8a2791b5e">
+  <source>Select two different refs to compare</source>
+  <target>Selecciona dos referencias diferentes para comparar</target>
+</trans-unit>
+<trans-unit id="s92a21fb35ff332f2">
+  <source>No repository is open</source>
+  <target>Ningún repositorio abierto</target>
+</trans-unit>
+<trans-unit id="s4aba510a9385c750">
+  <source>Failed to compare refs</source>
+  <target>No se pudieron comparar las referencias</target>
+</trans-unit>
+<trans-unit id="s3e43df8f3fb8c3ed">
+  <source>Show <x id="0" equiv-text="${commit.shortOid}"/> in graph</source>
+  <target>Mostrar <x id="0" equiv-text="${commit.shortOid}"/> en el grafo</target>
+</trans-unit>
+<trans-unit id="sb93772d8bd119515">
+  <source>Merge: <x id="0" equiv-text="${c.compareRef}"/> → <x id="1" equiv-text="${c.baseRef}"/></source>
+  <target>Fusión: <x id="0" equiv-text="${c.compareRef}"/> → <x id="1" equiv-text="${c.baseRef}"/></target>
+</trans-unit>
+<trans-unit id="s48c35611a4665613">
+  <source>Rebase: <x id="0" equiv-text="${c.baseRef}"/> onto <x id="1" equiv-text="${c.compareRef}"/></source>
+  <target>Rebase: <x id="0" equiv-text="${c.baseRef}"/> sobre <x id="1" equiv-text="${c.compareRef}"/></target>
+</trans-unit>
+<trans-unit id="s45efade1ef6436d1">
+  <source>Cannot merge into a remote branch</source>
+  <target>No se puede fusionar en una rama remota</target>
+</trans-unit>
+<trans-unit id="sbc0f43dbada239a1">
+  <source>Cannot rebase onto/from a remote base branch</source>
+  <target>No se puede hacer rebase sobre una rama base remota ni a partir de ella</target>
+</trans-unit>
+<trans-unit id="sd72df8ea4a845cee">
+  <source>Ahead</source>
+  <target>Por delante</target>
+</trans-unit>
+<trans-unit id="se5e38e82c5fad849">
+  <source>Behind</source>
+  <target>Por detrás</target>
+</trans-unit>
+<trans-unit id="s0bd56a761ba995d8">
+  <source>Merge base</source>
+  <target>Base de fusión</target>
+</trans-unit>
+<trans-unit id="s787bd8b5462d637c">
+  <source>Lines</source>
+  <target>Líneas</target>
+</trans-unit>
+<trans-unit id="sadbed57670994dcf">
+  <source>Explain comparison with AI</source>
+  <target>Explicar la comparación con IA</target>
+</trans-unit>
+<trans-unit id="sd757cb7aa016885a">
+  <source>Hide Explanation</source>
+  <target>Ocultar explicación</target>
+</trans-unit>
+<trans-unit id="s844ccf58de9faf95">
+  <source>Explain Comparison</source>
+  <target>Explicar la comparación</target>
+</trans-unit>
+<trans-unit id="s704565acd369c274">
+  <source><x id="0" equiv-text="${c.compareRef}"/> and <x id="1" equiv-text="${c.baseRef}"/> point at the same content — nothing to compare.</source>
+  <target><x id="0" equiv-text="${c.compareRef}"/> y <x id="1" equiv-text="${c.baseRef}"/> apuntan al mismo contenido: no hay nada que comparar.</target>
+</trans-unit>
+<trans-unit id="sbdf12de060031a18">
+  <source>1 commit only on <x id="0" equiv-text="${c.compareRef}"/></source>
+  <target>1 commit solo en <x id="0" equiv-text="${c.compareRef}"/></target>
+</trans-unit>
+<trans-unit id="sed34b65e8bf454ee">
+  <source><x id="0" equiv-text="${commitsAhead.length}"/> commits only on <x id="1" equiv-text="${c.compareRef}"/></source>
+  <target><x id="0" equiv-text="${commitsAhead.length}"/> commits solo en <x id="1" equiv-text="${c.compareRef}"/></target>
+</trans-unit>
+<trans-unit id="sc1a4e2a7a8e20d58">
+  <source>Base</source>
+  <target>Base</target>
+</trans-unit>
+<trans-unit id="s6061bfc39e4136c9">
+  <source>Swap base and compare</source>
+  <target>Intercambiar base y comparación</target>
+</trans-unit>
+<trans-unit id="s7c54f95c59141594">
+  <source>Compare</source>
+  <target>Comparar</target>
+</trans-unit>
+<trans-unit id="sfd919aec6d4d9ccd">
+  <source>Loading branches…</source>
+  <target>Cargando ramas…</target>
+</trans-unit>
+<trans-unit id="s4d8be6dac7cc3d9c">
+  <source>This repository has no branches to compare yet.</source>
+  <target>Este repositorio todavía no tiene ramas para comparar.</target>
+</trans-unit>
+<trans-unit id="s97634b16f2a772fc">
+  <source><x id="0" equiv-text="${this.branches[0].name}"/> is the only branch here — there is nothing to compare it with yet.</source>
+  <target><x id="0" equiv-text="${this.branches[0].name}"/> es la única rama aquí: todavía no hay nada con qué compararla.</target>
+</trans-unit>
+<trans-unit id="sb8859ba946a06719">
+  <source><x id="0" equiv-text="${selectable[0].label}"/> is the only ref here — there is nothing to compare it with yet.</source>
+  <target><x id="0" equiv-text="${selectable[0].label}"/> es la única referencia aquí: todavía no hay nada con qué compararla.</target>
+</trans-unit>
+<trans-unit id="s644214240e25c893">
+  <source>Comparing…</source>
+  <target>Comparando…</target>
+</trans-unit>
+<trans-unit id="s49bb4fb0b40bec36">
+  <source>Failed to suggest branch name with AI</source>
+  <target>No se pudo sugerir un nombre de rama con IA</target>
+</trans-unit>
+<trans-unit id="sc142644d834953f5">
+  <source>Please enter a branch name</source>
+  <target>Introduce un nombre de rama</target>
+</trans-unit>
+<trans-unit id="s998deb6724a1df49">
+  <source>Branch name cannot start with - or .</source>
+  <target>El nombre de la rama no puede empezar por - ni por .</target>
+</trans-unit>
+<trans-unit id="s9c744cfbe9dead2b">
+  <source>Another operation is already running in this repository.</source>
+  <target>Ya hay otra operación en curso en este repositorio.</target>
+</trans-unit>
+<trans-unit id="se9faa4b1fa351ab5">
+  <source>Failed to create branch</source>
+  <target>No se pudo crear la rama</target>
+</trans-unit>
+<trans-unit id="s10e7b6cfbe5c865e">
+  <source>Unknown error occurred</source>
+  <target>Se ha producido un error desconocido</target>
+</trans-unit>
+<trans-unit id="scd225b15c0dda097">
+  <source>Create Branch</source>
+  <target>Crear rama</target>
+</trans-unit>
+<trans-unit id="sc766f8f1c0ef4dbc">
+  <source>Branch Name</source>
+  <target>Nombre de la rama</target>
+</trans-unit>
+<trans-unit id="sce13a45c53a2dbec">
+  <source>Suggest branch name from working tree changes with AI</source>
+  <target>Sugerir un nombre de rama a partir de los cambios en el árbol de trabajo con IA</target>
+</trans-unit>
+<trans-unit id="sb825c5327a1683e7">
+  <source>Suggesting…</source>
+  <target>Sugiriendo…</target>
+</trans-unit>
+<trans-unit id="s58e36425574e731f">
+  <source>Suggest with AI</source>
+  <target>Sugerir con IA</target>
+</trans-unit>
+<trans-unit id="s9fcb84dc6cdf3e81">
+  <source>Alternatives:</source>
+  <target>Alternativas:</target>
+</trans-unit>
+<trans-unit id="s566a7eccd328a5d9">
+  <source>Use / to organize branches (e.g., feature/, bugfix/)</source>
+  <target>Usa / para organizar las ramas (ej.: feature/, bugfix/)</target>
+</trans-unit>
+<trans-unit id="s47f54a1af270c205">
+  <source>Based on</source>
+  <target>Basada en</target>
+</trans-unit>
+<trans-unit id="sca94903f1ac87588">
+  <source>Checkout new branch after creation</source>
+  <target>Cambiar a la nueva rama después de crearla</target>
+</trans-unit>
+<trans-unit id="s99775221d3003db4">
+  <source>Creating...</source>
+  <target>Creando...</target>
+</trans-unit>
+<trans-unit id="s131505f4ba05a45b">
+  <source>Open PR: <x id="0" equiv-text="${c.compareRef}"/> → <x id="1" equiv-text="${c.baseRef}"/></source>
+  <target>Abrir PR: <x id="0" equiv-text="${c.compareRef}"/> → <x id="1" equiv-text="${c.baseRef}"/></target>
+</trans-unit>
+<trans-unit id="se871c20e39ace2a5">
+  <source>Added</source>
+  <target>Añadido</target>
+</trans-unit>
+<trans-unit id="s7f47cec3e840a432">
+  <source>Modified</source>
+  <target>Modificado</target>
+</trans-unit>
+<trans-unit id="s44a9ac9dd7567f4a">
+  <source>Deleted</source>
+  <target>Eliminado</target>
+</trans-unit>
+<trans-unit id="sa0327e0c415aa4d5">
+  <source>Renamed</source>
+  <target>Renombrado</target>
+</trans-unit>
+<trans-unit id="s51653aeab1d06595">
+  <source>Type changed</source>
+  <target>Tipo cambiado</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

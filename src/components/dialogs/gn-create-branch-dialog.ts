@@ -3,6 +3,7 @@
  * Allows users to create a new branch from current HEAD or a specific ref
  */
 
+import { localized, msg } from '@lit/localize'
 import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property, query, state } from 'lit/decorators.js'
 import { suggestBranchName } from '../../services/ai-explain.service.ts'
@@ -14,6 +15,7 @@ import './gn-modal.ts'
 import { RefLockController, releaseRefOp, tryAcquireRefOp } from '../../utils/ref-lock.ts'
 import type { GnModal } from './gn-modal.ts'
 
+@localized()
 @customElement('gn-create-branch-dialog')
 export class GnCreateBranchDialog extends LitElement {
   static styles = [
@@ -332,13 +334,11 @@ export class GnCreateBranchDialog extends LitElement {
         this.suggestedAlternatives = result.data.alternatives ?? []
         this.suggestionRationale = result.data.rationale ?? ''
       } else {
-        const msg = result.error?.message ?? 'Failed to suggest branch name with AI'
-        showToast(msg, 'error')
+        showToast(result.error?.message ?? msg('Failed to suggest branch name with AI'), 'error')
       }
     } catch (err) {
       if (!this.isOpen) return
-      const msg = err instanceof Error ? err.message : 'Failed to suggest branch name with AI'
-      showToast(msg, 'error')
+      showToast(err instanceof Error ? err.message : msg('Failed to suggest branch name with AI'), 'error')
     } finally {
       this.isSuggestingName = false
     }
@@ -367,12 +367,12 @@ export class GnCreateBranchDialog extends LitElement {
     const name = this.branchName.trim()
 
     if (!name) {
-      this.error = 'Please enter a branch name'
+      this.error = msg('Please enter a branch name')
       return
     }
 
     if (name.startsWith('-') || name.startsWith('.')) {
-      this.error = 'Branch name cannot start with - or .'
+      this.error = msg('Branch name cannot start with - or .')
       return
     }
 
@@ -384,7 +384,7 @@ export class GnCreateBranchDialog extends LitElement {
     // than blocking on an unrelated operation.
     const needsLock = this.checkoutAfterCreate
     if (needsLock && !tryAcquireRefOp(repoPath)) {
-      this.error = 'Another operation is already running in this repository.'
+      this.error = msg('Another operation is already running in this repository.')
       return
     }
 
@@ -412,10 +412,10 @@ export class GnCreateBranchDialog extends LitElement {
         )
         this.close()
       } else {
-        this.error = result.error?.message ?? 'Failed to create branch'
+        this.error = result.error?.message ?? msg('Failed to create branch')
       }
     } catch (err) {
-      this.error = err instanceof Error ? err.message : 'Unknown error occurred'
+      this.error = err instanceof Error ? err.message : msg('Unknown error occurred')
     } finally {
       this.isCreating = false
       if (needsLock) releaseRefOp(repoPath)
@@ -448,37 +448,44 @@ export class GnCreateBranchDialog extends LitElement {
 
   render() {
     return html`
-      <gn-modal modalTitle="Create Branch" @close=${this.handleModalClose}>
+      <gn-modal .modalTitle=${msg('Create Branch')} @close=${this.handleModalClose}>
         <div class="form" @keydown=${this.handleKeyDown}>
           <div class="field">
-            <label for="branch-name-input">Branch Name</label>
+            <label for="branch-name-input">${msg('Branch Name')}</label>
             <div class="input-with-action">
               <input id="branch-name-input" type="text" placeholder="feature/my-new-feature" .value=${this.branchName} @input=${this.handleNameChange} ?disabled=${this.isCreating} />
-              <button class="suggest-ai-btn" type="button" data-testid="suggest-branch-ai-btn" title="Suggest branch name from working tree changes with AI" ?disabled=${this.isCreating || this.isSuggestingName} @click=${this.handleSuggestWithAi}>
+              <button
+                class="suggest-ai-btn"
+                type="button"
+                data-testid="suggest-branch-ai-btn"
+                title=${msg('Suggest branch name from working tree changes with AI')}
+                ?disabled=${this.isCreating || this.isSuggestingName}
+                @click=${this.handleSuggestWithAi}
+              >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <path d="M12 3l1.9 5.8a2 2 0 001.3 1.3L21 12l-5.8 1.9a2 2 0 00-1.3 1.3L12 21l-1.9-5.8a2 2 0 00-1.3-1.3L3 12l5.8-1.9a2 2 0 001.3-1.3L12 3z"></path>
                 </svg>
-                ${this.isSuggestingName ? 'Suggesting…' : 'Suggest with AI'}
+                ${this.isSuggestingName ? msg('Suggesting…') : msg('Suggest with AI')}
               </button>
             </div>
             ${
               this.suggestedAlternatives.length > 0
                 ? html`
                     <div class="alternatives-row" data-testid="branch-alternatives">
-                      <span class="field-hint">Alternatives:</span>
+                      <span class="field-hint">${msg('Alternatives:')}</span>
                       ${this.suggestedAlternatives.map(alt => html` <button class="alt-chip" type="button" @click=${() => this.handleSelectAlternative(alt)}>${alt}</button> `)}
                     </div>
                   `
                 : nothing
             }
-            ${this.suggestionRationale ? html`<span class="rationale-hint" data-testid="branch-rationale">${this.suggestionRationale}</span>` : html`<span class="field-hint">Use / to organize branches (e.g., feature/, bugfix/)</span>`}
+            ${this.suggestionRationale ? html`<span class="rationale-hint" data-testid="branch-rationale">${this.suggestionRationale}</span>` : html`<span class="field-hint">${msg('Use / to organize branches (e.g., feature/, bugfix/)')}</span>`}
           </div>
 
           ${
             this.startPoint
               ? html`
                   <div class="field">
-                    <label>Based on</label>
+                    <label>${msg('Based on')}</label>
                     <input type="text" .value=${this.startPoint} disabled style="background: var(--color-bg-tertiary);" />
                   </div>
                 `
@@ -487,14 +494,14 @@ export class GnCreateBranchDialog extends LitElement {
 
           <div class="checkbox-field">
             <input id="checkout-after" type="checkbox" .checked=${this.checkoutAfterCreate} @change=${this.handleCheckoutChange} ?disabled=${this.isCreating} />
-            <label for="checkout-after">Checkout new branch after creation</label>
+            <label for="checkout-after">${msg('Checkout new branch after creation')}</label>
           </div>
 
           ${this.error ? html`<div class="error-message">${this.error}</div>` : ''}
         </div>
 
         <div slot="footer">
-          <button class="btn btn-secondary" @click=${this.close} ?disabled=${this.isCreating}>Cancel</button>
+          <button class="btn btn-secondary" @click=${this.close} ?disabled=${this.isCreating}>${msg('Cancel')}</button>
           <button
             class="btn btn-primary"
             @click=${this.handleCreate}
@@ -507,7 +514,7 @@ export class GnCreateBranchDialog extends LitElement {
               (this.checkoutAfterCreate && this.lock.busy)
             }
           >
-            ${this.isCreating ? 'Creating...' : 'Create Branch'}
+            ${this.isCreating ? msg('Creating...') : msg('Create Branch')}
           </button>
         </div>
       </gn-modal>

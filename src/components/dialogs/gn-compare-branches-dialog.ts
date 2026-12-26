@@ -11,6 +11,7 @@
  * rather than a dead end.
  */
 
+import { localized, msg, str } from '@lit/localize'
 import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property, query, state } from 'lit/decorators.js'
 import * as gitService from '../../services/git.service.ts'
@@ -42,6 +43,7 @@ export interface CompareOpenOptions {
   extraRefs?: CompareExtraRef[]
 }
 
+@localized()
 @customElement('gn-compare-branches-dialog')
 export class GnCompareBranchesDialog extends LitElement {
   static styles = [
@@ -501,7 +503,7 @@ export class GnCompareBranchesDialog extends LitElement {
       ...this.extraRefs.map(r => ({ value: r.ref, label: r.label })),
       ...this.branches.map(b => ({
         value: b.name,
-        label: `${b.name}${b.isHead ? ' (current)' : ''}`,
+        label: b.isHead ? msg(str`${b.name} (current)`) : b.name,
       })),
     ]
   }
@@ -540,11 +542,11 @@ export class GnCompareBranchesDialog extends LitElement {
           this.resolveBaseCollision()
         }
       } else {
-        this.error = result.error?.message ?? 'Failed to load branches'
+        this.error = result.error?.message ?? msg('Failed to load branches')
       }
     } catch (err) {
       if (generation !== this.openGeneration) return
-      this.error = err instanceof Error ? err.message : 'Failed to load branches'
+      this.error = err instanceof Error ? err.message : msg('Failed to load branches')
     } finally {
       if (generation === this.openGeneration) this.loadingBranches = false
     }
@@ -583,18 +585,18 @@ export class GnCompareBranchesDialog extends LitElement {
   private async handleCompare(): Promise<void> {
     if (this.comparing) return
     if (!this.baseRef || !this.compareRef) {
-      this.error = 'Select two refs to compare'
+      this.error = msg('Select two refs to compare')
       return
     }
     if (this.baseRef === this.compareRef) {
-      this.error = 'Select two different refs to compare'
+      this.error = msg('Select two different refs to compare')
       return
     }
 
     // The repo the pickers were filled from, not the live property.
     const repoPath = this.pinnedRepoPath
     if (!repoPath) {
-      this.error = 'No repository is open'
+      this.error = msg('No repository is open')
       return
     }
 
@@ -612,11 +614,11 @@ export class GnCompareBranchesDialog extends LitElement {
       if (result.success && result.data) {
         this.comparison = result.data
       } else {
-        this.error = result.error?.message ?? 'Failed to compare refs'
+        this.error = result.error?.message ?? msg('Failed to compare refs')
       }
     } catch (err) {
       if (generation !== this.openGeneration) return
-      this.error = err instanceof Error ? err.message : 'Failed to compare refs'
+      this.error = err instanceof Error ? err.message : msg('Failed to compare refs')
     } finally {
       if (generation === this.openGeneration) this.comparing = false
     }
@@ -680,7 +682,7 @@ export class GnCompareBranchesDialog extends LitElement {
 
   private renderCommitRow(commit: CompareCommit) {
     return html`
-      <button class="row" type="button" title="Show ${commit.shortOid} in graph" @click=${() => this.handleShowCommit(commit.oid)}>
+      <button class="row" type="button" title=${msg(str`Show ${commit.shortOid} in graph`)} @click=${() => this.handleShowCommit(commit.oid)}>
         <span class="oid">${commit.shortOid}</span>
         <span class="row-text">${commit.message.split('\n')[0]}</span>
         <span class="row-meta">${commit.authorName}</span>
@@ -688,10 +690,35 @@ export class GnCompareBranchesDialog extends LitElement {
     `
   }
 
+  /**
+   * Human label for a changed file's `status`, shown as the row's tooltip.
+   * `ChangedFile.status` is only a `string`, but the backend that fills it
+   * (`status_to_string` in commands/compare.rs) emits exactly the six values
+   * below — anything else is shown as-is rather than guessed at.
+   */
+  private fileStatusLabel(status: string): string {
+    switch (status) {
+      case 'added':
+        return msg('Added')
+      case 'modified':
+        return msg('Modified')
+      case 'deleted':
+        return msg('Deleted')
+      case 'renamed':
+        return msg('Renamed')
+      case 'copied':
+        return msg('Copied')
+      case 'typechange':
+        return msg('Type changed')
+      default:
+        return status
+    }
+  }
+
   private renderFileRow(file: ChangedFile) {
     return html`
       <div class="row">
-        <span class="file-status" title=${file.status}>${file.status.charAt(0).toUpperCase()}</span>
+        <span class="file-status" title=${this.fileStatusLabel(file.status)}>${file.status.charAt(0).toUpperCase()}</span>
         <span class="row-text" title=${file.path}> ${file.oldPath && file.oldPath !== file.path ? `${file.oldPath} → ${file.path}` : file.path} </span>
         <span class="row-meta additions">+${file.additions}</span>
         <span class="row-meta deletions">-${file.deletions}</span>
@@ -709,11 +736,11 @@ export class GnCompareBranchesDialog extends LitElement {
 
     const baseBranch = this.findBranch(c.baseRef)
     const isRemoteBase = baseBranch?.isRemote === true
-    const openPrLabel = `Abrir PR: ${c.compareRef} → ${c.baseRef}`
-    const mergeLabel = `Merge: ${c.compareRef} → ${c.baseRef}`
-    const rebaseLabel = `Rebase: ${c.baseRef} onto ${c.compareRef}`
-    const mergeTitle = isRemoteBase ? 'Cannot merge into a remote branch' : mergeLabel
-    const rebaseTitle = isRemoteBase ? 'Cannot rebase onto/from a remote base branch' : rebaseLabel
+    const openPrLabel = msg(str`Open PR: ${c.compareRef} → ${c.baseRef}`)
+    const mergeLabel = msg(str`Merge: ${c.compareRef} → ${c.baseRef}`)
+    const rebaseLabel = msg(str`Rebase: ${c.baseRef} onto ${c.compareRef}`)
+    const mergeTitle = isRemoteBase ? msg('Cannot merge into a remote branch') : mergeLabel
+    const rebaseTitle = isRemoteBase ? msg('Cannot rebase onto/from a remote base branch') : rebaseLabel
 
     return html`
       <div slot="footer" class="compare-actions">
@@ -738,23 +765,23 @@ export class GnCompareBranchesDialog extends LitElement {
     return html`
       <div class="summary">
         <div class="stat">
-          <span class="stat-label">Ahead</span>
+          <span class="stat-label">${msg('Ahead')}</span>
           <span class="stat-value">${c.ahead}</span>
         </div>
         <div class="stat">
-          <span class="stat-label">Behind</span>
+          <span class="stat-label">${msg('Behind')}</span>
           <span class="stat-value">${c.behind}</span>
         </div>
         <div class="stat">
-          <span class="stat-label">Merge base</span>
+          <span class="stat-label">${msg('Merge base')}</span>
           <span class="stat-value">${c.mergeBase.slice(0, 7)}</span>
         </div>
         <div class="stat">
-          <span class="stat-label">Files changed</span>
+          <span class="stat-label">${msg('Files changed')}</span>
           <span class="stat-value">${files.length}</span>
         </div>
         <div class="stat">
-          <span class="stat-label">Lines</span>
+          <span class="stat-label">${msg('Lines')}</span>
           <span class="stat-value">
             <span class="additions">+${c.totalAdditions}</span>
             <span class="deletions">-${c.totalDeletions}</span>
@@ -767,7 +794,7 @@ export class GnCompareBranchesDialog extends LitElement {
                   class="explain-compare-btn"
                   type="button"
                   data-testid="explain-comparison-btn"
-                  title="Explain comparison with AI"
+                  title=${msg('Explain comparison with AI')}
                   @click=${() => {
                     this.showAiExplain = !this.showAiExplain
                   }}
@@ -775,7 +802,7 @@ export class GnCompareBranchesDialog extends LitElement {
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                     <path d="M12 3l1.9 5.8a2 2 0 001.3 1.3L21 12l-5.8 1.9a2 2 0 00-1.3 1.3L12 21l-1.9-5.8a2 2 0 00-1.3-1.3L3 12l5.8-1.9a2 2 0 001.3-1.3L12 3z"></path>
                   </svg>
-                  ${this.showAiExplain ? 'Hide Explanation' : 'Explain Comparison'}
+                  ${this.showAiExplain ? msg('Hide Explanation') : msg('Explain Comparison')}
                 </button>
               `
             : nothing
@@ -798,11 +825,11 @@ export class GnCompareBranchesDialog extends LitElement {
             `
           : nothing
       }
-      ${identical ? html`<div class="status" data-testid="identical">${c.compareRef} and ${c.baseRef} point at the same content — nothing to compare.</div>` : nothing}
+      ${identical ? html`<div class="status" data-testid="identical">${msg(str`${c.compareRef} and ${c.baseRef} point at the same content — nothing to compare.`)}</div>` : nothing}
       ${
         commitsAhead.length > 0
           ? html`
-              <div class="section-title">${commitsAhead.length} commit${commitsAhead.length === 1 ? '' : 's'} only on ${c.compareRef}</div>
+              <div class="section-title">${commitsAhead.length === 1 ? msg(str`1 commit only on ${c.compareRef}`) : msg(str`${commitsAhead.length} commits only on ${c.compareRef}`)}</div>
               <div class="list" data-testid="commits-ahead">${commitsAhead.map(commit => this.renderCommitRow(commit))}</div>
             `
           : nothing
@@ -810,7 +837,7 @@ export class GnCompareBranchesDialog extends LitElement {
       ${
         commitsBehind.length > 0
           ? html`
-              <div class="section-title">${commitsBehind.length} commit${commitsBehind.length === 1 ? '' : 's'} only on ${c.baseRef}</div>
+              <div class="section-title">${commitsBehind.length === 1 ? msg(str`1 commit only on ${c.baseRef}`) : msg(str`${commitsBehind.length} commits only on ${c.baseRef}`)}</div>
               <div class="list" data-testid="commits-behind">${commitsBehind.map(commit => this.renderCommitRow(commit))}</div>
             `
           : nothing
@@ -818,7 +845,7 @@ export class GnCompareBranchesDialog extends LitElement {
       ${
         files.length > 0
           ? html`
-              <div class="section-title">Changed files</div>
+              <div class="section-title">${msg('Changed files')}</div>
               <div class="list" data-testid="files-changed">${files.map(file => this.renderFileRow(file))}</div>
             `
           : nothing
@@ -832,17 +859,17 @@ export class GnCompareBranchesDialog extends LitElement {
     const tooFewRefs = selectable.length < 2
 
     return html`
-      <gn-modal modalTitle="Compare Branches" @close=${this.handleModalClose}>
+      <gn-modal .modalTitle=${msg('Compare Branches')} @close=${this.handleModalClose}>
         <div class="form">
           <div class="refs">
             <div class="field">
-              <label for="base-ref-select">Base</label>
+              <label for="base-ref-select">${msg('Base')}</label>
               <select id="base-ref-select" @change=${this.handleBaseChange} ?disabled=${this.loadingBranches || this.comparing || tooFewRefs}>
                 ${options}
               </select>
             </div>
 
-            <button class="swap-btn" type="button" title="Swap base and compare" aria-label="Swap base and compare" ?disabled=${this.loadingBranches || this.comparing || tooFewRefs} @click=${this.handleSwap}>
+            <button class="swap-btn" type="button" title=${msg('Swap base and compare')} aria-label=${msg('Swap base and compare')} ?disabled=${this.loadingBranches || this.comparing || tooFewRefs} @click=${this.handleSwap}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <polyline points="17 1 21 5 17 9"></polyline>
                 <path d="M3 11V9a4 4 0 014-4h14"></path>
@@ -852,28 +879,28 @@ export class GnCompareBranchesDialog extends LitElement {
             </button>
 
             <div class="field">
-              <label for="compare-ref-select">Compare</label>
+              <label for="compare-ref-select">${msg('Compare')}</label>
               <select id="compare-ref-select" @change=${this.handleCompareChange} ?disabled=${this.loadingBranches || this.comparing || tooFewRefs}>
                 ${options}
               </select>
             </div>
           </div>
 
-          ${this.error ? html`<div class="error-message" role="alert">${this.error}</div>` : nothing} ${this.loadingBranches ? html`<div class="status"><span class="spinner"></span>Loading branches…</div>` : nothing}
-          ${!this.loadingBranches && selectable.length === 0 && !this.error ? html`<div class="status" data-testid="no-branches">This repository has no branches to compare yet.</div>` : nothing}
+          ${this.error ? html`<div class="error-message" role="alert">${this.error}</div>` : nothing} ${this.loadingBranches ? html`<div class="status"><span class="spinner"></span>${msg('Loading branches…')}</div>` : nothing}
+          ${!this.loadingBranches && selectable.length === 0 && !this.error ? html`<div class="status" data-testid="no-branches">${msg('This repository has no branches to compare yet.')}</div>` : nothing}
           ${
             !this.loadingBranches && selectable.length === 1 && !this.error
               ? html`<div class="status" data-testid="single-branch">
-                  ${this.branches.length === 1 ? html`${this.branches[0].name} is the only branch here — there is nothing to compare it with yet.` : html`${selectable[0].label} is the only ref here — there is nothing to compare it with yet.`}
+                  ${this.branches.length === 1 ? msg(str`${this.branches[0].name} is the only branch here — there is nothing to compare it with yet.`) : msg(str`${selectable[0].label} is the only ref here — there is nothing to compare it with yet.`)}
                 </div>`
               : nothing
           }
-          ${this.comparing ? html`<div class="status"><span class="spinner"></span>Comparing…</div>` : nothing} ${!this.comparing ? this.renderResult() : nothing}
+          ${this.comparing ? html`<div class="status"><span class="spinner"></span>${msg('Comparing…')}</div>` : nothing} ${!this.comparing ? this.renderResult() : nothing}
         </div>
 
-        <button slot="footer" class="btn btn-primary footer-compare-btn" ?disabled=${!this.canCompare} @click=${this.handleCompare}>${this.comparing ? 'Comparing…' : 'Compare'}</button>
+        <button slot="footer" class="btn btn-primary footer-compare-btn" ?disabled=${!this.canCompare} @click=${this.handleCompare}>${this.comparing ? msg('Comparing…') : msg('Compare')}</button>
         ${this.renderFooterActions()}
-        <button slot="footer" class="btn btn-secondary footer-close-btn" @click=${this.handleModalClose}>Close</button>
+        <button slot="footer" class="btn btn-secondary footer-close-btn" @click=${this.handleModalClose}>${msg('Close')}</button>
       </gn-modal>
     `
   }

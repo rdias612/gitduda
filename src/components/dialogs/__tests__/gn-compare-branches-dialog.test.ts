@@ -566,7 +566,7 @@ describe('gn-compare-branches-dialog', () => {
       expect(openPrBtn).to.exist
       expect(mergeBtn).to.exist
       expect(rebaseBtn).to.exist
-      expect(openPrBtn.textContent?.trim()).to.equal('Abrir PR: feature → main')
+      expect(openPrBtn.textContent?.trim()).to.equal('Open PR: feature → main')
       expect(mergeBtn.textContent?.trim()).to.equal('Merge: feature → main')
       expect(rebaseBtn.textContent?.trim()).to.equal('Rebase: main onto feature')
     })
@@ -674,7 +674,7 @@ describe('gn-compare-branches-dialog', () => {
       const mergeBtn = el.renderRoot.querySelector('[data-testid="compare-action-merge"]') as HTMLButtonElement
       const rebaseBtn = el.renderRoot.querySelector('[data-testid="compare-action-rebase"]') as HTMLButtonElement
 
-      expect(openPrBtn.textContent?.trim()).to.equal('Abrir PR: main → feature')
+      expect(openPrBtn.textContent?.trim()).to.equal('Open PR: main → feature')
       expect(mergeBtn.textContent?.trim()).to.equal('Merge: main → feature')
       expect(rebaseBtn.textContent?.trim()).to.equal('Rebase: feature onto main')
     })
