@@ -14,6 +14,12 @@ export type FontSize = 'small' | 'medium' | 'large'
 export type Density = 'compact' | 'comfortable' | 'spacious'
 export type HistoryLayout = 'stacked' | 'classic'
 export type GraphColorScheme = 'default' | 'pastel' | 'vibrant' | 'monochrome' | 'high-contrast'
+/** What happens when switching branches manually with uncommitted local changes. */
+export type CheckoutDirtyMode = 'ask' | 'bring' | 'stash'
+
+function isValidCheckoutDirtyMode(value: unknown): value is CheckoutDirtyMode {
+  return value === 'ask' || value === 'bring' || value === 'stash'
+}
 
 /**
  * Bounds for `diffContextLines`. git's own default is 3; 20 is plenty of
@@ -129,7 +135,7 @@ export interface SettingsState {
   fetchOnFocus: boolean // Fetch when window regains focus
   confirmBeforeDiscard: boolean
   openLastRepository: boolean
-  autoStashOnCheckout: boolean // Automatically stash/pop when switching branches
+  checkoutDirtyMode: CheckoutDirtyMode // How manual branch checkout handles uncommitted changes
   alwaysSignOff: boolean // Start every new commit message with Sign off enabled
   commitSubjectLimit: number // Soft recommended character limit for commit subject lines
   terminalShell: TerminalShell // Shell for new terminals on Windows (Settings > Behavior)
@@ -187,7 +193,7 @@ export interface SettingsState {
   setFetchOnFocus: (enabled: boolean) => void
   setConfirmBeforeDiscard: (confirm: boolean) => void
   setOpenLastRepository: (open: boolean) => void
-  setAutoStashOnCheckout: (enabled: boolean) => void
+  setCheckoutDirtyMode: (mode: CheckoutDirtyMode) => void
   setAlwaysSignOff: (enabled: boolean) => void
   setCommitSubjectLimit: (limit: number) => void
   setTerminalShell: (shell: TerminalShell) => void
@@ -239,10 +245,9 @@ const defaultSettings = {
   fetchOnFocus: false,
   confirmBeforeDiscard: true,
   openLastRepository: true,
-  // Defaults ON: until the setting was wired up it was never read and every
-  // checkout auto-stashed, so `false` here would silently change behaviour for
-  // every existing user — turning a seamless branch switch into a refusal.
-  autoStashOnCheckout: true,
+  // Defaults to 'ask': prompt the user to stash, bring changes, or cancel when
+  // switching branches manually with uncommitted changes in the working tree.
+  checkoutDirtyMode: 'ask' as CheckoutDirtyMode,
   // Defaults OFF: sign-off is a project requirement, not a universal one, and
   // adding a trailer nobody asked for would rewrite every commit message.
   alwaysSignOff: false,
@@ -327,9 +332,6 @@ function adoptLegacyGraphDisplaySettings(state: SettingsState): void {
  */
 export function migrateSettings(persisted: unknown, fromVersion: number): SettingsState {
   const state = { ...((persisted ?? {}) as Partial<SettingsState>) }
-  if (fromVersion < 2) {
-    state.autoStashOnCheckout = true
-  }
   if (fromVersion < 3) {
     state.wordWrap = false
   }
@@ -376,6 +378,19 @@ export function migrateSettings(persisted: unknown, fromVersion: number): Settin
     // install keeps the language it has always had until the user picks
     // another in Settings.
     state.language = 'en'
+  }
+  if (fromVersion < 9) {
+    // v9 replaces the legacy `autoStashOnCheckout` boolean with the three-way
+    // `checkoutDirtyMode` ('ask' | 'bring' | 'stash'). Drop the obsolete key
+    // and default upgrading installs to 'ask' so the explicit decision modal is
+    // enabled unless a valid mode is already present.
+    delete (state as Record<string, unknown>).autoStashOnCheckout
+    if (!isValidCheckoutDirtyMode(state.checkoutDirtyMode)) {
+      state.checkoutDirtyMode = 'ask'
+    }
+  }
+  if (state.checkoutDirtyMode !== undefined && !isValidCheckoutDirtyMode(state.checkoutDirtyMode)) {
+    state.checkoutDirtyMode = 'ask'
   }
   // A persisted context-line count predates any bound being enforced, and is
   // also the one setting a user could have hand-edited in storage. Applied on
@@ -484,7 +499,7 @@ export const settingsStore = createStore<SettingsState>()(
 
       setOpenLastRepository: openLastRepository => set({ openLastRepository }),
 
-      setAutoStashOnCheckout: autoStashOnCheckout => set({ autoStashOnCheckout }),
+      setCheckoutDirtyMode: checkoutDirtyMode => set({ checkoutDirtyMode }),
 
       setAlwaysSignOff: alwaysSignOff => set({ alwaysSignOff }),
 
@@ -522,7 +537,7 @@ export const settingsStore = createStore<SettingsState>()(
     }),
     {
       name: 'gitduda-settings',
-      version: 8,
+      version: 9,
       // Changing a default only affects installs with no persisted state.
       // zustand's default merge is a shallow `{...defaults, ...persisted}`, and
       // the whole settings object is persisted the moment the user changes

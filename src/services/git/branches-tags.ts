@@ -1,4 +1,3 @@
-import { settingsStore } from '../../stores/settings.store.ts'
 import type {
   AbortCherryPickCommand,
   AbortRevertCommand,
@@ -205,12 +204,7 @@ export async function checkoutWithAutoStash(
   refName: string,
   options?: { autoStash?: boolean; reapplyStash?: boolean },
 ): Promise<CommandResult<CheckoutWithStashResult>> {
-  // The "Auto-Stash on Checkout" setting was persisted and rendered but never
-  // read by anything: every checkout stashed, switched and popped regardless,
-  // and a conflicting pop dropped the user into the conflict dialog they had
-  // explicitly opted out of. With the setting off, let git refuse a checkout
-  // that would clobber uncommitted work, the way `git checkout` does.
-  const autoStash = options?.autoStash ?? settingsStore.getState().autoStashOnCheckout
+  const autoStash = options?.autoStash ?? true
   const reapplyStash = options?.reapplyStash ?? true
   return invokeCommand<CheckoutWithStashResult>('checkout_with_autostash', {
     path,

@@ -642,22 +642,26 @@ describe('network security gate', () => {
     })
   })
 
-  describe('checkout carries the auto-stash setting', () => {
-    it('defaults on, preserving the behaviour users already had', async () => {
+  describe('checkout carries explicit auto-stash and reapply options', () => {
+    it('defaults autoStash and reapplyStash to true when options are omitted', async () => {
       await checkoutWithAutoStash('/repo', 'feature')
       const call = invokeHistory.find(c => c.command === 'checkout_with_autostash')
-      expect((call!.args as { autoStash?: boolean }).autoStash).to.equal(true)
+      const args = call!.args as { autoStash?: boolean; reapplyStash?: boolean }
+      expect(args.autoStash).to.equal(true)
+      expect(args.reapplyStash).to.equal(true)
     })
 
-    it('forwards the setting when the user turns it off', async () => {
-      settingsStore.setState({ autoStashOnCheckout: false })
-      try {
-        await checkoutWithAutoStash('/repo', 'feature')
-        const call = invokeHistory.find(c => c.command === 'checkout_with_autostash')
-        expect((call!.args as { autoStash?: boolean }).autoStash).to.equal(false)
-      } finally {
-        settingsStore.setState({ autoStashOnCheckout: true })
-      }
+    it('forwards explicit autoStash and reapplyStash options', async () => {
+      await checkoutWithAutoStash('/repo', 'feature', { autoStash: false })
+      let call = invokeHistory.find(c => c.command === 'checkout_with_autostash')
+      expect((call!.args as { autoStash?: boolean; reapplyStash?: boolean }).autoStash).to.equal(false)
+      expect((call!.args as { autoStash?: boolean; reapplyStash?: boolean }).reapplyStash).to.equal(true)
+
+      invokeHistory.length = 0
+      await checkoutWithAutoStash('/repo', 'feature', { autoStash: true, reapplyStash: false })
+      call = invokeHistory.find(c => c.command === 'checkout_with_autostash')
+      expect((call!.args as { autoStash?: boolean; reapplyStash?: boolean }).autoStash).to.equal(true)
+      expect((call!.args as { autoStash?: boolean; reapplyStash?: boolean }).reapplyStash).to.equal(false)
     })
   })
 

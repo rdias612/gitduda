@@ -414,10 +414,10 @@ export function getErrorSuggestion(errorMessage: string, context?: ErrorContext)
 
   // git refuses a checkout that would overwrite local changes. libgit2's own
   // wording ("1 conflict prevents checkout") names neither the files nor a way
-  // forward, and this path is reachable whenever Auto-Stash on Checkout is off.
+  // forward.
   if (/conflicts? prevent(s)? checkout|would be overwritten by checkout/.test(msg)) {
     return {
-      message: 'Your local changes would be overwritten by this checkout. Stash or commit them first, or turn on Auto-Stash on Checkout in Settings > Behavior.',
+      message: 'Your local changes would be overwritten by this checkout. Stash or commit them first, or adjust Uncommitted Changes on Checkout in Settings > Behavior.',
     }
   }
 

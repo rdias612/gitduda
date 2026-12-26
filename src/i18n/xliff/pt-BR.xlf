@@ -277,12 +277,6 @@
 <trans-unit id="sfcd8cc883a24a8f0">
   <source>Ask for confirmation when discarding changes. Deleting untracked files always asks.</source>
   <target>Peça confirmação ao descartar alterações. A exclusão de arquivos não rastreados sempre exige confirmação.</target></trans-unit>
-<trans-unit id="s1c46fed5fd15322d">
-  <source>Auto-Stash on Checkout</source>
-  <target>Stash automático ao trocar de branch</target></trans-unit>
-<trans-unit id="s2c78585997918fcb">
-  <source>Automatically stash and re-apply changes when switching branches</source>
-  <target>Guarde as alterações em um stash e reaplique-as automaticamente ao trocar de branch</target></trans-unit>
 <trans-unit id="s1c0466906ff8d861">
   <source>Stale Branch Threshold</source>
   <target>Limite de inatividade da branch</target></trans-unit>
@@ -3444,6 +3438,26 @@ Excluir esta chave limpará automaticamente essas referências de chave SSH dos 
 <trans-unit id="s74e6ff19e65ed609">
   <source>WSL</source>
   <target>WSL</target>
+</trans-unit>
+<trans-unit id="s1c4290e0c32619ee">
+  <source>Uncommitted Changes on Checkout</source>
+  <target>Alterações não commitadas ao trocar de branch</target>
+</trans-unit>
+<trans-unit id="sabaf59e8893b08fc">
+  <source>Choose what happens when switching branches with uncommitted local changes</source>
+  <target>Escolha o que fazer ao trocar de branch com alterações locais não commitadas</target>
+</trans-unit>
+<trans-unit id="sa7bea0fc4d07cdae">
+  <source>Ask every time</source>
+  <target>Perguntar sempre</target>
+</trans-unit>
+<trans-unit id="sa6ce049e9ca68091">
+  <source>Always bring changes</source>
+  <target>Sempre levar mudanças</target>
+</trans-unit>
+<trans-unit id="s09313ff1207c96bd">
+  <source>Always stash</source>
+  <target>Sempre fazer stash</target>
 </trans-unit>
 </body>
 </file>

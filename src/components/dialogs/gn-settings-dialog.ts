@@ -15,6 +15,7 @@ import {
   MAX_DIFF_CONTEXT_LINES,
   MIN_DIFF_CONTEXT_LINES,
   settingsStore,
+  type CheckoutDirtyMode,
   type Density,
   type FontSize,
   type GraphColorScheme,
@@ -1302,7 +1303,7 @@ export class GnSettingsDialog extends LitElement {
   @state() private offlineMode = false
   @state() private confirmNetworkOps = false
   @state() private remoteAllowlist: string[] = []
-  @state() private autoStashOnCheckout = false
+  @state() private checkoutDirtyMode: CheckoutDirtyMode = 'ask'
   @state() private alwaysSignOff = false
   @state() private commitSubjectLimit = 72
   @state() private staleBranchDays = 90
@@ -1807,7 +1808,7 @@ export class GnSettingsDialog extends LitElement {
     this.offlineMode = settings.offlineMode
     this.confirmNetworkOps = settings.confirmNetworkOps
     this.remoteAllowlist = settings.remoteAllowlist
-    this.autoStashOnCheckout = settings.autoStashOnCheckout
+    this.checkoutDirtyMode = settings.checkoutDirtyMode
     this.alwaysSignOff = settings.alwaysSignOff
     this.commitSubjectLimit = clampCommitSubjectLimit(settings.commitSubjectLimit)
     this.staleBranchDays = settings.staleBranchDays
@@ -2308,6 +2309,13 @@ export class GnSettingsDialog extends LitElement {
     window.dispatchEvent(new CustomEvent('settings-changed'))
   }
 
+  private handleCheckoutDirtyModeChange(e: Event): void {
+    const mode = (e.target as HTMLSelectElement).value as CheckoutDirtyMode
+    this.checkoutDirtyMode = mode
+    settingsStore.getState().setCheckoutDirtyMode(mode)
+    window.dispatchEvent(new CustomEvent('settings-changed'))
+  }
+
   private handleTerminalShellChange(e: Event): void {
     const shell = (e.target as HTMLSelectElement).value as TerminalShell
     this.terminalShell = shell
@@ -2391,10 +2399,6 @@ export class GnSettingsDialog extends LitElement {
       case 'confirmNetworkOps':
         this.confirmNetworkOps = value
         store.setConfirmNetworkOps(value)
-        break
-      case 'autoStashOnCheckout':
-        this.autoStashOnCheckout = value
-        store.setAutoStashOnCheckout(value)
         break
       case 'alwaysSignOff':
         this.alwaysSignOff = value
@@ -3815,7 +3819,17 @@ export class GnSettingsDialog extends LitElement {
                 'openLastRepository',
               )}
               ${this.renderToggleRow(msg('Confirm Before Discard'), msg('Ask for confirmation when discarding changes. Deleting untracked files always asks.'), this.confirmBeforeDiscard, 'confirmBeforeDiscard')}
-              ${this.renderToggleRow(msg('Auto-Stash on Checkout'), msg('Automatically stash and re-apply changes when switching branches'), this.autoStashOnCheckout, 'autoStashOnCheckout')}
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">${msg('Uncommitted Changes on Checkout')}</span>
+                  <span class="setting-description">${msg('Choose what happens when switching branches with uncommitted local changes')}</span>
+                </div>
+                <select id="checkout-dirty-mode-select" .value=${this.checkoutDirtyMode} @change=${this.handleCheckoutDirtyModeChange}>
+                  <option value="ask">${msg('Ask every time')}</option>
+                  <option value="bring">${msg('Always bring changes')}</option>
+                  <option value="stash">${msg('Always stash')}</option>
+                </select>
+              </div>
               ${this.renderToggleRow(msg('Always Sign Off Commits'), msg('Start each new commit message with Sign off enabled, adding a Signed-off-by trailer'), this.alwaysSignOff, 'alwaysSignOff')}
 
               <div class="setting-row">

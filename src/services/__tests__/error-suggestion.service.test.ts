@@ -224,12 +224,11 @@ describe('error-suggestion.service', () => {
 
   describe('a checkout refused for local changes explains itself', () => {
     it("translates libgit2's bare conflict count", () => {
-      // Reachable whenever Auto-Stash on Checkout is off. libgit2 says
-      // "1 conflict prevents checkout" — no files, no way forward.
+      // libgit2 says "1 conflict prevents checkout" — no files, no way forward.
       const result = getErrorSuggestion('Checkout failed: 1 conflict prevents checkout')
       expect(result).to.not.equal(null)
       expect(result!.message).to.contain('Stash or commit')
-      expect(result!.message).to.contain('Auto-Stash on Checkout')
+      expect(result!.message).to.contain('Settings > Behavior')
     })
 
     it("handles the plural form and git's own wording", () => {

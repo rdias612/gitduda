@@ -277,12 +277,6 @@
 <trans-unit id="sfcd8cc883a24a8f0">
   <source>Ask for confirmation when discarding changes. Deleting untracked files always asks.</source>
   <target>Demander confirmation avant d'abandonner des modifications. La suppression de fichiers non suivis demande toujours confirmation.</target></trans-unit>
-<trans-unit id="s1c46fed5fd15322d">
-  <source>Auto-Stash on Checkout</source>
-  <target>Remisage automatique au changement de branche</target></trans-unit>
-<trans-unit id="s2c78585997918fcb">
-  <source>Automatically stash and re-apply changes when switching branches</source>
-  <target>Remiser puis réappliquer automatiquement les modifications lors d'un changement de branche</target></trans-unit>
 <trans-unit id="s1c0466906ff8d861">
   <source>Stale Branch Threshold</source>
   <target>Seuil de branche inactive</target></trans-unit>
@@ -3445,6 +3439,26 @@ La suppression de cette clé effacera automatiquement ces références de clé S
 <trans-unit id="s74e6ff19e65ed609">
   <source>WSL</source>
   <target>WSL</target>
+</trans-unit>
+<trans-unit id="s1c4290e0c32619ee">
+  <source>Uncommitted Changes on Checkout</source>
+  <target>Modifications non validées au changement de branche</target>
+</trans-unit>
+<trans-unit id="sabaf59e8893b08fc">
+  <source>Choose what happens when switching branches with uncommitted local changes</source>
+  <target>Choisir le comportement lors d'un changement de branche avec des modifications locales non validées</target>
+</trans-unit>
+<trans-unit id="sa7bea0fc4d07cdae">
+  <source>Ask every time</source>
+  <target>Demander à chaque fois</target>
+</trans-unit>
+<trans-unit id="sa6ce049e9ca68091">
+  <source>Always bring changes</source>
+  <target>Toujours apporter les modifications</target>
+</trans-unit>
+<trans-unit id="s09313ff1207c96bd">
+  <source>Always stash</source>
+  <target>Toujours remiser</target>
 </trans-unit>
 </body>
 </file>

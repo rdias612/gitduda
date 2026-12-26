@@ -277,12 +277,6 @@
 <trans-unit id="sfcd8cc883a24a8f0">
   <source>Ask for confirmation when discarding changes. Deleting untracked files always asks.</source>
   <target>Pide confirmación al descartar cambios. Siempre se pide confirmación al eliminar archivos sin seguimiento.</target></trans-unit>
-<trans-unit id="s1c46fed5fd15322d">
-  <source>Auto-Stash on Checkout</source>
-  <target>Stash automático al cambiar de rama</target></trans-unit>
-<trans-unit id="s2c78585997918fcb">
-  <source>Automatically stash and re-apply changes when switching branches</source>
-  <target>Guarda los cambios en un stash y vuelve a aplicarlos automáticamente al cambiar de rama</target></trans-unit>
 <trans-unit id="s1c0466906ff8d861">
   <source>Stale Branch Threshold</source>
   <target>Umbral de inactividad de la rama</target></trans-unit>
@@ -3444,6 +3438,26 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
 <trans-unit id="s74e6ff19e65ed609">
   <source>WSL</source>
   <target>WSL</target>
+</trans-unit>
+<trans-unit id="s1c4290e0c32619ee">
+  <source>Uncommitted Changes on Checkout</source>
+  <target>Cambios sin confirmar al cambiar de rama</target>
+</trans-unit>
+<trans-unit id="sabaf59e8893b08fc">
+  <source>Choose what happens when switching branches with uncommitted local changes</source>
+  <target>Elige qué ocurre al cambiar de rama con cambios locales sin confirmar</target>
+</trans-unit>
+<trans-unit id="sa7bea0fc4d07cdae">
+  <source>Ask every time</source>
+  <target>Preguntar cada vez</target>
+</trans-unit>
+<trans-unit id="sa6ce049e9ca68091">
+  <source>Always bring changes</source>
+  <target>Traer cambios siempre</target>
+</trans-unit>
+<trans-unit id="s09313ff1207c96bd">
+  <source>Always stash</source>
+  <target>Guardar en stash siempre</target>
 </trans-unit>
 </body>
 </file>

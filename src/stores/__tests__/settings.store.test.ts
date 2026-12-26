@@ -161,11 +161,11 @@ describe('settings.store', () => {
       expect(settingsStore.getState().openLastRepository).to.be.true
     })
 
-    it('should have auto stash on checkout enabled by default', () => {
-      // Until the setting was wired through, every checkout auto-stashed
-      // regardless. Defaulting to false would have silently turned a seamless
-      // branch switch into a refusal for every existing user.
-      expect(settingsStore.getState().autoStashOnCheckout).to.be.true
+    it('should default checkoutDirtyMode to ask', () => {
+      expect(settingsStore.getState().checkoutDirtyMode).to.equal('ask')
+      const state = settingsStore.getState() as unknown as Record<string, unknown>
+      expect(state).to.not.have.property('autoStashOnCheckout')
+      expect(state).to.not.have.property('setAutoStashOnCheckout')
     })
 
     it('should not always sign off by default', () => {
@@ -390,9 +390,13 @@ describe('settings.store', () => {
       expect(settingsStore.getState().openLastRepository).to.be.false
     })
 
-    it('should set auto stash on checkout', () => {
-      settingsStore.getState().setAutoStashOnCheckout(true)
-      expect(settingsStore.getState().autoStashOnCheckout).to.be.true
+    it('should set checkout dirty mode', () => {
+      settingsStore.getState().setCheckoutDirtyMode('bring')
+      expect(settingsStore.getState().checkoutDirtyMode).to.equal('bring')
+      settingsStore.getState().setCheckoutDirtyMode('stash')
+      expect(settingsStore.getState().checkoutDirtyMode).to.equal('stash')
+      settingsStore.getState().setCheckoutDirtyMode('ask')
+      expect(settingsStore.getState().checkoutDirtyMode).to.equal('ask')
     })
 
     it('should set always sign off', () => {
@@ -611,12 +615,7 @@ describe('settings.store', () => {
   })
 
   describe('persisted-state migration', () => {
-    it('v1 state carries autoStashOnCheckout forward as true', () => {
-      // Changing a default only reaches installs with NO persisted state, and
-      // zustand shallow-merges the persisted object over the defaults — so
-      // every user who had ever changed any setting kept the old `false` and
-      // still got a refused checkout. That `false` was never a choice: nothing
-      // read the setting until it was wired up.
+    it('v1 state drops legacy autoStashOnCheckout and sets checkoutDirtyMode to ask', () => {
       const persist = (
         settingsStore as unknown as {
           persist: { getOptions: () => { migrate?: (s: unknown, v: number) => unknown } }
@@ -625,17 +624,15 @@ describe('settings.store', () => {
       const migrate = persist.getOptions().migrate
       expect(migrate, 'a migration exists').to.not.be.undefined
 
-      const migrated = migrate!({ theme: 'dark', autoStashOnCheckout: false }, 1) as {
-        autoStashOnCheckout: boolean
-        theme: string
-      }
+      const migrated = migrate!({ theme: 'dark', autoStashOnCheckout: false }, 1) as Record<string, unknown>
 
-      expect(migrated.autoStashOnCheckout).to.equal(true)
+      expect(migrated).to.not.have.property('autoStashOnCheckout')
+      expect(migrated.checkoutDirtyMode).to.equal('ask')
       expect(migrated.theme, 'other settings survive').to.equal('dark')
-      expect((migrated as unknown as { wordWrap: boolean }).wordWrap, 'the never-read value is dropped').to.equal(false)
+      expect(migrated.wordWrap, 'the never-read value is dropped').to.equal(false)
     })
 
-    it('leaves a v2 state alone', () => {
+    it('migrates legacy autoStashOnCheckout (true or false) from v8 to checkoutDirtyMode ask', () => {
       const persist = (
         settingsStore as unknown as {
           persist: { getOptions: () => { migrate?: (s: unknown, v: number) => unknown } }
@@ -643,11 +640,14 @@ describe('settings.store', () => {
       ).persist
       const migrate = persist.getOptions().migrate!
 
-      const migrated = migrate({ autoStashOnCheckout: false }, 2) as {
-        autoStashOnCheckout: boolean
-      }
+      const fromFalse = migrate({ autoStashOnCheckout: false, theme: 'light' }, 8) as Record<string, unknown>
+      expect(fromFalse).to.not.have.property('autoStashOnCheckout')
+      expect(fromFalse.checkoutDirtyMode).to.equal('ask')
+      expect(fromFalse.theme).to.equal('light')
 
-      expect(migrated.autoStashOnCheckout, 'a v2 false is a real user choice').to.equal(false)
+      const fromTrue = migrate({ autoStashOnCheckout: true }, 8) as Record<string, unknown>
+      expect(fromTrue).to.not.have.property('autoStashOnCheckout')
+      expect(fromTrue.checkoutDirtyMode).to.equal('ask')
     })
 
     it('a v2 wordWrap is dropped — nothing read it', () => {
@@ -658,13 +658,11 @@ describe('settings.store', () => {
       ).persist
       const migrate = persist.getOptions().migrate!
 
-      const migrated = migrate({ wordWrap: true, autoStashOnCheckout: false }, 2) as {
-        wordWrap: boolean
-        autoStashOnCheckout: boolean
-      }
+      const migrated = migrate({ wordWrap: true, autoStashOnCheckout: false }, 2) as Record<string, unknown>
 
       expect(migrated.wordWrap, 'a persisted wordWrap was never a user choice').to.equal(false)
-      expect(migrated.autoStashOnCheckout, 'a v2 false is a real user choice').to.equal(false)
+      expect(migrated).to.not.have.property('autoStashOnCheckout')
+      expect(migrated.checkoutDirtyMode).to.equal('ask')
     })
 
     it('a pre-v5 state keeps a persisted showAvatars choice', () => {
@@ -761,13 +759,13 @@ describe('settings.store', () => {
       expect(migrated, 'the v7 rule still runs at v4').to.not.have.property('defaultRemoteName')
     })
 
-    it('applies every rule in order for a v1 install upgrading straight to v8', () => {
+    it('applies every rule in order for a v1 install upgrading straight to v9', () => {
       // The oldest persisted blob we support has to come out the other end with
-      // every rule applied: auto-stash forced on, the never-read wordWrap
-      // dropped, the graph scheme un-pinned because it was never chosen, the
-      // old avatar default filled in, the whitespace mode seeded, the dead
-      // remote key gone, and the UI language pinned to the English these
-      // installs have always rendered in.
+      // every rule applied: the never-read wordWrap dropped, the graph scheme
+      // un-pinned because it was never chosen, the old avatar default filled
+      // in, the whitespace mode seeded, the dead remote key gone, the UI
+      // language pinned to the English these installs have always rendered in,
+      // and legacy autoStashOnCheckout replaced by checkoutDirtyMode: 'ask'.
       const persist = (
         settingsStore as unknown as {
           persist: { getOptions: () => { migrate?: (s: unknown, v: number) => unknown } }
@@ -786,13 +784,14 @@ describe('settings.store', () => {
         1,
       ) as Record<string, unknown>
 
-      expect(migrated.autoStashOnCheckout, 'v2 rule').to.equal(true)
       expect(migrated.wordWrap, 'v3 rule').to.equal(false)
       expect(migrated.graphColorSchemeAuto, 'v4 rule').to.equal(true)
       expect(migrated.showAvatars, 'v5 rule').to.equal(true)
       expect(migrated.diffIgnoreWhitespace, 'v6 rule').to.equal('none')
       expect(migrated, 'v7 rule').to.not.have.property('defaultRemoteName')
       expect(migrated.language, 'v8 rule').to.equal('en')
+      expect(migrated, 'v9 rule drops legacy key').to.not.have.property('autoStashOnCheckout')
+      expect(migrated.checkoutDirtyMode, 'v9 rule').to.equal('ask')
       expect(migrated.theme, 'a real user choice survives all of it').to.equal('light')
     })
 
@@ -801,7 +800,7 @@ describe('settings.store', () => {
      *
      * A rule must fire exactly once — for the installs that predate it — and
      * never again: the blob a v4 install persists is a v4 blob, and re-running
-     * the v2/v3/v4 rules over it would overwrite choices the user really made.
+     * the v3/v4 rules over it would overwrite choices the user really made.
      * So every case below starts from the SAME blob, whose every value is the
      * opposite of what its rule would write, and asserts that exactly the rules
      * numbered ABOVE the entry version fired and the ones at or below it left
@@ -822,14 +821,11 @@ describe('settings.store', () => {
           fromVersion,
         ) as unknown as Record<string, unknown>
 
-      for (const from of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      for (const from of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
         it(`fires exactly the rules above v${from}`, () => {
           const migrated = migrateFrom(from)
 
-          // v2: auto-stash was never read before it, so a stored `false` is
-          // only a real choice from v2 onwards.
-          expect(migrated.autoStashOnCheckout, 'v2').to.equal(from < 2 ? true : false)
-          // v3: same story for word wrap.
+          // v3: wordWrap was never read before v3.
           expect(migrated.wordWrap, 'v3').to.equal(from < 3 ? false : true)
           // v4: the scheme is un-pinned only for blobs that predate the flag.
           expect(migrated.graphColorSchemeAuto, 'v4').to.equal(from < 4 ? true : undefined)
@@ -844,6 +840,9 @@ describe('settings.store', () => {
           // v8: the UI language is pinned to English for installs that predate
           // the key, so an upgrade never switches language on its own.
           expect(migrated.language, 'v8').to.equal(from < 8 ? 'en' : undefined)
+          // v9: legacy autoStashOnCheckout is dropped and replaced with checkoutDirtyMode: 'ask'.
+          expect(migrated.autoStashOnCheckout, 'v9').to.equal(from < 9 ? undefined : false)
+          expect(migrated.checkoutDirtyMode, 'v9').to.equal(from < 9 ? 'ask' : undefined)
           // Nothing in the chain touches a genuine preference.
           expect(migrated.theme, 'a real user choice survives every entry point').to.equal('light')
         })
@@ -1194,29 +1193,31 @@ describe('settings.store', () => {
           wordWrap: true,
           graphColorScheme: 'default',
           theme: 'light',
-        } as Partial<SettingsState>,
+        } as unknown as Partial<SettingsState>,
         1,
       )
 
-      expect(migrated.autoStashOnCheckout, 'v2 rule').to.be.true
+      expect(migrated as unknown as Record<string, unknown>, 'v9 drops legacy autoStashOnCheckout').to.not.have.property('autoStashOnCheckout')
+      expect(migrated.checkoutDirtyMode, 'v9 rule').to.equal('ask')
       expect(migrated.wordWrap, 'v3 rule').to.be.false
       expect(migrated.graphColorSchemeAuto, 'v4 rule').to.be.true
       expect(migrated.showAvatars, 'v5 rule').to.equal(true)
       expect(migrated.theme, 'unrelated settings are untouched').to.equal('light')
     })
 
-    it('applies only the v5 rule to a state already at v4', () => {
+    it('applies only the post-v4 rules to a state already at v4', () => {
       const migrated = migrateSettings(
         {
           autoStashOnCheckout: false,
           wordWrap: true,
           graphColorScheme: 'pastel',
           graphColorSchemeAuto: false,
-        } as Partial<SettingsState>,
+        } as unknown as Partial<SettingsState>,
         4,
       )
 
-      expect(migrated.autoStashOnCheckout, 'a post-v2 choice stands').to.be.false
+      expect(migrated as unknown as Record<string, unknown>, 'v9 drops legacy autoStashOnCheckout').to.not.have.property('autoStashOnCheckout')
+      expect(migrated.checkoutDirtyMode, 'v9 rule').to.equal('ask')
       expect(migrated.wordWrap, 'a post-v3 choice stands').to.be.true
       expect(migrated.graphColorSchemeAuto, 'the v4 pin stands').to.be.false
       expect(migrated.showAvatars, 'v5 fills in the old default').to.equal(true)
@@ -1278,7 +1279,7 @@ describe('settings.store', () => {
           autoStashOnCheckout: false,
           wordWrap: true,
           theme: 'light',
-        } as Partial<SettingsState>,
+        } as unknown as Partial<SettingsState>,
         3,
       )
 
@@ -1288,16 +1289,26 @@ describe('settings.store', () => {
       expect((migrated as unknown as Record<string, unknown>).showWhitespace).to.equal(undefined)
       expect(migrated.diffContextLines).to.equal(MAX_DIFF_CONTEXT_LINES)
       expect(migrated.wordWrap, 'already at v3, so the v3 rule does not re-run').to.be.true
+      expect(migrated as unknown as Record<string, unknown>, 'v9 drops legacy key').to.not.have.property('autoStashOnCheckout')
+      expect(migrated.checkoutDirtyMode, 'v9 seeds checkoutDirtyMode').to.equal('ask')
       expect(migrated.theme, 'unrelated settings survive').to.equal('light')
     })
 
     it('applies every step for a pre-v2 install upgrading to the current version', () => {
-      const migrated = migrateSettings({ showWhitespace: false, wordWrap: true } as Partial<SettingsState>, 1)
+      const migrated = migrateSettings({ showWhitespace: false, wordWrap: true } as unknown as Partial<SettingsState>, 1)
 
-      expect(migrated.autoStashOnCheckout, 'v2').to.be.true
+      expect(migrated.checkoutDirtyMode, 'v9').to.equal('ask')
       expect(migrated.wordWrap, 'v3 drops the never-read flag').to.be.false
       expect(migrated.graphColorSchemeAuto, 'v4').to.be.true
       expect(migrated.diffIgnoreWhitespace, 'v6').to.equal('none')
+    })
+
+    it('preserves valid checkoutDirtyMode at v9 and sanitises invalid values to ask', () => {
+      expect(migrateSettings({ checkoutDirtyMode: 'stash' } as Partial<SettingsState>, 9).checkoutDirtyMode).to.equal('stash')
+      expect(migrateSettings({ checkoutDirtyMode: 'bring' } as Partial<SettingsState>, 9).checkoutDirtyMode).to.equal('bring')
+      expect(migrateSettings({ checkoutDirtyMode: 'ask' } as Partial<SettingsState>, 9).checkoutDirtyMode).to.equal('ask')
+      expect(migrateSettings({ checkoutDirtyMode: 'invalid' as unknown as SettingsState['checkoutDirtyMode'] }, 9).checkoutDirtyMode).to.equal('ask')
+      expect(migrateSettings({ checkoutDirtyMode: 'bogus' as unknown as SettingsState['checkoutDirtyMode'] }, 8).checkoutDirtyMode).to.equal('ask')
     })
 
     // Three independent changes each wanted to be "the next version". Giving
