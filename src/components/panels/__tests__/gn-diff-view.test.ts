@@ -4587,9 +4587,7 @@ describe('gn-diff-view', () => {
     }
 
     async function enableLineSelection(el: GnDiffView): Promise<void> {
-      const btn = Array.from(el.shadowRoot!.querySelectorAll('.view-btn')).find(
-        b => b.getAttribute('title') === 'Toggle line selection mode for staging individual lines',
-      ) as HTMLElement
+      const btn = Array.from(el.shadowRoot!.querySelectorAll('.view-btn')).find(b => b.getAttribute('title') === 'Toggle line selection mode for staging individual lines') as HTMLElement
       expect(btn).to.not.be.undefined
       btn.click()
       await el.updateComplete

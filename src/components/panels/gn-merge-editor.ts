@@ -2922,7 +2922,9 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         <div class="toolbar-actions">
           ${
             this.hasMergeTool
-              ? html` <button class="btn" @click=${this.handleOpenExternalMergeTool} ?disabled=${this.actionsBlocked} title=${msg('Open in external merge tool')}>${this.launchingExternalTool ? msg('Waiting for tool...') : msg('External Tool')}</button> `
+              ? html`
+                  <button class="btn" @click=${this.handleOpenExternalMergeTool} ?disabled=${this.actionsBlocked} title=${msg('Open in external merge tool')}>${this.launchingExternalTool ? msg('Waiting for tool...') : msg('External Tool')}</button>
+                `
               : nothing
           }
           <button class="btn" @click=${this.handleReload} ?disabled=${this.actionsBlocked} title=${msg('Reload the file from disk, discarding resolutions made here')}>${msg('Reload')}</button>
@@ -2967,13 +2969,15 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
             class="btn btn-primary"
             @click=${this.handleMarkResolved}
             ?disabled=${conflictCount > 0 || this.loadFailed || this.editingSegmentId !== null || this.actionsBlocked}
-            title=${conflictCount > 0
-              ? conflictCount === 1
-                ? msg(str`Resolve the remaining ${conflictCount} conflict first`)
-                : msg(str`Resolve the remaining ${conflictCount} conflicts first`)
-              : this.editingSegmentId !== null
-                ? msg('Apply or cancel the open edit first')
-                : msg('Stage this file as resolved')}
+            title=${
+              conflictCount > 0
+                ? conflictCount === 1
+                  ? msg(str`Resolve the remaining ${conflictCount} conflict first`)
+                  : msg(str`Resolve the remaining ${conflictCount} conflicts first`)
+                : this.editingSegmentId !== null
+                  ? msg('Apply or cancel the open edit first')
+                  : msg('Stage this file as resolved')
+            }
           >
             ${msg('Mark Resolved')}
           </button>

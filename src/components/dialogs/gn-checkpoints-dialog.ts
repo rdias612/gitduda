@@ -344,7 +344,9 @@ export class GnCheckpointsDialog extends GnRepoScopedDialogBase {
     const repoPath = this.pinnedRepoPath
     const confirmed = await showConfirm(
       msg('Restore checkpoint'),
-      msg(str`Make the working tree match "${cp.label}"?\n\nFiles created since then are removed and changed files are reverted. HEAD and your commits are not touched, and the current state is saved as a new checkpoint first, so this can be undone.`),
+      msg(
+        str`Make the working tree match "${cp.label}"?\n\nFiles created since then are removed and changed files are reverted. HEAD and your commits are not touched, and the current state is saved as a new checkpoint first, so this can be undone.`,
+      ),
       'warning',
     )
     if (!confirmed) return
@@ -492,7 +494,8 @@ export class GnCheckpointsDialog extends GnRepoScopedDialogBase {
                 <button class="expand-btn" aria-expanded=${this.expandedId === cp.id ? 'true' : 'false'} @click=${() => void this.toggleFiles(cp)}>
                   <span class="label">${cp.label}</span>
                   <span class="meta">
-                    ${timeAgo(cp.createdAt)} · ${cp.filesChanged === 1 ? msg('1 file') : msg(str`${cp.filesChanged} files`)} ${cp.branch ? html` · ${msg(str`on ${cp.branch}`)}` : nothing} ${cp.sessionId ? html` · ${msg('agent')} <span class="session">${cp.sessionId}</span>` : nothing}
+                    ${timeAgo(cp.createdAt)} · ${cp.filesChanged === 1 ? msg('1 file') : msg(str`${cp.filesChanged} files`)} ${cp.branch ? html` · ${msg(str`on ${cp.branch}`)}` : nothing}
+                    ${cp.sessionId ? html` · ${msg('agent')} <span class="session">${cp.sessionId}</span>` : nothing}
                   </span>
                 </button>
                 <button class="btn btn-secondary restore-btn" ?disabled=${this.busy} @click=${() => void this.handleRestore(cp)}>${msg('Restore')}</button>

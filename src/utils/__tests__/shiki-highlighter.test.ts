@@ -1,16 +1,16 @@
 import { expect } from '@open-wc/testing'
 import { codeStyles } from '../../styles/code-styles.ts'
 import {
-  TOKEN_COLOR_CLASS_MAP,
   clearHighlightCache,
   detectLanguage,
   escapeHtml,
   getCurrentTheme,
   getSupportedLanguages,
-  highlightLineToHtmlSync,
   highlightLinesToHtmlSync,
+  highlightLineToHtmlSync,
   initHighlighter,
   preloadLanguage,
+  TOKEN_COLOR_CLASS_MAP,
   tokensToMergedHtml,
 } from '../shiki-highlighter.ts'
 
@@ -247,9 +247,7 @@ describe('shiki-highlighter', () => {
 
   describe('escapeHtml', () => {
     it('should escape &, <, >, " and single quotes', () => {
-      expect(escapeHtml(`<script>alert("xss" & '1')</script>`)).to.equal(
-        '&lt;script&gt;alert(&quot;xss&quot; &amp; &#39;1&#39;)&lt;/script&gt;',
-      )
+      expect(escapeHtml(`<script>alert("xss" & '1')</script>`)).to.equal('&lt;script&gt;alert(&quot;xss&quot; &amp; &#39;1&#39;)&lt;/script&gt;')
       expect(escapeHtml('<img src=x onerror=1>')).to.equal('&lt;img src=x onerror=1&gt;')
     })
   })
@@ -275,11 +273,7 @@ describe('shiki-highlighter', () => {
     })
 
     it('should emit plain escaped text without span for inherit or empty color', () => {
-      const html = tokensToMergedHtml([
-        { content: 'a < b', color: 'inherit' },
-        { content: ' && ', color: '' },
-        { content: 'c > d' },
-      ])
+      const html = tokensToMergedHtml([{ content: 'a < b', color: 'inherit' }, { content: ' && ', color: '' }, { content: 'c > d' }])
       expect(html).to.equal('a &lt; b &amp;&amp; c &gt; d')
       expect(html).to.not.include('<span')
     })
@@ -402,11 +396,7 @@ describe('shiki-highlighter', () => {
       await preloadLanguage('typescript')
       document.documentElement.setAttribute('data-theme', 'dark')
 
-      const payloads = [
-        'const a = "<script>alert(1)</script>"',
-        'const b = `<img src=x onerror=1>`',
-        `const c = "&'<>\\""`,
-      ]
+      const payloads = ['const a = "<script>alert(1)</script>"', 'const b = `<img src=x onerror=1>`', `const c = "&'<>\\""`]
 
       const batchHtml = highlightLinesToHtmlSync(payloads, 'typescript')
       for (const html of batchHtml) {
@@ -422,9 +412,7 @@ describe('shiki-highlighter', () => {
 
       // Null language fallback must also escape HTML
       expect(highlightLineToHtmlSync('<img src=x onerror=1>', null)).to.equal('&lt;img src=x onerror=1&gt;')
-      expect(highlightLinesToHtmlSync(['<script>alert(1)</script>'], null)).to.deep.equal([
-        '&lt;script&gt;alert(1)&lt;/script&gt;',
-      ])
+      expect(highlightLinesToHtmlSync(['<script>alert(1)</script>'], null)).to.deep.equal(['&lt;script&gt;alert(1)&lt;/script&gt;'])
     })
   })
 })

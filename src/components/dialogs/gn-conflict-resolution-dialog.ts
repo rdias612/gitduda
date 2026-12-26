@@ -1315,11 +1315,7 @@ export class GnConflictResolutionDialog extends LitElement {
       // loss. On an empty stop (nothing conflicted, nothing resolved) there is
       // nothing to lose, so it stays a single click there.
       if (this.conflicts.length > 0 || this.resolvedFiles.size > 0) {
-        const confirmed = await showConfirm(
-          this.skipQuestion,
-          msg('This commit will not be applied and the conflict resolutions for it are discarded. Commits already applied stay, and the rest of the range continues.'),
-          'warning',
-        )
+        const confirmed = await showConfirm(this.skipQuestion, msg('This commit will not be applied and the conflict resolutions for it are discarded. Commits already applied stay, and the rest of the range continues.'), 'warning')
         if (!confirmed) return
       }
 
@@ -1863,10 +1859,7 @@ export class GnConflictResolutionDialog extends LitElement {
         ? msg('No unresolved text conflicts remaining')
         : msg('Resolve all unresolved text conflicts with AI and stage them')
     const opText = this.operationText()
-    const progress =
-      this.totalCount === 1
-        ? msg(str`${this.resolvedCount} of ${this.totalCount} file resolved`)
-        : msg(str`${this.resolvedCount} of ${this.totalCount} files resolved`)
+    const progress = this.totalCount === 1 ? msg(str`${this.resolvedCount} of ${this.totalCount} file resolved`) : msg(str`${this.resolvedCount} of ${this.totalCount} files resolved`)
 
     return html`
       <div class="backdrop"></div>
@@ -2048,7 +2041,9 @@ export class GnConflictResolutionDialog extends LitElement {
                       ${
                         this.operationType === 'stash'
                           ? this.stashSourceCertain
-                            ? msg('The conflicted files will be reverted to their committed (HEAD) state, discarding the applied stash changes in those files. Any unrelated uncommitted changes are kept, and the stash entry itself remains in the stash list.')
+                            ? msg(
+                                'The conflicted files will be reverted to their committed (HEAD) state, discarding the applied stash changes in those files. Any unrelated uncommitted changes are kept, and the stash entry itself remains in the stash list.',
+                              )
                             : msg('The conflicted files will be reverted to their committed (HEAD) state, discarding those changes. If they did not come from a stash apply, they are not saved anywhere else — this cannot be undone.')
                           : msg('All resolved changes will be lost. This cannot be undone.')
                       }

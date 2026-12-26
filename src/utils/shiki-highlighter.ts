@@ -5,13 +5,7 @@
  * Provides line-by-line tokenization for integration with Lit templates.
  */
 
-import {
-  bundledLanguages,
-  createHighlighter,
-  createJavaScriptRegexEngine,
-  type BundledLanguage,
-  type Highlighter,
-} from 'shiki'
+import { bundledLanguages, createHighlighter, createJavaScriptRegexEngine, type BundledLanguage, type Highlighter } from 'shiki'
 
 // Singleton highlighter instance
 let highlighterInstance: Highlighter | null = null
@@ -384,12 +378,7 @@ const lineHtmlCache = new Map<string, string>()
  * Strict HTML escaping for untrusted code/token text before inserting into unsafeHTML.
  */
 export function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 }
 
 function emitMergedSegment(color: string, content: string): string {
@@ -450,10 +439,7 @@ function setBatchCacheEntry(key: string, htmlLines: string[]): void {
     batchHtmlCache.delete(key)
   }
 
-  while (
-    batchHtmlCache.size >= MAX_BATCH_CACHE_ENTRIES ||
-    (batchHtmlCache.size > 0 && batchCacheBytes + entryBytes > MAX_BATCH_CACHE_BYTES)
-  ) {
+  while (batchHtmlCache.size >= MAX_BATCH_CACHE_ENTRIES || (batchHtmlCache.size > 0 && batchCacheBytes + entryBytes > MAX_BATCH_CACHE_BYTES)) {
     const oldestKey = batchHtmlCache.keys().next().value
     if (oldestKey === undefined) break
     const oldest = batchHtmlCache.get(oldestKey)
@@ -562,12 +548,7 @@ export function highlightLineToHtmlSync(line: string, language: BundledLanguage 
       lang: language,
       theme,
     })
-    const html =
-      result.tokens.length === 0
-        ? ''
-        : result.tokens.length === 1
-          ? tokensToMergedHtml(result.tokens[0])
-          : result.tokens.map(tokenLine => tokensToMergedHtml(tokenLine)).join('\n')
+    const html = result.tokens.length === 0 ? '' : result.tokens.length === 1 ? tokensToMergedHtml(result.tokens[0]) : result.tokens.map(tokenLine => tokensToMergedHtml(tokenLine)).join('\n')
     setLineCacheEntry(cacheKey, html)
     return html
   } catch (e) {
