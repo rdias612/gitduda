@@ -25,7 +25,7 @@ server, so `tools/list` is identical on both.
 | Group | Availability | Gate |
 | :--- | :--- | :--- |
 | **Read** (15) | Always listed | Honors the open-repository list (`repo_path` must be open in GitDuda) |
-| **Insight** (5) | Always listed | Rely on app services at call time: a configured AI provider (`explain_commit`), the semantic index (`semantic_search_history`), or the GitHub integration (`get_pr_comments`) |
+| **Insight** (5) | Always listed | Rely on app services at call time: a configured AI provider (`explain_commit`), the local SQLite FTS5 search index (`search_commit_history`), or the GitHub integration (`get_pr_comments`) |
 | **Write** (16) | Only in `tools/list` when enabled | Off by default in **Settings → MCP Server**; every call requires consent in the app (with a preview) or a saved per-repository/branch policy |
 
 Write consent reaches the app through the `mcp-consent-request` event and is
@@ -65,7 +65,7 @@ none is open, during initial setup).
 | :--- | :--- | :--- |
 | `get_conflicts` | Files in a merge/rebase conflict, with which sides (base/ours/theirs) exist | — |
 | `predict_rebase_conflicts` | Dry-run a rebase in a throwaway worktree; nothing changes | — |
-| `semantic_search_history` | Find commits by meaning (local semantic index) | Semantic index |
+| `search_commit_history` | Full-text commit history search with BM25 ranking (local SQLite FTS5 index) | Full-text search index |
 | `explain_commit` | Explain a commit in plain language | AI provider |
 | `get_pr_comments` | Discussion and review comments of a GitHub pull request | GitHub integration |
 

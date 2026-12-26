@@ -4,7 +4,7 @@
 
 # Gitduda
 
-**Fast, local-first Git desktop client with pluggable AI, on-device semantic search, and a built-in MCP server.**
+**Fast, local-first Git desktop client with pluggable AI, instant full-text commit search (SQLite FTS5), and a built-in MCP server.**
 
 Native desktop speed. Zero telemetry. No accounts or subscriptions.
 
@@ -51,7 +51,7 @@ Native desktop speed. Zero telemetry. No accounts or subscriptions.
 
 ### Pluggable AI, MCP Server & Forges
 
-- **100% on-device semantic search** — Search commit history by meaning locally with zero cloud indexing.
+- **Instant local full-text search** — Search commit messages, authors, and changed files locally using a persistent SQLite FTS5 index with BM25 ranking and zero cloud indexing.
 - **8 pluggable AI providers** — Connect **Ollama**, **LM Studio**, **OpenAI**, **Anthropic**, **GitHub Copilot CLI**, **Google Gemini**, **DeepSeek**, or **Z.AI** with **Per-Task Model Routing** and a redacted **AI Privacy & Activity Ledger** (see the [AI Providers guide](docs/ai-providers.md)).
 - **36-tool embedded MCP server** — Expose **15 Read**, **5 Insight**, and **16 consent-gated Write** tools over **HTTP** or **stdio** for AI coding assistants.
 - **Native forges & localization** — Built-in **GitHub**, **GitLab**, **Azure DevOps**, **Bitbucket** (profile auto-switching), and **Jira** integrations across **4 languages** (`en`, `es`, `fr`, `pt-BR`).
@@ -60,7 +60,7 @@ Native desktop speed. Zero telemetry. No accounts or subscriptions.
 
 ## MCP Server
 
-Enable the embedded Model Context Protocol server in **Settings → MCP Server** to let AI coding assistants inspect repositories, explain commits, run semantic history searches, and propose consent-gated Git actions.
+Enable the embedded Model Context Protocol server in **Settings → MCP Server** to let AI coding assistants inspect repositories, explain commits, run full-text history searches, and propose consent-gated Git actions.
 
 <details>
 <summary><strong>Quick-connect your AI coding assistant (Claude Code, Cursor, VS Code &amp; more)</strong></summary>
@@ -157,7 +157,7 @@ Download the latest `.deb`, `.AppImage`, or `.rpm` package from [GitHub Releases
 
 ## Build & Development
 
-Gitduda builds on **Node.js 24+**, **Rust 1.95+**, and **Git 2.20+** with Tauri 2.0, Lit 3, TypeScript, Vite, Zustand, Shiki, `@xterm/xterm`, Candle, and `sqlite-vec`.
+Gitduda builds on **Node.js 24+**, **Rust 1.95+**, and **Git 2.20+** with Tauri 2.0, Lit 3, TypeScript, Vite, Zustand, Shiki, `@xterm/xterm`, and SQLite FTS5 (`rusqlite`).
 
 <details>
 <summary><strong>Prerequisites, dev scripts, verification suite &amp; technical documentation</strong></summary>
@@ -243,4 +243,4 @@ npm run lint:backend      # Same rustfmt/Clippy checks used in backend CI
 Contributions are welcome! Fork the repository, create a branch (`feat/your-feature`), verify your changes with `npm run typecheck`, `npm run lint`, and `npm test` (see [`.github/copilot-instructions.md`](.github/copilot-instructions.md)), and open a Pull Request against `main`.
 
 - **License**: [MIT License](LICENSE) (`Copyright (c) 2025 Ben Hegarty`, `Copyright (c) 2026 Rian Dias`).
-- **Acknowledgments**: Originally forked from [Gitnado](https://github.com/hegsie/gitnado) by Ben Hegarty, and built on [Tauri](https://tauri.app/), [libgit2](https://libgit2.org/), [Lit](https://lit.dev/), [Shiki](https://shiki.style/), [Candle](https://github.com/huggingface/candle), and `sqlite-vec`.
+- **Acknowledgments**: Originally forked from [Gitnado](https://github.com/hegsie/gitnado) by Ben Hegarty, and built on [Tauri](https://tauri.app/), [libgit2](https://libgit2.org/), [Lit](https://lit.dev/), [Shiki](https://shiki.style/), and [SQLite](https://sqlite.org/) FTS5.

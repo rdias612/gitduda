@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Gitduda is a lightweight Git client for Windows and Linux, with a Rust core, virtualized commit graph, SSH key and transport management, local semantic search, pluggable AI, and MCP integration." data-pt-attribute="content" data-pt="Gitduda é um cliente Git leve para Windows e Linux, com núcleo em Rust, grafo virtualizado, gestão de chaves SSH e transporte, busca semântica local, IA plugável e integração MCP.">
+  <meta name="description" content="Gitduda is a lightweight Git client for Windows and Linux, with a Rust core, virtualized commit graph, SSH key and transport management, local full-text search (SQLite FTS5), pluggable AI, and MCP integration." data-pt-attribute="content" data-pt="Gitduda é um cliente Git leve para Windows e Linux, com núcleo em Rust, grafo virtualizado, gestão de chaves SSH e transporte, busca full-text local (SQLite FTS5), IA plugável e integração MCP.">
   <meta name="theme-color" content="#0f1117">
   <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-64.png">
   <link rel="apple-touch-icon" href="assets/icon-256.png">
@@ -11,7 +11,7 @@
   <meta property="og:type" content="website">
   <meta property="og:locale" content="en_US" data-pt-attribute="content" data-pt="pt_BR">
   <meta property="og:title" content="Gitduda — Lightweight Git client with a Rust core" data-pt-attribute="content" data-pt="Gitduda — Cliente Git leve, com núcleo em Rust">
-  <meta property="og:description" content="Open-source Git client for Windows and Linux, with a virtualized commit graph, SSH key management, local semantic search, pluggable AI, and MCP." data-pt-attribute="content" data-pt="Cliente Git de código aberto para Windows e Linux, com grafo virtualizado, gestão de chaves SSH, busca semântica local, IA plugável e MCP.">
+  <meta property="og:description" content="Open-source Git client for Windows and Linux, with a virtualized commit graph, SSH key management, local full-text search, pluggable AI, and MCP." data-pt-attribute="content" data-pt="Cliente Git de código aberto para Windows e Linux, com grafo virtualizado, gestão de chaves SSH, busca full-text local, IA plugável e MCP.">
   <meta property="og:url" content="https://gitduda.dev.br/">
   <meta property="og:image" content="https://gitduda.dev.br/assets/main-window.webp">
   <meta name="twitter:card" content="summary_large_image">
@@ -714,7 +714,7 @@
       color: var(--text-secondary);
     }
 
-    /* MCP & Semantic Search */
+    /* MCP & Full-Text Search */
     .mcp-grid {
       display: grid;
       grid-template-columns: 1fr;
@@ -1340,7 +1340,7 @@
         <div class="hero-copy">
           <p class="hero-kicker" data-i18n="Rust + libgit2 · Tauri 2.0 + Lit 3 · Licença MIT · Zero telemetria">Rust + libgit2 · Tauri 2.0 + Lit 3 · MIT License · Zero telemetry</p>
           <h1 id="title" data-i18n="Cliente Git desktop rápido, com núcleo em Rust.">Fast desktop Git client with a Rust core.</h1>
-          <p class="hero-sub" data-i18n="Grafo virtualizado, gestão de chaves SSH e transporte, edição por hunk e linha, busca semântica local com Candle/sqlite-vec, 8 provedores de IA e servidor MCP nativo — para Windows e Linux.">Virtualized commit graph, SSH key and transport management, hunk and line staging, local semantic search with Candle/sqlite-vec, 8 pluggable AI providers, and a built-in MCP server — for Windows and Linux.</p>
+          <p class="hero-sub" data-i18n="Grafo virtualizado, gestão de chaves SSH e transporte, edição por hunk e linha, busca full-text local com SQLite FTS5 + BM25, 8 provedores de IA e servidor MCP nativo — para Windows e Linux.">Virtualized commit graph, SSH key and transport management, hunk and line staging, local full-text search with SQLite FTS5 + BM25, 8 pluggable AI providers, and a built-in MCP server — for Windows and Linux.</p>
         </div>
 
         <div class="hero-install" data-copy-feedback>
@@ -1367,7 +1367,7 @@
             <button type="button" id="tab-real" role="tab" aria-selected="true" aria-controls="panel-real" data-tab="real" class="showcase-tab" data-i18n="Interface Real">Real Interface</button>
             <button type="button" id="tab-graph" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-graph" data-tab="graph" class="showcase-tab" data-i18n="Grafo Virtualizado">Virtualized Graph</button>
             <button type="button" id="tab-imagediff" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-imagediff" data-tab="imagediff" class="showcase-tab" data-i18n="Diff de Imagem 4 Modos">4-Mode Image Diff</button>
-            <button type="button" id="tab-mcp" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-mcp" data-tab="mcp" class="showcase-tab" data-i18n="MCP &amp; Busca Semântica">MCP &amp; Semantic Search</button>
+            <button type="button" id="tab-mcp" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-mcp" data-tab="mcp" class="showcase-tab" data-i18n="MCP &amp; Busca Full-Text">MCP &amp; Full-Text Search</button>
             <button type="button" id="tab-ssh" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-ssh" data-tab="ssh" class="showcase-tab" data-i18n="SSH &amp; Transporte">SSH &amp; Transport</button>
           </div>
         </div>
@@ -1475,7 +1475,7 @@
           <div class="mcp-grid">
             <div class="mcp-pane">
               <div class="mcp-pane-head">
-                <span class="mcp-pane-title" data-i18n="Busca Semântica Local (Candle + sqlite-vec)">Local Semantic Search (Candle + sqlite-vec)</span>
+                <span class="mcp-pane-title" data-i18n="Busca Full-Text Local (SQLite FTS5 + BM25)">Local Full-Text Search (SQLite FTS5 + BM25)</span>
                 <span class="mcp-offline-tag" data-i18n="Commits reais do repo">Real repo commits</span>
               </div>
 
@@ -1613,8 +1613,8 @@
 
         <div class="spec-item">
           <span class="spec-num" data-i18n="03 / IA &amp; MCP">03 / AI &amp; MCP</span>
-          <h3 data-i18n="Embeddings no disco, 8 provedores e MCP">On-disk embeddings, 8 providers &amp; MCP</h3>
-          <p data-i18n="Busca semântica local com Candle + sqlite-vec, 8 provedores (Ollama, LM Studio, OpenAI, Anthropic, GitHub Copilot CLI via ACP, Gemini, DeepSeek, Z.AI) com roteamento por tarefa, controle de esforço e ledger de privacidade, além de servidor MCP com 36 ferramentas (HTTP e stdio).">Local semantic search with Candle + sqlite-vec, 8 providers (Ollama, LM Studio, OpenAI, Anthropic, GitHub Copilot CLI via ACP, Gemini, DeepSeek, Z.AI) with per-task routing, effort controls, and a privacy ledger, plus a 36-tool MCP server (HTTP &amp; stdio).</p>
+          <h3 data-i18n="Índice SQLite FTS5, 8 provedores e MCP">SQLite FTS5 index, 8 providers &amp; MCP</h3>
+          <p data-i18n="Busca full-text local com SQLite FTS5 e ranqueamento BM25, 8 provedores (Ollama, LM Studio, OpenAI, Anthropic, GitHub Copilot CLI via ACP, Gemini, DeepSeek, Z.AI) com roteamento por tarefa, controle de esforço e ledger de privacidade, além de servidor MCP com 36 ferramentas (HTTP e stdio).">Local full-text search with SQLite FTS5 and BM25 ranking, 8 providers (Ollama, LM Studio, OpenAI, Anthropic, GitHub Copilot CLI via ACP, Gemini, DeepSeek, Z.AI) with per-task routing, effort controls, and a privacy ledger, plus a 36-tool MCP server (HTTP &amp; stdio).</p>
         </div>
 
         <div class="spec-item">

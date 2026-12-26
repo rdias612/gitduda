@@ -9,7 +9,7 @@ Gitduda is a modern, cross-platform Git GUI client built with **Tauri 2.0**, **L
 - **Frontend**: TypeScript 6.0+, Lit 3.3+, Vite 8.3+, Shiki 4.6+, `@xterm/xterm` 6.0, `@lit/localize` 0.12 (`en`, `es`, `fr`, `pt-BR`)
 - **Backend**: Rust 1.95+ (`edition = "2021"`), Tauri 2.0
 - **Git Operations**: libgit2 (`git2` 0.21) for core operations, system Git for complex tasks
-- **State & Local Index**: Zustand 5.1+, SQLite (`rusqlite` 0.41 + `sqlite-vec`), Candle 0.11 (on-device semantic search), `keyring` 3 (Windows/Linux; macOS uses `security` CLI)
+- **State & Local Index**: Zustand 5.1+, SQLite (`rusqlite` 0.41 with bundled FTS5 + BM25 for persistent full-text commit search), `keyring` 3 (Windows/Linux; macOS uses `security` CLI)
 - **Testing**: Node native test runner (`node --test` for contract/infra suites), Web Test Runner 1.0, Playwright 1.65 (E2E)
 - **Build System**: Vite (frontend), Cargo (backend)
 
@@ -42,7 +42,7 @@ gitduda/
 │   ├── src/
 │   │   ├── commands/         # Tauri #[tauri::command] IPC handlers
 │   │   ├── models/           # Data structures
-│   │   ├── services/         # Business logic (git, ai, mcp, security, embeddings)
+│   │   ├── services/         # Business logic (git, ai, mcp, security, commit_index)
 │   │   ├── utils/            # Rust helper utilities
 │   │   ├── lib.rs            # Tauri app setup & generate_handler! registration
 │   │   └── main.rs           # Binary entry point (--mcp-stdio dispatch + gitduda_lib::run())
@@ -298,7 +298,7 @@ grep -rn "_[a-z]*:" src/types/api.types.ts src/services/git.service.ts src/app-s
 1. **libgit2** for core Git operations (staging, commits, branches) - speed and portability
 2. **System Git** for complex operations (rebase, submodules) - avoid libgit2 limitations
 3. **Zustand** for reactive state management on frontend
-4. **SQLite & Semantic Search**: `rusqlite` + `sqlite-vec` + pure-Rust **Candle** for repository indexing and on-device semantic commit search
+4. **SQLite FTS5 & BM25 Search**: `rusqlite` (bundled SQLite FTS5 with BM25 ranking) for persistent per-repository full-text commit indexing and search
 5. **Pluggable AI & MCP**: 8 AI providers (local Ollama/LM Studio, OpenAI, Anthropic, GitHub Copilot CLI via ACP, Google Gemini, DeepSeek, Z.AI) with per-task routing and an in-memory AI Privacy Ledger, plus an embedded 36-tool MCP server (`src-tauri/src/services/ai/mcp/`) with HTTP and stdio transports (`@gitduda/mcp-server`, `gitduda --mcp-stdio`)
 
 ### File Organization
