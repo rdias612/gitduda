@@ -5,8 +5,10 @@
 //! suggestions grounded in working tree diffs and repository conventions.
 
 use crate::services::ai::{
-    truncate_at_char_boundary, AiProviderType, AiService, AiState, MAX_DIFF_BYTES,
+    truncate_at_char_boundary, AiProviderType, AiService, AiState, AI_CANCELLED_ERROR,
+    MAX_DIFF_BYTES,
 };
+use crate::services::cancellation::CancellationRegistry;
 use serde::{Deserialize, Serialize};
 use tauri::{command, AppHandle, Emitter, State};
 
@@ -28,6 +30,8 @@ pub struct AiExplanation {
 #[serde(rename_all = "camelCase")]
 pub struct AiExplainTokenPayload {
     pub target_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation_id: Option<String>,
     pub token: String,
     pub done: bool,
 }
@@ -86,6 +90,30 @@ Rules:
 - Keep `keyChanges` to 2-6 crisp, high-signal bullets
 - Keep `risks` realistic and grounded in the diff (1-4 bullets)"#;
 
+const EXPLAIN_STREAM_SYSTEM_PROMPT: &str = r#"You are a senior software engineer explaining git changes clearly and concisely.
+Analyze the provided git target metadata, changed files, and diff context.
+
+Return ONLY structured Markdown (no outer code fences) using this exact section structure:
+# <Short headline summarizing the change (under 70 chars)>
+
+## Intent
+1-2 sentences explaining WHY this change was made and the problem it solves.
+
+## Summary
+2-3 sentences explaining WHAT changed at a high level.
+
+## Key Changes
+- Concise bullet point for each notable technical change
+
+## Potential Risks
+- Potential side effects, edge cases, migration concerns, or "None identified — low-risk change"
+
+Rules:
+- Focus on architectural intent and semantic behavior rather than repeating line-by-line diffs
+- Keep `## Key Changes` to 2-6 crisp, high-signal bullets
+- Keep `## Potential Risks` realistic and grounded in the diff (1-4 bullets)
+- Start immediately with `# ` on the first line"#;
+
 const BRANCH_NAME_SYSTEM_PROMPT: &str = r#"You are a git workflow assistant that suggests clean, conventional git branch names from working tree diffs.
 
 Return ONLY a valid JSON object (no markdown code fences) with this exact schema:
@@ -127,6 +155,27 @@ pub fn is_local_provider(provider_type: AiProviderType) -> bool {
     )
 }
 
+async fn collect_explain_prompt_context(
+    path: String,
+    target_type: String,
+    target_id: String,
+    base_ref: Option<String>,
+    file_path: Option<String>,
+) -> Result<String, String> {
+    crate::utils::blocking_git(move || {
+        let repo = git2::Repository::open(&path)?;
+        build_target_prompt(
+            &repo,
+            &target_type,
+            &target_id,
+            base_ref.as_deref(),
+            file_path.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 /// Explain a commit, branch comparison, or working tree diff using the active AI provider.
 #[command]
 pub async fn explain_git_target(
@@ -137,25 +186,14 @@ pub async fn explain_git_target(
     base_ref: Option<String>,
     file_path: Option<String>,
 ) -> Result<AiExplanation, String> {
-    let prompt_context = crate::utils::blocking_git({
-        let path = path.clone();
-        let target_type = target_type.clone();
-        let target_id = target_id.clone();
-        let base_ref = base_ref.clone();
-        let file_path = file_path.clone();
-        move || {
-            let repo = git2::Repository::open(&path)?;
-            build_target_prompt(
-                &repo,
-                &target_type,
-                &target_id,
-                base_ref.as_deref(),
-                file_path.as_deref(),
-            )
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?;
+    let prompt_context = collect_explain_prompt_context(
+        path.clone(),
+        target_type.clone(),
+        target_id.clone(),
+        base_ref,
+        file_path,
+    )
+    .await?;
 
     let service = state.read().await;
     guard_ai_request(&service)?;
@@ -187,43 +225,100 @@ pub async fn explain_git_target(
 }
 
 /// Stream an AI explanation for a git target, emitting `"ai-explain-token"` events
-/// as explanation text arrives and returning the final structured `AiExplanation`.
+/// in real time as structured Markdown tokens arrive and returning the final
+/// structured `AiExplanation`.
 #[command]
+#[allow(clippy::too_many_arguments)]
 pub async fn explain_git_target_stream(
     app_handle: AppHandle,
     state: State<'_, AiState>,
+    cancel_registry: State<'_, CancellationRegistry>,
     path: String,
     target_type: String,
     target_id: String,
     base_ref: Option<String>,
+    file_path: Option<String>,
+    operation_id: Option<String>,
 ) -> Result<AiExplanation, String> {
-    let explanation =
-        explain_git_target(state, path, target_type, target_id.clone(), base_ref, None).await?;
+    let _guard = cancel_registry.guard(operation_id.clone());
+    let cancel = _guard.token();
 
-    // Emit progressive sections as tokens so the drawer can render streaming updates
-    // seamlessly across both non-streaming and streaming provider backends.
-    let preview_chunks = format_explanation_stream_chunks(&explanation);
-    for chunk in preview_chunks {
-        let _ = app_handle.emit(
-            "ai-explain-token",
-            AiExplainTokenPayload {
-                target_id: target_id.clone(),
-                token: chunk,
-                done: false,
-            },
-        );
+    let prompt_context = collect_explain_prompt_context(
+        path.clone(),
+        target_type.clone(),
+        target_id.clone(),
+        base_ref,
+        file_path,
+    )
+    .await?;
+
+    if cancel.is_cancelled() {
+        return Err(AI_CANCELLED_ERROR.to_string());
     }
+
+    let service = state.read().await;
+    guard_ai_request(&service)?;
+
+    let (_provider, provider_type, _model) = service
+        .resolve_provider_for_tier(crate::services::ai::AiTaskTier::CodeReview)
+        .await?;
+    let provider_used = provider_type.display_name().to_string();
+    let is_local = service.is_local_provider(provider_type);
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(64);
+    let emit_app = app_handle.clone();
+    let emit_target_id = target_id.clone();
+    let emit_op_id = operation_id.clone();
+    let emit_handle = tokio::spawn(async move {
+        while let Some(chunk) = rx.recv().await {
+            let _ = emit_app.emit(
+                "ai-explain-token",
+                AiExplainTokenPayload {
+                    target_id: emit_target_id.clone(),
+                    operation_id: emit_op_id.clone(),
+                    token: chunk,
+                    done: false,
+                },
+            );
+        }
+    });
+
+    let stream_result = service
+        .generate_text_stream_for_feature_in_dir(
+            "explain_git_target",
+            crate::services::ai::AiTaskTier::CodeReview,
+            EXPLAIN_STREAM_SYSTEM_PROMPT,
+            &prompt_context,
+            Some(1200),
+            Some(std::path::Path::new(&path)),
+            tx,
+            cancel,
+        )
+        .await;
+
+    // Drain all forwarded chunks before emitting the terminal `done: true` event
+    // or returning an error.
+    let _ = emit_handle.await;
+
+    let response = stream_result?;
 
     let _ = app_handle.emit(
         "ai-explain-token",
         AiExplainTokenPayload {
-            target_id,
+            target_id: target_id.clone(),
+            operation_id,
             token: String::new(),
             done: true,
         },
     );
 
-    Ok(explanation)
+    Ok(parse_ai_explanation(
+        &response,
+        &target_type,
+        &target_id,
+        &provider_used,
+        is_local,
+    ))
 }
 
 /// Suggest a git branch name (and alternatives) from working tree changes.
@@ -734,7 +829,7 @@ pub fn parse_ai_explanation(
     }
 
     // Graceful fallback for markdown / plain-text responses from small local models
-    fallback_parse_explanation(response, target_type, target_id, provider_used, is_local)
+    parse_markdown_explanation(response, target_type, target_id, provider_used, is_local)
 }
 
 fn default_explanation_title(target_type: &str, target_id: &str) -> String {
@@ -749,7 +844,18 @@ fn default_explanation_title(target_type: &str, target_id: &str) -> String {
     }
 }
 
-fn fallback_parse_explanation(
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MarkdownSection {
+    None,
+    Intent,
+    Summary,
+    KeyChanges,
+    Risks,
+}
+
+/// Parse a structured Markdown explanation (`# Title`, `## Intent`, `## Summary`,
+/// `## Key Changes`, `## Potential Risks`) into an `AiExplanation`.
+pub fn parse_markdown_explanation(
     response: &str,
     target_type: &str,
     target_id: &str,
@@ -758,10 +864,12 @@ fn fallback_parse_explanation(
 ) -> AiExplanation {
     let trimmed = response.trim();
     let mut title = String::new();
-    let mut paragraphs = Vec::new();
+    let mut intent_lines = Vec::new();
+    let mut summary_lines = Vec::new();
+    let mut loose_paragraphs = Vec::new();
     let mut bullets = Vec::new();
     let mut risk_bullets = Vec::new();
-    let mut in_risks_section = false;
+    let mut section = MarkdownSection::None;
 
     for raw_line in trimmed.lines() {
         let line = raw_line.trim();
@@ -770,20 +878,54 @@ fn fallback_parse_explanation(
         }
 
         let lower = line.to_lowercase();
-        if lower.starts_with("#") {
+        if line.starts_with('#') {
+            let hash_count = line.bytes().take_while(|&b| b == b'#').count();
             let heading = line.trim_start_matches('#').trim();
-            if heading.to_lowercase().contains("risk") {
-                in_risks_section = true;
-            } else if heading.to_lowercase().contains("change") {
-                in_risks_section = false;
+            let heading_lower = heading.to_lowercase();
+
+            if heading_lower == "intent" || (hash_count >= 2 && heading_lower.contains("intent")) {
+                section = MarkdownSection::Intent;
+            } else if heading_lower == "summary"
+                || (hash_count >= 2 && heading_lower.contains("summary"))
+            {
+                section = MarkdownSection::Summary;
+            } else if heading_lower == "risks"
+                || heading_lower == "potential risks"
+                || (hash_count >= 2 && heading_lower.contains("risk"))
+            {
+                section = MarkdownSection::Risks;
+            } else if heading_lower == "key changes"
+                || (hash_count >= 2
+                    && (heading_lower.contains("key change") || heading_lower.contains("change")))
+            {
+                section = MarkdownSection::KeyChanges;
             } else if title.is_empty() {
                 title = heading.to_string();
+                section = MarkdownSection::None;
+            }
+            continue;
+        }
+
+        if lower.starts_with("intent:") {
+            section = MarkdownSection::Intent;
+            let rest = line.split_once(':').map(|x| x.1).unwrap_or("").trim();
+            if !rest.is_empty() {
+                intent_lines.push(rest.to_string());
+            }
+            continue;
+        }
+
+        if lower.starts_with("summary:") {
+            section = MarkdownSection::Summary;
+            let rest = line.split_once(':').map(|x| x.1).unwrap_or("").trim();
+            if !rest.is_empty() {
+                summary_lines.push(rest.to_string());
             }
             continue;
         }
 
         if lower.starts_with("risks:") || lower.starts_with("potential risks:") {
-            in_risks_section = true;
+            section = MarkdownSection::Risks;
             let rest = line.split_once(':').map(|x| x.1).unwrap_or("").trim();
             if !rest.is_empty() {
                 risk_bullets.push(rest.to_string());
@@ -796,35 +938,49 @@ fn fallback_parse_explanation(
                 .trim()
                 .to_string();
             if !item.is_empty() {
-                if in_risks_section {
+                if section == MarkdownSection::Risks {
                     risk_bullets.push(item);
                 } else {
                     bullets.push(item);
                 }
             }
         } else {
-            paragraphs.push(line.to_string());
+            match section {
+                MarkdownSection::Intent => intent_lines.push(line.to_string()),
+                MarkdownSection::Summary => summary_lines.push(line.to_string()),
+                MarkdownSection::KeyChanges => bullets.push(line.to_string()),
+                MarkdownSection::Risks => risk_bullets.push(line.to_string()),
+                MarkdownSection::None => loose_paragraphs.push(line.to_string()),
+            }
         }
     }
 
     if title.is_empty() {
-        title = paragraphs
+        title = intent_lines
             .first()
-            .map(|first| {
-                let end = truncate_at_char_boundary(first, 72);
-                end.to_string()
-            })
+            .or_else(|| summary_lines.first())
+            .or_else(|| loose_paragraphs.first())
+            .map(|first| truncate_at_char_boundary(first, 72).to_string())
             .unwrap_or_else(|| default_explanation_title(target_type, target_id));
     }
 
-    let intent = paragraphs
-        .first()
-        .cloned()
-        .or_else(|| bullets.first().cloned())
-        .unwrap_or_else(|| "Explains the selected git changes.".to_string());
+    let intent = if !intent_lines.is_empty() {
+        intent_lines.join(" ")
+    } else {
+        loose_paragraphs
+            .first()
+            .cloned()
+            .or_else(|| summary_lines.first().cloned())
+            .or_else(|| bullets.first().cloned())
+            .unwrap_or_else(|| "Explains the selected git changes.".to_string())
+    };
 
-    let summary = if paragraphs.len() > 1 {
-        paragraphs[1..].join(" ")
+    let summary = if !summary_lines.is_empty() {
+        summary_lines.join(" ")
+    } else if loose_paragraphs.len() > 1 {
+        loose_paragraphs[1..].join(" ")
+    } else if !loose_paragraphs.is_empty() && !intent_lines.is_empty() {
+        loose_paragraphs.join(" ")
     } else {
         intent.clone()
     };
@@ -846,27 +1002,6 @@ fn fallback_parse_explanation(
         provider_used: provider_used.to_string(),
         is_local,
     }
-}
-
-fn format_explanation_stream_chunks(explanation: &AiExplanation) -> Vec<String> {
-    let mut chunks = Vec::new();
-    chunks.push(format!("## {}\n\n", explanation.title));
-    chunks.push(format!("**Intent:** {}\n\n", explanation.intent));
-    chunks.push(format!("{}\n\n", explanation.summary));
-    if !explanation.key_changes.is_empty() {
-        chunks.push("### Key Changes\n".to_string());
-        for change in &explanation.key_changes {
-            chunks.push(format!("- {}\n", change));
-        }
-        chunks.push("\n".to_string());
-    }
-    if !explanation.risks.is_empty() {
-        chunks.push("### Potential Risks\n".to_string());
-        for risk in &explanation.risks {
-            chunks.push(format!("- {}\n", risk));
-        }
-    }
-    chunks
 }
 
 /// Sanitize an arbitrary candidate string into a valid, conventional git branch ref slug.
@@ -1208,5 +1343,122 @@ It connects the frontend drawer to the Tauri backend.
             !files_summary.contains("a1.txt"),
             "summary: {files_summary}"
         );
+    }
+
+    #[test]
+    fn test_parse_markdown_explanation_structured_sections() {
+        let raw = r#"# Stream AI explanations in real time
+
+## Intent
+Replace pseudo-streaming with real provider token streaming.
+This allows immediate feedback and user cancellation.
+
+## Summary
+Wires explain_git_target_stream to CancellationRegistry and emits Markdown tokens as they arrive.
+
+## Key Changes
+- Add EXPLAIN_STREAM_SYSTEM_PROMPT for structured Markdown output
+- Forward chunks through a channel before emitting done: true
+- Support optional file_path and operation_id parameters
+
+## Potential Risks
+- Models that ignore Markdown headings fall back to heuristic parsing
+- Cancelled streams must release their CancellationRegistry guard
+"#;
+
+        let parsed =
+            parse_markdown_explanation(raw, "commit", "abcdef123456", "Anthropic Claude", false);
+        assert_eq!(parsed.title, "Stream AI explanations in real time");
+        assert_eq!(
+            parsed.intent,
+            "Replace pseudo-streaming with real provider token streaming. This allows immediate feedback and user cancellation."
+        );
+        assert_eq!(
+            parsed.summary,
+            "Wires explain_git_target_stream to CancellationRegistry and emits Markdown tokens as they arrive."
+        );
+        assert_eq!(
+            parsed.key_changes,
+            vec![
+                "Add EXPLAIN_STREAM_SYSTEM_PROMPT for structured Markdown output",
+                "Forward chunks through a channel before emitting done: true",
+                "Support optional file_path and operation_id parameters",
+            ]
+        );
+        assert_eq!(
+            parsed.risks,
+            vec![
+                "Models that ignore Markdown headings fall back to heuristic parsing",
+                "Cancelled streams must release their CancellationRegistry guard",
+            ]
+        );
+        assert_eq!(parsed.provider_used, "Anthropic Claude");
+        assert!(!parsed.is_local);
+    }
+
+    #[test]
+    fn test_parse_markdown_explanation_missing_title_and_risks_uses_defaults() {
+        let raw = "## Intent\nImprove merge reliability.\n\n## Key Changes\n- Guard conflict stream with OperationGuard\n";
+        let parsed = parse_markdown_explanation(raw, "commit", "1234567890", "Ollama", true);
+        assert_eq!(parsed.title, "Improve merge reliability.");
+        assert_eq!(parsed.intent, "Improve merge reliability.");
+        assert_eq!(parsed.summary, "Improve merge reliability.");
+        assert_eq!(
+            parsed.key_changes,
+            vec!["Guard conflict stream with OperationGuard"]
+        );
+        assert_eq!(parsed.risks, vec!["None identified — low-risk change"]);
+    }
+
+    #[test]
+    fn test_parse_markdown_explanation_h1_title_containing_risk_is_preserved() {
+        let raw = r#"# Reduce risk of race condition in auth
+
+## Intent
+Prevent concurrent token refreshes from colliding.
+
+## Summary
+Serializes refresh requests behind a mutex.
+
+## Key Changes
+- Guard refresh flow with an async lock
+
+## Potential Risks
+- Slightly higher latency during simultaneous refreshes
+"#;
+
+        let parsed = parse_markdown_explanation(raw, "commit", "deadbeef", "OpenAI", false);
+        assert_eq!(parsed.title, "Reduce risk of race condition in auth");
+        assert_eq!(
+            parsed.intent,
+            "Prevent concurrent token refreshes from colliding."
+        );
+        assert_eq!(
+            parsed.summary,
+            "Serializes refresh requests behind a mutex."
+        );
+        assert_eq!(
+            parsed.key_changes,
+            vec!["Guard refresh flow with an async lock"]
+        );
+        assert_eq!(
+            parsed.risks,
+            vec!["Slightly higher latency during simultaneous refreshes"]
+        );
+    }
+
+    #[test]
+    fn test_explain_token_payload_serialization_includes_operation_id() {
+        let payload = AiExplainTokenPayload {
+            target_id: "abc1234".to_string(),
+            operation_id: Some("op-explain-1".to_string()),
+            token: "# Title\n".to_string(),
+            done: false,
+        };
+        let json = serde_json::to_value(&payload).unwrap();
+        assert_eq!(json["targetId"], "abc1234");
+        assert_eq!(json["operationId"], "op-explain-1");
+        assert_eq!(json["token"], "# Title\n");
+        assert_eq!(json["done"], false);
     }
 }

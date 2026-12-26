@@ -772,6 +772,7 @@ pub fn run() {
             commands::ai::is_ai_available,
             commands::ai::ai_unavailable_reason,
             commands::ai::suggest_conflict_resolution,
+            commands::ai::suggest_conflict_resolution_stream,
             commands::ai::generate_changelog,
             commands::ai::analyze_staged_changes,
             commands::guardrail::scan_outgoing_changes,
@@ -786,6 +787,7 @@ pub fn run() {
             commands::ai_staging::stage_hunk_group,
             commands::ai_staging::suggest_fixup_targets,
             commands::ai_review::review_branch_diff,
+            commands::ai_review::review_branch_diff_stream,
             commands::ai_review::suggest_comment_resolution_patch,
             commands::ai_review::apply_comment_resolution_patch,
             commands::ai_review::explain_ci_failure,
@@ -794,6 +796,7 @@ pub fn run() {
             commands::recompose::get_last_recompose,
             commands::recompose::undo_recompose,
             commands::ai::explain_conflict,
+            commands::ai::explain_conflict_stream,
             commands::ai::find_reflog_entry,
             commands::merge::preview_rebase,
             // MCP server

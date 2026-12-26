@@ -10,10 +10,13 @@ use std::path::Path;
 use std::result::Result;
 
 use serde::{Deserialize, Serialize};
-use tauri::{command, State};
+use tauri::{command, AppHandle, Emitter, State};
 
 use crate::commands::path_utils::validate_path_within_repo;
-use crate::services::ai::{truncate_at_char_boundary, AiService, AiState, MAX_DIFF_BYTES};
+use crate::services::ai::{
+    truncate_at_char_boundary, AiService, AiState, AI_CANCELLED_ERROR, MAX_DIFF_BYTES,
+};
+use crate::services::cancellation::CancellationRegistry;
 
 /// A single finding from an AI branch or pull-request diff review (#623)
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -39,6 +42,16 @@ pub struct AiBranchReviewResult {
     pub risk_level: String,
     pub findings: Vec<AiReviewFinding>,
     pub files_reviewed: usize,
+}
+
+/// Event payload emitted during streaming branch/PR diff review generation.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AiReviewTokenPayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation_id: Option<String>,
+    pub token: String,
+    pub done: bool,
 }
 
 /// Suggested unified diff patch to resolve a PR/MR review comment (#624)
@@ -558,6 +571,54 @@ pub(crate) fn parse_branch_review_response(
     })
 }
 
+fn build_branch_review_prompt(
+    base_ref: &str,
+    head_ref: Option<&str>,
+    diff_text: &str,
+    files_reviewed: usize,
+) -> String {
+    let truncated_diff = truncate_content(diff_text, MAX_DIFF_BYTES);
+    format!(
+        "Base ref: {}\nHead ref: {}\nFiles changed: {}\n\nDiff:\n{}",
+        base_ref.trim(),
+        head_ref.unwrap_or("HEAD").trim(),
+        files_reviewed,
+        truncated_diff
+    )
+}
+
+fn finalize_branch_review_ai_result(
+    ai_result: Result<String, String>,
+    local_findings: Vec<AiReviewFinding>,
+    files_reviewed: usize,
+) -> Result<AiBranchReviewResult, String> {
+    match ai_result {
+        Ok(response) => parse_branch_review_response(&response, local_findings, files_reviewed),
+        Err(ai_err) => {
+            if ai_err == AI_CANCELLED_ERROR {
+                return Err(ai_err);
+            }
+            if !local_findings.is_empty() {
+                let risk_level = normalize_risk_level("", &local_findings);
+                let summary = format!(
+                    "Found {} issue(s) via local static scan across {} file(s) (AI provider unavailable: {}).",
+                    local_findings.len(),
+                    files_reviewed,
+                    ai_err
+                );
+                Ok(AiBranchReviewResult {
+                    summary,
+                    risk_level,
+                    findings: local_findings,
+                    files_reviewed,
+                })
+            } else {
+                Err(ai_err)
+            }
+        }
+    }
+}
+
 /// Review a branch or PR diff using both fast local secret/debug scanning and the active AI provider (#623).
 #[command]
 pub async fn review_branch_diff(
@@ -590,16 +651,10 @@ pub async fn review_branch_diff(
     }
 
     let local_findings = scan_diff_local(&diff_text);
-    let truncated_diff = truncate_content(&diff_text, MAX_DIFF_BYTES);
-    let user_prompt = format!(
-        "Base ref: {}\nHead ref: {}\nFiles changed: {}\n\nDiff:\n{}",
-        base_ref.trim(),
-        head_ref.as_deref().unwrap_or("HEAD").trim(),
-        files_reviewed,
-        truncated_diff
-    );
+    let user_prompt =
+        build_branch_review_prompt(&base_ref, head_ref.as_deref(), &diff_text, files_reviewed);
 
-    match service
+    let ai_result = service
         .generate_text_for_feature(
             "review_branch_diff",
             crate::services::ai::AiTaskTier::CodeReview,
@@ -607,29 +662,113 @@ pub async fn review_branch_diff(
             &user_prompt,
             Some(1500),
         )
-        .await
-    {
-        Ok(response) => parse_branch_review_response(&response, local_findings, files_reviewed),
-        Err(ai_err) => {
-            if !local_findings.is_empty() {
-                let risk_level = normalize_risk_level("", &local_findings);
-                let summary = format!(
-                    "Found {} issue(s) via local static scan across {} file(s) (AI provider unavailable: {}).",
-                    local_findings.len(),
-                    files_reviewed,
-                    ai_err
-                );
-                Ok(AiBranchReviewResult {
-                    summary,
-                    risk_level,
-                    findings: local_findings,
-                    files_reviewed,
-                })
-            } else {
-                Err(ai_err)
-            }
-        }
+        .await;
+
+    finalize_branch_review_ai_result(ai_result, local_findings, files_reviewed)
+}
+
+/// Stream an AI branch or PR diff review, emitting `"ai-review-token"` events as
+/// tokens arrive and supporting cooperative cancellation via `CancellationRegistry`.
+#[command]
+pub async fn review_branch_diff_stream(
+    app_handle: AppHandle,
+    state: State<'_, AiState>,
+    cancel_registry: State<'_, CancellationRegistry>,
+    path: String,
+    base_ref: String,
+    head_ref: Option<String>,
+    operation_id: Option<String>,
+) -> Result<AiBranchReviewResult, String> {
+    let _guard = cancel_registry.guard(operation_id.clone());
+    let cancel = _guard.token();
+
+    let service = state.read().await;
+    guard_ai_request(&service)?;
+
+    let repo_path = path.clone();
+    let base = base_ref.clone();
+    let head = head_ref.clone();
+
+    let (diff_text, files_reviewed) = crate::utils::blocking_git(move || {
+        compute_branch_diff(Path::new(&repo_path), &base, head.as_deref())
+            .map_err(crate::error::GitdudaError::OperationFailed)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    if cancel.is_cancelled() {
+        return Err(AI_CANCELLED_ERROR.to_string());
     }
+
+    if diff_text.trim().is_empty() {
+        let _ = app_handle.emit(
+            "ai-review-token",
+            AiReviewTokenPayload {
+                operation_id,
+                token: String::new(),
+                done: true,
+            },
+        );
+        return Ok(AiBranchReviewResult {
+            summary: "No changes found between the specified refs.".to_string(),
+            risk_level: "low".to_string(),
+            findings: vec![],
+            files_reviewed: 0,
+        });
+    }
+
+    let local_findings = scan_diff_local(&diff_text);
+    let user_prompt =
+        build_branch_review_prompt(&base_ref, head_ref.as_deref(), &diff_text, files_reviewed);
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(64);
+    let emit_app = app_handle.clone();
+    let emit_op_id = operation_id.clone();
+    let emit_handle = tokio::spawn(async move {
+        while let Some(chunk) = rx.recv().await {
+            let _ = emit_app.emit(
+                "ai-review-token",
+                AiReviewTokenPayload {
+                    operation_id: emit_op_id.clone(),
+                    token: chunk,
+                    done: false,
+                },
+            );
+        }
+    });
+
+    let stream_result = service
+        .generate_text_stream_for_feature_in_dir(
+            "review_branch_diff",
+            crate::services::ai::AiTaskTier::CodeReview,
+            BRANCH_REVIEW_PROMPT,
+            &user_prompt,
+            Some(1500),
+            Some(Path::new(&path)),
+            tx,
+            cancel.clone(),
+        )
+        .await;
+
+    // Drain all forwarded chunks before emitting `done: true` or returning an error.
+    let _ = emit_handle.await;
+
+    if cancel.is_cancelled() {
+        return Err(AI_CANCELLED_ERROR.to_string());
+    }
+
+    let result = finalize_branch_review_ai_result(stream_result, local_findings, files_reviewed)?;
+
+    let _ = app_handle.emit(
+        "ai-review-token",
+        AiReviewTokenPayload {
+            operation_id,
+            token: String::new(),
+            done: true,
+        },
+    );
+
+    Ok(result)
 }
 
 // ============================================================================
@@ -1363,5 +1502,45 @@ index 1111111..2222222 100644
             Some("FAIL src/components/button.test.ts")
         );
         assert_eq!(explanation.relevant_files.len(), 3);
+    }
+
+    #[test]
+    fn test_finalize_branch_review_propagates_cancellation_even_with_local_findings() {
+        let local = vec![AiReviewFinding {
+            file_path: "src/config.ts".to_string(),
+            line: Some(10),
+            severity: "critical".to_string(),
+            category: "security".to_string(),
+            title: "Possible secret".to_string(),
+            message: "Hardcoded API key detected".to_string(),
+            suggested_fix: None,
+        }];
+
+        let cancelled = finalize_branch_review_ai_result(
+            Err(AI_CANCELLED_ERROR.to_string()),
+            local.clone(),
+            1,
+        );
+        assert_eq!(cancelled.unwrap_err(), AI_CANCELLED_ERROR);
+
+        let provider_err =
+            finalize_branch_review_ai_result(Err("provider timeout".to_string()), local, 1)
+                .unwrap();
+        assert_eq!(provider_err.findings.len(), 1);
+        assert_eq!(provider_err.risk_level, "high");
+        assert!(provider_err.summary.contains("provider timeout"));
+    }
+
+    #[test]
+    fn test_review_token_payload_serialization() {
+        let payload = AiReviewTokenPayload {
+            operation_id: Some("op-review-1".to_string()),
+            token: "{".to_string(),
+            done: false,
+        };
+        let json = serde_json::to_value(&payload).unwrap();
+        assert_eq!(json["operationId"], "op-review-1");
+        assert_eq!(json["token"], "{");
+        assert_eq!(json["done"], false);
     }
 }

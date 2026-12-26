@@ -9,13 +9,136 @@ use crate::services::ai::{
     AiReasoningEffort, AiService, AiState, AiTaskRoute, AiTaskTier, AiUnavailable, AnalysisFinding,
     CommitSplitSuggestion, ConflictExplanation, ConflictResolutionSuggestion, FindingCategory,
     GeneratedChangelog, GeneratedCommitMessage, GeneratedPrDescription, ReflogMatch, RiskLevel,
-    Severity, StagedAnalysis, ZaiBillingMode, CHANGELOG_PROMPT, COMMIT_SPLIT_PROMPT,
-    CONFLICT_EXPLAIN_PROMPT, CONFLICT_RESOLUTION_PROMPT, MAX_CHANGELOG_BYTES,
+    Severity, StagedAnalysis, ZaiBillingMode, AI_CANCELLED_ERROR, CHANGELOG_PROMPT,
+    COMMIT_SPLIT_PROMPT, CONFLICT_EXPLAIN_PROMPT, CONFLICT_RESOLUTION_PROMPT, MAX_CHANGELOG_BYTES,
     MAX_CONFLICT_CONTEXT_BYTES, MAX_DIFF_BYTES, PR_DESCRIPTION_PROMPT, RECOMPOSE_PROMPT,
     REFLOG_MATCH_PROMPT, VIBE_CHECK_PROMPT,
 };
+use crate::services::cancellation::CancellationRegistry;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use tauri::{command, State};
+use tauri::{command, AppHandle, Emitter, State};
+
+/// Event payload emitted during streaming conflict resolution or explanation.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AiConflictTokenPayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation_id: Option<String>,
+    pub token: String,
+    pub done: bool,
+}
+
+fn map_ai_stream_error(err: String) -> GitdudaError {
+    if err == AI_CANCELLED_ERROR {
+        GitdudaError::OperationCancelled
+    } else {
+        GitdudaError::OperationFailed(err)
+    }
+}
+
+fn build_conflict_resolution_prompt(
+    file_path: &str,
+    ours_content: &str,
+    theirs_content: &str,
+    base_content: Option<&str>,
+    context_before: Option<&str>,
+    context_after: Option<&str>,
+) -> String {
+    let mut user_prompt = String::new();
+
+    // Add file path for language context
+    user_prompt.push_str(&format!("File: {}\n\n", file_path));
+
+    // Add surrounding context if available
+    if let Some(before) = context_before {
+        let truncated = truncate_content(before, MAX_CONFLICT_CONTEXT_BYTES / 4);
+        if !truncated.is_empty() {
+            user_prompt.push_str(&format!(
+                "Context before the conflict:\n```\n{}\n```\n\n",
+                truncated
+            ));
+        }
+    }
+
+    // Add base content if available
+    if let Some(base) = base_content {
+        let truncated = truncate_content(base, MAX_CONFLICT_CONTEXT_BYTES / 4);
+        if !truncated.is_empty() {
+            user_prompt.push_str(&format!(
+                "Base (common ancestor):\n```\n{}\n```\n\n",
+                truncated
+            ));
+        }
+    }
+
+    // Add ours and theirs
+    let ours_truncated = truncate_content(ours_content, MAX_CONFLICT_CONTEXT_BYTES / 3);
+    let theirs_truncated = truncate_content(theirs_content, MAX_CONFLICT_CONTEXT_BYTES / 3);
+
+    user_prompt.push_str(&format!(
+        "Ours (current branch):\n```\n{}\n```\n\n",
+        ours_truncated
+    ));
+    user_prompt.push_str(&format!(
+        "Theirs (incoming branch):\n```\n{}\n```\n",
+        theirs_truncated
+    ));
+
+    if let Some(after) = context_after {
+        let truncated = truncate_content(after, MAX_CONFLICT_CONTEXT_BYTES / 4);
+        if !truncated.is_empty() {
+            user_prompt.push_str(&format!(
+                "\nContext after the conflict:\n```\n{}\n```\n",
+                truncated
+            ));
+        }
+    }
+
+    user_prompt
+}
+
+fn build_conflict_explanation_prompt(
+    file_path: &str,
+    ours_content: &str,
+    theirs_content: &str,
+    base_content: Option<&str>,
+    our_ref: Option<&str>,
+    their_ref: Option<&str>,
+) -> String {
+    let mut user_prompt = format!("File: {}\n\n", file_path);
+
+    if let Some(our_branch) = our_ref {
+        user_prompt.push_str(&format!("Current branch: {}\n", our_branch));
+    }
+    if let Some(their_branch) = their_ref {
+        user_prompt.push_str(&format!("Incoming branch: {}\n\n", their_branch));
+    }
+
+    if let Some(base) = base_content {
+        let truncated = truncate_content(base, MAX_CONFLICT_CONTEXT_BYTES / 4);
+        if !truncated.is_empty() {
+            user_prompt.push_str(&format!(
+                "Base (common ancestor):\n```\n{}\n```\n\n",
+                truncated
+            ));
+        }
+    }
+
+    let ours_truncated = truncate_content(ours_content, MAX_CONFLICT_CONTEXT_BYTES / 3);
+    let theirs_truncated = truncate_content(theirs_content, MAX_CONFLICT_CONTEXT_BYTES / 3);
+
+    user_prompt.push_str(&format!(
+        "Ours (current branch):\n```\n{}\n```\n\n",
+        ours_truncated
+    ));
+    user_prompt.push_str(&format!(
+        "Theirs (incoming branch):\n```\n{}\n```\n",
+        theirs_truncated
+    ));
+
+    user_prompt
+}
 
 /// Refuse an AI request that would leave the machine.
 ///
@@ -314,56 +437,14 @@ pub async fn suggest_conflict_resolution(
     let service = state.read().await;
     guard_ai_request(&service)?;
 
-    // Build the user prompt with file context
-    let mut user_prompt = String::new();
-
-    // Add file path for language context
-    user_prompt.push_str(&format!("File: {}\n\n", file_path));
-
-    // Add surrounding context if available
-    if let Some(ref before) = context_before {
-        let truncated = truncate_content(before, MAX_CONFLICT_CONTEXT_BYTES / 4);
-        if !truncated.is_empty() {
-            user_prompt.push_str(&format!(
-                "Context before the conflict:\n```\n{}\n```\n\n",
-                truncated
-            ));
-        }
-    }
-
-    // Add base content if available
-    if let Some(ref base) = base_content {
-        let truncated = truncate_content(base, MAX_CONFLICT_CONTEXT_BYTES / 4);
-        if !truncated.is_empty() {
-            user_prompt.push_str(&format!(
-                "Base (common ancestor):\n```\n{}\n```\n\n",
-                truncated
-            ));
-        }
-    }
-
-    // Add ours and theirs
-    let ours_truncated = truncate_content(&ours_content, MAX_CONFLICT_CONTEXT_BYTES / 3);
-    let theirs_truncated = truncate_content(&theirs_content, MAX_CONFLICT_CONTEXT_BYTES / 3);
-
-    user_prompt.push_str(&format!(
-        "Ours (current branch):\n```\n{}\n```\n\n",
-        ours_truncated
-    ));
-    user_prompt.push_str(&format!(
-        "Theirs (incoming branch):\n```\n{}\n```\n",
-        theirs_truncated
-    ));
-
-    if let Some(ref after) = context_after {
-        let truncated = truncate_content(after, MAX_CONFLICT_CONTEXT_BYTES / 4);
-        if !truncated.is_empty() {
-            user_prompt.push_str(&format!(
-                "\nContext after the conflict:\n```\n{}\n```\n",
-                truncated
-            ));
-        }
-    }
+    let user_prompt = build_conflict_resolution_prompt(
+        &file_path,
+        &ours_content,
+        &theirs_content,
+        base_content.as_deref(),
+        context_before.as_deref(),
+        context_after.as_deref(),
+    );
 
     let response = service
         .generate_text_for_feature(
@@ -377,6 +458,83 @@ pub async fn suggest_conflict_resolution(
         .map_err(GitdudaError::OperationFailed)?;
 
     // Try to parse as JSON
+    parse_conflict_suggestion(&response)
+}
+
+/// Stream a conflict resolution suggestion using AI, emitting `"ai-conflict-token"`
+/// events as tokens arrive and supporting cooperative cancellation.
+#[command]
+#[allow(clippy::too_many_arguments)]
+pub async fn suggest_conflict_resolution_stream(
+    app_handle: AppHandle,
+    state: State<'_, AiState>,
+    cancel_registry: State<'_, CancellationRegistry>,
+    file_path: String,
+    ours_content: String,
+    theirs_content: String,
+    base_content: Option<String>,
+    context_before: Option<String>,
+    context_after: Option<String>,
+    operation_id: Option<String>,
+) -> Result<ConflictResolutionSuggestion> {
+    let _guard = cancel_registry.guard(operation_id.clone());
+    let cancel = _guard.token();
+
+    let service = state.read().await;
+    guard_ai_request(&service)?;
+
+    let user_prompt = build_conflict_resolution_prompt(
+        &file_path,
+        &ours_content,
+        &theirs_content,
+        base_content.as_deref(),
+        context_before.as_deref(),
+        context_after.as_deref(),
+    );
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(64);
+    let emit_app = app_handle.clone();
+    let emit_op_id = operation_id.clone();
+    let emit_handle = tokio::spawn(async move {
+        while let Some(chunk) = rx.recv().await {
+            let _ = emit_app.emit(
+                "ai-conflict-token",
+                AiConflictTokenPayload {
+                    operation_id: emit_op_id.clone(),
+                    token: chunk,
+                    done: false,
+                },
+            );
+        }
+    });
+
+    let stream_result = service
+        .generate_text_stream_for_feature_in_dir(
+            "conflict_resolution",
+            AiTaskTier::ReasoningMerge,
+            CONFLICT_RESOLUTION_PROMPT,
+            &user_prompt,
+            None,
+            None,
+            tx,
+            cancel,
+        )
+        .await;
+
+    // Drain all forwarded chunks before emitting `done: true` or returning an error.
+    let _ = emit_handle.await;
+
+    let response = stream_result.map_err(map_ai_stream_error)?;
+
+    let _ = app_handle.emit(
+        "ai-conflict-token",
+        AiConflictTokenPayload {
+            operation_id,
+            token: String::new(),
+            done: true,
+        },
+    );
+
     parse_conflict_suggestion(&response)
 }
 
@@ -439,36 +597,14 @@ pub async fn explain_conflict(
     our_ref: Option<String>,
     their_ref: Option<String>,
 ) -> Result<ConflictExplanation> {
-    let mut user_prompt = format!("File: {}\n\n", file_path);
-
-    if let Some(ref our_branch) = our_ref {
-        user_prompt.push_str(&format!("Current branch: {}\n", our_branch));
-    }
-    if let Some(ref their_branch) = their_ref {
-        user_prompt.push_str(&format!("Incoming branch: {}\n\n", their_branch));
-    }
-
-    if let Some(ref base) = base_content {
-        let truncated = truncate_content(base, MAX_CONFLICT_CONTEXT_BYTES / 4);
-        if !truncated.is_empty() {
-            user_prompt.push_str(&format!(
-                "Base (common ancestor):\n```\n{}\n```\n\n",
-                truncated
-            ));
-        }
-    }
-
-    let ours_truncated = truncate_content(&ours_content, MAX_CONFLICT_CONTEXT_BYTES / 3);
-    let theirs_truncated = truncate_content(&theirs_content, MAX_CONFLICT_CONTEXT_BYTES / 3);
-
-    user_prompt.push_str(&format!(
-        "Ours (current branch):\n```\n{}\n```\n\n",
-        ours_truncated
-    ));
-    user_prompt.push_str(&format!(
-        "Theirs (incoming branch):\n```\n{}\n```\n",
-        theirs_truncated
-    ));
+    let user_prompt = build_conflict_explanation_prompt(
+        &file_path,
+        &ours_content,
+        &theirs_content,
+        base_content.as_deref(),
+        our_ref.as_deref(),
+        their_ref.as_deref(),
+    );
 
     let service = state.read().await;
     guard_ai_request(&service)?;
@@ -482,6 +618,83 @@ pub async fn explain_conflict(
         )
         .await
         .map_err(GitdudaError::OperationFailed)?;
+
+    parse_conflict_explanation(&response)
+}
+
+/// Stream a plain-language conflict explanation using AI, emitting `"ai-conflict-token"`
+/// events as tokens arrive and supporting cooperative cancellation.
+#[command]
+#[allow(clippy::too_many_arguments)]
+pub async fn explain_conflict_stream(
+    app_handle: AppHandle,
+    state: State<'_, AiState>,
+    cancel_registry: State<'_, CancellationRegistry>,
+    file_path: String,
+    ours_content: String,
+    theirs_content: String,
+    base_content: Option<String>,
+    our_ref: Option<String>,
+    their_ref: Option<String>,
+    operation_id: Option<String>,
+) -> Result<ConflictExplanation> {
+    let _guard = cancel_registry.guard(operation_id.clone());
+    let cancel = _guard.token();
+
+    let user_prompt = build_conflict_explanation_prompt(
+        &file_path,
+        &ours_content,
+        &theirs_content,
+        base_content.as_deref(),
+        our_ref.as_deref(),
+        their_ref.as_deref(),
+    );
+
+    let service = state.read().await;
+    guard_ai_request(&service)?;
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(64);
+    let emit_app = app_handle.clone();
+    let emit_op_id = operation_id.clone();
+    let emit_handle = tokio::spawn(async move {
+        while let Some(chunk) = rx.recv().await {
+            let _ = emit_app.emit(
+                "ai-conflict-token",
+                AiConflictTokenPayload {
+                    operation_id: emit_op_id.clone(),
+                    token: chunk,
+                    done: false,
+                },
+            );
+        }
+    });
+
+    let stream_result = service
+        .generate_text_stream_for_feature_in_dir(
+            "conflict_explain",
+            AiTaskTier::CodeReview,
+            CONFLICT_EXPLAIN_PROMPT,
+            &user_prompt,
+            Some(500),
+            None,
+            tx,
+            cancel,
+        )
+        .await;
+
+    // Drain all forwarded chunks before emitting `done: true` or returning an error.
+    let _ = emit_handle.await;
+
+    let response = stream_result.map_err(map_ai_stream_error)?;
+
+    let _ = app_handle.emit(
+        "ai-conflict-token",
+        AiConflictTokenPayload {
+            operation_id,
+            token: String::new(),
+            done: true,
+        },
+    );
 
     parse_conflict_explanation(&response)
 }
@@ -1567,5 +1780,30 @@ mod tests {
             parsed.body,
             "## Summary\nPure markdown response.\n\n## Changes\n- Updated module"
         );
+    }
+
+    #[test]
+    fn test_map_ai_stream_error_maps_cancellation() {
+        assert!(matches!(
+            map_ai_stream_error(AI_CANCELLED_ERROR.to_string()),
+            GitdudaError::OperationCancelled
+        ));
+        assert!(matches!(
+            map_ai_stream_error("network timeout".to_string()),
+            GitdudaError::OperationFailed(msg) if msg == "network timeout"
+        ));
+    }
+
+    #[test]
+    fn test_conflict_token_payload_serialization() {
+        let payload = AiConflictTokenPayload {
+            operation_id: Some("op-conflict-1".to_string()),
+            token: "resolved".to_string(),
+            done: false,
+        };
+        let json = serde_json::to_value(&payload).unwrap();
+        assert_eq!(json["operationId"], "op-conflict-1");
+        assert_eq!(json["token"], "resolved");
+        assert_eq!(json["done"], false);
     }
 }
