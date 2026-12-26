@@ -1334,6 +1334,53 @@ fn get_blob_base64(repo: &git2::Repository, tree: &git2::Tree, file_path: &str) 
     Some(STANDARD.encode(blob.content()))
 }
 
+/// Get full textual content of a file as lines according to the diff source
+/// (working tree, index, or commit). Returns an empty vector when the file
+/// does not exist in the selected source.
+#[command]
+pub async fn get_diff_file_content(
+    path: String,
+    file_path: String,
+    staged: Option<bool>,
+    commit: Option<String>,
+) -> Result<Vec<String>> {
+    crate::utils::blocking_git(move || {
+        let repo = git2::Repository::open(Path::new(&path))?;
+        let normalized_file_path = file_path.replace('\\', "/");
+
+        let content_bytes = if let Some(ref oid_str) = commit {
+            let commit_obj = repo.find_commit(git2::Oid::from_str(oid_str)?)?;
+            let tree = commit_obj.tree()?;
+            match tree.get_path(Path::new(&normalized_file_path)) {
+                Ok(entry) => Some(repo.find_blob(entry.id())?.content().to_vec()),
+                Err(err) if err.code() == git2::ErrorCode::NotFound => None,
+                Err(err) => return Err(err.into()),
+            }
+        } else if staged == Some(true) {
+            let index = repo.index()?;
+            match index.get_path(Path::new(&normalized_file_path), 0) {
+                Some(entry) => Some(repo.find_blob(entry.id)?.content().to_vec()),
+                None => None,
+            }
+        } else {
+            let full_path = validate_path_within_repo(Path::new(&path), &file_path)?;
+            match std::fs::read(full_path) {
+                Ok(bytes) => Some(bytes),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+                Err(err) => return Err(err.into()),
+            }
+        };
+
+        let Some(bytes) = content_bytes else {
+            return Ok(Vec::new());
+        };
+
+        let text = String::from_utf8_lossy(&bytes);
+        Ok(text.lines().map(String::from).collect())
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3252,5 +3299,111 @@ mod tests {
         assert_eq!(diff.status, FileStatus::New);
         assert!(diff.is_binary);
         assert!(diff.hunks.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_get_diff_file_content_unstaged_reads_working_tree() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_commit("base", &[("notes.txt", "line1\nline2\n")]);
+        repo.create_file("notes.txt", "line1\r\nline2\r\nline3\r\n");
+
+        let lines = get_diff_file_content(
+            repo.path_str(),
+            "notes.txt".to_string(),
+            Some(false),
+            None,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(lines, vec!["line1", "line2", "line3"]);
+    }
+
+    #[tokio::test]
+    async fn test_get_diff_file_content_staged_reads_index_blob() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_commit("base", &[("notes.txt", "committed\n")]);
+        repo.create_file("notes.txt", "staged-1\nstaged-2\n");
+        repo.stage_file("notes.txt");
+        repo.create_file("notes.txt", "worktree-only\n");
+
+        let lines = get_diff_file_content(
+            repo.path_str(),
+            "notes.txt".to_string(),
+            Some(true),
+            None,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(lines, vec!["staged-1", "staged-2"]);
+    }
+
+    #[tokio::test]
+    async fn test_get_diff_file_content_commit_reads_commit_blob() {
+        let repo = TestRepo::with_initial_commit();
+        let first_oid = repo.create_commit("first", &[("notes.txt", "v1-a\nv1-b\n")]);
+        repo.create_commit("second", &[("notes.txt", "v2\n")]);
+
+        let lines = get_diff_file_content(
+            repo.path_str(),
+            "notes.txt".to_string(),
+            None,
+            Some(first_oid.to_string()),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(lines, vec!["v1-a", "v1-b"]);
+    }
+
+    #[tokio::test]
+    async fn test_get_diff_file_content_missing_returns_empty() {
+        let repo = TestRepo::with_initial_commit();
+        let oid = repo.create_commit("base", &[("exists.txt", "ok\n")]);
+
+        let unstaged = get_diff_file_content(
+            repo.path_str(),
+            "missing.txt".to_string(),
+            Some(false),
+            None,
+        )
+        .await
+        .unwrap();
+        let staged = get_diff_file_content(
+            repo.path_str(),
+            "missing.txt".to_string(),
+            Some(true),
+            None,
+        )
+        .await
+        .unwrap();
+        let from_commit = get_diff_file_content(
+            repo.path_str(),
+            "missing.txt".to_string(),
+            None,
+            Some(oid.to_string()),
+        )
+        .await
+        .unwrap();
+
+        assert!(unstaged.is_empty());
+        assert!(staged.is_empty());
+        assert!(from_commit.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_get_diff_file_content_rejects_path_outside_repo() {
+        let repo = TestRepo::with_initial_commit();
+
+        let result = get_diff_file_content(
+            repo.path_str(),
+            "../outside.txt".to_string(),
+            Some(false),
+            None,
+        )
+        .await;
+
+        assert!(result.is_err());
     }
 }
