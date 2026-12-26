@@ -1,8 +1,9 @@
 import { html, LitElement, TemplateResult } from 'lit'
 import { state } from 'lit/decorators.js'
+import { unsafeHTML } from 'lit/directives/unsafe-html.js'
 import type { BundledLanguage } from 'shiki'
 import type { InlineDiffSegment } from '../utils/diff-utils.ts'
-import { detectLanguage, highlightLineSync, preloadLanguage } from '../utils/shiki-highlighter.ts'
+import { detectLanguage, highlightLinesToHtmlSync, highlightLineToHtmlSync, preloadLanguage } from '../utils/shiki-highlighter.ts'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Constructor<T = object> = new (...args: any[]) => T
@@ -10,6 +11,8 @@ type Constructor<T = object> = new (...args: any[]) => T
 export interface CodeRenderMixinInterface {
   codeLanguage: BundledLanguage | null
   initCodeLanguage(filePath: string): Promise<void>
+  highlightLinesBatch(lines: string[]): string[]
+  renderPrecomputedHighlight(highlightedHtml: string): TemplateResult
   renderHighlightedContent(content: string): TemplateResult
   renderInlineWhitespaceContent(segments: InlineDiffSegment[]): TemplateResult
 }
@@ -20,13 +23,40 @@ export interface CodeRenderMixinInterface {
  * Adds:
  * - `codeLanguage` reactive state property
  * - `initCodeLanguage(filePath)` to initialize the highlighter and detect language
- * - `renderHighlightedContent(content)` to render syntax-highlighted spans
+ * - `highlightLinesBatch(lines)` to tokenize multiple lines as a single multiline batch
+ * - `renderPrecomputedHighlight(highlightedHtml)` to render pre-highlighted escaped HTML
+ * - `renderHighlightedContent(content)` to render syntax-highlighted HTML for a single line
  * - `renderInlineWhitespaceContent(segments)` to render inline whitespace diff segments
+ * - Automatic re-render when `document.documentElement[data-theme]` changes
  */
 export const CodeRenderMixin = <T extends Constructor<LitElement>>(superClass: T) => {
   class CodeRenderMixinClass extends superClass {
     @state() codeLanguage: BundledLanguage | null = null
     private codeLanguageRequestId = 0
+    private themeObserver: MutationObserver | null = null
+
+    connectedCallback(): void {
+      super.connectedCallback()
+      if (this.themeObserver) {
+        this.themeObserver.disconnect()
+        this.themeObserver = null
+      }
+      if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
+        this.themeObserver = new MutationObserver(() => {
+          this.requestUpdate()
+        })
+        this.themeObserver.observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ['data-theme'],
+        })
+      }
+    }
+
+    disconnectedCallback(): void {
+      super.disconnectedCallback()
+      this.themeObserver?.disconnect()
+      this.themeObserver = null
+    }
 
     /**
      * Apply syntax highlighting when the selected file's grammar is ready.
@@ -43,12 +73,26 @@ export const CodeRenderMixin = <T extends Constructor<LitElement>>(superClass: T
     }
 
     /**
+     * Tokenize multiple lines in a single multiline batch, preserving grammar state
+     * across lines and returning escaped HTML per line.
+     */
+    highlightLinesBatch(lines: string[]): string[] {
+      return highlightLinesToHtmlSync(lines, this.codeLanguage)
+    }
+
+    /**
+     * Render pre-highlighted, HTML-escaped line output using a single unsafeHTML directive.
+     */
+    renderPrecomputedHighlight(highlightedHtml: string): TemplateResult {
+      return html`${unsafeHTML(highlightedHtml)}`
+    }
+
+    /**
      * Render a line of code with syntax highlighting.
-     * Returns a TemplateResult with colored spans for each token.
+     * Returns a TemplateResult with a single unsafeHTML directive backed by the line cache.
      */
     renderHighlightedContent(content: string): TemplateResult {
-      const tokens = highlightLineSync(content, this.codeLanguage)
-      return html`${tokens.map(token => html`<span style="color: ${token.color}">${token.content}</span>`)}`
+      return html`${unsafeHTML(highlightLineToHtmlSync(content, this.codeLanguage))}`
     }
 
     /**

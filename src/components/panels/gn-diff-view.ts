@@ -2952,7 +2952,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     `
   }
 
-  private renderLine(line: DiffLine, hunk: DiffHunk, hunkIndex: number, lineIndex: number) {
+  private renderLine(line: DiffLine, hunk: DiffHunk, hunkIndex: number, lineIndex: number, precomputedHtml?: string) {
     const lineClass = this.getLineClass(line.origin)
     const originChar = this.getOriginChar(line.origin)
     const isSelectable = line.origin === 'addition' || line.origin === 'deletion'
@@ -2986,7 +2986,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
         contentHtml = this.renderWordDiffContent(wordDiff.newSegments, 'word-changed-add')
       }
     } else {
-      contentHtml = this.renderHighlightedContent(line.content)
+      contentHtml = precomputedHtml !== undefined ? this.renderPrecomputedHighlight(precomputedHtml) : this.renderHighlightedContent(line.content)
     }
 
     const isContextBlock = hunkIndex === this.contextMenuHunkIndex && this.contextMenuBlock.has(lineIndex)
@@ -3103,6 +3103,45 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     const wsPairs = findWhitespaceOnlyPairs(hunk.lines)
     const skipIndices = new Set(wsPairs.values())
 
+    // Tokenize the hunk in two stable batches (old side: context + deletion; new side: context + addition)
+    // to preserve multiline grammar state without leaking state between old and new versions.
+    const oldLines: string[] = []
+    const oldIndices: number[] = []
+    const newLines: string[] = []
+    const newIndices: number[] = []
+
+    hunk.lines.forEach((line, lineIndex) => {
+      if (line.origin === 'deletion') {
+        oldLines.push(line.content)
+        oldIndices.push(lineIndex)
+      } else if (line.origin === 'addition') {
+        newLines.push(line.content)
+        newIndices.push(lineIndex)
+      } else {
+        oldLines.push(line.content)
+        oldIndices.push(lineIndex)
+        newLines.push(line.content)
+        newIndices.push(lineIndex)
+      }
+    })
+
+    const highlightedByIndex = new Array<string>(hunk.lines.length)
+    if (oldLines.length > 0) {
+      const oldHtml = this.highlightLinesBatch(oldLines)
+      for (let i = 0; i < oldIndices.length; i++) {
+        const idx = oldIndices[i]
+        if (hunk.lines[idx].origin === 'deletion') {
+          highlightedByIndex[idx] = oldHtml[i]
+        }
+      }
+    }
+    if (newLines.length > 0) {
+      const newHtml = this.highlightLinesBatch(newLines)
+      for (let i = 0; i < newIndices.length; i++) {
+        highlightedByIndex[newIndices[i]] = newHtml[i]
+      }
+    }
+
     return html`
       <div class="hunk ${isActive ? 'active' : ''} ${hunkIndex === this.contextMenuHunkIndex ? 'context-target' : ''}">
         ${
@@ -3123,7 +3162,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
             const addIndex = wsPairs.get(lineIndex)!
             return this.renderWhitespaceOnlyLine(line, hunk.lines[addIndex], hunk, hunkIndex, lineIndex, addIndex)
           }
-          return this.renderLine(line, hunk, hunkIndex, lineIndex)
+          return this.renderLine(line, hunk, hunkIndex, lineIndex, highlightedByIndex[lineIndex])
         })}
       </div>
     `
@@ -3222,7 +3261,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     `
   }
 
-  private renderSplitLineCell(sl: SplitLine, side: 'left' | 'right') {
+  private renderSplitLineCell(sl: SplitLine, side: 'left' | 'right', precomputedHtml?: string) {
     const line = side === 'left' ? sl.left : sl.right
     const lineIndex = side === 'left' ? sl.leftIndex : sl.rightIndex
     const isContextHunk = sl.hunkIndex >= 0 && sl.hunkIndex === this.contextMenuHunkIndex
@@ -3301,7 +3340,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       >
         ${checkbox}
         <span class="split-line-no">${lineNo ?? ''}</span>
-        <span class="split-line-content">${this.renderHighlightedContent(line.content)}</span>
+        <span class="split-line-content">${precomputedHtml !== undefined ? this.renderPrecomputedHighlight(precomputedHtml) : this.renderHighlightedContent(line.content)}</span>
       </div>
     `
   }
@@ -3345,15 +3384,47 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       splitLines.push(...this.convertToSplitLines(this.diff.hunks))
     }
 
+    const leftContents: string[] = []
+    const leftRowIndices: number[] = []
+    const rightContents: string[] = []
+    const rightRowIndices: number[] = []
+
+    splitLines.forEach((sl, rowIndex) => {
+      if (sl.left && sl.left.origin !== 'hunk-header') {
+        leftContents.push(sl.left.content)
+        leftRowIndices.push(rowIndex)
+      }
+      if (sl.right && sl.right.origin !== 'hunk-header') {
+        rightContents.push(sl.right.content)
+        rightRowIndices.push(rowIndex)
+      }
+    })
+
+    const leftHighlighted = new Array<string | undefined>(splitLines.length)
+    if (leftContents.length > 0) {
+      const leftHtml = this.highlightLinesBatch(leftContents)
+      for (let i = 0; i < leftRowIndices.length; i++) {
+        leftHighlighted[leftRowIndices[i]] = leftHtml[i]
+      }
+    }
+
+    const rightHighlighted = new Array<string | undefined>(splitLines.length)
+    if (rightContents.length > 0) {
+      const rightHtml = this.highlightLinesBatch(rightContents)
+      for (let i = 0; i < rightRowIndices.length; i++) {
+        rightHighlighted[rightRowIndices[i]] = rightHtml[i]
+      }
+    }
+
     return html`
       <div class="split-container ${this.wordWrap ? 'word-wrap' : ''} ${this.lineSelectionMode ? 'line-selection-mode' : ''}">
         <div class="split-pane">
           <div class="split-pane-header">Original</div>
-          ${splitLines.map(sl => this.renderSplitLineCell(sl, 'left'))}
+          ${splitLines.map((sl, idx) => this.renderSplitLineCell(sl, 'left', leftHighlighted[idx]))}
         </div>
         <div class="split-pane">
           <div class="split-pane-header">Modified</div>
-          ${splitLines.map(sl => this.renderSplitLineCell(sl, 'right'))}
+          ${splitLines.map((sl, idx) => this.renderSplitLineCell(sl, 'right', rightHighlighted[idx]))}
         </div>
       </div>
     `
@@ -3396,7 +3467,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     `
   }
 
-  private renderGapLine(gapLine: FullFileGapLine): TemplateResult {
+  private renderGapLine(gapLine: FullFileGapLine, precomputedHtml?: string): TemplateResult {
     return html`
       <div class="line context">
         <div class="line-numbers">
@@ -3404,7 +3475,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
           <span class="line-no new">${gapLine.newLineNo}</span>
         </div>
         <span class="line-origin"> </span>
-        <span class="line-content">${this.renderHighlightedContent(gapLine.content)}</span>
+        <span class="line-content">${precomputedHtml !== undefined ? this.renderPrecomputedHighlight(precomputedHtml) : this.renderHighlightedContent(gapLine.content)}</span>
       </div>
     `
   }
@@ -3429,7 +3500,13 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
       const segments = buildFullFileSegments(this.diff.hunks, this.fullFileLines)
       return html`
         <div class="diff-content ${this.wordWrap ? 'word-wrap' : ''} ${this.lineSelectionMode ? 'line-selection-mode' : ''}">
-          ${segments.map(segment => (segment.kind === 'gap' ? html`<div class="full-file-gap">${segment.lines.map(gapLine => this.renderGapLine(gapLine))}</div>` : this.renderHunk(segment.hunk, segment.hunkIndex)))}
+          ${segments.map(segment => {
+            if (segment.kind === 'gap') {
+              const gapHtml = this.highlightLinesBatch(segment.lines.map(l => l.content))
+              return html`<div class="full-file-gap">${segment.lines.map((gapLine, idx) => this.renderGapLine(gapLine, gapHtml[idx]))}</div>`
+            }
+            return this.renderHunk(segment.hunk, segment.hunkIndex)
+          })}
         </div>
       `
     }
