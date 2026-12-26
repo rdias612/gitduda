@@ -62,6 +62,15 @@ export async function getCommitFileDiff(repoPath: string, commitOid: string, fil
   })
 }
 
+export async function getDiffFileContent(repoPath: string, filePath: string, options?: { staged?: boolean; commit?: string }): Promise<CommandResult<string[]>> {
+  return invokeCommand<string[]>('get_diff_file_content', {
+    path: repoPath,
+    filePath,
+    staged: options?.staged,
+    commit: options?.commit,
+  })
+}
+
 /**
  * Get stats (additions/deletions) for multiple commits in bulk
  * Optimized for graph view to show commit sizes

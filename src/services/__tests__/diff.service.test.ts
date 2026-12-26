@@ -1,6 +1,6 @@
 import { expect } from '@open-wc/testing'
 import { clearAllCaches } from '../cache.service.ts'
-import { getCommitFileDiff, getCommitFiles, getCommitsStats, getDiff, getDiffWithOptions, getFileDiff } from '../git.service.ts'
+import { getCommitFileDiff, getCommitFiles, getCommitsStats, getDiff, getDiffFileContent, getDiffWithOptions, getFileDiff } from '../git.service.ts'
 
 // Mock Tauri API
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
@@ -248,6 +248,45 @@ describe('git.service - Diff operations', () => {
       const result = await getFileDiff('/test/repo', 'nonexistent.ts')
       expect(result.success).to.be.false
       expect(result.error?.code).to.equal('FILE_NOT_FOUND')
+    })
+  })
+
+  describe('getDiffFileContent', () => {
+    it('invokes get_diff_file_content with default options', async () => {
+      mockInvoke = () => Promise.resolve(['line 1', 'line 2'])
+
+      const result = await getDiffFileContent('/test/repo', 'src/file.ts')
+      expect(lastInvokedCommand).to.equal('get_diff_file_content')
+      const args = lastInvokedArgs as Record<string, unknown>
+      expect(args.path).to.equal('/test/repo')
+      expect(args.filePath).to.equal('src/file.ts')
+      expect(args.staged).to.be.undefined
+      expect(args.commit).to.be.undefined
+      expect(result.success).to.be.true
+      expect(result.data).to.deep.equal(['line 1', 'line 2'])
+    })
+
+    it('forwards staged and commit options in camelCase', async () => {
+      mockInvoke = () => Promise.resolve(['staged line'])
+
+      await getDiffFileContent('/test/repo', 'src/file.ts', { staged: true })
+      let args = lastInvokedArgs as Record<string, unknown>
+      expect(args.staged).to.be.true
+      expect(args.commit).to.be.undefined
+
+      await getDiffFileContent('/test/repo', 'src/file.ts', { commit: 'abc123' })
+      args = lastInvokedArgs as Record<string, unknown>
+      expect(args.staged).to.be.undefined
+      expect(args.commit).to.equal('abc123')
+      expect(Object.keys(args)).to.not.include('file_path')
+    })
+
+    it('handles errors gracefully', async () => {
+      mockInvoke = () => Promise.reject({ code: 'READ_ERROR', message: 'Failed to read file' })
+
+      const result = await getDiffFileContent('/test/repo', 'src/file.ts')
+      expect(result.success).to.be.false
+      expect(result.error?.code).to.equal('READ_ERROR')
     })
   })
 

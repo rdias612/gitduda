@@ -1,4 +1,4 @@
-import type { DiffLine } from '../types/git.types.ts'
+import type { DiffHunk, DiffLine, DiffLineOrigin } from '../types/git.types.ts'
 
 export interface InlineDiffSegment {
   text: string
@@ -246,4 +246,80 @@ export function findWhitespaceOnlyPairs(lines: DiffLine[]): Map<number, number> 
   }
 
   return pairs
+}
+
+export interface FullFileGapLine {
+  content: string
+  oldLineNo: number
+  newLineNo: number
+}
+
+export type FullFileSegment = { kind: 'gap'; lines: FullFileGapLine[] } | { kind: 'hunk'; hunk: DiffHunk; hunkIndex: number }
+
+const EOFNL_ORIGINS: ReadonlySet<DiffLineOrigin> = new Set(['context-eofnl', 'add-eofnl', 'del-eofnl'])
+
+/**
+ * Interleave unchanged lines from the full file before, between, and after diff hunks
+ * without mutating the original DiffHunk objects.
+ */
+export function buildFullFileSegments(hunks: DiffHunk[], fullFileLines: string[]): FullFileSegment[] {
+  const segments: FullFileSegment[] = []
+  let nextNewLine = 1
+  let offset = 0
+
+  const pushGap = (fromNewLine: number, toNewLineExclusive: number): void => {
+    const startIdx = Math.max(0, fromNewLine - 1)
+    const endIdx = Math.min(toNewLineExclusive - 1, fullFileLines.length)
+    if (startIdx >= endIdx) return
+
+    const lines: FullFileGapLine[] = []
+    for (let idx = startIdx; idx < endIdx; idx++) {
+      const newLineNo = idx + 1
+      lines.push({
+        content: fullFileLines[idx],
+        oldLineNo: newLineNo - offset,
+        newLineNo,
+      })
+    }
+    segments.push({ kind: 'gap', lines })
+  }
+
+  for (let hunkIndex = 0; hunkIndex < hunks.length; hunkIndex++) {
+    const hunk = hunks[hunkIndex]
+    const effectiveNewStart = hunk.newStart === 0 ? 1 : hunk.newLines === 0 ? hunk.newStart + 1 : hunk.newStart
+
+    pushGap(nextNewLine, effectiveNewStart)
+    segments.push({ kind: 'hunk', hunk, hunkIndex })
+
+    if (hunk.lines.length === 0) {
+      offset += hunk.newLines - hunk.oldLines
+      nextNewLine = Math.max(nextNewLine, effectiveNewStart + hunk.newLines)
+    } else {
+      let oldCount = 0
+      let newCount = 0
+      let maxNewLine: number | null = null
+
+      for (const line of hunk.lines) {
+        if (EOFNL_ORIGINS.has(line.origin) || (line.oldLineNo === null && line.newLineNo === null)) {
+          continue
+        }
+        if (line.oldLineNo !== null) {
+          oldCount++
+        }
+        if (line.newLineNo !== null) {
+          newCount++
+          if (maxNewLine === null || line.newLineNo > maxNewLine) {
+            maxNewLine = line.newLineNo
+          }
+        }
+      }
+
+      offset += newCount - oldCount
+      nextNewLine = Math.max(nextNewLine, maxNewLine !== null ? maxNewLine + 1 : effectiveNewStart)
+    }
+  }
+
+  pushGap(nextNewLine, fullFileLines.length + 1)
+
+  return segments
 }
