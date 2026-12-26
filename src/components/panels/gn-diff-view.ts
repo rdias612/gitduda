@@ -24,6 +24,7 @@ type DiffViewMode = 'unified' | 'split'
 // diff" affordance that re-fetches with no limit.
 const DEFAULT_MAX_DIFF_LINES = 3000
 const CONTENT_VISIBILITY_CHUNK_SIZE = 50
+export const WORD_DIFF_MAX_CELLS = 1_000_000
 
 interface DiffSegment {
   text: string
@@ -39,7 +40,7 @@ interface WordDiffResult {
  * Compute word-level diff between two lines.
  * Splits lines into word tokens and uses an LCS algorithm to identify changed words.
  */
-function computeWordDiff(oldLine: string, newLine: string): WordDiffResult {
+export function computeWordDiff(oldLine: string, newLine: string): WordDiffResult {
   const tokenize = (line: string): string[] => {
     // Split on word boundaries: whitespace sequences and punctuation are separate tokens
     const tokens: string[] = []
@@ -72,15 +73,23 @@ function computeWordDiff(oldLine: string, newLine: string): WordDiffResult {
     }
   }
 
-  // Use a 2D table for LCS (kept simple for typical line lengths)
-  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0))
+  if ((m + 1) * (n + 1) > WORD_DIFF_MAX_CELLS) {
+    return {
+      oldSegments: [{ text: oldLine, changed: true }],
+      newSegments: [{ text: newLine, changed: true }],
+    }
+  }
+
+  // Flat Int32Array LCS table to avoid per-row heap allocations
+  const width = n + 1
+  const dp = new Int32Array((m + 1) * width)
 
   for (let i = 1; i <= m; i++) {
     for (let j = 1; j <= n; j++) {
       if (oldTokens[i - 1] === newTokens[j - 1]) {
-        dp[i][j] = dp[i - 1][j - 1] + 1
+        dp[i * width + j] = dp[(i - 1) * width + (j - 1)] + 1
       } else {
-        dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1])
+        dp[i * width + j] = Math.max(dp[(i - 1) * width + j], dp[i * width + (j - 1)])
       }
     }
   }
@@ -96,7 +105,7 @@ function computeWordDiff(oldLine: string, newLine: string): WordDiffResult {
       newInLCS[j - 1] = true
       i--
       j--
-    } else if (dp[i - 1][j] >= dp[i][j - 1]) {
+    } else if (dp[(i - 1) * width + j] >= dp[i * width + (j - 1)]) {
       i--
     } else {
       j--

@@ -8,6 +8,7 @@ import { settingsStore } from '../../../stores/settings.store.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
 import { releaseRefOp, resetRefOpLocks, tryAcquireRefOp } from '../../../utils/ref-lock.ts'
 import { DIFF_LINE_HEIGHT } from '../diff-virtual-scroll.ts'
+import { computeWordDiff, WORD_DIFF_MAX_CELLS } from '../gn-diff-view.ts'
 
 /**
  * Unit tests for gn-diff-view component.
@@ -4892,6 +4893,129 @@ describe('gn-diff-view', () => {
       } finally {
         settingsStore.setState({ wordWrap: prevWordWrap })
       }
+    })
+  })
+
+  describe('computeWordDiff & word-diff size guard', () => {
+    it('highlights only changed tokens on short lines within the cell cap and handles empty sides', () => {
+      const res = computeWordDiff('foo(bar, baz)', 'foo(qux, baz)')
+      expect(res.oldSegments).to.deep.equal([
+        { text: 'foo(', changed: false },
+        { text: 'bar', changed: true },
+        { text: ', baz)', changed: false },
+      ])
+      expect(res.newSegments).to.deep.equal([
+        { text: 'foo(', changed: false },
+        { text: 'qux', changed: true },
+        { text: ', baz)', changed: false },
+      ])
+
+      expect(computeWordDiff('', 'added text')).to.deep.equal({
+        oldSegments: [],
+        newSegments: [{ text: 'added text', changed: true }],
+      })
+      expect(computeWordDiff('removed text', '')).to.deep.equal({
+        oldSegments: [{ text: 'removed text', changed: true }],
+        newSegments: [],
+      })
+      expect(computeWordDiff('', '')).to.deep.equal({
+        oldSegments: [],
+        newSegments: [],
+      })
+    })
+
+    it('falls back to full-line segments quickly when both lines exceed WORD_DIFF_MAX_CELLS (~5,000 tokens each)', () => {
+      // 2,500 space-separated words => 4,999 tokens per side; (4999 + 1) * (4999 + 1) = 25,000,000 > WORD_DIFF_MAX_CELLS
+      const oldLine = Array.from({ length: 2500 }, (_, i) => `oldTok${i}`).join(' ')
+      const newLine = Array.from({ length: 2500 }, (_, i) => `newTok${i}`).join(' ')
+      expect((4999 + 1) * (4999 + 1)).to.be.greaterThan(WORD_DIFF_MAX_CELLS)
+
+      const start = performance.now()
+      const res = computeWordDiff(oldLine, newLine)
+      const elapsedMs = performance.now() - start
+
+      expect(elapsedMs).to.be.lessThan(1000)
+      expect(res).to.deep.equal({
+        oldSegments: [{ text: oldLine, changed: true }],
+        newSegments: [{ text: newLine, changed: true }],
+      })
+    })
+
+    it('falls back symmetrically for asymmetric pairs whose product exceeds WORD_DIFF_MAX_CELLS (~100 x ~12,000 tokens)', () => {
+      // 50 space-separated words => 99 tokens; 6,001 words => 12,001 tokens; (99 + 1) * (12001 + 1) = 1,200,200 > WORD_DIFF_MAX_CELLS
+      const shortLine = Array.from({ length: 50 }, (_, i) => `short${i}`).join(' ')
+      const longLine = Array.from({ length: 6001 }, (_, i) => `long${i}`).join(' ')
+      expect((99 + 1) * (12001 + 1)).to.be.greaterThan(WORD_DIFF_MAX_CELLS)
+
+      const res = computeWordDiff(shortLine, longLine)
+      expect(res).to.deep.equal({
+        oldSegments: [{ text: shortLine, changed: true }],
+        newSegments: [{ text: longLine, changed: true }],
+      })
+    })
+
+    it('renders single full-line word-changed spans and keeps line selection and staging intact in <gn-diff-view>', async () => {
+      // 600 space-separated words => 1,199 tokens per side; (1199 + 1) * (1199 + 1) = 1,440,000 > WORD_DIFF_MAX_CELLS
+      const longOldLine = Array.from({ length: 600 }, (_, i) => `oldWord${i}`).join(' ')
+      const longNewLine = Array.from({ length: 600 }, (_, i) => `newWord${i}`).join(' ')
+
+      const diff = makeDiffFile({
+        hunks: [
+          makeDiffHunk({
+            header: '@@ -1,3 +1,3 @@',
+            oldStart: 1,
+            oldLines: 3,
+            newStart: 1,
+            newLines: 3,
+            lines: [
+              makeDiffLine({ content: 'context before', origin: 'context', oldLineNo: 1, newLineNo: 1 }),
+              makeDiffLine({ content: longOldLine, origin: 'deletion', oldLineNo: 2, newLineNo: null }),
+              makeDiffLine({ content: longNewLine, origin: 'addition', oldLineNo: null, newLineNo: 2 }),
+              makeDiffLine({ content: 'context after', origin: 'context', oldLineNo: 3, newLineNo: 3 }),
+            ],
+          }),
+        ],
+      })
+
+      setupDefaultMocks({ diff })
+      const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
+
+      const delLineEl = el.shadowRoot!.querySelector<HTMLElement>('.line.code-deletion')
+      const addLineEl = el.shadowRoot!.querySelector<HTMLElement>('.line.code-addition')
+      expect(delLineEl).to.not.be.null
+      expect(addLineEl).to.not.be.null
+
+      const delSpans = delLineEl!.querySelectorAll<HTMLElement>('span.word-changed-del')
+      const addSpans = addLineEl!.querySelectorAll<HTMLElement>('span.word-changed-add')
+      expect(delSpans.length).to.equal(1)
+      expect(delSpans[0].textContent).to.equal(longOldLine)
+      expect(addSpans.length).to.equal(1)
+      expect(addSpans[0].textContent).to.equal(longNewLine)
+
+      // Enable line selection mode and select the addition line via checkbox
+      const selectBtn = Array.from(el.shadowRoot!.querySelectorAll('.view-btn')).find(b => b.getAttribute('title') === 'Toggle line selection mode for staging individual lines') as HTMLElement
+      expect(selectBtn).to.not.be.undefined
+      selectBtn.click()
+      await el.updateComplete
+
+      const addCheckbox = el.shadowRoot!.querySelector<HTMLInputElement>('.line.code-addition input.line-checkbox')
+      expect(addCheckbox).to.not.be.null
+      addCheckbox!.click()
+      await el.updateComplete
+
+      expect(el.shadowRoot!.querySelector('.line.code-addition')!.classList.contains('selected')).to.be.true
+      expect(el.shadowRoot!.querySelector<HTMLInputElement>('.line.code-addition input.line-checkbox')!.checked).to.be.true
+
+      // Staging action remains intact
+      clearHistory()
+      const stageBtn = el.shadowRoot!.querySelector<HTMLElement>('.selection-actions .selection-btn.primary')
+      expect(stageBtn).to.not.be.null
+      stageBtn!.click()
+      await settleAsyncUpdates(el)
+
+      const calls = findCommands('stage_hunk')
+      expect(calls.length).to.equal(1)
+      expect((calls[0].args as { patch: string }).patch).to.contain('newWord0')
     })
   })
 })
