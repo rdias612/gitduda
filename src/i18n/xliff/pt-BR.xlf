@@ -3479,6 +3479,14 @@ Excluir esta chave limpará automaticamente essas referências de chave SSH dos 
   <source>Bring changes</source>
   <target>Levar mudanças</target>
 </trans-unit>
+<trans-unit id="sce51dbbc432e5815">
+  <source>Show changed hunks only</source>
+  <target>Mostrar apenas os trechos alterados</target>
+</trans-unit>
+<trans-unit id="s7446be776dad44f5">
+  <source>Show entire file</source>
+  <target>Mostrar arquivo inteiro</target>
+</trans-unit>
 </body>
 </file>
 </xliff>
