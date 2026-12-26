@@ -3,6 +3,7 @@
  * Full-screen dialog for resolving merge/rebase conflicts
  */
 
+import { localized, msg, str } from '@lit/localize'
 import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
 import * as aiService from '../../services/ai.service.ts'
@@ -17,7 +18,7 @@ import type { GnMergeEditor } from '../panels/gn-merge-editor.ts'
 import '../panels/gn-merge-editor.ts'
 import { containsDeepActiveElement } from '../../utils/focus.ts'
 import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
-import { REBASE_PAUSED_MESSAGE, skippedCommitsSuffix } from '../../utils/rebase-messages.ts'
+import { rebasePausedMessage, skippedCommitsSuffix } from '../../utils/rebase-messages.ts'
 // DELIBERATELY claim-only: this dialog does NOT bind its buttons to
 // isRefOpRunning the way its siblings do. Abort and Continue are the only two
 // exits from a conflicted repository, and greying an exit out because an
@@ -50,6 +51,7 @@ export interface GitflowFinishContext {
   priorFinishCommitLanded?: boolean
 }
 
+@localized()
 @customElement('gn-conflict-resolution-dialog')
 export class GnConflictResolutionDialog extends LitElement {
   static styles = [
@@ -730,13 +732,13 @@ export class GnConflictResolutionDialog extends LitElement {
         }
       } else {
         console.error('Failed to load conflicts:', result.error)
-        showToast('Failed to load conflicts', 'error')
+        showToast(msg('Failed to load conflicts'), 'error')
         this.conflicts = []
         this.loadFailed = true
       }
     } catch (err) {
       console.error('Failed to load conflicts:', err)
-      showToast('Failed to load conflicts', 'error')
+      showToast(msg('Failed to load conflicts'), 'error')
       this.conflicts = []
       this.loadFailed = true
     } finally {
@@ -795,7 +797,7 @@ export class GnConflictResolutionDialog extends LitElement {
       if (editor?.hasUnsavedResolutions()) {
         let proceed = false
         try {
-          proceed = await showConfirm('Discard in-progress resolution?', 'The external tool works on the file as saved on disk — your unsaved picks here will be replaced by its result.', 'warning')
+          proceed = await showConfirm(msg('Discard in-progress resolution?'), msg('The external tool works on the file as saved on disk — your unsaved picks here will be replaced by its result.'), 'warning')
         } finally {
           if (!proceed) this.launchingExternalTool = null
         }
@@ -824,20 +826,20 @@ export class GnConflictResolutionDialog extends LitElement {
         const fresh = conflictsResult.data?.find(c => c.path === conflictPath)
         this.conflicts = this.conflicts.map(c => (c.path === conflictPath ? (fresh ?? { ...c }) : c))
         if (stillConflicted) {
-          showToast('File still has conflicts', 'warning')
+          showToast(msg('File still has conflicts'), 'warning')
         } else {
           this.resolvedFiles = new Set([...this.resolvedFiles, conflictPath])
           this.requestUpdate()
-          showToast('Merge tool completed', 'success')
+          showToast(msg('Merge tool completed'), 'success')
           if (wasSelected) {
             this.advanceToNextUnresolved()
           }
         }
       } else {
-        showToast(result.data?.message ?? result.error?.message ?? 'Merge tool failed', 'error')
+        showToast(result.data?.message ?? result.error?.message ?? msg('Merge tool failed'), 'error')
       }
     } catch {
-      showToast('Failed to launch merge tool', 'error')
+      showToast(msg('Failed to launch merge tool'), 'error')
     } finally {
       this.launchingExternalTool = null
     }
@@ -853,7 +855,7 @@ export class GnConflictResolutionDialog extends LitElement {
   private async confirmLeaveInProgress(): Promise<boolean> {
     const editor = this.shadowRoot?.querySelector('gn-merge-editor') as GnMergeEditor | null
     if (!editor?.hasUnsavedResolutions()) return true
-    return showConfirm('Discard in-progress resolution?', 'This file has conflict resolutions that are not saved yet — switching files discards them. Use Mark Resolved to keep them.', 'warning')
+    return showConfirm(msg('Discard in-progress resolution?'), msg('This file has conflict resolutions that are not saved yet — switching files discards them. Use Mark Resolved to keep them.'), 'warning')
   }
 
   /**
@@ -864,7 +866,7 @@ export class GnConflictResolutionDialog extends LitElement {
    */
   private navBlockedByResolve(): boolean {
     if (this.editorResolveDepth === 0) return false
-    showToast('Wait for the current resolve to finish', 'info')
+    showToast(msg('Wait for the current resolve to finish'), 'info')
     return true
   }
 
@@ -999,7 +1001,14 @@ export class GnConflictResolutionDialog extends LitElement {
     }
 
     if (eligible.length === 0) {
-      showToast(skippedCount > 0 ? `No text conflicts to resolve with AI; ${skippedCount} non-text conflict${skippedCount === 1 ? '' : 's'} require${skippedCount === 1 ? 's' : ''} manual resolution` : 'No unresolved text conflicts remaining', 'info')
+      showToast(
+        skippedCount > 0
+          ? skippedCount === 1
+            ? msg(str`No text conflicts to resolve with AI; ${skippedCount} non-text conflict requires manual resolution`)
+            : msg(str`No text conflicts to resolve with AI; ${skippedCount} non-text conflicts require manual resolution`)
+          : msg('No unresolved text conflicts remaining'),
+        'info',
+      )
       return
     }
 
@@ -1021,7 +1030,7 @@ export class GnConflictResolutionDialog extends LitElement {
 
         const fileIndex = this.conflicts.findIndex(c => c.path === file.path)
         if (fileIndex < 0) {
-          showToast(`${file.path}: Conflict file is no longer in the list`, 'error')
+          showToast(msg(str`${file.path}: Conflict file is no longer in the list`), 'error')
           return
         }
 
@@ -1041,7 +1050,7 @@ export class GnConflictResolutionDialog extends LitElement {
         }
 
         if (!loaded || !editor) {
-          showToast(`${file.path}: Failed to load conflict file`, 'error')
+          showToast(msg(str`${file.path}: Failed to load conflict file`), 'error')
           return
         }
 
@@ -1063,7 +1072,7 @@ export class GnConflictResolutionDialog extends LitElement {
           return
         }
 
-        showToast(`${file.path}: ${outcome.reason ?? 'AI resolution failed'}`, 'error')
+        showToast(msg(str`${file.path}: ${outcome.reason ?? msg('AI resolution failed')}`), 'error')
         return
       }
 
@@ -1082,9 +1091,18 @@ export class GnConflictResolutionDialog extends LitElement {
     }
 
     if (skippedCount > 0) {
-      showToast(`Resolved ${resolvedCount} file${resolvedCount === 1 ? '' : 's'} with AI; skipped ${skippedCount} non-text conflict${skippedCount === 1 ? '' : 's'} for manual resolution`, 'warning')
+      showToast(
+        resolvedCount === 1
+          ? skippedCount === 1
+            ? msg(str`Resolved ${resolvedCount} file with AI; skipped ${skippedCount} non-text conflict for manual resolution`)
+            : msg(str`Resolved ${resolvedCount} file with AI; skipped ${skippedCount} non-text conflicts for manual resolution`)
+          : skippedCount === 1
+            ? msg(str`Resolved ${resolvedCount} files with AI; skipped ${skippedCount} non-text conflict for manual resolution`)
+            : msg(str`Resolved ${resolvedCount} files with AI; skipped ${skippedCount} non-text conflicts for manual resolution`),
+        'warning',
+      )
     } else {
-      showToast(`Resolved ${resolvedCount} file${resolvedCount === 1 ? '' : 's'} with AI`, 'success')
+      showToast(resolvedCount === 1 ? msg(str`Resolved ${resolvedCount} file with AI`) : msg(str`Resolved ${resolvedCount} files with AI`), 'success')
     }
   }
 
@@ -1118,8 +1136,8 @@ export class GnConflictResolutionDialog extends LitElement {
     // remains; other finishes are idempotently re-runnable.
     showToast(
       this.gitflowFinish && this.squashMerge
-        ? 'The squash commit is already on develop and cannot be rolled back — delete the feature branch from the branch list to finish'
-        : 'The merge is already committed and cannot be rolled back — retry the finish from the Git Flow panel',
+        ? msg('The squash commit is already on develop and cannot be rolled back — delete the feature branch from the branch list to finish')
+        : msg('The merge is already committed and cannot be rolled back — retry the finish from the Git Flow panel'),
       'warning',
     )
     this.dispatchEvent(new CustomEvent('operation-aborted', { bubbles: true, composed: true }))
@@ -1151,7 +1169,7 @@ export class GnConflictResolutionDialog extends LitElement {
     // run beside an abort that is restoring the working tree.
     const lockedRepo = this.repositoryPath
     if (!tryAcquireRefOp(lockedRepo)) {
-      showToast('Another operation is already running in this repository.', 'warning')
+      showToast(msg('Another operation is already running in this repository.'), 'warning')
       return
     }
 
@@ -1190,7 +1208,7 @@ export class GnConflictResolutionDialog extends LitElement {
           let restoredCount = 0
           const refetch = await gitService.getConflicts(this.repositoryPath)
           if (!refetch.success || !refetch.data) {
-            showToast(refetch.error?.message ?? 'Could not read conflicts — nothing was restored', 'error')
+            showToast(refetch.error?.message ?? msg('Could not read conflicts — nothing was restored'), 'error')
             this.aborting = false
             return
           }
@@ -1214,7 +1232,7 @@ export class GnConflictResolutionDialog extends LitElement {
             if (result.success) restoredCount = conflictPaths.length
           }
           if (result.success) {
-            showToast(restoredCount === 0 ? 'Nothing needed restoring' : this.stashSourceCertain ? 'Conflicted files restored — your changes remain in the stash' : 'Conflicted files restored to their committed (HEAD) state', 'info')
+            showToast(restoredCount === 0 ? msg('Nothing needed restoring') : this.stashSourceCertain ? msg('Conflicted files restored — your changes remain in the stash') : msg('Conflicted files restored to their committed (HEAD) state'), 'info')
           }
           break
         }
@@ -1224,14 +1242,14 @@ export class GnConflictResolutionDialog extends LitElement {
         if (this.operationType === 'merge' && this.priorFinishCommitLanded) {
           // Only the in-progress develop merge was rolled back — the master
           // merge and version tag from this finish are already committed.
-          showToast('The develop merge was aborted, but the master merge and version tag from this finish are already committed', 'warning')
+          showToast(msg('The develop merge was aborted, but the master merge and version tag from this finish are already committed'), 'warning')
         } else {
           // The operation banner's Abort reaches these same backend commands
           // and toasts `Aborted merge`. This one — behind an EXTRA in-dialog
           // confirmation, so the more deliberate of the two — said nothing at
           // all for merge/rebase/cherry-pick/revert. Only the stash arm above
           // and the gitflow arm spoke.
-          showToast(`Aborted ${this.getOperationTitle().toLowerCase()}`, 'success')
+          showToast(this.operationText().aborted, 'success')
         }
         this.dispatchEvent(
           new CustomEvent('operation-aborted', {
@@ -1246,17 +1264,17 @@ export class GnConflictResolutionDialog extends LitElement {
         // to abort. Escape is suppressed and Complete may be disabled, so
         // without this the full-screen dialog is inescapable. Treat it as
         // concluded and close.
-        showToast(`This ${this.getOperationTitle().toLowerCase()} was already concluded outside the app`, 'warning')
+        showToast(this.operationText().concludedOutside, 'warning')
         this.dispatchEvent(new CustomEvent('operation-aborted', { bubbles: true, composed: true }))
         this.close()
       } else {
         console.error('Failed to abort:', result.error)
-        showToast(result.error?.message ?? `Failed to abort ${this.getOperationTitle()}`, 'error')
+        showToast(result.error?.message ?? this.operationText().abortFailed, 'error')
         this.aborting = false // Allow retry
       }
     } catch (err) {
       console.error('Failed to abort:', err)
-      showToast(`Failed to abort ${this.getOperationTitle()}`, 'error')
+      showToast(this.operationText().abortFailed, 'error')
       this.aborting = false // Allow retry
     } finally {
       releaseRefOp(lockedRepo)
@@ -1283,7 +1301,7 @@ export class GnConflictResolutionDialog extends LitElement {
     // tree and must not run beside a discard or a reset.
     const lockedRepo = this.repositoryPath
     if (!tryAcquireRefOp(lockedRepo)) {
-      showToast('Another operation is already running in this repository.', 'warning')
+      showToast(msg('Another operation is already running in this repository.'), 'warning')
       return
     }
 
@@ -1298,8 +1316,8 @@ export class GnConflictResolutionDialog extends LitElement {
       // nothing to lose, so it stays a single click there.
       if (this.conflicts.length > 0 || this.resolvedFiles.size > 0) {
         const confirmed = await showConfirm(
-          `Skip ${this.getOperationTitle().toLowerCase()}?`,
-          `This commit will not be applied and the conflict resolutions for it are ` + `discarded. Commits already applied stay, and the rest of the range continues.`,
+          this.skipQuestion,
+          msg('This commit will not be applied and the conflict resolutions for it are discarded. Commits already applied stay, and the rest of the range continues.'),
           'warning',
         )
         if (!confirmed) return
@@ -1308,7 +1326,7 @@ export class GnConflictResolutionDialog extends LitElement {
       const result = this.operationType === 'cherry-pick' ? await gitService.skipCherryPick({ path: this.repositoryPath }) : await gitService.skipRevert({ path: this.repositoryPath })
 
       if (result.success) {
-        showToast(`Skipped ${this.getOperationTitle().toLowerCase()}`, 'success')
+        showToast(this.skippedToast, 'success')
         this.dispatchEvent(new CustomEvent('operation-completed', { bubbles: true, composed: true }))
         this.close()
         return
@@ -1325,10 +1343,10 @@ export class GnConflictResolutionDialog extends LitElement {
           return
         }
       }
-      showToast(result.error?.message ?? `Failed to skip ${this.getOperationTitle().toLowerCase()}`, 'error')
+      showToast(result.error?.message ?? this.skipFailed, 'error')
     } catch (err) {
       console.error('Failed to skip:', err)
-      showToast(`Failed to skip ${this.getOperationTitle().toLowerCase()}`, 'error')
+      showToast(this.skipFailed, 'error')
     } finally {
       this.skipping = false
       releaseRefOp(lockedRepo)
@@ -1361,7 +1379,7 @@ export class GnConflictResolutionDialog extends LitElement {
    * would otherwise be an inescapable trap — Complete disabled, Escape suppressed).
    */
   private handleStashNotApplied(): void {
-    showToast(this.stashSourceCertain ? 'The stash was not applied — your changes are still in the stash' : 'No conflicted files remain — nothing to resolve', this.stashSourceCertain ? 'warning' : 'info')
+    showToast(this.stashSourceCertain ? msg('The stash was not applied — your changes are still in the stash') : msg('No conflicted files remain — nothing to resolve'), this.stashSourceCertain ? 'warning' : 'info')
     this.dispatchEvent(
       new CustomEvent('operation-aborted', {
         bubbles: true,
@@ -1403,7 +1421,7 @@ export class GnConflictResolutionDialog extends LitElement {
     // sidebar and graph control otherwise reads the lock as free.
     const lockedContinueRepo = this.repositoryPath
     if (!tryAcquireRefOp(lockedContinueRepo)) {
-      showToast('Another operation is already running in this repository.', 'warning')
+      showToast(msg('Another operation is already running in this repository.'), 'warning')
       return
     }
 
@@ -1416,7 +1434,7 @@ export class GnConflictResolutionDialog extends LitElement {
       // switch confirms in this state, and completing is far more final.
       const editor = this.shadowRoot?.querySelector('gn-merge-editor') as GnMergeEditor | null
       if (editor?.hasUnsavedResolutions()) {
-        const proceed = await showConfirm('Complete without the latest changes?', 'This file has picks or edits that were not saved with Mark Resolved — completing uses the last saved content and discards them.', 'warning')
+        const proceed = await showConfirm(msg('Complete without the latest changes?'), msg('This file has picks or edits that were not saved with Mark Resolved — completing uses the last saved content and discards them.'), 'warning')
         if (!proceed) return
         // Re-check the OTHER exclusion guards after the confirm's await (a
         // tool session or abort may have started). `continuing` is ours.
@@ -1436,7 +1454,7 @@ export class GnConflictResolutionDialog extends LitElement {
     // conflicted. Never proceed (or drop the stash) in that state — keep the
     // dialog open so the user can Retry.
     if (this.loadFailed) {
-      showToast('Could not load conflicts. Please retry.', 'error')
+      showToast(msg('Could not load conflicts. Please retry.'), 'error')
       return
     }
 
@@ -1453,7 +1471,7 @@ export class GnConflictResolutionDialog extends LitElement {
     const unresolvedCount = this.conflicts.filter(c => !this.resolvedFiles.has(c.path)).length
 
     if (unresolvedCount > 0) {
-      showToast(`Please resolve all ${unresolvedCount} remaining conflict(s) before continuing.`, 'warning')
+      showToast(unresolvedCount === 1 ? msg(str`Please resolve all ${unresolvedCount} remaining conflict before continuing.`) : msg(str`Please resolve all ${unresolvedCount} remaining conflicts before continuing.`), 'warning')
       return
     }
 
@@ -1477,7 +1495,7 @@ export class GnConflictResolutionDialog extends LitElement {
             // discards the whole rebase. Close and let the banner drive the
             // next Continue, exactly as the initial execute does.
             if (result.error?.code === 'REBASE_PAUSED') {
-              showToast(REBASE_PAUSED_MESSAGE, 'warning', 8000)
+              showToast(rebasePausedMessage(), 'warning', 8000)
               this.dispatchEvent(new CustomEvent('operation-completed', { bubbles: true, composed: true }))
               this.close()
               return
@@ -1492,7 +1510,7 @@ export class GnConflictResolutionDialog extends LitElement {
             }
             // No new conflicts, but the operation genuinely failed — surface the
             // error and keep the dialog open instead of falsely reporting success.
-            showToast(result.error?.message ?? 'Failed to continue rebase', 'error')
+            showToast(result.error?.message ?? msg('Failed to continue rebase'), 'error')
             return
           }
           completionSuffix = skippedCommitsSuffix(result.data)
@@ -1509,7 +1527,7 @@ export class GnConflictResolutionDialog extends LitElement {
                 return
               }
             }
-            showToast(result.error?.message ?? 'Failed to continue cherry-pick', 'error')
+            showToast(result.error?.message ?? msg('Failed to continue cherry-pick'), 'error')
             return
           }
           break
@@ -1525,7 +1543,7 @@ export class GnConflictResolutionDialog extends LitElement {
                 return
               }
             }
-            showToast(result.error?.message ?? 'Failed to continue revert', 'error')
+            showToast(result.error?.message ?? msg('Failed to continue revert'), 'error')
             return
           }
           break
@@ -1548,7 +1566,7 @@ export class GnConflictResolutionDialog extends LitElement {
                   return
                 }
               }
-              showToast(result.error?.message ?? 'Failed to complete merge', 'error')
+              showToast(result.error?.message ?? msg('Failed to complete merge'), 'error')
               return
             }
             this.mergeCommitted = true
@@ -1583,7 +1601,7 @@ export class GnConflictResolutionDialog extends LitElement {
               }
             }
             if (dropIndex === null) {
-              showToast('Could not verify the stash entry — it was left in the stash list', 'warning')
+              showToast(msg('Could not verify the stash entry — it was left in the stash list'), 'warning')
             }
             if (dropIndex !== null) {
               result = await gitService.dropStash({ path: this.repositoryPath, index: dropIndex })
@@ -1596,7 +1614,7 @@ export class GnConflictResolutionDialog extends LitElement {
                 // repo would never get refreshed and the dialog would
                 // dead-end on an already-applied stash.
                 console.error('Failed to drop stash:', result.error)
-                showToast(`${result.error?.message ?? 'Failed to drop stash'} — it was left in the stash list`, 'warning')
+                showToast(msg(str`${result.error?.message ?? msg('Failed to drop stash')} — it was left in the stash list`), 'warning')
               }
             }
           }
@@ -1609,7 +1627,7 @@ export class GnConflictResolutionDialog extends LitElement {
       // commit was created — the same gesture that, had it failed, produces a
       // red toast. (The paused-rebase branch above returns before this and
       // carries its own, different message.)
-      showToast(`${this.getOperationTitle()} completed${completionSuffix}`, 'success')
+      showToast(this.operationText(completionSuffix).completed, 'success')
       this.dispatchEvent(
         new CustomEvent('operation-completed', {
           bubbles: true,
@@ -1619,7 +1637,7 @@ export class GnConflictResolutionDialog extends LitElement {
       this.close()
     } catch (err) {
       console.error('Failed to continue:', err)
-      showToast('Failed to continue', 'error')
+      showToast(msg('Failed to continue'), 'error')
     }
   }
 
@@ -1646,7 +1664,7 @@ export class GnConflictResolutionDialog extends LitElement {
         // The squash commit has landed either way, so this is not a failure of
         // the finish — but an unrecorded squash makes a retry duplicate it, so
         // the user has to be told rather than finding out on the retry.
-        showToast(`${recorded.error?.message ?? 'Failed to record the completed squash'} — the squash commit landed; do not re-run the squash finish for "${ctx.name}"`, 'warning')
+        showToast(msg(str`${recorded.error?.message ?? msg('Failed to record the completed squash')} — the squash commit landed; do not re-run the squash finish for "${ctx.name}"`), 'warning')
       }
       if (ctx.deleteBranch) {
         const del = await gitService.deleteBranch(this.repositoryPath, ctx.branchName, true)
@@ -1655,7 +1673,7 @@ export class GnConflictResolutionDialog extends LitElement {
           // optional last step. Treating its failure (e.g. a preventDeletion
           // branch rule) as "finish incomplete" left the dialog stuck on a
           // fully-resolved conflict list with no way forward but closing it.
-          showToast(`${del.error?.message ?? 'Failed to delete feature branch'} — the squash commit landed`, 'warning')
+          showToast(msg(str`${del.error?.message ?? msg('Failed to delete feature branch')} — the squash commit landed`), 'warning')
         }
       }
       return true
@@ -1705,7 +1723,7 @@ export class GnConflictResolutionDialog extends LitElement {
           return false
         }
       }
-      showToast(result.error?.message ?? 'Failed to complete Git Flow finish', 'error')
+      showToast(result.error?.message ?? msg('Failed to complete Git Flow finish'), 'error')
       return false
     }
 
@@ -1729,21 +1747,100 @@ export class GnConflictResolutionDialog extends LitElement {
     return this.conflicts.length
   }
 
-  private getOperationTitle(): string {
+  /**
+   * Operation-specific wording, resolved at call time so it follows the
+   * active locale. Each sentence exists per operation instead of sharing a
+   * template with the operation name interpolated: Spanish and French
+   * adjectives must agree with the gender of that noun (la fusión / el
+   * rebase), which a single template cannot do.
+   */
+  private operationText(completionSuffix = ''): {
+    title: string
+    abort: string
+    abortQuestion: string
+    aborted: string
+    concludedOutside: string
+    abortFailed: string
+    completed: string
+    continue: string
+  } {
     switch (this.operationType) {
-      case 'merge':
-        return 'Merge'
       case 'rebase':
-        return 'Rebase'
+        return {
+          title: msg('Resolve Rebase Conflicts'),
+          abort: msg('Abort Rebase'),
+          abortQuestion: msg('Abort Rebase?'),
+          aborted: msg('Aborted rebase'),
+          concludedOutside: msg('This rebase was already concluded outside the app'),
+          abortFailed: msg('Failed to abort Rebase'),
+          completed: msg(str`Rebase completed${completionSuffix}`),
+          continue: msg('Continue Rebase'),
+        }
       case 'cherry-pick':
-        return 'Cherry-pick'
+        return {
+          title: msg('Resolve Cherry-pick Conflicts'),
+          abort: msg('Abort Cherry-pick'),
+          abortQuestion: msg('Abort Cherry-pick?'),
+          aborted: msg('Aborted cherry-pick'),
+          concludedOutside: msg('This cherry-pick was already concluded outside the app'),
+          abortFailed: msg('Failed to abort Cherry-pick'),
+          completed: msg('Cherry-pick completed'),
+          continue: msg('Continue Cherry-pick'),
+        }
       case 'revert':
-        return 'Revert'
+        return {
+          title: msg('Resolve Revert Conflicts'),
+          abort: msg('Abort Revert'),
+          abortQuestion: msg('Abort Revert?'),
+          aborted: msg('Aborted revert'),
+          concludedOutside: msg('This revert was already concluded outside the app'),
+          abortFailed: msg('Failed to abort Revert'),
+          completed: msg('Revert completed'),
+          continue: msg('Continue Revert'),
+        }
       case 'stash':
-        return 'Stash'
+        return {
+          title: msg('Resolve Stash Conflicts'),
+          abort: msg('Abort Stash'),
+          abortQuestion: msg('Abort Stash?'),
+          aborted: msg('Aborted stash'),
+          concludedOutside: msg('This stash was already concluded outside the app'),
+          abortFailed: msg('Failed to abort Stash'),
+          completed: msg('Stash completed'),
+          continue: msg('Complete'),
+        }
       default:
-        return 'Merge'
+        return {
+          title: msg('Resolve Merge Conflicts'),
+          abort: msg('Abort Merge'),
+          abortQuestion: msg('Abort Merge?'),
+          aborted: msg('Aborted merge'),
+          concludedOutside: msg('This merge was already concluded outside the app'),
+          abortFailed: msg('Failed to abort Merge'),
+          completed: msg('Merge completed'),
+          continue: msg('Complete Merge'),
+        }
     }
+  }
+
+  /**
+   * Skip is only offered for cherry-pick and revert (see handleSkip), so these
+   * have two variants rather than five.
+   */
+  private get skipQuestion(): string {
+    return this.operationType === 'revert' ? msg('Skip revert?') : msg('Skip cherry-pick?')
+  }
+
+  private get skipLabel(): string {
+    return this.operationType === 'revert' ? msg('Skip Revert') : msg('Skip Cherry-pick')
+  }
+
+  private get skippedToast(): string {
+    return this.operationType === 'revert' ? msg('Skipped revert') : msg('Skipped cherry-pick')
+  }
+
+  private get skipFailed(): string {
+    return this.operationType === 'revert' ? msg('Failed to skip revert') : msg('Failed to skip cherry-pick')
   }
 
   /** The pinned repo's name. The dialog stays bound to the repo the
@@ -1761,10 +1858,15 @@ export class GnConflictResolutionDialog extends LitElement {
     const otherActionBusy = this.loading || this.loadFailed || this.aborting || this.continuing || this.skipping || this.launchingExternalTool !== null || this.editorToolActive || this.editorResolveDepth > 0 || this.showAbortConfirm
     const hasEligibleTextConflicts = this.pendingTextConflicts.length > 0
     const resolveAllTooltip = !this.aiAvailable
-      ? this.aiBlockedReason || 'No AI provider configured — click Configure AI'
+      ? this.aiBlockedReason || msg('No AI provider configured — click Configure AI')
       : !hasEligibleTextConflicts
-        ? 'No unresolved text conflicts remaining'
-        : 'Resolve all unresolved text conflicts with AI and stage them'
+        ? msg('No unresolved text conflicts remaining')
+        : msg('Resolve all unresolved text conflicts with AI and stage them')
+    const opText = this.operationText()
+    const progress =
+      this.totalCount === 1
+        ? msg(str`${this.resolvedCount} of ${this.totalCount} file resolved`)
+        : msg(str`${this.resolvedCount} of ${this.totalCount} files resolved`)
 
     return html`
       <div class="backdrop"></div>
@@ -1773,28 +1875,28 @@ export class GnConflictResolutionDialog extends LitElement {
       <div class="dialog" role="dialog" aria-modal="true" tabindex="-1">
         <div class="header">
           <div>
-            <div class="header-title">Resolve ${this.getOperationTitle()} Conflicts</div>
-            <div class="header-subtitle">${this.resolvedCount} of ${this.totalCount} file${this.totalCount === 1 ? '' : 's'} resolved${this.repositoryName ? ` · ${this.repositoryName}` : ''}</div>
+            <div class="header-title">${opText.title}</div>
+            <div class="header-subtitle">${progress}${this.repositoryName ? ` · ${this.repositoryName}` : ''}</div>
           </div>
           <div class="header-actions">
-            ${!this.aiAvailable && !this.aiBlockedReason ? html`<button class="btn-link" data-testid="ai-configure-btn" @click=${this.handleOpenAiSettings}>Configure AI</button>` : nothing}
+            ${!this.aiAvailable && !this.aiBlockedReason ? html`<button class="btn-link" data-testid="ai-configure-btn" @click=${this.handleOpenAiSettings}>${msg('Configure AI')}</button>` : nothing}
             ${
               this.aiBatchResolving
                 ? html`
-                    <button class="header-action-btn btn-ai" data-testid="ai-resolve-all-files-btn" disabled title="Resolving conflicts with AI...">Resolving ${this.aiBatchCurrent}/${this.aiBatchTotal}...</button>
-                    <button class="header-action-btn btn-stop" data-testid="ai-resolve-all-files-stop-btn" @click=${this.handleStopAiBatch} ?disabled=${this.aiBatchStopping} title="Stop AI batch resolution">
-                      ${this.aiBatchStopping ? 'Stopping...' : 'Stop'}
+                    <button class="header-action-btn btn-ai" data-testid="ai-resolve-all-files-btn" disabled title=${msg('Resolving conflicts with AI...')}>${msg(str`Resolving ${this.aiBatchCurrent}/${this.aiBatchTotal}...`)}</button>
+                    <button class="header-action-btn btn-stop" data-testid="ai-resolve-all-files-stop-btn" @click=${this.handleStopAiBatch} ?disabled=${this.aiBatchStopping} title=${msg('Stop AI batch resolution')}>
+                      ${this.aiBatchStopping ? msg('Stopping...') : msg('Stop')}
                     </button>
                   `
                 : html`
                     <button class="header-action-btn btn-ai" data-testid="ai-resolve-all-files-btn" @click=${this.handleResolveAllWithAi} ?disabled=${!this.aiAvailable || !hasEligibleTextConflicts || otherActionBusy} title=${resolveAllTooltip}>
-                      Resolve All with AI
+                      ${msg('Resolve All with AI')}
                     </button>
                   `
             }
             <div class="nav-buttons">
-              <button class="nav-btn" @click=${this.handlePrevious} ?disabled=${this.selectedIndex === 0 || this.editorResolveDepth > 0 || this.isBatchLocked} title="Previous file (Alt+Up)">← Prev</button>
-              <button class="nav-btn" @click=${this.handleNext} ?disabled=${this.selectedIndex >= this.conflicts.length - 1 || this.editorResolveDepth > 0 || this.isBatchLocked} title="Next file (Alt+Down)">Next →</button>
+              <button class="nav-btn" @click=${this.handlePrevious} ?disabled=${this.selectedIndex === 0 || this.editorResolveDepth > 0 || this.isBatchLocked} title=${msg('Previous file (Alt+Up)')}>${msg('← Prev')}</button>
+              <button class="nav-btn" @click=${this.handleNext} ?disabled=${this.selectedIndex >= this.conflicts.length - 1 || this.editorResolveDepth > 0 || this.isBatchLocked} title=${msg('Next file (Alt+Down)')}>${msg('Next →')}</button>
             </div>
           </div>
         </div>
@@ -1802,12 +1904,12 @@ export class GnConflictResolutionDialog extends LitElement {
         <div class="content">
           <div class="file-list">
             <div class="file-list-header">
-              Conflicted Files (${this.totalCount})
+              ${msg(str`Conflicted Files (${this.totalCount})`)}
               ${
                 this.detectedMergeTool
                   ? html`
                       <div style="font-size: 10px; text-transform: none; letter-spacing: normal; font-weight: normal; margin-top: 4px; color: var(--color-text-muted);">
-                        ${this.detectedMergeTool} detected. Configure in Settings for external editing.
+                        ${msg(str`${this.detectedMergeTool} detected. Configure in Settings for external editing.`)}
                       </div>
                     `
                   : nothing
@@ -1815,7 +1917,7 @@ export class GnConflictResolutionDialog extends LitElement {
             </div>
             ${
               this.loading
-                ? html`<div class="loading">Loading...</div>`
+                ? html`<div class="loading">${msg('Loading...')}</div>`
                 : this.conflicts.map(
                     (conflict, index) => html`
                       <div class="file-item ${index === this.selectedIndex ? 'selected' : ''} ${this.resolvedFiles.has(conflict.path) ? 'resolved' : ''}" @click=${() => this.handleFileSelect(index)}>
@@ -1832,9 +1934,9 @@ export class GnConflictResolutionDialog extends LitElement {
                                     this.handleOpenExternalTool(conflict.path)
                                   }}
                                   ?disabled=${this.launchingExternalTool !== null || this.aborting || this.continuing || this.skipping || this.editorToolActive || this.editorResolveDepth > 0 || this.isBatchLocked}
-                                  title="Open in external merge tool"
+                                  title=${msg('Open in external merge tool')}
                                 >
-                                  ${this.launchingExternalTool === conflict.path ? '...' : 'External'}
+                                  ${this.launchingExternalTool === conflict.path ? '...' : msg('External')}
                                 </button>
                               `
                             : nothing
@@ -1872,15 +1974,15 @@ export class GnConflictResolutionDialog extends LitElement {
                     <div class="empty-state">
                       ${
                         this.loading
-                          ? 'Loading conflicts...'
+                          ? msg('Loading conflicts...')
                           : this.loadFailed
                             ? html`
-                                <div>Failed to load conflicts.</div>
-                                <button class="btn btn-primary" style="margin-top: var(--spacing-md);" @click=${this.handleRetryLoad}>Retry</button>
+                                <div>${msg('Failed to load conflicts.')}</div>
+                                <button class="btn btn-primary" style="margin-top: var(--spacing-md);" @click=${this.handleRetryLoad}>${msg('Retry')}</button>
                               `
                             : this.conflicts.length === 0
-                              ? 'No conflicts to resolve'
-                              : 'Select a file to resolve'
+                              ? msg('No conflicts to resolve')
+                              : msg('Select a file to resolve')
                       }
                     </div>
                   `
@@ -1889,14 +1991,14 @@ export class GnConflictResolutionDialog extends LitElement {
         </div>
 
         <div class="footer">
-          <div class="footer-info">${this.selectedConflict ? html`<strong>${this.selectedConflict.path}</strong>` : 'No file selected'}</div>
+          <div class="footer-info">${this.selectedConflict ? html`<strong>${this.selectedConflict.path}</strong>` : msg('No file selected')}</div>
           <div class="footer-actions">
             <button
               class="btn btn-danger"
               @click=${this.handleAbort}
               ?disabled=${this.continuing || this.aborting || this.skipping || this.launchingExternalTool !== null || this.editorToolActive || this.editorResolveDepth > 0 || this.showAbortConfirm || this.isBatchLocked}
             >
-              Abort ${this.getOperationTitle()}
+              ${opText.abort}
             </button>
             ${
               this.operationType === 'cherry-pick' || this.operationType === 'revert'
@@ -1905,9 +2007,9 @@ export class GnConflictResolutionDialog extends LitElement {
                       class="btn skip-btn"
                       @click=${this.handleSkip}
                       ?disabled=${this.continuing || this.aborting || this.skipping || this.launchingExternalTool !== null || this.editorToolActive || this.editorResolveDepth > 0 || this.showAbortConfirm || this.isBatchLocked}
-                      title="Do not apply this commit; keep the picks already applied and continue with the rest"
+                      title=${msg('Do not apply this commit; keep the picks already applied and continue with the rest')}
                     >
-                      Skip ${this.getOperationTitle()}
+                      ${this.skipLabel}
                     </button>
                   `
                 : nothing
@@ -1931,7 +2033,7 @@ export class GnConflictResolutionDialog extends LitElement {
                 (this.operationType === 'stash' && this.conflicts.length === 0)
               }
             >
-              ${this.operationType === 'merge' ? 'Complete Merge' : this.operationType === 'stash' ? 'Complete' : `Continue ${this.getOperationTitle()}`}
+              ${opText.continue}
             </button>
           </div>
         </div>
@@ -1941,19 +2043,19 @@ export class GnConflictResolutionDialog extends LitElement {
             ? html`
                 <div class="confirm-overlay">
                   <div class="confirm-dialog">
-                    <div class="confirm-title">Abort ${this.getOperationTitle()}?</div>
+                    <div class="confirm-title">${opText.abortQuestion}</div>
                     <div class="confirm-message">
                       ${
                         this.operationType === 'stash'
                           ? this.stashSourceCertain
-                            ? 'The conflicted files will be reverted to their committed (HEAD) state, discarding the applied stash changes in those files. Any unrelated uncommitted changes are kept, and the stash entry itself remains in the stash list.'
-                            : 'The conflicted files will be reverted to their committed (HEAD) state, discarding those changes. If they did not come from a stash apply, they are not saved anywhere else — this cannot be undone.'
-                          : 'All resolved changes will be lost. This cannot be undone.'
+                            ? msg('The conflicted files will be reverted to their committed (HEAD) state, discarding the applied stash changes in those files. Any unrelated uncommitted changes are kept, and the stash entry itself remains in the stash list.')
+                            : msg('The conflicted files will be reverted to their committed (HEAD) state, discarding those changes. If they did not come from a stash apply, they are not saved anywhere else — this cannot be undone.')
+                          : msg('All resolved changes will be lost. This cannot be undone.')
                       }
                     </div>
                     <div class="confirm-actions">
-                      <button class="btn" @click=${this.handleAbortCancel}>Cancel</button>
-                      <button class="btn btn-danger" @click=${this.handleAbortConfirm}>Abort</button>
+                      <button class="btn" @click=${this.handleAbortCancel}>${msg('Cancel')}</button>
+                      <button class="btn btn-danger" @click=${this.handleAbortConfirm}>${msg('Abort')}</button>
                     </div>
                   </div>
                 </div>

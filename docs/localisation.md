@@ -20,11 +20,13 @@ call site is here, and nothing else in `src/` has one.
 - `src/components/dialogs/gn-checkpoints-dialog.ts` — the checkpoints dialog: title and intro, the Claude Code automatic-checkpoint switch, the name field, the checkpoint list with ages and file counts, file-status tooltips, restore and delete confirmations, empty and loading states, and toast messages.
 - `src/components/dialogs/gn-create-branch-dialog.ts` — the create-branch form: title, field labels, the AI name-suggestion button and its hint, validation and failure messages, and the action buttons.
 - `src/components/dialogs/gn-compare-branches-dialog.ts` — the dialog's own chrome: title, ref pickers and swap control, summary labels, commit and file list headings with their file-status tooltips, empty states, error messages, and the comparison action buttons. The AI explanation drawer embedded in it is a separate component.
+- `src/components/dialogs/gn-conflict-resolution-dialog.ts` — the conflict-resolution dialog: title and progress, the conflicted-file list and its navigation, the abort, skip and continue/complete controls (wording that names the operation exists once per operation, because Spanish and French adjectives agree with its gender), the AI batch controls, the abort confirmations, empty and loading states, and toast messages.
 - `src/components/dialogs/gn-clone-dialog.ts` — the recursive submodule clone option.
 - `src/components/dialogs/gn-account-selector.ts` — the account menu's accessible name.
 - `src/components/panels/gn-blame-view.ts` — the blame context menu's accessible name.
 - `src/components/panels/gn-diff-view.ts` — accessible labels of the diff toolbar buttons.
 - `src/components/panels/gn-file-history.ts` — the close button's accessible label.
+- `src/components/panels/gn-merge-editor.ts` — the three-way merge editor: the ours/base/theirs pane labels (per operation, since a rebase swaps the sides), per-block and whole-file actions, the binary, symbolic-link and submodule choosers, the overwrite and conflict-marker confirmations, load-failure states, and the failure reasons it reports back to the conflict-resolution dialog.
 - `src/components/dialogs/gn-modal.ts` — modal back and close accessible labels.
 - `src/components/dialogs/gn-rebase-confirm-dialog.ts` — rebase confirmation preview, conflict warnings, file change summaries, and confirmation controls.
 - `src/components/dialogs/gn-repo-auth-dialog.ts` — repository authentication and SSH inspector, controls, conversion previews, status messages, and accessible labels.
@@ -53,6 +55,7 @@ call site is here, and nothing else in `src/` has one.
 - `src/stores/settings.store.ts` — the whitespace-mode menu and the graph
   palette names (`getGraphColorSchemes()`), both built where the setting lives
   rather than frozen into a module-level constant at the startup locale.
+- `src/utils/rebase-messages.ts` — the shared rebase toasts: the paused-rebase instructions (which name the operation banner's "Resolve Conflicts" control and the conflict dialog's Continue Rebase button), and the "rebased onto" success message with its skipped-commits suffix.
 - `src/utils/remote-availability.ts` — the tooltip for operations without a configured remote.
 - `src/utils/repo-auth-utils.ts` — repository authentication badges and inherited credential origin descriptions.
 - `src/utils/format.ts` — relative timestamps.

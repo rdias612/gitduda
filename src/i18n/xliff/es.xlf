@@ -4019,6 +4019,1038 @@ Esta acción no se puede deshacer.</target>
   <source>Stashing...</source>
   <target>Guardando en stash...</target>
 </trans-unit>
+<trans-unit id="sb0974aa7a4dfc6d4">
+  <source>Failed to load conflicts</source>
+  <target>No se pudieron cargar los conflictos</target>
+</trans-unit>
+<trans-unit id="sfda397f2930fad17">
+  <source>This file has conflict resolutions that are not saved yet — switching files discards them. Use Mark Resolved to keep them.</source>
+  <target>Este archivo tiene resoluciones de conflicto que aún no se han guardado: cambiar de archivo las descarta. Usa Marcar como resuelto para conservarlas.</target>
+</trans-unit>
+<trans-unit id="s6f5ed91b7d404629">
+  <source>Wait for the current resolve to finish</source>
+  <target>Espera a que termine la resolución actual</target>
+</trans-unit>
+<trans-unit id="sc363257a4fd0e5fb">
+  <source>No text conflicts to resolve with AI; <x id="0" equiv-text="${skippedCount}"/> non-text conflict requires manual resolution</source>
+  <target>No hay conflictos de texto que resolver con IA; <x id="0" equiv-text="${skippedCount}"/> conflicto no textual requiere resolución manual</target>
+</trans-unit>
+<trans-unit id="s6ba237bac04bef41">
+  <source>No text conflicts to resolve with AI; <x id="0" equiv-text="${skippedCount}"/> non-text conflicts require manual resolution</source>
+  <target>No hay conflictos de texto que resolver con IA; <x id="0" equiv-text="${skippedCount}"/> conflictos no textuales requieren resolución manual</target>
+</trans-unit>
+<trans-unit id="s1dc2967268421997">
+  <source>No unresolved text conflicts remaining</source>
+  <target>No quedan conflictos de texto por resolver</target>
+</trans-unit>
+<trans-unit id="scd10eb0c0a356237">
+  <source><x id="0" equiv-text="${file.path}"/>: Conflict file is no longer in the list</source>
+  <target><x id="0" equiv-text="${file.path}"/>: el archivo en conflicto ya no está en la lista</target>
+</trans-unit>
+<trans-unit id="sac430b6915095015">
+  <source><x id="0" equiv-text="${file.path}"/>: Failed to load conflict file</source>
+  <target><x id="0" equiv-text="${file.path}"/>: no se pudo cargar el archivo en conflicto</target>
+</trans-unit>
+<trans-unit id="s0382d73823585617">
+  <source><x id="0" equiv-text="${file.path}"/>: <x id="1" equiv-text="${outcome.reason ?? msg('AI resolution failed')}"/></source>
+  <target><x id="0" equiv-text="${file.path}"/>: <x id="1" equiv-text="${outcome.reason ?? msg('AI resolution failed')}"/></target>
+</trans-unit>
+<trans-unit id="sc91189b2cdfadb34">
+  <source>AI resolution failed</source>
+  <target>La resolución con IA falló</target>
+</trans-unit>
+<trans-unit id="sd11660ffe423984a">
+  <source>Resolved <x id="0" equiv-text="${resolvedCount}"/> file with AI; skipped <x id="1" equiv-text="${skippedCount}"/> non-text conflict for manual resolution</source>
+  <target><x id="0" equiv-text="${resolvedCount}"/> archivo resuelto con IA; <x id="1" equiv-text="${skippedCount}"/> conflicto no textual omitido para resolución manual</target>
+</trans-unit>
+<trans-unit id="s94af17d693e37e89">
+  <source>Resolved <x id="0" equiv-text="${resolvedCount}"/> file with AI; skipped <x id="1" equiv-text="${skippedCount}"/> non-text conflicts for manual resolution</source>
+  <target><x id="0" equiv-text="${resolvedCount}"/> archivo resuelto con IA; <x id="1" equiv-text="${skippedCount}"/> conflictos no textuales omitidos para resolución manual</target>
+</trans-unit>
+<trans-unit id="sf8eb58c0b0ea338f">
+  <source>Resolved <x id="0" equiv-text="${resolvedCount}"/> files with AI; skipped <x id="1" equiv-text="${skippedCount}"/> non-text conflict for manual resolution</source>
+  <target><x id="0" equiv-text="${resolvedCount}"/> archivos resueltos con IA; <x id="1" equiv-text="${skippedCount}"/> conflicto no textual omitido para resolución manual</target>
+</trans-unit>
+<trans-unit id="s8578fee651551b72">
+  <source>Resolved <x id="0" equiv-text="${resolvedCount}"/> files with AI; skipped <x id="1" equiv-text="${skippedCount}"/> non-text conflicts for manual resolution</source>
+  <target><x id="0" equiv-text="${resolvedCount}"/> archivos resueltos con IA; <x id="1" equiv-text="${skippedCount}"/> conflictos no textuales omitidos para resolución manual</target>
+</trans-unit>
+<trans-unit id="s8e848544b9bf314d">
+  <source>Resolved <x id="0" equiv-text="${resolvedCount}"/> file with AI</source>
+  <target><x id="0" equiv-text="${resolvedCount}"/> archivo resuelto con IA</target>
+</trans-unit>
+<trans-unit id="sc8fa2d6866e9820a">
+  <source>Resolved <x id="0" equiv-text="${resolvedCount}"/> files with AI</source>
+  <target><x id="0" equiv-text="${resolvedCount}"/> archivos resueltos con IA</target>
+</trans-unit>
+<trans-unit id="s5ecb0d73d896699f">
+  <source>The squash commit is already on develop and cannot be rolled back — delete the feature branch from the branch list to finish</source>
+  <target>El commit de squash ya está en develop y no se puede revertir: elimina la rama de feature desde la lista de ramas para terminar</target>
+</trans-unit>
+<trans-unit id="sae30fe95359efde5">
+  <source>The merge is already committed and cannot be rolled back — retry the finish from the Git Flow panel</source>
+  <target>La fusión ya tiene commit y no se puede revertir: reintenta finalizar desde el panel de Git Flow</target>
+</trans-unit>
+<trans-unit id="sc8bdf6a23ae436f4">
+  <source>Could not read conflicts — nothing was restored</source>
+  <target>No se pudieron leer los conflictos: no se restauró nada</target>
+</trans-unit>
+<trans-unit id="s0855b71b5ac1aafa">
+  <source>Nothing needed restoring</source>
+  <target>No hubo nada que restaurar</target>
+</trans-unit>
+<trans-unit id="s7d89005e422d936c">
+  <source>Conflicted files restored — your changes remain in the stash</source>
+  <target>Archivos en conflicto restaurados: tus cambios siguen en el stash</target>
+</trans-unit>
+<trans-unit id="s3506b861944d5b14">
+  <source>Conflicted files restored to their committed (HEAD) state</source>
+  <target>Archivos en conflicto restaurados a su estado del último commit (HEAD)</target>
+</trans-unit>
+<trans-unit id="s4f3237ec7fbeb4f7">
+  <source>The develop merge was aborted, but the master merge and version tag from this finish are already committed</source>
+  <target>Se abortó la fusión en develop, pero la fusión en master y la etiqueta de versión de este finish ya forman parte de un commit</target>
+</trans-unit>
+<trans-unit id="sc9a7651fa7adcf0e">
+  <source>This commit will not be applied and the conflict resolutions for it are discarded. Commits already applied stay, and the rest of the range continues.</source>
+  <target>Este commit no se aplicará y las resoluciones de conflicto hechas para él se descartan. Los commits ya aplicados se conservan, y el resto del intervalo continúa.</target>
+</trans-unit>
+<trans-unit id="s17eda15efc5e4f43">
+  <source>The stash was not applied — your changes are still in the stash</source>
+  <target>El stash no se aplicó: tus cambios siguen en el stash</target>
+</trans-unit>
+<trans-unit id="s55a35ef2ad3cc208">
+  <source>No conflicted files remain — nothing to resolve</source>
+  <target>No queda ningún archivo en conflicto: no hay nada que resolver</target>
+</trans-unit>
+<trans-unit id="s25601bcdbe4cfcca">
+  <source>Complete without the latest changes?</source>
+  <target>¿Completar sin los últimos cambios?</target>
+</trans-unit>
+<trans-unit id="s15ecd909fcf6cb61">
+  <source>This file has picks or edits that were not saved with Mark Resolved — completing uses the last saved content and discards them.</source>
+  <target>Este archivo tiene elecciones o ediciones que no se guardaron con Marcar como resuelto: al completar se usa el último contenido guardado y se descartan.</target>
+</trans-unit>
+<trans-unit id="sb54dbcab776eb93a">
+  <source>Could not load conflicts. Please retry.</source>
+  <target>No se pudieron cargar los conflictos. Vuelve a intentarlo.</target>
+</trans-unit>
+<trans-unit id="sb6d5290e23381803">
+  <source>Please resolve all <x id="0" equiv-text="${unresolvedCount}"/> remaining conflict before continuing.</source>
+  <target>Antes de continuar, resuelve el conflicto restante (<x id="0" equiv-text="${unresolvedCount}"/>).</target>
+</trans-unit>
+<trans-unit id="s4b839883c6d2ed94">
+  <source>Please resolve all <x id="0" equiv-text="${unresolvedCount}"/> remaining conflicts before continuing.</source>
+  <target>Antes de continuar, resuelve todos los conflictos restantes (<x id="0" equiv-text="${unresolvedCount}"/>).</target>
+</trans-unit>
+<trans-unit id="s1f09f1310d4936a2">
+  <source>Failed to continue rebase</source>
+  <target>No se pudo continuar el rebase</target>
+</trans-unit>
+<trans-unit id="s592102b0b257d8db">
+  <source>Failed to continue cherry-pick</source>
+  <target>No se pudo continuar el cherry-pick</target>
+</trans-unit>
+<trans-unit id="sc50fd78a67399a14">
+  <source>Failed to continue revert</source>
+  <target>No se pudo continuar el revert</target>
+</trans-unit>
+<trans-unit id="sac49c5c691d0a9d8">
+  <source>Failed to complete merge</source>
+  <target>No se pudo completar la fusión</target>
+</trans-unit>
+<trans-unit id="s03ed7be96a8ded04">
+  <source>Could not verify the stash entry — it was left in the stash list</source>
+  <target>No se pudo verificar la entrada de stash: se mantuvo en la lista de stashes</target>
+</trans-unit>
+<trans-unit id="sd08bc312633c1f67">
+  <source><x id="0" equiv-text="${result.error?.message ?? msg('Failed to drop stash')}"/> — it was left in the stash list</source>
+  <target><x id="0" equiv-text="${result.error?.message ?? msg('Failed to drop stash')}"/>: se mantuvo en la lista de stashes</target>
+</trans-unit>
+<trans-unit id="sfa4a1d2c9ce53f26">
+  <source>Failed to continue</source>
+  <target>No se pudo continuar</target>
+</trans-unit>
+<trans-unit id="s523717368a173ebe">
+  <source><x id="0" equiv-text="${recorded.error?.message ?? msg('Failed to record the completed squash')}"/> — the squash commit landed; do not re-run the squash finish for "<x id="1" equiv-text="${ctx.name}"/>"</source>
+  <target><x id="0" equiv-text="${recorded.error?.message ?? msg('Failed to record the completed squash')}"/>: el commit de squash se creó; no vuelvas a ejecutar el finish de squash para «<x id="1" equiv-text="${ctx.name}"/>»</target>
+</trans-unit>
+<trans-unit id="s77992efa9f9bb31d">
+  <source>Failed to record the completed squash</source>
+  <target>No se pudo registrar el squash completado</target>
+</trans-unit>
+<trans-unit id="s3ecc9851aa5d7dc0">
+  <source><x id="0" equiv-text="${del.error?.message ?? msg('Failed to delete feature branch')}"/> — the squash commit landed</source>
+  <target><x id="0" equiv-text="${del.error?.message ?? msg('Failed to delete feature branch')}"/>: el commit de squash se creó</target>
+</trans-unit>
+<trans-unit id="sabf920516aaea616">
+  <source>Failed to delete feature branch</source>
+  <target>No se pudo eliminar la rama de feature</target>
+</trans-unit>
+<trans-unit id="s49a8995281777353">
+  <source>Failed to complete Git Flow finish</source>
+  <target>No se pudo completar el finish de Git Flow</target>
+</trans-unit>
+<trans-unit id="s435fa87738af9ae6">
+  <source>Resolve Rebase Conflicts</source>
+  <target>Resolver conflictos del rebase</target>
+</trans-unit>
+<trans-unit id="sac2eae75a5afb347">
+  <source>Abort Rebase</source>
+  <target>Abortar rebase</target>
+</trans-unit>
+<trans-unit id="s4305e9e8898df4e8">
+  <source>Abort Rebase?</source>
+  <target>¿Abortar el rebase?</target>
+</trans-unit>
+<trans-unit id="s6cfd539db2a77c84">
+  <source>Aborted rebase</source>
+  <target>Rebase abortado</target>
+</trans-unit>
+<trans-unit id="sf0671f80efd5371a">
+  <source>This rebase was already concluded outside the app</source>
+  <target>Este rebase ya se concluyó fuera de la aplicación</target>
+</trans-unit>
+<trans-unit id="sd3875d240171d329">
+  <source>Failed to abort Rebase</source>
+  <target>No se pudo abortar el rebase</target>
+</trans-unit>
+<trans-unit id="s1fd259032f7a0c62">
+  <source>Rebase completed<x id="0" equiv-text="${completionSuffix}"/></source>
+  <target>Rebase completado<x id="0" equiv-text="${completionSuffix}"/></target>
+</trans-unit>
+<trans-unit id="s9635ec1dde88b480">
+  <source>Continue Rebase</source>
+  <target>Continuar rebase</target>
+</trans-unit>
+<trans-unit id="sdd32f5e614f50241">
+  <source>Resolve Cherry-pick Conflicts</source>
+  <target>Resolver conflictos del cherry-pick</target>
+</trans-unit>
+<trans-unit id="s02a2ec9c880bc580">
+  <source>Abort Cherry-pick</source>
+  <target>Abortar cherry-pick</target>
+</trans-unit>
+<trans-unit id="s869dccfb2c01038d">
+  <source>Abort Cherry-pick?</source>
+  <target>¿Abortar el cherry-pick?</target>
+</trans-unit>
+<trans-unit id="s07388a559f2d85b9">
+  <source>Aborted cherry-pick</source>
+  <target>Cherry-pick abortado</target>
+</trans-unit>
+<trans-unit id="s9995d1b14d88f54d">
+  <source>This cherry-pick was already concluded outside the app</source>
+  <target>Este cherry-pick ya se concluyó fuera de la aplicación</target>
+</trans-unit>
+<trans-unit id="s6c79a38f4d6489fe">
+  <source>Failed to abort Cherry-pick</source>
+  <target>No se pudo abortar el cherry-pick</target>
+</trans-unit>
+<trans-unit id="s66284f1e93c6395b">
+  <source>Cherry-pick completed</source>
+  <target>Cherry-pick completado</target>
+</trans-unit>
+<trans-unit id="s6f8009f5aaec47dd">
+  <source>Continue Cherry-pick</source>
+  <target>Continuar cherry-pick</target>
+</trans-unit>
+<trans-unit id="s8fb0ecbd29d07f54">
+  <source>Resolve Revert Conflicts</source>
+  <target>Resolver conflictos del revert</target>
+</trans-unit>
+<trans-unit id="s098ea81c4ea24275">
+  <source>Abort Revert</source>
+  <target>Abortar revert</target>
+</trans-unit>
+<trans-unit id="sdfa9f2199db6a3be">
+  <source>Abort Revert?</source>
+  <target>¿Abortar el revert?</target>
+</trans-unit>
+<trans-unit id="sc8e0ba39930dd5ee">
+  <source>Aborted revert</source>
+  <target>Revert abortado</target>
+</trans-unit>
+<trans-unit id="sf15c27175f606d4c">
+  <source>This revert was already concluded outside the app</source>
+  <target>Este revert ya se concluyó fuera de la aplicación</target>
+</trans-unit>
+<trans-unit id="s314ffd7d31a300e7">
+  <source>Failed to abort Revert</source>
+  <target>No se pudo abortar el revert</target>
+</trans-unit>
+<trans-unit id="s71cfe63e79c2fe86">
+  <source>Revert completed</source>
+  <target>Revert completado</target>
+</trans-unit>
+<trans-unit id="s3ab8bb81fe796a0a">
+  <source>Continue Revert</source>
+  <target>Continuar revert</target>
+</trans-unit>
+<trans-unit id="sf70146c661b9d7b9">
+  <source>Resolve Stash Conflicts</source>
+  <target>Resolver conflictos del stash</target>
+</trans-unit>
+<trans-unit id="s32609bff8856cb84">
+  <source>Abort Stash</source>
+  <target>Abortar stash</target>
+</trans-unit>
+<trans-unit id="sf0f4ce34ab7c2ec1">
+  <source>Abort Stash?</source>
+  <target>¿Abortar el stash?</target>
+</trans-unit>
+<trans-unit id="s551a32cb09408bf1">
+  <source>Aborted stash</source>
+  <target>Stash abortado</target>
+</trans-unit>
+<trans-unit id="sbc5dc585181d0a01">
+  <source>This stash was already concluded outside the app</source>
+  <target>Este stash ya se concluyó fuera de la aplicación</target>
+</trans-unit>
+<trans-unit id="s89cc6ab5124261d6">
+  <source>Failed to abort Stash</source>
+  <target>No se pudo abortar el stash</target>
+</trans-unit>
+<trans-unit id="s1e0a0d83f50ab89b">
+  <source>Stash completed</source>
+  <target>Stash completado</target>
+</trans-unit>
+<trans-unit id="sdcda09c20b09b522">
+  <source>Complete</source>
+  <target>Completar</target>
+</trans-unit>
+<trans-unit id="see434186043e1238">
+  <source>Resolve Merge Conflicts</source>
+  <target>Resolver conflictos de la fusión</target>
+</trans-unit>
+<trans-unit id="s9bf06e9c19895209">
+  <source>Abort Merge</source>
+  <target>Abortar fusión</target>
+</trans-unit>
+<trans-unit id="s82de293f6456b1c2">
+  <source>Abort Merge?</source>
+  <target>¿Abortar la fusión?</target>
+</trans-unit>
+<trans-unit id="s57e1452a129c08ac">
+  <source>Aborted merge</source>
+  <target>Fusión abortada</target>
+</trans-unit>
+<trans-unit id="s34d974e3551c0520">
+  <source>This merge was already concluded outside the app</source>
+  <target>Esta fusión ya se concluyó fuera de la aplicación</target>
+</trans-unit>
+<trans-unit id="s02a27aeb52cec793">
+  <source>Failed to abort Merge</source>
+  <target>No se pudo abortar la fusión</target>
+</trans-unit>
+<trans-unit id="s59ba994f62adcf72">
+  <source>Merge completed</source>
+  <target>Fusión completada</target>
+</trans-unit>
+<trans-unit id="s1472a3483ec8e836">
+  <source>Complete Merge</source>
+  <target>Completar fusión</target>
+</trans-unit>
+<trans-unit id="sd83c820158d7fa95">
+  <source>Skip revert?</source>
+  <target>¿Omitir el revert?</target>
+</trans-unit>
+<trans-unit id="sc0d8a85523b48cb8">
+  <source>Skip cherry-pick?</source>
+  <target>¿Omitir el cherry-pick?</target>
+</trans-unit>
+<trans-unit id="s472fcee8e5078488">
+  <source>Skip Revert</source>
+  <target>Omitir revert</target>
+</trans-unit>
+<trans-unit id="s37e7f6f2cb281237">
+  <source>Skip Cherry-pick</source>
+  <target>Omitir cherry-pick</target>
+</trans-unit>
+<trans-unit id="sdcdd1aa1eb22a573">
+  <source>Skipped revert</source>
+  <target>Revert omitido</target>
+</trans-unit>
+<trans-unit id="sd5ba1b972ff43ff2">
+  <source>Skipped cherry-pick</source>
+  <target>Cherry-pick omitido</target>
+</trans-unit>
+<trans-unit id="s80713f626880f8fa">
+  <source>Failed to skip revert</source>
+  <target>No se pudo omitir el revert</target>
+</trans-unit>
+<trans-unit id="se854677e055838ad">
+  <source>Failed to skip cherry-pick</source>
+  <target>No se pudo omitir el cherry-pick</target>
+</trans-unit>
+<trans-unit id="sc770ac497effdb0b">
+  <source>No AI provider configured — click Configure AI</source>
+  <target>No hay ningún proveedor de IA configurado: haz clic en Configurar IA</target>
+</trans-unit>
+<trans-unit id="sec4d0745a882effe">
+  <source>Resolve all unresolved text conflicts with AI and stage them</source>
+  <target>Resolver con IA todos los conflictos de texto sin resolver y añadirlos al stage</target>
+</trans-unit>
+<trans-unit id="s20ff8240fd5313ae">
+  <source><x id="0" equiv-text="${this.resolvedCount}"/> of <x id="1" equiv-text="${this.totalCount}"/> file resolved</source>
+  <target><x id="0" equiv-text="${this.resolvedCount}"/> de <x id="1" equiv-text="${this.totalCount}"/> archivo resuelto</target>
+</trans-unit>
+<trans-unit id="sc2d835a82e283f51">
+  <source><x id="0" equiv-text="${this.resolvedCount}"/> of <x id="1" equiv-text="${this.totalCount}"/> files resolved</source>
+  <target><x id="0" equiv-text="${this.resolvedCount}"/> de <x id="1" equiv-text="${this.totalCount}"/> archivos resueltos</target>
+</trans-unit>
+<trans-unit id="seee6296da38663bb">
+  <source>Configure AI</source>
+  <target>Configurar IA</target>
+</trans-unit>
+<trans-unit id="s8134f39d45095951">
+  <source>Resolving conflicts with AI...</source>
+  <target>Resolviendo conflictos con IA...</target>
+</trans-unit>
+<trans-unit id="s334f927ebef62c7b">
+  <source>Resolving <x id="0" equiv-text="${this.aiBatchCurrent}"/>/<x id="1" equiv-text="${this.aiBatchTotal}"/>...</source>
+  <target>Resolviendo <x id="0" equiv-text="${this.aiBatchCurrent}"/>/<x id="1" equiv-text="${this.aiBatchTotal}"/>...</target>
+</trans-unit>
+<trans-unit id="sc8bb99446dba0ec5">
+  <source>Stop AI batch resolution</source>
+  <target>Detener la resolución por lotes con IA</target>
+</trans-unit>
+<trans-unit id="sbf6d4594588d54ed">
+  <source>Stopping...</source>
+  <target>Deteniendo...</target>
+</trans-unit>
+<trans-unit id="s81676c6c54841dc6">
+  <source>Resolve All with AI</source>
+  <target>Resolver todo con IA</target>
+</trans-unit>
+<trans-unit id="s782c221963b02ab2">
+  <source>Previous file (Alt+Up)</source>
+  <target>Archivo anterior (Alt+Up)</target>
+</trans-unit>
+<trans-unit id="sc5f211aa0fe829a8">
+  <source>← Prev</source>
+  <target>← Anterior</target>
+</trans-unit>
+<trans-unit id="s935eb2da00f2ddd9">
+  <source>Next file (Alt+Down)</source>
+  <target>Archivo siguiente (Alt+Down)</target>
+</trans-unit>
+<trans-unit id="s37cb5b4503fc7e1e">
+  <source>Next →</source>
+  <target>Siguiente →</target>
+</trans-unit>
+<trans-unit id="s05a5c1a2db22b9c0">
+  <source>Conflicted Files (<x id="0" equiv-text="${this.totalCount}"/>)</source>
+  <target>Archivos en conflicto (<x id="0" equiv-text="${this.totalCount}"/>)</target>
+</trans-unit>
+<trans-unit id="s87ea5be832304c55">
+  <source><x id="0" equiv-text="${this.detectedMergeTool}"/> detected. Configure in Settings for external editing.</source>
+  <target><x id="0" equiv-text="${this.detectedMergeTool}"/> detectado. Configúralo en Configuración para la edición externa.</target>
+</trans-unit>
+<trans-unit id="s84fcddede27b8e2a">
+  <source>External</source>
+  <target>Externa</target>
+</trans-unit>
+<trans-unit id="sccc22d2272b5caba">
+  <source>Loading conflicts...</source>
+  <target>Cargando conflictos...</target>
+</trans-unit>
+<trans-unit id="sf0dad4dd283f1ace">
+  <source>Failed to load conflicts.</source>
+  <target>No se pudieron cargar los conflictos.</target>
+</trans-unit>
+<trans-unit id="se45930ce1e5eb16e">
+  <source>No conflicts to resolve</source>
+  <target>No hay conflictos que resolver</target>
+</trans-unit>
+<trans-unit id="s2584e42103e83ab1">
+  <source>No file selected</source>
+  <target>Ningún archivo seleccionado</target>
+</trans-unit>
+<trans-unit id="s4815dba2dd6a0cab">
+  <source>Do not apply this commit; keep the picks already applied and continue with the rest</source>
+  <target>No aplicar este commit; conservar las elecciones ya aplicadas y continuar con el resto</target>
+</trans-unit>
+<trans-unit id="sea6f1c7176edfd2e">
+  <source>The conflicted files will be reverted to their committed (HEAD) state, discarding the applied stash changes in those files. Any unrelated uncommitted changes are kept, and the stash entry itself remains in the stash list.</source>
+  <target>Los archivos en conflicto se revertirán a su estado del último commit (HEAD), descartando los cambios del stash aplicados en esos archivos. Los cambios sin confirmar no relacionados se conservan, y la propia entrada de stash permanece en la lista de stashes.</target>
+</trans-unit>
+<trans-unit id="s132cf945ff1b38e9">
+  <source>The conflicted files will be reverted to their committed (HEAD) state, discarding those changes. If they did not come from a stash apply, they are not saved anywhere else — this cannot be undone.</source>
+  <target>Los archivos en conflicto se revertirán a su estado del último commit (HEAD), descartando esos cambios. Si no provienen de aplicar un stash, no están guardados en ningún otro sitio: esto no se puede deshacer.</target>
+</trans-unit>
+<trans-unit id="s53806349a6a79c9b">
+  <source>All resolved changes will be lost. This cannot be undone.</source>
+  <target>Se perderán todos los cambios resueltos. Esto no se puede deshacer.</target>
+</trans-unit>
+<trans-unit id="s0491e53d9de2e899">
+  <source>Abort</source>
+  <target>Abortar</target>
+</trans-unit>
+<trans-unit id="scad22f46199d40ae">
+  <source>Ours (Rebasing Onto)</source>
+  <target>Nuestros cambios (destino del rebase)</target>
+</trans-unit>
+<trans-unit id="s621c27ddcd69a6e7">
+  <source>Theirs (Your Commit)</source>
+  <target>Cambios suyos (tu commit)</target>
+</trans-unit>
+<trans-unit id="s82466baf94af3bbc">
+  <source>Ours (Current Branch)</source>
+  <target>Nuestros cambios (rama actual)</target>
+</trans-unit>
+<trans-unit id="s69e13afc23833820">
+  <source>Theirs (Picked Commit)</source>
+  <target>Cambios suyos (commit elegido)</target>
+</trans-unit>
+<trans-unit id="se038c9b907012b5e">
+  <source>Theirs (Revert Changes)</source>
+  <target>Cambios suyos (cambios del revert)</target>
+</trans-unit>
+<trans-unit id="s25c3609085c1dd26">
+  <source>Ours (Working Tree)</source>
+  <target>Nuestros cambios (árbol de trabajo)</target>
+</trans-unit>
+<trans-unit id="sd58570caea1599c4">
+  <source>Theirs (Stashed Changes)</source>
+  <target>Cambios suyos (cambios en el stash)</target>
+</trans-unit>
+<trans-unit id="se608d093d584734b">
+  <source>Theirs (Incoming)</source>
+  <target>Cambios suyos (entrantes)</target>
+</trans-unit>
+<trans-unit id="s061310c0538bf27e">
+  <source>Ours</source>
+  <target>Nuestros cambios</target>
+</trans-unit>
+<trans-unit id="s0bd54c693376687c">
+  <source>Theirs</source>
+  <target>Cambios suyos</target>
+</trans-unit>
+<trans-unit id="sf7a5f7a7c80c3082">
+  <source>Both</source>
+  <target>Ambos</target>
+</trans-unit>
+<trans-unit id="sa739a7980cbb46a8">
+  <source>Edited</source>
+  <target>Editado</target>
+</trans-unit>
+<trans-unit id="s09085b07b5a0de5f">
+  <source>AI</source>
+  <target>IA</target>
+</trans-unit>
+<trans-unit id="see19daefd64bb32f">
+  <source>Discard in-progress resolution?</source>
+  <target>¿Descartar la resolución en curso?</target>
+</trans-unit>
+<trans-unit id="sd1ed8b03602d078a">
+  <source>The external tool works on the file as saved on disk — your unsaved picks here will be replaced by its result.</source>
+  <target>La herramienta externa trabaja sobre el archivo tal como está guardado en disco: tus elecciones sin guardar aquí se reemplazarán por su resultado.</target>
+</trans-unit>
+<trans-unit id="sdb34e998622fac92">
+  <source>File still has conflicts</source>
+  <target>El archivo aún tiene conflictos</target>
+</trans-unit>
+<trans-unit id="sb299e402c5d59052">
+  <source>Merge tool completed</source>
+  <target>Herramienta de fusión completada</target>
+</trans-unit>
+<trans-unit id="s75f824f3de62e3b4">
+  <source>Merge tool failed</source>
+  <target>La herramienta de fusión falló</target>
+</trans-unit>
+<trans-unit id="sebd49d09c23342fe">
+  <source>Failed to launch merge tool</source>
+  <target>No se pudo iniciar la herramienta de fusión</target>
+</trans-unit>
+<trans-unit id="s91438da548c1e767">
+  <source>Discard the open edit?</source>
+  <target>¿Descartar la edición abierta?</target>
+</trans-unit>
+<trans-unit id="sbe1e0a8f7a7143ec">
+  <source>This section has an edit that was not applied — continuing discards the typed text.</source>
+  <target>Esta sección tiene una edición que no se aplicó: continuar descarta el texto escrito.</target>
+</trans-unit>
+<trans-unit id="sf225741307ab2d45">
+  <source>Keep conflict-marker-like text?</source>
+  <target>¿Conservar el texto similar a marcadores de conflicto?</target>
+</trans-unit>
+<trans-unit id="sae8a19247e5424d7">
+  <source>Your edit contains lines that look like git conflict markers. If you pasted raw conflict text, cancel and remove the marker lines; if the text is intentional it will be kept as-is.</source>
+  <target>Tu edición contiene líneas que parecen marcadores de conflicto de git. Si pegaste texto de conflicto sin procesar, cancela y elimina las líneas de marcador; si el texto es intencionado, se conservará tal cual.</target>
+</trans-unit>
+<trans-unit id="sec944dec44269065">
+  <source>Replace in-progress resolution?</source>
+  <target>¿Reemplazar la resolución en curso?</target>
+</trans-unit>
+<trans-unit id="s6e11c35309acdd3a">
+  <source>Using one whole-file version <x id="0" equiv-text="${loss}"/>. This cannot be undone.</source>
+  <target>Usar una versión completa del archivo <x id="0" equiv-text="${loss}"/>. Esto no se puede deshacer.</target>
+</trans-unit>
+<trans-unit id="s072dacbab07999db">
+  <source>replaces the picks, edits and whole-file choice currently in the output</source>
+  <target>reemplaza las elecciones, ediciones y la decisión de archivo completo que están actualmente en la salida</target>
+</trans-unit>
+<trans-unit id="s3f64e9074e825cb2">
+  <source>discards the edit that was typed but not applied</source>
+  <target>descarta la edición que se escribió pero no se aplicó</target>
+</trans-unit>
+<trans-unit id="s522dc2a500ca11cd">
+  <source>replaces the picks, edits and whole-file choice currently in the output and discards the edit that was typed but not applied</source>
+  <target>reemplaza las elecciones, ediciones y la decisión de archivo completo que están actualmente en la salida y descarta la edición que se escribió pero no se aplicó</target>
+</trans-unit>
+<trans-unit id="sc48048fb38f76674">
+  <source>Reloading re-reads the file from disk and discards your unsaved picks and edits.</source>
+  <target>Recargar vuelve a leer el archivo desde disco y descarta tus elecciones y ediciones sin guardar.</target>
+</trans-unit>
+<trans-unit id="s932504d0fb88e7bc">
+  <source>Editor is busy or no conflict file is loaded</source>
+  <target>El editor está ocupado o no hay ningún archivo en conflicto cargado</target>
+</trans-unit>
+<trans-unit id="sb9a573628e85d1ad">
+  <source>Conflict block is no longer available</source>
+  <target>El bloque de conflicto ya no está disponible</target>
+</trans-unit>
+<trans-unit id="se73d05039ef6f848">
+  <source>AI suggestion contained conflict markers — block left unresolved</source>
+  <target>La sugerencia de IA contenía marcadores de conflicto: el bloque se dejó sin resolver</target>
+</trans-unit>
+<trans-unit id="sbe4fb5e602c64bca">
+  <source>AI suggestion failed</source>
+  <target>La sugerencia de IA falló</target>
+</trans-unit>
+<trans-unit id="sf214d36546aa614f">
+  <source>Failed to get AI suggestion</source>
+  <target>No se pudo obtener la sugerencia de IA</target>
+</trans-unit>
+<trans-unit id="scf3fd460b6a6b357">
+  <source>No conflict file is loaded</source>
+  <target>No hay ningún archivo en conflicto cargado</target>
+</trans-unit>
+<trans-unit id="s03d4a67b5605e58f">
+  <source>Conflict file is still loading</source>
+  <target>El archivo en conflicto todavía se está cargando</target>
+</trans-unit>
+<trans-unit id="s939cb9b4c362194b">
+  <source>Failed to load conflict contents</source>
+  <target>No se pudo cargar el contenido del conflicto</target>
+</trans-unit>
+<trans-unit id="s70db01b74147de9a">
+  <source>One or more conflict sides could not be read</source>
+  <target>No se pudo leer uno o más lados del conflicto</target>
+</trans-unit>
+<trans-unit id="sf64f5f601ea921b5">
+  <source>Editor is busy with another operation</source>
+  <target>El editor está ocupado con otra operación</target>
+</trans-unit>
+<trans-unit id="s6a66f92ee2c79535">
+  <source>Apply or cancel the open edit before resolving with AI</source>
+  <target>Aplica o cancela la edición abierta antes de resolver con IA</target>
+</trans-unit>
+<trans-unit id="s4c478f86b4db3b57">
+  <source>Another AI operation is already in progress</source>
+  <target>Otra operación de IA ya está en curso</target>
+</trans-unit>
+<trans-unit id="s0f1e067ad280f3c6">
+  <source>Not all conflict blocks were resolved</source>
+  <target>No se resolvieron todos los bloques de conflicto</target>
+</trans-unit>
+<trans-unit id="sed3b115c9fccecc0">
+  <source>Resolved content still contains conflict markers</source>
+  <target>El contenido resuelto todavía contiene marcadores de conflicto</target>
+</trans-unit>
+<trans-unit id="sad0180de38cc4160">
+  <source>Failed to mark file as resolved</source>
+  <target>No se pudo marcar el archivo como resuelto</target>
+</trans-unit>
+<trans-unit id="se6a98a1ef9209efc">
+  <source>Failed to mark file as resolved: <x id="0" equiv-text="${result.error?.message ?? msg('Unknown error')}"/></source>
+  <target>No se pudo marcar el archivo como resuelto: <x id="0" equiv-text="${result.error?.message ?? msg('Unknown error')}"/></target>
+</trans-unit>
+<trans-unit id="s5e3f0b49bf822d40">
+  <source>The merged file could not be read — retry loading it before resolving</source>
+  <target>No se pudo leer el archivo fusionado: vuelve a cargarlo antes de resolver</target>
+</trans-unit>
+<trans-unit id="sd23cc93c0f26a9d1">
+  <source>Resolve all conflict blocks before marking the file resolved</source>
+  <target>Resuelve todos los bloques de conflicto antes de marcar el archivo como resuelto</target>
+</trans-unit>
+<trans-unit id="sa57848375c133b96">
+  <source>Apply or cancel the open edit before marking the file resolved</source>
+  <target>Aplica o cancela la edición abierta antes de marcar el archivo como resuelto</target>
+</trans-unit>
+<trans-unit id="s3f6d2df620f59029">
+  <source>Write conflict-marker-like text?</source>
+  <target>¿Escribir el texto similar a marcadores de conflicto?</target>
+</trans-unit>
+<trans-unit id="sb7eb6fa21f975518">
+  <source>The resolved content contains lines shaped like git conflict markers that are not part of either version. If a hand edit left real markers behind, cancel and remove them; if the text is intentional it will be written as-is.</source>
+  <target>El contenido resuelto contiene líneas con forma de marcadores de conflicto de git que no forman parte de ninguna de las versiones. Si una edición manual dejó marcadores reales, cancela y elimínalos; si el texto es intencionado, se escribirá tal cual.</target>
+</trans-unit>
+<trans-unit id="sbce45af0c972aafe">
+  <source>Taking this side deletes the file and stages the deletion</source>
+  <target>Usar este lado elimina el archivo y añade la eliminación al stage</target>
+</trans-unit>
+<trans-unit id="sbe80f254d2450226">
+  <source>Taking this side writes it to disk and stages the file</source>
+  <target>Usar este lado lo escribe en disco y añade el archivo al stage</target>
+</trans-unit>
+<trans-unit id="s09e8bde4ad5bc391">
+  <source>Take this whole side?</source>
+  <target>¿Usar este lado completo?</target>
+</trans-unit>
+<trans-unit id="s2bdac86d2bb58dd0">
+  <source><x id="0" equiv-text="${lead}"/>, discarding <x id="1" equiv-text="${loss}"/>. This cannot be undone.</source>
+  <target><x id="0" equiv-text="${lead}"/>, descartando <x id="1" equiv-text="${loss}"/>. Esto no se puede deshacer.</target>
+</trans-unit>
+<trans-unit id="sf2bac6e63c55103a">
+  <source>the picks, edits and whole-file choice currently in the output</source>
+  <target>las elecciones, ediciones y la decisión de archivo completo que están actualmente en la salida</target>
+</trans-unit>
+<trans-unit id="s9923df604218d3f7">
+  <source>the edit that was typed but not applied</source>
+  <target>la edición que se escribió pero no se aplicó</target>
+</trans-unit>
+<trans-unit id="s946d3b8f277ac987">
+  <source>the picks, edits and whole-file choice currently in the output and the edit that was typed but not applied</source>
+  <target>las elecciones, ediciones y la decisión de archivo completo que están actualmente en la salida y la edición que se escribió pero no se aplicó</target>
+</trans-unit>
+<trans-unit id="s12215aeb001d4407">
+  <source>Failed to resolve conflict: <x id="0" equiv-text="${result.error?.message ?? msg('Unknown error')}"/></source>
+  <target>No se pudo resolver el conflicto: <x id="0" equiv-text="${result.error?.message ?? msg('Unknown error')}"/></target>
+</trans-unit>
+<trans-unit id="s9b62698f516ac411">
+  <source>Failed to resolve conflict</source>
+  <target>No se pudo resolver el conflicto</target>
+</trans-unit>
+<trans-unit id="s2e2b2f09104b6602">
+  <source><x id="0" equiv-text="${count}"/> change from base</source>
+  <target><x id="0" equiv-text="${count}"/> cambio respecto a la base</target>
+</trans-unit>
+<trans-unit id="s72b2f12eec068011">
+  <source><x id="0" equiv-text="${count}"/> changes from base</source>
+  <target><x id="0" equiv-text="${count}"/> cambios respecto a la base</target>
+</trans-unit>
+<trans-unit id="sccb23375479ad3a3">
+  <source>Could not read this version.</source>
+  <target>No se pudo leer esta versión.</target>
+</trans-unit>
+<trans-unit id="s86990493a21b7620">
+  <source>Edit this section</source>
+  <target>Editar esta sección</target>
+</trans-unit>
+<trans-unit id="s64ef2a6c2dd1d3d1">
+  <source>Edit</source>
+  <target>Editar</target>
+</trans-unit>
+<trans-unit id="s0a2c66239bc73a30">
+  <source>Undo this resolution and reopen the conflict</source>
+  <target>Deshacer esta resolución y reabrir el conflicto</target>
+</trans-unit>
+<trans-unit id="s255857544a9d5ec0">
+  <source>Reset</source>
+  <target>Restablecer</target>
+</trans-unit>
+<trans-unit id="s68ee569d6795e5d2">
+  <source>(this resolution removed the section)</source>
+  <target>(esta resolución eliminó la sección)</target>
+</trans-unit>
+<trans-unit id="sbe3a751bf614ef52">
+  <source>(no lines on this side)</source>
+  <target>(no hay líneas en este lado)</target>
+</trans-unit>
+<trans-unit id="s6f6e7cf65cb8f473">
+  <source>Use Ours</source>
+  <target>Usar nuestros cambios</target>
+</trans-unit>
+<trans-unit id="s2dfb7a674e537649">
+  <source>Use Theirs</source>
+  <target>Usar cambios suyos</target>
+</trans-unit>
+<trans-unit id="s56fd0e506305550b">
+  <source>Use Both</source>
+  <target>Usar ambos</target>
+</trans-unit>
+<trans-unit id="s92bbd79035eafa2e">
+  <source>Write this section by hand (starts from both sides)</source>
+  <target>Escribe esta sección a mano (empieza a partir de ambos lados)</target>
+</trans-unit>
+<trans-unit id="s2f998fbf09dd1a09">
+  <source>Use AI to resolve this conflict</source>
+  <target>Usar IA para resolver este conflicto</target>
+</trans-unit>
+<trans-unit id="s41b9c4fe6b98c53b">
+  <source>AI...</source>
+  <target>IA...</target>
+</trans-unit>
+<trans-unit id="s5a95f69ca56e77fd">
+  <source>AI Suggest</source>
+  <target>Sugerir con IA</target>
+</trans-unit>
+<trans-unit id="scdc843095ff8125e">
+  <source>Generation stopped</source>
+  <target>Generación detenida</target>
+</trans-unit>
+<trans-unit id="s168285bd0ee80262">
+  <source>Resolved — this file was deleted by the resolution. Nothing further to do here.</source>
+  <target>Resuelto: la resolución eliminó este archivo. No hay nada más que hacer aquí.</target>
+</trans-unit>
+<trans-unit id="s72ddfa4e9a0f568c">
+  <source>Resolved — the chosen version was staged. Nothing further to do here.</source>
+  <target>Resuelto: la versión elegida se añadió al stage. No hay nada más que hacer aquí.</target>
+</trans-unit>
+<trans-unit id="s28b589437d002048">
+  <source>Could not read all of this file’s versions.</source>
+  <target>No se pudieron leer todas las versiones de este archivo.</target>
+</trans-unit>
+<trans-unit id="s0dcee7cb63445c5f">
+  <source>Could not read the merged file from the working directory.</source>
+  <target>No se pudo leer el archivo fusionado desde el árbol de trabajo.</target>
+</trans-unit>
+<trans-unit id="sdb1937a7438a4d02">
+  <source>This can happen for text files in a legacy (non-UTF-8) encoding or a missing version object. You can still resolve the conflict by taking one side verbatim:</source>
+  <target>Esto puede ocurrir con archivos de texto en una codificación antigua (no UTF-8) o cuando falta un objeto de versión. Aún puedes resolver el conflicto tomando un lado literalmente:</target>
+</trans-unit>
+<trans-unit id="sb0f716577ec67a77">
+  <source>Use <x id="0" equiv-text="${labels.ours}"/> (verbatim)</source>
+  <target>Usar <x id="0" equiv-text="${labels.ours}"/> (literalmente)</target>
+</trans-unit>
+<trans-unit id="sf43bc9b06b8967e5">
+  <source>Select a file to resolve</source>
+  <target>Selecciona un archivo para resolver</target>
+</trans-unit>
+<trans-unit id="s1f25e1e20469a9ea">
+  <source>deleted</source>
+  <target>eliminado</target>
+</trans-unit>
+<trans-unit id="s0a27389b6d461103">
+  <source>a symbolic link (target unreadable)</source>
+  <target>un enlace simbólico (destino ilegible)</target>
+</trans-unit>
+<trans-unit id="sa68a97884dcf91e0">
+  <source>a link → <x id="0" equiv-text="${content.trim()}"/></source>
+  <target>un enlace → <x id="0" equiv-text="${content.trim()}"/></target>
+</trans-unit>
+<trans-unit id="s39617fd30ac2d53e">
+  <source>a regular file</source>
+  <target>un archivo normal</target>
+</trans-unit>
+<trans-unit id="sd49db7f9ef2fbf0f">
+  <source>Symbolic link conflict</source>
+  <target>Conflicto de enlace simbólico</target>
+</trans-unit>
+<trans-unit id="s464a6dedc219966c">
+  <source>Binary file conflict</source>
+  <target>Conflicto de archivo binario</target>
+</trans-unit>
+<trans-unit id="s3742178a03f8bd33">
+  <source>The sides disagree about this symbolic link. Choose which version to keep.</source>
+  <target>Los lados no están de acuerdo sobre este enlace simbólico. Elige qué versión conservar.</target>
+</trans-unit>
+<trans-unit id="s9c5d386eb3c622a6">
+  <source>This file is binary and cannot be merged as text. Choose which version to keep.</source>
+  <target>Este archivo es binario y no se puede fusionar como texto. Elige qué versión conservar.</target>
+</trans-unit>
+<trans-unit id="s090fa6d3c1a4c4dd">
+  <source>Use Ours (delete file)</source>
+  <target>Usar nuestros cambios (eliminar archivo)</target>
+</trans-unit>
+<trans-unit id="s58be5d024ad6906f">
+  <source>Use Theirs (delete file)</source>
+  <target>Usar cambios suyos (eliminar archivo)</target>
+</trans-unit>
+<trans-unit id="s96965edde66b3a5b">
+  <source>Resolved — this submodule was removed by the resolution. Nothing further to do here.</source>
+  <target>Resuelto: la resolución eliminó este submódulo. No hay nada más que hacer aquí.</target>
+</trans-unit>
+<trans-unit id="s8fce854ef220b0c2">
+  <source>Resolved — the chosen commit is staged. Run</source>
+  <target>Resuelto: el commit elegido se añadió al stage. Ejecuta</target>
+</trans-unit>
+<trans-unit id="sc0f6eaa2a01bdd4d">
+  <source>to check out its files.</source>
+  <target>para descargar sus archivos.</target>
+</trans-unit>
+<trans-unit id="s32b1e1f1c5c8a18d">
+  <source>submodule removed</source>
+  <target>submódulo eliminado</target>
+</trans-unit>
+<trans-unit id="s14293d8002182f14">
+  <source>Use Ours (remove submodule)</source>
+  <target>Usar nuestros cambios (eliminar submódulo)</target>
+</trans-unit>
+<trans-unit id="s9fb9a47833cc62a6">
+  <source>Use Theirs (remove submodule)</source>
+  <target>Usar cambios suyos (eliminar submódulo)</target>
+</trans-unit>
+<trans-unit id="s034db999450d265a">
+  <source>Use Ours (<x id="0" equiv-text="${short(e.oid)}"/>)</source>
+  <target>Usar nuestros cambios (<x id="0" equiv-text="${short(e.oid)}"/>)</target>
+</trans-unit>
+<trans-unit id="sca03355ead843f64">
+  <source>Use Theirs (<x id="0" equiv-text="${short(e.oid)}"/>)</source>
+  <target>Usar cambios suyos (<x id="0" equiv-text="${short(e.oid)}"/>)</target>
+</trans-unit>
+<trans-unit id="s75d78d0539876b6c">
+  <source>Use Ours (file)</source>
+  <target>Usar nuestros cambios (archivo)</target>
+</trans-unit>
+<trans-unit id="s37c1e1099dc31242">
+  <source>Use Theirs (file)</source>
+  <target>Usar cambios suyos (archivo)</target>
+</trans-unit>
+<trans-unit id="se8199b3b36bfe975">
+  <source>Submodule conflict</source>
+  <target>Conflicto de submódulo</target>
+</trans-unit>
+<trans-unit id="scb8bc315abadec35">
+  <source>The sides disagree about this submodule. Choose which version to keep — the submodule's own files are not changed here (update the submodule afterwards to check a chosen commit out).</source>
+  <target>Los lados no están de acuerdo sobre este submódulo. Elige qué versión conservar: los archivos del propio submódulo no cambian aquí (actualiza el submódulo después para descargar el commit elegido).</target>
+</trans-unit>
+<trans-unit id="s172f8c88c8cd6383">
+  <source>Loading file contents...</source>
+  <target>Cargando el contenido del archivo...</target>
+</trans-unit>
+<trans-unit id="sa5cb15430288672f">
+  <source>Open in external merge tool</source>
+  <target>Abrir en la herramienta de fusión externa</target>
+</trans-unit>
+<trans-unit id="s08a3df4984b01343">
+  <source>Waiting for tool...</source>
+  <target>Esperando la herramienta...</target>
+</trans-unit>
+<trans-unit id="s7b585f284f01d5f8">
+  <source>External Tool</source>
+  <target>Herramienta externa</target>
+</trans-unit>
+<trans-unit id="s0d72077033c404f2">
+  <source>Reload the file from disk, discarding resolutions made here</source>
+  <target>Recargar el archivo desde disco, descartando las resoluciones hechas aquí</target>
+</trans-unit>
+<trans-unit id="sd5b6130b4937488c">
+  <source>Reload</source>
+  <target>Recargar</target>
+</trans-unit>
+<trans-unit id="seeffccf1942168c2">
+  <source>The base version could not be read</source>
+  <target>No se pudo leer la versión base</target>
+</trans-unit>
+<trans-unit id="seaa5a3f3815d707b">
+  <source>Reset to common ancestor</source>
+  <target>Restablecer al ancestro común</target>
+</trans-unit>
+<trans-unit id="s895423507f128269">
+  <source>Use Base</source>
+  <target>Usar la base</target>
+</trans-unit>
+<trans-unit id="s97e1055edc13fdb2">
+  <source>Ours deleted this file — keep it deleted</source>
+  <target>Nuestros cambios eliminaron este archivo: mantenlo eliminado</target>
+</trans-unit>
+<trans-unit id="scc958e6b3582405d">
+  <source>Use entire file from <x id="0" equiv-text="${labels.ours}"/></source>
+  <target>Usar el archivo completo de <x id="0" equiv-text="${labels.ours}"/></target>
+</trans-unit>
+<trans-unit id="sbfb2c040f80d4677">
+  <source>Theirs deleted this file — delete it</source>
+  <target>Cambios suyos eliminaron este archivo: elimínalo</target>
+</trans-unit>
+<trans-unit id="s3d55d7213c12775b">
+  <source>Use AI to resolve all remaining conflicts</source>
+  <target>Usar IA para resolver todos los conflictos restantes</target>
+</trans-unit>
+<trans-unit id="s64523750ff7dec92">
+  <source>AI Resolving...</source>
+  <target>Resolviendo con IA...</target>
+</trans-unit>
+<trans-unit id="s52753d274e44c638">
+  <source>AI Resolve All</source>
+  <target>Resolver todo con IA</target>
+</trans-unit>
+<trans-unit id="se1462a7f3e59d5de">
+  <source>Resolve the remaining <x id="0" equiv-text="${conflictCount}"/> conflict first</source>
+  <target>Resolver primero el conflicto restante (<x id="0" equiv-text="${conflictCount}"/>)</target>
+</trans-unit>
+<trans-unit id="s2c088a09b63e1a2f">
+  <source>Resolve the remaining <x id="0" equiv-text="${conflictCount}"/> conflicts first</source>
+  <target>Resolver primero los conflictos restantes (<x id="0" equiv-text="${conflictCount}"/>)</target>
+</trans-unit>
+<trans-unit id="s230cb2d7018aff7b">
+  <source>Apply or cancel the open edit first</source>
+  <target>Aplica o cancela primero la edición abierta</target>
+</trans-unit>
+<trans-unit id="s473e04b1aefc2c8b">
+  <source>Stage this file as resolved</source>
+  <target>Añadir al stage este archivo como resuelto</target>
+</trans-unit>
+<trans-unit id="sae10ae68acd745f8">
+  <source>Mark Resolved</source>
+  <target>Marcar como resuelto</target>
+</trans-unit>
+<trans-unit id="sfaac3bf6bb10bc2a">
+  <source>read failed</source>
+  <target>error de lectura</target>
+</trans-unit>
+<trans-unit id="sddb3f6ed16de8842">
+  <source>base unavailable</source>
+  <target>base no disponible</target>
+</trans-unit>
+<trans-unit id="s0c38b0e11abfda34">
+  <source>Use this version</source>
+  <target>Usar esta versión</target>
+</trans-unit>
+<trans-unit id="s5f1df6bceb64b751">
+  <source>This side deleted the file — stage the deletion</source>
+  <target>Este lado eliminó el archivo: añadir la eliminación al stage</target>
+</trans-unit>
+<trans-unit id="s625ad019db843f94">
+  <source>Use</source>
+  <target>Usar</target>
+</trans-unit>
+<trans-unit id="s79e132e7494cc0ba">
+  <source>Use (delete)</source>
+  <target>Usar (eliminar)</target>
+</trans-unit>
+<trans-unit id="s1047c26113d602f1">
+  <source>Base (Common Ancestor)</source>
+  <target>Base (ancestro común)</target>
+</trans-unit>
+<trans-unit id="sf409b95fbe70ab46">
+  <source>1 line</source>
+  <target>1 línea</target>
+</trans-unit>
+<trans-unit id="sc877e6d6f5d6541e">
+  <source><x id="0" equiv-text="${baseLineCount}"/> lines</source>
+  <target><x id="0" equiv-text="${baseLineCount}"/> líneas</target>
+</trans-unit>
+<trans-unit id="sb925a32d57a58dc6">
+  <source>load failed</source>
+  <target>error al cargar</target>
+</trans-unit>
+<trans-unit id="sffd64dc5d9d8f635">
+  <source><x id="0" equiv-text="${conflictCount}"/> conflict remaining</source>
+  <target><x id="0" equiv-text="${conflictCount}"/> conflicto restante</target>
+</trans-unit>
+<trans-unit id="se1a25ac304a1db0a">
+  <source><x id="0" equiv-text="${conflictCount}"/> conflicts remaining</source>
+  <target><x id="0" equiv-text="${conflictCount}"/> conflictos restantes</target>
+</trans-unit>
+<trans-unit id="s33fa6e9e9b13eb45">
+  <source>No conflicts</source>
+  <target>Sin conflictos</target>
+</trans-unit>
+<trans-unit id="s32c6ca376923b297">
+  <source>Rebase paused — amend the commit, then click "Resolve Conflicts" in the banner and choose Continue Rebase</source>
+  <target>Rebase en pausa — enmienda el commit y luego haz clic en «Resolver conflictos» en el banner y elige Continuar rebase</target>
+</trans-unit>
+<trans-unit id="s2e629959cca8fc8c">
+  <source>, skipped <x id="0" equiv-text="${skipped}"/> commit(s) already applied upstream</source>
+  <target>, <x id="0" equiv-text="${skipped}"/> commit(s) ya aplicado(s) upstream</target>
+</trans-unit>
+<trans-unit id="s4f10821e10883baf">
+  <source>Rebased onto <x id="0" equiv-text="${target}${skippedCommitsSuffix(skipped)}"/></source>
+  <target>Rebase sobre <x id="0" equiv-text="${target}${skippedCommitsSuffix(skipped)}"/></target>
+</trans-unit>
 </body>
 </file>
 </xliff>

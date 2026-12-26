@@ -19,6 +19,7 @@
  * markers can never round-trip into a "resolved" file.
  */
 
+import { localized, msg, str } from '@lit/localize'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
@@ -54,25 +55,48 @@ interface OutputSegment {
   fromConflict: boolean
 }
 
-/** Per-operation pane labels: during a rebase the sides are semantically
- * swapped (ours = the branch being rebased onto, theirs = your own commit). */
-const SIDE_LABELS: Record<MergeOperationType, { ours: string; theirs: string }> = {
-  merge: { ours: 'Ours (Current Branch)', theirs: 'Theirs (Incoming)' },
-  rebase: { ours: 'Ours (Rebasing Onto)', theirs: 'Theirs (Your Commit)' },
-  'cherry-pick': { ours: 'Ours (Current Branch)', theirs: 'Theirs (Picked Commit)' },
-  revert: { ours: 'Ours (Current Branch)', theirs: 'Theirs (Revert Changes)' },
-  stash: { ours: 'Ours (Working Tree)', theirs: 'Theirs (Stashed Changes)' },
+/**
+ * Per-operation pane labels: during a rebase the sides are semantically
+ * swapped (ours = the branch being rebased onto, theirs = your own commit).
+ *
+ * Resolved per call, never frozen in a module constant: the persisted locale
+ * is applied asynchronously after the first render, so a value read at module
+ * load would stay in the start-up language.
+ */
+function sideLabels(operationType: MergeOperationType): { ours: string; theirs: string } {
+  switch (operationType) {
+    case 'rebase':
+      return { ours: msg('Ours (Rebasing Onto)'), theirs: msg('Theirs (Your Commit)') }
+    case 'cherry-pick':
+      return { ours: msg('Ours (Current Branch)'), theirs: msg('Theirs (Picked Commit)') }
+    case 'revert':
+      return { ours: msg('Ours (Current Branch)'), theirs: msg('Theirs (Revert Changes)') }
+    case 'stash':
+      return { ours: msg('Ours (Working Tree)'), theirs: msg('Theirs (Stashed Changes)') }
+    default:
+      return { ours: msg('Ours (Current Branch)'), theirs: msg('Theirs (Incoming)') }
+  }
 }
 
-const ORIGIN_LABELS: Record<SegmentOrigin, string> = {
-  ours: 'Ours',
-  theirs: 'Theirs',
-  both: 'Both',
-  base: 'Base',
-  manual: 'Edited',
-  ai: 'AI',
+/** How a resolved segment was produced — the chip shown above it in the output. */
+function originLabel(origin: SegmentOrigin): string {
+  switch (origin) {
+    case 'ours':
+      return msg('Ours')
+    case 'theirs':
+      return msg('Theirs')
+    case 'both':
+      return msg('Both')
+    case 'base':
+      return msg('Base')
+    case 'manual':
+      return msg('Edited')
+    default:
+      return msg('AI')
+  }
 }
 
+@localized()
 @customElement('gn-merge-editor')
 export class GnMergeEditor extends CodeRenderMixin(LitElement) {
   static styles = [
@@ -720,7 +744,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     if (this.hasUnsavedResolutions()) {
       let proceed = false
       try {
-        proceed = await showConfirm('Discard in-progress resolution?', 'The external tool works on the file as saved on disk — your unsaved picks here will be replaced by its result.', 'warning')
+        proceed = await showConfirm(msg('Discard in-progress resolution?'), msg('The external tool works on the file as saved on disk — your unsaved picks here will be replaced by its result.'), 'warning')
       } finally {
         if (!proceed) this.launchingExternalTool = false
       }
@@ -780,9 +804,9 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         // the resolution — a green toast over "N conflicts remaining" would
         // read as success for an unfinished merge.
         if (stillConflicted) {
-          showToast('File still has conflicts', 'warning')
+          showToast(msg('File still has conflicts'), 'warning')
         } else {
-          showToast('Merge tool completed', 'success')
+          showToast(msg('Merge tool completed'), 'success')
           this.dispatchEvent(
             new CustomEvent('conflict-resolved', {
               detail: { file },
@@ -792,10 +816,10 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
           )
         }
       } else {
-        showToast(result.data?.message ?? result.error?.message ?? 'Merge tool failed', 'error')
+        showToast(result.data?.message ?? result.error?.message ?? msg('Merge tool failed'), 'error')
       }
     } catch {
-      showToast('Failed to launch merge tool', 'error')
+      showToast(msg('Failed to launch merge tool'), 'error')
     } finally {
       this.launchingExternalTool = false
       this.dispatchEvent(
@@ -1613,7 +1637,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
    */
   private async confirmDiscardOpenEdit(): Promise<boolean> {
     if (this.editingSegmentId === null) return true
-    return showConfirm('Discard the open edit?', 'This section has an edit that was not applied — continuing discards the typed text.', 'warning')
+    return showConfirm(msg('Discard the open edit?'), msg('This section has an edit that was not applied — continuing discards the typed text.'), 'warning')
   }
 
   private async startEditSegment(segment: OutputSegment): Promise<void> {
@@ -1673,8 +1697,8 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     // `=======`), so unlike the AI path this confirms instead of blocking.
     if (this.markerEchoPattern().test(this.editDraft)) {
       const proceed = await showConfirm(
-        'Keep conflict-marker-like text?',
-        'Your edit contains lines that look like git conflict markers. If you pasted raw conflict text, cancel and remove the marker lines; if the text is intentional it will be kept as-is.',
+        msg('Keep conflict-marker-like text?'),
+        msg('Your edit contains lines that look like git conflict markers. If you pasted raw conflict text, cancel and remove the marker lines; if the text is intentional it will be kept as-is.'),
         'warning',
       )
       if (!proceed) return
@@ -1753,28 +1777,30 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
 
   /**
    * Name what an overwrite destroys, in the words of the caller's operation.
-   * Both halves are needed: an open inline-edit draft is NOT in the output,
-   * so a message that only describes "work currently in the output" is
+   * All three variants are needed: an open inline-edit draft is NOT in the
+   * output, so a message that only describes "work currently in the output" is
    * silent about the typed text it discards — and when the draft is the ONLY
    * unsaved work (hasUnsavedResolutions() is true on an open draft alone,
    * which is the state after Edit-then-toolbar on a freshly loaded file) that
    * message would also enumerate picks and edits the user does not have.
+   * The "both" wording is passed whole rather than joined here because the
+   * conjunction differs per locale (and / e / y / et).
    */
-  private overwriteLossText(inOutput: string, openDraft: string): string {
-    const parts: string[] = []
-    if (this.outputHasUnsavedWork) parts.push(inOutput)
-    if (this.editingSegmentId !== null) parts.push(openDraft)
+  private overwriteLossText(inOutput: string, openDraft: string, both: string): string {
+    if (this.outputHasUnsavedWork && this.editingSegmentId !== null) return both
     // Never empty: every caller gates on hasUnsavedResolutions(), which is
     // exactly outputHasUnsavedWork || an open draft.
-    return parts.join(' and ')
+    return this.outputHasUnsavedWork ? inOutput : openDraft
   }
 
   private async confirmWholeFileOverwrite(): Promise<boolean> {
     if (!this.hasUnsavedResolutions()) return true
-    return this.confirmOverwrite(
-      'Replace in-progress resolution?',
-      `Using one whole-file version ${this.overwriteLossText('replaces the picks, edits and whole-file choice currently in the output', 'discards the edit that was typed but not applied')}. This cannot be undone.`,
+    const loss = this.overwriteLossText(
+      msg('replaces the picks, edits and whole-file choice currently in the output'),
+      msg('discards the edit that was typed but not applied'),
+      msg('replaces the picks, edits and whole-file choice currently in the output and discards the edit that was typed but not applied'),
     )
+    return this.confirmOverwrite(msg('Replace in-progress resolution?'), msg(str`Using one whole-file version ${loss}. This cannot be undone.`))
   }
 
   private async acceptWholeFile(origin: 'ours' | 'theirs' | 'base'): Promise<void> {
@@ -1848,7 +1874,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     if (this.actionsBlocked) return
     // Reload discards exactly like a file switch does — same confirm.
     if (this.hasUnsavedResolutions()) {
-      const proceed = await showConfirm('Discard in-progress resolution?', 'Reloading re-reads the file from disk and discards your unsaved picks and edits.', 'warning')
+      const proceed = await showConfirm(msg('Discard in-progress resolution?'), msg('Reloading re-reads the file from disk and discards your unsaved picks and edits.'), 'warning')
       if (!proceed) return
       // Re-check: a resolve/tool session may have started while the
       // confirm was up.
@@ -1928,11 +1954,11 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
   private async suggestSegmentWithOutcome(id: number, allowBatchLock = false): Promise<{ status: 'resolved' | 'failed' | 'cancelled'; reason?: string }> {
     const blocked = allowBatchLock ? this.actionsBlockedExcludingBatch : this.actionsBlocked
     if (!this.conflictFile || this.suggestingSegment !== null || blocked) {
-      return { status: 'failed', reason: 'Editor is busy or no conflict file is loaded' }
+      return { status: 'failed', reason: msg('Editor is busy or no conflict file is loaded') }
     }
     const segment = this.segments.find(s => s.id === id)
     if (!segment || segment.type !== 'conflict') {
-      return { status: 'failed', reason: 'Conflict block is no longer available' }
+      return { status: 'failed', reason: msg('Conflict block is no longer available') }
     }
 
     const suggestToken = ++this.aiSuggestToken
@@ -1988,7 +2014,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         // untrusted, and being overly conservative just leaves the block
         // unresolved, which is safe.
         if (this.markerEchoPattern().test(result.data.resolvedContent)) {
-          const reason = 'AI suggestion contained conflict markers — block left unresolved'
+          const reason = msg('AI suggestion contained conflict markers — block left unresolved')
           showToast(reason, 'error')
           return { status: 'failed', reason }
         }
@@ -2017,7 +2043,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         return { status: 'cancelled' }
       }
 
-      const reason = result.error?.message ?? 'AI suggestion failed'
+      const reason = result.error?.message ?? msg('AI suggestion failed')
       showToast(reason, 'error')
       return { status: 'failed', reason }
     } catch (err) {
@@ -2027,7 +2053,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         this.aiCancelledSegment = id
         return { status: 'cancelled' }
       }
-      const reason = 'Failed to get AI suggestion'
+      const reason = msg('Failed to get AI suggestion')
       showToast(reason, 'error')
       return { status: 'failed', reason }
     } finally {
@@ -2046,28 +2072,28 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
   public async resolveFileWithAiAndStage(): Promise<{ status: 'resolved' | 'skipped' | 'failed' | 'cancelled'; reason?: string }> {
     const file = this.conflictFile
     if (!this.repositoryPath || !file) {
-      return { status: 'failed', reason: 'No conflict file is loaded' }
+      return { status: 'failed', reason: msg('No conflict file is loaded') }
     }
     if (this.isBinaryConflict || this.isSubmoduleConflict || !file.ours || !file.theirs) {
       return { status: 'skipped' }
     }
     if (this.loading) {
-      return { status: 'failed', reason: 'Conflict file is still loading' }
+      return { status: 'failed', reason: msg('Conflict file is still loading') }
     }
     if (this.loadFailed) {
-      return { status: 'failed', reason: 'Failed to load conflict contents' }
+      return { status: 'failed', reason: msg('Failed to load conflict contents') }
     }
     if (this.sideReadErrors.base || this.sideReadErrors.ours || this.sideReadErrors.theirs) {
-      return { status: 'failed', reason: 'One or more conflict sides could not be read' }
+      return { status: 'failed', reason: msg('One or more conflict sides could not be read') }
     }
     if (this.actionsBlockedExcludingBatch) {
-      return { status: 'failed', reason: 'Editor is busy with another operation' }
+      return { status: 'failed', reason: msg('Editor is busy with another operation') }
     }
     if (this.editingSegmentId !== null) {
-      return { status: 'failed', reason: 'Apply or cancel the open edit before resolving with AI' }
+      return { status: 'failed', reason: msg('Apply or cancel the open edit before resolving with AI') }
     }
     if (this.suggestingAll || this.suggestingSegment !== null) {
-      return { status: 'failed', reason: 'Another AI operation is already in progress' }
+      return { status: 'failed', reason: msg('Another AI operation is already in progress') }
     }
 
     const conflictIds = this.segments.filter(s => s.type === 'conflict').map(s => s.id)
@@ -2115,17 +2141,17 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         if (modifiedByRun && this.loadEpoch === epoch) {
           await this.reloadFromDisk()
         }
-        return { status: 'failed', reason: 'Apply or cancel the open edit before resolving with AI' }
+        return { status: 'failed', reason: msg('Apply or cancel the open edit before resolving with AI') }
       }
       if (this.conflictCount > 0) {
         if (modifiedByRun && this.loadEpoch === epoch) {
           await this.reloadFromDisk()
         }
-        return { status: 'failed', reason: 'Not all conflict blocks were resolved' }
+        return { status: 'failed', reason: msg('Not all conflict blocks were resolved') }
       }
       if (this.hasOrphanConflictMarker()) {
         await this.reloadFromDisk()
-        return { status: 'failed', reason: 'Resolved content still contains conflict markers' }
+        return { status: 'failed', reason: msg('Resolved content still contains conflict markers') }
       }
 
       finishedNormally = true
@@ -2146,7 +2172,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
       if (modifiedByRun && this.loadEpoch === epoch) {
         await this.reloadFromDisk()
       }
-      return { status: 'failed', reason: 'Editor is busy with another operation' }
+      return { status: 'failed', reason: msg('Editor is busy with another operation') }
     }
 
     const committed = await this.commitResolvedFile(file, this.buildResolvedContent())
@@ -2154,7 +2180,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
       if (this.loadEpoch === epoch) {
         await this.reloadFromDisk()
       }
-      return { status: 'failed', reason: 'Failed to mark file as resolved' }
+      return { status: 'failed', reason: msg('Failed to mark file as resolved') }
     }
     return { status: 'resolved' }
   }
@@ -2224,14 +2250,14 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
       }
 
       console.error('Failed to resolve conflict:', result.error)
-      showToast(`Failed to mark file as resolved: ${result.error?.message ?? 'Unknown error'}`, 'error')
+      showToast(msg(str`Failed to mark file as resolved: ${result.error?.message ?? msg('Unknown error')}`), 'error')
       return false
     } catch (err) {
       // invokeCommand is designed not to throw, but a silent failure here
       // would strand the user with no feedback — same catch as the
       // external-tool sibling.
       console.error('Failed to resolve conflict:', err)
-      showToast('Failed to mark file as resolved', 'error')
+      showToast(msg('Failed to mark file as resolved'), 'error')
       return false
     } finally {
       // Only the call that owns the flag may clear it — a file switch resets
@@ -2257,17 +2283,17 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     // be written out (it would re-serialize markers), and a failed load has
     // no trustworthy content to write (it would truncate the file to empty).
     if (this.loadFailed) {
-      showToast('The merged file could not be read — retry loading it before resolving', 'warning')
+      showToast(msg('The merged file could not be read — retry loading it before resolving'), 'warning')
       return
     }
     if (this.conflictCount > 0) {
-      showToast('Resolve all conflict blocks before marking the file resolved', 'warning')
+      showToast(msg('Resolve all conflict blocks before marking the file resolved'), 'warning')
       return
     }
     // An open inline edit holds an unapplied draft — writing now would stage
     // the PRE-edit text while the screen shows the draft, silently losing it.
     if (this.editingSegmentId !== null) {
-      showToast('Apply or cancel the open edit before marking the file resolved', 'warning')
+      showToast(msg('Apply or cancel the open edit before marking the file resolved'), 'warning')
       return
     }
 
@@ -2281,8 +2307,8 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     // silent.
     if (this.hasOrphanConflictMarker()) {
       const proceed = await showConfirm(
-        'Write conflict-marker-like text?',
-        'The resolved content contains lines shaped like git conflict markers that are not part of either version. If a hand edit left real markers behind, cancel and remove them; if the text is intentional it will be written as-is.',
+        msg('Write conflict-marker-like text?'),
+        msg('The resolved content contains lines shaped like git conflict markers that are not part of either version. If a hand edit left real markers behind, cancel and remove them; if the text is intentional it will be written as-is.'),
         'warning',
       )
       if (!proceed) return
@@ -2334,11 +2360,13 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
       // buttons at all — "Using one whole-file version" would describe an
       // in-editor swap while hiding the on-disk consequence that is real.
       const deletesFile = side === 'ours' ? !startFile.ours : !startFile.theirs
-      const lead = deletesFile ? 'Taking this side deletes the file and stages the deletion' : 'Taking this side writes it to disk and stages the file'
-      const proceed = await this.confirmOverwrite(
-        'Take this whole side?',
-        `${lead}, discarding ${this.overwriteLossText('the picks, edits and whole-file choice currently in the output', 'the edit that was typed but not applied')}. This cannot be undone.`,
+      const lead = deletesFile ? msg('Taking this side deletes the file and stages the deletion') : msg('Taking this side writes it to disk and stages the file')
+      const loss = this.overwriteLossText(
+        msg('the picks, edits and whole-file choice currently in the output'),
+        msg('the edit that was typed but not applied'),
+        msg('the picks, edits and whole-file choice currently in the output and the edit that was typed but not applied'),
       )
+      const proceed = await this.confirmOverwrite(msg('Take this whole side?'), msg(str`${lead}, discarding ${loss}. This cannot be undone.`))
       if (!proceed) return
       // Re-check identity too: a file switch during the overwrite confirm
       // must not let this call take a side on a different file.
@@ -2409,11 +2437,11 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         )
       } else {
         console.error('Failed to resolve conflict:', result.error)
-        showToast(`Failed to resolve conflict: ${result.error?.message ?? 'Unknown error'}`, 'error')
+        showToast(msg(str`Failed to resolve conflict: ${result.error?.message ?? msg('Unknown error')}`), 'error')
       }
     } catch (err) {
       console.error('Failed to resolve conflict:', err)
-      showToast('Failed to resolve conflict', 'error')
+      showToast(msg('Failed to resolve conflict'), 'error')
     } finally {
       if (token === this.resolveToken) {
         this.resolving = false
@@ -2489,7 +2517,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
   }
 
   private formatChangeCount(count: number): string {
-    return `${count} change${count === 1 ? '' : 's'} from base`
+    return count === 1 ? msg(str`${count} change from base`) : msg(str`${count} changes from base`)
   }
 
   // ── Rendering ─────────────────────────────────────────────────────────
@@ -2499,7 +2527,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     if (this.sideReadErrors[side]) {
       return html`
         <div class="output-error">
-          <div>Could not read this version.</div>
+          <div>${msg('Could not read this version.')}</div>
         </div>
       `
     }
@@ -2560,8 +2588,8 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
       <div class="segment-editor">
         <textarea rows=${rows} .value=${this.editDraft} @input=${this.handleEditDraftInput} spellcheck="false"></textarea>
         <div class="segment-editor-actions">
-          <button class="btn" @click=${this.cancelEditSegment}>Cancel</button>
-          <button class="btn btn-primary" @click=${this.applyEditSegment} ?disabled=${this.actionsBlocked}>Apply</button>
+          <button class="btn" @click=${this.cancelEditSegment}>${msg('Cancel')}</button>
+          <button class="btn btn-primary" @click=${this.applyEditSegment} ?disabled=${this.actionsBlocked}>${msg('Apply')}</button>
         </div>
       </div>
     `
@@ -2578,16 +2606,16 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     return html`
       <div class="output-segment ${originClass}">
         <div class="segment-actions">
-          ${segment.origin && segment.fromConflict ? html`<span class="segment-origin-chip">${ORIGIN_LABELS[segment.origin]}</span>` : nothing}
-          <button class="segment-btn" @click=${() => this.startEditSegment(segment)} ?disabled=${this.actionsBlocked} title="Edit this section">Edit</button>
-          ${segment.fromConflict ? html` <button class="segment-btn" @click=${() => this.resetSegment(segment.id)} ?disabled=${this.actionsBlocked} title="Undo this resolution and reopen the conflict">Reset</button> ` : nothing}
+          ${segment.origin && segment.fromConflict ? html`<span class="segment-origin-chip">${originLabel(segment.origin)}</span>` : nothing}
+          <button class="segment-btn" @click=${() => this.startEditSegment(segment)} ?disabled=${this.actionsBlocked} title=${msg('Edit this section')}>${msg('Edit')}</button>
+          ${segment.fromConflict ? html` <button class="segment-btn" @click=${() => this.resetSegment(segment.id)} ?disabled=${this.actionsBlocked} title=${msg('Undo this resolution and reopen the conflict')}>${msg('Reset')}</button> ` : nothing}
         </div>
         ${
           segment.lines.length === 0
             ? html`
                 <div class="code-line">
                   <span class="line-number"></span>
-                  <span class="line-content segment-empty-note">(this resolution removed the section)</span>
+                  <span class="line-content segment-empty-note">${msg('(this resolution removed the section)')}</span>
                 </div>
               `
             : segment.lines.map(
@@ -2609,7 +2637,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
       return this.renderSegmentEditor()
     }
 
-    const labels = SIDE_LABELS[this.operationType] ?? SIDE_LABELS.merge
+    const labels = sideLabels(this.operationType)
     const isSuggesting = this.suggestingSegment === segment.id
     // Surface the labels git recorded (branch names, commit refs) alongside
     // the generic role — they disambiguate the sides better than roles alone.
@@ -2620,7 +2648,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     // choosing it inserts a blank line, so it must render as one.
     const renderSide = (lines: string[]) =>
       lines.length === 0
-        ? html`<div class="conflict-side-empty">(no lines on this side)</div>`
+        ? html`<div class="conflict-side-empty">${msg('(no lines on this side)')}</div>`
         : lines.map(
             line => html`
               <div class="code-line">
@@ -2633,12 +2661,12 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     return html`
       <div class="code-conflict-block">
         <div class="code-conflict-header">
-          <span>Conflict</span>
+          <span>${msg('Conflict')}</span>
           <div class="code-conflict-header-actions">
-            <button class="btn btn-ours conflict-pick-btn" @click=${() => this.resolveConflictSegment(segment.id, 'ours')} ?disabled=${this.actionsBlocked}>Use Ours</button>
-            <button class="btn btn-theirs conflict-pick-btn" @click=${() => this.resolveConflictSegment(segment.id, 'theirs')} ?disabled=${this.actionsBlocked}>Use Theirs</button>
-            <button class="btn btn-both conflict-pick-btn" @click=${() => this.resolveConflictSegment(segment.id, 'both')} ?disabled=${this.actionsBlocked}>Use Both</button>
-            <button class="btn conflict-pick-btn" @click=${() => this.startEditSegment(segment)} ?disabled=${this.actionsBlocked} title="Write this section by hand (starts from both sides)">Edit</button>
+            <button class="btn btn-ours conflict-pick-btn" @click=${() => this.resolveConflictSegment(segment.id, 'ours')} ?disabled=${this.actionsBlocked}>${msg('Use Ours')}</button>
+            <button class="btn btn-theirs conflict-pick-btn" @click=${() => this.resolveConflictSegment(segment.id, 'theirs')} ?disabled=${this.actionsBlocked}>${msg('Use Theirs')}</button>
+            <button class="btn btn-both conflict-pick-btn" @click=${() => this.resolveConflictSegment(segment.id, 'both')} ?disabled=${this.actionsBlocked}>${msg('Use Both')}</button>
+            <button class="btn conflict-pick-btn" @click=${() => this.startEditSegment(segment)} ?disabled=${this.actionsBlocked} title=${msg('Write this section by hand (starts from both sides)')}>${msg('Edit')}</button>
             ${
               this.aiAvailable || this.aiBlockedReason
                 ? html`
@@ -2646,14 +2674,14 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
                       class="btn btn-ai conflict-pick-btn"
                       @click=${() => this.handleSuggestSegment(segment.id)}
                       ?disabled=${!this.aiAvailable || this.suggestingSegment !== null || this.suggestingAll || this.actionsBlocked}
-                      title=${this.aiBlockedReason || 'Use AI to resolve this conflict'}
+                      title=${this.aiBlockedReason || msg('Use AI to resolve this conflict')}
                     >
-                      ${isSuggesting ? 'AI...' : 'AI Suggest'}
+                      ${isSuggesting ? msg('AI...') : msg('AI Suggest')}
                     </button>
                   `
                 : nothing
             }
-            ${isSuggesting ? html`<button class="btn btn-stop conflict-pick-btn" type="button" data-testid="ai-conflict-stop-btn" @click=${this.handleStopAiSuggestion}>Stop</button>` : nothing}
+            ${isSuggesting ? html`<button class="btn btn-stop conflict-pick-btn" type="button" data-testid="ai-conflict-stop-btn" @click=${this.handleStopAiSuggestion}>${msg('Stop')}</button>` : nothing}
           </div>
         </div>
         ${isSuggesting && this.aiStreamBuffer ? html`<pre class="ai-stream-preview" data-testid="ai-conflict-stream-preview">${this.aiStreamBuffer}</pre>` : nothing}
@@ -2662,7 +2690,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
             ? html`
                 ${this.aiStreamBuffer ? html`<pre class="ai-stream-preview" data-testid="ai-conflict-stream-preview">${this.aiStreamBuffer}</pre>` : nothing}
                 <div class="ai-stopped-banner" role="status" data-testid="ai-conflict-stopped">
-                  <span>Generation stopped</span>
+                  <span>${msg('Generation stopped')}</span>
                   <button
                     class="btn conflict-pick-btn"
                     type="button"
@@ -2670,7 +2698,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
                     @click=${() => this.handleSuggestSegment(segment.id)}
                     ?disabled=${!this.aiAvailable || this.suggestingSegment !== null || this.suggestingAll || this.actionsBlocked}
                   >
-                    Retry
+                    ${msg('Retry')}
                   </button>
                 </div>
               `
@@ -2695,24 +2723,24 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     if (this.resolvedAsDeleted) {
       // Terminal success state — deliberately NOT the error state: a
       // Retry/verbatim escape hatch here would resurrect the deletion.
-      return html` <div class="loading">Resolved — this file was deleted by the resolution. Nothing further to do here.</div> `
+      return html` <div class="loading">${msg('Resolved — this file was deleted by the resolution. Nothing further to do here.')}</div> `
     }
     if (this.resolvedInPlace) {
       // A verbatim take from the side-read-failure state succeeded — show
       // the terminal notice, NOT the error state, whose Retry would loop on
       // the same undecodable blob and whose verbatim buttons would error
       // "No conflict found" on the already-resolved file.
-      return html` <div class="loading">Resolved — the chosen version was staged. Nothing further to do here.</div> `
+      return html` <div class="loading">${msg('Resolved — the chosen version was staged. Nothing further to do here.')}</div> `
     }
     if (this.loadFailed) {
       // Say what actually failed — blaming the working-directory file when
       // only a side blob was unreadable would be wrong and alarming.
       const sideFailed = this.sideReadErrors.base || this.sideReadErrors.ours || this.sideReadErrors.theirs
-      const labels = SIDE_LABELS[this.operationType] ?? SIDE_LABELS.merge
+      const labels = sideLabels(this.operationType)
       return html`
         <div class="output-error">
-          <div>${sideFailed ? 'Could not read all of this file’s versions.' : 'Could not read the merged file from the working directory.'}</div>
-          <button class="btn btn-primary" @click=${this.handleReload} ?disabled=${this.actionsBlocked}>Retry</button>
+          <div>${sideFailed ? msg('Could not read all of this file’s versions.') : msg('Could not read the merged file from the working directory.')}</div>
+          <button class="btn btn-primary" @click=${this.handleReload} ?disabled=${this.actionsBlocked}>${msg('Retry')}</button>
           ${
             // Take-side writes one side's blob verbatim — it never touches the
             // BASE blob or the workdir text, so each side is offerable
@@ -2721,10 +2749,10 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
             // user with only Retry and Abort).
             (this.conflictFile?.ours && !this.sideReadErrors.ours) || (this.conflictFile?.theirs && !this.sideReadErrors.theirs)
               ? html`
-                  <div>This can happen for text files in a legacy (non-UTF-8) encoding or a missing version object. You can still resolve the conflict by taking one side verbatim:</div>
+                  <div>${msg('This can happen for text files in a legacy (non-UTF-8) encoding or a missing version object. You can still resolve the conflict by taking one side verbatim:')}</div>
                   <div>
-                    ${this.conflictFile?.ours && !this.sideReadErrors.ours ? html`<button class="btn btn-ours" @click=${() => this.handleTakeSide('ours')} ?disabled=${this.actionsBlocked}>Use ${labels.ours} (verbatim)</button>` : nothing}
-                    ${this.conflictFile?.theirs && !this.sideReadErrors.theirs ? html`<button class="btn btn-theirs" @click=${() => this.handleTakeSide('theirs')} ?disabled=${this.actionsBlocked}>Use ${labels.theirs} (verbatim)</button>` : nothing}
+                    ${this.conflictFile?.ours && !this.sideReadErrors.ours ? html`<button class="btn btn-ours" @click=${() => this.handleTakeSide('ours')} ?disabled=${this.actionsBlocked}>${msg(str`Use ${labels.ours} (verbatim)`)}</button>` : nothing}
+                    ${this.conflictFile?.theirs && !this.sideReadErrors.theirs ? html`<button class="btn btn-theirs" @click=${() => this.handleTakeSide('theirs')} ?disabled=${this.actionsBlocked}>${msg(str`Use ${labels.theirs} (verbatim)`)}</button>` : nothing}
                   </div>
                 `
               : nothing
@@ -2750,31 +2778,31 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
 
   private renderBinaryConflict(): ReturnType<typeof html> {
     if (!this.conflictFile) {
-      return html`<div class="empty">Select a file to resolve</div>`
+      return html`<div class="empty">${msg('Select a file to resolve')}</div>`
     }
     // Same terminal notice as the text path — without it, a binary
     // deletion take on the last file leaves the "Choose which version to
     // keep" prompt on screen with both buttons dead forever.
     if (this.resolvedAsDeleted) {
-      return html` <div class="loading">Resolved — this file was deleted by the resolution. Nothing further to do here.</div> `
+      return html` <div class="loading">${msg('Resolved — this file was deleted by the resolution. Nothing further to do here.')}</div> `
     }
     if (this.resolvedInPlace) {
-      return html` <div class="loading">Resolved — the chosen version was staged. Nothing further to do here.</div> `
+      return html` <div class="loading">${msg('Resolved — the chosen version was staged. Nothing further to do here.')}</div> `
     }
 
     const oursDeleted = !this.conflictFile.ours
     const theirsDeleted = !this.conflictFile.theirs
     const isLink = this.isSymlinkConflict
-    const labels = SIDE_LABELS[this.operationType] ?? SIDE_LABELS.merge
+    const labels = sideLabels(this.operationType)
 
     // For a link side the blob IS its target path (tiny text) — showing it
     // turns a blind "Use Ours/Theirs" guess into an informed choice.
     const sideDetail = (entry: ConflictFile['ours'], content: string, readFailed: boolean): string => {
-      if (!entry) return 'deleted'
+      if (!entry) return msg('deleted')
       if (entry.mode === 0o120000) {
-        return readFailed ? 'a symbolic link (target unreadable)' : `a link → ${content.trim()}`
+        return readFailed ? msg('a symbolic link (target unreadable)') : msg(str`a link → ${content.trim()}`)
       }
-      return 'a regular file'
+      return msg('a regular file')
     }
 
     return html`
@@ -2783,10 +2811,10 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
       </div>
       <div class="empty" style="flex-direction: column; gap: var(--spacing-md);">
         <div>
-          <strong>${isLink ? 'Symbolic link conflict' : 'Binary file conflict'}</strong>
+          <strong>${isLink ? msg('Symbolic link conflict') : msg('Binary file conflict')}</strong>
         </div>
         <div style="font-style: normal; text-align: center; max-width: 420px;">
-          ${isLink ? 'The sides disagree about this symbolic link. Choose which version to keep.' : 'This file is binary and cannot be merged as text. Choose which version to keep.'}
+          ${isLink ? msg('The sides disagree about this symbolic link. Choose which version to keep.') : msg('This file is binary and cannot be merged as text. Choose which version to keep.')}
         </div>
         ${
           isLink
@@ -2797,8 +2825,8 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
             : nothing
         }
         <div class="toolbar-actions">
-          <button class="btn btn-ours" @click=${() => this.handleTakeSide('ours')} ?disabled=${this.actionsBlocked}>${oursDeleted ? 'Use Ours (delete file)' : 'Use Ours'}</button>
-          <button class="btn btn-theirs" @click=${() => this.handleTakeSide('theirs')} ?disabled=${this.actionsBlocked}>${theirsDeleted ? 'Use Theirs (delete file)' : 'Use Theirs'}</button>
+          <button class="btn btn-ours" @click=${() => this.handleTakeSide('ours')} ?disabled=${this.actionsBlocked}>${oursDeleted ? msg('Use Ours (delete file)') : msg('Use Ours')}</button>
+          <button class="btn btn-theirs" @click=${() => this.handleTakeSide('theirs')} ?disabled=${this.actionsBlocked}>${theirsDeleted ? msg('Use Theirs (delete file)') : msg('Use Theirs')}</button>
         </div>
       </div>
     `
@@ -2806,31 +2834,39 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
 
   private renderSubmoduleConflict(): ReturnType<typeof html> {
     if (!this.conflictFile) {
-      return html`<div class="empty">Select a file to resolve</div>`
+      return html`<div class="empty">${msg('Select a file to resolve')}</div>`
     }
     // Same terminal notice as the binary path — a pointer-removal take on
     // the last file must not leave dead chooser buttons on screen.
     if (this.resolvedAsDeleted) {
-      return html` <div class="loading">Resolved — this submodule was removed by the resolution. Nothing further to do here.</div> `
+      return html` <div class="loading">${msg('Resolved — this submodule was removed by the resolution. Nothing further to do here.')}</div> `
     }
     if (this.resolvedInPlace) {
       // A submodule pointer is staged, but its worktree files are NOT
       // checked out here — telling the user "nothing further to do" would
       // contradict the pre-resolution guidance and leave them confused by a
       // still-changed submodule path in the status pane.
-      return html` <div class="loading">Resolved — the chosen commit is staged. Run <code>git submodule update</code> to check out its files.</div> `
+      // The sentence is split around the <code> element so the command keeps
+      // its markup; the two halves stay adjacent in every shipped locale.
+      return html` <div class="loading">${msg('Resolved — the chosen commit is staged. Run')} <code>git submodule update</code> ${msg('to check out its files.')}</div> `
     }
 
     const ours = this.conflictFile.ours
     const theirs = this.conflictFile.theirs
-    const labels = SIDE_LABELS[this.operationType] ?? SIDE_LABELS.merge
+    const labels = sideLabels(this.operationType)
     const short = (oid?: string): string => (oid ? oid.slice(0, 7) : '')
     // A submodule↔file TYPE conflict routes here too (any side being a
     // gitlink does) — the non-gitlink side's OID is a BLOB, and formatting
     // it like a commit pointer would mislead.
     const isLinkSide = (e: typeof ours): boolean => e?.mode === 0o160000
-    const sideDesc = (e: typeof ours): ReturnType<typeof html> | string => (!e ? 'submodule removed' : isLinkSide(e) ? html`commit <code>${short(e.oid)}</code>` : 'a regular file')
-    const buttonLabel = (e: typeof ours, name: string): string => (!e ? `Use ${name} (remove submodule)` : isLinkSide(e) ? `Use ${name} (${short(e.oid)})` : `Use ${name} (file)`)
+    const sideDesc = (e: typeof ours): ReturnType<typeof html> | string => (!e ? msg('submodule removed') : isLinkSide(e) ? html`commit <code>${short(e.oid)}</code>` : msg('a regular file'))
+    // "commit" is the same word in every shipped locale, so only the frame
+    // around the short OID is translated.
+    const buttonLabel = (e: typeof ours, side: 'ours' | 'theirs'): string => {
+      if (!e) return side === 'ours' ? msg('Use Ours (remove submodule)') : msg('Use Theirs (remove submodule)')
+      if (isLinkSide(e)) return side === 'ours' ? msg(str`Use Ours (${short(e.oid)})`) : msg(str`Use Theirs (${short(e.oid)})`)
+      return side === 'ours' ? msg('Use Ours (file)') : msg('Use Theirs (file)')
+    }
 
     return html`
       <div class="toolbar">
@@ -2838,18 +2874,18 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
       </div>
       <div class="empty" style="flex-direction: column; gap: var(--spacing-md);">
         <div>
-          <strong>Submodule conflict</strong>
+          <strong>${msg('Submodule conflict')}</strong>
         </div>
         <div style="font-style: normal; text-align: center; max-width: 420px;">
-          The sides disagree about this submodule. Choose which version to keep — the submodule's own files are not changed here (update the submodule afterwards to check a chosen commit out).
+          ${msg("The sides disagree about this submodule. Choose which version to keep — the submodule's own files are not changed here (update the submodule afterwards to check a chosen commit out).")}
         </div>
         <div style="font-style: normal; text-align: center; max-width: 420px;">
           ${labels.ours}: ${sideDesc(ours)}<br />
           ${labels.theirs}: ${sideDesc(theirs)}
         </div>
         <div class="toolbar-actions">
-          <button class="btn btn-ours" @click=${() => this.handleTakeSide('ours')} ?disabled=${this.actionsBlocked}>${buttonLabel(ours, 'Ours')}</button>
-          <button class="btn btn-theirs" @click=${() => this.handleTakeSide('theirs')} ?disabled=${this.actionsBlocked}>${buttonLabel(theirs, 'Theirs')}</button>
+          <button class="btn btn-ours" @click=${() => this.handleTakeSide('ours')} ?disabled=${this.actionsBlocked}>${buttonLabel(ours, 'ours')}</button>
+          <button class="btn btn-theirs" @click=${() => this.handleTakeSide('theirs')} ?disabled=${this.actionsBlocked}>${buttonLabel(theirs, 'theirs')}</button>
         </div>
       </div>
     `
@@ -2857,11 +2893,11 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
 
   render() {
     if (!this.conflictFile) {
-      return html`<div class="empty">Select a file to resolve</div>`
+      return html`<div class="empty">${msg('Select a file to resolve')}</div>`
     }
 
     if (this.loading) {
-      return html`<div class="loading">Loading file contents...</div>`
+      return html`<div class="loading">${msg('Loading file contents...')}</div>`
     }
 
     // Submodule conflicts have no content at all (commit pointers, not
@@ -2876,8 +2912,9 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
       return this.renderBinaryConflict()
     }
 
-    const labels = SIDE_LABELS[this.operationType] ?? SIDE_LABELS.merge
+    const labels = sideLabels(this.operationType)
     const conflictCount = this.conflictCount
+    const baseLineCount = this.getLineCount(this.baseContent)
 
     return html`
       <div class="toolbar">
@@ -2885,31 +2922,31 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         <div class="toolbar-actions">
           ${
             this.hasMergeTool
-              ? html` <button class="btn" @click=${this.handleOpenExternalMergeTool} ?disabled=${this.actionsBlocked} title="Open in external merge tool">${this.launchingExternalTool ? 'Waiting for tool...' : 'External Tool'}</button> `
+              ? html` <button class="btn" @click=${this.handleOpenExternalMergeTool} ?disabled=${this.actionsBlocked} title=${msg('Open in external merge tool')}>${this.launchingExternalTool ? msg('Waiting for tool...') : msg('External Tool')}</button> `
               : nothing
           }
-          <button class="btn" @click=${this.handleReload} ?disabled=${this.actionsBlocked} title="Reload the file from disk, discarding resolutions made here">Reload</button>
+          <button class="btn" @click=${this.handleReload} ?disabled=${this.actionsBlocked} title=${msg('Reload the file from disk, discarding resolutions made here')}>${msg('Reload')}</button>
           ${
             this.conflictFile.ancestor
               ? html`<button
                   class="btn"
                   @click=${this.handleAcceptBase}
                   ?disabled=${this.loadFailed || this.actionsBlocked || this.sideReadErrors.base}
-                  title=${this.sideReadErrors.base ? 'The base version could not be read' : 'Reset to common ancestor'}
+                  title=${this.sideReadErrors.base ? msg('The base version could not be read') : msg('Reset to common ancestor')}
                 >
-                  Use Base
+                  ${msg('Use Base')}
                 </button>`
               : nothing
           }
           ${
             this.conflictFile && !this.conflictFile.ours
-              ? html`<button class="btn btn-ours" @click=${() => this.handleTakeSide('ours')} ?disabled=${this.actionsBlocked} title="Ours deleted this file — keep it deleted">Use Ours (delete file)</button>`
-              : html`<button class="btn btn-ours" @click=${this.handleAcceptOurs} ?disabled=${this.loadFailed || this.actionsBlocked} title="Use entire file from ${labels.ours}">Use Ours</button>`
+              ? html`<button class="btn btn-ours" @click=${() => this.handleTakeSide('ours')} ?disabled=${this.actionsBlocked} title=${msg('Ours deleted this file — keep it deleted')}>${msg('Use Ours (delete file)')}</button>`
+              : html`<button class="btn btn-ours" @click=${this.handleAcceptOurs} ?disabled=${this.loadFailed || this.actionsBlocked} title=${msg(str`Use entire file from ${labels.ours}`)}>${msg('Use Ours')}</button>`
           }
           ${
             this.conflictFile && !this.conflictFile.theirs
-              ? html`<button class="btn btn-theirs" @click=${() => this.handleTakeSide('theirs')} ?disabled=${this.actionsBlocked} title="Theirs deleted this file — delete it">Use Theirs (delete file)</button>`
-              : html`<button class="btn btn-theirs" @click=${this.handleAcceptTheirs} ?disabled=${this.loadFailed || this.actionsBlocked} title="Use entire file from ${labels.theirs}">Use Theirs</button>`
+              ? html`<button class="btn btn-theirs" @click=${() => this.handleTakeSide('theirs')} ?disabled=${this.actionsBlocked} title=${msg('Theirs deleted this file — delete it')}>${msg('Use Theirs (delete file)')}</button>`
+              : html`<button class="btn btn-theirs" @click=${this.handleAcceptTheirs} ?disabled=${this.loadFailed || this.actionsBlocked} title=${msg(str`Use entire file from ${labels.theirs}`)}>${msg('Use Theirs')}</button>`
           }
           ${
             (this.aiAvailable || this.aiBlockedReason) && conflictCount > 0
@@ -2918,21 +2955,27 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
                     class="btn btn-ai"
                     @click=${this.handleAiResolveAll}
                     ?disabled=${!this.aiAvailable || this.suggestingAll || this.suggestingSegment !== null || this.actionsBlocked}
-                    title=${this.aiBlockedReason || 'Use AI to resolve all remaining conflicts'}
+                    title=${this.aiBlockedReason || msg('Use AI to resolve all remaining conflicts')}
                   >
-                    ${this.suggestingAll ? 'AI Resolving...' : 'AI Resolve All'}
+                    ${this.suggestingAll ? msg('AI Resolving...') : msg('AI Resolve All')}
                   </button>
                 `
               : nothing
           }
-          ${this.suggestingAll ? html`<button class="btn btn-stop" type="button" data-testid="ai-resolve-all-stop-btn" @click=${this.handleStopAiSuggestion}>Stop</button>` : nothing}
+          ${this.suggestingAll ? html`<button class="btn btn-stop" type="button" data-testid="ai-resolve-all-stop-btn" @click=${this.handleStopAiSuggestion}>${msg('Stop')}</button>` : nothing}
           <button
             class="btn btn-primary"
             @click=${this.handleMarkResolved}
             ?disabled=${conflictCount > 0 || this.loadFailed || this.editingSegmentId !== null || this.actionsBlocked}
-            title=${conflictCount > 0 ? `Resolve the remaining ${conflictCount} conflict${conflictCount === 1 ? '' : 's'} first` : this.editingSegmentId !== null ? 'Apply or cancel the open edit first' : 'Stage this file as resolved'}
+            title=${conflictCount > 0
+              ? conflictCount === 1
+                ? msg(str`Resolve the remaining ${conflictCount} conflict first`)
+                : msg(str`Resolve the remaining ${conflictCount} conflicts first`)
+              : this.editingSegmentId !== null
+                ? msg('Apply or cancel the open edit first')
+                : msg('Stage this file as resolved')}
           >
-            Mark Resolved
+            ${msg('Mark Resolved')}
           </button>
         </div>
       </div>
@@ -2942,14 +2985,14 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
           <div class="editor-panel">
             <div class="panel-header ours">
               ${labels.ours}
-              <span class="panel-stats"> ${this.sideReadErrors.ours ? 'read failed' : this.sideReadErrors.base ? 'base unavailable' : this.formatChangeCount(this.getChangeCount('ours'))} </span>
+              <span class="panel-stats"> ${this.sideReadErrors.ours ? msg('read failed') : this.sideReadErrors.base ? msg('base unavailable') : this.formatChangeCount(this.getChangeCount('ours'))} </span>
               <button
                 class="panel-header-btn"
                 @click=${this.conflictFile.ours ? this.handleAcceptOurs : () => this.handleTakeSide('ours')}
                 ?disabled=${this.actionsBlocked || (this.conflictFile.ours ? this.loadFailed : false)}
-                title=${this.conflictFile.ours ? 'Use this version' : 'This side deleted the file — stage the deletion'}
+                title=${this.conflictFile.ours ? msg('Use this version') : msg('This side deleted the file — stage the deletion')}
               >
-                ${this.conflictFile.ours ? 'Use' : 'Use (delete)'}
+                ${this.conflictFile.ours ? msg('Use') : msg('Use (delete)')}
               </button>
             </div>
             <div class="panel-content readonly" id="panel-ours" @scroll=${this.handleSourceScroll}>${this.renderAlignedPane('ours')}</div>
@@ -2957,8 +3000,8 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
 
           <div class="editor-panel">
             <div class="panel-header base">
-              Base (Common Ancestor)
-              <span class="panel-stats"> ${this.sideReadErrors.base ? 'read failed' : `${this.getLineCount(this.baseContent)} lines`} </span>
+              ${msg('Base (Common Ancestor)')}
+              <span class="panel-stats"> ${this.sideReadErrors.base ? msg('read failed') : baseLineCount === 1 ? msg('1 line') : msg(str`${baseLineCount} lines`)} </span>
             </div>
             <div class="panel-content readonly" id="panel-base" @scroll=${this.handleSourceScroll}>${this.renderAlignedPane('base')}</div>
           </div>
@@ -2966,14 +3009,14 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
           <div class="editor-panel">
             <div class="panel-header theirs">
               ${labels.theirs}
-              <span class="panel-stats"> ${this.sideReadErrors.theirs ? 'read failed' : this.sideReadErrors.base ? 'base unavailable' : this.formatChangeCount(this.getChangeCount('theirs'))} </span>
+              <span class="panel-stats"> ${this.sideReadErrors.theirs ? msg('read failed') : this.sideReadErrors.base ? msg('base unavailable') : this.formatChangeCount(this.getChangeCount('theirs'))} </span>
               <button
                 class="panel-header-btn"
                 @click=${this.conflictFile.theirs ? this.handleAcceptTheirs : () => this.handleTakeSide('theirs')}
                 ?disabled=${this.actionsBlocked || (this.conflictFile.theirs ? this.loadFailed : false)}
-                title=${this.conflictFile.theirs ? 'Use this version' : 'This side deleted the file — stage the deletion'}
+                title=${this.conflictFile.theirs ? msg('Use this version') : msg('This side deleted the file — stage the deletion')}
               >
-                ${this.conflictFile.theirs ? 'Use' : 'Use (delete)'}
+                ${this.conflictFile.theirs ? msg('Use') : msg('Use (delete)')}
               </button>
             </div>
             <div class="panel-content readonly" id="panel-theirs" @scroll=${this.handleSourceScroll}>${this.renderAlignedPane('theirs')}</div>
@@ -2982,13 +3025,13 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
 
         <div class="output-panel">
           <div class="panel-header output">
-            Output
+            ${msg('Output')}
             ${
               this.loadFailed
-                ? html`<span class="conflict-count">load failed</span>`
+                ? html`<span class="conflict-count">${msg('load failed')}</span>`
                 : conflictCount > 0
-                  ? html`<span class="conflict-count">${conflictCount} conflict${conflictCount === 1 ? '' : 's'} remaining</span>`
-                  : html`<span class="conflict-count">No conflicts</span>`
+                  ? html`<span class="conflict-count">${conflictCount === 1 ? msg(str`${conflictCount} conflict remaining`) : msg(str`${conflictCount} conflicts remaining`)}</span>`
+                  : html`<span class="conflict-count">${msg('No conflicts')}</span>`
             }
           </div>
           <div class="panel-content" id="panel-output" @scroll=${this.handleOutputScroll}>${this.renderOutput()}</div>

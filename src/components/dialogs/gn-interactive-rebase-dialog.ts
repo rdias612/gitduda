@@ -12,7 +12,7 @@ import { clampCommitSubjectLimit, settingsStore } from '../../stores/settings.st
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import './gn-modal.ts'
 import type { RebaseAction, RebaseCommit } from '../../types/git.types.ts'
-import { REBASE_PAUSED_MESSAGE } from '../../utils/rebase-messages.ts'
+import { rebasePausedMessage } from '../../utils/rebase-messages.ts'
 import { RefLockController, releaseRefOp, tryAcquireRefOp } from '../../utils/ref-lock.ts'
 import type { GnModal } from './gn-modal.ts'
 
@@ -1283,7 +1283,7 @@ export class GnInteractiveRebaseDialog extends LitElement {
             // "Continue" — so following the old text literally left Abort as
             // the most obvious button, which discards the rebase this message
             // exists to protect.
-            REBASE_PAUSED_MESSAGE,
+            rebasePausedMessage(),
             'warning',
             8000,
           )
