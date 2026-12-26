@@ -25,6 +25,7 @@ export interface AiExplanation {
 
 export interface AiExplainTokenEvent {
   targetId: string
+  operationId?: string
   token: string
   done: boolean
 }
@@ -116,7 +117,14 @@ export async function explainGitTarget(path: string, targetType: ExplainTargetTy
  * Stream an AI explanation for a git target, emitting `ai-explain-token` events
  * and resolving with the final structured `AiExplanation`.
  */
-export async function explainGitTargetStream(path: string, targetType: ExplainTargetType, targetId: string, baseRef?: string): Promise<CommandResult<AiExplanation>> {
+export async function explainGitTargetStream(
+  path: string,
+  targetType: ExplainTargetType,
+  targetId: string,
+  baseRef?: string,
+  filePath?: string,
+  operationId?: string,
+): Promise<CommandResult<AiExplanation>> {
   const blocked = await guardAiRequest<AiExplanation>()
   if (blocked) return blocked
   return invokeCommand<AiExplanation>('explain_git_target_stream', {
@@ -124,6 +132,8 @@ export async function explainGitTargetStream(path: string, targetType: ExplainTa
     targetType,
     targetId,
     baseRef: baseRef ?? null,
+    filePath: filePath ?? null,
+    operationId: operationId ?? null,
   })
 }
 

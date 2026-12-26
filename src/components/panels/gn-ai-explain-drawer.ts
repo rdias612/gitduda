@@ -9,9 +9,9 @@
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
-import { explainGitTarget, explainGitTargetStream, type AiExplainTokenEvent, type AiExplanation, type ExplainTargetType } from '../../services/ai-explain.service.ts'
+import { explainGitTargetStream, type AiExplainTokenEvent, type AiExplanation, type ExplainTargetType } from '../../services/ai-explain.service.ts'
 import { showToast } from '../../services/notification.service.ts'
-import { listenToEvent, safeUnlisten } from '../../services/tauri-api.ts'
+import { invokeCommand, listenToEvent, safeUnlisten } from '../../services/tauri-api.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 
 @customElement('gn-ai-explain-drawer')
@@ -125,6 +125,16 @@ export class GnAiExplainDrawer extends LitElement {
         height: 12px;
       }
 
+      .action-btn.stop-btn {
+        border-color: var(--color-error);
+        color: var(--color-error);
+      }
+
+      .action-btn.stop-btn:hover:not(:disabled) {
+        background: var(--color-error-bg);
+        color: var(--color-error);
+      }
+
       .loading-row {
         display: flex;
         align-items: center;
@@ -173,6 +183,19 @@ export class GnAiExplainDrawer extends LitElement {
         border: 1px solid var(--color-error);
         border-radius: var(--radius-sm);
         color: var(--color-error);
+        font-size: var(--font-size-xs);
+      }
+
+      .stopped-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--spacing-sm);
+        padding: var(--spacing-xs) var(--spacing-sm);
+        background: var(--color-warning-bg, rgba(234, 179, 8, 0.12));
+        border: 1px solid var(--color-warning, #ca8a04);
+        border-radius: var(--radius-sm);
+        color: var(--color-warning, #ca8a04);
         font-size: var(--font-size-xs);
       }
 
@@ -227,8 +250,10 @@ export class GnAiExplainDrawer extends LitElement {
   @state() private error: string | null = null
   @state() private explanation: AiExplanation | null = null
   @state() private streamBuffer = ''
+  @state() private cancelled = false
 
   private unlistenStream: UnlistenFn | null = null
+  private activeOperationId: string | null = null
   private requestGeneration = 0
   private lastLoadedKey = ''
   private attemptedKey = ''
@@ -239,8 +264,30 @@ export class GnAiExplainDrawer extends LitElement {
 
   disconnectedCallback(): void {
     super.disconnectedCallback()
+    this.cancelActiveOperation()
     safeUnlisten(this.unlistenStream)
     this.unlistenStream = null
+  }
+
+  private createOperationId(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID()
+    }
+    return `explain-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  }
+
+  private cancelActiveOperation(): void {
+    const opId = this.activeOperationId
+    if (!opId) return
+    this.activeOperationId = null
+    void invokeCommand<boolean>('cancel_operation', { operationId: opId }).catch((err: unknown) => {
+      console.debug('[gn-ai-explain-drawer] cancel_operation failed', err)
+    })
+  }
+
+  private isCancelledMessage(message: string | undefined): boolean {
+    if (!message) return false
+    return message.toLowerCase().includes('cancelled by user')
   }
 
   private async ensureStreamListener(): Promise<void> {
@@ -249,6 +296,11 @@ export class GnAiExplainDrawer extends LitElement {
     try {
       this.unlistenStream = await listenToEvent<AiExplainTokenEvent>('ai-explain-token', payload => {
         if (!payload || payload.targetId !== this.targetId) return
+        if (payload.operationId) {
+          if (!this.activeOperationId || payload.operationId !== this.activeOperationId) return
+        } else if (!this.loading) {
+          return
+        }
         if (!payload.done && payload.token) {
           this.streamBuffer += payload.token
         }
@@ -263,17 +315,37 @@ export class GnAiExplainDrawer extends LitElement {
     super.updated(changed)
 
     const key = `${this.repositoryPath}|${this.targetType}|${this.targetId}|${this.baseRef}|${this.filePath}`
+
+    if (changed.has('open') && !this.open) {
+      if (this.activeOperationId || this.loading) {
+        this.cancelActiveOperation()
+        this.requestGeneration++
+        this.loading = false
+        if (this.attemptedKey !== this.lastLoadedKey) {
+          this.attemptedKey = ''
+        }
+      }
+      return
+    }
+
     if (changed.has('repositoryPath') || changed.has('targetType') || changed.has('targetId') || changed.has('baseRef') || changed.has('filePath')) {
       if (key !== this.lastLoadedKey) {
+        if (this.activeOperationId || this.loading) {
+          this.cancelActiveOperation()
+          this.requestGeneration++
+          this.loading = false
+        }
         this.explanation = null
         this.error = null
         this.streamBuffer = ''
+        this.cancelled = false
       }
     }
 
-    if (changed.has('open') && this.open && this.error) {
+    if (changed.has('open') && this.open && (this.error || this.cancelled)) {
       this.attemptedKey = ''
       this.error = null
+      this.cancelled = false
     }
 
     if (this.open && this.repositoryPath && this.targetId && key !== this.attemptedKey) {
@@ -286,32 +358,51 @@ export class GnAiExplainDrawer extends LitElement {
     const key = `${this.repositoryPath}|${this.targetType}|${this.targetId}|${this.baseRef}|${this.filePath}`
     if (!force && key === this.lastLoadedKey && this.explanation) return
 
+    this.cancelActiveOperation()
     this.attemptedKey = key
     const gen = ++this.requestGeneration
+    const operationId = this.createOperationId()
+    this.activeOperationId = operationId
     this.loading = true
     this.error = null
+    this.cancelled = false
     this.streamBuffer = ''
 
     await this.ensureStreamListener()
+    if (gen !== this.requestGeneration) return
 
     try {
       const base = this.baseRef || undefined
-      const result = this.filePath ? await explainGitTarget(this.repositoryPath, this.targetType, this.targetId, base, this.filePath) : await explainGitTargetStream(this.repositoryPath, this.targetType, this.targetId, base)
+      const filePath = this.filePath || undefined
+      const result = await explainGitTargetStream(this.repositoryPath, this.targetType, this.targetId, base, filePath, operationId)
 
       if (gen !== this.requestGeneration) return
 
       if (result.success && result.data) {
         this.explanation = result.data
         this.lastLoadedKey = key
+        this.cancelled = false
+      } else if (this.cancelled || this.isCancelledMessage(result.error?.message)) {
+        this.cancelled = true
+        this.error = null
       } else {
         this.error = result.error?.message ?? 'Failed to generate AI explanation'
       }
     } catch (err) {
       if (gen !== this.requestGeneration) return
-      this.error = err instanceof Error ? err.message : 'Failed to generate AI explanation'
+      const message = err instanceof Error ? err.message : 'Failed to generate AI explanation'
+      if (this.cancelled || this.isCancelledMessage(message)) {
+        this.cancelled = true
+        this.error = null
+      } else {
+        this.error = message
+      }
     } finally {
       if (gen === this.requestGeneration) {
         this.loading = false
+        if (this.activeOperationId === operationId) {
+          this.activeOperationId = null
+        }
       }
     }
   }
@@ -349,11 +440,27 @@ export class GnAiExplainDrawer extends LitElement {
     }
   }
 
+  private handleStopGeneration(): void {
+    if (!this.loading) return
+    this.cancelled = true
+    this.loading = false
+    this.requestGeneration++
+    this.cancelActiveOperation()
+  }
+
   private handleRegenerate(): void {
     void this.loadExplanation(true)
   }
 
   private handleClose(): void {
+    if (this.activeOperationId || this.loading) {
+      this.cancelActiveOperation()
+      this.requestGeneration++
+      this.loading = false
+      if (this.attemptedKey !== this.lastLoadedKey) {
+        this.attemptedKey = ''
+      }
+    }
     this.open = false
     this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }))
   }
@@ -375,6 +482,11 @@ export class GnAiExplainDrawer extends LitElement {
           </div>
 
           <div class="header-actions">
+            ${
+              this.loading
+                ? html`<button class="action-btn stop-btn" type="button" title="Stop generation" data-testid="stop-btn" @click=${this.handleStopGeneration}>Stop</button>`
+                : nothing
+            }
             <button class="action-btn" type="button" title="Regenerate explanation" data-testid="regenerate-btn" ?disabled=${this.loading} @click=${this.handleRegenerate}>Regenerate</button>
             <button class="action-btn" type="button" title="Copy explanation as Markdown" data-testid="copy-markdown-btn" ?disabled=${this.loading || !exp} @click=${this.handleCopyMarkdown}>Copy Markdown</button>
             <button class="action-btn" type="button" title="Close explanation" aria-label="Close explanation" data-testid="close-explain-btn" @click=${this.handleClose}>Close</button>
@@ -393,7 +505,18 @@ export class GnAiExplainDrawer extends LitElement {
             : nothing
         }
         ${
-          !this.loading && this.error
+          !this.loading && this.cancelled
+            ? html`
+                ${this.streamBuffer ? html`<pre class="stream-preview" data-testid="stream-preview">${this.streamBuffer}</pre>` : nothing}
+                <div class="stopped-banner" role="status" data-testid="explain-stopped">
+                  <span>Generation stopped</span>
+                  <button class="action-btn" type="button" data-testid="stopped-regenerate-btn" @click=${this.handleRegenerate}>Regenerate</button>
+                </div>
+              `
+            : nothing
+        }
+        ${
+          !this.loading && !this.cancelled && this.error
             ? html`
                 <div class="error-box" role="alert" data-testid="explain-error">
                   <span>${this.error}</span>
@@ -403,7 +526,7 @@ export class GnAiExplainDrawer extends LitElement {
             : nothing
         }
         ${
-          !this.loading && !this.error && exp
+          !this.loading && !this.cancelled && !this.error && exp
             ? html`
                 <div class="explanation-body" data-testid="explanation-body">
                   <div class="headline" data-testid="explanation-title">${exp.title}</div>
