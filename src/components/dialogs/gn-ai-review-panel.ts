@@ -14,6 +14,8 @@ import { sharedStyles } from '../../styles/shared-styles.ts'
 export class GnAiReviewPanel extends LitElement {
   @property({ attribute: false }) reviewResult: AiBranchReviewResult | null = null
   @property({ type: Boolean }) reviewLoading = false
+  @property({ type: String }) reviewStreamBuffer = ''
+  @property({ type: Boolean }) reviewCancelled = false
 
   @property({ attribute: false }) patchPreview: CommentResolutionPatch | null = null
   @property({ type: Boolean }) patchLoading = false
@@ -209,6 +211,50 @@ export class GnAiReviewPanel extends LitElement {
         padding: var(--spacing-xs) 0;
       }
 
+      .ai-loading-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--spacing-sm);
+      }
+
+      .btn-stop {
+        border-color: var(--color-error, #f85149);
+        color: var(--color-error, #f85149);
+      }
+
+      .btn-stop:hover:not(:disabled) {
+        background: var(--color-error-bg, rgba(248, 81, 73, 0.12));
+        color: var(--color-error, #f85149);
+      }
+
+      .stream-preview {
+        margin: 0;
+        padding: var(--spacing-xs) var(--spacing-sm);
+        background: var(--color-bg-primary);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+        font-size: var(--font-size-xs);
+        color: var(--color-text-secondary);
+        white-space: pre-wrap;
+        word-break: break-word;
+        max-height: 160px;
+        overflow-y: auto;
+      }
+
+      .stopped-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--spacing-sm);
+        padding: var(--spacing-xs) var(--spacing-sm);
+        background: var(--color-warning-bg, rgba(234, 179, 8, 0.12));
+        border: 1px solid var(--color-warning, #ca8a04);
+        border-radius: var(--radius-sm);
+        color: var(--color-warning, #ca8a04);
+        font-size: var(--font-size-xs);
+      }
+
       .ai-error {
         font-size: var(--font-size-xs);
         color: var(--color-error, #f85149);
@@ -262,6 +308,14 @@ export class GnAiReviewPanel extends LitElement {
     this.dispatchEvent(new CustomEvent('dismiss-review', { bubbles: true, composed: true }))
   }
 
+  private handleStopReview(): void {
+    this.dispatchEvent(new CustomEvent('stop-review', { bubbles: true, composed: true }))
+  }
+
+  private handleRetryReview(): void {
+    this.dispatchEvent(new CustomEvent('retry-review', { bubbles: true, composed: true }))
+  }
+
   private handleDismissPatch(): void {
     this.dispatchEvent(new CustomEvent('dismiss-patch', { bubbles: true, composed: true }))
   }
@@ -286,7 +340,29 @@ export class GnAiReviewPanel extends LitElement {
     if (this.reviewLoading) {
       return html`
         <div class="ai-card" data-testid="ai-branch-review-section">
-          <div class="ai-loading" data-testid="ai-branch-review-loading">Running AI branch review...</div>
+          <div class="ai-loading-row">
+            <div class="ai-loading" data-testid="ai-branch-review-loading">Running AI branch review...</div>
+            <button class="btn btn-xs btn-stop" type="button" data-testid="ai-review-stop-btn" @click=${this.handleStopReview}>Stop</button>
+          </div>
+          ${this.reviewStreamBuffer ? html`<pre class="stream-preview" data-testid="ai-review-stream-preview">${this.reviewStreamBuffer}</pre>` : nothing}
+        </div>
+      `
+    }
+
+    if (this.reviewCancelled) {
+      return html`
+        <div class="ai-card" data-testid="ai-branch-review-section">
+          <div class="ai-card-header">
+            <div class="ai-card-title-row">
+              <span class="ai-card-title">AI Branch Review</span>
+            </div>
+            <button class="btn btn-xs" type="button" data-testid="ai-review-dismiss-btn" @click=${this.handleDismissReview}>Dismiss</button>
+          </div>
+          ${this.reviewStreamBuffer ? html`<pre class="stream-preview" data-testid="ai-review-stream-preview">${this.reviewStreamBuffer}</pre>` : nothing}
+          <div class="stopped-banner" role="status" data-testid="ai-review-stopped">
+            <span>Generation stopped</span>
+            <button class="btn btn-xs" type="button" data-testid="ai-review-retry-btn" @click=${this.handleRetryReview}>Retry</button>
+          </div>
         </div>
       `
     }
@@ -411,7 +487,7 @@ export class GnAiReviewPanel extends LitElement {
   }
 
   render() {
-    const hasContent = this.reviewLoading || this.reviewResult || this.patchLoading || this.patchPreview || this.ciLoading || this.ciExplanation || this.error
+    const hasContent = this.reviewLoading || this.reviewCancelled || this.reviewResult || this.patchLoading || this.patchPreview || this.ciLoading || this.ciExplanation || this.error
 
     if (!hasContent) return nothing
 

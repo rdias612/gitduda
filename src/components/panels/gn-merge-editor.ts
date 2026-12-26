@@ -19,13 +19,16 @@
  * markers can never round-trip into a "resolved" file.
  */
 
+import type { UnlistenFn } from '@tauri-apps/api/event'
 import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
 import { CodeRenderMixin } from '../../mixins/code-render-mixin.ts'
 import * as aiService from '../../services/ai.service.ts'
+import type { AiConflictTokenEvent } from '../../services/ai.service.ts'
 import { showConfirm } from '../../services/dialog.service.ts'
 import * as gitService from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
+import { invokeCommand, listenToEvent, safeUnlisten } from '../../services/tauri-api.ts'
 import { codeStyles } from '../../styles/code-styles.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import type { ConflictFile } from '../../types/git.types.ts'
@@ -513,6 +516,42 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         color: var(--color-text-secondary);
         margin: var(--spacing-xs) 0;
       }
+
+      .btn-stop {
+        border-color: var(--color-error, #f85149);
+        color: var(--color-error, #f85149);
+      }
+
+      .btn-stop:hover:not(:disabled) {
+        background: var(--color-error-bg, rgba(248, 81, 73, 0.12));
+        color: var(--color-error, #f85149);
+      }
+
+      .ai-stream-preview {
+        margin: 0;
+        padding: var(--spacing-xs) var(--spacing-sm);
+        background: var(--color-bg-tertiary);
+        border-bottom: 1px solid var(--color-border);
+        font-family: var(--font-family-mono);
+        font-size: var(--font-size-xs);
+        color: var(--color-text-secondary);
+        white-space: pre-wrap;
+        word-break: break-word;
+        max-height: 160px;
+        overflow-y: auto;
+      }
+
+      .ai-stopped-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--spacing-sm);
+        padding: var(--spacing-xs) var(--spacing-sm);
+        background: var(--color-warning-bg, rgba(234, 179, 8, 0.12));
+        border-bottom: 1px solid var(--color-warning, #ca8a04);
+        color: var(--color-warning, #ca8a04);
+        font-size: var(--font-size-xs);
+      }
     `,
   ]
 
@@ -560,6 +599,9 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
   @state() private aiBlockedReason = ''
   @state() private suggestingSegment: number | null = null
   @state() private suggestingAll = false
+  @state() private aiStreamBuffer = ''
+  @state() private aiCancelledSegment: number | null = null
+  @state() private cancelled = false
   /** True while a resolve/take-side backend call is in flight. */
   @state() private resolving = false
   @state() private editingSegmentId: number | null = null
@@ -572,6 +614,9 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
   /** Ownership tokens so stale async completions can't clobber newer state. */
   private resolveToken = 0
   private aiResolveAllToken = 0
+  private aiSuggestToken = 0
+  private aiConflictUnlisten: UnlistenFn | null = null
+  private activeAiOperationId: string | null = null
   private baseLines: string[] = []
   private oursLines: string[] = []
   private theirsLines: string[] = []
@@ -603,6 +648,9 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
   disconnectedCallback(): void {
     super.disconnectedCallback()
     window.removeEventListener('ai-settings-changed', this.boundHandleAiSettingsChanged)
+    this.cancelActiveAiOperation()
+    safeUnlisten(this.aiConflictUnlisten)
+    this.aiConflictUnlisten = null
   }
 
   async updated(changedProperties: Map<string, unknown>): Promise<void> {
@@ -770,6 +818,11 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     this.editingSegmentId = null
     this.aiExplanations = new Map()
     this.suggestingSegment = null
+    this.cancelActiveAiOperation()
+    this.aiSuggestToken++
+    this.aiStreamBuffer = ''
+    this.aiCancelledSegment = null
+    this.cancelled = false
     // A resolve or resolve-all bound to the previous file must not keep the
     // new file's buttons disabled; bump the tokens so their finally blocks
     // can't clear state a newer operation owns.
@@ -1757,13 +1810,82 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
 
   // ── AI resolution ─────────────────────────────────────────────────────
 
-  /** Resolve one conflict block via AI. Returns false when the call failed. */
+  private createAiOperationId(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID()
+    }
+    return `conflict-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  }
+
+  private cancelActiveAiOperation(): void {
+    const opId = this.activeAiOperationId
+    if (!opId) return
+    this.activeAiOperationId = null
+    void invokeCommand<boolean>('cancel_operation', { operationId: opId }).catch((err: unknown) => {
+      console.debug('[gn-merge-editor] cancel_operation failed', err)
+    })
+  }
+
+  private isCancelledError(error: { code?: string; message?: string } | null | undefined): boolean {
+    if (!error) return false
+    if (error.code === 'OPERATION_CANCELLED') return true
+    return Boolean(error.message?.toLowerCase().includes('cancelled by user'))
+  }
+
+  private async ensureAiConflictStreamListener(): Promise<void> {
+    if (this.aiConflictUnlisten) return
+    if (!(globalThis as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__) return
+    try {
+      this.aiConflictUnlisten = await listenToEvent<AiConflictTokenEvent>('ai-conflict-token', payload => {
+        if (!payload) return
+        if (payload.operationId) {
+          if (!this.activeAiOperationId || payload.operationId !== this.activeAiOperationId) return
+        } else if (this.suggestingSegment === null) {
+          return
+        }
+        if (!payload.done && payload.token) {
+          this.aiStreamBuffer += payload.token
+        }
+      })
+    } catch {
+      // Event bridge is optional in unit test environments
+      this.aiConflictUnlisten = null
+    }
+  }
+
+  private handleStopAiSuggestion(): void {
+    if (this.suggestingSegment === null && !this.suggestingAll && !this.activeAiOperationId) return
+    this.cancelled = true
+    if (this.suggestingSegment !== null) {
+      this.aiCancelledSegment = this.suggestingSegment
+    }
+    this.aiSuggestToken++
+    this.suggestingSegment = null
+    this.suggestingAll = false
+    this.aiResolveAllToken++
+    this.cancelActiveAiOperation()
+  }
+
+  /** Resolve one conflict block via AI. Returns false when the call failed or was cancelled. */
   private async handleSuggestSegment(id: number): Promise<boolean> {
     if (!this.conflictFile || this.suggestingSegment !== null || this.actionsBlocked) return false
     const segment = this.segments.find(s => s.id === id)
     if (!segment || segment.type !== 'conflict') return false
 
+    const suggestToken = ++this.aiSuggestToken
+    const operationId = this.createAiOperationId()
+    this.cancelActiveAiOperation()
+    this.activeAiOperationId = operationId
     this.suggestingSegment = id
+    this.cancelled = false
+    this.aiCancelledSegment = null
+    this.aiStreamBuffer = ''
+
+    if (!this.aiConflictUnlisten && (globalThis as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__) {
+      await this.ensureAiConflictStreamListener()
+      if (suggestToken !== this.aiSuggestToken) return false
+    }
+
     try {
       // Surrounding resolved context helps the model match style.
       const resolvedBefore: string[] = []
@@ -1777,14 +1899,17 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         }
       }
 
-      const result = await aiService.suggestConflictResolution(
+      const result = await aiService.suggestConflictResolutionStream(
         this.conflictFile.path,
         segment.oursLines.join('\n'),
         segment.theirsLines.join('\n'),
         this.baseContent || undefined,
         resolvedBefore.slice(-20).join('\n') || undefined,
         resolvedAfter.slice(0, 20).join('\n') || undefined,
+        operationId,
       )
+
+      if (suggestToken !== this.aiSuggestToken) return false
 
       // The user may have resolved this block manually while the call was in
       // flight — their explicit pick wins; never overwrite it. Not a failure,
@@ -1804,6 +1929,9 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
           return false
         }
         this.userTouched = true
+        this.aiStreamBuffer = ''
+        this.aiCancelledSegment = null
+        this.cancelled = false
         this.updateSegment(id, {
           type: 'resolved',
           // An empty suggestion means ZERO lines (remove the section) —
@@ -1818,16 +1946,32 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         }
         return true
       }
+
+      if (result.error?.code === 'OPERATION_CANCELLED' || this.cancelled || this.isCancelledError(result.error)) {
+        this.cancelled = true
+        this.aiCancelledSegment = id
+        return false
+      }
+
       showToast(result.error?.message ?? 'AI suggestion failed', 'error')
       return false
-    } catch {
+    } catch (err) {
+      if (suggestToken !== this.aiSuggestToken) return false
+      if (this.cancelled || (err instanceof Error && err.message.toLowerCase().includes('cancelled by user'))) {
+        this.cancelled = true
+        this.aiCancelledSegment = id
+        return false
+      }
       showToast('Failed to get AI suggestion', 'error')
       return false
     } finally {
+      if (this.activeAiOperationId === operationId) {
+        this.activeAiOperationId = null
+      }
       // Only clear the in-flight flag if it still tracks THIS call — a file
       // switch resets it and a newer suggestion may own it by now; clobbering
       // that would re-enable the AI buttons while a call is genuinely running.
-      if (this.suggestingSegment === id) {
+      if (this.suggestingSegment === id && suggestToken === this.aiSuggestToken) {
         this.suggestingSegment = null
       }
     }
@@ -1842,16 +1986,17 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     const epoch = this.loadEpoch
     const token = ++this.aiResolveAllToken
     this.suggestingAll = true
+    this.cancelled = false
     try {
       for (const id of conflictIds) {
         // The file changed under the batch — its ids are stale; stop instead
         // of grinding through no-op calls while the new file's AI is locked.
-        if (this.loadEpoch !== epoch) break
+        if (this.loadEpoch !== epoch || this.cancelled || token !== this.aiResolveAllToken) break
         // The user may have resolved this block manually while the batch was
         // running — that's not a failure, just skip it.
         const segment = this.segments.find(s => s.id === id)
         if (!segment || segment.type !== 'conflict') continue
-        // Stop on the first real failure — retrying would just repeat the error.
+        // Stop on the first real failure or cancellation — retrying would just repeat it.
         if (!(await this.handleSuggestSegment(id))) break
       }
     } finally {
@@ -2317,8 +2462,33 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
                   `
                 : nothing
             }
+            ${
+              isSuggesting
+                ? html`<button class="btn btn-stop conflict-pick-btn" type="button" data-testid="ai-conflict-stop-btn" @click=${this.handleStopAiSuggestion}>Stop</button>`
+                : nothing
+            }
           </div>
         </div>
+        ${isSuggesting && this.aiStreamBuffer ? html`<pre class="ai-stream-preview" data-testid="ai-conflict-stream-preview">${this.aiStreamBuffer}</pre>` : nothing}
+        ${
+          !isSuggesting && this.cancelled && this.aiCancelledSegment === segment.id
+            ? html`
+                ${this.aiStreamBuffer ? html`<pre class="ai-stream-preview" data-testid="ai-conflict-stream-preview">${this.aiStreamBuffer}</pre>` : nothing}
+                <div class="ai-stopped-banner" role="status" data-testid="ai-conflict-stopped">
+                  <span>Generation stopped</span>
+                  <button
+                    class="btn conflict-pick-btn"
+                    type="button"
+                    data-testid="ai-conflict-retry-btn"
+                    @click=${() => this.handleSuggestSegment(segment.id)}
+                    ?disabled=${!this.aiAvailable || this.suggestingSegment !== null || this.suggestingAll || this.actionsBlocked}
+                  >
+                    Retry
+                  </button>
+                </div>
+              `
+            : nothing
+        }
         <div class="conflict-sides">
           <div class="code-conflict-side-ours">
             <div class="code-conflict-side-label">${oursSideLabel}</div>
@@ -2577,6 +2747,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
                 `
               : nothing
           }
+          ${this.suggestingAll ? html`<button class="btn btn-stop" type="button" data-testid="ai-resolve-all-stop-btn" @click=${this.handleStopAiSuggestion}>Stop</button>` : nothing}
           <button
             class="btn btn-primary"
             @click=${this.handleMarkResolved}

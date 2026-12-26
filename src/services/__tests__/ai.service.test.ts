@@ -1,5 +1,6 @@
 import { expect } from '@open-wc/testing'
 import {
+  explainConflictStream,
   getAiUnavailableReason,
   getProviderDisplayName,
   isCloudAiProvider,
@@ -7,8 +8,10 @@ import {
   providerRequiresApiKey,
   setAiBillingMode,
   suggestConflictResolution,
+  suggestConflictResolutionStream,
   type AiProviderInfo,
   type AiProviderType,
+  type ConflictExplanation,
   type ConflictResolutionSuggestion,
   type GeneratedCommitMessage,
   type ZaiBillingMode,
@@ -62,6 +65,15 @@ const mockResults: Record<string, unknown> = {
     resolvedContent: 'merged content here',
     explanation: 'Combined both changes preserving function signatures',
   } as ConflictResolutionSuggestion,
+  suggest_conflict_resolution_stream: {
+    resolvedContent: 'streamed merged content',
+    explanation: 'Streamed resolution combining both sides',
+  } as ConflictResolutionSuggestion,
+  explain_conflict_stream: {
+    explanation: 'Both branches modified the same helper function',
+    oursSummary: 'Added validation check',
+    theirsSummary: 'Renamed parameter',
+  } as ConflictExplanation,
 }
 
 const invokedCalls: Array<{ command: string; args?: Record<string, unknown> }> = []
@@ -448,6 +460,89 @@ describe('suggestConflictResolution', () => {
 
     expect(result.success).to.be.true
     expect(result.data).to.not.be.undefined
+  })
+})
+
+describe('suggestConflictResolutionStream', () => {
+  it('should invoke suggest_conflict_resolution_stream with operationId and return a suggestion', async () => {
+    invokedCalls.length = 0
+    const result = await suggestConflictResolutionStream('src/test.ts', 'const a = 1;', 'const a = 2;', 'const a = 0;', 'before', 'after', 'op-conflict-1')
+
+    expect(result.success).to.be.true
+    expect(result.data).to.not.be.undefined
+    expect(result.data!.resolvedContent).to.equal('streamed merged content')
+    expect(result.data!.explanation).to.include('Streamed resolution')
+
+    const call = invokedCalls.find(c => c.command === 'suggest_conflict_resolution_stream')
+    expect(call).to.exist
+    expect(call!.args).to.deep.equal({
+      filePath: 'src/test.ts',
+      oursContent: 'const a = 1;',
+      theirsContent: 'const a = 2;',
+      baseContent: 'const a = 0;',
+      contextBefore: 'before',
+      contextAfter: 'after',
+      operationId: 'op-conflict-1',
+    })
+  })
+
+  it('should default optional parameters to null', async () => {
+    invokedCalls.length = 0
+    const result = await suggestConflictResolutionStream('src/test.ts', 'const a = 1;', 'const a = 2;')
+
+    expect(result.success).to.be.true
+    const call = invokedCalls.find(c => c.command === 'suggest_conflict_resolution_stream')
+    expect(call!.args).to.deep.equal({
+      filePath: 'src/test.ts',
+      oursContent: 'const a = 1;',
+      theirsContent: 'const a = 2;',
+      baseContent: null,
+      contextBefore: null,
+      contextAfter: null,
+      operationId: null,
+    })
+  })
+})
+
+describe('explainConflictStream', () => {
+  it('should invoke explain_conflict_stream with operationId and return an explanation', async () => {
+    invokedCalls.length = 0
+    const result = await explainConflictStream('src/test.ts', 'const a = 1;', 'const a = 2;', 'const a = 0;', 'main', 'feature/x', 'op-explain-1')
+
+    expect(result.success).to.be.true
+    expect(result.data).to.not.be.undefined
+    expect(result.data!.explanation).to.include('Both branches modified')
+    expect(result.data!.oursSummary).to.equal('Added validation check')
+    expect(result.data!.theirsSummary).to.equal('Renamed parameter')
+
+    const call = invokedCalls.find(c => c.command === 'explain_conflict_stream')
+    expect(call).to.exist
+    expect(call!.args).to.deep.equal({
+      filePath: 'src/test.ts',
+      oursContent: 'const a = 1;',
+      theirsContent: 'const a = 2;',
+      baseContent: 'const a = 0;',
+      ourRef: 'main',
+      theirRef: 'feature/x',
+      operationId: 'op-explain-1',
+    })
+  })
+
+  it('should default optional parameters to null', async () => {
+    invokedCalls.length = 0
+    const result = await explainConflictStream('src/test.ts', 'const a = 1;', 'const a = 2;')
+
+    expect(result.success).to.be.true
+    const call = invokedCalls.find(c => c.command === 'explain_conflict_stream')
+    expect(call!.args).to.deep.equal({
+      filePath: 'src/test.ts',
+      oursContent: 'const a = 1;',
+      theirsContent: 'const a = 2;',
+      baseContent: null,
+      ourRef: null,
+      theirRef: null,
+      operationId: null,
+    })
   })
 })
 

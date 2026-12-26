@@ -12,13 +12,18 @@ import { customElement } from 'lit/decorators.js'
 import type { GnAiReviewPanel } from '../gn-ai-review-panel.ts'
 import { GnProviderDialogBase, providerDialogBaseStyles, type PrReviewComment } from '../gn-provider-dialog-base.ts'
 import '../gn-ai-review-panel.ts'
-import { explainCiFailure, reviewBranchDiff, suggestCommentResolutionPatch, type AiBranchReviewResult, type CiFailureExplanation, type CommentResolutionPatch } from '../../../services/ai-review.service.ts'
+import { explainCiFailure, reviewBranchDiff, reviewBranchDiffStream, suggestCommentResolutionPatch, type AiBranchReviewResult, type CiFailureExplanation, type CommentResolutionPatch } from '../../../services/ai-review.service.ts'
 import { settingsStore } from '../../../stores/settings.store.ts'
 import type { CommandResult } from '../../../types/api.types.ts'
 
 type TauriGlobal = {
   __TAURI_INTERNALS__?: {
     invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown>
+    transformCallback?: (callback: (event: { event: string; id: number; payload: unknown }) => void) => number
+  }
+  __TAURI_EVENT_PLUGIN_INTERNALS__?: {
+    convertCallback: (callback: unknown, once: boolean) => number
+    unregisterListener: (event: string, eventId: number) => void
   }
 }
 
@@ -105,17 +110,58 @@ class TestAiProviderDialog extends GnProviderDialogBase<FakeRepo, FakeStatus, 'c
 
 describe('AI Review & CI Diagnostics (Issues #623, #624, #626)', () => {
   let originalTauri: TauriGlobal['__TAURI_INTERNALS__']
+  let originalEventInternals: TauriGlobal['__TAURI_EVENT_PLUGIN_INTERNALS__']
   let invokeCalls: Array<{ command: string; args?: Record<string, unknown> }> = []
   let invokeResponder: (command: string, args?: Record<string, unknown>) => unknown | Promise<unknown>
+  let nextCbId = 1
+  let callbacks = new Map<number, (event: { event: string; id: number; payload: unknown }) => void>()
+  let eventListeners = new Map<string, Set<number>>()
+
+  const emitMockEvent = (event: string, payload: unknown): void => {
+    const ids = eventListeners.get(event)
+    if (!ids) return
+    for (const id of ids) {
+      const cb = callbacks.get(id)
+      if (cb) cb({ event, id, payload })
+    }
+  }
 
   beforeEach(() => {
     invokeCalls = []
+    nextCbId = 1
+    callbacks = new Map()
+    eventListeners = new Map()
     originalTauri = (globalThis as unknown as TauriGlobal).__TAURI_INTERNALS__
+    originalEventInternals = (globalThis as unknown as TauriGlobal).__TAURI_EVENT_PLUGIN_INTERNALS__
     invokeResponder = () => null
+    ;(globalThis as unknown as TauriGlobal).__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+      convertCallback: () => 0,
+      unregisterListener: (event: string, eventId: number) => {
+        eventListeners.get(event)?.delete(eventId)
+        callbacks.delete(eventId)
+      },
+    }
     ;(globalThis as unknown as TauriGlobal).__TAURI_INTERNALS__ = {
       invoke: async (command: string, args?: Record<string, unknown>) => {
         invokeCalls.push({ command, args })
+        if (command === 'plugin:event|listen') {
+          const { event, handler } = args as { event: string; handler: number }
+          if (!eventListeners.has(event)) eventListeners.set(event, new Set())
+          eventListeners.get(event)!.add(handler)
+          return handler
+        }
+        if (command === 'plugin:event|unlisten') {
+          const { event, eventId } = args as { event: string; eventId: number }
+          eventListeners.get(event)?.delete(eventId)
+          callbacks.delete(eventId)
+          return null
+        }
         return await invokeResponder(command, args)
+      },
+      transformCallback: cb => {
+        const id = nextCbId++
+        callbacks.set(id, cb)
+        return id
       },
     }
     settingsStore.setState({ offlineMode: false, remoteAllowlist: [] })
@@ -127,6 +173,11 @@ describe('AI Review & CI Diagnostics (Issues #623, #624, #626)', () => {
       delete (globalThis as unknown as TauriGlobal).__TAURI_INTERNALS__
     } else {
       ;(globalThis as unknown as TauriGlobal).__TAURI_INTERNALS__ = originalTauri
+    }
+    if (originalEventInternals === undefined) {
+      delete (globalThis as unknown as TauriGlobal).__TAURI_EVENT_PLUGIN_INTERNALS__
+    } else {
+      ;(globalThis as unknown as TauriGlobal).__TAURI_EVENT_PLUGIN_INTERNALS__ = originalEventInternals
     }
   })
 
@@ -231,7 +282,7 @@ describe('AI Review & CI Diagnostics (Issues #623, #624, #626)', () => {
       }
 
       invokeResponder = command => {
-        if (command === 'review_branch_diff') return mockReview
+        if (command === 'review_branch_diff_stream') return mockReview
         return null
       }
 
@@ -247,13 +298,12 @@ describe('AI Review & CI Diagnostics (Issues #623, #624, #626)', () => {
       await new Promise(r => setTimeout(r, 20))
       await dialog.updateComplete
 
-      const reviewCall = invokeCalls.find(c => c.command === 'review_branch_diff')
+      const reviewCall = invokeCalls.find(c => c.command === 'review_branch_diff_stream')
       expect(reviewCall).to.exist
-      expect(reviewCall?.args).to.deep.equal({
-        path: '/tmp/test-repo',
-        baseRef: 'main',
-        headRef: 'feature/ai-review',
-      })
+      expect(reviewCall?.args?.path).to.equal('/tmp/test-repo')
+      expect(reviewCall?.args?.baseRef).to.equal('main')
+      expect(reviewCall?.args?.headRef).to.equal('feature/ai-review')
+      expect(reviewCall?.args?.operationId).to.be.a('string').and.not.be.empty
 
       const panel = dialog.shadowRoot!.querySelector<GnAiReviewPanel>('gn-ai-review-panel')
       expect(panel).to.exist
@@ -271,6 +321,81 @@ describe('AI Review & CI Diagnostics (Issues #623, #624, #626)', () => {
       expect(dialog.postedComments[0].path).to.equal('src/handler.ts')
       expect(dialog.postedComments[0].line).to.equal(14)
       expect(dialog.postedComments[0].body).to.include('Unchecked optional user')
+    })
+
+    it('streams tokens during AI Branch Review, cancels via Stop, preserves partial output, and retries', async () => {
+      let resolveStream!: (value: AiBranchReviewResult) => void
+      let streamAttempt = 0
+      const finalReview: AiBranchReviewResult = {
+        summary: 'Clean diff after retry.',
+        riskLevel: 'low',
+        filesReviewed: 1,
+        findings: [],
+      }
+
+      invokeResponder = command => {
+        if (command === 'review_branch_diff_stream') {
+          streamAttempt++
+          if (streamAttempt === 1) {
+            return new Promise<AiBranchReviewResult>(resolve => {
+              resolveStream = resolve
+            })
+          }
+          return finalReview
+        }
+        if (command === 'cancel_operation') return true
+        return null
+      }
+
+      const dialog = await fixture<TestAiProviderDialog>(html` <test-ai-provider-dialog .open=${true} .repositoryPath=${'/tmp/test-repo'}></test-ai-provider-dialog> `)
+      dialog.openTestDrawer(42, [])
+      await dialog.updateComplete
+
+      const reviewBtn = dialog.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="ai-review-branch-btn-42"]')
+      reviewBtn!.click()
+      await new Promise(r => setTimeout(r, 20))
+      await dialog.updateComplete
+
+      const firstCall = invokeCalls.find(c => c.command === 'review_branch_diff_stream')
+      expect(firstCall).to.exist
+      const opId = firstCall!.args!.operationId as string
+
+      emitMockEvent('ai-review-token', { operationId: opId, token: 'Checking ', done: false })
+      emitMockEvent('ai-review-token', { operationId: opId, token: 'src/handler.ts...', done: false })
+      await dialog.updateComplete
+
+      const panel = dialog.shadowRoot!.querySelector<GnAiReviewPanel>('gn-ai-review-panel')!
+      await panel.updateComplete
+      expect(panel.shadowRoot!.querySelector('[data-testid="ai-review-stream-preview"]')?.textContent).to.equal('Checking src/handler.ts...')
+
+      const stopBtn = panel.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="ai-review-stop-btn"]')
+      expect(stopBtn).to.exist
+      stopBtn!.click()
+      await dialog.updateComplete
+      await panel.updateComplete
+
+      const cancelCall = invokeCalls.find(c => c.command === 'cancel_operation')
+      expect(cancelCall).to.exist
+      expect(cancelCall!.args).to.deep.equal({ operationId: opId })
+      expect(panel.shadowRoot!.querySelector('[data-testid="ai-review-stopped"]')?.textContent).to.include('Generation stopped')
+      expect(panel.shadowRoot!.querySelector('[data-testid="ai-review-stream-preview"]')?.textContent).to.equal('Checking src/handler.ts...')
+
+      // Late resolution from the cancelled attempt must not overwrite stopped state
+      resolveStream(finalReview)
+      await new Promise(r => setTimeout(r, 10))
+      await dialog.updateComplete
+      await panel.updateComplete
+      expect(panel.shadowRoot!.querySelector('[data-testid="ai-review-stopped"]')).to.exist
+
+      // Retry runs a fresh review stream and renders final result
+      const retryBtn = panel.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="ai-review-retry-btn"]')
+      expect(retryBtn).to.exist
+      retryBtn!.click()
+      await new Promise(r => setTimeout(r, 20))
+      await dialog.updateComplete
+      await panel.updateComplete
+
+      expect(panel.shadowRoot!.querySelector('[data-testid="ai-review-summary"]')?.textContent?.trim()).to.equal('Clean diff after retry.')
     })
 
     it('generates a comment resolution patch and applies it to the working tree (#624)', async () => {
@@ -409,6 +534,10 @@ describe('AI Review & CI Diagnostics (Issues #623, #624, #626)', () => {
       const reviewRes = await reviewBranchDiff('/tmp/repo', 'main', 'HEAD')
       expect(reviewRes.success).to.be.false
       expect(reviewRes.error?.code).to.equal('BLOCKED')
+
+      const reviewStreamRes = await reviewBranchDiffStream('/tmp/repo', 'main', 'HEAD', 'op-1')
+      expect(reviewStreamRes.success).to.be.false
+      expect(reviewStreamRes.error?.code).to.equal('BLOCKED')
 
       const patchRes = await suggestCommentResolutionPatch('/tmp/repo', 'src/a.ts', 1, 'Fix this')
       expect(patchRes.success).to.be.false

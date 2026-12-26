@@ -543,6 +543,15 @@ export async function generateCommitMessage(repoPath: string): Promise<CommandRe
 }
 
 /**
+ * Streaming token event emitted by conflict resolution/explanation commands.
+ */
+export interface AiConflictTokenEvent {
+  operationId?: string
+  token: string
+  done: boolean
+}
+
+/**
  * Suggest a conflict resolution using AI
  */
 export async function suggestConflictResolution(filePath: string, oursContent: string, theirsContent: string, baseContent?: string, contextBefore?: string, contextAfter?: string): Promise<CommandResult<ConflictResolutionSuggestion>> {
@@ -555,6 +564,32 @@ export async function suggestConflictResolution(filePath: string, oursContent: s
     baseContent: baseContent ?? null,
     contextBefore: contextBefore ?? null,
     contextAfter: contextAfter ?? null,
+  })
+}
+
+/**
+ * Stream a conflict resolution suggestion using AI, emitting `ai-conflict-token`
+ * events and resolving with the final `ConflictResolutionSuggestion`.
+ */
+export async function suggestConflictResolutionStream(
+  filePath: string,
+  oursContent: string,
+  theirsContent: string,
+  baseContent?: string,
+  contextBefore?: string,
+  contextAfter?: string,
+  operationId?: string,
+): Promise<CommandResult<ConflictResolutionSuggestion>> {
+  const blocked = await checkAiNetworkAllowed<ConflictResolutionSuggestion>()
+  if (blocked) return blocked
+  return invokeCommand<ConflictResolutionSuggestion>('suggest_conflict_resolution_stream', {
+    filePath,
+    oursContent,
+    theirsContent,
+    baseContent: baseContent ?? null,
+    contextBefore: contextBefore ?? null,
+    contextAfter: contextAfter ?? null,
+    operationId: operationId ?? null,
   })
 }
 
@@ -692,6 +727,32 @@ export async function explainConflict(filePath: string, oursContent: string, the
     baseContent: baseContent ?? null,
     ourRef: ourRef ?? null,
     theirRef: theirRef ?? null,
+  })
+}
+
+/**
+ * Stream a plain-language conflict explanation using AI, emitting `ai-conflict-token`
+ * events and resolving with the final `ConflictExplanation`.
+ */
+export async function explainConflictStream(
+  filePath: string,
+  oursContent: string,
+  theirsContent: string,
+  baseContent?: string,
+  ourRef?: string,
+  theirRef?: string,
+  operationId?: string,
+): Promise<CommandResult<ConflictExplanation>> {
+  const blocked = await checkAiNetworkAllowed<ConflictExplanation>()
+  if (blocked) return blocked
+  return invokeCommand<ConflictExplanation>('explain_conflict_stream', {
+    filePath,
+    oursContent,
+    theirsContent,
+    baseContent: baseContent ?? null,
+    ourRef: ourRef ?? null,
+    theirRef: theirRef ?? null,
+    operationId: operationId ?? null,
   })
 }
 
@@ -918,6 +979,7 @@ export { suggestHunkSplits, stageHunkGroup, suggestFixupTargets, type HunkRef, t
 
 export {
   reviewBranchDiff,
+  reviewBranchDiffStream,
   suggestCommentResolutionPatch,
   applyCommentResolutionPatch,
   explainCiFailure,
@@ -926,6 +988,7 @@ export {
   type AiReviewRiskLevel,
   type AiReviewFinding,
   type AiBranchReviewResult,
+  type AiReviewTokenEvent,
   type CommentResolutionPatch,
   type CiFailureExplanation,
 } from './ai-review.service.ts'

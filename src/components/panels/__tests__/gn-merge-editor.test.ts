@@ -108,6 +108,7 @@ function setupDefaultMocks(): void {
       case 'ai_unavailable_reason':
         return aiUnavailable
       case 'suggest_conflict_resolution':
+      case 'suggest_conflict_resolution_stream':
         if (aiSuggestion) return aiSuggestion()
         return { resolvedContent: 'ai-resolved', explanation: 'merged by ai' }
       case 'resolve_conflict':

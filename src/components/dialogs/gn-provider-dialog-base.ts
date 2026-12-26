@@ -16,14 +16,16 @@
  */
 
 import { updateWhenLocaleChanges } from '@lit/localize'
+import type { UnlistenFn } from '@tauri-apps/api/event'
 import { css, html, LitElement, nothing, type TemplateResult } from 'lit'
 import { property, state } from 'lit/decorators.js'
 import { getAppLocale } from '../../i18n/index.ts'
 import * as aiReviewService from '../../services/ai-review.service.ts'
-import type { AiBranchReviewResult, AiReviewFinding, CiFailureExplanation, CommentResolutionPatch } from '../../services/ai-review.service.ts'
+import type { AiBranchReviewResult, AiReviewFinding, AiReviewTokenEvent, CiFailureExplanation, CommentResolutionPatch } from '../../services/ai-review.service.ts'
 import { showConfirm } from '../../services/dialog.service.ts'
 import * as gitService from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
+import { invokeCommand, listenToEvent, safeUnlisten } from '../../services/tauri-api.ts'
 import * as unifiedProfileService from '../../services/unified-profile.service.ts'
 import { getAccountsByType, getActiveProfilePreferredAccount, selectDefaultGlobalAccount, unifiedProfileStore } from '../../stores/unified-profile.store.ts'
 import type { CommandResult } from '../../types/api.types.ts'
@@ -405,6 +407,8 @@ export abstract class GnProviderDialogBase<TDetectedRepo, TConnectionStatus exte
   // AI Branch Review, Comment-to-Patch, and CI Failure Explainer state (#623, #624, #626)
   @state() protected aiReviewByPr: Record<number, AiBranchReviewResult> = {}
   @state() protected aiReviewLoadingForPr: number | null = null
+  @state() protected aiReviewStreamBufferByPr: Record<number, string> = {}
+  @state() protected aiReviewCancelledByPr: Record<number, boolean> = {}
   @state() protected aiPatchByPr: Record<number, CommentResolutionPatch> = {}
   @state() protected aiPatchLoadingForPr: number | null = null
   @state() protected aiPatchLoadingForCommentId: string | number | null = null
@@ -417,6 +421,8 @@ export abstract class GnProviderDialogBase<TDetectedRepo, TConnectionStatus exte
   protected aiReviewGeneration = 0
   protected aiPatchGeneration = 0
   protected aiCiExplainGeneration = 0
+  protected aiReviewActiveOpByPr: Record<number, string> = {}
+  protected aiReviewUnlisten: UnlistenFn | null = null
 
   protected unsubscribeStore?: () => void
 
@@ -535,6 +541,9 @@ export abstract class GnProviderDialogBase<TDetectedRepo, TConnectionStatus exte
 
   override disconnectedCallback(): void {
     super.disconnectedCallback()
+    this.cancelActiveAiReviewOperation()
+    safeUnlisten(this.aiReviewUnlisten)
+    this.aiReviewUnlisten = null
     this.unsubscribeStore?.()
   }
 
@@ -626,6 +635,9 @@ export abstract class GnProviderDialogBase<TDetectedRepo, TConnectionStatus exte
     this.postingCommentForPr = null
     this.aiReviewByPr = {}
     this.aiReviewLoadingForPr = null
+    this.aiReviewStreamBufferByPr = {}
+    this.aiReviewCancelledByPr = {}
+    this.cancelActiveAiReviewOperation()
     this.aiPatchByPr = {}
     this.aiPatchLoadingForPr = null
     this.aiPatchLoadingForCommentId = null
@@ -972,18 +984,109 @@ export abstract class GnProviderDialogBase<TDetectedRepo, TConnectionStatus exte
     }
   }
 
+  private createAiReviewOperationId(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID()
+    }
+    return `review-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  }
+
+  private isAiReviewCancelledError(error: { code?: string; message?: string } | null | undefined): boolean {
+    if (!error) return false
+    if (error.code === 'OPERATION_CANCELLED') return true
+    return Boolean(error.message?.toLowerCase().includes('cancelled by user'))
+  }
+
+  protected cancelActiveAiReviewOperation(prNumber?: number): void {
+    if (prNumber !== undefined) {
+      const opId = this.aiReviewActiveOpByPr[prNumber]
+      if (!opId) return
+      delete this.aiReviewActiveOpByPr[prNumber]
+      void invokeCommand<boolean>('cancel_operation', { operationId: opId }).catch((err: unknown) => {
+        console.debug('[gn-provider-dialog-base] cancel_operation failed', err)
+      })
+      return
+    }
+    const entries = Object.entries(this.aiReviewActiveOpByPr)
+    this.aiReviewActiveOpByPr = {}
+    for (const [, opId] of entries) {
+      void invokeCommand<boolean>('cancel_operation', { operationId: opId }).catch((err: unknown) => {
+        console.debug('[gn-provider-dialog-base] cancel_operation failed', err)
+      })
+    }
+  }
+
+  private async ensureAiReviewStreamListener(): Promise<void> {
+    if (this.aiReviewUnlisten) return
+    if (!(globalThis as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__) return
+    try {
+      this.aiReviewUnlisten = await listenToEvent<AiReviewTokenEvent>('ai-review-token', payload => {
+        if (!payload) return
+        let targetPr: number | null = null
+        if (payload.operationId) {
+          for (const [key, opId] of Object.entries(this.aiReviewActiveOpByPr)) {
+            if (opId === payload.operationId) {
+              targetPr = Number(key)
+              break
+            }
+          }
+        } else if (this.aiReviewLoadingForPr !== null) {
+          targetPr = this.aiReviewLoadingForPr
+        }
+        if (targetPr === null) return
+        if (!payload.done && payload.token) {
+          this.aiReviewStreamBufferByPr = {
+            ...this.aiReviewStreamBufferByPr,
+            [targetPr]: (this.aiReviewStreamBufferByPr[targetPr] ?? '') + payload.token,
+          }
+        }
+      })
+    } catch {
+      // Event bridge is optional in unit test environments
+      this.aiReviewUnlisten = null
+    }
+  }
+
+  protected handleStopAiReview(prNumber: number): void {
+    if (this.aiReviewLoadingForPr !== prNumber && !this.aiReviewActiveOpByPr[prNumber]) return
+    this.aiReviewCancelledByPr = {
+      ...this.aiReviewCancelledByPr,
+      [prNumber]: true,
+    }
+    this.aiReviewGeneration++
+    if (this.aiReviewLoadingForPr === prNumber) {
+      this.aiReviewLoadingForPr = null
+    }
+    this.cancelActiveAiReviewOperation(prNumber)
+  }
+
   protected async handleAiReviewBranch(prNumber: number, baseRef = 'main', headRef?: string): Promise<void> {
     if (!this.repositoryPath || this.aiReviewLoadingForPr === prNumber) return
 
     const targetRepoPath = this.repositoryPath
     const gen = ++this.aiReviewGeneration
+    const operationId = this.createAiReviewOperationId()
+    this.cancelActiveAiReviewOperation(prNumber)
+    this.aiReviewActiveOpByPr[prNumber] = operationId
     this.aiReviewLoadingForPr = prNumber
     const nextErrors = { ...this.aiReviewErrorByPr }
     delete nextErrors[prNumber]
     this.aiReviewErrorByPr = nextErrors
+    const nextCancelled = { ...this.aiReviewCancelledByPr }
+    delete nextCancelled[prNumber]
+    this.aiReviewCancelledByPr = nextCancelled
+    this.aiReviewStreamBufferByPr = {
+      ...this.aiReviewStreamBufferByPr,
+      [prNumber]: '',
+    }
+
+    await this.ensureAiReviewStreamListener()
+    if (this.repositoryPath !== targetRepoPath || this.aiReviewGeneration !== gen) {
+      return
+    }
 
     try {
-      const result = await aiReviewService.reviewBranchDiff(targetRepoPath, baseRef || 'main', headRef ?? null)
+      const result = await aiReviewService.reviewBranchDiffStream(targetRepoPath, baseRef || 'main', headRef ?? null, operationId)
       if (this.repositoryPath !== targetRepoPath || this.aiReviewGeneration !== gen) {
         return
       }
@@ -992,6 +1095,14 @@ export abstract class GnProviderDialogBase<TDetectedRepo, TConnectionStatus exte
         this.aiReviewByPr = {
           ...this.aiReviewByPr,
           [prNumber]: result.data,
+        }
+        const clearedCancelled = { ...this.aiReviewCancelledByPr }
+        delete clearedCancelled[prNumber]
+        this.aiReviewCancelledByPr = clearedCancelled
+      } else if (this.aiReviewCancelledByPr[prNumber] || this.isAiReviewCancelledError(result.error)) {
+        this.aiReviewCancelledByPr = {
+          ...this.aiReviewCancelledByPr,
+          [prNumber]: true,
         }
       } else {
         const message = result.error?.message ?? 'Failed to run AI branch review'
@@ -1008,12 +1119,22 @@ export abstract class GnProviderDialogBase<TDetectedRepo, TConnectionStatus exte
         return
       }
       const message = err instanceof Error ? err.message : 'Failed to run AI branch review'
-      this.aiReviewErrorByPr = {
-        ...this.aiReviewErrorByPr,
-        [prNumber]: message,
+      if (this.aiReviewCancelledByPr[prNumber] || message.toLowerCase().includes('cancelled by user')) {
+        this.aiReviewCancelledByPr = {
+          ...this.aiReviewCancelledByPr,
+          [prNumber]: true,
+        }
+      } else {
+        this.aiReviewErrorByPr = {
+          ...this.aiReviewErrorByPr,
+          [prNumber]: message,
+        }
+        showToast(message, 'error')
       }
-      showToast(message, 'error')
     } finally {
+      if (this.aiReviewActiveOpByPr[prNumber] === operationId) {
+        delete this.aiReviewActiveOpByPr[prNumber]
+      }
       if (this.aiReviewGeneration === gen && this.aiReviewLoadingForPr === prNumber) {
         this.aiReviewLoadingForPr = null
       }
@@ -1248,6 +1369,8 @@ export abstract class GnProviderDialogBase<TDetectedRepo, TConnectionStatus exte
         <gn-ai-review-panel
           .reviewResult=${reviewResult}
           .reviewLoading=${isReviewLoading}
+          .reviewStreamBuffer=${this.aiReviewStreamBufferByPr[prNumber] ?? ''}
+          .reviewCancelled=${Boolean(this.aiReviewCancelledByPr[prNumber])}
           .patchPreview=${patchPreview}
           .patchLoading=${isPatchLoading}
           .applyingPatch=${isApplyingPatch}
@@ -1255,10 +1378,18 @@ export abstract class GnProviderDialogBase<TDetectedRepo, TConnectionStatus exte
           .canPostComment=${true}
           @post-finding-comment=${(e: CustomEvent<{ finding: AiReviewFinding }>) => this.handlePostAiFindingComment(prNumber, e.detail.finding, commitId)}
           @apply-patch=${(e: CustomEvent<{ patch: CommentResolutionPatch }>) => this.handleApplyCommentPatch(prNumber, e.detail.patch)}
+          @stop-review=${() => this.handleStopAiReview(prNumber)}
+          @retry-review=${() => this.handleAiReviewBranch(prNumber, prBranches?.baseRef ?? 'main', prBranches?.headRef)}
           @dismiss-review=${() => {
             const next = { ...this.aiReviewByPr }
             delete next[prNumber]
             this.aiReviewByPr = next
+            const nextCancelled = { ...this.aiReviewCancelledByPr }
+            delete nextCancelled[prNumber]
+            this.aiReviewCancelledByPr = nextCancelled
+            const nextBuffers = { ...this.aiReviewStreamBufferByPr }
+            delete nextBuffers[prNumber]
+            this.aiReviewStreamBufferByPr = nextBuffers
           }}
           @dismiss-patch=${() => {
             const next = { ...this.aiPatchByPr }

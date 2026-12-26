@@ -51,6 +51,12 @@ export interface CiFailureExplanation {
   relevantFiles: string[]
 }
 
+export interface AiReviewTokenEvent {
+  operationId?: string
+  token: string
+  done: boolean
+}
+
 function endpointHost(endpoint: string): string {
   const trimmed = endpoint.trim()
   if (!trimmed) return ''
@@ -122,6 +128,21 @@ export async function reviewBranchDiff(path: string, baseRef: string, headRef?: 
     path,
     baseRef,
     headRef: headRef ?? null,
+  })
+}
+
+/**
+ * Stream an AI + local secret/debug review across the diff between `baseRef` and `headRef` (or HEAD),
+ * emitting `ai-review-token` events and resolving with the final `AiBranchReviewResult`.
+ */
+export async function reviewBranchDiffStream(path: string, baseRef: string, headRef?: string | null, operationId?: string): Promise<CommandResult<AiBranchReviewResult>> {
+  const blocked = await checkAiNetworkAllowed<AiBranchReviewResult>()
+  if (blocked) return blocked
+  return invokeCommand<AiBranchReviewResult>('review_branch_diff_stream', {
+    path,
+    baseRef,
+    headRef: headRef ?? null,
+    operationId: operationId ?? null,
   })
 }
 
