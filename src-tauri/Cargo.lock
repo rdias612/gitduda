@@ -1593,6 +1593,8 @@ dependencies = [
  "url",
  "urlencoding",
  "uuid",
+ "webview2-com",
+ "windows-core",
 ]
 
 [[package]]

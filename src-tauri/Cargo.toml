@@ -90,6 +90,13 @@ keyring = { version = "3", features = ["windows-native", "linux-native-sync-pers
 [target.'cfg(target_os = "linux")'.dependencies]
 rust-ini = "=0.21.3"
 
+# WebView2 memory lifecycle (`ICoreWebView2_19::SetMemoryUsageTargetLevel`,
+# `ICoreWebView2_3::TrySuspend` / `Resume`). Both crates are already in
+# `Cargo.lock` via `tauri`/`wry`, so this adds zero new dependencies.
+[target.'cfg(target_os = "windows")'.dependencies]
+webview2-com = "0.39.1"
+windows-core = "0.62.2"
+
 [dev-dependencies]
 tempfile = "3"
 # Runs the libgit2 config isolation before libtest starts a single thread.

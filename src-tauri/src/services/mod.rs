@@ -25,6 +25,7 @@ pub mod terminal_shell;
 pub mod transfer_monitor;
 pub mod update_service;
 pub mod watcher_service;
+pub mod webview_lifecycle;
 
 pub use ai::{create_ai_state, AiState};
 pub use autofetch_service::{create_autofetch_state, AutoFetchState};
@@ -37,3 +38,4 @@ pub use system_cli_accounts::SystemCliLoginRegistry;
 pub use transfer_monitor::{OperationProgress, TransferMonitor};
 pub use update_service::{create_update_state, UpdateState};
 pub use watcher_service::WatcherService;
+pub use webview_lifecycle::WebViewLifecycleManager;

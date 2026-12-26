@@ -153,6 +153,7 @@ pub fn run() {
         .manage(RemoteOpRegistry::default())
         .manage(services::pty::PtyRegistry::default())
         .manage(services::SystemCliLoginRegistry::default())
+        .manage(services::WebViewLifecycleManager::default())
         .manage(SharedCommitIndex::default())
         // Offline mode and the remote allowlist, enforced backend-side. The
         // same handle `services::security::global()` hands the guards, so a
@@ -338,18 +339,32 @@ pub fn run() {
                 )
                 .build(app)?;
 
-            // Handle window close event - minimize to tray if enabled
+            // Handle window lifecycle events (minimize to tray on close, WebView2 memory lifecycle)
             if let Some(window) = app.get_webview_window("main") {
                 let minimize_flag = minimize_to_tray_clone;
                 let win_clone = window.clone();
-                window.on_window_event(move |event| {
-                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                window.on_window_event(move |event| match event {
+                    tauri::WindowEvent::CloseRequested { api, .. } => {
                         if minimize_flag.load(Ordering::Relaxed) {
                             api.prevent_close();
                             let _ = win_clone.hide();
+                            win_clone
+                                .state::<services::WebViewLifecycleManager>()
+                                .on_hidden(&win_clone);
                             tracing::info!("Minimizing to tray instead of closing");
                         }
                     }
+                    tauri::WindowEvent::Focused(focused) => {
+                        win_clone
+                            .state::<services::WebViewLifecycleManager>()
+                            .on_focus_changed(&win_clone, *focused);
+                    }
+                    tauri::WindowEvent::Resized(_) if win_clone.is_minimized().unwrap_or(false) => {
+                        win_clone
+                            .state::<services::WebViewLifecycleManager>()
+                            .on_minimized(&win_clone);
+                    }
+                    _ => {}
                 });
             }
 
@@ -1039,6 +1054,9 @@ fn show_main_window(window: &tauri::WebviewWindow) {
     }
     let _ = window.show();
     let _ = window.set_focus();
+    window
+        .state::<services::WebViewLifecycleManager>()
+        .on_restored(window);
 }
 
 fn toggle_main_window(window: &tauri::WebviewWindow) {
@@ -1046,6 +1064,9 @@ fn toggle_main_window(window: &tauri::WebviewWindow) {
     let is_minimized = window.is_minimized().unwrap_or(false);
     if should_hide_on_toggle(is_visible, is_minimized) {
         let _ = window.hide();
+        window
+            .state::<services::WebViewLifecycleManager>()
+            .on_hidden(window);
     } else {
         show_main_window(window);
     }
