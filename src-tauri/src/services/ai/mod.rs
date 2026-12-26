@@ -3739,6 +3739,8 @@ rl.on('line', (line) => {
 
         #[tokio::test]
         async fn default_stream_impl_emits_single_chunk_and_cancels_cooperatively() {
+            let _policy = no_policy();
+
             struct FallbackProvider {
                 delay_ms: u64,
                 reply: String,
