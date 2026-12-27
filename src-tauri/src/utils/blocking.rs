@@ -1,6 +1,17 @@
 //! Running synchronous git work off the async runtime's worker threads.
 
+use std::sync::{Arc, LazyLock};
+use tokio::sync::Semaphore;
+
 use crate::error::{GitdudaError, Result};
+
+/// Maximum number of concurrent `blocking_git` operations (D2 Balanced profile).
+/// Caps simultaneous `git2::Repository` instances and thread-local allocator
+/// arenas during refresh bursts without starving the blocking thread pool.
+const MAX_CONCURRENT_GIT_OPS: usize = 6;
+
+static GIT_SEMAPHORE: LazyLock<Arc<Semaphore>> =
+    LazyLock::new(|| Arc::new(Semaphore::new(MAX_CONCURRENT_GIT_OPS)));
 
 /// Run a synchronous, potentially slow git operation on tokio's blocking pool.
 ///
@@ -15,7 +26,8 @@ use crate::error::{GitdudaError, Result};
 ///
 /// The blocking pool exists for exactly this: it grows on demand, so parking a
 /// thread there for a second costs latency on that one request and nothing
-/// else.
+/// else. Concurrency is bounded by [`GIT_SEMAPHORE`] so bursts of IPC calls
+/// wait asynchronously rather than spawning dozens of parallel `git2` handles.
 ///
 /// `git2` handles (`Repository`, `Commit`, `Diff`, …) are NOT `Send`, so the
 /// repository must be opened INSIDE `f` and only owned values returned.
@@ -28,7 +40,19 @@ where
     F: FnOnce() -> Result<T> + Send + 'static,
     T: Send + 'static,
 {
-    match tokio::task::spawn_blocking(f).await {
+    let permit = Arc::clone(&GIT_SEMAPHORE)
+        .acquire_owned()
+        .await
+        .map_err(|_| GitdudaError::Custom("Git concurrency semaphore closed".to_string()))?;
+
+    match tokio::task::spawn_blocking(move || {
+        // Hold the permit for the full lifetime of `f`, even if the awaiting
+        // task is cancelled or `f` panics.
+        let _permit = permit;
+        f()
+    })
+    .await
+    {
         Ok(result) => result,
         Err(join_error) => {
             if join_error.is_panic() {
@@ -146,5 +170,59 @@ mod tests {
             release.send(()).unwrap();
             assert_eq!(slow.await.unwrap().unwrap(), 1);
         });
+    }
+
+    #[tokio::test]
+    async fn limits_concurrent_git_operations_to_semaphore_cap() {
+        use super::MAX_CONCURRENT_GIT_OPS;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let in_flight = Arc::new(AtomicUsize::new(0));
+        let max_seen = Arc::new(AtomicUsize::new(0));
+        let mut handles = Vec::new();
+
+        for i in 0..(MAX_CONCURRENT_GIT_OPS * 2) {
+            let in_flight = Arc::clone(&in_flight);
+            let max_seen = Arc::clone(&max_seen);
+            handles.push(tokio::spawn(blocking_git(move || {
+                let current = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                max_seen.fetch_max(current, Ordering::SeqCst);
+                std::thread::sleep(std::time::Duration::from_millis(25));
+                in_flight.fetch_sub(1, Ordering::SeqCst);
+                Ok(i)
+            })));
+        }
+
+        for (idx, handle) in handles.into_iter().enumerate() {
+            assert_eq!(handle.await.unwrap().unwrap(), idx);
+        }
+
+        assert_eq!(in_flight.load(Ordering::SeqCst), 0);
+        assert!(
+            max_seen.load(Ordering::SeqCst) <= MAX_CONCURRENT_GIT_OPS,
+            "observed {} concurrent operations, cap is {}",
+            max_seen.load(Ordering::SeqCst),
+            MAX_CONCURRENT_GIT_OPS
+        );
+    }
+
+    #[tokio::test]
+    async fn releases_semaphore_permit_after_panic() {
+        use super::MAX_CONCURRENT_GIT_OPS;
+
+        for _ in 0..(MAX_CONCURRENT_GIT_OPS + 2) {
+            let err = blocking_git::<(), _>(|| panic!("simulated crash"))
+                .await
+                .unwrap_err();
+            assert!(err.to_string().contains("simulated crash"));
+        }
+
+        let value =
+            tokio::time::timeout(std::time::Duration::from_secs(5), blocking_git(|| Ok(99)))
+                .await
+                .expect("semaphore permits leaked after panicking operations")
+                .unwrap();
+        assert_eq!(value, 99);
     }
 }

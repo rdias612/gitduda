@@ -83,14 +83,23 @@ pub fn run() {
         eprintln!("\nBacktrace:\n{}", backtrace);
     }));
 
-    // Initialize tracing
+    // Initialize tracing (info in release, debug in dev; RUST_LOG still overrides)
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "gitduda=debug,gitduda_lib=debug,git2=warn".into()),
+                .unwrap_or_else(|_| DEFAULT_LOG_FILTER.into()),
         )
         .with(tracing_subscriber::fmt::layer())
         .init();
+
+    // Configure libgit2 global cache and mmap limits before any threads or
+    // repositories are created.
+    configure_libgit2_limits();
+
+    // Build and register a tuned Tokio runtime before Tauri initializes plugins
+    // or spawns tasks. Keep `_tokio_runtime` alive for the full lifetime of `run()`.
+    let _tokio_runtime = build_tokio_runtime();
+    tauri::async_runtime::set(_tokio_runtime.handle().clone());
 
     tracing::info!("Starting Gitduda");
 
@@ -1029,6 +1038,81 @@ pub fn run() {
     app.run(|_, _| {});
 }
 
+/// Default tracing filter when `RUST_LOG` is unset: verbose in debug builds,
+/// concise in release builds to avoid hot-path formatting overhead.
+const DEFAULT_LOG_FILTER: &str = if cfg!(debug_assertions) {
+    "gitduda=debug,gitduda_lib=debug,git2=warn"
+} else {
+    "gitduda=info,gitduda_lib=info,git2=warn"
+};
+
+/// Global `libgit2` memory limits (D2 Balanced profile).
+const LIBGIT2_CACHE_MAX_SIZE: isize = 32 * 1024 * 1024;
+const LIBGIT2_BLOB_CACHE_LIMIT: usize = 2 * 1024 * 1024;
+const LIBGIT2_TREE_CACHE_LIMIT: usize = 4 * 1024 * 1024;
+const LIBGIT2_MWINDOW_SIZE: usize = 8 * 1024 * 1024;
+const LIBGIT2_MWINDOW_MAPPED_LIMIT: usize = 64 * 1024 * 1024;
+const LIBGIT2_MWINDOW_FILE_LIMIT: usize = 32;
+
+/// Tuned Tokio runtime parameters (D2 Balanced profile).
+const TOKIO_MAX_WORKER_THREADS: usize = 4;
+const TOKIO_MAX_BLOCKING_THREADS: usize = 16;
+const TOKIO_THREAD_KEEP_ALIVE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Cap `libgit2` process-global cache and mmap budgets.
+///
+/// Must be called once on the main thread during startup before any Tokio
+/// workers, Tauri plugins, or `git2::Repository` instances are created.
+fn configure_libgit2_limits() {
+    // SAFETY: `git2::opts::set_*` mutates process-global libgit2 state without
+    // internal synchronization. `run()` invokes this once on the main thread
+    // before spawning any background threads or opening any repositories.
+    unsafe {
+        if let Err(err) = git2::opts::set_cache_max_size(LIBGIT2_CACHE_MAX_SIZE) {
+            tracing::warn!("Failed to set libgit2 cache_max_size: {}", err);
+        }
+        if let Err(err) =
+            git2::opts::set_cache_object_limit(git2::ObjectType::Blob, LIBGIT2_BLOB_CACHE_LIMIT)
+        {
+            tracing::warn!("Failed to set libgit2 blob cache limit: {}", err);
+        }
+        if let Err(err) =
+            git2::opts::set_cache_object_limit(git2::ObjectType::Tree, LIBGIT2_TREE_CACHE_LIMIT)
+        {
+            tracing::warn!("Failed to set libgit2 tree cache limit: {}", err);
+        }
+        if let Err(err) = git2::opts::set_mwindow_size(LIBGIT2_MWINDOW_SIZE) {
+            tracing::warn!("Failed to set libgit2 mwindow_size: {}", err);
+        }
+        if let Err(err) = git2::opts::set_mwindow_mapped_limit(LIBGIT2_MWINDOW_MAPPED_LIMIT) {
+            tracing::warn!("Failed to set libgit2 mwindow_mapped_limit: {}", err);
+        }
+        if let Err(err) = git2::opts::set_mwindow_file_limit(LIBGIT2_MWINDOW_FILE_LIMIT) {
+            tracing::warn!("Failed to set libgit2 mwindow_file_limit: {}", err);
+        }
+    }
+}
+
+fn compute_worker_threads(available_cpus: usize) -> usize {
+    available_cpus.clamp(1, TOKIO_MAX_WORKER_THREADS)
+}
+
+fn build_tokio_runtime() -> tokio::runtime::Runtime {
+    let cpus = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(2);
+    let worker_threads = compute_worker_threads(cpus);
+
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(worker_threads)
+        .max_blocking_threads(TOKIO_MAX_BLOCKING_THREADS)
+        .thread_keep_alive(TOKIO_THREAD_KEEP_ALIVE)
+        .thread_name("gitduda-tokio")
+        .enable_all()
+        .build()
+        .expect("failed to build Tokio runtime")
+}
+
 /// Only left-click release toggles the window. Reacting to right clicks or to
 /// both `Down` and `Up` events flashes the window and steals focus from the
 /// native Windows tray context menu (`TrackPopupMenu`), dismissing it before
@@ -1159,5 +1243,31 @@ mod tests {
         assert!(!should_hide_on_toggle(true, true));
         assert!(!should_hide_on_toggle(false, false));
         assert!(!should_hide_on_toggle(false, true));
+    }
+
+    #[test]
+    fn compute_worker_threads_clamps_between_one_and_four() {
+        assert_eq!(compute_worker_threads(0), 1);
+        assert_eq!(compute_worker_threads(1), 1);
+        assert_eq!(compute_worker_threads(2), 2);
+        assert_eq!(compute_worker_threads(4), 4);
+        assert_eq!(compute_worker_threads(16), 4);
+        assert_eq!(compute_worker_threads(32), 4);
+    }
+
+    #[test]
+    fn default_log_filter_matches_build_profile() {
+        assert!(DEFAULT_LOG_FILTER.contains("git2=warn"));
+        if cfg!(debug_assertions) {
+            assert_eq!(
+                DEFAULT_LOG_FILTER,
+                "gitduda=debug,gitduda_lib=debug,git2=warn"
+            );
+        } else {
+            assert_eq!(
+                DEFAULT_LOG_FILTER,
+                "gitduda=info,gitduda_lib=info,git2=warn"
+            );
+        }
     }
 }
