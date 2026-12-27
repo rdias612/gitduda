@@ -1,13 +1,22 @@
 //! Diff command handlers
 
 use base64::{engine::general_purpose::STANDARD, Engine};
-use std::path::Path;
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
 use tauri::command;
 
 use super::path_utils::validate_path_within_repo;
 use crate::error::{GitdudaError, Result};
 use crate::models::diff::{get_image_type, is_image_file};
 use crate::models::{DiffFile, DiffHunk, DiffLine, DiffLineOrigin, FileStatus};
+
+/// Default byte budget for a single `parse_diff` invocation (16 MiB).
+const DEFAULT_MAX_DIFF_BYTES: usize = 16 * 1024 * 1024;
+/// Maximum file size allowed when synthesizing a diff for a new/untracked file (5 MiB).
+const MAX_NEW_FILE_DIFF_BYTES: u64 = 5 * 1024 * 1024;
+/// Maximum number of commits processed in a single `get_commits_stats` batch.
+const MAX_COMMITS_STATS_BATCH: usize = 200;
 
 /// Apply whitespace and algorithm options to a git2::DiffOptions
 fn apply_diff_options(
@@ -227,11 +236,7 @@ pub async fn get_diff_with_options(
 
         detect_renames(&mut diff)?;
 
-        let files = parse_diff(&diff)?;
-        Ok(files
-            .into_iter()
-            .map(|f| maybe_truncate_diff(f, max_lines))
-            .collect())
+        parse_diff_with_budget(&diff, max_lines, Some(DEFAULT_MAX_DIFF_BYTES))
     })
     .await
 }
@@ -281,17 +286,50 @@ pub async fn get_file_diff(
 
         detect_renames(&mut diff)?;
 
-        let files = parse_diff(&diff)?;
+        let files = parse_diff_with_budget(&diff, max_lines, Some(DEFAULT_MAX_DIFF_BYTES))?;
 
         // If we found the file, return it
         // pathspec should have filtered to just our file, but it may be empty
         // if case-sensitivity caused a mismatch
         if let Some(file) = files.into_iter().next() {
-            return Ok(maybe_truncate_diff(file, max_lines));
+            return Ok(file);
         }
 
-        // Fallback: pathspec may have failed due to case sensitivity on Windows
-        // Try getting full diff and finding the file with case-insensitive match
+        // Check whitespace-only changes BEFORE falling back to a full-repo scan:
+        // an active whitespace mode makes libgit2 drop a whitespace-only delta
+        // completely. Re-run the single-file pathspec diff without the whitespace
+        // option first so we never walk the whole repository for a whitespace-only
+        // edit.
+        if whitespace_is_ignored(&ignore_whitespace) {
+            let mut plain_opts = git2::DiffOptions::new();
+            plain_opts.disable_pathspec_match(true);
+            plain_opts.pathspec(&normalized_file_path);
+            apply_diff_options(&mut plain_opts, &None, context_lines, None, None);
+            plain_opts.include_untracked(true);
+            plain_opts.recurse_untracked_dirs(true);
+            plain_opts.show_untracked_content(true);
+
+            let mut plain_diff = if is_staged {
+                let head_tree = head_tree_opt(&repo)?;
+                repo.diff_tree_to_index(head_tree.as_ref(), None, Some(&mut plain_opts))?
+            } else {
+                repo.diff_index_to_workdir(None, Some(&mut plain_opts))?
+            };
+            detect_renames(&mut plain_diff)?;
+
+            if let Some(file) = parse_diff_with_budget(&plain_diff, Some(1), Some(4096))?
+                .into_iter()
+                .next()
+            {
+                return Ok(empty_diff_for(file));
+            }
+        }
+
+        // Fallback: pathspec may have failed due to case sensitivity on Windows.
+        // Resolve the target path using ONLY `fallback_diff.deltas()` metadata
+        // (without `show_untracked_content(true)` and without running `parse_diff`
+        // over the entire repository), then run a targeted pathspec diff for just
+        // that resolved path.
         let mut fallback_opts = git2::DiffOptions::new();
         apply_diff_options(
             &mut fallback_opts,
@@ -302,7 +340,6 @@ pub async fn get_file_diff(
         );
         fallback_opts.include_untracked(true);
         fallback_opts.recurse_untracked_dirs(true);
-        fallback_opts.show_untracked_content(true);
 
         let mut fallback_diff = if is_staged {
             let head_tree = head_tree_opt(&repo)?;
@@ -313,34 +350,78 @@ pub async fn get_file_diff(
 
         detect_renames(&mut fallback_diff)?;
 
-        let all_files = parse_diff(&fallback_diff)?;
-
-        // Try exact match first
-        if let Some(file) = all_files.iter().find(|f| f.path == normalized_file_path) {
-            return Ok(maybe_truncate_diff(file.clone(), max_lines));
-        }
-
-        // Try case-insensitive match (handles case-sensitivity mismatches on
-        // Windows). We deliberately do NOT fall back to a filename-suffix match or
+        // Try exact match first, then case-insensitive match (Windows case-sensitivity
+        // mismatches). We deliberately do NOT fall back to a filename-suffix match or
         // to the opposite staging area: `git diff [--cached] -- <path>` is strict
-        // about the path and never substitutes a different file's diff. Doing so
-        // here previously returned an unrelated file (e.g. vendor/foo.c for a
-        // request of src/foo.c) or presented staged hunks as unstaged.
-        if let Some(file) = all_files
-            .iter()
-            .find(|f| f.path.eq_ignore_ascii_case(&normalized_file_path))
-        {
-            return Ok(maybe_truncate_diff(file.clone(), max_lines));
+        // about the path and never substitutes a different file's diff.
+        let mut exact_match: Option<String> = None;
+        let mut ci_match: Option<String> = None;
+        let mut available_count: usize = 0;
+        let mut sample_paths: Vec<String> = Vec::new();
+
+        for delta in fallback_diff.deltas() {
+            let Some(delta_path) = delta
+                .new_file()
+                .path()
+                .or_else(|| delta.old_file().path())
+                .map(|p| p.to_string_lossy())
+            else {
+                continue;
+            };
+            if delta_path.is_empty() {
+                continue;
+            }
+            available_count += 1;
+            if sample_paths.len() < 10 {
+                sample_paths.push(delta_path.as_ref().to_string());
+            }
+            if exact_match.is_none() && delta_path.as_ref() == normalized_file_path {
+                exact_match = Some(delta_path.into_owned());
+                break;
+            }
+            if ci_match.is_none() && delta_path.eq_ignore_ascii_case(&normalized_file_path) {
+                ci_match = Some(delta_path.into_owned());
+            }
         }
 
-        // Log available files for debugging
-        let available_paths: Vec<&str> = all_files.iter().map(|f| f.path.as_str()).collect();
+        if let Some(resolved_path) = exact_match.or(ci_match) {
+            let mut resolved_opts = git2::DiffOptions::new();
+            resolved_opts.disable_pathspec_match(true);
+            resolved_opts.pathspec(&resolved_path);
+            apply_diff_options(
+                &mut resolved_opts,
+                &ignore_whitespace,
+                context_lines,
+                None,
+                None,
+            );
+            resolved_opts.include_untracked(true);
+            resolved_opts.recurse_untracked_dirs(true);
+            resolved_opts.show_untracked_content(true);
+
+            let mut resolved_diff = if is_staged {
+                let head_tree = head_tree_opt(&repo)?;
+                repo.diff_tree_to_index(head_tree.as_ref(), None, Some(&mut resolved_opts))?
+            } else {
+                repo.diff_index_to_workdir(None, Some(&mut resolved_opts))?
+            };
+            detect_renames(&mut resolved_diff)?;
+
+            if let Some(file) =
+                parse_diff_with_budget(&resolved_diff, max_lines, Some(DEFAULT_MAX_DIFF_BYTES))?
+                    .into_iter()
+                    .next()
+            {
+                return Ok(file);
+            }
+        }
+
         tracing::warn!(
-            "File '{}' not found in diff. Staged: {}. Available files ({}):\n{}",
+            "File '{}' not found in diff. Staged: {}. Available files ({}): {}",
             normalized_file_path,
             is_staged,
-            available_paths.len(),
-            available_paths.join("\n")
+            available_count,
+            sample_paths.join(", ")
         );
 
         // File not found in diff - it might be untracked or have no changes
@@ -370,107 +451,161 @@ pub async fn get_file_diff(
                         let status = entry.status();
                         if status.is_wt_new() || status.is_index_new() {
                             // It's a new/untracked file - generate diff from file content
-                            return generate_new_file_diff(&full_path, &normalized_file_path)
-                                .map(|f| maybe_truncate_diff(f, max_lines));
+                            return generate_new_file_diff(
+                                &full_path,
+                                &normalized_file_path,
+                                max_lines,
+                            );
                         }
                     }
                 }
             }
         }
 
-        // The active whitespace mode may have swallowed every change in the file.
-        // libgit2 then drops the delta instead of reporting an empty patch, so the
-        // searches above found nothing — but the file has not vanished and failing
-        // here would replace the user's diff with an error the moment they turned
-        // "ignore whitespace" on. Re-run the same diff without the whitespace
-        // option: if the file is there, report the header-only result `git diff -w`
-        // prints for it.
-        if whitespace_is_ignored(&ignore_whitespace) {
-            let mut plain_opts = git2::DiffOptions::new();
-            plain_opts.disable_pathspec_match(true);
-            plain_opts.pathspec(&normalized_file_path);
-            apply_diff_options(&mut plain_opts, &None, context_lines, None, None);
-            plain_opts.include_untracked(true);
-            plain_opts.recurse_untracked_dirs(true);
-            plain_opts.show_untracked_content(true);
-
-            let mut plain_diff = if is_staged {
-                let head_tree = head_tree_opt(&repo)?;
-                repo.diff_tree_to_index(head_tree.as_ref(), None, Some(&mut plain_opts))?
-            } else {
-                repo.diff_index_to_workdir(None, Some(&mut plain_opts))?
-            };
-            detect_renames(&mut plain_diff)?;
-
-            if let Some(file) = parse_diff(&plain_diff)?.into_iter().next() {
-                return Ok(empty_diff_for(file));
-            }
-        }
-
         // Include debug info in error message for genuinely missing files
-        let sample_paths: String = available_paths
-            .iter()
-            .take(10)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(", ");
-        let suffix = if available_paths.len() > 10 {
-            format!("... and {} more", available_paths.len() - 10)
+        let sample_str = sample_paths.join(", ");
+        let suffix = if available_count > sample_paths.len() {
+            format!("... and {} more", available_count - sample_paths.len())
         } else {
             String::new()
         };
         Err(crate::error::GitdudaError::OperationFailed(format!(
             "File '{}' not found in diff. Staged: {}. Found {} files: [{}{}]",
-            normalized_file_path,
-            is_staged,
-            available_paths.len(),
-            sample_paths,
-            suffix
+            normalized_file_path, is_staged, available_count, sample_str, suffix
         )))
     })
     .await
 }
 
-/// Generate a diff for a new/untracked file (entire content as additions)
-fn generate_new_file_diff(full_path: &Path, file_path: &str) -> Result<DiffFile> {
-    let bytes = std::fs::read(full_path).map_err(|e| {
-        crate::error::GitdudaError::OperationFailed(format!("Failed to read file: {}", e))
+/// Generate a diff for a new/untracked file (entire content as additions).
+///
+/// Checks `std::fs::metadata` before reading and streams via a bounded
+/// `BufReader` so large or binary untracked files are never loaded into RAM.
+fn generate_new_file_diff(
+    full_path: &Path,
+    file_path: &str,
+    max_lines: Option<u32>,
+) -> Result<DiffFile> {
+    let meta = std::fs::metadata(full_path).map_err(|e| {
+        crate::error::GitdudaError::OperationFailed(format!("Failed to read file metadata: {}", e))
     })?;
+    let file_len = meta.len();
 
     let is_image = is_image_file(file_path);
     let image_type = get_image_type(file_path);
 
-    // Check for NUL bytes (git's heuristic for binary files) or non-UTF8 content
-    let is_binary_bytes = bytes.iter().take(8000).any(|&b| b == 0);
-    let content = match std::str::from_utf8(&bytes) {
-        Ok(text) if !is_binary_bytes && !is_image => text,
-        _ => {
-            return Ok(DiffFile {
-                path: file_path.to_string(),
-                old_path: None,
-                status: FileStatus::New,
-                hunks: Vec::new(),
-                is_binary: true,
-                is_image,
-                image_type,
-                additions: 0,
-                deletions: 0,
-                truncated: None,
-                total_lines: None,
-            });
-        }
+    let binary_diff = || DiffFile {
+        path: file_path.to_string(),
+        old_path: None,
+        status: FileStatus::New,
+        hunks: Vec::new(),
+        is_binary: true,
+        is_image,
+        image_type: image_type.clone(),
+        additions: 0,
+        deletions: 0,
+        truncated: None,
+        total_lines: None,
     };
 
-    let lines: Vec<DiffLine> = content
-        .lines()
-        .enumerate()
-        .map(|(i, line)| DiffLine {
+    if is_image {
+        return Ok(binary_diff());
+    }
+
+    let file = std::fs::File::open(full_path).map_err(|e| {
+        crate::error::GitdudaError::OperationFailed(format!("Failed to open file: {}", e))
+    })?;
+
+    // For oversized files, sniff only the first 8000 bytes to distinguish binary
+    // files from large text files without loading the file into RAM.
+    if file_len > MAX_NEW_FILE_DIFF_BYTES {
+        let mut sniff = Vec::with_capacity(8000);
+        file.take(8000).read_to_end(&mut sniff).map_err(|e| {
+            crate::error::GitdudaError::OperationFailed(format!("Failed to read file: {}", e))
+        })?;
+        let is_binary_bytes = sniff.contains(&0);
+        if is_binary_bytes {
+            return Ok(binary_diff());
+        }
+        return Ok(DiffFile {
+            path: file_path.to_string(),
+            old_path: None,
+            status: FileStatus::New,
+            hunks: Vec::new(),
+            is_binary: false,
+            is_image,
+            image_type,
+            additions: 0,
+            deletions: 0,
+            truncated: Some(true),
+            total_lines: None,
+        });
+    }
+
+    // Stream lines via a bounded BufReader (never exceeding MAX_NEW_FILE_DIFF_BYTES)
+    let mut reader = BufReader::new(file.take(MAX_NEW_FILE_DIFF_BYTES));
+    let mut raw_line = Vec::new();
+    let mut lines: Vec<DiffLine> = Vec::new();
+    let mut bytes_seen: usize = 0;
+    let line_cap = max_lines.filter(|&m| m > 0).map(|m| m as usize);
+
+    loop {
+        raw_line.clear();
+        let n = reader.read_until(b'\n', &mut raw_line).map_err(|e| {
+            crate::error::GitdudaError::OperationFailed(format!("Failed to read file: {}", e))
+        })?;
+        if n == 0 {
+            break;
+        }
+
+        // Check for NUL bytes within the first 8000 bytes (git's binary heuristic)
+        if bytes_seen < 8000 {
+            let check_len = (8000 - bytes_seen).min(raw_line.len());
+            if raw_line[..check_len].contains(&0) {
+                return Ok(binary_diff());
+            }
+        }
+        bytes_seen = bytes_seen.saturating_add(n);
+
+        // Validate UTF-8 per line (matching the previous `std::str::from_utf8` check)
+        let text = match std::str::from_utf8(&raw_line) {
+            Ok(s) => s,
+            Err(_) => return Ok(binary_diff()),
+        };
+
+        // Strip trailing \n and \r\n to match `str::lines()` semantics
+        let trimmed = text
+            .strip_suffix('\n')
+            .map(|s| s.strip_suffix('\r').unwrap_or(s))
+            .unwrap_or(text);
+
+        if let Some(cap) = line_cap {
+            if lines.len() >= cap {
+                // Single-hunk new file exceeds `max_lines`: return truncated at
+                // hunk boundary without materializing the rest of the file.
+                return Ok(DiffFile {
+                    path: file_path.to_string(),
+                    old_path: None,
+                    status: FileStatus::New,
+                    hunks: Vec::new(),
+                    is_binary: false,
+                    is_image,
+                    image_type,
+                    additions: 0,
+                    deletions: 0,
+                    truncated: Some(true),
+                    total_lines: None,
+                });
+            }
+        }
+
+        lines.push(DiffLine {
             origin: DiffLineOrigin::Addition,
-            content: line.to_string(),
+            content: trimmed.to_string(),
             old_line_no: None,
-            new_line_no: Some((i + 1) as u32),
-        })
-        .collect();
+            new_line_no: Some((lines.len() + 1) as u32),
+        });
+    }
 
     let additions = lines.len();
 
@@ -502,6 +637,7 @@ fn generate_new_file_diff(full_path: &Path, file_path: &str) -> Result<DiffFile>
     })
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn maybe_truncate_diff(mut file: DiffFile, max_lines: Option<u32>) -> DiffFile {
     let max_lines = match max_lines {
         Some(m) if m > 0 => m as usize,
@@ -533,44 +669,56 @@ fn maybe_truncate_diff(mut file: DiffFile, max_lines: Option<u32>) -> DiffFile {
     file
 }
 
+fn delta_status_to_file_status(status: git2::Delta) -> FileStatus {
+    match status {
+        git2::Delta::Added => FileStatus::New,
+        git2::Delta::Deleted => FileStatus::Deleted,
+        git2::Delta::Modified => FileStatus::Modified,
+        git2::Delta::Renamed => FileStatus::Renamed,
+        git2::Delta::Copied => FileStatus::Copied,
+        git2::Delta::Typechange => FileStatus::Typechange,
+        _ => FileStatus::Modified,
+    }
+}
+
 fn parse_diff(diff: &git2::Diff) -> Result<Vec<DiffFile>> {
-    let mut files: Vec<DiffFile> = Vec::new();
+    parse_diff_with_budget(diff, None, Some(DEFAULT_MAX_DIFF_BYTES))
+}
+
+fn parse_diff_with_budget(
+    diff: &git2::Diff,
+    max_lines: Option<u32>,
+    max_bytes: Option<usize>,
+) -> Result<Vec<DiffFile>> {
+    let delta_count = diff.deltas().len();
+    let mut files: Vec<DiffFile> = Vec::with_capacity(delta_count);
+    let mut path_index: HashMap<PathBuf, usize> = HashMap::with_capacity(delta_count);
 
     // Pre-populate files from diff.deltas() so deltas without patch lines
     // (e.g. empty files, mode-only changes, submodule gitlinks, or binary deltas
     // that do not emit line callbacks) are always represented in the result.
     for delta in diff.deltas() {
-        let file_path = delta
-            .new_file()
-            .path()
-            .or_else(|| delta.old_file().path())
-            .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_default();
-
-        if file_path.is_empty() || files.iter().any(|f| f.path == file_path) {
+        let Some(raw_path) = delta.new_file().path().or_else(|| delta.old_file().path()) else {
+            continue;
+        };
+        if raw_path.as_os_str().is_empty() || path_index.contains_key(raw_path) {
             continue;
         }
 
-        let status = match delta.status() {
-            git2::Delta::Added => FileStatus::New,
-            git2::Delta::Deleted => FileStatus::Deleted,
-            git2::Delta::Modified => FileStatus::Modified,
-            git2::Delta::Renamed => FileStatus::Renamed,
-            git2::Delta::Copied => FileStatus::Copied,
-            git2::Delta::Typechange => FileStatus::Typechange,
-            _ => FileStatus::Modified,
-        };
-
+        let file_path = raw_path.to_string_lossy().into_owned();
+        let status = delta_status_to_file_status(delta.status());
         let is_image = is_image_file(&file_path);
         let image_type = get_image_type(&file_path);
         let is_binary = delta.flags().is_binary();
 
+        let idx = files.len();
+        path_index.insert(raw_path.to_path_buf(), idx);
         files.push(DiffFile {
             path: file_path,
             old_path: delta
                 .old_file()
                 .path()
-                .map(|p| p.to_string_lossy().to_string()),
+                .map(|p| p.to_string_lossy().into_owned()),
             status,
             hunks: Vec::new(),
             is_binary,
@@ -583,60 +731,75 @@ fn parse_diff(diff: &git2::Diff) -> Result<Vec<DiffFile>> {
         });
     }
 
-    diff.print(git2::DiffFormat::Patch, |delta, hunk, line| {
-        let file_path = delta
+    let single_file = files.len() <= 1;
+    let line_cap = max_lines.filter(|&m| m > 0).map(|m| m as usize);
+    let byte_cap = max_bytes.filter(|&b| b > 0);
+
+    let mut file_lines: Vec<usize> = vec![0; files.len()];
+    let mut file_truncated: Vec<bool> = vec![false; files.len()];
+    let mut last_file_idx: Option<usize> = None;
+    let mut last_path_bytes: Vec<u8> = Vec::new();
+    let mut last_hunk_header: Vec<u8> = Vec::new();
+    let mut total_bytes: usize = 0;
+    let mut stopped_early = false;
+
+    let print_res = diff.print(git2::DiffFormat::Patch, |delta, hunk, line| {
+        let path_bytes = delta
             .new_file()
-            .path()
-            .or_else(|| delta.old_file().path())
-            .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_default();
+            .path_bytes()
+            .or_else(|| delta.old_file().path_bytes())
+            .unwrap_or(&[]);
 
-        // Find or create file entry
-        let file_entry = if files.last().is_some_and(|f| f.path == file_path) {
-            files
-                .last_mut()
-                .expect("files vec must be non-empty after last() check")
-        } else if let Some(pos) = files.iter().position(|f| f.path == file_path) {
-            &mut files[pos]
-        } else {
-            let status = match delta.status() {
-                git2::Delta::Added => FileStatus::New,
-                git2::Delta::Deleted => FileStatus::Deleted,
-                git2::Delta::Modified => FileStatus::Modified,
-                git2::Delta::Renamed => FileStatus::Renamed,
-                git2::Delta::Copied => FileStatus::Copied,
-                git2::Delta::Typechange => FileStatus::Typechange,
-                _ => FileStatus::Modified,
-            };
-
-            let is_image = is_image_file(&file_path);
-            let image_type = get_image_type(&file_path);
-            // Report git's binary status faithfully. libgit2 may only set the
-            // binary flag on a later callback (after inspecting the blob), so
-            // this is refreshed below for existing entries too.
-            let is_binary = delta.flags().is_binary();
-
-            files.push(DiffFile {
-                path: file_path.clone(),
-                old_path: delta
-                    .old_file()
-                    .path()
-                    .map(|p| p.to_string_lossy().to_string()),
-                status,
-                hunks: Vec::new(),
-                is_binary,
-                is_image,
-                image_type,
-                additions: 0,
-                deletions: 0,
-                truncated: None,
-                total_lines: None,
-            });
-
-            files
-                .last_mut()
-                .expect("files vec must be non-empty after push")
+        // Resolve file index in O(1) without per-line String allocation
+        let file_idx = match last_file_idx {
+            Some(idx) if last_path_bytes.as_slice() == path_bytes => idx,
+            _ => {
+                let raw_path = delta.new_file().path().or_else(|| delta.old_file().path());
+                let resolved = raw_path.and_then(|p| path_index.get(p).copied());
+                let idx = match resolved {
+                    Some(pos) => pos,
+                    None => {
+                        let file_path = raw_path
+                            .map(|p| p.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        let status = delta_status_to_file_status(delta.status());
+                        let is_image = is_image_file(&file_path);
+                        let image_type = get_image_type(&file_path);
+                        let is_binary = delta.flags().is_binary();
+                        let new_idx = files.len();
+                        if let Some(p) = raw_path {
+                            path_index.insert(p.to_path_buf(), new_idx);
+                        }
+                        files.push(DiffFile {
+                            path: file_path,
+                            old_path: delta
+                                .old_file()
+                                .path()
+                                .map(|p| p.to_string_lossy().into_owned()),
+                            status,
+                            hunks: Vec::new(),
+                            is_binary,
+                            is_image,
+                            image_type,
+                            additions: 0,
+                            deletions: 0,
+                            truncated: None,
+                            total_lines: None,
+                        });
+                        file_lines.push(0);
+                        file_truncated.push(false);
+                        new_idx
+                    }
+                };
+                last_file_idx = Some(idx);
+                last_path_bytes.clear();
+                last_path_bytes.extend_from_slice(path_bytes);
+                last_hunk_header.clear();
+                idx
+            }
         };
+
+        let file_entry = &mut files[file_idx];
 
         // The binary flag may only be raised on a later callback for this
         // file (once libgit2 has loaded the blob), so keep it current. This
@@ -645,12 +808,18 @@ fn parse_diff(diff: &git2::Diff) -> Result<Vec<DiffFile>> {
             file_entry.is_binary = true;
         }
 
-        // Handle hunk header
-        if let Some(hunk) = hunk {
-            let header = String::from_utf8_lossy(hunk.header()).to_string();
+        // If this file was already truncated in a multi-file diff, skip further lines.
+        if file_truncated[file_idx] {
+            return true;
+        }
 
-            // Check if this hunk is different from the active (last) hunk
-            if file_entry.hunks.last().is_none_or(|h| h.header != header) {
+        // Handle hunk header without per-line String allocation
+        if let Some(hunk) = hunk {
+            let header_bytes = hunk.header();
+            if file_entry.hunks.is_empty() || last_hunk_header.as_slice() != header_bytes {
+                last_hunk_header.clear();
+                last_hunk_header.extend_from_slice(header_bytes);
+                let header = String::from_utf8_lossy(header_bytes).into_owned();
                 file_entry.hunks.push(DiffHunk {
                     header,
                     old_start: hunk.old_start(),
@@ -662,29 +831,62 @@ fn parse_diff(diff: &git2::Diff) -> Result<Vec<DiffFile>> {
             }
         }
 
-        // Handle line
         let origin = line.origin();
-        let content = String::from_utf8_lossy(line.content()).to_string();
+        let line_content_bytes = line.content();
 
-        let line_origin = DiffLineOrigin::from(origin);
+        if let Some(hunk_entry) = file_entry.hunks.last_mut() {
+            let next_lines = file_lines[file_idx] + 1;
+            let next_bytes = total_bytes.saturating_add(line_content_bytes.len());
+            let exceeded_lines = line_cap.is_some_and(|cap| next_lines > cap);
+            let exceeded_bytes = byte_cap.is_some_and(|cap| next_bytes > cap);
 
-        match origin {
-            '+' => file_entry.additions += 1,
-            '-' => file_entry.deletions += 1,
-            _ => {}
-        }
+            if exceeded_lines || exceeded_bytes {
+                // Preserve hunk-boundary integrity: drop the partial/overflowing hunk
+                // so a patch header never disagrees with its body.
+                file_entry.hunks.pop();
+                file_entry.truncated = Some(true);
+                file_truncated[file_idx] = true;
+                if exceeded_bytes || single_file {
+                    stopped_early = true;
+                    return false;
+                }
+                return true;
+            }
 
-        if let Some(hunk) = file_entry.hunks.last_mut() {
-            hunk.lines.push(DiffLine {
+            file_lines[file_idx] = next_lines;
+            total_bytes = next_bytes;
+
+            match origin {
+                '+' => file_entry.additions += 1,
+                '-' => file_entry.deletions += 1,
+                _ => {}
+            }
+
+            let content = String::from_utf8_lossy(line_content_bytes).into_owned();
+            let line_origin = DiffLineOrigin::from(origin);
+
+            hunk_entry.lines.push(DiffLine {
                 content,
                 origin: line_origin,
                 old_line_no: line.old_lineno(),
                 new_line_no: line.new_lineno(),
             });
+        } else {
+            match origin {
+                '+' => file_entry.additions += 1,
+                '-' => file_entry.deletions += 1,
+                _ => {}
+            }
         }
 
         true
-    })?;
+    });
+
+    match print_res {
+        Ok(()) => {}
+        Err(e) if stopped_early && e.code() == git2::ErrorCode::User => {}
+        Err(e) => return Err(e.into()),
+    }
 
     Ok(files)
 }
@@ -756,16 +958,12 @@ pub async fn get_commit_files(path: String, commit_oid: String) -> Result<Vec<Co
             });
         }
 
-        // Second pass: count additions/deletions
-        let stats = diff.stats()?;
-        for i in 0..stats.files_changed() {
-            if i < files.len() {
-                // Get stats for this file from the diff
-                if let Some(patch) = git2::Patch::from_diff(&diff, i).ok().flatten() {
-                    let (_, additions, deletions) = patch.line_stats()?;
-                    files[i].additions = additions;
-                    files[i].deletions = deletions;
-                }
+        // Second pass: count additions/deletions directly per delta without a redundant `diff.stats()` pass
+        for (i, file) in files.iter_mut().enumerate() {
+            if let Some(patch) = git2::Patch::from_diff(&diff, i).ok().flatten() {
+                let (_, additions, deletions) = patch.line_stats()?;
+                file.additions = additions;
+                file.deletions = deletions;
             }
         }
 
@@ -790,7 +988,8 @@ pub struct CommitStats {
 pub async fn get_commits_stats(path: String, commit_oids: Vec<String>) -> Result<Vec<CommitStats>> {
     crate::utils::blocking_git(move || {
         let repo = git2::Repository::open(Path::new(&path))?;
-        let mut results = Vec::with_capacity(commit_oids.len());
+        let batch_len = commit_oids.len().min(MAX_COMMITS_STATS_BATCH);
+        let mut results = Vec::with_capacity(batch_len);
         let mut skipped_oid_parse = 0;
         let mut skipped_commit_find = 0;
         let mut skipped_tree = 0;
@@ -798,7 +997,7 @@ pub async fn get_commits_stats(path: String, commit_oids: Vec<String>) -> Result
         let mut skipped_stats = 0;
         let mut zero_stats = 0;
 
-        for oid_str in &commit_oids {
+        for oid_str in commit_oids.iter().take(MAX_COMMITS_STATS_BATCH) {
             let oid = match git2::Oid::from_str(oid_str) {
                 Ok(o) => o,
                 Err(_) => {
@@ -922,7 +1121,9 @@ pub async fn get_commit_file_diff(
 
         detect_renames(&mut diff)?;
 
-        let filtered = parse_diff(&diff)?.into_iter().next();
+        let filtered = parse_diff_with_budget(&diff, max_lines, Some(DEFAULT_MAX_DIFF_BYTES))?
+            .into_iter()
+            .next();
 
         // The two halves of a rename live at different paths, so the pathspec above
         // keeps only one of them and `find_similar` has nothing left to pair it
@@ -1009,13 +1210,16 @@ pub async fn get_commit_file_diff(
                 )?;
                 detect_renames(&mut pair_diff)?;
 
-                let matched = parse_diff(&pair_diff)?.into_iter().find(|f| {
-                    f.path == normalized_file_path
-                        || (matches!(f.status, FileStatus::Renamed | FileStatus::Copied)
-                            && f.old_path.as_deref() == Some(target))
-                });
+                let matched =
+                    parse_diff_with_budget(&pair_diff, max_lines, Some(DEFAULT_MAX_DIFF_BYTES))?
+                        .into_iter()
+                        .find(|f| {
+                            f.path == normalized_file_path
+                                || (matches!(f.status, FileStatus::Renamed | FileStatus::Copied)
+                                    && f.old_path.as_deref() == Some(target))
+                        });
                 if let Some(found) = matched {
-                    return Ok(maybe_truncate_diff(found, max_lines));
+                    return Ok(found);
                 }
             }
         }
@@ -1035,41 +1239,50 @@ pub async fn get_commit_file_diff(
                 Some(&mut plain_opts),
             )?;
             detect_renames(&mut plain_diff)?;
-            if let Some(file) = parse_diff(&plain_diff)?.into_iter().next() {
+            if let Some(file) = parse_diff_with_budget(&plain_diff, Some(1), Some(4096))?
+                .into_iter()
+                .next()
+            {
                 return Ok(empty_diff_for(file));
             }
         }
 
-        filtered
-            .map(|f| maybe_truncate_diff(f, max_lines))
-            .ok_or_else(|| {
-                crate::error::GitdudaError::OperationFailed("File not found in commit".to_string())
-            })
+        filtered.ok_or_else(|| {
+            crate::error::GitdudaError::OperationFailed("File not found in commit".to_string())
+        })
     })
     .await
 }
 
-/// A single line of blame output
+/// Deduplicated commit metadata referenced by [`CompactBlameLine::commit_index`].
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BlameLine {
-    pub line_number: usize,
-    pub content: String,
-    pub commit_oid: String,
-    pub commit_short_id: String,
+pub struct BlameCommit {
+    pub oid: String,
+    pub short_id: String,
     pub author_name: String,
     pub author_email: String,
     pub timestamp: i64,
     pub summary: String,
+}
+
+/// A single line of blame output referencing a commit in [`BlameResult::commits`].
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactBlameLine {
+    pub line_number: usize,
+    pub content: String,
+    pub commit_index: usize,
     pub is_boundary: bool,
 }
 
-/// Blame result for a file
+/// Normalized blame result for a file
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BlameResult {
     pub path: String,
-    pub lines: Vec<BlameLine>,
+    pub commits: Vec<BlameCommit>,
+    pub lines: Vec<CompactBlameLine>,
     pub total_lines: u32,
 }
 
@@ -1081,6 +1294,14 @@ const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 const MAX_ENTIRE_FILE_BYTES: usize = 2 * 1024 * 1024;
 /// Maximum line count allowed when loading entire file content for diff expansion.
 const MAX_ENTIRE_FILE_LINES: usize = 20_000;
+
+/// Read the uncompressed object size from the ODB header without inflating or
+/// loading the blob payload into memory.
+fn blob_size_via_odb(repo: &git2::Repository, oid: git2::Oid) -> Result<usize> {
+    let odb = repo.odb()?;
+    let (size, _kind) = odb.read_header(oid)?;
+    Ok(size)
+}
 
 /// Get blame information for a file
 ///
@@ -1101,21 +1322,21 @@ pub async fn get_file_blame(
     crate::utils::blocking_git(move || {
         let repo = git2::Repository::open(Path::new(&path))?;
 
-        // Validate size and read the file content before running blame
+        // Validate size via ODB header / fs::metadata BEFORE reading the file into RAM
         let file_content = if let Some(ref oid_str) = commit_oid {
             // Read from specific commit
             let commit = repo.find_commit(git2::Oid::from_str(oid_str)?)?;
             let tree = commit.tree()?;
             let entry = tree.get_path(Path::new(&file_path))?;
-            let blob = repo.find_blob(entry.id())?;
-            if blob.size() > MAX_BLAME_BYTES {
+            let blob_size = blob_size_via_odb(&repo, entry.id())?;
+            if blob_size > MAX_BLAME_BYTES {
                 return Err(GitdudaError::OperationFailed(format!(
                     "File exceeds blame size limit ({} bytes > {} bytes)",
-                    blob.size(),
-                    MAX_BLAME_BYTES
+                    blob_size, MAX_BLAME_BYTES
                 )));
             }
-            String::from_utf8_lossy(blob.content()).to_string()
+            let blob = repo.find_blob(entry.id())?;
+            String::from_utf8_lossy(blob.content()).into_owned()
         } else {
             // Read from working directory
             let full_path = validate_path_within_repo(Path::new(&path), &file_path)?;
@@ -1174,67 +1395,64 @@ pub async fn get_file_blame(
         let end_idx = end_line
             .map(|l| (l as usize).min(content_lines.len()))
             .unwrap_or(content_lines.len());
+        let range_len = end_idx.saturating_sub(start_idx);
 
-        let mut lines = Vec::new();
-        let mut commit_cache: std::collections::HashMap<git2::Oid, (String, String, i64, String)> =
-            std::collections::HashMap::new();
+        let mut commits: Vec<BlameCommit> = Vec::new();
+        let mut commit_indices: HashMap<git2::Oid, usize> = HashMap::new();
+        let mut lines: Vec<CompactBlameLine> = Vec::with_capacity(range_len);
 
         for (i, line_content) in content_lines
             .iter()
             .enumerate()
             .skip(start_idx)
-            .take(end_idx - start_idx)
+            .take(range_len)
         {
             let line_num = i + 1;
 
             if let Some(hunk) = active_blame.get_line(line_num) {
                 let commit_id = hunk.final_commit_id();
-                let short_id = commit_id.to_string()[..7].to_string();
+                let commit_index = *commit_indices.entry(commit_id).or_insert_with(|| {
+                    let idx = commits.len();
+                    let oid_str = commit_id.to_string();
+                    let short_id = oid_str[..7].to_string();
+                    if commit_id.is_zero() {
+                        // A zero OID means the line differs from HEAD, i.e. it is not yet
+                        // committed (git shows "Not Committed Yet").
+                        commits.push(BlameCommit {
+                            oid: oid_str,
+                            short_id,
+                            author_name: "Not Committed Yet".to_string(),
+                            author_email: String::new(),
+                            timestamp: 0,
+                            summary: String::new(),
+                        });
+                    } else if let Ok(commit) = repo.find_commit(commit_id) {
+                        let author = commit.author();
+                        commits.push(BlameCommit {
+                            oid: oid_str,
+                            short_id,
+                            author_name: author.name().unwrap_or("Unknown").to_string(),
+                            author_email: author.email().unwrap_or("").to_string(),
+                            timestamp: author.when().seconds(),
+                            summary: commit.summary().ok().flatten().unwrap_or("").to_string(),
+                        });
+                    } else {
+                        commits.push(BlameCommit {
+                            oid: oid_str,
+                            short_id,
+                            author_name: "Unknown".to_string(),
+                            author_email: String::new(),
+                            timestamp: 0,
+                            summary: String::new(),
+                        });
+                    }
+                    idx
+                });
 
-                // A zero OID means the line differs from HEAD, i.e. it is not yet
-                // committed (git shows "Not Committed Yet").
-                if commit_id.is_zero() {
-                    lines.push(BlameLine {
-                        line_number: line_num,
-                        content: line_content.to_string(),
-                        commit_oid: commit_id.to_string(),
-                        commit_short_id: short_id,
-                        author_name: "Not Committed Yet".to_string(),
-                        author_email: String::new(),
-                        timestamp: 0,
-                        summary: String::new(),
-                        is_boundary: hunk.is_boundary(),
-                    });
-                    continue;
-                }
-
-                // Get commit details
-                let (author_name, author_email, timestamp, summary) = commit_cache
-                    .entry(commit_id)
-                    .or_insert_with(|| {
-                        if let Ok(commit) = repo.find_commit(commit_id) {
-                            let author = commit.author();
-                            (
-                                author.name().unwrap_or("Unknown").to_string(),
-                                author.email().unwrap_or("").to_string(),
-                                author.when().seconds(),
-                                commit.summary().ok().flatten().unwrap_or("").to_string(),
-                            )
-                        } else {
-                            ("Unknown".to_string(), "".to_string(), 0, "".to_string())
-                        }
-                    })
-                    .clone();
-
-                lines.push(BlameLine {
+                lines.push(CompactBlameLine {
                     line_number: line_num,
-                    content: line_content.to_string(),
-                    commit_oid: commit_id.to_string(),
-                    commit_short_id: short_id,
-                    author_name,
-                    author_email,
-                    timestamp,
-                    summary,
+                    content: (*line_content).to_string(),
+                    commit_index,
                     is_boundary: hunk.is_boundary(),
                 });
             }
@@ -1242,6 +1460,7 @@ pub async fn get_file_blame(
 
         Ok(BlameResult {
             path: file_path,
+            commits,
             lines,
             total_lines,
         })
@@ -1297,23 +1516,10 @@ pub async fn get_image_versions(
             }
         } else {
             // For unstaged changes, old is from index
-            if let Ok(index) = repo.index() {
-                if let Some(entry) = index.get_path(Path::new(&file_path), 0) {
-                    if let Ok(blob) = repo.find_blob(entry.id) {
-                        if blob.size() <= MAX_IMAGE_BYTES {
-                            Some(STANDARD.encode(blob.content()))
-                        } else {
-                            None
-                        }
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
+            repo.index()
+                .ok()
+                .and_then(|index| index.get_path(Path::new(&file_path), 0))
+                .and_then(|entry| get_oid_base64(&repo, entry.id))
         };
 
         // Get new version
@@ -1333,9 +1539,7 @@ pub async fn get_image_versions(
             repo.index()
                 .ok()
                 .and_then(|index| index.get_path(Path::new(&file_path), 0))
-                .and_then(|entry| repo.find_blob(entry.id).ok())
-                .filter(|blob| blob.size() <= MAX_IMAGE_BYTES)
-                .map(|blob| STANDARD.encode(blob.content()))
+                .and_then(|entry| get_oid_base64(&repo, entry.id))
         } else {
             // For working directory changes, read from disk
             let full_path = validate_path_within_repo(Path::new(&path), &file_path)?;
@@ -1363,14 +1567,20 @@ pub async fn get_image_versions(
     .await
 }
 
+/// Get base64-encoded blob content by OID, checking ODB header size before loading the blob.
+fn get_oid_base64(repo: &git2::Repository, oid: git2::Oid) -> Option<String> {
+    let size = blob_size_via_odb(repo, oid).ok()?;
+    if size > MAX_IMAGE_BYTES {
+        return None;
+    }
+    let blob = repo.find_blob(oid).ok()?;
+    Some(STANDARD.encode(blob.content()))
+}
+
 /// Get base64-encoded blob content from a tree
 fn get_blob_base64(repo: &git2::Repository, tree: &git2::Tree, file_path: &str) -> Option<String> {
     let entry = tree.get_path(Path::new(file_path)).ok()?;
-    let blob = repo.find_blob(entry.id()).ok()?;
-    if blob.size() > MAX_IMAGE_BYTES {
-        return None;
-    }
-    Some(STANDARD.encode(blob.content()))
+    get_oid_base64(repo, entry.id())
 }
 
 /// Get full textual content of a file as lines according to the diff source
@@ -1392,14 +1602,14 @@ pub async fn get_diff_file_content(
             let tree = commit_obj.tree()?;
             match tree.get_path(Path::new(&normalized_file_path)) {
                 Ok(entry) => {
-                    let blob = repo.find_blob(entry.id())?;
-                    if blob.size() > MAX_ENTIRE_FILE_BYTES {
+                    let blob_size = blob_size_via_odb(&repo, entry.id())?;
+                    if blob_size > MAX_ENTIRE_FILE_BYTES {
                         return Err(GitdudaError::OperationFailed(format!(
                             "File exceeds full-content size limit ({} bytes > {} bytes)",
-                            blob.size(),
-                            MAX_ENTIRE_FILE_BYTES
+                            blob_size, MAX_ENTIRE_FILE_BYTES
                         )));
                     }
+                    let blob = repo.find_blob(entry.id())?;
                     Some(blob.content().to_vec())
                 }
                 Err(err) if err.code() == git2::ErrorCode::NotFound => None,
@@ -1409,14 +1619,14 @@ pub async fn get_diff_file_content(
             let index = repo.index()?;
             match index.get_path(Path::new(&normalized_file_path), 0) {
                 Some(entry) => {
-                    let blob = repo.find_blob(entry.id)?;
-                    if blob.size() > MAX_ENTIRE_FILE_BYTES {
+                    let blob_size = blob_size_via_odb(&repo, entry.id)?;
+                    if blob_size > MAX_ENTIRE_FILE_BYTES {
                         return Err(GitdudaError::OperationFailed(format!(
                             "File exceeds full-content size limit ({} bytes > {} bytes)",
-                            blob.size(),
-                            MAX_ENTIRE_FILE_BYTES
+                            blob_size, MAX_ENTIRE_FILE_BYTES
                         )));
                     }
+                    let blob = repo.find_blob(entry.id)?;
                     Some(blob.content().to_vec())
                 }
                 None => None,
@@ -1784,14 +1994,15 @@ mod tests {
         assert!(!blame_result.lines.is_empty());
         assert_eq!(blame_result.total_lines, 1);
 
-        // Check first line has blame info
+        // Check first line has blame info via normalized commits table
         let first_line = &blame_result.lines[0];
+        let first_commit = &blame_result.commits[first_line.commit_index];
         assert_eq!(first_line.line_number, 1);
         assert_eq!(first_line.content, "# Test Repo");
-        assert!(!first_line.commit_oid.is_empty());
-        assert!(!first_line.commit_short_id.is_empty());
-        assert_eq!(first_line.author_name, "Test User");
-        assert_eq!(first_line.author_email, "test@example.com");
+        assert!(!first_commit.oid.is_empty());
+        assert!(!first_commit.short_id.is_empty());
+        assert_eq!(first_commit.author_name, "Test User");
+        assert_eq!(first_commit.author_email, "test@example.com");
     }
 
     #[tokio::test]
@@ -2070,9 +2281,10 @@ mod tests {
         for line in &blame_result.lines {
             // All lines should have valid structure
             assert!(line.line_number > 0);
-            assert!(!line.commit_oid.is_empty());
-            assert_eq!(line.commit_short_id.len(), 7);
-            assert!(line.timestamp > 0 || line.is_boundary);
+            let commit = &blame_result.commits[line.commit_index];
+            assert!(!commit.oid.is_empty());
+            assert_eq!(commit.short_id.len(), 7);
+            assert!(commit.timestamp > 0 || line.is_boundary);
         }
     }
 
@@ -2940,13 +3152,18 @@ mod tests {
         // All four working-tree lines must be present (no trailing drop).
         assert_eq!(result.lines.len(), 4);
         assert_eq!(result.lines[0].content, "NEWLINE");
-        assert_eq!(result.lines[0].author_name, "Not Committed Yet");
-        assert_eq!(result.lines[0].commit_oid, "0".repeat(40));
-        // Existing lines keep their real attribution, correctly aligned.
+        let uncommitted = &result.commits[result.lines[0].commit_index];
+        assert_eq!(uncommitted.author_name, "Not Committed Yet");
+        assert_eq!(uncommitted.oid, "0".repeat(40));
+        // Existing lines keep their real attribution, correctly aligned and deduplicated.
         assert_eq!(result.lines[1].content, "alpha");
-        assert_ne!(result.lines[1].commit_oid, "0".repeat(40));
+        assert_ne!(
+            result.commits[result.lines[1].commit_index].oid,
+            "0".repeat(40)
+        );
         assert_eq!(result.lines[3].content, "gamma");
-        assert_ne!(result.lines[3].commit_oid, "0".repeat(40));
+        assert_eq!(result.lines[1].commit_index, result.lines[3].commit_index);
+        assert_eq!(result.commits.len(), 2);
     }
 
     /// Finding 63: staged diff of the first file in a repo with no commits
@@ -3374,7 +3591,7 @@ mod tests {
         let bin_path = repo.path.join("untracked.bin");
         std::fs::write(&bin_path, [0xff, 0xfe, 0x00, 0x01, 0x80]).unwrap();
 
-        let diff = generate_new_file_diff(&bin_path, "untracked.bin").unwrap();
+        let diff = generate_new_file_diff(&bin_path, "untracked.bin", None).unwrap();
         assert_eq!(diff.path, "untracked.bin");
         assert_eq!(diff.status, FileStatus::New);
         assert!(diff.is_binary);
@@ -3581,5 +3798,160 @@ mod tests {
         )
         .await;
         assert!(commit_err.is_err());
+    }
+
+    #[test]
+    fn test_generate_new_file_diff_rejects_oversized_text_file() {
+        let repo = TestRepo::with_initial_commit();
+        let big_path = repo.path.join("huge_untracked.log");
+        let payload = vec![b'a'; (MAX_NEW_FILE_DIFF_BYTES as usize) + 128];
+        std::fs::write(&big_path, &payload).unwrap();
+
+        let diff = generate_new_file_diff(&big_path, "huge_untracked.log", None).unwrap();
+        assert_eq!(diff.path, "huge_untracked.log");
+        assert!(!diff.is_binary);
+        assert!(diff.hunks.is_empty());
+        assert_eq!(diff.truncated, Some(true));
+    }
+
+    #[test]
+    fn test_generate_new_file_diff_detects_oversized_binary_file() {
+        let repo = TestRepo::with_initial_commit();
+        let big_bin = repo.path.join("huge_untracked.bin");
+        let mut payload = vec![b'x'; (MAX_NEW_FILE_DIFF_BYTES as usize) + 128];
+        payload[10] = 0;
+        std::fs::write(&big_bin, &payload).unwrap();
+
+        let diff = generate_new_file_diff(&big_bin, "huge_untracked.bin", None).unwrap();
+        assert!(diff.is_binary);
+        assert!(diff.hunks.is_empty());
+        assert!(diff.truncated.is_none());
+    }
+
+    #[test]
+    fn test_generate_new_file_diff_respects_max_lines() {
+        let repo = TestRepo::with_initial_commit();
+        let path = repo.path.join("many_lines.txt");
+        let content: String = (1..=50).map(|i| format!("line {}\n", i)).collect();
+        std::fs::write(&path, content).unwrap();
+
+        let truncated = generate_new_file_diff(&path, "many_lines.txt", Some(10)).unwrap();
+        assert_eq!(truncated.truncated, Some(true));
+        assert!(truncated.hunks.is_empty());
+
+        let full = generate_new_file_diff(&path, "many_lines.txt", Some(100)).unwrap();
+        assert!(full.truncated.is_none());
+        assert_eq!(full.additions, 50);
+        assert_eq!(full.hunks.len(), 1);
+    }
+
+    #[test]
+    fn test_parse_diff_with_budget_early_stop_max_lines_and_bytes() {
+        let repo = TestRepo::with_initial_commit();
+        let initial: String = (1..=100).map(|i| format!("line {}\n", i)).collect();
+        repo.create_commit("seed", &[("big.txt", &initial)]);
+
+        let modified: String = (1..=100)
+            .map(|i| {
+                if i == 5 || i == 50 || i == 95 {
+                    format!("CHANGED {}\n", i)
+                } else {
+                    format!("line {}\n", i)
+                }
+            })
+            .collect();
+        repo.create_file("big.txt", &modified);
+
+        let git_repo = repo.repo();
+        let diff = git_repo.diff_index_to_workdir(None, None).unwrap();
+
+        // Line budget stops early without surfacing git2::ErrorCode::User
+        let by_lines = parse_diff_with_budget(&diff, Some(10), None).unwrap();
+        assert_eq!(by_lines.len(), 1);
+        assert_eq!(by_lines[0].truncated, Some(true));
+        assert!(
+            by_lines[0].hunks.len() < 3,
+            "should have dropped overflowing hunks"
+        );
+
+        // Byte budget stops early without surfacing git2::ErrorCode::User
+        let by_bytes = parse_diff_with_budget(&diff, None, Some(64)).unwrap();
+        assert_eq!(by_bytes.len(), 1);
+        assert_eq!(by_bytes[0].truncated, Some(true));
+        assert!(by_bytes[0].hunks.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_get_commits_stats_enforces_batch_cap() {
+        let repo = TestRepo::with_initial_commit();
+        let oid = repo.head_oid().to_string();
+        let oversized_batch = vec![oid; MAX_COMMITS_STATS_BATCH + 25];
+
+        let stats = get_commits_stats(repo.path_str(), oversized_batch)
+            .await
+            .unwrap();
+        assert_eq!(stats.len(), MAX_COMMITS_STATS_BATCH);
+    }
+
+    #[tokio::test]
+    async fn test_get_file_blame_deduplicates_commits_and_indexes_lines() {
+        let repo = TestRepo::with_initial_commit();
+        let oid1 = repo.create_commit("First", &[("dedup.txt", "a1\na2\na3\n")]);
+        let oid2 = repo.create_commit("Second", &[("dedup.txt", "a1\na2\na3\nb1\nb2\n")]);
+
+        let result = get_file_blame(repo.path_str(), "dedup.txt".to_string(), None, None, None)
+            .await
+            .unwrap();
+
+        assert_eq!(result.total_lines, 5);
+        assert_eq!(result.lines.len(), 5);
+        assert_eq!(
+            result.commits.len(),
+            2,
+            "5 lines across 2 commits must produce only 2 BlameCommit entries"
+        );
+        assert_eq!(result.lines[0].commit_index, result.lines[1].commit_index);
+        assert_eq!(result.lines[1].commit_index, result.lines[2].commit_index);
+        assert_eq!(result.lines[3].commit_index, result.lines[4].commit_index);
+        assert_ne!(result.lines[0].commit_index, result.lines[3].commit_index);
+        assert_eq!(
+            result.commits[result.lines[0].commit_index].oid,
+            oid1.to_string()
+        );
+        assert_eq!(
+            result.commits[result.lines[3].commit_index].oid,
+            oid2.to_string()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_get_image_versions_commit_skips_oversized_blob_via_odb() {
+        let repo = TestRepo::with_initial_commit();
+        let big = vec![0u8; MAX_IMAGE_BYTES + 1];
+        let img_path = repo.path.join("huge.png");
+        std::fs::write(&img_path, &big).unwrap();
+
+        let git_repo = repo.repo();
+        let mut index = git_repo.index().unwrap();
+        index.add_path(Path::new("huge.png")).unwrap();
+        index.write().unwrap();
+        let tree_id = index.write_tree().unwrap();
+        let tree = git_repo.find_tree(tree_id).unwrap();
+        let parent = git_repo.head().unwrap().peel_to_commit().unwrap();
+        let sig = git_repo.signature().unwrap();
+        let commit_oid = git_repo
+            .commit(Some("HEAD"), &sig, &sig, "huge img", &tree, &[&parent])
+            .unwrap();
+
+        let versions = get_image_versions(
+            repo.path_str(),
+            "huge.png".to_string(),
+            None,
+            Some(commit_oid.to_string()),
+        )
+        .await
+        .unwrap();
+        assert!(versions.old_data.is_none());
+        assert!(versions.new_data.is_none());
     }
 }

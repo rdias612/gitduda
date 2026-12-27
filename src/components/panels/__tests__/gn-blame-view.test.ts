@@ -47,16 +47,21 @@ function blameResultAged(secondsAgo: number): BlameResult {
   const timestamp = Math.floor(Date.now() / 1000) - secondsAgo
   return {
     path: 'src/main.ts',
-    lines: [
+    commits: [
       {
-        lineNumber: 1,
-        content: 'const a = 1;',
-        commitOid: 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef',
-        commitShortId: 'deadbee',
+        oid: 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef',
+        shortId: 'deadbee',
         authorName: 'Alice',
         authorEmail: 'alice@example.com',
         timestamp,
         summary: 'Add a',
+      },
+    ],
+    lines: [
+      {
+        lineNumber: 1,
+        content: 'const a = 1;',
+        commitIndex: 0,
         isBoundary: false,
       },
     ],
@@ -224,6 +229,53 @@ describe('gn-blame-view', () => {
       // The tooltip always formatted the timestamp correctly; the header did not.
       expect(info.getAttribute('title')).to.contain(expectedTooltipDate)
       expect(el.shadowRoot!.querySelector('.commit-date')!.textContent!.trim()).to.not.equal('just now')
+    })
+  })
+
+  describe('normalized BlameResult grouping', () => {
+    it('groups consecutive lines by commitIndex and resolves commit metadata from commits[]', async () => {
+      const now = Math.floor(Date.now() / 1000)
+      const normalized: BlameResult = {
+        path: 'src/main.ts',
+        commits: [
+          {
+            oid: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+            shortId: 'aaaaaaa',
+            authorName: 'Alice',
+            authorEmail: 'alice@example.com',
+            timestamp: now - 3600,
+            summary: 'First commit',
+          },
+          {
+            oid: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+            shortId: 'bbbbbbb',
+            authorName: 'Bob',
+            authorEmail: 'bob@example.com',
+            timestamp: now - 600,
+            summary: 'Second commit',
+          },
+        ],
+        lines: [
+          { lineNumber: 1, content: 'line 1', commitIndex: 0, isBoundary: false },
+          { lineNumber: 2, content: 'line 2', commitIndex: 0, isBoundary: false },
+          { lineNumber: 3, content: 'line 3', commitIndex: 1, isBoundary: false },
+          { lineNumber: 4, content: 'line 4', commitIndex: 0, isBoundary: false },
+        ],
+        totalLines: 4,
+      }
+
+      mockInvoke = async (command: string) => {
+        if (command === 'get_file_blame') return normalized
+        return null
+      }
+
+      const el = await renderBlame()
+      const groups = el.shadowRoot!.querySelectorAll('.blame-group')
+      expect(groups.length).to.equal(3)
+      expect(el.shadowRoot!.querySelectorAll('.blame-line').length).to.equal(4)
+
+      const statValues = Array.from(el.shadowRoot!.querySelectorAll('.stat-value')).map(n => n.textContent?.trim())
+      expect(statValues).to.deep.equal(['4', '2', '2'])
     })
   })
 })

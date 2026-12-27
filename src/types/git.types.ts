@@ -383,21 +383,26 @@ export interface UndoHistory {
   canRedo: boolean
 }
 
-export interface BlameLine {
-  lineNumber: number
-  content: string
-  commitOid: string
-  commitShortId: string
+export interface BlameCommit {
+  oid: string
+  shortId: string
   authorName: string
   authorEmail: string
   timestamp: number
   summary: string
+}
+
+export interface CompactBlameLine {
+  lineNumber: number
+  content: string
+  commitIndex: number
   isBoundary: boolean
 }
 
 export interface BlameResult {
   path: string
-  lines: BlameLine[]
+  commits: BlameCommit[]
+  lines: CompactBlameLine[]
   totalLines: number
 }
 

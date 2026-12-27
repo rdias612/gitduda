@@ -272,6 +272,7 @@ test.describe('File History - Renamed Files', () => {
       },
       get_file_blame: {
         path: 'src/old-main.ts',
+        commits: [],
         lines: [],
         totalLines: 0,
       },
@@ -435,16 +436,21 @@ const HISTORY_COMMIT = {
 
 const HISTORY_BLAME = {
   path: 'src/main.ts',
-  lines: [
+  commits: [
     {
-      lineNumber: 1,
-      content: 'import { app } from "./app";',
-      commitOid: 'abc123def456',
-      commitShortId: 'abc123d',
+      oid: 'abc123def456',
+      shortId: 'abc123d',
       authorName: 'Test User',
       authorEmail: 'test@example.com',
       timestamp: Math.floor(Date.now() / 1000) - 86400,
       summary: 'Initial commit',
+    },
+  ],
+  lines: [
+    {
+      lineNumber: 1,
+      content: 'import { app } from "./app";',
+      commitIndex: 0,
       isBoundary: false,
     },
   ],

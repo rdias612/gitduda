@@ -13,51 +13,37 @@ import { injectCommandError, openAppDialog, startCommandCaptureWithMocks } from 
 
 const BLAME_MOCK_DATA = {
   path: 'src/main.ts',
-  lines: [
+  commits: [
     {
-      lineNumber: 1,
-      content: 'import { app } from "./app";',
-      commitOid: 'abc123def456',
-      commitShortId: 'abc123d',
+      oid: 'abc123def456',
+      shortId: 'abc123d',
       authorName: 'Alice',
       authorEmail: 'alice@example.com',
       timestamp: Math.floor(Date.now() / 1000) - 86400,
       summary: 'Initial commit',
-      isBoundary: false,
     },
     {
-      lineNumber: 2,
-      content: '',
-      commitOid: 'abc123def456',
-      commitShortId: 'abc123d',
-      authorName: 'Alice',
-      authorEmail: 'alice@example.com',
-      timestamp: Math.floor(Date.now() / 1000) - 86400,
-      summary: 'Initial commit',
-      isBoundary: false,
-    },
-    {
-      lineNumber: 3,
-      content: 'const config = { debug: true };',
-      commitOid: 'def456abc789',
-      commitShortId: 'def456a',
+      oid: 'def456abc789',
+      shortId: 'def456a',
       authorName: 'Bob',
       authorEmail: 'bob@example.com',
       timestamp: Math.floor(Date.now() / 1000) - 43200,
       summary: 'Add configuration',
-      isBoundary: false,
     },
     {
-      lineNumber: 4,
-      content: 'app.run(config);',
-      commitOid: 'ghi789000111',
-      commitShortId: 'ghi7890',
+      oid: 'ghi789000111',
+      shortId: 'ghi7890',
       authorName: 'Charlie',
       authorEmail: 'charlie@example.com',
       timestamp: Math.floor(Date.now() / 1000),
       summary: 'Run app with config',
-      isBoundary: false,
     },
+  ],
+  lines: [
+    { lineNumber: 1, content: 'import { app } from "./app";', commitIndex: 0, isBoundary: false },
+    { lineNumber: 2, content: '', commitIndex: 0, isBoundary: false },
+    { lineNumber: 3, content: 'const config = { debug: true };', commitIndex: 1, isBoundary: false },
+    { lineNumber: 4, content: 'app.run(config);', commitIndex: 2, isBoundary: false },
   ],
   totalLines: 4,
 }
@@ -231,7 +217,7 @@ test.describe('Blame View - Error Scenarios', () => {
   test('empty blame data should show empty state', async ({ page }) => {
     // Mock get_file_blame to return empty lines
     await startCommandCaptureWithMocks(page, {
-      get_file_blame: { path: 'src/main.ts', lines: [], totalLines: 0 },
+      get_file_blame: { path: 'src/main.ts', commits: [], lines: [], totalLines: 0 },
     })
 
     // Show the blame view

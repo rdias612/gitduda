@@ -188,19 +188,28 @@ test('paints changes diff, blame, and file history above the graph in classic la
   })
   await setupChangesRepository(page, withModifiedFiles([{ path: 'src/main.ts', status: 'modified', isStaged: false, isConflicted: false }]))
   await injectCommandMock(page, {
-    get_file_blame: [
-      {
-        lineNumber: 1,
-        content: 'console.log("hello");',
-        commitOid: defaultMockData.commits[0].oid,
-        commitShortId: defaultMockData.commits[0].shortId,
-        authorName: 'Test User',
-        authorEmail: 'test@example.com',
-        timestamp: defaultMockData.commits[0].timestamp,
-        summary: defaultMockData.commits[0].summary,
-        isBoundary: false,
-      },
-    ],
+    get_file_blame: {
+      path: 'src/main.ts',
+      commits: [
+        {
+          oid: defaultMockData.commits[0].oid,
+          shortId: defaultMockData.commits[0].shortId,
+          authorName: 'Test User',
+          authorEmail: 'test@example.com',
+          timestamp: defaultMockData.commits[0].timestamp,
+          summary: defaultMockData.commits[0].summary,
+        },
+      ],
+      lines: [
+        {
+          lineNumber: 1,
+          content: 'console.log("hello");',
+          commitIndex: 0,
+          isBoundary: false,
+        },
+      ],
+      totalLines: 1,
+    },
     get_file_history: [
       {
         commit: defaultMockData.commits[0],

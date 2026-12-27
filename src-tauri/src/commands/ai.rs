@@ -1290,7 +1290,9 @@ fn get_staged_diff(repo_path: &str) -> Result<String> {
         diff_str.push('\n');
     }
 
-    diff.print(git2::DiffFormat::Patch, |_delta, _hunk, line| {
+    let max_print_bytes = MAX_DIFF_BYTES.saturating_add(4096);
+    let mut stopped_early = false;
+    let print_res = diff.print(git2::DiffFormat::Patch, |_delta, _hunk, line| {
         if let Ok(content) = std::str::from_utf8(line.content()) {
             let prefix = match line.origin() {
                 '+' => "+",
@@ -1301,12 +1303,31 @@ fn get_staged_diff(repo_path: &str) -> Result<String> {
                 'B' => "", // Binary file
                 _ => "",
             };
+            if diff_str
+                .len()
+                .saturating_add(prefix.len())
+                .saturating_add(content.len())
+                > max_print_bytes
+            {
+                stopped_early = true;
+                return false;
+            }
             diff_str.push_str(prefix);
             diff_str.push_str(content);
         }
         true
-    })
-    .map_err(|e| GitdudaError::OperationFailed(format!("Failed to print diff: {}", e)))?;
+    });
+
+    match print_res {
+        Ok(()) => {}
+        Err(e) if stopped_early && e.code() == git2::ErrorCode::User => {}
+        Err(e) => {
+            return Err(GitdudaError::OperationFailed(format!(
+                "Failed to print diff: {}",
+                e
+            )))
+        }
+    }
 
     Ok(diff_str)
 }

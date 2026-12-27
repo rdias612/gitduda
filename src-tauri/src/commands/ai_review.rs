@@ -262,10 +262,12 @@ pub(crate) fn compute_branch_diff(
         )
         .map_err(|e| format!("Failed to compute branch diff: {}", e))?;
 
+    const MAX_REVIEW_DIFF_BYTES: usize = 512 * 1024;
     let files_reviewed = diff.deltas().len();
     let mut diff_str = String::new();
+    let mut stopped_early = false;
 
-    diff.print(git2::DiffFormat::Patch, |_delta, _hunk, line| {
+    let print_res = diff.print(git2::DiffFormat::Patch, |_delta, _hunk, line| {
         if let Ok(content) = std::str::from_utf8(line.content()) {
             let prefix = match line.origin() {
                 '+' => "+",
@@ -273,12 +275,26 @@ pub(crate) fn compute_branch_diff(
                 ' ' => " ",
                 _ => "",
             };
+            if diff_str
+                .len()
+                .saturating_add(prefix.len())
+                .saturating_add(content.len())
+                > MAX_REVIEW_DIFF_BYTES
+            {
+                stopped_early = true;
+                return false;
+            }
             diff_str.push_str(prefix);
             diff_str.push_str(content);
         }
         true
-    })
-    .map_err(|e| format!("Failed to format diff: {}", e))?;
+    });
+
+    match print_res {
+        Ok(()) => {}
+        Err(e) if stopped_early && e.code() == git2::ErrorCode::User => {}
+        Err(e) => return Err(format!("Failed to format diff: {}", e)),
+    }
 
     Ok((diff_str, files_reviewed))
 }

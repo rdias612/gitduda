@@ -480,14 +480,35 @@ pub fn changes_text(repo: &Repository, base: Option<&str>) -> Result<String> {
         text.push_str(&format!("- {} ({})\n", f.path, f.status));
     }
     text.push_str("\nDiff:\n");
-    diff.print(git2::DiffFormat::Patch, |_, _, line| {
+    const MAX_RECOMPOSE_DIFF_BYTES: usize = 64 * 1024;
+    let mut stopped_early = false;
+    let print_res = diff.print(git2::DiffFormat::Patch, |_, _, line| {
         let origin = line.origin();
-        if matches!(origin, '+' | '-' | ' ') {
+        let prefix_len = usize::from(matches!(origin, '+' | '-' | ' '));
+        let content_bytes = line.content();
+        if text
+            .len()
+            .saturating_add(prefix_len)
+            .saturating_add(content_bytes.len())
+            > MAX_RECOMPOSE_DIFF_BYTES
+        {
+            stopped_early = true;
+            return false;
+        }
+        if prefix_len == 1 {
             text.push(origin);
         }
-        text.push_str(&String::from_utf8_lossy(line.content()));
+        match std::str::from_utf8(content_bytes) {
+            Ok(s) => text.push_str(s),
+            Err(_) => text.push_str(&String::from_utf8_lossy(content_bytes)),
+        }
         true
-    })?;
+    });
+    match print_res {
+        Ok(()) => {}
+        Err(e) if stopped_early && e.code() == git2::ErrorCode::User => {}
+        Err(e) => return Err(e.into()),
+    }
     Ok(text)
 }
 

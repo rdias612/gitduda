@@ -814,6 +814,103 @@ pub async fn read_file_content(
     .await
 }
 
+/// Maximum lines materialized by `get_file_hunks` for partial staging.
+const MAX_FILE_HUNKS_LINES: usize = 20_000;
+/// Maximum byte payload materialized by `get_file_hunks` for partial staging (8 MiB).
+const MAX_FILE_HUNKS_BYTES: usize = 8 * 1024 * 1024;
+
+fn collect_file_hunks_with_budget(
+    diff: &git2::Diff<'_>,
+    file_path: String,
+    staged: bool,
+    max_lines: usize,
+    max_bytes: usize,
+) -> FileHunks {
+    let mut hunks: Vec<IndexedDiffHunk> = Vec::new();
+    let mut total_additions: u32 = 0;
+    let mut total_deletions: u32 = 0;
+    let mut emitted_lines: usize = 0;
+    let mut emitted_bytes: usize = 0;
+
+    let num_deltas = diff.deltas().len();
+    'deltas: for delta_idx in 0..num_deltas {
+        if let Ok(Some(patch)) = git2::Patch::from_diff(diff, delta_idx) {
+            let num_hunks = patch.num_hunks();
+            for hunk_idx in 0..num_hunks {
+                if let Ok((hunk, num_lines)) = patch.hunk(hunk_idx) {
+                    if emitted_lines.saturating_add(num_lines) > max_lines
+                        || emitted_bytes >= max_bytes
+                    {
+                        break 'deltas;
+                    }
+
+                    let header = String::from_utf8_lossy(hunk.header()).trim().to_string();
+                    let mut lines = Vec::with_capacity(num_lines);
+                    let mut hunk_additions: u32 = 0;
+                    let mut hunk_deletions: u32 = 0;
+                    let mut hunk_bytes: usize = 0;
+
+                    for line_idx in 0..num_lines {
+                        if let Ok(diff_line) = patch.line_in_hunk(hunk_idx, line_idx) {
+                            let origin = diff_line.origin();
+                            let raw_content = diff_line.content();
+                            hunk_bytes = hunk_bytes.saturating_add(raw_content.len());
+                            if emitted_bytes.saturating_add(hunk_bytes) > max_bytes {
+                                // Stop at hunk boundary so we never return a partial hunk.
+                                break 'deltas;
+                            }
+
+                            let line_type = match origin {
+                                '+' => {
+                                    hunk_additions += 1;
+                                    "addition"
+                                }
+                                '-' => {
+                                    hunk_deletions += 1;
+                                    "deletion"
+                                }
+                                ' ' => "context",
+                                _ => continue,
+                            };
+
+                            let content = String::from_utf8_lossy(raw_content).into_owned();
+                            lines.push(HunkDiffLine {
+                                line_type: line_type.to_string(),
+                                content,
+                                old_line_number: diff_line.old_lineno(),
+                                new_line_number: diff_line.new_lineno(),
+                            });
+                        }
+                    }
+
+                    emitted_lines = emitted_lines.saturating_add(lines.len());
+                    emitted_bytes = emitted_bytes.saturating_add(hunk_bytes);
+                    total_additions = total_additions.saturating_add(hunk_additions);
+                    total_deletions = total_deletions.saturating_add(hunk_deletions);
+
+                    hunks.push(IndexedDiffHunk {
+                        index: hunks.len() as u32,
+                        old_start: hunk.old_start(),
+                        old_lines: hunk.old_lines(),
+                        new_start: hunk.new_start(),
+                        new_lines: hunk.new_lines(),
+                        header,
+                        lines,
+                        is_staged: staged,
+                    });
+                }
+            }
+        }
+    }
+
+    FileHunks {
+        file_path,
+        hunks,
+        total_additions,
+        total_deletions,
+    }
+}
+
 /// Get hunks for a file diff (staged or unstaged)
 ///
 /// Returns structured hunk information for partial staging UI.
@@ -837,69 +934,13 @@ pub async fn get_file_hunks(path: String, file_path: String, staged: bool) -> Re
             repo.diff_index_to_workdir(None, Some(&mut opts))?
         };
 
-        let mut hunks: Vec<IndexedDiffHunk> = Vec::new();
-        let mut total_additions: u32 = 0;
-        let mut total_deletions: u32 = 0;
-
-        // Iterate through patches for each delta
-        let num_deltas = diff.deltas().len();
-        for delta_idx in 0..num_deltas {
-            if let Ok(Some(patch)) = git2::Patch::from_diff(&diff, delta_idx) {
-                let num_hunks = patch.num_hunks();
-                for hunk_idx in 0..num_hunks {
-                    if let Ok((hunk, num_lines)) = patch.hunk(hunk_idx) {
-                        let header = String::from_utf8_lossy(hunk.header()).trim().to_string();
-                        let mut lines = Vec::new();
-
-                        for line_idx in 0..num_lines {
-                            if let Ok(diff_line) = patch.line_in_hunk(hunk_idx, line_idx) {
-                                let origin = diff_line.origin();
-                                let content =
-                                    String::from_utf8_lossy(diff_line.content()).to_string();
-
-                                let line_type = match origin {
-                                    '+' => {
-                                        total_additions += 1;
-                                        "addition"
-                                    }
-                                    '-' => {
-                                        total_deletions += 1;
-                                        "deletion"
-                                    }
-                                    ' ' => "context",
-                                    _ => continue,
-                                };
-
-                                lines.push(HunkDiffLine {
-                                    line_type: line_type.to_string(),
-                                    content,
-                                    old_line_number: diff_line.old_lineno(),
-                                    new_line_number: diff_line.new_lineno(),
-                                });
-                            }
-                        }
-
-                        hunks.push(IndexedDiffHunk {
-                            index: hunks.len() as u32,
-                            old_start: hunk.old_start(),
-                            old_lines: hunk.old_lines(),
-                            new_start: hunk.new_start(),
-                            new_lines: hunk.new_lines(),
-                            header,
-                            lines,
-                            is_staged: staged,
-                        });
-                    }
-                }
-            }
-        }
-
-        Ok(FileHunks {
+        Ok(collect_file_hunks_with_budget(
+            &diff,
             file_path,
-            hunks,
-            total_additions,
-            total_deletions,
-        })
+            staged,
+            MAX_FILE_HUNKS_LINES,
+            MAX_FILE_HUNKS_BYTES,
+        ))
     })
     .await
 }
@@ -2946,5 +2987,62 @@ mod tests {
 
         assert_eq!(link.status, FileStatus::Untracked);
         assert_eq!((link.additions, link.deletions), (0, 0));
+    }
+
+    #[test]
+    fn test_collect_file_hunks_with_budget_stops_early() {
+        let repo = TestRepo::with_initial_commit();
+        let initial: String = (1..=80).map(|i| format!("line {}\n", i)).collect();
+        repo.create_commit("seed", &[("multi.txt", &initial)]);
+
+        let modified: String = (1..=80)
+            .map(|i| {
+                if i == 5 || i == 40 || i == 75 {
+                    format!("CHANGED {}\n", i)
+                } else {
+                    format!("line {}\n", i)
+                }
+            })
+            .collect();
+        repo.create_file("multi.txt", &modified);
+
+        let git_repo = repo.repo();
+        let mut opts = git2::DiffOptions::new();
+        opts.disable_pathspec_match(true);
+        opts.pathspec("multi.txt");
+        let diff = git_repo
+            .diff_index_to_workdir(None, Some(&mut opts))
+            .unwrap();
+
+        let full = collect_file_hunks_with_budget(
+            &diff,
+            "multi.txt".to_string(),
+            false,
+            MAX_FILE_HUNKS_LINES,
+            MAX_FILE_HUNKS_BYTES,
+        );
+        assert_eq!(full.hunks.len(), 3);
+
+        // Tight line budget stops at hunk boundary after the first hunk
+        let by_lines = collect_file_hunks_with_budget(
+            &diff,
+            "multi.txt".to_string(),
+            false,
+            full.hunks[0].lines.len(),
+            MAX_FILE_HUNKS_BYTES,
+        );
+        assert_eq!(by_lines.hunks.len(), 1);
+        assert_eq!(by_lines.total_additions, 1);
+        assert_eq!(by_lines.total_deletions, 1);
+
+        // Tight byte budget stops without returning a partial hunk
+        let by_bytes = collect_file_hunks_with_budget(
+            &diff,
+            "multi.txt".to_string(),
+            false,
+            MAX_FILE_HUNKS_LINES,
+            16,
+        );
+        assert!(by_bytes.hunks.is_empty());
     }
 }

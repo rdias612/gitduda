@@ -30,16 +30,21 @@ const FILE_RESULT = [
 
 const BLAME_RESULT = {
   path: 'src/main.ts',
-  lines: [
+  commits: [
     {
-      lineNumber: 1,
-      content: 'import { app } from "./app";',
-      commitOid: 'abc123def456',
-      commitShortId: 'abc123d',
+      oid: 'abc123def456',
+      shortId: 'abc123d',
       authorName: 'Alice',
       authorEmail: 'alice@example.com',
       timestamp: Math.floor(Date.now() / 1000) - 86400,
       summary: 'Initial commit',
+    },
+  ],
+  lines: [
+    {
+      lineNumber: 1,
+      content: 'import { app } from "./app";',
+      commitIndex: 0,
       isBoundary: false,
     },
   ],

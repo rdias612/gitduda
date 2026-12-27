@@ -493,16 +493,21 @@ test.describe('File Status Context Menu - History and Blame', () => {
 
   const BLAME_DATA = {
     path: 'src/tracked.ts',
-    lines: [
+    commits: [
       {
-        lineNumber: 1,
-        content: 'export const answer = 42;',
-        commitOid: commit.oid,
-        commitShortId: commit.shortId,
+        oid: commit.oid,
+        shortId: commit.shortId,
         authorName: 'Ada',
         authorEmail: 'ada@example.com',
         timestamp: commit.timestamp,
         summary: commit.summary,
+      },
+    ],
+    lines: [
+      {
+        lineNumber: 1,
+        content: 'export const answer = 42;',
+        commitIndex: 0,
         isBoundary: false,
       },
     ],

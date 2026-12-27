@@ -7,7 +7,7 @@ import { getFileBlame } from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
 import { codeStyles } from '../../styles/code-styles.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
-import type { BlameLine } from '../../types/git.types.ts'
+import type { BlameCommit, CompactBlameLine } from '../../types/git.types.ts'
 import { formatRelativeTime } from '../../utils/format.ts'
 
 // Group of consecutive lines from the same commit
@@ -18,7 +18,7 @@ interface BlameGroup {
   authorEmail: string
   summary: string
   timestamp: number
-  lines: BlameLine[]
+  lines: CompactBlameLine[]
 }
 
 interface BlameContextMenuState {
@@ -26,7 +26,7 @@ interface BlameContextMenuState {
   x: number
   y: number
   group: BlameGroup | null
-  line: BlameLine | null
+  line: CompactBlameLine | null
 }
 
 // Generate consistent color for author
@@ -379,7 +379,8 @@ export class GnBlameView extends CodeRenderMixin(LitElement) {
   @property({ type: String }) filePath = ''
   @property({ type: String }) commitOid: string | null = null
 
-  @state() private lines: BlameLine[] = []
+  @state() private commits: BlameCommit[] = []
+  @state() private lines: CompactBlameLine[] = []
   @state() private groups: BlameGroup[] = []
   @state() private isLoading = false
   @state() private error: string | null = null
@@ -416,6 +417,7 @@ export class GnBlameView extends CodeRenderMixin(LitElement) {
     this.contextMenu = { ...this.contextMenu, visible: false }
 
     if (!this.repositoryPath || !this.filePath) {
+      this.commits = []
       this.lines = []
       this.processLinesIntoGroups()
       this.error = null
@@ -439,15 +441,18 @@ export class GnBlameView extends CodeRenderMixin(LitElement) {
       if (seq !== this.loadSeq) return
 
       if (result.success && result.data) {
-        this.lines = result.data.lines
+        this.commits = result.data.commits ?? []
+        this.lines = result.data.lines ?? []
         this.processLinesIntoGroups()
       } else {
+        this.commits = []
         this.lines = []
         this.processLinesIntoGroups()
         this.error = result.error?.message ?? 'Failed to load blame'
       }
     } catch (e) {
       if (seq !== this.loadSeq) return
+      this.commits = []
       this.lines = []
       this.processLinesIntoGroups()
       this.error = e instanceof Error ? e.message : 'Failed to load blame'
@@ -467,23 +472,28 @@ export class GnBlameView extends CodeRenderMixin(LitElement) {
     if (this.lines.length === 0) return
 
     let currentGroup: BlameGroup | null = null
+    let currentCommitIndex = -1
 
     for (const line of this.lines) {
-      this.uniqueAuthors.add(line.authorName)
-      this.uniqueCommits.add(line.commitOid)
-      if (!this.authorColors.has(line.authorName)) {
-        this.authorColors.set(line.authorName, getAuthorColor(line.authorName))
+      const commit = this.commits[line.commitIndex]
+      if (!commit) continue
+
+      this.uniqueAuthors.add(commit.authorName)
+      this.uniqueCommits.add(commit.oid)
+      if (!this.authorColors.has(commit.authorName)) {
+        this.authorColors.set(commit.authorName, getAuthorColor(commit.authorName))
       }
 
       // Start a new group if commit changed
-      if (!currentGroup || currentGroup.commitOid !== line.commitOid) {
+      if (!currentGroup || currentCommitIndex !== line.commitIndex) {
+        currentCommitIndex = line.commitIndex
         currentGroup = {
-          commitOid: line.commitOid,
-          commitShortId: line.commitShortId,
-          authorName: line.authorName,
-          authorEmail: line.authorEmail,
-          summary: line.summary,
-          timestamp: line.timestamp,
+          commitOid: commit.oid,
+          commitShortId: commit.shortId,
+          authorName: commit.authorName,
+          authorEmail: commit.authorEmail,
+          summary: commit.summary,
+          timestamp: commit.timestamp,
           lines: [],
         }
         this.groups.push(currentGroup)
@@ -508,7 +518,7 @@ export class GnBlameView extends CodeRenderMixin(LitElement) {
   }
 
   // Context menu handlers
-  private handleContextMenu(e: MouseEvent, group: BlameGroup, line: BlameLine): void {
+  private handleContextMenu(e: MouseEvent, group: BlameGroup, line: CompactBlameLine): void {
     e.preventDefault()
     e.stopPropagation()
     this.contextMenu = { visible: true, x: e.clientX, y: e.clientY, group, line }

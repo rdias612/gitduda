@@ -158,87 +158,182 @@ fn delta_path(delta: &git2::DiffDelta<'_>) -> String {
 /// returned totals. The per-file line map is built and applied per diff — the
 /// entries this diff contributed are `files[start..]` — so a path present in
 /// two diffs keeps two independent sets of counts.
+/// Maximum patch payload size rendered by `stash_show` (4 MiB).
+const MAX_STASH_PATCH_BYTES: usize = 4 * 1024 * 1024;
+
+/// Collect file entries and per-file addition/deletion counts in a single pass
+/// over `diff`, skipping paths listed in `skip`.
 fn collect_diff_files(
     diff: &git2::Diff<'_>,
     skip: &std::collections::HashSet<String>,
     files: &mut Vec<StashFile>,
 ) -> Result<(u32, u32)> {
-    let stats = diff.stats()?;
-    let start = files.len();
+    let delta_count = diff.deltas().len();
+    let mut path_index: std::collections::HashMap<std::path::PathBuf, usize> =
+        std::collections::HashMap::with_capacity(delta_count);
 
-    diff.foreach(
-        &mut |delta, _| {
-            let file_path = delta_path(&delta);
-            if skip.contains(&file_path) {
-                return true;
-            }
+    for delta in diff.deltas() {
+        let Some(raw_path) = delta.new_file().path().or_else(|| delta.old_file().path()) else {
+            continue;
+        };
+        let file_path = raw_path.to_string_lossy().into_owned();
+        if skip.contains(&file_path) {
+            continue;
+        }
 
-            let status = match delta.status() {
-                git2::Delta::Added => "added",
-                git2::Delta::Deleted => "deleted",
-                git2::Delta::Modified => "modified",
-                git2::Delta::Renamed => "renamed",
-                git2::Delta::Copied => "copied",
-                git2::Delta::Typechange => "typechange",
-                _ => "modified",
-            };
+        let status = match delta.status() {
+            git2::Delta::Added => "added",
+            git2::Delta::Deleted => "deleted",
+            git2::Delta::Modified => "modified",
+            git2::Delta::Renamed => "renamed",
+            git2::Delta::Copied => "copied",
+            git2::Delta::Typechange => "typechange",
+            _ => "modified",
+        };
 
-            files.push(StashFile {
-                path: file_path,
-                additions: 0, // Will be filled in later
-                deletions: 0,
-                status: status.to_string(),
-            });
-            true
-        },
-        None,
-        None,
-        None,
-    )?;
+        let idx = files.len();
+        path_index.insert(raw_path.to_path_buf(), idx);
+        files.push(StashFile {
+            path: file_path,
+            additions: 0,
+            deletions: 0,
+            status: status.to_string(),
+        });
+    }
 
-    // Get per-file stats by iterating through lines
-    // Use RefCell to allow mutable borrow inside closures
-    let file_stats: std::cell::RefCell<std::collections::HashMap<String, (u32, u32)>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
+    let mut total_insertions: u32 = 0;
+    let mut total_deletions: u32 = 0;
+    let mut last_path_bytes: Vec<u8> = Vec::new();
+    let mut last_file_idx: Option<Option<usize>> = None;
+
     diff.foreach(
         &mut |_delta, _| true,
         None,
         None,
         Some(&mut |delta, _hunk, line| {
-            let path = delta_path(&delta);
+            let origin = line.origin();
+            if origin != '+' && origin != '-' {
+                return true;
+            }
 
-            let mut stats = file_stats.borrow_mut();
-            let entry = stats.entry(path).or_insert((0, 0));
-            match line.origin() {
-                '+' => entry.0 += 1,
-                '-' => entry.1 += 1,
-                _ => {}
+            let path_bytes = delta
+                .new_file()
+                .path_bytes()
+                .or_else(|| delta.old_file().path_bytes())
+                .unwrap_or(&[]);
+
+            let file_idx = match last_file_idx {
+                Some(idx) if last_path_bytes.as_slice() == path_bytes => idx,
+                _ => {
+                    let resolved = delta
+                        .new_file()
+                        .path()
+                        .or_else(|| delta.old_file().path())
+                        .and_then(|p| path_index.get(p).copied());
+                    last_file_idx = Some(resolved);
+                    last_path_bytes.clear();
+                    last_path_bytes.extend_from_slice(path_bytes);
+                    resolved
+                }
+            };
+
+            if let Some(idx) = file_idx {
+                match origin {
+                    '+' => {
+                        files[idx].additions = files[idx].additions.saturating_add(1);
+                        total_insertions = total_insertions.saturating_add(1);
+                    }
+                    '-' => {
+                        files[idx].deletions = files[idx].deletions.saturating_add(1);
+                        total_deletions = total_deletions.saturating_add(1);
+                    }
+                    _ => {}
+                }
             }
             true
         }),
     )?;
-    let file_stats = file_stats.into_inner();
 
-    // Update the entries this diff contributed with their stats
-    for file in &mut files[start..] {
-        if let Some((adds, dels)) = file_stats.get(&file.path) {
-            file.additions = *adds;
-            file.deletions = *dels;
+    Ok((total_insertions, total_deletions))
+}
+
+/// Render unified patch text directly into a `String` with an early-stop byte cap,
+/// avoiding the `Vec<u8>` -> `String` double allocation.
+fn render_stash_patch(
+    diffs: &[(git2::Diff<'_>, std::collections::HashSet<String>)],
+    max_bytes: usize,
+) -> Result<String> {
+    let mut patch_str = String::new();
+    let mut truncated = false;
+
+    for (diff, skip) in diffs {
+        if truncated {
+            break;
+        }
+        let mut last_path_bytes: Vec<u8> = Vec::new();
+        let mut last_skipped: Option<bool> = None;
+
+        let print_res = diff.print(git2::DiffFormat::Patch, |delta, _hunk, line| {
+            if !skip.is_empty() {
+                let path_bytes = delta
+                    .new_file()
+                    .path_bytes()
+                    .or_else(|| delta.old_file().path_bytes())
+                    .unwrap_or(&[]);
+                let is_skipped = match last_skipped {
+                    Some(flag) if last_path_bytes.as_slice() == path_bytes => flag,
+                    _ => {
+                        let flag = skip.contains(&delta_path(&delta));
+                        last_skipped = Some(flag);
+                        last_path_bytes.clear();
+                        last_path_bytes.extend_from_slice(path_bytes);
+                        flag
+                    }
+                };
+                if is_skipped {
+                    return true;
+                }
+            }
+
+            let origin = line.origin();
+            let prefix_len = usize::from(matches!(origin, '+' | '-' | ' '));
+            let content_bytes = line.content();
+
+            if patch_str
+                .len()
+                .saturating_add(prefix_len)
+                .saturating_add(content_bytes.len())
+                > max_bytes
+            {
+                truncated = true;
+                return false;
+            }
+
+            if prefix_len == 1 {
+                patch_str.push(origin);
+            }
+            match std::str::from_utf8(content_bytes) {
+                Ok(text) => patch_str.push_str(text),
+                Err(_) => patch_str.push_str(&String::from_utf8_lossy(content_bytes)),
+            }
+            true
+        });
+
+        match print_res {
+            Ok(()) => {}
+            Err(e) if truncated && e.code() == git2::ErrorCode::User => {}
+            Err(e) => return Err(e.into()),
         }
     }
 
-    // `diff.stats()` covers every delta, including the ones `skip` dropped, so
-    // take those files' lines back out before reporting this diff's totals.
-    let mut insertions = stats.insertions() as u32;
-    let mut deletions = stats.deletions() as u32;
-    for path in skip {
-        if let Some((adds, dels)) = file_stats.get(path) {
-            insertions = insertions.saturating_sub(*adds);
-            deletions = deletions.saturating_sub(*dels);
+    if truncated {
+        if !patch_str.is_empty() && !patch_str.ends_with('\n') {
+            patch_str.push('\n');
         }
+        patch_str.push_str("... [Patch truncated]\n");
     }
 
-    Ok((insertions, deletions))
+    Ok(patch_str)
 }
 
 /// Show stash contents
@@ -310,22 +405,7 @@ pub async fn stash_show(
 
         // Generate patch if requested
         let patch_output = if patch.unwrap_or(false) {
-            let mut patch_buf = Vec::new();
-            for (diff, skip) in &diffs {
-                diff.print(git2::DiffFormat::Patch, |delta, _hunk, line| {
-                    if !skip.is_empty() && skip.contains(&delta_path(&delta)) {
-                        return true;
-                    }
-
-                    let origin = line.origin();
-                    if origin == '+' || origin == '-' || origin == ' ' {
-                        patch_buf.push(origin as u8);
-                    }
-                    patch_buf.extend_from_slice(line.content());
-                    true
-                })?;
-            }
-            Some(String::from_utf8_lossy(&patch_buf).to_string())
+            Some(render_stash_patch(&diffs, MAX_STASH_PATCH_BYTES)?)
         } else {
             None
         };
@@ -957,5 +1037,33 @@ mod tests {
         );
         assert!(patch.contains("-old line"), "patch: {}", patch);
         assert!(patch.contains("+brand new"), "patch: {}", patch);
+    }
+
+    #[test]
+    fn test_render_stash_patch_truncates_at_byte_budget() {
+        let repo = TestRepo::with_initial_commit();
+        let initial: String = (1..=40).map(|i| format!("line {}\n", i)).collect();
+        setup_tracked_file(&repo, "large.txt", &initial);
+
+        let updated: String = (1..=40)
+            .map(|i| format!("updated line {} with extra content\n", i))
+            .collect();
+        repo.create_file("large.txt", &updated);
+
+        let git_repo = repo.repo();
+        let diff = git_repo.diff_index_to_workdir(None, None).unwrap();
+        let diffs = vec![(diff, std::collections::HashSet::new())];
+
+        let truncated = render_stash_patch(&diffs, 128).unwrap();
+        assert!(
+            truncated.contains("... [Patch truncated]"),
+            "expected truncation marker, got: {}",
+            truncated
+        );
+        assert!(
+            truncated.len() <= 200,
+            "expected bounded output, got {} bytes",
+            truncated.len()
+        );
     }
 }
