@@ -3340,7 +3340,7 @@ Excluir esta chave limpará automaticamente essas referências de chave SSH dos 
   <target>1 arquivo</target>
 </trans-unit>
 <trans-unit id="s3387292fb77bd39a">
-  <source><x id="0" equiv-text="${fileCount}"/> files</source>
+  <source><x id="0" equiv-text="${cp.filesChanged}"/> files</source>
   <target><x id="0" equiv-text="${fileCount}"/> arquivos</target>
 </trans-unit>
 <trans-unit id="s7ecb73d61bf64cd9">
@@ -5050,6 +5050,10 @@ Esta ação não pode ser desfeita.</target>
 <trans-unit id="s4f10821e10883baf">
   <source>Rebased onto <x id="0" equiv-text="${target}${skippedCommitsSuffix(skipped)}"/></source>
   <target>Rebase sobre <x id="0" equiv-text="${target}${skippedCommitsSuffix(skipped)}"/></target>
+</trans-unit>
+<trans-unit id="sd18819f03f9bb993">
+  <source>Maximum of <x id="0" equiv-text="${MAX_TERMINAL_SESSIONS}"/> terminal sessions reached. Close an existing terminal to open a new one.</source>
+  <target>Limite máximo de <x id="0" equiv-text="${MAX_TERMINAL_SESSIONS}"/> sessões de terminal atingido. Feche um terminal existente para abrir um novo.</target>
 </trans-unit>
 </body>
 </file>

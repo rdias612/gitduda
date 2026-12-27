@@ -233,6 +233,9 @@ export class GnTerminalPanel extends LitElement {
 
   private unsubscribe?: () => void
   private resizeObserver?: ResizeObserver
+  private observedContainer: HTMLElement | null = null
+  private lastAttachedKey: string | null = null
+  private lastAttachedContainer: HTMLElement | null = null
   /** Repositories this panel has already opened a first terminal for. */
   private autoStarted = new Set<string>()
   private worktreeLoadGen = 0
@@ -249,6 +252,9 @@ export class GnTerminalPanel extends LitElement {
     super.disconnectedCallback()
     this.unsubscribe?.()
     this.resizeObserver?.disconnect()
+    this.observedContainer = null
+    this.lastAttachedKey = null
+    this.lastAttachedContainer = null
     document.removeEventListener('click', this.handleDocumentClick)
     document.removeEventListener('keydown', this.handleDocumentKeydown)
   }
@@ -273,11 +279,30 @@ export class GnTerminalPanel extends LitElement {
       }
     }
     if (this.container) {
-      this.resizeObserver?.observe(this.container)
+      if (this.container !== this.observedContainer) {
+        if (this.observedContainer) {
+          this.resizeObserver?.unobserve(this.observedContainer)
+        }
+        this.resizeObserver?.observe(this.container)
+        this.observedContainer = this.container
+      }
       const active = this.activeSession
       if (active) {
-        attachTerminalSession(active, this.container)
+        if (active.key !== this.lastAttachedKey || this.container !== this.lastAttachedContainer || active.host.parentElement !== this.container) {
+          attachTerminalSession(active, this.container)
+          this.lastAttachedKey = active.key
+          this.lastAttachedContainer = this.container
+        }
+      } else {
+        this.lastAttachedKey = null
       }
+    } else {
+      if (this.observedContainer) {
+        this.resizeObserver?.unobserve(this.observedContainer)
+        this.observedContainer = null
+      }
+      this.lastAttachedKey = null
+      this.lastAttachedContainer = null
     }
     if ((changed as Map<string, unknown>).has('contextMenu') && this.contextMenu.visible) {
       const menu = this.renderRoot.querySelector<HTMLElement>('.terminal-context-menu')
@@ -338,6 +363,7 @@ export class GnTerminalPanel extends LitElement {
         cwd: this.selectedCwd || repoPath,
         useShellSetting: true,
       })
+      if (!session) return
       if (repoPath === this.repositoryPath) {
         this.activeKey = session.key
         this.syncSessions()

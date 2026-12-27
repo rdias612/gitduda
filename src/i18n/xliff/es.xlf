@@ -3340,7 +3340,7 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
   <target>1 archivo</target>
 </trans-unit>
 <trans-unit id="s3387292fb77bd39a">
-  <source><x id="0" equiv-text="${fileCount}"/> files</source>
+  <source><x id="0" equiv-text="${cp.filesChanged}"/> files</source>
   <target><x id="0" equiv-text="${fileCount}"/> archivos</target>
 </trans-unit>
 <trans-unit id="s7ecb73d61bf64cd9">
@@ -5050,6 +5050,10 @@ Esta acción no se puede deshacer.</target>
 <trans-unit id="s4f10821e10883baf">
   <source>Rebased onto <x id="0" equiv-text="${target}${skippedCommitsSuffix(skipped)}"/></source>
   <target>Rebase sobre <x id="0" equiv-text="${target}${skippedCommitsSuffix(skipped)}"/></target>
+</trans-unit>
+<trans-unit id="sd18819f03f9bb993">
+  <source>Maximum of <x id="0" equiv-text="${MAX_TERMINAL_SESSIONS}"/> terminal sessions reached. Close an existing terminal to open a new one.</source>
+  <target>Se alcanzó el máximo de <x id="0" equiv-text="${MAX_TERMINAL_SESSIONS}"/> sesiones de terminal. Cierra una terminal existente para abrir una nueva.</target>
 </trans-unit>
 </body>
 </file>

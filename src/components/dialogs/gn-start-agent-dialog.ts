@@ -189,6 +189,12 @@ export class GnStartAgentDialog extends GnRepoScopedDialogBase {
         shell: 'cmd',
         env: { [TASK_PROMPT_ENV]: prompt },
       })
+      if (!session) {
+        dialogs.open('terminalPanel')
+        this.busy = false
+        this.close()
+        return
+      }
       dialogs.open('terminalPanel')
       if (session.status === 'failed') {
         showToast(`Worktree "${branch}" was created, but the terminal could not start: ${session.error}`, 'error')

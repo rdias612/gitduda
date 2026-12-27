@@ -11,7 +11,7 @@
  * shell outlives the repository it was opened for.
  */
 
-import { msg } from '@lit/localize'
+import { msg, str } from '@lit/localize'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
@@ -24,6 +24,16 @@ import { showToast } from './notification.service.ts'
 import { invokeCommand } from './tauri-api.ts'
 
 export type TerminalStatus = 'starting' | 'running' | 'exited' | 'failed'
+
+/** Default xterm.js scrollback lines (decision D5). */
+export const DEFAULT_TERMINAL_SCROLLBACK = 1500
+/** Maximum simultaneous embedded terminal sessions per window (decision D5). */
+export const MAX_TERMINAL_SESSIONS = 8
+/** Per-PTY byte cap for output buffered before `pty_spawn` resolves. */
+export const PENDING_OUTPUT_MAX_BYTES = 256 * 1024
+/** TTL for orphaned pending output/exit entries before eviction. */
+export const PENDING_OUTPUT_TTL_MS = 30_000
+const MAX_CLOSED_PTY_IDS = 256
 
 /** Backend description of a running session (`PtySessionInfo`). */
 export interface PtySessionInfo {
@@ -93,16 +103,65 @@ export interface CreateTerminalOptions {
 
 type Listener = () => void
 
+interface PendingOutputEntry {
+  chunks: string[]
+  bytes: number
+  updatedAt: number
+}
+
+interface PendingExitEntry {
+  exitCode: number | null
+  updatedAt: number
+}
+
 const sessions: TerminalSession[] = []
 const listeners = new Set<Listener>()
 /** Output/exit that arrived before `pty_spawn` resolved with the id. */
-const pendingOutput = new Map<number, string[]>()
-const pendingExit = new Map<number, number | null>()
+const pendingOutput = new Map<number, PendingOutputEntry>()
+const pendingExit = new Map<number, PendingExitEntry>()
+/** PTY ids already closed or cancelled; late events for these are discarded. */
+const closedPtyIds = new Set<number>()
+/** Last `{ cols, rows }` synced to the backend per session to avoid redundant `pty_resize` IPCs. */
+const lastSyncedSize = new WeakMap<TerminalSession, { cols: number; rows: number }>()
+const textEncoder = new TextEncoder()
 let keyCounter = 0
 let eventUnlisteners: UnlistenFn[] = []
 let eventsStarting: Promise<void> | null = null
 let unsubscribeRepos: (() => void) | null = null
 const CLIPBOARD_READ_TIMEOUT_MS = 2000
+
+function markPtyClosed(id: number): void {
+  closedPtyIds.add(id)
+  if (closedPtyIds.size > MAX_CLOSED_PTY_IDS) {
+    const oldest = closedPtyIds.values().next().value
+    if (oldest !== undefined) closedPtyIds.delete(oldest)
+  }
+  pendingOutput.delete(id)
+  pendingExit.delete(id)
+}
+
+function pruneExpiredPending(now: number): void {
+  for (const [id, entry] of pendingOutput) {
+    if (now - entry.updatedAt > PENDING_OUTPUT_TTL_MS) {
+      pendingOutput.delete(id)
+    }
+  }
+  for (const [id, entry] of pendingExit) {
+    if (now - entry.updatedAt > PENDING_OUTPUT_TTL_MS) {
+      pendingExit.delete(id)
+    }
+  }
+}
+
+function truncateTailToBytes(data: string, maxBytes: number): { text: string; bytes: number } {
+  const encoded = textEncoder.encode(data)
+  if (encoded.byteLength <= maxBytes) {
+    return { text: data, bytes: encoded.byteLength }
+  }
+  const sliced = encoded.subarray(encoded.byteLength - maxBytes)
+  const text = new TextDecoder('utf-8', { fatal: false }).decode(sliced)
+  return { text, bytes: textEncoder.encode(text).byteLength }
+}
 
 function notify(): void {
   for (const listener of listeners) listener()
@@ -201,21 +260,36 @@ function findByPtyId(id: number): TerminalSession | undefined {
 
 /** Feed backend output into its terminal (exported for tests). */
 export function handlePtyOutput(payload: PtyOutputPayload): void {
+  if (closedPtyIds.has(payload.id)) return
   const session = findByPtyId(payload.id)
   if (session) {
     session.term.write(payload.data)
     return
   }
-  const queue = pendingOutput.get(payload.id) ?? []
-  queue.push(payload.data)
-  pendingOutput.set(payload.id, queue)
+  const now = Date.now()
+  pruneExpiredPending(now)
+  const entry = pendingOutput.get(payload.id) ?? { chunks: [], bytes: 0, updatedAt: now }
+  const { text, bytes } = truncateTailToBytes(payload.data, PENDING_OUTPUT_MAX_BYTES)
+  while (entry.chunks.length > 0 && entry.bytes + bytes > PENDING_OUTPUT_MAX_BYTES) {
+    const dropped = entry.chunks.shift()!
+    entry.bytes -= textEncoder.encode(dropped).byteLength
+  }
+  if (bytes > 0 || text.length === 0) {
+    entry.chunks.push(text)
+    entry.bytes += bytes
+  }
+  entry.updatedAt = now
+  pendingOutput.set(payload.id, entry)
 }
 
 /** Mark a session as exited (exported for tests). */
 export function handlePtyExit(payload: PtyExitPayload): void {
+  if (closedPtyIds.has(payload.id)) return
   const session = findByPtyId(payload.id)
   if (!session) {
-    pendingExit.set(payload.id, payload.exitCode)
+    const now = Date.now()
+    pruneExpiredPending(now)
+    pendingExit.set(payload.id, { exitCode: payload.exitCode, updatedAt: now })
     return
   }
   markExited(session, payload.exitCode)
@@ -225,6 +299,8 @@ function markExited(session: TerminalSession, exitCode: number | null): void {
   if (session.status === 'exited') return
   session.status = 'exited'
   session.exitCode = exitCode
+  // Stop the cursor blink timer on exited terminals (decision D5).
+  session.term.options.cursorBlink = false
   const detail = exitCode === null ? 'terminated' : `exited with code ${exitCode}`
   session.term.write(`\r\n\x1b[2m[Process ${detail}]\x1b[0m\r\n`)
   notify()
@@ -295,16 +371,29 @@ export function shellPreference(shell: TerminalShell, platform: Platform = getPl
  * Create a session and start its PTY. Resolves once the backend has answered;
  * a failure leaves the session in the 'failed' state with the error shown in
  * the terminal so the user sees why, rather than an empty pane.
+ *
+ * Returns `null` (with a friendly toast) when the per-window session limit
+ * (`MAX_TERMINAL_SESSIONS`) has already been reached.
  */
-export async function createTerminalSession(options: CreateTerminalOptions): Promise<TerminalSession> {
+export async function createTerminalSession(options: CreateTerminalOptions): Promise<TerminalSession | null> {
+  if (sessions.length >= MAX_TERMINAL_SESSIONS) {
+    showToast(msg(str`Maximum of ${MAX_TERMINAL_SESSIONS} terminal sessions reached. Close an existing terminal to open a new one.`), 'warning')
+    return null
+  }
+
   await startTerminalEvents()
+
+  if (sessions.length >= MAX_TERMINAL_SESSIONS) {
+    showToast(msg(str`Maximum of ${MAX_TERMINAL_SESSIONS} terminal sessions reached. Close an existing terminal to open a new one.`), 'warning')
+    return null
+  }
 
   const cwd = options.cwd ?? options.repoPath
   const term = new Terminal({
     cursorBlink: true,
     fontFamily: cssToken('--font-family-mono', 'monospace'),
     fontSize: 13,
-    scrollback: 5000,
+    scrollback: DEFAULT_TERMINAL_SCROLLBACK,
     theme: {
       background: cssToken('--color-bg-primary', '#1e1e1e'),
       foreground: cssToken('--color-text-primary', '#e4e4e4'),
@@ -352,9 +441,11 @@ export async function createTerminalSession(options: CreateTerminalOptions): Pro
     },
   })
 
-  // Closed while the spawn was in flight: terminate what just started.
+  // Closed while the spawn was in flight: terminate what just started and
+  // discard any buffered or late PTY events for this id.
   if (!sessions.includes(session)) {
     if (result.success && result.data) {
+      markPtyClosed(result.data.id)
       void invokeCommand<void>('pty_kill', { id: result.data.id })
     }
     return session
@@ -368,6 +459,7 @@ export async function createTerminalSession(options: CreateTerminalOptions): Pro
     return session
   }
 
+  closedPtyIds.delete(result.data.id)
   session.ptyId = result.data.id
   session.program = result.data.program
   session.status = 'running'
@@ -382,12 +474,12 @@ export async function createTerminalSession(options: CreateTerminalOptions): Pro
   const queued = pendingOutput.get(session.ptyId)
   if (queued) {
     pendingOutput.delete(session.ptyId)
-    for (const chunk of queued) term.write(chunk)
+    for (const chunk of queued.chunks) term.write(chunk)
   }
   if (pendingExit.has(session.ptyId)) {
-    const code = pendingExit.get(session.ptyId) ?? null
+    const entry = pendingExit.get(session.ptyId)
     pendingExit.delete(session.ptyId)
-    markExited(session, code)
+    markExited(session, entry?.exitCode ?? null)
   } else {
     notify()
   }
@@ -425,10 +517,15 @@ export function fitTerminalSession(session: TerminalSession): void {
 
 function syncSize(session: TerminalSession): void {
   if (session.status !== 'running' || session.ptyId === null) return
+  const cols = session.term.cols
+  const rows = session.term.rows
+  const prev = lastSyncedSize.get(session)
+  if (prev && prev.cols === cols && prev.rows === rows) return
+  lastSyncedSize.set(session, { cols, rows })
   void invokeCommand<void>('pty_resize', {
     id: session.ptyId,
-    cols: session.term.cols,
-    rows: session.term.rows,
+    cols,
+    rows,
   })
 }
 
@@ -447,12 +544,28 @@ export async function closeTerminalSession(key: string): Promise<void> {
   const index = sessions.findIndex(s => s.key === key)
   if (index === -1) return
   const [session] = sessions.splice(index, 1)
+  if (session.ptyId !== null) {
+    markPtyClosed(session.ptyId)
+  }
   notify()
   if (session.ptyId !== null && session.status === 'running') {
     await invokeCommand<void>('pty_kill', { id: session.ptyId })
   }
   session.term.dispose()
   session.host.remove()
+}
+
+/** Test hook: inspect pending buffer counts and total buffered bytes. */
+export function getPendingTerminalStatsForTests(): { pendingOutputSize: number; pendingExitSize: number; pendingOutputBytes: number } {
+  let pendingOutputBytes = 0
+  for (const entry of pendingOutput.values()) {
+    pendingOutputBytes += entry.bytes
+  }
+  return {
+    pendingOutputSize: pendingOutput.size,
+    pendingExitSize: pendingExit.size,
+    pendingOutputBytes,
+  }
 }
 
 /** Test hook: drop every session and listener without touching the backend. */
@@ -463,6 +576,7 @@ export function resetTerminalsForTests(): void {
   }
   pendingOutput.clear()
   pendingExit.clear()
+  closedPtyIds.clear()
   listeners.clear()
   // The pty-output/pty-exit listeners stay attached: they are idempotent and
   // route by id, so a fresh test simply never matches a stale session.

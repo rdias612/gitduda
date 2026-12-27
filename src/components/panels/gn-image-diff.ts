@@ -462,12 +462,35 @@ export class GnImageDiff extends LitElement {
   @state() private computingDifference = false
 
   private thresholdDebounceTimeout: ReturnType<typeof setTimeout> | null = null
+  private rafId: number | null = null
+  private differenceObjectUrl: string | null = null
   private loadSeq = 0
   private pendingDifferenceRecompute = false
   private differenceFailedFor: ImageVersions | null = null
 
+  private setDifferenceUrl(url: string | null, isObjectUrl = false): void {
+    if (this.differenceObjectUrl) {
+      URL.revokeObjectURL(this.differenceObjectUrl)
+      this.differenceObjectUrl = null
+    }
+    if (url && isObjectUrl) {
+      this.differenceObjectUrl = url
+    }
+    this.differenceDataUrl = url
+  }
+
+  private cancelDifferenceRaf(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId)
+      this.rafId = null
+    }
+  }
+
   disconnectedCallback(): void {
     super.disconnectedCallback()
+    this.loadSeq++
+    this.cancelDifferenceRaf()
+    this.setDifferenceUrl(null)
     if (this.thresholdDebounceTimeout) {
       clearTimeout(this.thresholdDebounceTimeout)
       this.thresholdDebounceTimeout = null
@@ -495,7 +518,7 @@ export class GnImageDiff extends LitElement {
     this.differenceError = null
     if (!this.repoPath || !this.filePath) {
       this.imageData = null
-      this.differenceDataUrl = null
+      this.setDifferenceUrl(null)
       this.differenceStats = { added: 0, removed: 0, changed: 0, unchanged: 0 }
       this.error = null
       this.loading = false
@@ -511,12 +534,12 @@ export class GnImageDiff extends LitElement {
     this.error = null
 
     // Clear cached difference data to force recomputation with new images
-    this.differenceDataUrl = null
+    this.setDifferenceUrl(null)
     this.differenceStats = { added: 0, removed: 0, changed: 0, unchanged: 0 }
 
     try {
       const result = await gitService.getImageVersions(repoPath, filePath, staged, commitOid)
-      if (seq !== this.loadSeq) return
+      if (!this.isConnected || seq !== this.loadSeq) return
 
       if (result.success && result.data) {
         this.imageData = result.data
@@ -637,8 +660,8 @@ export class GnImageDiff extends LitElement {
       const newSrc = this.getImageSrc(imageData.newData ?? null, imageData.imageType ?? null)
 
       if (!oldSrc && !newSrc) {
-        if (seq === this.loadSeq && this.imageData === imageData) {
-          this.differenceDataUrl = null
+        if (this.isConnected && seq === this.loadSeq && this.imageData === imageData) {
+          this.setDifferenceUrl(null)
         }
         return
       }
@@ -656,7 +679,7 @@ export class GnImageDiff extends LitElement {
 
       const [oldImg, newImg] = await Promise.all([loadImage(oldSrc), loadImage(newSrc)])
 
-      if (seq !== this.loadSeq || this.imageData !== imageData) return
+      if (!this.isConnected || seq !== this.loadSeq || this.imageData !== imageData) return
 
       // Determine canvas size (use the larger dimensions)
       const width = Math.max(oldImg?.width ?? 0, newImg?.width ?? 0)
@@ -664,7 +687,7 @@ export class GnImageDiff extends LitElement {
 
       if (width === 0 || height === 0) {
         this.differenceFailedFor = imageData
-        this.differenceDataUrl = null
+        this.setDifferenceUrl(null)
         this.differenceError = 'Failed to compute image difference'
         return
       }
@@ -695,9 +718,17 @@ export class GnImageDiff extends LitElement {
         newCtx.drawImage(newImg, 0, 0)
       }
 
-      // Get image data
+      // Get image data, then immediately release the two source canvases so
+      // they are not retained while the chunked rAF loop runs.
       const oldData = oldCtx.getImageData(0, 0, width, height)
       const newData = newCtx.getImageData(0, 0, width, height)
+      oldCanvas.width = 0
+      oldCanvas.height = 0
+      oldCanvas = null
+      newCanvas.width = 0
+      newCanvas.height = 0
+      newCanvas = null
+
       const diffData = diffCtx.createImageData(width, height)
 
       // Compute difference
@@ -714,7 +745,8 @@ export class GnImageDiff extends LitElement {
         let index = 0
 
         const processChunk = () => {
-          if (seq !== this.loadSeq || this.imageData !== imageData) {
+          this.rafId = null
+          if (!this.isConnected || seq !== this.loadSeq || this.imageData !== imageData) {
             resolve()
             return
           }
@@ -779,31 +811,39 @@ export class GnImageDiff extends LitElement {
 
           if (index < totalLength) {
             // Schedule next chunk to avoid blocking the main thread
-            requestAnimationFrame(processChunk)
+            this.rafId = requestAnimationFrame(processChunk)
           } else {
             resolve()
           }
         }
 
-        requestAnimationFrame(processChunk)
+        this.rafId = requestAnimationFrame(processChunk)
       })
 
-      if (seq !== this.loadSeq || this.imageData !== imageData) return
+      if (!this.isConnected || seq !== this.loadSeq || this.imageData !== imageData) return
 
       diffCtx.putImageData(diffData, 0, 0)
+      const blob = await new Promise<Blob | null>(resolve => diffCanvas!.toBlob(resolve, 'image/png'))
+      if (!this.isConnected || seq !== this.loadSeq || this.imageData !== imageData) return
+
       this.differenceFailedFor = null
-      this.differenceDataUrl = diffCanvas.toDataURL('image/png')
+      if (blob) {
+        this.setDifferenceUrl(URL.createObjectURL(blob), true)
+      } else {
+        this.setDifferenceUrl(diffCanvas.toDataURL('image/png'), false)
+      }
       this.differenceStats = { added, removed, changed, unchanged }
     } catch (err) {
-      if (seq !== this.loadSeq || this.imageData !== imageData) return
+      if (!this.isConnected || seq !== this.loadSeq || this.imageData !== imageData) return
       // Log error and set error state so user knows computation failed
       console.error('Error computing image difference:', err)
       this.differenceFailedFor = imageData
       this.differenceError = 'Failed to compute image difference'
-      this.differenceDataUrl = null
+      this.setDifferenceUrl(null)
     } finally {
       // Always reset the computing flag to allow future computations
       this.computingDifference = false
+      this.cancelDifferenceRaf()
 
       // Explicitly clear canvas resources to help the browser release memory,
       // especially important for large images and repeated diff computations.
@@ -822,7 +862,7 @@ export class GnImageDiff extends LitElement {
 
       const needsRecompute = this.pendingDifferenceRecompute || this.imageData !== imageData || this.differenceThreshold !== threshold
       this.pendingDifferenceRecompute = false
-      if (needsRecompute && this.mode === 'difference' && this.imageData && this.differenceFailedFor !== this.imageData) {
+      if (this.isConnected && needsRecompute && this.mode === 'difference' && this.imageData && this.differenceFailedFor !== this.imageData) {
         void this.computeDifference()
       }
     }

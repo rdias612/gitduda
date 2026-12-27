@@ -11,6 +11,7 @@ import { getFreshTokenForAccount } from '../../services/credential.service.ts'
 import { openCloneDestinationDialog } from '../../services/dialog.service.ts'
 import { cancelClone, cloneRepository, getSubmodules, isNetworkGateRefusal, isOperationCancelled, updateSubmodules } from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
+import { safeUnlisten } from '../../services/tauri-api.ts'
 import { repositoryStore } from '../../stores/index.ts'
 import { settingsStore } from '../../stores/settings.store.ts'
 import { unifiedProfileStore } from '../../stores/unified-profile.store.ts'
@@ -340,6 +341,7 @@ export class GnCloneDialog extends LitElement {
   @query('gn-modal') private modal!: GnModal
 
   private unlistenProgress?: UnlistenFn
+  private closeTimer: ReturnType<typeof setTimeout> | null = null
   private unsubscribeProfileStore?: () => void
 
   /**
@@ -370,8 +372,17 @@ export class GnCloneDialog extends LitElement {
     super.disconnectedCallback()
     this.unsubscribeProfileStore?.()
     this.unsubscribeProfileStore = undefined
+    this.clearCloseTimer()
+    this.cleanupListener()
     // A return trip belongs to a dialog that is still on screen.
     this.stopWaitingForAccountsManager()
+  }
+
+  private clearCloseTimer(): void {
+    if (this.closeTimer !== null) {
+      clearTimeout(this.closeTimer)
+      this.closeTimer = null
+    }
   }
 
   private syncAccounts(): void {
@@ -401,6 +412,7 @@ export class GnCloneDialog extends LitElement {
   }
 
   public close(): void {
+    this.clearCloseTimer()
     this.modal.open = false
     // Cleared HERE, not just on the failure paths. The success branch closes
     // via setTimeout without clearing it, so `isCloning` stayed true for the
@@ -416,12 +428,13 @@ export class GnCloneDialog extends LitElement {
 
   private cleanupListener(): void {
     if (this.unlistenProgress) {
-      this.unlistenProgress()
+      safeUnlisten(this.unlistenProgress)
       this.unlistenProgress = undefined
     }
   }
 
   private reset(): void {
+    this.clearCloseTimer()
     this.source = 'url'
     this.selectedRepoLabel = ''
     this.urlAccountId = ''
@@ -630,7 +643,8 @@ export class GnCloneDialog extends LitElement {
 
     try {
       // Set up progress listener before starting clone
-      this.unlistenProgress = await listen<CloneProgress>('clone-progress', event => {
+      const unlisten = await listen<CloneProgress>('clone-progress', event => {
+        if (!this.isConnected) return
         const { stage, receivedObjects, totalObjects, receivedBytes, percent } = event.payload
         this.progress = percent
 
@@ -642,6 +656,12 @@ export class GnCloneDialog extends LitElement {
           this.progressText = stage
         }
       })
+      if (!this.isConnected) {
+        safeUnlisten(unlisten)
+        return
+      }
+      this.cleanupListener()
+      this.unlistenProgress = unlisten
 
       // Construct full path with repo name
       const fullPath = this.repoName ? `${this.destination}/${this.repoName}` : this.destination
@@ -652,11 +672,11 @@ export class GnCloneDialog extends LitElement {
       let explicitAccountToken: string | undefined
       if (this.source === 'url' && urlAccount && /^https:\/\//i.test(trimmedUrl)) {
         const token = await getFreshTokenForAccount(urlAccount)
+        if (!this.isConnected) return
         if (!token) {
           this.error = `Selected account "${getAccountDisplayLabel(urlAccount)}" has no stored access token. Reconnect it or add a Personal Access Token in Profiles & Accounts.`
           this.isCloning = false
           this.isCancelling = false
-          this.cleanupListener()
           return
         }
         explicitAccountToken = token
@@ -713,9 +733,15 @@ export class GnCloneDialog extends LitElement {
           if ((await this.runSubmodulePhase(result.data.path)) !== 'close') return
         }
 
+        if (!this.isConnected) return
+
         // Close dialog after a brief delay
-        setTimeout(() => {
-          this.close()
+        this.clearCloseTimer()
+        this.closeTimer = setTimeout(() => {
+          this.closeTimer = null
+          if (this.isConnected) {
+            this.close()
+          }
         }, 500)
       } else {
         // The gate already explained a block, a declined confirm is the
@@ -739,12 +765,12 @@ export class GnCloneDialog extends LitElement {
         // Cleared alongside isCloning: leaving it set keeps Cancel disabled, so
         // the dialog the cancellation was meant to release stays stuck.
         this.isCancelling = false
-        this.cleanupListener()
       }
     } catch (err) {
       this.error = err instanceof Error ? err.message : 'Unknown error occurred'
       this.isCloning = false
       this.isCancelling = false
+    } finally {
       this.cleanupListener()
     }
   }

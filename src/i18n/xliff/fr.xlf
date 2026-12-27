@@ -3341,7 +3341,7 @@ La suppression de cette clé effacera automatiquement ces références de clé S
   <target>1 fichier</target>
 </trans-unit>
 <trans-unit id="s3387292fb77bd39a">
-  <source><x id="0" equiv-text="${fileCount}"/> files</source>
+  <source><x id="0" equiv-text="${cp.filesChanged}"/> files</source>
   <target><x id="0" equiv-text="${fileCount}"/> fichiers</target>
 </trans-unit>
 <trans-unit id="s7ecb73d61bf64cd9">
@@ -5051,6 +5051,10 @@ Cette action est irréversible.</target>
 <trans-unit id="s4f10821e10883baf">
   <source>Rebased onto <x id="0" equiv-text="${target}${skippedCommitsSuffix(skipped)}"/></source>
   <target>Rebase sur <x id="0" equiv-text="${target}${skippedCommitsSuffix(skipped)}"/></target>
+</trans-unit>
+<trans-unit id="sd18819f03f9bb993">
+  <source>Maximum of <x id="0" equiv-text="${MAX_TERMINAL_SESSIONS}"/> terminal sessions reached. Close an existing terminal to open a new one.</source>
+  <target>Maximum de <x id="0" equiv-text="${MAX_TERMINAL_SESSIONS}"/> sessions de terminal atteint. Fermez un terminal existant pour en ouvrir un nouveau.</target>
 </trans-unit>
 </body>
 </file>

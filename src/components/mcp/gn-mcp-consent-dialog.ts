@@ -8,13 +8,12 @@
  * refresh that repository.
  */
 
-import type { UnlistenFn } from '@tauri-apps/api/event'
 import { css, html, LitElement, nothing } from 'lit'
 import { customElement, state } from 'lit/decorators.js'
+import { TauriListenerController } from '../../controllers/tauri-listener.controller.ts'
 import * as mcpService from '../../services/mcp.service.ts'
 import type { McpConsentRequest, McpConsentResolved, McpWriteApplied } from '../../services/mcp.service.ts'
 import { showToast } from '../../services/notification.service.ts'
-import { listenToEvent, safeUnlisten } from '../../services/tauri-api.ts'
 import { buttonStyles, sharedStyles } from '../../styles/shared-styles.ts'
 import '../dialogs/gn-modal.ts'
 
@@ -113,31 +112,23 @@ export class GnMcpConsentDialog extends LitElement {
   @state() private pattern = ''
   @state() private answering = false
 
-  private unlisteners: UnlistenFn[] = []
+  private readonly tauriListeners = new TauriListenerController(this)
 
   connectedCallback(): void {
     super.connectedCallback()
     void this.start()
   }
 
-  disconnectedCallback(): void {
-    super.disconnectedCallback()
-    for (const fn of this.unlisteners) safeUnlisten(fn)
-    this.unlisteners = []
-  }
-
   private async start(): Promise<void> {
-    try {
-      this.unlisteners = await Promise.all([
-        listenToEvent<McpConsentRequest>('mcp-consent-request', r => this.enqueue(r)),
-        listenToEvent<McpConsentResolved>('mcp-consent-resolved', r => this.resolved(r)),
-        listenToEvent<McpWriteApplied>('mcp-write-applied', a => this.applied(a)),
-      ])
-    } catch {
-      // No event bridge (plain browser); nothing can ask for consent.
-    }
+    await Promise.all([
+      this.tauriListeners.listen<McpConsentRequest>('mcp-consent-request', r => this.enqueue(r)),
+      this.tauriListeners.listen<McpConsentResolved>('mcp-consent-resolved', r => this.resolved(r)),
+      this.tauriListeners.listen<McpWriteApplied>('mcp-write-applied', a => this.applied(a)),
+    ])
+    if (!this.isConnected) return
     // Requests that arrived before this view existed (e.g. after a reload).
     const pending = await mcpService.getPendingMcpConsents()
+    if (!this.isConnected) return
     if (pending.success && pending.data) {
       for (const r of pending.data) this.enqueue(r)
     }

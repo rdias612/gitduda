@@ -169,6 +169,16 @@ export class GnAgentSessionsDialog extends GnRepoScopedDialogBase {
   private pollTimer: ReturnType<typeof setInterval> | null = null
   private inFlight = false
 
+  private readonly handleVisibilityChange = (): void => {
+    if (!this.open || !this.isConnected) return
+    if (document.hidden) {
+      this.clearPollTimer()
+    } else {
+      void this.refresh()
+      this.schedulePollTimer()
+    }
+  }
+
   public get pinnedRepositoryPathIfOpen(): string | null {
     return this.open ? this.pinnedRepoPath : null
   }
@@ -208,19 +218,33 @@ export class GnAgentSessionsDialog extends GnRepoScopedDialogBase {
 
   private startPolling(): void {
     this.stopPolling()
-    this.pollTimer = setInterval(() => void this.refresh(), AGENT_SESSIONS_POLL_MS)
+    document.addEventListener('visibilitychange', this.handleVisibilityChange)
+    this.schedulePollTimer()
   }
 
-  private stopPolling(): void {
+  private schedulePollTimer(): void {
+    if (this.pollTimer !== null || document.hidden || !this.open || !this.isConnected) return
+    this.pollTimer = setInterval(() => {
+      if (document.hidden || !this.open || !this.isConnected) return
+      void this.refresh()
+    }, AGENT_SESSIONS_POLL_MS)
+  }
+
+  private clearPollTimer(): void {
     if (this.pollTimer !== null) {
       clearInterval(this.pollTimer)
       this.pollTimer = null
     }
   }
 
+  private stopPolling(): void {
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange)
+    this.clearPollTimer()
+  }
+
   /** Re-read the process table. Public so tests and the Refresh button can drive it. */
   async refresh(): Promise<void> {
-    if (this.inFlight || !this.open) return
+    if (this.inFlight || !this.open || !this.isConnected) return
     const repoPath = this.pinnedRepoPath
     this.inFlight = true
     this.loading = !this.loaded

@@ -74,6 +74,7 @@ import type { SettingsSection } from './components/dialogs/gn-settings-dialog.ts
 import type { ImportToProfilesDetail } from './components/dialogs/gn-system-accounts-dialog.ts'
 import { evictGraphCache, type CommitSelectedEvent, type GnGraphCanvas, type HistoryScope, type RefreshSource } from './components/graph/gn-graph-canvas.ts'
 import type { SearchFilter } from './components/toolbar/gn-search-bar.ts'
+import { TauriListenerController } from './controllers/tauri-listener.controller.ts'
 import { buildPaletteCommands, type PaletteCommandHost } from './palette-commands.ts'
 import { resolveManualCheckoutOptions, showConfirm, showPrompt } from './services/dialog.service.ts'
 import { getGitHubWorkflowPushSuggestion, showErrorWithSuggestion } from './services/error-suggestion.service.ts'
@@ -87,7 +88,6 @@ import { checkPushGuardrail } from './services/push-guardrail.service.ts'
 import { runFetch, runPull, runPush } from './services/remote-operations.service.ts'
 import { searchIndexService } from './services/search-index.service.ts'
 import { emitSecuritySettings } from './services/security-sync.service.ts'
-import { listenToEvent, safeUnlisten } from './services/tauri-api.ts'
 import * as unifiedProfileService from './services/unified-profile.service.ts'
 import * as updateService from './services/update.service.ts'
 import { REPOSITORY_SCAN_OFFER_EVENT, REPOSITORY_SCAN_RESOLVED_EVENT, startRepositoryDropListener } from './services/window-drop.service.ts'
@@ -1573,7 +1573,7 @@ export class AppShell extends LitElement {
   private lastRemoteAllowlistKey = ''
   private refsChangedDebounceTimer?: ReturnType<typeof setTimeout>
   private deferredRefsRefreshPending = false
-  private updateUnlisteners: UnlistenFn[] = []
+  private readonly tauriListeners = new TauriListenerController(this)
   @state() private pendingUpdate: updateService.UpdateCheckEvent | null = null
   private installingUpdate = false
   /** Teardown for the native menu's key-press watcher. */
@@ -2816,15 +2816,10 @@ export class AppShell extends LitElement {
     }
     // Stop periodic token validation
     unifiedProfileService.stopPeriodicTokenValidation()
-    // Clean up update listeners. The update service hands back raw Tauri
-    // unlisten closures, which reject where there is no event bridge — and a
-    // teardown has no one to hand that rejection to.
-    this.updateUnlisteners.forEach(unlisten => safeUnlisten(unlisten))
-    this.updateUnlisteners = []
     // Unsubscribe from progress service
     this.progressUnsubscribe?.()
-    // Tear down the native menu wiring (its Tauri listener rides in
-    // updateUnlisteners, torn down just above)
+    // Tear down the native menu wiring (its Tauri listener is torn down by
+    // TauriListenerController on hostDisconnected)
     this.appMenuWatchDispose?.()
     this.appMenuWatchDispose = undefined
     this.appMenuShortcutUnsubscribe?.()
@@ -2852,28 +2847,32 @@ export class AppShell extends LitElement {
   }
 
   private async setupUpdateListeners(): Promise<void> {
-    const unlistenAvailable = await updateService.onUpdateAvailable(event => {
-      this.offerUpdate(event)
-    })
-    this.updateUnlisteners.push(unlistenAvailable)
+    await this.tauriListeners.register('update-available', () =>
+      updateService.onUpdateAvailable(event => {
+        this.offerUpdate(event)
+      }),
+    )
 
     // Update downloading
-    const unlistenDownloading = await updateService.onUpdateDownloading(() => {
-      showToast('Downloading update...', 'info', 5000)
-    })
-    this.updateUnlisteners.push(unlistenDownloading)
+    await this.tauriListeners.register('update-downloading', () =>
+      updateService.onUpdateDownloading(() => {
+        showToast('Downloading update...', 'info', 5000)
+      }),
+    )
 
     // Update ready - will restart
-    const unlistenReady = await updateService.onUpdateReady(() => {
-      showToast(msg('Update downloaded. Installing...'), 'info', 3000)
-    })
-    this.updateUnlisteners.push(unlistenReady)
+    await this.tauriListeners.register('update-ready', () =>
+      updateService.onUpdateReady(() => {
+        showToast(msg('Update downloaded. Installing...'), 'info', 3000)
+      }),
+    )
 
     // Update error
-    const unlistenError = await updateService.onUpdateError(error => {
-      showToast(`Update failed: ${error.message}`, 'error', 8000)
-    })
-    this.updateUnlisteners.push(unlistenError)
+    await this.tauriListeners.register('update-error', () =>
+      updateService.onUpdateError(error => {
+        showToast(`Update failed: ${error.message}`, 'error', 8000)
+      }),
+    )
   }
 
   private offerUpdate(event: updateService.UpdateCheckEvent): void {
@@ -6122,15 +6121,11 @@ export class AppShell extends LitElement {
       this.syncAppMenuState(this.hasOpenRepository(), true)
     })
 
-    try {
-      const unlisten = await listenToEvent<string>(MENU_ACTION_EVENT, id => {
-        this.handleAppMenuAction(id)
-      })
-      this.updateUnlisteners.push(unlisten)
-    } catch (error) {
-      // No Tauri host (unit tests, a browser preview): there is no native menu
-      // to drive, and every action stays reachable from the palette.
-      log.warn('Application menu events are unavailable:', error)
+    const attached = await this.tauriListeners.listen<string>(MENU_ACTION_EVENT, id => {
+      this.handleAppMenuAction(id)
+    })
+    if (!attached) {
+      // No Tauri host (unit tests, a browser preview) or unmounted before attach.
       return
     }
 
@@ -6423,21 +6418,19 @@ export class AppShell extends LitElement {
    * Listen for auto-fetch completion and remote update events
    */
   private async setupAutoFetchListeners(): Promise<void> {
-    const unlistenFetch = await listenToEvent<{
+    await this.tauriListeners.listen<{
       repoPath: string
       success: boolean
       behind: number
       ahead: number
       message?: string
     }>('autofetch-completed', this.handleAutoFetchCompleted)
-    this.updateUnlisteners.push(unlistenFetch)
 
-    const unlistenUpdates = await listenToEvent<{
+    await this.tauriListeners.listen<{
       repoPath: string
       behind: number
       ahead: number
     }>('remote-updates-available', this.handleRemoteUpdatesAvailable)
-    this.updateUnlisteners.push(unlistenUpdates)
   }
 
   /** Repos whose auto-fetch failure has already been reported. Auto-fetch

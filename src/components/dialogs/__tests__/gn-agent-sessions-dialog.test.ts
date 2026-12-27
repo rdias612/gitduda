@@ -201,6 +201,33 @@ describe('gn-agent-sessions-dialog', () => {
     await el.updateComplete
     expect(el.pinnedRepositoryPathIfOpen).to.be.null
   })
+
+  it('pauses polling when document.hidden is true and resumes on visibilitychange', async () => {
+    sessionsResponse = [session(10)]
+    const el = await render()
+    const internal = el as unknown as { pollTimer: unknown }
+    expect(internal.pollTimer).to.not.be.null
+
+    const origHidden = Object.getOwnPropertyDescriptor(document, 'hidden')
+    try {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(internal.pollTimer).to.be.null
+
+      const beforeVisible = invokeCalls.filter(c => c.command === 'list_agent_sessions').length
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(internal.pollTimer).to.not.be.null
+      await waitUntil(() => invokeCalls.filter(c => c.command === 'list_agent_sessions').length > beforeVisible)
+    } finally {
+      if (origHidden) {
+        Object.defineProperty(document, 'hidden', origHidden)
+      } else {
+        delete (document as unknown as Record<string, unknown>).hidden
+      }
+      el.remove()
+    }
+  })
 })
 
 describe('formatElapsed', () => {

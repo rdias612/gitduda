@@ -4,7 +4,7 @@
  */
 
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import { invokeCommand } from './tauri-api.ts'
+import { invokeCommand, safeUnlisten } from './tauri-api.ts'
 
 /**
  * Represents an ongoing operation with progress tracking.
@@ -46,6 +46,8 @@ class ProgressService {
   private unlistenFns: UnlistenFn[] = []
   private operationCounter = 0
   private cancelledOperations: Set<string> = new Set()
+  private cancelCleanupTimers: Map<string, ReturnType<typeof setTimeout>> = new Map()
+  private destroyed = false
   private readyPromise: Promise<void>
 
   constructor() {
@@ -85,6 +87,11 @@ class ProgressService {
         }
       }
     })
+
+    if (this.destroyed) {
+      safeUnlisten(unlistenProgress)
+      return
+    }
 
     // NOTE: `remote-operation-completed` is deliberately NOT listened to here.
     // Rows are keyed `fetch:<repo>`, and that event carries no
@@ -164,6 +171,7 @@ class ProgressService {
    */
   cancelOperation(id: string): void {
     this.cancelledOperations.add(id)
+    this.scheduleCancelCleanup(id)
     this.removeOperation(id)
     // invokeCommand never throws, so no .catch() needed
     invokeCommand<void>('cancel_operation', { operationId: id })
@@ -176,6 +184,22 @@ class ProgressService {
     return this.cancelledOperations.has(id)
   }
 
+  private scheduleCancelCleanup(id: string): void {
+    const existing = this.cancelCleanupTimers.get(id)
+    if (existing !== undefined) {
+      clearTimeout(existing)
+    }
+    // Clean up cancellation flag after 5 seconds.
+    // This delay allows any in-flight async operations to check the cancellation
+    // status before the flag is removed. 5 seconds is chosen as a reasonable
+    // window for most operations to complete their cancellation check.
+    const timer = setTimeout(() => {
+      this.cancelCleanupTimers.delete(id)
+      this.cancelledOperations.delete(id)
+    }, 5000)
+    this.cancelCleanupTimers.set(id, timer)
+  }
+
   /**
    * Remove an operation
    */
@@ -184,13 +208,9 @@ class ProgressService {
       this.operations.delete(id)
       this.notifyListeners()
 
-      // Clean up cancellation flag after 5 seconds.
-      // This delay allows any in-flight async operations to check the cancellation
-      // status before the flag is removed. 5 seconds is chosen as a reasonable
-      // window for most operations to complete their cancellation check.
-      setTimeout(() => {
-        this.cancelledOperations.delete(id)
-      }, 5000)
+      if (this.cancelledOperations.has(id)) {
+        this.scheduleCancelCleanup(id)
+      }
     }
   }
 
@@ -225,10 +245,16 @@ class ProgressService {
    * Cleanup
    */
   destroy(): void {
+    this.destroyed = true
     for (const unlisten of this.unlistenFns) {
-      unlisten()
+      safeUnlisten(unlisten)
     }
     this.unlistenFns = []
+    for (const timer of this.cancelCleanupTimers.values()) {
+      clearTimeout(timer)
+    }
+    this.cancelCleanupTimers.clear()
+    this.cancelledOperations.clear()
     this.operations.clear()
     this.listeners.clear()
   }

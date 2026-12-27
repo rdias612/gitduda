@@ -1085,26 +1085,16 @@ export class GnCommitPanel extends LitElement {
   private boundHandleIdentityChanged = () => this.loadAuthorName()
   private unsubscribeStore?: () => void
   private unsubscribeSettings?: () => void
+  private initGen = 0
 
-  async connectedCallback(): Promise<void> {
+  connectedCallback(): void {
     super.connectedCallback()
     this.softSubjectLimit = clampCommitSubjectLimit(settingsStore.getState().commitSubjectLimit)
     this.unsubscribeSettings = settingsStore.subscribe(s => {
       this.softSubjectLimit = clampCommitSubjectLimit(s.commitSubjectLimit)
     })
     this.loadCommitHistory()
-    await this.loadTemplates()
-    await this.loadConventionalTypes()
-    await this.loadGitTemplate()
-    await this.loadCommitRules()
-    await this.checkAiAvailability()
-    await this.loadAuthorName()
-    // "Always sign off" seeds a fresh draft; it never overrides a choice the
-    // user made on the draft in front of them, and it cannot arm a sign-off
-    // this repository has no identity to write (the identity load above has
-    // already settled by now).
-    this.signOff = settingsStore.getState().alwaysSignOff && this.hasIdentity
-    this._onDocumentClick = this._onDocumentClick.bind(this)
+
     document.addEventListener('click', this._onDocumentClick)
 
     // Track current branch from store
@@ -1125,10 +1115,34 @@ export class GnCommitPanel extends LitElement {
 
     // Reload it immediately when the config dialog saves a new identity.
     window.addEventListener('git-identity-changed', this.boundHandleIdentityChanged)
+
+    void this.initializeData()
+  }
+
+  private async initializeData(): Promise<void> {
+    const gen = ++this.initGen
+    await this.loadTemplates()
+    if (!this.isConnected || gen !== this.initGen) return
+    await this.loadConventionalTypes()
+    if (!this.isConnected || gen !== this.initGen) return
+    await this.loadGitTemplate()
+    if (!this.isConnected || gen !== this.initGen) return
+    await this.loadCommitRules()
+    if (!this.isConnected || gen !== this.initGen) return
+    await this.checkAiAvailability()
+    if (!this.isConnected || gen !== this.initGen) return
+    await this.loadAuthorName()
+    if (!this.isConnected || gen !== this.initGen) return
+    // "Always sign off" seeds a fresh draft; it never overrides a choice the
+    // user made on the draft in front of them, and it cannot arm a sign-off
+    // this repository has no identity to write (the identity load above has
+    // already settled by now).
+    this.signOff = settingsStore.getState().alwaysSignOff && this.hasIdentity
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback()
+    this.initGen++
     this.closeIssuePicker()
     document.removeEventListener('click', this._onDocumentClick)
     window.removeEventListener('trigger-amend', this.boundHandleTriggerAmend)
@@ -1136,6 +1150,7 @@ export class GnCommitPanel extends LitElement {
     window.removeEventListener('repository-refresh', this.boundHandleRepositoryRefresh)
     window.removeEventListener('git-identity-changed', this.boundHandleIdentityChanged)
     this.unsubscribeStore?.()
+    this.unsubscribeStore = undefined
     this.unsubscribeSettings?.()
     this.unsubscribeSettings = undefined
   }
@@ -1265,7 +1280,7 @@ export class GnCommitPanel extends LitElement {
     }
   }
 
-  private _onDocumentClick(e: MouseEvent): void {
+  private readonly _onDocumentClick = (e: MouseEvent): void => {
     if (this.issueMode && !e.composedPath().some(el => el instanceof Element && (el.matches('.issue-picker-wrapper') || el.matches(`.${this.issueMode}-input`)))) this.closeIssuePicker()
     if (this.showHistory) {
       const path = e.composedPath()

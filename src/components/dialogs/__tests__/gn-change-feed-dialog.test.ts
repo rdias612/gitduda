@@ -161,7 +161,7 @@ describe('gn-change-feed-dialog', () => {
   })
 
   it('Feedback types a one-line note into the agent terminal', async () => {
-    const agent = await createTerminalSession({ repoPath: REPO, cwd: WT, label: 'claude' })
+    const agent = (await createTerminalSession({ repoPath: REPO, cwd: WT, label: 'claude' }))!
     const el = await openFeed()
     hunkButton(el, 'src/app.ts', '0', 'feedback').click()
     await el.updateComplete
@@ -214,5 +214,60 @@ describe('gn-change-feed-dialog', () => {
     await (el as unknown as { poll: (force: boolean) => Promise<void> }).poll(true)
     await el.updateComplete
     expect(q(el, '.error')).to.be.null
+  })
+
+  it('does not leak pollTimer or subscriptions if unmounted while start() awaits get_worktrees', async () => {
+    let resolveWorktrees!: (value: unknown) => void
+    responses.get_worktrees = () =>
+      new Promise(resolve => {
+        resolveWorktrees = resolve
+      })
+
+    const el = document.createElement('gn-change-feed-dialog') as GnChangeFeedDialog
+    el.repositoryPath = REPO
+    el.open = true
+    document.body.appendChild(el)
+    await el.updateComplete
+
+    // Unmount while get_worktrees is still pending.
+    el.remove()
+    resolveWorktrees([
+      { path: REPO, isMain: true, isBare: false, isPrunable: false },
+      { path: WT, isMain: false, isBare: false, isPrunable: false },
+    ])
+    await new Promise(resolve => setTimeout(resolve, 20))
+
+    const internal = el as unknown as {
+      pollTimer: unknown
+      unsubscribeTerminals: unknown
+      unsubscribeWatcher: unknown
+    }
+    expect(internal.pollTimer).to.be.null
+    expect(internal.unsubscribeTerminals).to.be.null
+    expect(internal.unsubscribeWatcher).to.be.null
+  })
+
+  it('pauses fallback polling when document.hidden becomes true and resumes when visible', async () => {
+    const el = await openFeed()
+    const internal = el as unknown as { pollTimer: unknown }
+    expect(internal.pollTimer).to.not.be.null
+
+    const origHidden = Object.getOwnPropertyDescriptor(document, 'hidden')
+    try {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(internal.pollTimer).to.be.null
+
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(internal.pollTimer).to.not.be.null
+    } finally {
+      if (origHidden) {
+        Object.defineProperty(document, 'hidden', origHidden)
+      } else {
+        delete (document as unknown as Record<string, unknown>).hidden
+      }
+      el.remove()
+    }
   })
 })

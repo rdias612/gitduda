@@ -16,16 +16,16 @@
  */
 
 import { updateWhenLocaleChanges } from '@lit/localize'
-import type { UnlistenFn } from '@tauri-apps/api/event'
 import { css, html, LitElement, nothing, type TemplateResult } from 'lit'
 import { property, state } from 'lit/decorators.js'
+import { TauriListenerController } from '../../controllers/tauri-listener.controller.ts'
 import { getAppLocale } from '../../i18n/index.ts'
 import * as aiReviewService from '../../services/ai-review.service.ts'
 import type { AiBranchReviewResult, AiReviewFinding, AiReviewTokenEvent, CiFailureExplanation, CommentResolutionPatch } from '../../services/ai-review.service.ts'
 import { showConfirm } from '../../services/dialog.service.ts'
 import * as gitService from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
-import { invokeCommand, listenToEvent, safeUnlisten } from '../../services/tauri-api.ts'
+import { invokeCommand } from '../../services/tauri-api.ts'
 import * as unifiedProfileService from '../../services/unified-profile.service.ts'
 import { getAccountsByType, getActiveProfilePreferredAccount, selectDefaultGlobalAccount, unifiedProfileStore } from '../../stores/unified-profile.store.ts'
 import type { CommandResult } from '../../types/api.types.ts'
@@ -422,7 +422,7 @@ export abstract class GnProviderDialogBase<TDetectedRepo, TConnectionStatus exte
   protected aiPatchGeneration = 0
   protected aiCiExplainGeneration = 0
   protected aiReviewActiveOpByPr: Record<number, string> = {}
-  protected aiReviewUnlisten: UnlistenFn | null = null
+  protected readonly tauriListeners = new TauriListenerController(this)
 
   protected unsubscribeStore?: () => void
 
@@ -542,8 +542,6 @@ export abstract class GnProviderDialogBase<TDetectedRepo, TConnectionStatus exte
   override disconnectedCallback(): void {
     super.disconnectedCallback()
     this.cancelActiveAiReviewOperation()
-    safeUnlisten(this.aiReviewUnlisten)
-    this.aiReviewUnlisten = null
     this.unsubscribeStore?.()
   }
 
@@ -1017,10 +1015,9 @@ export abstract class GnProviderDialogBase<TDetectedRepo, TConnectionStatus exte
   }
 
   private async ensureAiReviewStreamListener(): Promise<void> {
-    if (this.aiReviewUnlisten) return
-    if (!(globalThis as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__) return
-    try {
-      this.aiReviewUnlisten = await listenToEvent<AiReviewTokenEvent>('ai-review-token', payload => {
+    await this.tauriListeners.listen<AiReviewTokenEvent>(
+      'ai-review-token',
+      payload => {
         if (!payload) return
         let targetPr: number | null = null
         if (payload.operationId) {
@@ -1040,11 +1037,9 @@ export abstract class GnProviderDialogBase<TDetectedRepo, TConnectionStatus exte
             [targetPr]: (this.aiReviewStreamBufferByPr[targetPr] ?? '') + payload.token,
           }
         }
-      })
-    } catch {
-      // Event bridge is optional in unit test environments
-      this.aiReviewUnlisten = null
-    }
+      },
+      { requireTauriBridge: true },
+    )
   }
 
   protected handleStopAiReview(prNumber: number): void {

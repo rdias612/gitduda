@@ -20,16 +20,16 @@
  */
 
 import { localized, msg, str } from '@lit/localize'
-import type { UnlistenFn } from '@tauri-apps/api/event'
 import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
+import { TauriListenerController } from '../../controllers/tauri-listener.controller.ts'
 import { CodeRenderMixin } from '../../mixins/code-render-mixin.ts'
 import * as aiService from '../../services/ai.service.ts'
 import type { AiConflictTokenEvent } from '../../services/ai.service.ts'
 import { showConfirm } from '../../services/dialog.service.ts'
 import * as gitService from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
-import { invokeCommand, listenToEvent, safeUnlisten } from '../../services/tauri-api.ts'
+import { invokeCommand } from '../../services/tauri-api.ts'
 import { codeStyles } from '../../styles/code-styles.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import type { ConflictFile } from '../../types/git.types.ts'
@@ -646,7 +646,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
   private resolveToken = 0
   private aiResolveAllToken = 0
   private aiSuggestToken = 0
-  private aiConflictUnlisten: UnlistenFn | null = null
+  private readonly tauriListeners = new TauriListenerController(this)
   private activeAiOperationId: string | null = null
   private baseLines: string[] = []
   private oursLines: string[] = []
@@ -680,8 +680,6 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     super.disconnectedCallback()
     window.removeEventListener('ai-settings-changed', this.boundHandleAiSettingsChanged)
     this.cancelActiveAiOperation()
-    safeUnlisten(this.aiConflictUnlisten)
-    this.aiConflictUnlisten = null
   }
 
   async updated(changedProperties: Map<string, unknown>): Promise<void> {
@@ -1908,10 +1906,9 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
   }
 
   private async ensureAiConflictStreamListener(): Promise<void> {
-    if (this.aiConflictUnlisten) return
-    if (!(globalThis as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__) return
-    try {
-      this.aiConflictUnlisten = await listenToEvent<AiConflictTokenEvent>('ai-conflict-token', payload => {
+    await this.tauriListeners.listen<AiConflictTokenEvent>(
+      'ai-conflict-token',
+      payload => {
         if (!payload) return
         if (payload.operationId) {
           if (!this.activeAiOperationId || payload.operationId !== this.activeAiOperationId) return
@@ -1921,11 +1918,9 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         if (!payload.done && payload.token) {
           this.aiStreamBuffer += payload.token
         }
-      })
-    } catch {
-      // Event bridge is optional in unit test environments
-      this.aiConflictUnlisten = null
-    }
+      },
+      { requireTauriBridge: true },
+    )
   }
 
   public stopAiOperation(): void {
@@ -1970,7 +1965,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     this.aiCancelledSegment = null
     this.aiStreamBuffer = ''
 
-    if (!this.aiConflictUnlisten && (globalThis as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__) {
+    if (!this.tauriListeners.has('ai-conflict-token') && (globalThis as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__) {
       await this.ensureAiConflictStreamListener()
       if (suggestToken !== this.aiSuggestToken) return { status: 'cancelled' }
     }

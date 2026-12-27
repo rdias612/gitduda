@@ -1281,14 +1281,39 @@ export class GnGraphCanvas extends LitElement {
     this.resizeObserver.observe(this.containerEl)
 
     // The TIME column renders relative timestamps against "now" — repaint
-    // periodically so they don't freeze at their initial values
-    this.relativeTimeTimer = setInterval(() => {
-      this.renderer?.markDirty()
-      this.scheduleRender()
-    }, 30_000)
+    // periodically so they don't freeze at their initial values, pausing while
+    // the window is hidden so WebView2 can suspend cleanly.
+    document.addEventListener('visibilitychange', this.handleVisibilityChange)
+    this.startRelativeTimeTimer()
 
     // Initial resize
     this.onResize()
+  }
+
+  private readonly handleVisibilityChange = (): void => {
+    if (document.hidden) {
+      this.stopRelativeTimeTimer()
+    } else {
+      this.renderer?.markDirty()
+      this.scheduleRender()
+      this.startRelativeTimeTimer()
+    }
+  }
+
+  private startRelativeTimeTimer(): void {
+    if (this.relativeTimeTimer || document.hidden) return
+    this.relativeTimeTimer = setInterval(() => {
+      if (document.hidden) return
+      this.renderer?.markDirty()
+      this.scheduleRender()
+    }, 30_000)
+  }
+
+  private stopRelativeTimeTimer(): void {
+    if (this.relativeTimeTimer) {
+      clearInterval(this.relativeTimeTimer)
+      this.relativeTimeTimer = null
+    }
   }
 
   private setupEventListeners(): void {
@@ -1333,10 +1358,8 @@ export class GnGraphCanvas extends LitElement {
       clearTimeout(this.statsDebounceTimer)
       this.statsDebounceTimer = null
     }
-    if (this.relativeTimeTimer) {
-      clearInterval(this.relativeTimeTimer)
-      this.relativeTimeTimer = null
-    }
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange)
+    this.stopRelativeTimeTimer()
     // Clean up resize listeners if still attached
     document.removeEventListener('mousemove', this.handleResizeMove)
     document.removeEventListener('mouseup', this.handleResizeEnd)

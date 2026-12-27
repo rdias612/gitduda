@@ -893,8 +893,8 @@ export async function refreshAccountCachedUser(account: IntegrationAccount): Pro
     // Update connection status
     store.setAccountConnectionStatus(account.id, isConnected ? 'connected' : 'disconnected')
 
-    // If we got user info, update it in the store
-    if (cachedUser) {
+    // If we got user info, update it in the store only when it actually changed
+    if (cachedUser && !cachedUsersEqual(account.cachedUser, cachedUser)) {
       await updateGlobalAccountCachedUser(account.id, cachedUser)
       log.debug(` Refreshed cached user for ${account.integrationType} account ${account.id}: @${cachedUser.username}`)
     }
@@ -907,12 +907,60 @@ export async function refreshAccountCachedUser(account: IntegrationAccount): Pro
   }
 }
 
+function cachedUsersEqual(a: CachedUser | null | undefined, b: CachedUser | null | undefined): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return a.username === b.username && (a.displayName ?? null) === (b.displayName ?? null) && (a.avatarUrl ?? null) === (b.avatarUrl ?? null) && (a.email ?? null) === (b.email ?? null)
+}
+
 // =============================================================================
 // Periodic Token Validation
 // =============================================================================
 
 let tokenValidationInterval: ReturnType<typeof setInterval> | null = null
-const TOKEN_VALIDATION_INTERVAL_MS = 5 * 60 * 1000 // Check every 5 minutes
+let tokenValidationActive = false
+let tokenValidationInFlight = false
+let tokenValidationDeferredWhileHidden = false
+export const TOKEN_VALIDATION_INTERVAL_MS = 5 * 60 * 1000 // Check every 5 minutes
+
+function isDocumentHidden(): boolean {
+  return typeof document !== 'undefined' && document.hidden
+}
+
+async function runPeriodicTokenValidationTick(): Promise<void> {
+  if (!tokenValidationActive) return
+  if (isDocumentHidden()) {
+    tokenValidationDeferredWhileHidden = true
+    return
+  }
+  if (tokenValidationInFlight) return
+  tokenValidationInFlight = true
+  tokenValidationDeferredWhileHidden = false
+  try {
+    await validateAllAccountTokens()
+  } finally {
+    tokenValidationInFlight = false
+  }
+}
+
+function handleTokenValidationVisibilityChange(): void {
+  if (!tokenValidationActive) return
+  if (isDocumentHidden()) {
+    if (tokenValidationInterval) {
+      clearInterval(tokenValidationInterval)
+      tokenValidationInterval = null
+    }
+    return
+  }
+  if (tokenValidationDeferredWhileHidden) {
+    void runPeriodicTokenValidationTick()
+  }
+  if (!tokenValidationInterval) {
+    tokenValidationInterval = setInterval(() => {
+      void runPeriodicTokenValidationTick()
+    }, TOKEN_VALIDATION_INTERVAL_MS)
+  }
+}
 
 /**
  * Validate all account tokens and update connection status
@@ -960,25 +1008,40 @@ export async function validateAllAccountTokens(): Promise<{
  * Will check tokens at regular intervals and update connection status
  */
 export function startPeriodicTokenValidation(): void {
-  if (tokenValidationInterval) {
+  if (tokenValidationActive) {
     return // Already running
   }
 
   log.debug('Starting periodic token validation')
+  tokenValidationActive = true
+  tokenValidationDeferredWhileHidden = false
 
-  // Run validation periodically
-  tokenValidationInterval = setInterval(async () => {
-    await validateAllAccountTokens()
-  }, TOKEN_VALIDATION_INTERVAL_MS)
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleTokenValidationVisibilityChange)
+  }
+
+  // Run validation periodically when visible
+  if (!isDocumentHidden()) {
+    tokenValidationInterval = setInterval(() => {
+      void runPeriodicTokenValidationTick()
+    }, TOKEN_VALIDATION_INTERVAL_MS)
+  }
 }
 
 /**
  * Stop periodic token validation
  */
 export function stopPeriodicTokenValidation(): void {
-  if (tokenValidationInterval) {
-    clearInterval(tokenValidationInterval)
-    tokenValidationInterval = null
+  if (tokenValidationActive || tokenValidationInterval) {
+    tokenValidationActive = false
+    tokenValidationDeferredWhileHidden = false
+    if (tokenValidationInterval) {
+      clearInterval(tokenValidationInterval)
+      tokenValidationInterval = null
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleTokenValidationVisibilityChange)
+    }
     log.debug('Stopped periodic token validation')
   }
 }

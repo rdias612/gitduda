@@ -137,6 +137,11 @@ export function onFileChange(handler: FileChangeHandler): () => void {
   }
 }
 
+/** Whether the backend file-change event listener is currently attached. */
+export function isWatcherActive(): boolean {
+  return unlisten !== null
+}
+
 /**
  * Clean up the watcher (call on app shutdown)
  */

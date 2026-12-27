@@ -14,7 +14,7 @@ import { open } from '@tauri-apps/plugin-shell'
 import type { CallbackResponse, OAuthFlowSource, OAuthFlowState, OAuthProvider, OAuthTokenResponse, PendingOAuth, StartOAuthResponse } from '../types/oauth.types'
 import { loggers } from '../utils/logger.ts'
 import { checkOutboundHostAllowed } from './git.service.ts'
-import { invokeCommand } from './tauri-api.ts'
+import { invokeCommand, safeUnlisten } from './tauri-api.ts'
 
 /**
  * OAuth Client IDs for each provider
@@ -137,40 +137,85 @@ export function onOAuthStateChange(listener: (state: OAuthFlowState) => void): (
   return () => stateListeners.delete(listener)
 }
 
+let oauthListenerGen = 0
+let oauthListenerInit: Promise<void> | null = null
+let oauthListenersAttached = false
+const oauthUnlisteners: Array<() => void> = []
+
 /**
  * Initialize OAuth deep link listener
  * Should be called once when the app starts
  */
 export async function initOAuthListener(): Promise<void> {
-  // Check if app was launched via deep link
-  try {
-    const urls = await getCurrent()
-    if (urls?.length) {
-      handleDeepLink(urls[0])
-    }
-  } catch (e) {
-    // Deep link plugin may not be available in dev mode
-    log.debug('Deep link getCurrent not available:', e)
-  }
+  if (oauthListenersAttached) return
+  if (oauthListenerInit) return oauthListenerInit
 
-  // Listen for deep links while app is running
-  try {
-    await onOpenUrl((urls: string[]) => {
-      if (urls.length) {
+  const gen = ++oauthListenerGen
+  const setup = (async () => {
+    // Check if app was launched via deep link
+    try {
+      const urls = await getCurrent()
+      if (gen !== oauthListenerGen) return
+      if (urls?.length) {
         handleDeepLink(urls[0])
       }
-    })
-  } catch (e) {
-    log.debug('Deep link onOpenUrl not available:', e)
-  }
+    } catch (e) {
+      // Deep link plugin may not be available in dev mode
+      log.debug('Deep link getCurrent not available:', e)
+    }
 
-  // Also listen for deep links via single-instance plugin (Windows/Linux)
-  try {
-    await listen<string>('deep-link', event => {
-      handleDeepLink(event.payload)
-    })
-  } catch (e) {
-    log.debug('Deep link event listener not available:', e)
+    // Listen for deep links while app is running
+    try {
+      const unlistenOpenUrl = await onOpenUrl((urls: string[]) => {
+        if (urls.length) {
+          handleDeepLink(urls[0])
+        }
+      })
+      if (gen !== oauthListenerGen) {
+        safeUnlisten(unlistenOpenUrl)
+        return
+      }
+      oauthUnlisteners.push(unlistenOpenUrl)
+    } catch (e) {
+      log.debug('Deep link onOpenUrl not available:', e)
+    }
+
+    // Also listen for deep links via single-instance plugin (Windows/Linux)
+    try {
+      const unlistenDeepLink = await listen<string>('deep-link', event => {
+        handleDeepLink(event.payload)
+      })
+      if (gen !== oauthListenerGen) {
+        safeUnlisten(unlistenDeepLink)
+        return
+      }
+      oauthUnlisteners.push(unlistenDeepLink)
+    } catch (e) {
+      log.debug('Deep link event listener not available:', e)
+    }
+
+    if (gen === oauthListenerGen) {
+      oauthListenersAttached = true
+    }
+  })().finally(() => {
+    if (oauthListenerInit === setup) {
+      oauthListenerInit = null
+    }
+  })
+
+  oauthListenerInit = setup
+  return setup
+}
+
+/**
+ * Clean up OAuth deep link listeners and cancel any in-flight initialization.
+ */
+export function cleanupOAuthListener(): void {
+  oauthListenerGen++
+  oauthListenerInit = null
+  oauthListenersAttached = false
+  for (const unlisten of oauthUnlisteners.splice(0)) {
+    safeUnlisten(unlisten)
   }
 }
 

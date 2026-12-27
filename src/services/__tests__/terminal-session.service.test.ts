@@ -1,18 +1,31 @@
 import { expect, waitUntil } from '@open-wc/testing'
 import { repositoryStore, type OpenRepository } from '../../stores/repository.store.ts'
 import { settingsStore } from '../../stores/settings.store.ts'
+import { uiStore } from '../../stores/ui.store.ts'
 import {
   attachTerminalSession,
   closeTerminalSession,
   createTerminalSession,
+  DEFAULT_TERMINAL_SCROLLBACK,
+  getPendingTerminalStatsForTests,
   getTerminalSessions,
   handlePtyExit,
   handlePtyOutput,
   handleTerminalClipboardKeyEvent,
+  MAX_TERMINAL_SESSIONS,
+  PENDING_OUTPUT_MAX_BYTES,
   resetTerminalsForTests,
   shellPreference,
   subscribeTerminals,
+  type CreateTerminalOptions,
+  type TerminalSession,
 } from '../terminal.service.ts'
+
+async function createRequiredSession(options: CreateTerminalOptions): Promise<TerminalSession> {
+  const session = await createTerminalSession(options)
+  expect(session).to.not.be.null
+  return session!
+}
 
 // Mock the Tauri IPC bridge before importing anything that reaches for it.
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
@@ -108,7 +121,7 @@ describe('terminal.service', () => {
   })
 
   it('spawns a PTY in the repository root with camelCase options', async () => {
-    const session = await createTerminalSession({ repoPath: '/repo/a' })
+    const session = await createRequiredSession({ repoPath: '/repo/a' })
 
     const [spawn] = calls('pty_spawn')
     const opts = (spawn.args as { options: Record<string, unknown> }).options
@@ -122,8 +135,8 @@ describe('terminal.service', () => {
   })
 
   it('spawns in a chosen worktree and numbers labels per repository', async () => {
-    await createTerminalSession({ repoPath: '/repo/a' })
-    const second = await createTerminalSession({ repoPath: '/repo/a', cwd: '/wt/feature' })
+    await createRequiredSession({ repoPath: '/repo/a' })
+    const second = await createRequiredSession({ repoPath: '/repo/a', cwd: '/wt/feature' })
     expect((calls('pty_spawn')[1].args as { options: { cwd: string } }).options.cwd).to.equal('/wt/feature')
     expect(second.label).to.equal('feature (2)')
     expect(getTerminalSessions('/repo/a')).to.have.length(2)
@@ -131,14 +144,14 @@ describe('terminal.service', () => {
   })
 
   it('passes an explicit command through to the backend', async () => {
-    await createTerminalSession({ repoPath: '/repo/a', command: ['claude', '--help'] })
+    await createRequiredSession({ repoPath: '/repo/a', command: ['claude', '--help'] })
     const opts = (calls('pty_spawn')[0].args as { options: { command: string[] } }).options
     expect(opts.command).to.deep.equal(['claude', '--help'])
   })
 
   it('marks a session failed and shows the reason when spawn fails', async () => {
     spawnError = 'Invalid path: /gone'
-    const session = await createTerminalSession({ repoPath: '/repo/a', cwd: '/gone' })
+    const session = await createRequiredSession({ repoPath: '/repo/a', cwd: '/gone' })
     expect(session.status).to.equal('failed')
     expect(session.error).to.contain('Invalid path')
     attachTerminalSession(session, document.body.appendChild(document.createElement('div')))
@@ -147,8 +160,8 @@ describe('terminal.service', () => {
   })
 
   it('writes backend output into the matching terminal only', async () => {
-    const a = await createTerminalSession({ repoPath: '/repo/a' })
-    const b = await createTerminalSession({ repoPath: '/repo/b' })
+    const a = await createRequiredSession({ repoPath: '/repo/a' })
+    const b = await createRequiredSession({ repoPath: '/repo/b' })
     const host = document.body.appendChild(document.createElement('div'))
     attachTerminalSession(a, host)
 
@@ -163,7 +176,7 @@ describe('terminal.service', () => {
     // The backend can start streaming before the IPC reply carrying the id.
     handlePtyOutput({ id: 1, data: 'early prompt$ ' })
     handlePtyExit({ id: 1, exitCode: 0 })
-    const session = await createTerminalSession({ repoPath: '/repo/a' })
+    const session = await createRequiredSession({ repoPath: '/repo/a' })
     await flushWrites(session)
     expect(bufferText(session)).to.contain('early prompt$')
     expect(session.status).to.equal('exited')
@@ -171,7 +184,7 @@ describe('terminal.service', () => {
   })
 
   it('marks a session exited, prints the exit code, and notifies listeners', async () => {
-    const session = await createTerminalSession({ repoPath: '/repo/a' })
+    const session = await createRequiredSession({ repoPath: '/repo/a' })
     let notified = 0
     const unsubscribe = subscribeTerminals(() => notified++)
     handlePtyExit({ id: session.ptyId!, exitCode: 130 })
@@ -184,7 +197,7 @@ describe('terminal.service', () => {
   })
 
   it('sends typed input to the PTY while running, and not after exit', async () => {
-    const session = await createTerminalSession({ repoPath: '/repo/a' })
+    const session = await createRequiredSession({ repoPath: '/repo/a' })
     session.term.input('ls\r')
     expect(calls('pty_write').map(c => c.args)).to.deep.equal([{ id: session.ptyId, data: 'ls\r' }])
 
@@ -194,7 +207,7 @@ describe('terminal.service', () => {
   })
 
   it('copies a selected terminal range for Ctrl+C instead of sending SIGINT', async () => {
-    const session = await createTerminalSession({ repoPath: '/repo/a' })
+    const session = await createRequiredSession({ repoPath: '/repo/a' })
     session.term.hasSelection = () => true
     session.term.getSelection = () => 'selected output'
     const event = new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true, cancelable: true, composed: true })
@@ -206,7 +219,7 @@ describe('terminal.service', () => {
   })
 
   it('leaves Ctrl+C to xterm when there is no selection', async () => {
-    const session = await createTerminalSession({ repoPath: '/repo/a' })
+    const session = await createRequiredSession({ repoPath: '/repo/a' })
     const event = new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', ctrlKey: true, bubbles: true, cancelable: true, composed: true })
 
     expect(handleTerminalClipboardKeyEvent(session, event)).to.be.true
@@ -217,7 +230,7 @@ describe('terminal.service', () => {
   })
 
   it('pastes clipboard text through xterm for Ctrl+V', async () => {
-    const session = await createTerminalSession({ repoPath: '/repo/a' })
+    const session = await createRequiredSession({ repoPath: '/repo/a' })
     clipboardText = 'git status\r\n'
     const event = new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, bubbles: true, cancelable: true, composed: true })
 
@@ -232,22 +245,22 @@ describe('terminal.service', () => {
   })
 
   it('kills a running session when it is closed', async () => {
-    const session = await createTerminalSession({ repoPath: '/repo/a' })
+    const session = await createRequiredSession({ repoPath: '/repo/a' })
     await closeTerminalSession(session.key)
     expect(calls('pty_kill').map(c => c.args)).to.deep.equal([{ id: session.ptyId }])
     expect(getTerminalSessions('/repo/a')).to.have.length(0)
   })
 
   it('does not kill an already-exited session when closing it', async () => {
-    const session = await createTerminalSession({ repoPath: '/repo/a' })
+    const session = await createRequiredSession({ repoPath: '/repo/a' })
     handlePtyExit({ id: session.ptyId!, exitCode: 0 })
     await closeTerminalSession(session.key)
     expect(calls('pty_kill')).to.have.length(0)
   })
 
   it('terminates the sessions of a repository tab when that tab closes', async () => {
-    const a = await createTerminalSession({ repoPath: '/repo/a' })
-    await createTerminalSession({ repoPath: '/repo/b' })
+    const a = await createRequiredSession({ repoPath: '/repo/a' })
+    await createRequiredSession({ repoPath: '/repo/b' })
 
     openRepos('/repo/b')
     await waitUntil(() => calls('pty_kill').length === 1, 'session of closed tab not killed')
@@ -258,7 +271,7 @@ describe('terminal.service', () => {
   })
 
   it('resizes the PTY to the fitted terminal size when attached', async () => {
-    const session = await createTerminalSession({ repoPath: '/repo/a' })
+    const session = await createRequiredSession({ repoPath: '/repo/a' })
     const host = document.body.appendChild(document.createElement('div'))
     host.style.width = '600px'
     host.style.height = '300px'
@@ -307,7 +320,7 @@ describe('terminal.service', () => {
       setUserAgent(WINDOWS_UA)
       settingsStore.getState().setTerminalShell('wsl')
 
-      await createTerminalSession({ repoPath: '/repo/a', useShellSetting: true })
+      await createRequiredSession({ repoPath: '/repo/a', useShellSetting: true })
       const opts = (calls('pty_spawn')[0].args as { options: { shell?: string } }).options
       expect(opts.shell).to.equal('wsl')
     })
@@ -316,7 +329,7 @@ describe('terminal.service', () => {
       setUserAgent(LINUX_UA)
       settingsStore.getState().setTerminalShell('wsl')
 
-      await createTerminalSession({ repoPath: '/repo/a', useShellSetting: true })
+      await createRequiredSession({ repoPath: '/repo/a', useShellSetting: true })
       const opts = (calls('pty_spawn')[0].args as { options: { shell?: string } }).options
       expect(opts.shell).to.be.undefined
     })
@@ -325,11 +338,11 @@ describe('terminal.service', () => {
       setUserAgent(WINDOWS_UA)
       settingsStore.getState().setTerminalShell('wsl')
 
-      await createTerminalSession({ repoPath: '/repo/a' })
+      await createRequiredSession({ repoPath: '/repo/a' })
       const plainOpts = (calls('pty_spawn')[0].args as { options: { shell?: string } }).options
       expect(plainOpts.shell).to.be.undefined
 
-      await createTerminalSession({ repoPath: '/repo/a', command: ['claude', '--help'], useShellSetting: true })
+      await createRequiredSession({ repoPath: '/repo/a', command: ['claude', '--help'], useShellSetting: true })
       const cmdOpts = (calls('pty_spawn')[1].args as { options: { shell?: string } }).options
       expect(cmdOpts.shell).to.be.undefined
     })
@@ -348,7 +361,7 @@ describe('terminal.service', () => {
         startedAt: 0,
       }
 
-      const fallbackSession = await createTerminalSession({ repoPath: '/repo/a', useShellSetting: true })
+      const fallbackSession = await createRequiredSession({ repoPath: '/repo/a', useShellSetting: true })
       await flushWrites(fallbackSession)
       expect(bufferText(fallbackSession)).to.contain('WSL is not available')
 
@@ -364,10 +377,66 @@ describe('terminal.service', () => {
         startedAt: 0,
       }
 
-      const normalSession = await createTerminalSession({ repoPath: '/repo/a', useShellSetting: true })
+      const normalSession = await createRequiredSession({ repoPath: '/repo/a', useShellSetting: true })
       await flushWrites(normalSession)
       expect(bufferText(normalSession)).to.not.contain('WSL is not available')
       expect(bufferText(normalSession)).to.not.contain('PowerShell was not found')
+    })
+  })
+
+  describe('PR 4 memory bounds & D5 terminal limits', () => {
+    it('uses DEFAULT_TERMINAL_SCROLLBACK (1500) and disables cursorBlink on exit (D5)', async () => {
+      const session = await createRequiredSession({ repoPath: '/repo/a' })
+      expect(DEFAULT_TERMINAL_SCROLLBACK).to.equal(1500)
+      expect(session.term.options.scrollback).to.equal(1500)
+      expect(session.term.options.cursorBlink).to.equal(true)
+
+      handlePtyExit({ id: session.ptyId!, exitCode: 0 })
+      expect(session.status).to.equal('exited')
+      expect(session.term.options.cursorBlink).to.equal(false)
+    })
+
+    it('drops late pty-output and pty-exit after closeTerminalSession so pending buffers stay empty', async () => {
+      const session = await createRequiredSession({ repoPath: '/repo/a' })
+      const ptyId = session.ptyId!
+      await closeTerminalSession(session.key)
+
+      handlePtyOutput({ id: ptyId, data: 'late output after close' })
+      handlePtyExit({ id: ptyId, exitCode: 0 })
+
+      const stats = getPendingTerminalStatsForTests()
+      expect(stats.pendingOutputSize).to.equal(0)
+      expect(stats.pendingExitSize).to.equal(0)
+      expect(stats.pendingOutputBytes).to.equal(0)
+    })
+
+    it('caps pendingOutput per PTY at 256 KiB (PENDING_OUTPUT_MAX_BYTES)', () => {
+      expect(PENDING_OUTPUT_MAX_BYTES).to.equal(256 * 1024)
+      const chunk = 'x'.repeat(100 * 1024)
+      handlePtyOutput({ id: 999, data: chunk })
+      handlePtyOutput({ id: 999, data: chunk })
+      handlePtyOutput({ id: 999, data: chunk })
+      handlePtyOutput({ id: 999, data: chunk })
+
+      const stats = getPendingTerminalStatsForTests()
+      expect(stats.pendingOutputSize).to.equal(1)
+      expect(stats.pendingOutputBytes).to.be.at.most(PENDING_OUTPUT_MAX_BYTES)
+    })
+
+    it('enforces MAX_TERMINAL_SESSIONS (8) with a friendly warning toast (D5)', async () => {
+      expect(MAX_TERMINAL_SESSIONS).to.equal(8)
+      uiStore.setState({ toasts: [] })
+
+      for (let i = 0; i < MAX_TERMINAL_SESSIONS; i++) {
+        const s = await createTerminalSession({ repoPath: '/repo/a' })
+        expect(s).to.not.be.null
+      }
+
+      const ninth = await createTerminalSession({ repoPath: '/repo/a' })
+      expect(ninth).to.be.null
+      expect(getTerminalSessions('/repo/a')).to.have.length(MAX_TERMINAL_SESSIONS)
+      const warning = uiStore.getState().toasts.find(t => t.type === 'warning')
+      expect(warning?.message).to.contain(String(MAX_TERMINAL_SESSIONS))
     })
   })
 })

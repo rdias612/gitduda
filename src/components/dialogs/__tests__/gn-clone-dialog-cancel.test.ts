@@ -352,4 +352,51 @@ describe('gn-clone-dialog cancellation', () => {
     expect(error, 'a failed clone must be reported').to.contain('repository not found')
     expect(cancelButton(el).disabled).to.be.false
   })
+
+  it('cleans up progress listener if unmounted while listen() is in flight', async () => {
+    let resolveListen!: (eventId: number) => void
+    let unregistered = 0
+    const eventInternals = (globalThis as unknown as { __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: (e: string, id: number) => void } }).__TAURI_EVENT_PLUGIN_INTERNALS__
+    const origUnregister = eventInternals.unregisterListener
+    eventInternals.unregisterListener = () => {
+      unregistered++
+    }
+
+    mockInvoke = command => {
+      if (command === 'plugin:event|listen') {
+        return new Promise<number>(resolve => {
+          resolveListen = resolve
+        })
+      }
+      return Promise.resolve(null)
+    }
+
+    try {
+      el.open()
+      await el.updateComplete
+      const url = urlInput(el)
+      url.value = 'https://example.com/unmount/repo.git'
+      url.dispatchEvent(new Event('input'))
+      const destInput = el.shadowRoot!.querySelectorAll('input')[1] as HTMLInputElement
+      destInput.value = '/tmp/clone-unmount'
+      destInput.dispatchEvent(new Event('input'))
+      await el.updateComplete
+
+      cloneButton(el).click()
+      await waitUntil(() => Boolean(resolveListen), 'listen command invoked')
+
+      // Unmount while listen('clone-progress') is still pending
+      el.remove()
+      resolveListen(42)
+      await flush()
+
+      const internal = el as unknown as { unlistenProgress: unknown; closeTimer: unknown }
+      expect(internal.unlistenProgress).to.be.undefined
+      expect(internal.closeTimer).to.be.null
+      expect(unregistered).to.be.greaterThan(0)
+      expect(invoked.some(c => c.command === 'clone_repository')).to.be.false
+    } finally {
+      eventInternals.unregisterListener = origUnregister
+    }
+  })
 })

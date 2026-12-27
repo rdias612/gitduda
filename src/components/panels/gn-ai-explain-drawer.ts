@@ -6,12 +6,12 @@
  * branch comparison, or working tree change.
  */
 
-import type { UnlistenFn } from '@tauri-apps/api/event'
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
+import { TauriListenerController } from '../../controllers/tauri-listener.controller.ts'
 import { explainGitTargetStream, type AiExplainTokenEvent, type AiExplanation, type ExplainTargetType } from '../../services/ai-explain.service.ts'
 import { showToast } from '../../services/notification.service.ts'
-import { invokeCommand, listenToEvent, safeUnlisten } from '../../services/tauri-api.ts'
+import { invokeCommand } from '../../services/tauri-api.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 
 @customElement('gn-ai-explain-drawer')
@@ -252,7 +252,7 @@ export class GnAiExplainDrawer extends LitElement {
   @state() private streamBuffer = ''
   @state() private cancelled = false
 
-  private unlistenStream: UnlistenFn | null = null
+  private readonly tauriListeners = new TauriListenerController(this)
   private activeOperationId: string | null = null
   private requestGeneration = 0
   private lastLoadedKey = ''
@@ -265,8 +265,6 @@ export class GnAiExplainDrawer extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback()
     this.cancelActiveOperation()
-    safeUnlisten(this.unlistenStream)
-    this.unlistenStream = null
   }
 
   private createOperationId(): string {
@@ -291,10 +289,9 @@ export class GnAiExplainDrawer extends LitElement {
   }
 
   private async ensureStreamListener(): Promise<void> {
-    if (this.unlistenStream) return
-    if (!(globalThis as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__) return
-    try {
-      this.unlistenStream = await listenToEvent<AiExplainTokenEvent>('ai-explain-token', payload => {
+    await this.tauriListeners.listen<AiExplainTokenEvent>(
+      'ai-explain-token',
+      payload => {
         if (!payload || payload.targetId !== this.targetId) return
         if (payload.operationId) {
           if (!this.activeOperationId || payload.operationId !== this.activeOperationId) return
@@ -304,11 +301,9 @@ export class GnAiExplainDrawer extends LitElement {
         if (!payload.done && payload.token) {
           this.streamBuffer += payload.token
         }
-      })
-    } catch {
-      // Event bridge is optional in unit test environments
-      this.unlistenStream = null
-    }
+      },
+      { requireTauriBridge: true },
+    )
   }
 
   protected updated(changed: PropertyValues): void {

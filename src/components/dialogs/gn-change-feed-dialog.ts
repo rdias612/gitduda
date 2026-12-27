@@ -14,13 +14,15 @@ import * as gitService from '../../services/git.service.ts'
 import type { Worktree } from '../../services/git/remotes.ts'
 import { showToast } from '../../services/notification.service.ts'
 import { subscribeTerminals } from '../../services/terminal.service.ts'
+import * as watcherService from '../../services/watcher.service.ts'
 import { buttonStyles, sharedStyles } from '../../styles/shared-styles.ts'
 import type { IndexedDiffHunk } from '../../types/git.types.ts'
+import { samePath } from '../../utils/path-compare.ts'
 import { GnRepoScopedDialogBase } from './gn-repo-scoped-dialog-base.ts'
 import './gn-modal.ts'
 
-/** How often the open feed re-reads the worktree's status. */
-export const FEED_POLL_MS = 2000
+/** Fallback polling interval when the file watcher is unavailable. */
+export const FEED_POLL_MS = 15_000
 /** Every this many ticks the hunks are re-read even if the file list is unchanged. */
 export const FEED_FULL_RELOAD_TICKS = 3
 
@@ -163,9 +165,21 @@ export class GnChangeFeedDialog extends GnRepoScopedDialogBase {
   private signature: string | null = null
   private pollTimer: ReturnType<typeof setInterval> | null = null
   private unsubscribeTerminals: (() => void) | null = null
+  private unsubscribeWatcher: (() => void) | null = null
+  private startGen = 0
   private polling = false
   private tick = 0
   private readFailed = false
+
+  private readonly handleVisibilityChange = (): void => {
+    if (!this.open || !this.isConnected) return
+    if (document.hidden) {
+      this.stopFallbackTimer()
+    } else {
+      void this.poll(false)
+      this.startFallbackTimerIfNeeded()
+    }
+  }
 
   public get pinnedRepositoryPathIfOpen(): string | null {
     return this.open ? this.pinnedRepoPath : null
@@ -195,6 +209,8 @@ export class GnChangeFeedDialog extends GnRepoScopedDialogBase {
   }
 
   private async start(): Promise<void> {
+    this.stop()
+    const gen = ++this.startGen
     this.pinnedRepoPath = this.repositoryPath
     this.files = []
     this.error = null
@@ -205,7 +221,7 @@ export class GnChangeFeedDialog extends GnRepoScopedDialogBase {
     // must not flash up before anything has been read.
     this.loading = true
     const result = await gitService.getWorktrees(this.pinnedRepoPath)
-    if (!this.open) return
+    if (!this.isConnected || !this.open || gen !== this.startGen) return
     this.worktrees = result.success && result.data ? result.data.filter(w => !w.isBare && !w.isPrunable) : []
     // Prefer a worktree with an agent running in it, then a linked worktree,
     // then the repository itself.
@@ -213,16 +229,41 @@ export class GnChangeFeedDialog extends GnRepoScopedDialogBase {
     const linked = this.worktrees.find(w => !w.isMain)
     this.selected = (withAgent ?? linked)?.path ?? this.pinnedRepoPath
     this.unsubscribeTerminals = subscribeTerminals(() => this.refreshAgent())
+    this.unsubscribeWatcher = watcherService.onFileChange(event => {
+      if (!this.isConnected || !this.open || document.hidden) return
+      if (samePath(event.repoPath, this.selected) || samePath(event.repoPath, this.pinnedRepoPath)) {
+        void this.poll(false)
+      }
+    })
+    document.addEventListener('visibilitychange', this.handleVisibilityChange)
     this.refreshAgent()
     await this.poll(true)
-    if (this.open && !this.pollTimer) {
-      this.pollTimer = setInterval(() => void this.poll(false), FEED_POLL_MS)
+    if (!this.isConnected || !this.open || gen !== this.startGen) return
+    this.startFallbackTimerIfNeeded()
+  }
+
+  private startFallbackTimerIfNeeded(): void {
+    if (this.pollTimer || document.hidden || !this.isConnected || !this.open) return
+    if (watcherService.isWatcherActive()) return
+    this.pollTimer = setInterval(() => {
+      if (document.hidden || !this.isConnected || !this.open) return
+      void this.poll(false)
+    }, FEED_POLL_MS)
+  }
+
+  private stopFallbackTimer(): void {
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer)
+      this.pollTimer = null
     }
   }
 
   private stop(): void {
-    if (this.pollTimer) clearInterval(this.pollTimer)
-    this.pollTimer = null
+    this.startGen++
+    this.stopFallbackTimer()
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange)
+    this.unsubscribeWatcher?.()
+    this.unsubscribeWatcher = null
     this.unsubscribeTerminals?.()
     this.unsubscribeTerminals = null
   }
@@ -233,13 +274,14 @@ export class GnChangeFeedDialog extends GnRepoScopedDialogBase {
 
   /** Re-read status; reload hunks only when the set of changed files moved. */
   private async poll(force: boolean): Promise<void> {
-    if (this.polling || !this.selected || this.busyKey) return
+    if (this.polling || !this.selected || this.busyKey || !this.isConnected || !this.open) return
     this.polling = true
     const path = this.selected
+    const gen = this.startGen
     try {
       if (force) this.loading = true
       const status = await gitService.getStatus(path)
-      if (path !== this.selected || !this.open) return
+      if (!this.isConnected || !this.open || gen !== this.startGen || path !== this.selected) return
       if (!status.success || !status.data) {
         this.error = `Could not read ${path}: ${status.error?.message ?? 'Unknown error'}`
         this.readFailed = true
@@ -260,7 +302,7 @@ export class GnChangeFeedDialog extends GnRepoScopedDialogBase {
       if (!force && signature === this.signature && !stale) return
       this.signature = signature
       const files = await loadFeed(path, status.data)
-      if (path !== this.selected || !this.open) return
+      if (!this.isConnected || !this.open || gen !== this.startGen || path !== this.selected) return
       this.files = files
     } finally {
       this.loading = false

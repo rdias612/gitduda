@@ -91,7 +91,7 @@ describe('change feed service', () => {
 
   it('types feedback into the running terminal in that worktree and submits it', async () => {
     await createTerminalSession({ repoPath: '/repo', cwd: '/wt/other' })
-    const agent = await createTerminalSession({ repoPath: '/repo', cwd: '/wt/agent/', label: 'claude' })
+    const agent = (await createTerminalSession({ repoPath: '/repo', cwd: '/wt/agent/', label: 'claude' }))!
     expect(findAgentTerminal('/wt/agent')?.key).to.equal(agent.key)
 
     const result = await sendFeedback('/wt/agent', 'Feedback on a.ts: rename it')
@@ -101,7 +101,7 @@ describe('change feed service', () => {
   })
 
   it('falls back to the clipboard when no agent terminal is running there', async () => {
-    const session = await createTerminalSession({ repoPath: '/repo', cwd: '/wt/agent' })
+    const session = (await createTerminalSession({ repoPath: '/repo', cwd: '/wt/agent' }))!
     handlePtyExit({ id: session.ptyId!, exitCode: 0 })
     expect(findAgentTerminal('/wt/agent')).to.be.undefined
 

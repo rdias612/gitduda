@@ -57,6 +57,7 @@ export function recordGitCommandEvent(payload: GitCommandExecutedEvent): void {
 
 let unlisten: UnlistenFn | undefined
 let starting: Promise<void> | undefined
+let loggingGen = 0
 
 /**
  * Start recording backend git invocations into the output log.
@@ -69,10 +70,15 @@ export async function startGitCommandLogging(): Promise<void> {
     return starting
   }
 
-  starting = listen<GitCommandExecutedEvent>('git-command-executed', event => {
+  const gen = ++loggingGen
+  const setup = listen<GitCommandExecutedEvent>('git-command-executed', event => {
     recordGitCommandEvent(event.payload)
   })
     .then(fn => {
+      if (gen !== loggingGen) {
+        safeUnlisten(fn)
+        return
+      }
       unlisten = fn
     })
     .catch(() => {
@@ -80,10 +86,13 @@ export async function startGitCommandLogging(): Promise<void> {
       // shows the git2 equivalents recorded by the IPC layer.
     })
     .finally(() => {
-      starting = undefined
+      if (starting === setup) {
+        starting = undefined
+      }
     })
 
-  return starting
+  starting = setup
+  return setup
 }
 
 /**
@@ -95,6 +104,8 @@ export async function startGitCommandLogging(): Promise<void> {
  * disconnectedCallback, which has no one to hand a rejection to.
  */
 export function stopGitCommandLogging(): void {
+  loggingGen++
+  starting = undefined
   safeUnlisten(unlisten)
   unlisten = undefined
 }
