@@ -1255,3 +1255,83 @@ describe('CanvasRenderer HASH column', () => {
     renderer.destroy()
   })
 })
+
+describe('CanvasRenderer performance & lifecycle optimizations (PR 3)', () => {
+  it('setMultiSelection is a no-op when selection contents and hoveredOid are unchanged', () => {
+    const renderer = makeRenderer()
+    const internals = renderer as unknown as {
+      isDirty: boolean
+      selectedOids: Set<string>
+      selectedOid: string | null
+      hoveredOid: string | null
+    }
+
+    renderer.setMultiSelection(new Set(['aaa', 'bbb']), 'ccc')
+    expect(internals.selectedOid).to.equal('bbb')
+    expect(internals.hoveredOid).to.equal('ccc')
+    const setBefore = internals.selectedOids
+
+    // Clear dirty flag and call again with a fresh Set with identical contents
+    internals.isDirty = false
+    renderer.setMultiSelection(new Set(['aaa', 'bbb']), 'ccc')
+    expect(internals.isDirty).to.be.false
+    expect(internals.selectedOids).to.equal(setBefore)
+
+    // Changing hoveredOid marks dirty
+    renderer.setMultiSelection(new Set(['aaa', 'bbb']), 'ddd')
+    expect(internals.isDirty).to.be.true
+    expect(internals.hoveredOid).to.equal('ddd')
+
+    // Changing selection contents marks dirty
+    internals.isDirty = false
+    renderer.setMultiSelection(new Set(['aaa', 'eee']), 'ddd')
+    expect(internals.isDirty).to.be.true
+    expect(internals.selectedOid).to.equal('eee')
+
+    renderer.destroy()
+  })
+
+  it('exposes cached theme via getTheme() and updates it on setTheme()', () => {
+    const renderer = makeRenderer()
+    const initial = renderer.getTheme()
+    expect(initial.background).to.be.a('string')
+
+    renderer.setTheme({ background: '#123456', textColor: '#abcdef' })
+    const updated = renderer.getTheme()
+    expect(updated.background).to.equal('#123456')
+    expect(updated.textColor).to.equal('#abcdef')
+
+    renderer.destroy()
+  })
+
+  it('skips DPR media-query watching when watchDpr is false and honors dpr override', () => {
+    const renderer = makeRenderer({ watchDpr: false, dpr: 1 })
+    const internals = renderer as unknown as {
+      dpr: number
+      dprMediaQuery: MediaQueryList | null
+    }
+
+    expect(internals.dprMediaQuery).to.be.null
+    expect(internals.dpr).to.equal(1)
+    renderer.destroy()
+  })
+
+  it('destroy() releases borrowed stats/signatures/highlighted collections without mutating caller state', () => {
+    const renderer = makeRenderer({ watchDpr: false })
+    const stats = new Map([['abc', { additions: 3, deletions: 1, filesChanged: 1 }]])
+    const sigs = new Map([['abc', { signed: true, valid: true }]])
+    const highlighted = new Set(['abc'])
+
+    renderer.setCommitStats(stats)
+    renderer.setCommitSignatures(sigs)
+    renderer.setHighlightedCommits(highlighted)
+
+    renderer.destroy()
+
+    expect(stats.size).to.equal(1)
+    expect(sigs.size).to.equal(1)
+    expect(highlighted.size).to.equal(1)
+    expect(renderer.getCommitStats().size).to.equal(0)
+    expect(renderer.getCommitSignatures().size).to.equal(0)
+  })
+})

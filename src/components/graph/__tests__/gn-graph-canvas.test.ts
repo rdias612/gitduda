@@ -5,7 +5,7 @@ import type { Branch, Commit, RefInfo, RefsByCommit } from '../../../types/git.t
 import '../gn-graph-canvas.ts'
 import { searchIndexService } from '../../../services/search-index.service.ts'
 import { DEFAULT_RECENT_BRANCH_COUNT, settingsStore } from '../../../stores/settings.store.ts'
-import { clearGraphCacheForTests, evictGraphCache, type GnGraphCanvas } from '../gn-graph-canvas.ts'
+import { clearGraphCacheForTests, evictGraphCache, MAX_EXPORT_CANVAS_DIM, type GnGraphCanvas } from '../gn-graph-canvas.ts'
 
 /**
  * Unit tests for gn-graph-canvas component.
@@ -3198,6 +3198,252 @@ describe('gn-graph-canvas SVG export node sizing', () => {
       expect(notices).to.have.lengthOf(1)
       expect(notices[0].type).to.equal('error')
       expect(notices[0].message).to.include('Failed to copy SHA')
+    })
+  })
+
+  // ── PR 3: Dead @state removal, minimap, O(1) hit-test, export PNG & cleanup ──
+  describe('PR 3 graph cleanup & memory optimizations', () => {
+    it('renderGraph() does not schedule Lit Shadow DOM re-renders', async () => {
+      const el = await renderCanvas(10)
+      await el.updateComplete
+
+      let updateCount = 0
+      const origRequestUpdate = el.requestUpdate.bind(el)
+      el.requestUpdate = ((...args: Parameters<typeof el.requestUpdate>) => {
+        updateCount++
+        return origRequestUpdate(...args)
+      }) as typeof el.requestUpdate
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const internals = el as any
+      internals.renderer.markDirty()
+      internals.renderGraph()
+      await el.updateComplete
+
+      expect(updateCount).to.equal(0)
+    })
+
+    it('handleMouseMove early-returns when hoveredNode?.oid does not change', async () => {
+      const el = await renderCanvas(10)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const internals = el as any
+      const rect = internals.canvasEl.getBoundingClientRect()
+      const row0Y = rect.top + internals.HEADER_HEIGHT + internals.PADDING
+
+      let scheduleCalls = 0
+      let markDirtyCalls = 0
+      const origSchedule = internals.scheduleRender.bind(el)
+      const origMarkDirty = internals.renderer.markDirty.bind(internals.renderer)
+      internals.scheduleRender = () => {
+        scheduleCalls++
+        origSchedule()
+      }
+      internals.renderer.markDirty = () => {
+        markDirtyCalls++
+        origMarkDirty()
+      }
+
+      // First move onto row 0 changes hoveredNode -> triggers repaint
+      internals.handleMouseMove(new MouseEvent('mousemove', { clientX: rect.left + 200, clientY: row0Y }))
+      expect(scheduleCalls).to.equal(1)
+      const markDirtyAfterFirst = markDirtyCalls
+      expect(markDirtyAfterFirst).to.be.greaterThan(0)
+
+      // Second move horizontally within the same row -> early-return, no repaint
+      internals.handleMouseMove(new MouseEvent('mousemove', { clientX: rect.left + 240, clientY: row0Y }))
+      expect(scheduleCalls).to.equal(1)
+      expect(markDirtyCalls).to.equal(markDirtyAfterFirst)
+
+      // Move to row 1 -> hoveredNode?.oid changes -> triggers repaint
+      internals.handleMouseMove(new MouseEvent('mousemove', { clientX: rect.left + 240, clientY: row0Y + internals.ROW_HEIGHT }))
+      expect(scheduleCalls).to.equal(2)
+      expect(markDirtyCalls).to.be.greaterThan(markDirtyAfterFirst)
+    })
+
+    it('renderMinimap() uses cached theme from CanvasRenderer without calling getComputedStyle', async () => {
+      settingsStore.getState().setShowMinimap(true)
+      const el = await renderCanvas(10)
+      el.style.width = '800px'
+      el.style.height = '400px'
+      await el.updateComplete
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const internals = el as any
+      internals.resizeMinimap()
+      internals.rebuildMinimapDots()
+
+      let computedStyleCalls = 0
+      const origGetComputedStyle = window.getComputedStyle
+      window.getComputedStyle = ((...args: Parameters<typeof window.getComputedStyle>) => {
+        computedStyleCalls++
+        return origGetComputedStyle.apply(window, args)
+      }) as typeof window.getComputedStyle
+
+      try {
+        internals.renderMinimap()
+      } finally {
+        window.getComputedStyle = origGetComputedStyle
+      }
+
+      expect(computedStyleCalls).to.equal(0)
+    })
+
+    it('reuses minimapDots canvas across rebuilds and releases it when showMinimap becomes false', async () => {
+      settingsStore.getState().setShowMinimap(true)
+      const el = await renderCanvas(10)
+      el.style.width = '800px'
+      el.style.height = '400px'
+      await el.updateComplete
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const internals = el as any
+
+      internals.resizeMinimap()
+      internals.rebuildMinimapDots()
+      const firstDots = internals.minimapDots as HTMLCanvasElement | null
+      expect(firstDots).to.not.be.null
+      expect(firstDots!.width).to.be.greaterThan(0)
+
+      internals.rebuildMinimapDots()
+      expect(internals.minimapDots).to.equal(firstDots)
+
+      await el.toggleMinimap()
+      expect(internals.showMinimap).to.be.false
+      expect(internals.minimapDots).to.be.null
+      expect(firstDots!.width).to.equal(0)
+      expect(firstDots!.height).to.equal(0)
+    })
+
+    it('extends sortedNodesByRow incrementally on appendLanes and hit-tests appended rows in O(1)', async () => {
+      const page1 = [
+        makeCommit({ oid: '1'.repeat(40), shortId: '1111111', summary: 'C1', timestamp: 1700000300, parentIds: ['2'.repeat(40)] }),
+        makeCommit({ oid: '2'.repeat(40), shortId: '2222222', summary: 'C2', timestamp: 1700000200, parentIds: ['3'.repeat(40)] }),
+      ]
+      const page2 = [
+        makeCommit({ oid: '3'.repeat(40), shortId: '3333333', summary: 'C3', timestamp: 1700000100, parentIds: ['4'.repeat(40)] }),
+        makeCommit({ oid: '4'.repeat(40), shortId: '4444444', summary: 'C4', timestamp: 1700000000, parentIds: [] }),
+      ]
+      mockInvoke = async (command: string, args?: unknown) => {
+        switch (command) {
+          case 'get_commit_history': {
+            const skip = (args as { skip?: number } | undefined)?.skip ?? 0
+            return skip === 0 ? page1 : page2
+          }
+          case 'get_commit_total':
+            return 4
+          case 'get_refs_by_commit':
+            return {}
+          case 'detect_github_repo':
+            return null
+          case 'get_commits_stats':
+          case 'get_commits_signatures':
+            return []
+          default:
+            return null
+        }
+      }
+
+      const el = await renderCanvas(2)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const internals = el as any
+      const arrayBefore = internals.sortedNodesByRow as Array<{ oid: string; row: number; lane: number }>
+      expect(arrayBefore.map(n => n.oid)).to.deep.equal(['1'.repeat(40), '2'.repeat(40)])
+
+      await internals.loadMoreCommits()
+
+      // Same array instance extended in-place (no O(N log N) copy + sort)
+      expect(internals.sortedNodesByRow).to.equal(arrayBefore)
+      expect(arrayBefore.map(n => n.oid)).to.deep.equal(['1'.repeat(40), '2'.repeat(40), '3'.repeat(40), '4'.repeat(40)])
+      expect(arrayBefore.map(n => n.row)).to.deep.equal([0, 1, 2, 3])
+
+      // O(1) hit-test finds the newly appended row 3
+      const column = internals.getGraphColumn()
+      const originX = column ? column.left + Math.max(0, column.width - (internals.layout.maxLane + 1) * internals.LANE_WIDTH) / 2 : internals.LEFT_PADDING
+      const row3X = originX + (internals.layout.maxLane - arrayBefore[3].lane) * internals.LANE_WIDTH + internals.LANE_WIDTH / 2
+      const row3Y = internals.PADDING + 3 * internals.ROW_HEIGHT
+      const hit = internals.hitTestNodeAt(row3X, row3Y)
+      expect(hit.type).to.equal('node')
+      expect(hit.node?.oid).to.equal('4'.repeat(40))
+    })
+
+    it('exportAsImage() caps offscreen dimensions to MAX_EXPORT_CANVAS_DIM at dpr=1 and cleans up in finally even when toBlob returns null', async () => {
+      const el = await renderCanvas(10)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const internals = el as any
+      // Simulate a huge graph whose loadedHeight exceeds MAX_EXPORT_CANVAS_DIM
+      internals.layout.totalRows = 2000
+
+      const createdCanvases: HTMLCanvasElement[] = []
+      let peakWidth = 0
+      let peakHeight = 0
+      const origCreateElement = document.createElement.bind(document)
+      document.createElement = ((tagName: string, options?: ElementCreationOptions) => {
+        const node = origCreateElement(tagName, options)
+        if (tagName.toLowerCase() === 'canvas') {
+          const canvas = node as HTMLCanvasElement
+          createdCanvases.push(canvas)
+          canvas.toBlob = (cb: BlobCallback) => {
+            peakWidth = canvas.width
+            peakHeight = canvas.height
+            cb(null)
+          }
+        }
+        return node
+      }) as typeof document.createElement
+
+      let matchMediaCalls = 0
+      const origMatchMedia = window.matchMedia.bind(window)
+      window.matchMedia = ((query: string) => {
+        matchMediaCalls++
+        return origMatchMedia(query)
+      }) as typeof window.matchMedia
+
+      try {
+        await internals.exportAsImage()
+      } finally {
+        document.createElement = origCreateElement
+        window.matchMedia = origMatchMedia
+      }
+
+      expect(createdCanvases).to.have.lengthOf(1)
+      expect(peakWidth).to.be.greaterThan(0).and.at.most(MAX_EXPORT_CANVAS_DIM)
+      expect(peakHeight).to.equal(MAX_EXPORT_CANVAS_DIM)
+      // Temporary export renderer must not register DPR media queries
+      expect(matchMediaCalls).to.equal(0)
+      // Offscreen backing store must be zeroed unconditionally even when toBlob returned null
+      expect(createdCanvases[0].width).to.equal(0)
+      expect(createdCanvases[0].height).to.equal(0)
+    })
+
+    it('cleanup() clears heavy graph references and zeroes canvas dimensions on disconnect', async () => {
+      settingsStore.getState().setShowMinimap(true)
+      const el = await renderCanvas(10)
+      el.style.width = '800px'
+      el.style.height = '400px'
+      await el.updateComplete
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const internals = el as any
+      internals.resizeMinimap()
+      internals.rebuildMinimapDots()
+      const mainCanvas = internals.canvasEl as HTMLCanvasElement
+      const dotsCanvas = internals.minimapDots as HTMLCanvasElement | null
+
+      expect(internals.commits.length).to.be.greaterThan(0)
+      expect(internals.realCommits.size).to.be.greaterThan(0)
+      expect(internals.layout).to.not.be.null
+      expect(internals.sortedNodesByRow.length).to.be.greaterThan(0)
+      expect(dotsCanvas).to.not.be.null
+
+      el.remove()
+
+      expect(internals.commits).to.have.lengthOf(0)
+      expect(internals.realCommits.size).to.equal(0)
+      expect(internals.layout).to.be.null
+      expect(internals.sortedNodesByRow).to.have.lengthOf(0)
+      expect(internals.minimapDots).to.be.null
+      expect(internals.renderer).to.be.null
+      expect(mainCanvas.width).to.equal(0)
+      expect(mainCanvas.height).to.equal(0)
+      expect(dotsCanvas!.width).to.equal(0)
+      expect(dotsCanvas!.height).to.equal(0)
     })
   })
 })

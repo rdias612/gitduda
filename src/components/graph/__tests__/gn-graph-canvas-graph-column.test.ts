@@ -1,11 +1,10 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
 import { DEFAULT_VISIBLE_LANES, graphLaneOriginX, laneScreenX, MIN_VISIBLE_LANES, type GraphColumnLayout } from '../../../graph/graph-column.ts'
-import type { HitTestResult } from '../../../graph/spatial-index.ts'
 import { settingsStore } from '../../../stores/settings.store.ts'
 import type { Commit, RefsByCommit } from '../../../types/git.types.ts'
 import '../gn-graph-canvas.ts'
-import { clearGraphCacheForTests, type GnGraphCanvas } from '../gn-graph-canvas.ts'
+import { clearGraphCacheForTests, type GnGraphCanvas, type HitTestResult } from '../gn-graph-canvas.ts'
 
 /**
  * gn-graph-canvas: bounded, horizontally scrollable graph column.
@@ -42,7 +41,7 @@ type Internals = {
   refsColumnWidth: number
   graphColumnWidth: number | null
   scrollState: { getScroll(): { scrollTop: number; scrollLeft: number } }
-  spatialIndex: { hitTest(x: number, y: number): HitTestResult }
+  hitTestNodeAt(x: number, y: number): HitTestResult
   renderer: { getConfig?: unknown; config: { graphColumnWidth: number | null } }
   getGraphColumn(): GraphColumnLayout | null
   getResizeHandlePositions(): { graphEnd: number; refsEnd: number; statsStart: number } | null
@@ -260,8 +259,8 @@ describe('gn-graph-canvas graph column', () => {
 
     it('only hit-tests lanes inside the column', () => {
       const calls: number[] = []
-      const original = internals.spatialIndex.hitTest.bind(internals.spatialIndex)
-      internals.spatialIndex.hitTest = (x: number, y: number) => {
+      const original = internals.hitTestNodeAt.bind(el)
+      internals.hitTestNodeAt = (x: number, y: number) => {
         calls.push(x)
         return original(x, y)
       }
@@ -370,7 +369,7 @@ describe('gn-graph-canvas graph column', () => {
       expect(internals.scrollState.getScroll().scrollLeft).to.equal(0)
     })
 
-    it('hit-tests centered single-lane nodes at their centered SpatialIndex coordinate', async () => {
+    it('hit-tests centered single-lane nodes at their centered lane coordinate', async () => {
       setupMocks(NARROW)
       const { internals } = await renderCanvas()
 
@@ -378,11 +377,11 @@ describe('gn-graph-canvas graph column', () => {
       const laneX = laneScreenX(column, internals.LANE_WIDTH, 0, 0, 0)
       expect(laneX).to.equal(internals.LEFT_PADDING + (MIN_VISIBLE_LANES * internals.LANE_WIDTH) / 2)
 
-      // SpatialIndex agrees with the centered lane X and does not hit at the left edge
-      const directHit = internals.spatialIndex.hitTest(laneX, internals.PADDING)
+      // Direct O(1) row lookup agrees with the centered lane X and does not hit at the left edge
+      const directHit = internals.hitTestNodeAt(laneX, internals.PADDING)
       expect(directHit.type).to.equal('node')
       expect(directHit.node?.row).to.equal(0)
-      expect(internals.spatialIndex.hitTest(internals.LEFT_PADDING, internals.PADDING).type).to.equal('none')
+      expect(internals.hitTestNodeAt(internals.LEFT_PADDING, internals.PADDING).type).to.equal('none')
 
       const rect = internals.canvasEl.getBoundingClientRect()
       const mouseHit = internals.hitTest(
@@ -415,7 +414,7 @@ describe('gn-graph-canvas graph column', () => {
       for (const node of internals.layout!.nodes.values()) {
         const expectedX = laneScreenX(column, internals.LANE_WIDTH, 1, node.lane, 0)
         const expectedY = internals.PADDING + node.row * internals.ROW_HEIGHT
-        const hit = internals.spatialIndex.hitTest(expectedX, expectedY)
+        const hit = internals.hitTestNodeAt(expectedX, expectedY)
         expect(hit.type).to.equal('node')
         expect(hit.node?.oid).to.equal(node.oid)
       }

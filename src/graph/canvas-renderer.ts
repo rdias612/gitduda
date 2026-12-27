@@ -67,6 +67,17 @@ export interface RenderConfig {
    * horizontally inside the column. See `graph-column.ts`.
    */
   graphColumnWidth: number | null
+  /**
+   * Watch `devicePixelRatio` media queries and auto-resize on monitor/zoom
+   * changes. Defaults to `true`; pass `false` for one-shot offscreen renderers
+   * such as PNG export.
+   */
+  watchDpr?: boolean
+  /**
+   * Explicit device pixel ratio override (defaults to `window.devicePixelRatio || 1`).
+   * Useful for offscreen exports capped to `dpr = 1`.
+   */
+  dpr?: number
 }
 
 export interface RenderTheme {
@@ -440,8 +451,10 @@ export class CanvasRenderer {
     this.ctx = ctx
     this.config = { ...DEFAULT_CONFIG, ...config }
     this.theme = { ...DEFAULT_THEME, ...theme }
-    this.dpr = window.devicePixelRatio || 1
-    this.watchDprChanges()
+    this.dpr = config.dpr !== undefined && config.dpr > 0 ? config.dpr : window.devicePixelRatio || 1
+    if (this.config.watchDpr !== false) {
+      this.watchDprChanges()
+    }
   }
 
   /**
@@ -504,6 +517,13 @@ export class CanvasRenderer {
   }
 
   /**
+   * Get the current cached theme
+   */
+  getTheme(): RenderTheme {
+    return this.theme
+  }
+
+  /**
    * Set selection state (single selection - backward compat)
    */
   setSelection(selectedOid: string | null, hoveredOid: string | null): void {
@@ -522,8 +542,24 @@ export class CanvasRenderer {
    * Set multi-selection state
    */
   setMultiSelection(selectedOids: Set<string>, hoveredOid: string | null): void {
+    let selectionEqual = this.selectedOids.size === selectedOids.size
+    if (selectionEqual) {
+      for (const oid of selectedOids) {
+        if (!this.selectedOids.has(oid)) {
+          selectionEqual = false
+          break
+        }
+      }
+    }
+    if (selectionEqual && this.hoveredOid === hoveredOid) {
+      return
+    }
     this.selectedOids = new Set(selectedOids)
-    this.selectedOid = selectedOids.size > 0 ? Array.from(selectedOids)[selectedOids.size - 1] : null
+    let lastOid: string | null = null
+    for (const oid of selectedOids) {
+      lastOid = oid
+    }
+    this.selectedOid = lastOid
     this.hoveredOid = hoveredOid
     this.markDirty()
   }
@@ -2472,9 +2508,11 @@ export class CanvasRenderer {
     this.abortPendingAvatarLoads()
     this.avatarCache.clear()
     this.failedAvatars.clear()
-    this.commitStats.clear()
-    this.commitSignatures.clear()
-    this.highlightedOids.clear()
+    // Drop references to caller-owned collections without mutating them
+    // (e.g. a temporary export renderer borrows the live renderer's maps).
+    this.commitStats = new Map()
+    this.commitSignatures = new Map()
+    this.highlightedOids = new Set()
     this.truncationCache.clear()
     this.absoluteDateCache.clear()
   }

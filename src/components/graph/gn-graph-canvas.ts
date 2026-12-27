@@ -5,7 +5,6 @@ import { CanvasRenderer, getThemeFromCSS } from '../../graph/canvas-renderer.ts'
 import { clampScrollLeft, graphLaneOriginX, isInsideGraphColumn, laneScreenX, MIN_VISIBLE_LANES, reconcileScrollLeft, type GraphColumnLayout } from '../../graph/graph-column.ts'
 import { computeGraphLayout, type GraphLayout, type LayoutNode } from '../../graph/graph-layout.service.ts'
 import { appendLanes, type GraphCommit } from '../../graph/lane-assignment.ts'
-import { SpatialIndex, type HitTestResult } from '../../graph/spatial-index.ts'
 import { ScrollStateManager, VirtualScrollManager, type GraphPullRequest, type RenderData, type Viewport } from '../../graph/virtual-scroll.ts'
 import { checkGitHubConnection, detectGitHubRepo, getBranches, getBranchHistory, getCommitHistory, getCommitsSignatures, getCommitsStats, getCommitTotal, getRefsByCommit, listPullRequests, searchCommits } from '../../services/git.service.ts'
 import { searchIndexService } from '../../services/search-index.service.ts'
@@ -96,6 +95,15 @@ export function evictGraphCache(path: string): void {
 export function clearGraphCacheForTests(): void {
   graphCache.clear()
   prLastFetchedAt.clear()
+}
+
+/** Safe GPU texture dimension limit for offscreen PNG export canvases */
+export const MAX_EXPORT_CANVAS_DIM = 16384
+
+export interface HitTestResult {
+  type: 'node' | 'none'
+  node?: LayoutNode
+  distance: number
 }
 
 export interface CommitSelectedEvent {
@@ -740,10 +748,7 @@ export class GnGraphCanvas extends LitElement {
   @state() private selectedNode: LayoutNode | null = null // Primary selection (for details panel)
   @state() private selectedNodes: Set<string> = new Set() // All selected OIDs (for multi-select)
   @state() private lastClickedNode: LayoutNode | null = null // For Shift-click range selection
-  @state() private hoveredNode: LayoutNode | null = null
-  @state() private fps = 0
-  @state() private renderTimeMs = 0
-  @state() private visibleNodes = 0
+  private hoveredNode: LayoutNode | null = null
   @state() private isLoading = false
   @state() private isLoadingStats = false
   @state() private loadError: string | null = null
@@ -867,7 +872,6 @@ export class GnGraphCanvas extends LitElement {
   private githubRepo: { owner: string; repo: string } | null = null
   private renderer: CanvasRenderer | null = null
   private virtualScroll: VirtualScrollManager | null = null
-  private spatialIndex: SpatialIndex | null = null
   private scrollState: ScrollStateManager | null = null
   private resizeObserver: ResizeObserver | null = null
   private themeObserver: MutationObserver | null = null
@@ -931,6 +935,9 @@ export class GnGraphCanvas extends LitElement {
     const next = !this.showMinimap
     this.showMinimap = next
     settingsStore.getState().setShowMinimap(next)
+    if (!next) {
+      this.releaseMinimapDots()
+    }
     await this.updateComplete
     if (this.showMinimap) {
       this.resizeMinimap()
@@ -1014,7 +1021,6 @@ export class GnGraphCanvas extends LitElement {
       minNodeRadius: Math.max(3, Math.round(5 * this.zoomLevel)),
       maxNodeRadius: Math.max(4, Math.round(10 * this.zoomLevel)),
     })
-    this.buildSpatialIndex()
     this.updateScrollContentSize()
 
     // Keep the viewport anchored on the same rows AND lanes across the
@@ -1181,19 +1187,6 @@ export class GnGraphCanvas extends LitElement {
       overscanRows: 15,
     })
 
-    // Initialize spatial index
-    this.spatialIndex = new SpatialIndex({
-      cellSize: 60,
-      nodeRadius: this.NODE_RADIUS + 6,
-      edgeTolerance: 6,
-    })
-    this.spatialIndex.configure({
-      offsetX: this.LEFT_PADDING,
-      offsetY: this.PADDING,
-      rowHeight: this.ROW_HEIGHT,
-      laneWidth: this.LANE_WIDTH,
-    })
-
     // Initialize renderer with theme from CSS variables
     this.renderer = new CanvasRenderer(
       this.canvasEl,
@@ -1242,14 +1235,18 @@ export class GnGraphCanvas extends LitElement {
       })
       this.renderer?.markDirty()
       this.scheduleRender()
-      if (minimapChanged && state.showMinimap) {
-        void this.updateComplete.then(() => {
-          if (this.showMinimap) {
-            this.resizeMinimap()
-            this.rebuildMinimapDots()
-            this.renderMinimap()
-          }
-        })
+      if (minimapChanged) {
+        if (state.showMinimap) {
+          void this.updateComplete.then(() => {
+            if (this.showMinimap) {
+              this.resizeMinimap()
+              this.rebuildMinimapDots()
+              this.renderMinimap()
+            }
+          })
+        } else {
+          this.releaseMinimapDots()
+        }
       }
     })
 
@@ -1334,6 +1331,7 @@ export class GnGraphCanvas extends LitElement {
     }
     if (this.statsDebounceTimer) {
       clearTimeout(this.statsDebounceTimer)
+      this.statsDebounceTimer = null
     }
     if (this.relativeTimeTimer) {
       clearInterval(this.relativeTimeTimer)
@@ -1345,16 +1343,52 @@ export class GnGraphCanvas extends LitElement {
     document.removeEventListener('mousemove', this.handleMinimapPointerMove)
     document.removeEventListener('mouseup', this.handleMinimapPointerUp)
     this.renderer?.destroy()
+    this.renderer = null
     this.scrollState?.destroy()
+    this.scrollState = null
+    this.virtualScroll = null
     this.resizeObserver?.disconnect()
+    this.resizeObserver = null
     this.themeObserver?.disconnect()
+    this.themeObserver = null
     this.settingsUnsubscribe?.()
     this.settingsUnsubscribe = null
     this.mediaQuery?.removeEventListener('change', this.handleThemeChange)
+    this.mediaQuery = null
+
+    // Release offscreen/onscreen canvas backing stores and heavy graph references
+    this.releaseMinimapDots()
+    if (this.canvasEl) {
+      this.canvasEl.width = 0
+      this.canvasEl.height = 0
+    }
+    if (this.minimapEl) {
+      this.minimapEl.width = 0
+      this.minimapEl.height = 0
+    }
+    this.commits = []
+    this.realCommits.clear()
+    this.layout = null
+    this.sortedNodesByRow = []
+    this.lastRenderData = null
+    this.refsByCommit = {}
+    this.pullRequestsByCommit = {}
+    this.commitStatsMap.clear()
+    this.commitSignaturesMap.clear()
+    this.statsFetchedOids.clear()
+    this.signaturesFetchedOids.clear()
+    this.matchedCommitOids.clear()
+    this.selectedNodes.clear()
+    this.selectedNode = null
+    this.lastClickedNode = null
+    this.hoveredNode = null
+    this.mirrorNodes = []
   }
 
   private handleThemeChange = (): void => {
     this.renderer?.setTheme(getThemeFromCSS())
+    this.rebuildMinimapDots()
+    this.scheduleRender()
   }
 
   private async generateAndLayout(): Promise<void> {
@@ -1740,8 +1774,9 @@ export class GnGraphCanvas extends LitElement {
       // commits stable. A branch filter or active search changes which
       // commits are laid out, so those paths take the full recompute.
       if (this.layout?.appendState && !this.hasHiddenBranches && !this.hasActiveSearch()) {
+        const prevRowCount = this.layout.totalRows
         this.layout = appendLanes(this.layout, newGraphCommits)
-        this.applyLayout()
+        this.applyLayout({ appendedCommits: newGraphCommits, prevRowCount })
       } else {
         this.processLayout()
       }
@@ -1993,11 +2028,25 @@ export class GnGraphCanvas extends LitElement {
    * Push the current layout into the render/scroll/hit-test subsystems.
    * Shared by full recomputes (processLayout) and incremental appends.
    */
-  private applyLayout(): void {
+  private applyLayout(options?: { appendedCommits?: GraphCommit[]; prevRowCount?: number }): void {
     if (!this.layout) return
 
-    // Build sorted nodes array for keyboard navigation
-    this.sortedNodesByRow = [...this.layout.nodes.values()].sort((a, b) => a.row - b.row)
+    // Maintain sorted nodes array for keyboard navigation and O(1) hit-testing.
+    // On incremental appends, extend in-place in O(M) instead of copying & sorting O(N log N).
+    if (options?.appendedCommits && options.prevRowCount !== undefined && this.sortedNodesByRow.length === options.prevRowCount) {
+      const newTotalRows = this.layout.totalRows
+      if (newTotalRows > options.prevRowCount) {
+        this.sortedNodesByRow.length = newTotalRows
+        for (const commit of options.appendedCommits) {
+          const node = this.layout.nodes.get(commit.oid)
+          if (node && node.row >= options.prevRowCount) {
+            this.sortedNodesByRow[node.row] = node
+          }
+        }
+      }
+    } else {
+      this.sortedNodesByRow = [...this.layout.nodes.values()].sort((a, b) => a.row - b.row)
+    }
 
     // Extract author emails for avatar loading
     const authorEmails: Record<string, string> = {}
@@ -2018,9 +2067,6 @@ export class GnGraphCanvas extends LitElement {
     // The lane count may have changed: keep a view parked on the mainline
     // parked there, and pull any other view back inside the graph column
     this.reconcileHorizontalScroll()
-
-    // Build spatial index (once per layout — scroll-independent)
-    this.buildSpatialIndex()
 
     // Refresh the minimap dots for the new layout
     this.resizeMinimap()
@@ -2281,6 +2327,15 @@ export class GnGraphCanvas extends LitElement {
     this.minimapEl.height = Math.round(height * dpr)
   }
 
+  /** Release the offscreen minimap dots canvas and its backing bitmap */
+  private releaseMinimapDots(): void {
+    if (this.minimapDots) {
+      this.minimapDots.width = 0
+      this.minimapDots.height = 0
+      this.minimapDots = null
+    }
+  }
+
   /**
    * Rebuild the offscreen dots layer: one branch-colored dot per commit,
    * positioned by row (vertically, over the FULL history span) and lane
@@ -2288,20 +2343,29 @@ export class GnGraphCanvas extends LitElement {
    * per-frame rendering just composites it under the viewport indicator.
    */
   private rebuildMinimapDots(): void {
-    if (!this.showMinimap || !this.minimapEl || !this.layout) return
+    if (!this.showMinimap) {
+      this.releaseMinimapDots()
+      return
+    }
+    if (!this.minimapEl || !this.layout) return
 
     const dpr = window.devicePixelRatio || 1
     const { width, height } = this.getMinimapCssSize()
     if (width === 0 || height === 0) return
 
-    const dots = document.createElement('canvas')
-    dots.width = Math.round(width * dpr)
-    dots.height = Math.round(height * dpr)
+    const targetWidth = Math.round(width * dpr)
+    const targetHeight = Math.round(height * dpr)
+    const dots = this.minimapDots ?? document.createElement('canvas')
+    if (dots.width !== targetWidth || dots.height !== targetHeight) {
+      dots.width = targetWidth
+      dots.height = targetHeight
+    }
     const ctx = dots.getContext('2d')
     if (!ctx) return
-    ctx.scale(dpr, dpr)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, width, height)
 
-    const theme = getThemeFromCSS()
+    const theme = this.renderer?.getTheme() ?? getThemeFromCSS()
     const totalRows = this.getMinimapTotalRows()
     const laneCount = this.layout.maxLane + 1
     const usableWidth = width - 10
@@ -2339,7 +2403,7 @@ export class GnGraphCanvas extends LitElement {
     const indicatorY = (viewport.scrollTop / contentHeight) * height
     const indicatorH = Math.max(8, (viewport.height / contentHeight) * height)
 
-    const theme = getThemeFromCSS()
+    const theme = this.renderer?.getTheme() ?? getThemeFromCSS()
     ctx.fillStyle = theme.textColor
     ctx.globalAlpha = 0.12
     ctx.fillRect(0, indicatorY, width, indicatorH)
@@ -2399,31 +2463,6 @@ export class GnGraphCanvas extends LitElement {
       scrollContent.style.width = `${size.width}px`
       scrollContent.style.height = `${size.height}px`
     }
-  }
-
-  /**
-   * Build the spatial index for the whole layout. The index lives in graph
-   * coordinates (scroll-independent), so it is built ONCE per layout instead
-   * of being rebuilt on every scroll event — hitTest() translates the query
-   * point by the current scroll offset.
-   */
-  private buildSpatialIndex(): void {
-    if (!this.layout || !this.spatialIndex) return
-
-    const column = this.getGraphColumn()
-    const originX = column ? graphLaneOriginX(column) : this.LEFT_PADDING
-
-    // Configure spatial index with current maxLane for mirrored coordinates
-    this.spatialIndex.configure({
-      offsetX: originX,
-      offsetY: this.PADDING,
-      rowHeight: this.ROW_HEIGHT,
-      laneWidth: this.LANE_WIDTH,
-      maxLane: this.layout.maxLane,
-      nodeRadius: this.NODE_RADIUS + 6,
-    })
-
-    this.spatialIndex.build([...this.layout.nodes.values()], this.layout.edges)
   }
 
   private getViewport(): Viewport {
@@ -2608,14 +2647,14 @@ export class GnGraphCanvas extends LitElement {
   }
 
   private handleMouseMove = (e: MouseEvent): void => {
+    const prevHoveredOid = this.hoveredNode?.oid ?? null
     const result = this.hitTest(e)
+    const nextHoveredNode = result.type === 'node' && result.node ? result.node : null
+    const nextHoveredOid = nextHoveredNode?.oid ?? null
 
-    if (result.type === 'node' && result.node) {
-      this.hoveredNode = result.node
-      this.canvasEl.classList.add('pointer')
-    } else {
-      this.hoveredNode = null
-      this.canvasEl.classList.remove('pointer')
+    if (nextHoveredOid !== prevHoveredOid) {
+      this.hoveredNode = nextHoveredNode
+      this.canvasEl.classList.toggle('pointer', nextHoveredNode !== null)
     }
 
     // Check for avatar or ref label hover for tooltip
@@ -2659,7 +2698,11 @@ export class GnGraphCanvas extends LitElement {
       }
     }
 
-    this.renderer?.setMultiSelection(this.selectedNodes, this.hoveredNode?.oid ?? null)
+    if (nextHoveredOid === prevHoveredOid) {
+      return
+    }
+
+    this.renderer?.setMultiSelection(this.selectedNodes, nextHoveredOid)
     this.renderer?.markDirty()
     this.scheduleRender()
   }
@@ -3262,6 +3305,48 @@ export class GnGraphCanvas extends LitElement {
     this.scheduleRender()
   }
 
+  /**
+   * O(1) node hit-test in graph coordinates by checking only the adjacent rows
+   * (`centerRow - 1 .. centerRow + 1`) in `sortedNodesByRow`.
+   */
+  private hitTestNodeAt(graphX: number, graphY: number): HitTestResult {
+    if (!this.layout || this.sortedNodesByRow.length === 0) {
+      return { type: 'none', distance: Infinity }
+    }
+
+    const column = this.getGraphColumn()
+    const originX = column ? graphLaneOriginX(column) : this.LEFT_PADDING
+    const graphEndX = originX + (this.layout.maxLane + 1) * this.LANE_WIDTH
+    const hitRadius = this.NODE_RADIUS + 6
+    const hitRadiusSq = hitRadius * hitRadius
+
+    const centerRow = Math.round((graphY - this.PADDING) / this.ROW_HEIGHT)
+    const minRow = Math.max(0, centerRow - 1)
+    const maxRow = Math.min(this.sortedNodesByRow.length - 1, centerRow + 1)
+
+    let closestNode: LayoutNode | undefined
+    let closestDistSq = Infinity
+
+    for (let r = minRow; r <= maxRow; r++) {
+      const node = this.sortedNodesByRow[r]
+      if (!node) continue
+      const nodeX = graphEndX - (node.lane + 1) * this.LANE_WIDTH + this.LANE_WIDTH / 2
+      const nodeY = this.PADDING + node.row * this.ROW_HEIGHT
+      const dx = graphX - nodeX
+      const dy = graphY - nodeY
+      const distSq = dx * dx + dy * dy
+      if (distSq <= hitRadiusSq && distSq < closestDistSq) {
+        closestNode = node
+        closestDistSq = distSq
+      }
+    }
+
+    if (closestNode) {
+      return { type: 'node', node: closestNode, distance: Math.sqrt(closestDistSq) }
+    }
+    return { type: 'none', distance: Infinity }
+  }
+
   private hitTest(e: MouseEvent): HitTestResult {
     const rect = this.canvasEl.getBoundingClientRect()
     const viewport = this.getViewport()
@@ -3271,13 +3356,13 @@ export class GnGraphCanvas extends LitElement {
     const graphX = screenX + viewport.scrollLeft
     const graphY = e.clientY - rect.top + viewport.scrollTop - this.HEADER_HEIGHT
 
-    // First check spatial index for node hits. Lanes scrolled out of the
-    // graph column are clipped, so a pointer outside the column can only
-    // be over a row, never over a (hidden) node or edge.
+    // First check direct O(1) node hit inside the graph column. Lanes scrolled
+    // out of the graph column are clipped, so a pointer outside the column can
+    // only be over a row, never over a (hidden) node.
     const column = this.getGraphColumn()
     const overLanes = column === null || isInsideGraphColumn(column, screenX)
-    if (this.spatialIndex && overLanes) {
-      const result = this.spatialIndex.hitTest(graphX, graphY)
+    if (overLanes) {
+      const result = this.hitTestNodeAt(graphX, graphY)
       if (result.type === 'node' && result.node) {
         return result
       }
@@ -3603,73 +3688,84 @@ export class GnGraphCanvas extends LitElement {
 
     // Size the export to the LOADED rows, not the virtual full-history
     // height — only loaded commits can be drawn, and sizing to the virtual
-    // total would produce a mostly-blank image on large repos
+    // total would produce a mostly-blank image on large repos.
+    // Cap physical dimensions to the safe GPU texture limit at dpr = 1 so
+    // large graphs don't trigger multi-hundred-MB spikes or null toBlob().
     const loadedHeight = this.layout.totalRows * this.ROW_HEIGHT + this.PADDING * 2
-    // Limit export size for very large graphs
-    const maxHeight = Math.min(loadedHeight + this.HEADER_HEIGHT + 40, 50000)
-    const width = Math.max(contentSize.width, this.containerEl?.clientWidth ?? 800)
+    const exportHeight = Math.min(loadedHeight + this.HEADER_HEIGHT + 40, MAX_EXPORT_CANVAS_DIM)
+    const exportWidth = Math.min(Math.max(contentSize.width, this.containerEl?.clientWidth ?? 800), MAX_EXPORT_CANVAS_DIM)
+    const exportDpr = 1
 
     // Create offscreen canvas
     const offscreen = document.createElement('canvas')
-    const dpr = window.devicePixelRatio || 1
-    offscreen.width = width * dpr
-    offscreen.height = maxHeight * dpr
+    offscreen.width = Math.round(exportWidth * exportDpr)
+    offscreen.height = Math.round(exportHeight * exportDpr)
 
-    // Create temporary renderer on offscreen canvas. Avatar fetching is
-    // disabled: the export renders synchronously once, so kicking off
-    // network loads would never paint into it.
-    const tempRenderer = new CanvasRenderer(
-      offscreen,
-      {
-        rowHeight: this.ROW_HEIGHT,
-        laneWidth: this.LANE_WIDTH,
-        nodeRadius: this.NODE_RADIUS,
-        lineWidth: 2,
-        showFps: false,
-        fetchAvatars: false,
-        refsColumnWidth: this.refsColumnWidth,
-        statsColumnWidth: this.statsColumnWidth,
-        graphColumnWidth: Math.max((this.layout.maxLane + 1) * this.LANE_WIDTH, this.graphColumnWidth ?? 0),
-        showAvatars: settingsStore.getState().showAvatars,
-        showHashColumn: this.showHashColumn,
-        showAuthorColumn: this.showAuthorColumn,
-        showDateColumn: this.showDateColumn,
-        scaleNodesByCommitSize: settingsStore.getState().showCommitSize,
-      },
-      getThemeFromCSS(),
-    )
+    const theme = this.renderer?.getTheme() ?? getThemeFromCSS()
+    let tempRenderer: CanvasRenderer | null = null
 
-    // Copy state to temp renderer so the export matches what is on screen
-    if (this.renderer) {
-      tempRenderer.setCommitStats(this.renderer.getCommitStats())
-      tempRenderer.setCommitSignatures(this.renderer.getCommitSignatures())
-      tempRenderer.setHighlightedCommits(this.matchedCommitOids)
-      tempRenderer.setMultiSelection(this.selectedNodes, null)
+    try {
+      // Create temporary renderer on offscreen canvas. Avatar fetching and DPR
+      // media-query watching are disabled: the export renders synchronously once.
+      tempRenderer = new CanvasRenderer(
+        offscreen,
+        {
+          rowHeight: this.ROW_HEIGHT,
+          laneWidth: this.LANE_WIDTH,
+          nodeRadius: this.NODE_RADIUS,
+          lineWidth: 2,
+          showFps: false,
+          fetchAvatars: false,
+          watchDpr: false,
+          dpr: exportDpr,
+          refsColumnWidth: this.refsColumnWidth,
+          statsColumnWidth: this.statsColumnWidth,
+          graphColumnWidth: Math.max((this.layout.maxLane + 1) * this.LANE_WIDTH, this.graphColumnWidth ?? 0),
+          showAvatars: settingsStore.getState().showAvatars,
+          showHashColumn: this.showHashColumn,
+          showAuthorColumn: this.showAuthorColumn,
+          showDateColumn: this.showDateColumn,
+          scaleNodesByCommitSize: settingsStore.getState().showCommitSize,
+        },
+        theme,
+      )
+
+      // Copy state to temp renderer so the export matches what is on screen
+      if (this.renderer) {
+        tempRenderer.setCommitStats(this.renderer.getCommitStats())
+        tempRenderer.setCommitSignatures(this.renderer.getCommitSignatures())
+        tempRenderer.setHighlightedCommits(this.matchedCommitOids)
+        tempRenderer.setMultiSelection(this.selectedNodes, null)
+      }
+
+      // Generate full render data (entire graph, no viewport clipping)
+      const fullViewport = {
+        scrollTop: 0,
+        scrollLeft: tempRenderer.getGraphColumnLayout(this.layout.maxLane, this.LEFT_PADDING).maxScrollLeft,
+        width: exportWidth,
+        height: exportHeight,
+      }
+      const renderData = this.virtualScroll.getRenderData(fullViewport)
+      tempRenderer.render(renderData)
+
+      // Convert to blob and download
+      const blob = await new Promise<Blob | null>(resolve => {
+        offscreen.toBlob(resolve, 'image/png')
+      })
+      if (blob) {
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `graph-${new Date().toISOString().slice(0, 10)}.png`
+        a.click()
+        URL.revokeObjectURL(url)
+      }
+    } finally {
+      tempRenderer?.destroy()
+      offscreen.width = 0
+      offscreen.height = 0
+      this.showExportMenu = false
     }
-
-    // Generate full render data (entire graph, no viewport clipping)
-    const fullViewport = {
-      scrollTop: 0,
-      scrollLeft: tempRenderer.getGraphColumnLayout(this.layout.maxLane, this.LEFT_PADDING).maxScrollLeft,
-      width,
-      height: maxHeight,
-    }
-    const renderData = this.virtualScroll.getRenderData(fullViewport)
-    tempRenderer.render(renderData)
-
-    // Convert to blob and download
-    offscreen.toBlob(blob => {
-      if (!blob) return
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `graph-${new Date().toISOString().slice(0, 10)}.png`
-      a.click()
-      URL.revokeObjectURL(url)
-      tempRenderer.destroy()
-    }, 'image/png')
-
-    this.showExportMenu = false
   }
 
   /**
@@ -3683,7 +3779,7 @@ export class GnGraphCanvas extends LitElement {
     // Loaded rows only — see exportAsImage
     const loadedHeight = this.layout.totalRows * this.ROW_HEIGHT + this.PADDING * 2
     const height = loadedHeight + this.HEADER_HEIGHT + 40
-    const theme = getThemeFromCSS()
+    const theme = this.renderer?.getTheme() ?? getThemeFromCSS()
 
     const svgParts: string[] = []
     svgParts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`)
@@ -3860,13 +3956,10 @@ export class GnGraphCanvas extends LitElement {
   private renderGraph(): void {
     if (!this.renderer || !this.virtualScroll || !this.layout) return
 
-    const startTime = performance.now()
-
     const viewport = this.getViewport()
     const renderData = this.virtualScroll.getRenderData(viewport)
 
     this.lastRenderData = renderData
-    this.visibleNodes = renderData.nodes.length
     this.renderMinimap()
 
     // Refresh the screen-reader mirror only when the visible window changed
@@ -3877,10 +3970,6 @@ export class GnGraphCanvas extends LitElement {
     }
 
     this.renderer.render(renderData)
-
-    const stats = this.renderer.getPerformanceStats()
-    this.fps = stats.fps
-    this.renderTimeMs = performance.now() - startTime
   }
 
   private renderBranchPanel() {
