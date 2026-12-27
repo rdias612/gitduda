@@ -283,46 +283,76 @@ pub(crate) fn compute_branch_diff(
     Ok((diff_str, files_reviewed))
 }
 
+static RE_REVIEW_API_KEY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(
+        r#"(?i)(api[_-]?key|apikey|secret[_-]?key)\s*[:=]\s*['"][A-Za-z0-9_\-]{16,}['"]"#,
+    )
+    .unwrap()
+});
+
+static RE_REVIEW_AUTH_TOKEN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(
+        r#"(?i)(token|access[_-]?token|auth[_-]?token)\s*[:=]\s*['"][A-Za-z0-9_\-.]{20,}['"]"#,
+    )
+    .unwrap()
+});
+
+static RE_CONFLICT_MARKER: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"^(?:<{7}|={7}|>{7})(?:\s|$)").unwrap());
+
+static RE_DEBUGGER_STMT: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"\bdebugger\s*;").unwrap());
+
+static RE_TODO_MACRO: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"\b(?:todo!|unimplemented!)\s*\(").unwrap());
+
+static RE_CONSOLE_DEBUG: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"\bconsole\.(?:log|debug)\s*\(").unwrap());
+
+static RE_HUNK_HEADER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@").unwrap()
+});
+
 /// Fast local regex scanner for secrets, debug leftovers, and conflict markers in a unified diff.
 pub(crate) fn scan_diff_local(diff: &str) -> Vec<AiReviewFinding> {
     let mut findings = Vec::new();
 
-    let secret_patterns: Vec<(regex::Regex, &str, &str, &str)> = vec![
+    let secret_patterns: [(&regex::Regex, &str, &str, &str); 5] = [
         (
-            regex::Regex::new(r"AKIA[0-9A-Z]{16}").unwrap(),
+            &crate::commands::ai::RE_AWS_ACCESS_KEY,
             "Hardcoded AWS Access Key",
             "Possible AWS Access Key ID detected in added code.",
             "Move the AWS key to environment variables or a secret manager and rotate the exposed key.",
         ),
         (
-            regex::Regex::new(r"-----BEGIN[A-Z ]*PRIVATE KEY-----").unwrap(),
+            &crate::commands::ai::RE_PRIVATE_KEY,
             "Private Key in Diff",
             "A PEM-encoded private key was added to the repository.",
             "Remove the private key from version control, add the file to .gitignore, and revoke/rotate the key.",
         ),
         (
-            regex::Regex::new(r#"(?i)(password|passwd|pwd)\s*[:=]\s*['"][^'"]{4,}['"]"#).unwrap(),
+            &crate::commands::ai::RE_HARDCODED_PASSWORD,
             "Hardcoded Password",
             "Possible hardcoded password literal detected in added code.",
             "Read the password from secure configuration or OS keyring instead of hardcoding it.",
         ),
         (
-            regex::Regex::new(r#"(?i)(api[_-]?key|apikey|secret[_-]?key)\s*[:=]\s*['"][A-Za-z0-9_\-]{16,}['"]"#).unwrap(),
+            &RE_REVIEW_API_KEY,
             "Hardcoded API Key",
             "Possible hardcoded API or secret key detected in added code.",
             "Store API keys in environment variables or secure credential storage.",
         ),
         (
-            regex::Regex::new(r#"(?i)(token|access[_-]?token|auth[_-]?token)\s*[:=]\s*['"][A-Za-z0-9_\-.]{20,}['"]"#).unwrap(),
+            &RE_REVIEW_AUTH_TOKEN,
             "Hardcoded Auth Token",
             "Possible hardcoded authentication token detected in added code.",
             "Retrieve tokens dynamically or from the system keychain.",
         ),
     ];
 
-    let debug_patterns: Vec<(regex::Regex, &str, &str, &str, &str, &str)> = vec![
+    let debug_patterns: [(&regex::Regex, &str, &str, &str, &str, &str); 4] = [
         (
-            regex::Regex::new(r"^(?:<{7}|={7}|>{7})(?:\s|$)").unwrap(),
+            &RE_CONFLICT_MARKER,
             "critical",
             "bug",
             "Unresolved Merge Conflict Marker",
@@ -330,7 +360,7 @@ pub(crate) fn scan_diff_local(diff: &str) -> Vec<AiReviewFinding> {
             "Resolve the merge conflict and remove the conflict markers before merging.",
         ),
         (
-            regex::Regex::new(r"\bdebugger\s*;").unwrap(),
+            &RE_DEBUGGER_STMT,
             "warning",
             "bug",
             "Leftover debugger Statement",
@@ -338,7 +368,7 @@ pub(crate) fn scan_diff_local(diff: &str) -> Vec<AiReviewFinding> {
             "Remove the `debugger;` statement before merging.",
         ),
         (
-            regex::Regex::new(r"\b(?:todo!|unimplemented!)\s*\(").unwrap(),
+            &RE_TODO_MACRO,
             "warning",
             "bug",
             "Unimplemented Panic Macro",
@@ -346,7 +376,7 @@ pub(crate) fn scan_diff_local(diff: &str) -> Vec<AiReviewFinding> {
             "Implement the missing logic or return a handled error instead of panicking.",
         ),
         (
-            regex::Regex::new(r"\bconsole\.(?:log|debug)\s*\(").unwrap(),
+            &RE_CONSOLE_DEBUG,
             "suggestion",
             "maintainability",
             "Leftover Console Debug Log",
@@ -354,8 +384,6 @@ pub(crate) fn scan_diff_local(diff: &str) -> Vec<AiReviewFinding> {
             "Remove temporary console logging or replace with the structured logger.",
         ),
     ];
-
-    let hunk_re = regex::Regex::new(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@").unwrap();
 
     let mut current_file = String::new();
     let mut current_new_line: Option<u32> = None;
@@ -369,7 +397,7 @@ pub(crate) fn scan_diff_local(diff: &str) -> Vec<AiReviewFinding> {
         if raw_line.starts_with("+++ ") || raw_line.starts_with("--- ") {
             continue;
         }
-        if let Some(caps) = hunk_re.captures(raw_line) {
+        if let Some(caps) = RE_HUNK_HEADER.captures(raw_line) {
             if let Some(m) = caps.get(1) {
                 current_new_line = m.as_str().parse::<u32>().ok();
             }
@@ -1153,20 +1181,22 @@ fn get_recent_head_context(repo_path: &Path) -> (String, Vec<String>) {
     (diff_text, files)
 }
 
+static RE_CI_FILE_PATH: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(
+        r"\b([A-Za-z0-9_./\-]+\.(?:rs|ts|tsx|js|jsx|py|go|java|cs|cpp|c|h|hpp|json|yml|yaml|toml|md|css|html))\b",
+    )
+    .unwrap()
+});
+
 /// Extract file paths and failing step hints heuristically from a CI log or summary.
 pub(crate) fn extract_ci_heuristics(
     log_text: &str,
     recent_files: &[String],
 ) -> (Option<String>, Vec<String>) {
-    let file_re = regex::Regex::new(
-        r"\b([A-Za-z0-9_./\-]+\.(?:rs|ts|tsx|js|jsx|py|go|java|cs|cpp|c|h|hpp|json|yml|yaml|toml|md|css|html))\b",
-    )
-    .unwrap();
-
     let mut files = Vec::new();
     let mut seen = HashSet::new();
 
-    for cap in file_re.captures_iter(log_text) {
+    for cap in RE_CI_FILE_PATH.captures_iter(log_text) {
         if let Some(m) = cap.get(1) {
             let candidate = m.as_str().trim_start_matches("./").to_string();
             if seen.insert(candidate.clone()) {

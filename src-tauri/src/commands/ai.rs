@@ -1083,60 +1083,72 @@ fn get_diff_stats(repo_path: &str, base_ref: &str, compare_ref: &str) -> Result<
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
+/// Shared secret detection regexes compiled once and reused across AI scanners.
+pub(crate) static RE_AWS_ACCESS_KEY: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"AKIA[0-9A-Z]{16}").unwrap());
+
+pub(crate) static RE_PRIVATE_KEY: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"-----BEGIN[A-Z ]*PRIVATE KEY-----").unwrap());
+
+pub(crate) static RE_HARDCODED_PASSWORD: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"(?i)(password|passwd|pwd)\s*[:=]\s*['"][^'"]{4,}['"]"#).unwrap()
+    });
+
+static RE_STAGED_API_KEY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(
+        r#"(?i)(api[_-]?key|apikey|secret[_-]?key)\s*[:=]\s*['"][A-Za-z0-9]{16,}['"]"#,
+    )
+    .unwrap()
+});
+
+static RE_STAGED_TOKEN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r#"(?i)(token)\s*[:=]\s*['"][A-Za-z0-9_\-.]{20,}['"]"#).unwrap()
+});
+
 /// Detect secrets in a diff using regex patterns (fast, no AI needed)
 pub(crate) fn detect_secrets(diff: &str) -> Vec<AnalysisFinding> {
     let mut findings = Vec::new();
 
-    let patterns: Vec<(&str, &str)> = vec![
-        (r"AKIA[0-9A-Z]{16}", "Possible AWS Access Key ID detected"),
+    let patterns: [(&regex::Regex, &str); 5] = [
+        (&RE_AWS_ACCESS_KEY, "Possible AWS Access Key ID detected"),
+        (&RE_PRIVATE_KEY, "Private key detected in diff"),
         (
-            r"-----BEGIN[A-Z ]*PRIVATE KEY-----",
-            "Private key detected in diff",
-        ),
-        (
-            r#"(?i)(password|passwd|pwd)\s*[:=]\s*['"][^'"]{4,}['"]"#,
+            &RE_HARDCODED_PASSWORD,
             "Possible hardcoded password detected",
         ),
-        (
-            r#"(?i)(api[_-]?key|apikey|secret[_-]?key)\s*[:=]\s*['"][A-Za-z0-9]{16,}['"]"#,
-            "Possible hardcoded API key detected",
-        ),
-        (
-            r#"(?i)(token)\s*[:=]\s*['"][A-Za-z0-9_\-.]{20,}['"]"#,
-            "Possible hardcoded token detected",
-        ),
+        (&RE_STAGED_API_KEY, "Possible hardcoded API key detected"),
+        (&RE_STAGED_TOKEN, "Possible hardcoded token detected"),
     ];
 
-    for (pattern, message) in patterns {
-        if let Ok(re) = regex::Regex::new(pattern) {
-            for mat in re.find_iter(diff) {
-                // Try to find the file path from the nearest diff header
-                let before = &diff[..mat.start()];
-                let file_path = before
-                    .rfind("\n+++ b/")
-                    .and_then(|pos| {
-                        let line_start = pos + 7; // skip "\n+++ b/"
+    for (re, message) in patterns {
+        for mat in re.find_iter(diff) {
+            // Try to find the file path from the nearest diff header
+            let before = &diff[..mat.start()];
+            let file_path = before
+                .rfind("\n+++ b/")
+                .and_then(|pos| {
+                    let line_start = pos + 7; // skip "\n+++ b/"
+                    before[line_start..]
+                        .find('\n')
+                        .map(|end| before[line_start..line_start + end].to_string())
+                })
+                .or_else(|| {
+                    before.rfind("\n+++ ").map(|pos| {
+                        let line_start = pos + 5;
                         before[line_start..]
                             .find('\n')
                             .map(|end| before[line_start..line_start + end].to_string())
+                            .unwrap_or_default()
                     })
-                    .or_else(|| {
-                        before.rfind("\n+++ ").map(|pos| {
-                            let line_start = pos + 5;
-                            before[line_start..]
-                                .find('\n')
-                                .map(|end| before[line_start..line_start + end].to_string())
-                                .unwrap_or_default()
-                        })
-                    });
-
-                findings.push(AnalysisFinding {
-                    category: FindingCategory::Secret,
-                    severity: Severity::Error,
-                    message: message.to_string(),
-                    file_path,
                 });
-            }
+
+            findings.push(AnalysisFinding {
+                category: FindingCategory::Secret,
+                severity: Severity::Error,
+                message: message.to_string(),
+                file_path,
+            });
         }
     }
 

@@ -486,6 +486,7 @@ const SKIP_COMMANDS = new Set([
   'refresh_search_index',
   'build_search_index',
   'drop_search_index',
+  'drop_walk_cache',
   // Cancelling a fetch/pull/push or a clone: the operation being cancelled
   // already has its row, and the cancel carries no repo path, so it used to
   // add a bare `cancel_operation` row to EVERY repository's panel per click.

@@ -1779,6 +1779,9 @@ export class AppShell extends LitElement {
       /* backend watcher already gone */
     })
     searchIndexService.drop(path)
+    gitService.dropWalkCache(path).catch(() => {
+      /* backend walk cache already dropped */
+    })
     // Without this the backend keeps fetching (and toasting about) the
     // closed repo forever
     this.stopAutoFetchLogged(path)

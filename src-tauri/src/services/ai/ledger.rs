@@ -8,16 +8,18 @@
 use super::config::AiTaskTier;
 use super::AiProviderType;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::VecDeque;
+use std::sync::LazyLock;
 
 /// Maximum number of AI activity entries retained in the ring buffer.
-pub const MAX_LEDGER_ENTRIES: usize = 200;
+pub const MAX_LEDGER_ENTRIES: usize = 50;
 
 /// Maximum character length for a stored prompt preview.
 pub const MAX_PROMPT_PREVIEW_CHARS: usize = 300;
 
 /// Maximum character length for stored full prompt/response payloads.
-pub const MAX_STORED_PAYLOAD_CHARS: usize = 32_000;
+pub const MAX_STORED_PAYLOAD_CHARS: usize = 4_096;
 
 /// A single recorded AI invocation in the privacy and activity ledger.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,29 +169,51 @@ impl AiLedger {
     }
 }
 
+static LEDGER_REDACT_PATTERNS: LazyLock<Vec<(regex::Regex, &'static str)>> = LazyLock::new(|| {
+    vec![
+        (
+            regex::Regex::new(r"(?i)bearer\s+[A-Za-z0-9_\-\.=]{8,}").unwrap(),
+            "Bearer [REDACTED]",
+        ),
+        (
+            regex::Regex::new(r"sk-[A-Za-z0-9_\-]{12,}").unwrap(),
+            "[REDACTED_KEY]",
+        ),
+        (
+            regex::Regex::new(r"gh[pousr]_[A-Za-z0-9_]{12,}").unwrap(),
+            "[REDACTED_TOKEN]",
+        ),
+        (
+            regex::Regex::new(r"AIza[A-Za-z0-9_\-]{12,}").unwrap(),
+            "[REDACTED_KEY]",
+        ),
+        (
+            regex::Regex::new(r"AKIA[0-9A-Z]{16}").unwrap(),
+            "[REDACTED_AWS_KEY]",
+        ),
+    ]
+});
+
 /// Truncate text safely at `max_chars` and redact obvious bearer tokens or API keys.
 pub fn redact_and_truncate(text: &str, max_chars: usize) -> String {
     let trimmed = text.trim();
-    let mut output: String = trimmed.chars().take(max_chars).collect();
-    if trimmed.chars().count() > max_chars {
-        output.push('…');
+    let mut chars = trimmed.chars();
+    let mut truncated: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        truncated.push('…');
     }
 
-    let patterns = [
-        (r"(?i)bearer\s+[A-Za-z0-9_\-\.=]{8,}", "Bearer [REDACTED]"),
-        (r"sk-[A-Za-z0-9_\-]{12,}", "[REDACTED_KEY]"),
-        (r"gh[pousr]_[A-Za-z0-9_]{12,}", "[REDACTED_TOKEN]"),
-        (r"AIza[A-Za-z0-9_\-]{12,}", "[REDACTED_KEY]"),
-        (r"AKIA[0-9A-Z]{16}", "[REDACTED_AWS_KEY]"),
-    ];
-
-    for (pattern, replacement) in patterns {
-        if let Ok(re) = regex::Regex::new(pattern) {
-            output = re.replace_all(&output, replacement).into_owned();
+    let mut out = Cow::Borrowed(truncated.as_str());
+    for (re, replacement) in LEDGER_REDACT_PATTERNS.iter() {
+        if let Cow::Owned(replaced) = re.replace_all(&out, *replacement) {
+            out = Cow::Owned(replaced);
         }
     }
 
-    output
+    match out {
+        Cow::Borrowed(_) => truncated,
+        Cow::Owned(s) => s,
+    }
 }
 
 /// Truncate a prompt to ~300 characters and redact obvious bearer tokens or API keys.
@@ -222,6 +246,9 @@ mod tests {
 
     #[test]
     fn test_ledger_ring_buffer_and_summary() {
+        assert_eq!(MAX_LEDGER_ENTRIES, 50);
+        assert_eq!(MAX_STORED_PAYLOAD_CHARS, 4_096);
+
         let mut ledger = AiLedger::new();
         assert_eq!(ledger.summary().total_calls, 0);
         assert_eq!(ledger.summary().local_percentage, 100.0);
@@ -292,5 +319,37 @@ mod tests {
             entry.response_text.as_deref(),
             Some("feat: add stuff with [REDACTED_KEY]")
         );
+    }
+
+    #[test]
+    fn test_ledger_truncates_payloads_to_4096_chars_utf8_safe() {
+        let mut ledger = AiLedger::new();
+        let long_prompt = "ã".repeat(MAX_STORED_PAYLOAD_CHARS + 500);
+        let long_response = "🚀".repeat(MAX_STORED_PAYLOAD_CHARS + 250);
+
+        let entry = ledger.record(NewAiLedgerEntry {
+            feature: "review".to_string(),
+            task_tier: AiTaskTier::FastText,
+            provider_type: AiProviderType::OpenAi,
+            model: "test-model".to_string(),
+            is_local: false,
+            prompt_bytes: long_prompt.len(),
+            response_bytes: long_response.len(),
+            duration_ms: 250,
+            success: true,
+            error_message: None,
+            prompt: long_prompt,
+            response: Some(long_response),
+        });
+
+        assert_eq!(
+            entry.prompt_text.chars().count(),
+            MAX_STORED_PAYLOAD_CHARS + 1
+        );
+        assert!(entry.prompt_text.ends_with('…'));
+
+        let response_text = entry.response_text.expect("response_text");
+        assert_eq!(response_text.chars().count(), MAX_STORED_PAYLOAD_CHARS + 1);
+        assert!(response_text.ends_with('…'));
     }
 }

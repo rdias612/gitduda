@@ -167,6 +167,13 @@ export async function getCommitTotal(repoPath: string): Promise<CommandResult<nu
   return invokeCommand<number>('get_commit_total', { path: repoPath })
 }
 
+/**
+ * Drop the backend commit walk cache for a repository (e.g., on tab close).
+ */
+export async function dropWalkCache(repoPath: string): Promise<CommandResult<void>> {
+  return invokeCommand<void>('drop_walk_cache', { path: repoPath })
+}
+
 export async function getCommit(repoPath: string, oid: string): Promise<CommandResult<Commit>> {
   return invokeCommand<Commit>('get_commit', { path: repoPath, oid })
 }

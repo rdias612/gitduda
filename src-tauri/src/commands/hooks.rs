@@ -17,7 +17,9 @@ use tauri::command;
 
 use crate::error::{GitdudaError, Result};
 
-const MAX_HOOK_EXECUTION_LOGS: usize = 100;
+const MAX_HOOK_EXECUTION_LOGS: usize = 50;
+const MAX_HOOK_LOG_OUTPUT_BYTES: usize = 16 * 1024;
+const HOOK_OUTPUT_TRUNCATION_MARKER: &str = "\n... (output truncated) ...\n";
 
 /// Recorded log entry for a single git hook execution
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -38,6 +40,48 @@ static NEXT_HOOK_LOG_ID: AtomicU64 = AtomicU64::new(1);
 
 fn hook_execution_logs() -> &'static Mutex<VecDeque<HookExecutionLog>> {
     HOOK_EXECUTION_LOGS.get_or_init(|| Mutex::new(VecDeque::with_capacity(MAX_HOOK_EXECUTION_LOGS)))
+}
+
+/// Truncate hook output to at most `max_bytes` bytes keeping both head and tail
+/// and respecting UTF-8 character boundaries.
+fn truncate_hook_output(output: &str, max_bytes: usize) -> String {
+    if output.len() <= max_bytes {
+        return output.to_string();
+    }
+
+    if max_bytes <= HOOK_OUTPUT_TRUNCATION_MARKER.len() {
+        let mut end = max_bytes;
+        while end > 0 && !output.is_char_boundary(end) {
+            end -= 1;
+        }
+        return output[..end].to_string();
+    }
+
+    let budget = max_bytes - HOOK_OUTPUT_TRUNCATION_MARKER.len();
+    let head_budget = budget / 2;
+    let tail_budget = budget - head_budget;
+
+    let mut head_end = head_budget.min(output.len());
+    while head_end > 0 && !output.is_char_boundary(head_end) {
+        head_end -= 1;
+    }
+
+    let mut tail_start = output.len().saturating_sub(tail_budget);
+    while tail_start < output.len() && !output.is_char_boundary(tail_start) {
+        tail_start += 1;
+    }
+
+    if head_end >= tail_start {
+        return output.to_string();
+    }
+
+    let mut truncated = String::with_capacity(
+        head_end + HOOK_OUTPUT_TRUNCATION_MARKER.len() + (output.len() - tail_start),
+    );
+    truncated.push_str(&output[..head_end]);
+    truncated.push_str(HOOK_OUTPUT_TRUNCATION_MARKER);
+    truncated.push_str(&output[tail_start..]);
+    truncated
 }
 
 fn trim_trailing_separators(path: &str) -> &str {
@@ -77,7 +121,7 @@ fn record_hook_execution(
         duration_ms,
         success,
         exit_code,
-        output,
+        output: truncate_hook_output(&output, MAX_HOOK_LOG_OUTPUT_BYTES),
     };
     let mut guard = hook_execution_logs()
         .lock()
@@ -1475,5 +1519,83 @@ mod tests {
 
         assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep me");
         assert!(!repo.path.join("created.txt").exists());
+    }
+
+    #[test]
+    fn test_truncate_hook_output_head_and_tail_utf8_safe() {
+        assert_eq!(
+            truncate_hook_output("short", MAX_HOOK_LOG_OUTPUT_BYTES),
+            "short"
+        );
+
+        let head_marker = "HEAD_START_MARKER\n";
+        let tail_marker = "\nTAIL_END_MARKER";
+        let middle = "é🎉".repeat(6_000); // ~36 KiB of multi-byte UTF-8
+        let full = format!("{head_marker}{middle}{tail_marker}");
+        assert!(full.len() > MAX_HOOK_LOG_OUTPUT_BYTES);
+
+        let truncated = truncate_hook_output(&full, MAX_HOOK_LOG_OUTPUT_BYTES);
+        assert!(
+            truncated.len() <= MAX_HOOK_LOG_OUTPUT_BYTES,
+            "truncated len {} exceeded {} bytes",
+            truncated.len(),
+            MAX_HOOK_LOG_OUTPUT_BYTES
+        );
+        assert!(truncated.starts_with(head_marker));
+        assert!(truncated.ends_with(tail_marker));
+        assert!(truncated.contains(HOOK_OUTPUT_TRUNCATION_MARKER));
+    }
+
+    #[tokio::test]
+    async fn test_hook_execution_logs_caps_at_50_entries_and_truncates_output() {
+        assert_eq!(MAX_HOOK_EXECUTION_LOGS, 50);
+
+        let unique_repo = format!(
+            "/tmp/gitduda-hook-log-cap-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+
+        let large_output = format!(
+            "BEGIN_HOOK\n{}\nEND_HOOK",
+            "x".repeat(MAX_HOOK_LOG_OUTPUT_BYTES * 2)
+        );
+
+        for i in 0..65 {
+            record_hook_execution(
+                unique_repo.clone(),
+                format!("pre-commit-{i}"),
+                10,
+                true,
+                Some(0),
+                if i == 64 {
+                    large_output.clone()
+                } else {
+                    format!("log-{i}")
+                },
+            );
+        }
+
+        let logs = get_hook_execution_logs(unique_repo.clone()).await.unwrap();
+        assert!(
+            logs.len() <= MAX_HOOK_EXECUTION_LOGS,
+            "expected at most {} entries, got {}",
+            MAX_HOOK_EXECUTION_LOGS,
+            logs.len()
+        );
+        assert!(!logs.is_empty());
+        // Newest entry must be first and its output must be truncated head+tail to <= 16 KiB.
+        assert_eq!(logs[0].hook_name, "pre-commit-64");
+        assert!(logs[0].output.len() <= MAX_HOOK_LOG_OUTPUT_BYTES);
+        assert!(logs[0].output.starts_with("BEGIN_HOOK\n"));
+        assert!(logs[0].output.ends_with("\nEND_HOOK"));
+        // Oldest entries beyond 50 must have been evicted.
+        assert!(!logs.iter().any(|l| l.hook_name == "pre-commit-0"));
+        assert!(!logs.iter().any(|l| l.hook_name == "pre-commit-14"));
+
+        // Clean up so global state stays tidy for other tests.
+        clear_hook_execution_logs(unique_repo).await.unwrap();
     }
 }

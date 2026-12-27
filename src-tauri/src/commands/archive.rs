@@ -1,11 +1,95 @@
 //! Archive command handlers
 //! Export repository snapshots as zip/tar archives
 
+use std::io::{BufReader, Read};
 use std::path::Path;
+use std::process::{Child, Stdio};
 use tauri::command;
 
 use crate::error::{GitdudaError, Result};
 use crate::utils::{create_command, reject_flag_like};
+
+/// Read buffer size for streaming `git archive --format=tar` stdout (~64 KiB).
+const ARCHIVE_STDOUT_BUF_BYTES: usize = 64 * 1024;
+
+/// Maximum number of stderr bytes retained from `git archive` while draining
+/// the pipe to EOF to prevent pipe-buffer deadlocks.
+const ARCHIVE_STDERR_MAX_BYTES: usize = 64 * 1024;
+
+/// Drain `reader` completely to EOF, retaining at most `max_bytes` in memory.
+fn drain_bounded<R: Read>(mut reader: R, max_bytes: usize) -> Vec<u8> {
+    let mut retained = Vec::new();
+    let mut chunk = [0u8; 8 * 1024];
+    loop {
+        match reader.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                if retained.len() < max_bytes {
+                    let remaining = max_bytes - retained.len();
+                    retained.extend_from_slice(&chunk[..n.min(remaining)]);
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    retained
+}
+
+/// Stream tar entries from a spawned `git archive --format=tar` child process,
+/// draining stderr concurrently on a helper thread with a 64 KiB memory cap.
+fn stream_archive_files(mut child: Child) -> Result<Vec<String>> {
+    let stdout = child.stdout.take().ok_or_else(|| {
+        GitdudaError::OperationFailed("Failed to capture git archive stdout".to_string())
+    })?;
+    let stderr = child.stderr.take();
+
+    // Drain stderr on a dedicated thread so a verbose/failing git process can
+    // never deadlock on a full stderr pipe while we stream stdout.
+    let stderr_handle = std::thread::spawn(move || {
+        stderr
+            .map(|pipe| drain_bounded(pipe, ARCHIVE_STDERR_MAX_BYTES))
+            .unwrap_or_default()
+    });
+
+    let read_result: Result<Vec<String>> = (|| {
+        let mut files = Vec::new();
+        let mut archive =
+            tar::Archive::new(BufReader::with_capacity(ARCHIVE_STDOUT_BUF_BYTES, stdout));
+        for entry in archive
+            .entries()
+            .map_err(|e| GitdudaError::OperationFailed(format!("Failed to read archive: {}", e)))?
+        {
+            let entry = entry.map_err(|e| {
+                GitdudaError::OperationFailed(format!("Failed to read archive entry: {}", e))
+            })?;
+            // Skip directory entries; report only files and symlinks.
+            if entry.header().entry_type().is_dir() {
+                continue;
+            }
+            let entry_path = entry.path().map_err(|e| {
+                GitdudaError::OperationFailed(format!("Invalid archive path: {}", e))
+            })?;
+            files.push(entry_path.to_string_lossy().to_string());
+        }
+        Ok(files)
+    })();
+
+    let status = child.wait().map_err(|e| {
+        GitdudaError::OperationFailed(format!("Failed to wait for git archive: {}", e))
+    })?;
+    let stderr_bytes = stderr_handle.join().unwrap_or_default();
+
+    if !status.success() {
+        let stderr_text = String::from_utf8_lossy(&stderr_bytes);
+        return Err(GitdudaError::OperationFailed(format!(
+            "git archive failed: {}",
+            stderr_text.trim()
+        )));
+    }
+
+    read_result
+}
 
 /// Map a user-supplied format string to the value understood by
 /// `git archive --format=<fmt>`. Returns an error for unsupported formats.
@@ -92,8 +176,9 @@ pub async fn create_archive(
 /// Get the list of files that would be included in the archive.
 ///
 /// The list is produced by asking `git archive` for a tar stream and reading
-/// the entry names, so it reflects the exact set of files the archive will
-/// contain — including the effect of `export-ignore` gitattributes.
+/// the entry names in streaming fashion (~64 KiB buffer), so it reflects the
+/// exact set of files the archive will contain — including the effect of
+/// `export-ignore` gitattributes — without buffering the entire tarball in RAM.
 #[command]
 pub async fn get_archive_files(path: String, tree_ref: Option<String>) -> Result<Vec<String>> {
     crate::utils::blocking_git(move || {
@@ -110,45 +195,21 @@ pub async fn get_archive_files(path: String, tree_ref: Option<String>) -> Result
 
         // A read: no `--output`, so `create_command` files it as the listing it
         // is and keeps it out of the Output panel.
-        let output = create_command("git")
+        let child = create_command("git")
             .current_dir(repo_path)
             .arg("archive")
             .arg("--format=tar")
             .arg("--")
             .arg(ref_str)
-            .output()
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
             .map_err(|e| {
                 GitdudaError::OperationFailed(format!("Failed to execute git archive: {}", e))
             })?;
 
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(GitdudaError::OperationFailed(format!(
-                "git archive failed: {}",
-                stderr.trim()
-            )));
-        }
-
-        let mut files = Vec::new();
-        let mut archive = tar::Archive::new(output.stdout.as_slice());
-        for entry in archive
-            .entries()
-            .map_err(|e| GitdudaError::OperationFailed(format!("Failed to read archive: {}", e)))?
-        {
-            let entry = entry.map_err(|e| {
-                GitdudaError::OperationFailed(format!("Failed to read archive entry: {}", e))
-            })?;
-            // Skip directory entries; report only files and symlinks.
-            if entry.header().entry_type().is_dir() {
-                continue;
-            }
-            let entry_path = entry.path().map_err(|e| {
-                GitdudaError::OperationFailed(format!("Invalid archive path: {}", e))
-            })?;
-            files.push(entry_path.to_string_lossy().to_string());
-        }
-
-        Ok(files)
+        stream_archive_files(child)
     })
     .await
 }
@@ -479,5 +540,70 @@ mod tests {
             files
         );
         assert!(files.iter().any(|f| f == "public.txt"));
+    }
+
+    #[test]
+    fn test_drain_bounded_caps_memory_and_drains_reader() {
+        let payload = vec![b'x'; ARCHIVE_STDERR_MAX_BYTES * 3 + 123];
+        let mut cursor = std::io::Cursor::new(payload.as_slice());
+        let retained = drain_bounded(&mut cursor, ARCHIVE_STDERR_MAX_BYTES);
+
+        assert_eq!(retained.len(), ARCHIVE_STDERR_MAX_BYTES);
+        // Reader must be drained all the way to EOF so pipes cannot block.
+        assert_eq!(cursor.position() as usize, payload.len());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_stream_archive_files_drains_large_stderr_and_surfaces_error() {
+        // Emit > 128 KiB on stderr (larger than OS pipe buffer and our 64 KiB cap)
+        // and exit non-zero; streaming must not deadlock and must cap retained stderr.
+        let child = std::process::Command::new("sh")
+            .arg("-c")
+            .arg("yes 'stderr-line-for-archive-test' | head -c 131072 >&2; exit 1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn sh");
+
+        let err = stream_archive_files(child).expect_err("non-zero exit must fail");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("git archive failed:"),
+            "unexpected error message: {}",
+            msg
+        );
+        assert!(
+            msg.contains("stderr-line-for-archive-test"),
+            "error should retain head of stderr"
+        );
+        assert!(
+            msg.len() <= ARCHIVE_STDERR_MAX_BYTES + 128,
+            "retained stderr should be bounded to ~64 KiB, got {} bytes",
+            msg.len()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_get_archive_files_streams_large_file_entries() {
+        let repo = TestRepo::with_initial_commit();
+        // Include a > 128 KiB file so the tar stream exceeds our 64 KiB BufReader
+        // buffer and verifies multi-chunk streaming across entries.
+        let big_content = "a".repeat(160 * 1024);
+        repo.create_commit(
+            "Add large and nested files",
+            &[
+                ("assets/big.txt", &big_content),
+                ("src/nested/mod.rs", "pub fn ok() {}"),
+            ],
+        );
+
+        let files = get_archive_files(repo.path_str(), None)
+            .await
+            .expect("stream archive files");
+        assert!(files.iter().any(|f| f == "README.md"));
+        assert!(files.iter().any(|f| f == "assets/big.txt"));
+        assert!(files.iter().any(|f| f == "src/nested/mod.rs"));
     }
 }

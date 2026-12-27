@@ -423,6 +423,7 @@ pub fn run() {
             commands::commit::get_commit_history,
             commands::commit::get_branch_history,
             commands::commit::get_commit_total,
+            commands::commit::drop_walk_cache,
             commands::commit::get_commit,
             commands::commit::create_commit,
             commands::commit::amend_commit,

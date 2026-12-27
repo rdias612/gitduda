@@ -78,12 +78,13 @@
 //! `merge.rs`, or a fourth escaping builder, has to be justified by editing
 //! the sentence that exempts it, not merely written.
 
+use std::borrow::Cow;
 use std::ffi::OsStr;
 use std::io;
 use std::ops::{Deref, DerefMut};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 use std::time::Instant;
 
 /// One executed `git` invocation, as the Output panel shows it.
@@ -123,6 +124,12 @@ pub fn set_git_command_log_sink(sink: impl Fn(GitCommandLog) + Send + Sync + 'st
 /// print megabytes; the panel only needs enough to be readable, and the event
 /// crosses the IPC boundary on every command.
 const MAX_OUTPUT_CHARS: usize = 8_000;
+
+/// Maximum raw byte prefix converted to UTF-8 and scanned for secrets before
+/// truncating to [`MAX_OUTPUT_CHARS`]. Even with 4-byte UTF-8 characters this
+/// leaves 4 KiB of headroom so secrets straddling the truncation boundary are
+/// still matched and redacted without ever decoding or scanning megabytes.
+const MAX_RAW_OUTPUT_BYTES: usize = MAX_OUTPUT_CHARS * 4 + 4_096;
 
 /// git subcommands whose runs are worth showing in the Output panel.
 ///
@@ -291,7 +298,7 @@ fn format_command_line(program: &str, args: &[String]) -> String {
     let mut parts = Vec::with_capacity(args.len() + 1);
     parts.push(program.to_string());
     for arg in args {
-        parts.push(quote_arg(&redact_secrets(arg)));
+        parts.push(quote_arg(&redact_secrets_cow(arg)));
     }
     parts.join(" ")
 }
@@ -304,63 +311,68 @@ fn format_command_line(program: &str, args: &[String]) -> String {
 /// logged. But a user's own remote URL can carry `user:token@host`, and git
 /// echoes remote URLs in its progress and error messages, so everything on its
 /// way to the panel is scrubbed.
-fn secret_patterns() -> &'static [(regex::Regex, &'static str)] {
-    static PATTERNS: OnceLock<Vec<(regex::Regex, &'static str)>> = OnceLock::new();
-    PATTERNS
-        .get_or_init(|| {
-            vec![
-                // Credentials embedded in a URL: https://user:token@host,
-                // ssh://user@host. The userinfo goes; the host stays so the
-                // line still says which remote it was.
-                (
-                    regex::Regex::new(r"(?i)\b([a-z][a-z0-9+.\-]*://)[^/\s@]+@").unwrap(),
-                    "${1}***@",
-                ),
-                // Provider tokens, by their documented prefixes.
-                (
-                    regex::Regex::new(r"\bgh[pousr]_[A-Za-z0-9]{16,}").unwrap(),
-                    "***",
-                ),
-                (
-                    regex::Regex::new(r"\bgithub_pat_[A-Za-z0-9_]{20,}").unwrap(),
-                    "***",
-                ),
-                (
-                    regex::Regex::new(r"\bglpat-[A-Za-z0-9_\-]{16,}").unwrap(),
-                    "***",
-                ),
-                (
-                    regex::Regex::new(r"\bxox[abprs]-[A-Za-z0-9\-]{10,}").unwrap(),
-                    "***",
-                ),
-                (regex::Regex::new(r"\bsk-[A-Za-z0-9_\-]{16,}").unwrap(), "***"),
-                (regex::Regex::new(r"\bAKIA[0-9A-Z]{16}\b").unwrap(), "***"),
-                // JSON Web Tokens (three base64url segments).
-                (
-                    regex::Regex::new(
-                        r"\bey[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}",
-                    )
-                    .unwrap(),
-                    "***",
-                ),
-                // `Bearer <token>` — matched BEFORE the named-secret rule
-                // below, which would otherwise consume the word `Bearer` as
-                // `Authorization`'s value and leave the token itself standing.
-                (
-                    regex::Regex::new(r"(?i)\bbearer\s+[A-Za-z0-9._\-+/=]{6,}").unwrap(),
-                    "Bearer ***",
-                ),
-                // Anything explicitly NAMED as a secret, whatever its shape.
-                (
-                    regex::Regex::new(
-                        r"(?i)\b(password|passwd|token|access[_\-]?token|api[_\-]?key|secret|authorization)([=:]\s*|\s+)\S+",
-                    )
-                    .unwrap(),
-                    "${1}=***",
-                ),
-            ]
-        })
-        .as_slice()
+static SECRET_PATTERNS: LazyLock<Vec<(regex::Regex, &'static str)>> = LazyLock::new(|| {
+    vec![
+        // Credentials embedded in a URL: https://user:token@host,
+        // ssh://user@host. The userinfo goes; the host stays so the
+        // line still says which remote it was.
+        (
+            regex::Regex::new(r"(?i)\b([a-z][a-z0-9+.\-]*://)[^/\s@]+@").unwrap(),
+            "${1}***@",
+        ),
+        // Provider tokens, by their documented prefixes.
+        (
+            regex::Regex::new(r"\bgh[pousr]_[A-Za-z0-9]{16,}").unwrap(),
+            "***",
+        ),
+        (
+            regex::Regex::new(r"\bgithub_pat_[A-Za-z0-9_]{20,}").unwrap(),
+            "***",
+        ),
+        (
+            regex::Regex::new(r"\bglpat-[A-Za-z0-9_\-]{16,}").unwrap(),
+            "***",
+        ),
+        (
+            regex::Regex::new(r"\bxox[abprs]-[A-Za-z0-9\-]{10,}").unwrap(),
+            "***",
+        ),
+        (regex::Regex::new(r"\bsk-[A-Za-z0-9_\-]{16,}").unwrap(), "***"),
+        (regex::Regex::new(r"\bAKIA[0-9A-Z]{16}\b").unwrap(), "***"),
+        // JSON Web Tokens (three base64url segments).
+        (
+            regex::Regex::new(
+                r"\bey[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}",
+            )
+            .unwrap(),
+            "***",
+        ),
+        // `Bearer <token>` — matched BEFORE the named-secret rule
+        // below, which would otherwise consume the word `Bearer` as
+        // `Authorization`'s value and leave the token itself standing.
+        (
+            regex::Regex::new(r"(?i)\bbearer\s+[A-Za-z0-9._\-+/=]{6,}").unwrap(),
+            "Bearer ***",
+        ),
+        // Anything explicitly NAMED as a secret, whatever its shape.
+        (
+            regex::Regex::new(
+                r"(?i)\b(password|passwd|token|access[_\-]?token|api[_\-]?key|secret|authorization)([=:]\s*|\s+)\S+",
+            )
+            .unwrap(),
+            "${1}=***",
+        ),
+    ]
+});
+
+fn redact_secrets_cow<'a>(text: &'a str) -> Cow<'a, str> {
+    let mut out = Cow::Borrowed(text);
+    for (pattern, replacement) in SECRET_PATTERNS.iter() {
+        if let Cow::Owned(replaced) = pattern.replace_all(&out, *replacement) {
+            out = Cow::Owned(replaced);
+        }
+    }
+    out
 }
 
 /// Replace anything that looks like a credential with `***`.
@@ -369,20 +381,57 @@ fn secret_patterns() -> &'static [(regex::Regex, &'static str)] {
 /// the backend, so a credentialed remote URL or a token echoed by git can
 /// never reach the Output panel.
 pub fn redact_secrets(text: &str) -> String {
-    let mut out = text.to_string();
-    for (pattern, replacement) in secret_patterns() {
-        out = pattern.replace_all(&out, *replacement).into_owned();
+    redact_secrets_cow(text).into_owned()
+}
+
+/// Slice a raw byte buffer to at most `MAX_RAW_OUTPUT_BYTES` before UTF-8
+/// conversion, avoiding full-buffer decoding for multi-megabyte subprocess
+/// outputs.
+fn bounded_utf8_lossy(bytes: &[u8]) -> Cow<'_, str> {
+    if bytes.len() <= MAX_RAW_OUTPUT_BYTES {
+        return String::from_utf8_lossy(bytes);
     }
-    out
+    // Back off at most 3 bytes if the cut lands inside a UTF-8 continuation
+    // sequence so we don't emit a trailing replacement character at the slice
+    // boundary.
+    let mut end = MAX_RAW_OUTPUT_BYTES;
+    while end > 0 && (bytes[end] & 0b1100_0000) == 0b1000_0000 && MAX_RAW_OUTPUT_BYTES - end < 4 {
+        end -= 1;
+    }
+    String::from_utf8_lossy(&bytes[..end])
+}
+
+/// Slice a `&str` to at most `MAX_RAW_OUTPUT_BYTES` bytes on a valid UTF-8
+/// character boundary.
+fn bounded_str_prefix(text: &str) -> &str {
+    if text.len() <= MAX_RAW_OUTPUT_BYTES {
+        return text;
+    }
+    let mut end = MAX_RAW_OUTPUT_BYTES;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
 }
 
 /// Trim captured output to something the panel can hold, keeping the head.
 fn truncate_output(text: &str) -> String {
-    if text.chars().count() <= MAX_OUTPUT_CHARS {
-        return text.to_string();
+    match text.char_indices().nth(MAX_OUTPUT_CHARS) {
+        Some((byte_idx, _)) => format!("{}\n… (output truncated)", &text[..byte_idx]),
+        None => text.to_string(),
     }
-    let kept: String = text.chars().take(MAX_OUTPUT_CHARS).collect();
-    format!("{}\n… (output truncated)", kept)
+}
+
+/// Prepare captured subprocess text for the Output panel: bound input bytes,
+/// redact secrets, and truncate to [`MAX_OUTPUT_CHARS`].
+fn format_log_output(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let bounded = bounded_str_prefix(trimmed);
+    let redacted = redact_secrets_cow(bounded);
+    truncate_output(&redacted)
 }
 
 /// A `Command` that reports its `git` runs to the Output panel.
@@ -488,7 +537,7 @@ impl GitCommand {
         ))
     }
 
-    fn report(&self, started: Instant, output: String, success: bool) {
+    fn report(&self, started: Instant, output: &str, success: bool) {
         let Some(sink) = LOG_SINK.get() else {
             return;
         };
@@ -497,8 +546,36 @@ impl GitCommand {
         };
         sink(GitCommandLog {
             command,
-            output: truncate_output(&redact_secrets(output.trim())),
+            output: format_log_output(output),
             success,
+            duration_ms: started.elapsed().as_millis() as u64,
+            repo_path,
+        });
+    }
+
+    fn report_output(&self, started: Instant, out: &Output) {
+        let Some(sink) = LOG_SINK.get() else {
+            return;
+        };
+        let Some((command, repo_path)) = self.loggable_command_line() else {
+            return;
+        };
+        // stderr first: git puts progress and the failure reason there,
+        // which is what a user opening the panel is looking for.
+        // Slice raw bytes BEFORE UTF-8 decoding so megabyte outputs (e.g.
+        // `git archive` or large fetches) never allocate full strings.
+        let stderr = bounded_utf8_lossy(&out.stderr);
+        let stdout = bounded_utf8_lossy(&out.stdout);
+        let combined: Cow<'_, str> = match (stderr.trim().is_empty(), stdout.trim().is_empty()) {
+            (true, true) => Cow::Borrowed(""),
+            (true, false) => stdout,
+            (false, true) => stderr,
+            (false, false) => Cow::Owned(format!("{}\n{}", stderr.trim_end(), stdout)),
+        };
+        sink(GitCommandLog {
+            command,
+            output: format_log_output(&combined),
+            success: out.status.success(),
             duration_ms: started.elapsed().as_millis() as u64,
             repo_path,
         });
@@ -509,20 +586,8 @@ impl GitCommand {
         let started = Instant::now();
         let result = self.inner.output();
         match &result {
-            Ok(out) => {
-                // stderr first: git puts progress and the failure reason there,
-                // which is what a user opening the panel is looking for.
-                let stderr = String::from_utf8_lossy(&out.stderr);
-                let stdout = String::from_utf8_lossy(&out.stdout);
-                let combined = match (stderr.trim().is_empty(), stdout.trim().is_empty()) {
-                    (true, true) => String::new(),
-                    (true, false) => stdout.to_string(),
-                    (false, true) => stderr.to_string(),
-                    (false, false) => format!("{}\n{}", stderr.trim_end(), stdout),
-                };
-                self.report(started, combined, out.status.success());
-            }
-            Err(e) => self.report(started, e.to_string(), false),
+            Ok(out) => self.report_output(started, out),
+            Err(e) => self.report(started, &e.to_string(), false),
         }
         result
     }
@@ -533,8 +598,8 @@ impl GitCommand {
         let started = Instant::now();
         let result = self.inner.status();
         match &result {
-            Ok(status) => self.report(started, String::new(), status.success()),
-            Err(e) => self.report(started, e.to_string(), false),
+            Ok(status) => self.report(started, "", status.success()),
+            Err(e) => self.report(started, &e.to_string(), false),
         }
         result
     }
@@ -556,15 +621,7 @@ impl GitCommand {
     /// appear. Both call it on success AND on a non-zero exit, never on
     /// cancel/timeout.
     pub fn report_run(&self, started: Instant, output: &Output) {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let combined = match (stderr.trim().is_empty(), stdout.trim().is_empty()) {
-            (true, true) => String::new(),
-            (true, false) => stdout.to_string(),
-            (false, true) => stderr.to_string(),
-            (false, false) => format!("{}\n{}", stderr.trim_end(), stdout),
-        };
-        self.report(started, combined, output.status.success());
+        self.report_output(started, output);
     }
 }
 
@@ -2177,6 +2234,70 @@ mod tests {
         assert!(truncated.len() < long.len());
         assert!(truncated.ends_with("(output truncated)"));
         assert_eq!(truncate_output("short"), "short");
+    }
+
+    #[test]
+    fn test_redact_secrets_cow_borrows_when_clean_and_redacts_over_1mib() {
+        let clean = "a".repeat(1024 * 1024 + 1024);
+        let cow = redact_secrets_cow(&clean);
+        assert!(
+            matches!(cow, Cow::Borrowed(_)),
+            "clean text should not allocate a new String"
+        );
+
+        let mut with_secret = String::with_capacity(1024 * 1024 + 128);
+        with_secret.push_str("remote: https://user:ghp_abcdefghijklmnopqrst@github.com/o/r.git\n");
+        with_secret.push_str(&"x".repeat(1024 * 1024));
+
+        let redacted = redact_secrets(&with_secret);
+        assert!(!redacted.contains("ghp_abcdefghijklmnopqrst"));
+        assert!(redacted.contains("https://***@github.com/o/r.git"));
+
+        let formatted = format_log_output(&with_secret);
+        assert!(!formatted.contains("ghp_abcdefghijklmnopqrst"));
+        assert!(formatted.contains("https://***@github.com/o/r.git"));
+        assert!(formatted.ends_with("(output truncated)"));
+        assert!(formatted.chars().count() <= MAX_OUTPUT_CHARS + 32);
+    }
+
+    #[test]
+    fn test_report_run_caps_and_redacts_over_1mib_output() {
+        test_sink::install();
+        let unique_repo = format!(
+            "/tmp/gitduda-report-run-1mib-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let mut cmd = create_command("git");
+        cmd.args(["-C", &unique_repo, "fetch", "origin"]);
+
+        let mut stderr = Vec::with_capacity(1024 * 1024 + 128);
+        stderr.extend_from_slice(b"fatal: Bearer supersecret_token_123456\n");
+        stderr.resize(1024 * 1024 + 128, b'z');
+
+        let status = std::process::Command::new("git")
+            .arg("--version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .expect("git --version status");
+        let output = Output {
+            status,
+            stdout: vec![b'y'; 1024 * 1024],
+            stderr,
+        };
+
+        cmd.report_run(Instant::now(), &output);
+
+        let reported = test_sink::recorded_for(&unique_repo);
+        assert_eq!(reported.len(), 1);
+        let entry = &reported[0];
+        assert!(!entry.output.contains("supersecret_token_123456"));
+        assert!(entry.output.contains("Bearer ***"));
+        assert!(entry.output.ends_with("(output truncated)"));
+        assert!(entry.output.chars().count() <= MAX_OUTPUT_CHARS + 32);
     }
 
     /// The wrapper must still behave like a Command: run the process and hand

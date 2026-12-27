@@ -52,6 +52,8 @@ impl WalkCache {
 }
 
 const WALK_CACHE_MAX_ENTRIES: usize = 8;
+/// Soft global budget for cached OIDs across all repositories (~10 MiB at 20 bytes/Oid).
+const WALK_CACHE_MAX_TOTAL_OIDS: usize = 500_000;
 const MAX_INSPECTED_COMMITS: usize = 25_000;
 
 type WalkCacheKey = (String, bool); // repository path and whether the walk is scoped to HEAD
@@ -59,6 +61,27 @@ type WalkCacheKey = (String, bool); // repository path and whether the walk is s
 fn walk_cache() -> &'static Mutex<HashMap<WalkCacheKey, WalkCache>> {
     static CACHE: OnceLock<Mutex<HashMap<WalkCacheKey, WalkCache>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn normalize_cache_repo_path(path: &str) -> &str {
+    path.trim_end_matches(['/', '\\'])
+}
+
+/// Remove all cached commit walks (repository-wide and branch-scoped) for `repo_path`.
+pub fn evict_walk_cache(repo_path: &str) {
+    let target = normalize_cache_repo_path(repo_path);
+    let mut cache = walk_cache().lock().unwrap_or_else(|e| e.into_inner());
+    cache.retain(|(cached_path, _), _| normalize_cache_repo_path(cached_path) != target);
+    if cache.is_empty() {
+        cache.shrink_to_fit();
+    }
+}
+
+/// Drop cached commit walks for a repository (e.g., when its tab is closed).
+#[command]
+pub async fn drop_walk_cache(path: String) -> Result<()> {
+    evict_walk_cache(&path);
+    Ok(())
 }
 
 /// One consistent snapshot of the repository's ref state: the fingerprint
@@ -138,7 +161,8 @@ fn cached_walk_page(
     for tip in &tips {
         let _ = revwalk.push(*tip);
     }
-    let oids = revwalk.flatten().collect();
+    let mut oids: Vec<git2::Oid> = revwalk.flatten().collect();
+    oids.shrink_to_fit();
 
     // Compare reachability, which still identifies the exact outgoing commits
     // if upstream diverged or a merge brought in commits from another lane.
@@ -155,6 +179,8 @@ fn cached_walk_page(
             unpushed = outgoing.collect::<std::result::Result<_, _>>()?;
         }
     }
+    unpushed.shrink_to_fit();
+
     let entry = WalkCache {
         fingerprint,
         oids,
@@ -164,20 +190,52 @@ fn cached_walk_page(
     let page = entry.page(skip, limit);
 
     let mut cache = walk_cache().lock().unwrap_or_else(|e| e.into_inner());
-    if cache.len() >= WALK_CACHE_MAX_ENTRIES && !cache.contains_key(&key) {
+    insert_walk_cache_entry(
+        &mut cache,
+        key,
+        entry,
+        WALK_CACHE_MAX_ENTRIES,
+        WALK_CACHE_MAX_TOTAL_OIDS,
+    );
+
+    Ok(page)
+}
+
+fn insert_walk_cache_entry(
+    cache: &mut HashMap<WalkCacheKey, WalkCache>,
+    key: WalkCacheKey,
+    entry: WalkCache,
+    max_entries: usize,
+    max_total_oids: usize,
+) {
+    // Replace any existing entry for this key first so its OIDs aren't double-counted.
+    cache.remove(&key);
+
+    let new_oids = entry.oids.len().saturating_add(entry.unpushed.len());
+    let mut total_oids: usize = cache
+        .values()
+        .map(|e| e.oids.len().saturating_add(e.unpushed.len()))
+        .sum();
+
+    while !cache.is_empty()
+        && (cache.len() >= max_entries || total_oids.saturating_add(new_oids) > max_total_oids)
+    {
         // Evict the least-recently-used entry (HashMap iteration order is
         // arbitrary, so recency is tracked explicitly)
-        if let Some(lru_key) = cache
+        let Some(lru_key) = cache
             .iter()
             .min_by_key(|(_, entry)| entry.last_used)
             .map(|(key, _)| key.clone())
-        {
-            cache.remove(&lru_key);
+        else {
+            break;
+        };
+        if let Some(evicted) = cache.remove(&lru_key) {
+            total_oids = total_oids
+                .saturating_sub(evicted.oids.len().saturating_add(evicted.unpushed.len()));
         }
     }
-    cache.insert(key, entry);
 
-    Ok(page)
+    cache.insert(key, entry);
 }
 
 /// Get commit history
@@ -634,4 +692,112 @@ pub async fn get_file_history(
         Ok(entries)
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_utils::TestRepo;
+    use std::time::{Duration, Instant};
+
+    fn synthetic_entry(oid_count: usize, age_secs: u64) -> WalkCache {
+        let mut oids = Vec::with_capacity(oid_count);
+        for i in 0..oid_count {
+            let mut bytes = [0u8; 20];
+            bytes[..8].copy_from_slice(&(i as u64).to_be_bytes());
+            oids.push(git2::Oid::from_bytes(&bytes).unwrap());
+        }
+        oids.shrink_to_fit();
+        WalkCache {
+            fingerprint: oid_count as u64,
+            oids,
+            unpushed: HashSet::new(),
+            last_used: Instant::now() - Duration::from_secs(age_secs),
+        }
+    }
+
+    #[tokio::test]
+    async fn test_drop_walk_cache_evicts_target_repo_only() {
+        let repo_a = TestRepo::with_initial_commit();
+        let repo_b = TestRepo::with_initial_commit();
+
+        // Populate both Repository-scoped and Branch-scoped cache entries for both repos.
+        let _ = get_commit_history(repo_a.path_str(), None, Some(10), Some(0), Some(true))
+            .await
+            .unwrap();
+        let _ = get_branch_history(repo_a.path_str(), 10, None)
+            .await
+            .unwrap();
+        let _ = get_commit_history(repo_b.path_str(), None, Some(10), Some(0), Some(true))
+            .await
+            .unwrap();
+
+        {
+            let cache = walk_cache().lock().unwrap_or_else(|e| e.into_inner());
+            assert!(cache.contains_key(&(repo_a.path_str(), false)));
+            assert!(cache.contains_key(&(repo_a.path_str(), true)));
+            assert!(cache.contains_key(&(repo_b.path_str(), false)));
+        }
+
+        // Drop with a trailing slash to verify path normalization.
+        drop_walk_cache(format!("{}/", repo_a.path_str()))
+            .await
+            .unwrap();
+
+        {
+            let cache = walk_cache().lock().unwrap_or_else(|e| e.into_inner());
+            assert!(!cache.contains_key(&(repo_a.path_str(), false)));
+            assert!(!cache.contains_key(&(repo_a.path_str(), true)));
+            assert!(cache.contains_key(&(repo_b.path_str(), false)));
+        }
+
+        drop_walk_cache(repo_b.path_str()).await.unwrap();
+    }
+
+    #[test]
+    fn test_walk_cache_evicts_lru_by_entry_count_and_oid_budget() {
+        let mut cache = HashMap::new();
+
+        // Insert 2 entries totaling 150 OIDs with a budget of 200 OIDs.
+        insert_walk_cache_entry(
+            &mut cache,
+            ("/repo/oldest".to_string(), false),
+            synthetic_entry(80, 30),
+            8,
+            200,
+        );
+        insert_walk_cache_entry(
+            &mut cache,
+            ("/repo/middle".to_string(), false),
+            synthetic_entry(70, 20),
+            8,
+            200,
+        );
+        assert_eq!(cache.len(), 2);
+
+        // Inserting 100 more OIDs exceeds the 200-OID budget, so the LRU entry ("oldest") is evicted.
+        insert_walk_cache_entry(
+            &mut cache,
+            ("/repo/newest".to_string(), false),
+            synthetic_entry(100, 5),
+            8,
+            200,
+        );
+        assert!(!cache.contains_key(&("/repo/oldest".to_string(), false)));
+        assert!(cache.contains_key(&("/repo/middle".to_string(), false)));
+        assert!(cache.contains_key(&("/repo/newest".to_string(), false)));
+
+        // Entry-count cap (max_entries = 2) evicts the next LRU ("middle").
+        insert_walk_cache_entry(
+            &mut cache,
+            ("/repo/extra".to_string(), false),
+            synthetic_entry(10, 1),
+            2,
+            200,
+        );
+        assert_eq!(cache.len(), 2);
+        assert!(!cache.contains_key(&("/repo/middle".to_string(), false)));
+        assert!(cache.contains_key(&("/repo/newest".to_string(), false)));
+        assert!(cache.contains_key(&("/repo/extra".to_string(), false)));
+    }
 }
