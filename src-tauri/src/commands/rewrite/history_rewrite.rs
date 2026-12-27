@@ -26,7 +26,11 @@ pub struct DropCommitResult {
 /// * `commit_oid` - The OID of the commit to drop
 #[command]
 pub async fn drop_commit(path: String, commit_oid: String) -> Result<DropCommitResult> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || drop_commit_sync(&path, &commit_oid)).await
+}
+
+fn drop_commit_sync(path: &str, commit_oid: &str) -> Result<DropCommitResult> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     // Check for existing operations in progress
     if repo.state() != git2::RepositoryState::Clean {
@@ -50,12 +54,12 @@ pub async fn drop_commit(path: String, commit_oid: String) -> Result<DropCommitR
     }
 
     // Parse the commit OID
-    let target_oid = git2::Oid::from_str(&commit_oid)
-        .map_err(|_| GitdudaError::CommitNotFound(commit_oid.clone()))?;
+    let target_oid = git2::Oid::from_str(commit_oid)
+        .map_err(|_| GitdudaError::CommitNotFound(commit_oid.to_string()))?;
 
     let target_commit = repo
         .find_commit(target_oid)
-        .map_err(|_| GitdudaError::CommitNotFound(commit_oid.clone()))?;
+        .map_err(|_| GitdudaError::CommitNotFound(commit_oid.to_string()))?;
 
     let dropped_message = target_commit
         .message()
@@ -248,7 +252,16 @@ pub async fn reorder_commits(
     base_commit: String,
     commit_order: Vec<String>,
 ) -> Result<ReorderResult> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || reorder_commits_sync(&path, &base_commit, &commit_order))
+        .await
+}
+
+fn reorder_commits_sync(
+    path: &str,
+    base_commit: &str,
+    commit_order: &[String],
+) -> Result<ReorderResult> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     // Check for existing operations in progress
     if repo.state() != git2::RepositoryState::Clean {
@@ -278,15 +291,15 @@ pub async fn reorder_commits(
     }
 
     // Parse the base commit
-    let base_oid = git2::Oid::from_str(&base_commit)
-        .map_err(|_| GitdudaError::CommitNotFound(base_commit.clone()))?;
+    let base_oid = git2::Oid::from_str(base_commit)
+        .map_err(|_| GitdudaError::CommitNotFound(base_commit.to_string()))?;
     let _base = repo
         .find_commit(base_oid)
-        .map_err(|_| GitdudaError::CommitNotFound(base_commit.clone()))?;
+        .map_err(|_| GitdudaError::CommitNotFound(base_commit.to_string()))?;
 
     // Parse and validate all commit OIDs in the new order
     let mut commits_in_order = Vec::new();
-    for oid_str in &commit_order {
+    for oid_str in commit_order {
         let oid = git2::Oid::from_str(oid_str)
             .map_err(|_| GitdudaError::CommitNotFound(oid_str.clone()))?;
         let commit = repo

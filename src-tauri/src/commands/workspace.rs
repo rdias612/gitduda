@@ -84,10 +84,15 @@ fn run_workspace_grep(
         .stderr
         .take()
         .ok_or_else(|| "Failed to capture git grep errors".to_string())?;
+    const MAX_GREP_STDERR_BYTES: u64 = 64 * 1024;
     let stderr_reader = std::thread::spawn(move || {
         let mut stderr = stderr;
         let mut bytes = Vec::new();
-        let _ = stderr.read_to_end(&mut bytes);
+        let _ = stderr
+            .by_ref()
+            .take(MAX_GREP_STDERR_BYTES)
+            .read_to_end(&mut bytes);
+        let _ = std::io::copy(&mut stderr, &mut std::io::sink());
         bytes
     });
 
@@ -387,6 +392,10 @@ pub async fn update_workspace_last_opened(workspace_id: String) -> Result<()> {
 pub async fn validate_workspace_repositories(
     workspace_id: String,
 ) -> Result<Vec<WorkspaceRepoStatus>> {
+    crate::utils::blocking_git(move || validate_workspace_repositories_sync(&workspace_id)).await
+}
+
+fn validate_workspace_repositories_sync(workspace_id: &str) -> Result<Vec<WorkspaceRepoStatus>> {
     let config = load_workspaces_config()?;
 
     let workspace = config
@@ -473,21 +482,24 @@ pub async fn search_workspace(
     file_pattern: Option<String>,
     max_results: Option<u32>,
 ) -> Result<WorkspaceSearchResponse> {
-    let config = load_workspaces_config()?;
-    let workspace = config
-        .workspaces
-        .iter()
-        .find(|w| w.id == workspace_id)
-        .ok_or_else(|| GitdudaError::OperationFailed("Workspace not found".to_string()))?;
+    crate::utils::blocking_git(move || {
+        let config = load_workspaces_config()?;
+        let workspace = config
+            .workspaces
+            .iter()
+            .find(|w| w.id == workspace_id)
+            .ok_or_else(|| GitdudaError::OperationFailed("Workspace not found".to_string()))?;
 
-    Ok(search_repositories(
-        &workspace.repositories,
-        &query,
-        case_sensitive.unwrap_or(false),
-        regex.unwrap_or(false),
-        file_pattern.as_deref(),
-        max_results.unwrap_or(500),
-    ))
+        Ok(search_repositories(
+            &workspace.repositories,
+            &query,
+            case_sensitive.unwrap_or(false),
+            regex.unwrap_or(false),
+            file_pattern.as_deref(),
+            max_results.unwrap_or(500),
+        ))
+    })
+    .await
 }
 
 /// Export a workspace configuration as a JSON string

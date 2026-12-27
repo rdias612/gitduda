@@ -59,7 +59,11 @@ pub struct RebaseCommit {
 /// so the count is handed to the UI to say so instead.
 #[command]
 pub async fn rebase(path: String, onto: String) -> Result<usize> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || rebase_sync(&path, &onto)).await
+}
+
+fn rebase_sync(path: &str, onto: &str) -> Result<usize> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     // Like canonical `git rebase`, refuse up front if another operation is in
     // progress or the working tree is dirty, instead of starting the rebase
@@ -100,13 +104,13 @@ pub async fn rebase(path: String, onto: String) -> Result<usize> {
     // repository state is created, so a refusal leaves nothing behind. git
     // passes <upstream> [<branch>]; the single-argument form is the
     // current-branch invocation.
-    crate::commands::hooks::run_hook_blocking(&repo, "pre-rebase", &[&onto], None)?;
+    crate::commands::hooks::run_hook_blocking(&repo, "pre-rebase", &[onto], None)?;
 
     // Find the onto commit
     let onto_ref = repo
         .find_reference(&format!("refs/heads/{}", onto))
         .or_else(|_| repo.find_reference(&format!("refs/remotes/{}", onto)))
-        .or_else(|_| repo.find_reference(&onto))?;
+        .or_else(|_| repo.find_reference(onto))?;
 
     let onto_commit = repo.reference_to_annotated_commit(&onto_ref)?;
     let head = repo.head()?;
@@ -285,7 +289,11 @@ pub(super) fn take_skipped(repo: &git2::Repository) -> usize {
 /// anywhere the user can see.
 #[command]
 pub async fn continue_rebase(path: String) -> Result<usize> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || continue_rebase_sync(&path)).await
+}
+
+fn continue_rebase_sync(path: &str) -> Result<usize> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     // Interactive rebases are driven by the git CLI (`git rebase -i`, see
     // execute_interactive_rebase) and leave a git-rebase-todo file. Those
@@ -294,7 +302,7 @@ pub async fn continue_rebase(path: String) -> Result<usize> {
     // Rebases started through libgit2 (the `rebase` command) have no todo
     // file and are continued through libgit2 below.
     if repo.path().join("rebase-merge/git-rebase-todo").exists() {
-        return continue_rebase_cli(&path);
+        return continue_rebase_cli(path);
     }
 
     let signature = repo.signature()?;
@@ -636,7 +644,11 @@ fn continue_rebase_cli(path: &str) -> Result<usize> {
 /// Abort an in-progress rebase
 #[command]
 pub async fn abort_rebase(path: String) -> Result<()> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || abort_rebase_sync(&path)).await
+}
+
+fn abort_rebase_sync(path: &str) -> Result<()> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     // Same CLI branch continue_rebase has. libgit2 refuses to open an
     // interactive rebase at all — rebase.c returns "interactive rebase is not
@@ -649,7 +661,7 @@ pub async fn abort_rebase(path: String) -> Result<()> {
     // modal with no working exit, and reset is refused mid-rebase too.
     if repo.path().join("rebase-merge/git-rebase-todo").exists() {
         let output = create_command("git")
-            .current_dir(&path)
+            .current_dir(path)
             // As continue_rebase_cli: no editor is reachable from a GUI child
             // process, and the C locale keeps any error matching meaningful.
             .env("GIT_EDITOR", "true")
@@ -686,22 +698,29 @@ pub async fn abort_rebase(path: String) -> Result<()> {
 /// get_rebase_commits.
 #[command]
 pub async fn is_ancestor_of_head(path: String, oid: String) -> Result<bool> {
-    let repo = git2::Repository::open(Path::new(&path))?;
-    let target = repo.revparse_single(&oid)?.peel_to_commit()?.id();
-    let head = repo
-        .head()?
-        .target()
-        .ok_or(GitdudaError::InvalidReference)?;
-    if head == target {
-        return Ok(true);
-    }
-    Ok(repo.graph_descendant_of(head, target)?)
+    crate::utils::blocking_git(move || {
+        let repo = git2::Repository::open(Path::new(&path))?;
+        let target = repo.revparse_single(&oid)?.peel_to_commit()?.id();
+        let head = repo
+            .head()?
+            .target()
+            .ok_or(GitdudaError::InvalidReference)?;
+        if head == target {
+            return Ok(true);
+        }
+        Ok(repo.graph_descendant_of(head, target)?)
+    })
+    .await
 }
 
 /// Get commits between HEAD and a target ref for interactive rebase
 #[command]
 pub async fn get_rebase_commits(path: String, onto: String) -> Result<RebasePlan> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || get_rebase_commits_sync(&path, &onto)).await
+}
+
+fn get_rebase_commits_sync(path: &str, onto: &str) -> Result<RebasePlan> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     // Find the onto commit.
     //
@@ -717,13 +736,13 @@ pub async fn get_rebase_commits(path: String, onto: String) -> Result<RebasePlan
     let onto_oid = match repo
         .find_reference(&format!("refs/heads/{}", onto))
         .or_else(|_| repo.find_reference(&format!("refs/remotes/{}", onto)))
-        .or_else(|_| repo.find_reference(&onto))
+        .or_else(|_| repo.find_reference(onto))
     {
         Ok(r) => r
             .peel_to_commit()
             .map_err(|_| GitdudaError::InvalidReference)?
             .id(),
-        Err(_) => repo.revparse_single(&onto)?.peel_to_commit()?.id(),
+        Err(_) => repo.revparse_single(onto)?.peel_to_commit()?.id(),
     };
 
     let head_oid = repo
@@ -782,11 +801,19 @@ pub async fn execute_interactive_rebase(
     onto: String,
     todo: String,
 ) -> Result<InteractiveRebaseOutcome> {
+    crate::utils::blocking_git(move || execute_interactive_rebase_sync(&path, &onto, &todo)).await
+}
+
+fn execute_interactive_rebase_sync(
+    path: &str,
+    onto: &str,
+    todo: &str,
+) -> Result<InteractiveRebaseOutcome> {
     // `onto` is forwarded to `git rebase -i` as a bare positional argument, so
     // a ref named `--exec=<command>` would become a flag. cli_safety states the
     // rule and 24 call sites apply it by hand; this was the destructive
     // CLI-invoking command never added to that list.
-    crate::utils::reject_flag_like(&onto, "Rebase target")?;
+    crate::utils::reject_flag_like(onto, "Rebase target")?;
 
     // A unique name per call, like apply_patch_to_index. The fixed
     // /tmp/gitduda-rebase-todo it replaces meant two rebases running at
@@ -806,7 +833,7 @@ pub async fn execute_interactive_rebase(
 
     // Run git rebase -i with our custom editor
     let output = create_command("git")
-        .current_dir(&path)
+        .current_dir(path)
         .env("GIT_SEQUENCE_EDITOR", sequence_editor)
         // GIT_SEQUENCE_EDITOR only supplies the todo list. A `squash` (or
         // `reword`) line then opens GIT_EDITOR for the combined message, and
@@ -824,7 +851,7 @@ pub async fn execute_interactive_rebase(
         // matches English stderr, so a localized git would report a conflict as
         // a generic failure and skip the conflict-resolution route entirely.
         .env("LC_ALL", "C")
-        .args(["rebase", "-i", &onto])
+        .args(["rebase", "-i", onto])
         .output()
         .map_err(|e| GitdudaError::OperationFailed(e.to_string()))?;
 
@@ -846,7 +873,7 @@ pub async fn execute_interactive_rebase(
     // worktrees: there `<wt>/.git` is a gitdir-POINTER FILE and the rebase
     // state lives under `<main>/.git/worktrees/<name>/`, so joining ".git/..."
     // onto the working-tree root can never match and `paused` was always false.
-    let git_dir = git2::Repository::open(Path::new(&path))?
+    let git_dir = git2::Repository::open(Path::new(path))?
         .path()
         .to_path_buf();
     let paused = git_dir.join("rebase-merge").exists() || git_dir.join("rebase-apply").exists();

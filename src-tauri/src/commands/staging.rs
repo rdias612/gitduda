@@ -13,9 +13,11 @@ use crate::models::{
 };
 use crate::utils::create_command;
 
-/// Get repository status
-#[command]
-pub async fn get_status(path: String) -> Result<Vec<StatusEntry>> {
+/// Collect the repository's status entries. With `with_stats`, also fills the
+/// per-entry `additions`/`deletions` — two whole-repo diffs plus a disk read
+/// per untracked file, which callers that never show the counts (the sorted
+/// file tree) skip.
+async fn collect_status_entries(path: String, with_stats: bool) -> Result<Vec<StatusEntry>> {
     crate::utils::blocking_git(move || {
         let repo = git2::Repository::open(Path::new(&path))?;
 
@@ -51,7 +53,7 @@ pub async fn get_status(path: String) -> Result<Vec<StatusEntry>> {
             }
         }
 
-        if !entries.is_empty() {
+        if with_stats && !entries.is_empty() {
             let has_staged = entries.iter().any(|e| e.is_staged && !e.is_conflicted);
             let has_unstaged_tracked = entries
                 .iter()
@@ -91,6 +93,12 @@ pub async fn get_status(path: String) -> Result<Vec<StatusEntry>> {
     .await
 }
 
+/// Get repository status
+#[command]
+pub async fn get_status(path: String) -> Result<Vec<StatusEntry>> {
+    collect_status_entries(path, true).await
+}
+
 /// Get sorted file status with enriched metadata for file tree display
 ///
 /// Supports sorting by name, status, path (directory), or extension,
@@ -102,7 +110,11 @@ pub async fn get_sorted_file_status(
     sort_direction: Option<String>,
     group_by_directory: bool,
 ) -> Result<SortedFileStatus> {
-    let entries = get_status(path).await?;
+    // Stats-free status: SortedStatusEntry carries no +/- counts, so the
+    // whole-repo staged/unstaged diffs and the per-untracked-file line
+    // counts that get_status computes would be paid for nothing on every
+    // tree refresh.
+    let entries = collect_status_entries(path, false).await?;
 
     let direction = sort_direction.unwrap_or_else(|| "asc".to_string());
     let ascending = direction != "desc";
@@ -425,6 +437,12 @@ fn compute_unstaged_stats(repo: &git2::Repository) -> HashMap<String, (usize, us
     }
 }
 
+/// Line counting for an untracked file's "+" badge stops here: beyond this
+/// size the count is not worth a full disk read of a file the user has not
+/// even opened (multi-gigabyte build logs would otherwise stall every
+/// status refresh on this one file).
+const MAX_UNTRACKED_LINE_COUNT_BYTES: u64 = 1024 * 1024;
+
 fn count_untracked_file_lines(workdir: &Path, rel_path: &str) -> (usize, usize) {
     const BINARY_SNIFF_BYTES: usize = 8000;
 
@@ -445,6 +463,9 @@ fn count_untracked_file_lines(workdir: &Path, rel_path: &str) -> (usize, usize) 
         return (0, 0);
     };
     if !meta.file_type().is_file() {
+        return (0, 0);
+    }
+    if meta.len() > MAX_UNTRACKED_LINE_COUNT_BYTES {
         return (0, 0);
     }
 
@@ -525,37 +546,50 @@ pub async fn unstage_files(path: String, paths: Vec<String>) -> Result<()> {
         // requested paths from the index. Propagating repo.head()'s error here
         // would wrongly make unstaging impossible until the first commit exists.
         let head_commit = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
+        let head_tree = match &head_commit {
+            Some(commit) => Some(commit.tree()?),
+            None => None,
+        };
 
-        let mut index = repo.index()?;
-
-        for file_path in paths {
-            let path_obj = Path::new(&file_path);
-
-            match &head_commit {
-                Some(commit) => {
-                    let head_tree = commit.tree()?;
-                    if head_tree.get_path(path_obj).is_ok() {
-                        // Reset to HEAD version
-                        let literal_path = literal_git_pathspec(&file_path);
-                        repo.reset_default(Some(commit.as_object()), [Path::new(&literal_path)])?;
-                        index = repo.index()?;
-                    } else {
-                        // Remove from index (was newly added)
-                        index.remove_path(path_obj)?;
-                        index.write()?;
-                        index = repo.index()?;
-                    }
-                }
-                None => {
-                    // Unborn HEAD: reset against the empty tree == drop from index.
-                    index.remove_path(path_obj)?;
-                    index.write()?;
-                    index = repo.index()?;
-                }
+        // Partition first, then run ONE reset_default for every path that
+        // exists in HEAD and ONE index rewrite for the rest. The per-path
+        // loop this replaces re-read and re-wrote the whole index for every
+        // file — O(N × |index|) lockfile churn that stalls the UI on
+        // large-index repos (git itself resets all pathspecs in one go).
+        let mut reset_paths: Vec<String> = Vec::new();
+        let mut remove_paths: Vec<&str> = Vec::new();
+        for file_path in &paths {
+            let in_head = head_tree
+                .as_ref()
+                .is_some_and(|tree| tree.get_path(Path::new(file_path)).is_ok());
+            if in_head {
+                // Reset to HEAD version (literal pathspec, like git reset --)
+                reset_paths.push(literal_git_pathspec(file_path));
+            } else {
+                // Remove from index (was newly added, or unborn HEAD: reset
+                // against the empty tree == drop from index)
+                remove_paths.push(file_path.as_str());
             }
         }
 
-        index.write()?;
+        if !reset_paths.is_empty() {
+            let commit = head_commit
+                .as_ref()
+                .expect("reset paths are only collected when HEAD exists");
+            let path_refs: Vec<&Path> = reset_paths.iter().map(Path::new).collect();
+            repo.reset_default(Some(commit.as_object()), path_refs)?;
+        }
+
+        if !remove_paths.is_empty() {
+            // reset_default rewrote the index on disk; reopen it so the
+            // removals apply on top of that state, then write once.
+            let mut index = repo.index()?;
+            for file_path in remove_paths {
+                index.remove_path(Path::new(file_path))?;
+            }
+            index.write()?;
+        }
+
         Ok(())
     })
     .await
@@ -784,13 +818,34 @@ pub async fn read_file_content(
     from_index: Option<bool>,
 ) -> Result<String> {
     crate::utils::blocking_git(move || {
+        // Both branches feed the inline editor/diff pane, so both go through
+        // the shared content cap: a multi-gigabyte log must not become a
+        // String here and a second copy in the WebView.
+        let too_large = |len: u64| {
+            Err(crate::error::GitdudaError::OperationFailed(format!(
+                "File is too large to display ({} bytes; the viewer limit is {} bytes)",
+                len,
+                crate::utils::MAX_CONTENT_READ_BYTES
+            )))
+        };
+
         if from_index.unwrap_or(false) {
             // Read from index
             let repo = git2::Repository::open(Path::new(&repo_path))?;
             let index = repo.index()?;
 
             if let Some(entry) = index.get_path(Path::new(&file_path), 0) {
+                if let Ok(odb) = repo.odb() {
+                    if let Ok((size, _)) = odb.read_header(entry.id) {
+                        if size as u64 > crate::utils::MAX_CONTENT_READ_BYTES {
+                            return too_large(size as u64);
+                        }
+                    }
+                }
                 let blob = repo.find_blob(entry.id)?;
+                if blob.content().len() as u64 > crate::utils::MAX_CONTENT_READ_BYTES {
+                    return too_large(blob.content().len() as u64);
+                }
                 let content = String::from_utf8_lossy(blob.content()).to_string();
                 return Ok(content);
             }
@@ -806,6 +861,11 @@ pub async fn read_file_content(
             let full_path = validate_path_within_repo(Path::new(&repo_path), &file_path)?;
             if !full_path.exists() {
                 return Err(crate::error::GitdudaError::FileNotFound(file_path));
+            }
+            if let Ok(meta) = std::fs::metadata(&full_path) {
+                if meta.len() > crate::utils::MAX_CONTENT_READ_BYTES {
+                    return too_large(meta.len());
+                }
             }
             let content = std::fs::read_to_string(&full_path)?;
             Ok(content)
@@ -1180,21 +1240,24 @@ pub async fn stage_lines(
     let file_hunks = get_file_hunks(path.clone(), file_path.clone(), false).await?;
 
     crate::utils::blocking_git(move || {
-        // Collect all lines across all hunks with a global index
+        // Collect all hunks overlapping [start_line, end_line] with their
+        // contiguous local index range (O(1) membership check, zero hunk clones).
         let mut global_line_idx: u32 = 0;
-        let mut selected_hunks: Vec<(IndexedDiffHunk, Vec<usize>)> = Vec::new();
+        let mut selected_hunks: Vec<(&IndexedDiffHunk, std::ops::RangeInclusive<usize>)> =
+            Vec::new();
 
         for hunk in &file_hunks.hunks {
-            let mut selected_line_indices = Vec::new();
-            for (local_idx, _line) in hunk.lines.iter().enumerate() {
-                if global_line_idx >= start_line && global_line_idx <= end_line {
-                    selected_line_indices.push(local_idx);
-                }
-                global_line_idx += 1;
+            let hunk_len = hunk.lines.len();
+            let hunk_start = global_line_idx;
+            let hunk_end = global_line_idx.saturating_add(hunk_len as u32);
+            global_line_idx = hunk_end;
+
+            if hunk_len == 0 || end_line < hunk_start || start_line >= hunk_end {
+                continue;
             }
-            if !selected_line_indices.is_empty() {
-                selected_hunks.push((hunk.clone(), selected_line_indices));
-            }
+            let local_start = start_line.saturating_sub(hunk_start) as usize;
+            let local_end = (end_line.min(hunk_end - 1) - hunk_start) as usize;
+            selected_hunks.push((hunk, local_start..=local_end));
         }
 
         if selected_hunks.is_empty() {
@@ -1210,14 +1273,14 @@ pub async fn stage_lines(
         patch.push_str(&format!("--- a/{}\n", file_path));
         patch.push_str(&format!("+++ b/{}\n", file_path));
 
-        for (hunk, selected_indices) in &selected_hunks {
+        for (hunk, selected_range) in &selected_hunks {
             // Rebuild the hunk with only selected changes
             let mut hunk_body = String::new();
             let mut old_count: u32 = 0;
             let mut new_count: u32 = 0;
 
             for (idx, line) in hunk.lines.iter().enumerate() {
-                let is_selected = selected_indices.contains(&idx);
+                let is_selected = selected_range.contains(&idx);
 
                 match line.line_type.as_str() {
                     "context" => {

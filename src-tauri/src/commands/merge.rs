@@ -34,11 +34,18 @@ pub async fn merge(
     squash: Option<bool>,
     message: Option<String>,
 ) -> Result<()> {
-    // The repository lives inside this block so it is dropped before any await:
-    // git2::Repository is not Send, and a Tauri command's future must be. The
-    // block yields the signed commit to perform, if one is needed.
+    crate::utils::blocking_git(move || merge_sync(&path, &source_ref, no_ff, squash, message)).await
+}
+
+fn merge_sync(
+    path: &str,
+    source_ref: &str,
+    no_ff: Option<bool>,
+    squash: Option<bool>,
+    message: Option<String>,
+) -> Result<()> {
     let signed_merge: Option<(String, bool)> = 'merge_body: {
-        let repo = git2::Repository::open(Path::new(&path))?;
+        let repo = git2::Repository::open(Path::new(path))?;
 
         // Like git's pre-merge checks: refuse to start a merge while another
         // operation is in progress, with an actionable message (instead of the
@@ -64,7 +71,7 @@ pub async fn merge(
         // Find the commit to merge
         // Shared with `preview_merge`, so the preview can never resolve a
         // different commit than the merge it is previewing.
-        let reference = find_merge_ref(&repo, &source_ref)?;
+        let reference = find_merge_ref(&repo, source_ref)?;
 
         let annotated_commit = repo.reference_to_annotated_commit(&reference)?;
         let (analysis, _preference) = repo.merge_analysis(&[&annotated_commit])?;
@@ -151,7 +158,7 @@ pub async fn merge(
             // canonical auto-message ("Merge branch 'feature'") — with '#' comment
             // lines stripped, like `git commit` does.
             let commit_message =
-                message.unwrap_or_else(|| default_merge_message(&repo, &source_ref));
+                message.unwrap_or_else(|| default_merge_message(&repo, source_ref));
 
             // Route signed commits through the git CLI, exactly as commit_merge
             // does for a conflicted merge.
@@ -174,7 +181,7 @@ pub async fn merge(
             // hook twice for one merge — a Change-Id or ticket-prefix hook would
             // stamp the message twice, and a counting/notifying one would double
             // its effect. commit_merge takes the same route for the same reason.
-            if crate::commands::commit::should_sign_commit(&path, None)? {
+            if crate::commands::commit::should_sign_commit(path, None)? {
                 break 'merge_body Some((commit_message, squash.unwrap_or(false)));
             }
 
@@ -249,7 +256,7 @@ pub async fn merge(
     };
 
     if let Some((commit_message, is_squash)) = signed_merge {
-        commit_merge_signed(&path, &commit_message, is_squash).await?;
+        commit_merge_signed(path, &commit_message, is_squash)?;
 
         // `git commit -S` clears the merge state itself, so there is no
         // cleanup_state here — the same shape commit_merge uses.
@@ -260,7 +267,7 @@ pub async fn merge(
         // happened. post-merge is advisory (run_hook_noblock never blocks), so
         // it is simply skipped.
         if !is_squash {
-            if let Ok(repo) = git2::Repository::open(Path::new(&path)) {
+            if let Ok(repo) = git2::Repository::open(Path::new(path)) {
                 crate::commands::hooks::run_hook_noblock(&repo, "post-merge", &["0"]);
             }
         }
@@ -376,7 +383,16 @@ pub async fn preview_merge(
     source_ref: String,
     into_ref: Option<String>,
 ) -> Result<MergePreview> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || preview_merge_sync(&path, &source_ref, into_ref.as_deref()))
+        .await
+}
+
+fn preview_merge_sync(
+    path: &str,
+    source_ref: &str,
+    into_ref: Option<&str>,
+) -> Result<MergePreview> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     // Read-only: reported, not refused. The preview is still worth computing —
     // the user wants to know what the merge would do once the current operation
@@ -386,10 +402,10 @@ pub async fn preview_merge(
         state => Some(format!("{:?}", state)),
     };
 
-    let source = find_merge_ref(&repo, &source_ref)?;
+    let source = find_merge_ref(&repo, source_ref)?;
     let annotated_commit = repo.reference_to_annotated_commit(&source)?;
 
-    let our_ref = match into_ref.as_deref().filter(|r| !r.is_empty()) {
+    let our_ref = match into_ref.filter(|r| !r.is_empty()) {
         Some(name) => Some(find_merge_ref(&repo, name)?),
         None => None,
     };
@@ -474,7 +490,11 @@ pub async fn preview_merge(
 /// changes to files the merge did not touch are preserved, exactly like git.
 #[command]
 pub async fn abort_merge(path: String) -> Result<()> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || abort_merge_sync(&path)).await
+}
+
+fn abort_merge_sync(path: &str) -> Result<()> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     // git: "fatal: There is no merge to abort (MERGE_HEAD missing)."
     if repo.state() != git2::RepositoryState::Merge {
@@ -534,8 +554,12 @@ pub async fn commit_merge(
     message: Option<String>,
     squash: Option<bool>,
 ) -> Result<()> {
+    crate::utils::blocking_git(move || commit_merge_sync(&path, message, squash)).await
+}
+
+fn commit_merge_sync(path: &str, message: Option<String>, squash: Option<bool>) -> Result<()> {
     let is_squash = squash.unwrap_or(false);
-    let mut repo = git2::Repository::open(Path::new(&path))?;
+    let mut repo = git2::Repository::open(Path::new(path))?;
 
     if repo.state() != git2::RepositoryState::Merge {
         return Err(GitdudaError::OperationFailed(
@@ -584,8 +608,8 @@ pub async fn commit_merge(
 
     // Route signed commits through the git CLI (git2 cannot sign) — which runs
     // hooks natively.
-    if crate::commands::commit::should_sign_commit(&path, None)? {
-        return commit_merge_signed(&path, &commit_message, is_squash).await;
+    if crate::commands::commit::should_sign_commit(path, None)? {
+        return commit_merge_signed(path, &commit_message, is_squash);
     }
 
     // Concluding a (conflicted) merge via `git commit` runs pre-commit and
@@ -641,7 +665,7 @@ pub async fn commit_merge(
 /// a 2-parent merge commit, so we clear the merge metadata first (which leaves
 /// the resolved index staged) and then commit the staged tree as an ordinary
 /// single-parent signed commit.
-async fn commit_merge_signed(path: &str, message: &str, is_squash: bool) -> Result<()> {
+fn commit_merge_signed(path: &str, message: &str, is_squash: bool) -> Result<()> {
     // For a squash we clear the merge metadata BEFORE committing (so `git
     // commit` produces a single-parent commit, not a 2-parent merge). But if the
     // CLI commit then fails (missing GPG key, failing pre-commit hook), that
@@ -729,6 +753,10 @@ pub async fn preview_rebase(
     path: String,
     onto: String,
 ) -> Result<crate::services::ai::RebasePreview> {
+    crate::utils::blocking_git(move || preview_rebase_sync(&path, &onto)).await
+}
+
+fn preview_rebase_sync(path: &str, onto: &str) -> Result<crate::services::ai::RebasePreview> {
     use crate::services::ai::{PredictedConflict, RebasePreview};
 
     // Reject ref values that could be parsed as a flag, e.g.
@@ -747,7 +775,7 @@ pub async fn preview_rebase(
     // Add a detached worktree at HEAD
     let add_output = std::process::Command::new("git")
         .arg("-C")
-        .arg(&path)
+        .arg(path)
         .arg("worktree")
         .arg("add")
         .arg("--detach")
@@ -770,7 +798,7 @@ pub async fn preview_rebase(
         .arg(&temp_path)
         .arg("rebase")
         .arg("--")
-        .arg(&onto)
+        .arg(onto)
         .output()
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to run ghost rebase: {}", e)))?;
 
@@ -827,7 +855,7 @@ pub async fn preview_rebase(
     // Count total commits that would be rebased
     let log_output = std::process::Command::new("git")
         .arg("-C")
-        .arg(&path)
+        .arg(path)
         .arg("log")
         .arg("--oneline")
         .arg(format!("{}..HEAD", onto))
@@ -841,7 +869,7 @@ pub async fn preview_rebase(
     // Clean up: remove the temp worktree
     let _ = std::process::Command::new("git")
         .arg("-C")
-        .arg(&path)
+        .arg(path)
         .arg("worktree")
         .arg("remove")
         .arg("--force")

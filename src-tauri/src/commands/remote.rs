@@ -528,12 +528,33 @@ pub(crate) fn run_git_network_command(
         GitdudaError::OperationFailed(format!("Failed to execute git {}: {}", op_lower, e))
     })?;
 
+    // Keep only the last 64 KiB of stdout/stderr while still draining the pipe
+    // to EOF so the child never deadlocks on a full pipe and huge server/hook
+    // output cannot exhaust RAM.
+    const MAX_NETWORK_PIPE_TAIL_BYTES: usize = 64 * 1024;
     let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| {
         std::thread::spawn(move || {
             let mut buf = Vec::new();
             if let Some(mut pipe) = pipe {
-                use std::io::Read;
-                let _ = pipe.read_to_end(&mut buf);
+                let mut chunk = [0u8; 8192];
+                loop {
+                    match pipe.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            buf.extend_from_slice(&chunk[..n]);
+                            if buf.len() > MAX_NETWORK_PIPE_TAIL_BYTES * 2 {
+                                let drop_len = buf.len() - MAX_NETWORK_PIPE_TAIL_BYTES;
+                                buf.drain(..drop_len);
+                            }
+                        }
+                        Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(_) => break,
+                    }
+                }
+                if buf.len() > MAX_NETWORK_PIPE_TAIL_BYTES {
+                    let drop_len = buf.len() - MAX_NETWORK_PIPE_TAIL_BYTES;
+                    buf.drain(..drop_len);
+                }
             }
             buf
         })

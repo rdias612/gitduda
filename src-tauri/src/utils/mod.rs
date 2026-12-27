@@ -18,6 +18,15 @@ pub use command::{
 pub use editor_command::{copy_file_editor_command, todo_action_editor_command, TODO_FORMAT_ARGS};
 pub use internal_refs::{is_internal_ref, push_visible_refs};
 
+/// Maximum file/blob size returned to the UI as text content (2 MiB).
+///
+/// Every path that materialises a file's text over the IPC boundary
+/// (`read_file_content`, `get_blob_content`, `get_file_at_commit`,
+/// `detect_conflict_markers`, merge-conflict replay) refuses beyond this
+/// instead of buffering a multi-gigabyte log or dataset into a String that the
+/// WebView then clones again on arrival.
+pub const MAX_CONTENT_READ_BYTES: u64 = 2 * 1024 * 1024;
+
 /// True once `deadline` has passed. `None` means no deadline.
 ///
 /// The outer `tokio::time::timeout` on a command only DROPS its future; a

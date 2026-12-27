@@ -479,6 +479,12 @@ pub async fn search_in_diff(
     .await
 }
 
+/// Maximum total rows returned by `search_in_commits` (`--name-only`).
+const MAX_COMMIT_SEARCH_RESULTS: usize = 2_000;
+/// Maximum changed file paths retained per commit in commit-search results
+/// (`search_in_commits`, `search_commits_by_content`, `search_commits_by_file`).
+const MAX_SEARCH_FILES_PER_COMMIT: usize = 100;
+
 /// Search for commits where a string was added or removed (pickaxe search)
 #[command]
 pub async fn search_in_commits(
@@ -496,28 +502,46 @@ pub async fn search_in_commits(
             .arg(format!("-S{}", query))
             .arg("--format=%H|%an|%at|%s")
             .arg(format!("-{}", max_commits))
-            .arg("--name-only");
+            .arg("--name-only")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
 
-        let output = cmd.output().map_err(|e| {
+        let mut child = cmd.spawn().map_err(|e| {
             GitdudaError::OperationFailed(format!("Failed to execute git log: {}", e))
         })?;
 
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(GitdudaError::OperationFailed(format!(
-                "git log failed: {}",
-                stderr
-            )));
-        }
+        let stderr = child.stderr.take();
+        let stderr_reader = std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = stderr {
+                let _ = pipe.by_ref().take(64 * 1024).read_to_end(&mut bytes);
+                let _ = std::io::copy(&mut pipe, &mut std::io::sink());
+            }
+            bytes
+        });
 
-        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stdout = child.stdout.take().ok_or_else(|| {
+            GitdudaError::OperationFailed("Failed to capture git log stdout".to_string())
+        })?;
+        let mut reader = BufReader::new(stdout);
         let mut results: Vec<DiffSearchResult> = Vec::new();
         let mut current_commit_id = String::new();
         let mut current_author = String::new();
         let mut current_date: i64 = 0;
         let mut current_message = String::new();
+        let mut files_in_commit: usize = 0;
+        let mut raw_line = Vec::new();
+        let mut reached_limit = false;
 
-        for line in stdout.lines() {
+        loop {
+            raw_line.clear();
+            let n = reader.read_until(b'\n', &mut raw_line).map_err(|e| {
+                GitdudaError::OperationFailed(format!("Failed to read git log output: {}", e))
+            })?;
+            if n == 0 {
+                break;
+            }
+            let line = String::from_utf8_lossy(&raw_line);
             let line = line.trim();
             if line.is_empty() {
                 continue;
@@ -531,12 +555,14 @@ pub async fn search_in_commits(
                     current_author = parts[1].to_string();
                     current_date = parts[2].parse().unwrap_or(0);
                     current_message = parts[3].to_string();
+                    files_in_commit = 0;
                     continue;
                 }
             }
 
             // Otherwise it's a file name
-            if !current_commit_id.is_empty() {
+            if !current_commit_id.is_empty() && files_in_commit < MAX_SEARCH_FILES_PER_COMMIT {
+                files_in_commit += 1;
                 results.push(DiffSearchResult {
                     commit_id: current_commit_id.clone(),
                     author: current_author.clone(),
@@ -545,7 +571,27 @@ pub async fn search_in_commits(
                     file_path: line.to_string(),
                     line_content: String::new(),
                 });
+                if results.len() >= MAX_COMMIT_SEARCH_RESULTS {
+                    reached_limit = true;
+                    break;
+                }
             }
+        }
+
+        if reached_limit {
+            let _ = child.kill();
+        }
+        let status = child.wait().map_err(|e| {
+            GitdudaError::OperationFailed(format!("Failed to wait for git log: {}", e))
+        })?;
+        let stderr_bytes = stderr_reader.join().unwrap_or_default();
+
+        if !reached_limit && !status.success() {
+            let stderr = String::from_utf8_lossy(&stderr_bytes);
+            return Err(GitdudaError::OperationFailed(format!(
+                "git log failed: {}",
+                stderr
+            )));
         }
 
         Ok(results)
@@ -731,12 +777,15 @@ pub async fn search_commits_by_content(
                     });
                 }
             } else if let Some(ref mut commit) = current_commit {
-                // This is a file name
-                commit.matches.push(SearchMatch {
-                    file_path: line.to_string(),
-                    line_number: None,
-                    line_content: None,
-                });
+                // This is a file name; cap per commit so massive refactors/merges
+                // do not blow up RAM or the IPC payload.
+                if commit.matches.len() < MAX_SEARCH_FILES_PER_COMMIT {
+                    commit.matches.push(SearchMatch {
+                        file_path: line.to_string(),
+                        line_number: None,
+                        line_content: None,
+                    });
+                }
             }
         }
 
@@ -826,12 +875,15 @@ pub async fn search_commits_by_file(
                     });
                 }
             } else if let Some(ref mut commit) = current_commit {
-                // This is a file name
-                commit.matches.push(SearchMatch {
-                    file_path: line.to_string(),
-                    line_number: None,
-                    line_content: None,
-                });
+                // This is a file name; cap per commit so massive refactors/merges
+                // do not blow up RAM or the IPC payload.
+                if commit.matches.len() < MAX_SEARCH_FILES_PER_COMMIT {
+                    commit.matches.push(SearchMatch {
+                        file_path: line.to_string(),
+                        line_number: None,
+                        line_content: None,
+                    });
+                }
             }
         }
 

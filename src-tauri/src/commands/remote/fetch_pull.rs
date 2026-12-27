@@ -1338,44 +1338,47 @@ pub(super) fn fetch_single_remote(
 /// Get fetch status for all remotes
 #[command]
 pub async fn get_fetch_status(path: String) -> Result<Vec<RemoteFetchStatus>> {
-    let repo = git2::Repository::open(Path::new(&path))?;
-    let remote_names = repo.remotes()?;
-    let mut statuses: Vec<RemoteFetchStatus> = Vec::new();
+    crate::utils::blocking_git(move || {
+        let repo = git2::Repository::open(Path::new(&path))?;
+        let remote_names = repo.remotes()?;
+        let mut statuses: Vec<RemoteFetchStatus> = Vec::new();
 
-    for remote_name in remote_names.iter().filter_map(|s| s.ok().flatten()) {
-        if let Ok(remote) = repo.find_remote(remote_name) {
-            let url = remote.url().unwrap_or("").to_string();
+        for remote_name in remote_names.iter().filter_map(|s| s.ok().flatten()) {
+            if let Ok(remote) = repo.find_remote(remote_name) {
+                let url = remote.url().unwrap_or("").to_string();
 
-            // Get branches that track this remote
-            let mut branches: Vec<String> = Vec::new();
-            if let Ok(branch_iter) = repo.branches(Some(git2::BranchType::Remote)) {
-                for (branch, _) in branch_iter.flatten() {
-                    if let Some(name) = branch.name().ok().flatten() {
-                        if name.starts_with(&format!("{}/", remote_name)) {
-                            // Strip the remote prefix to get just the branch name
-                            let branch_name = name
-                                .strip_prefix(&format!("{}/", remote_name))
-                                .unwrap_or(name)
-                                .to_string();
-                            branches.push(branch_name);
+                // Get branches that track this remote
+                let mut branches: Vec<String> = Vec::new();
+                if let Ok(branch_iter) = repo.branches(Some(git2::BranchType::Remote)) {
+                    for (branch, _) in branch_iter.flatten() {
+                        if let Some(name) = branch.name().ok().flatten() {
+                            if name.starts_with(&format!("{}/", remote_name)) {
+                                // Strip the remote prefix to get just the branch name
+                                let branch_name = name
+                                    .strip_prefix(&format!("{}/", remote_name))
+                                    .unwrap_or(name)
+                                    .to_string();
+                                branches.push(branch_name);
+                            }
                         }
                     }
                 }
+
+                // Try to get last fetch time from FETCH_HEAD
+                let last_fetch = get_last_fetch_time(&repo, remote_name);
+
+                statuses.push(RemoteFetchStatus {
+                    remote: remote_name.to_string(),
+                    url,
+                    last_fetch,
+                    branches,
+                });
             }
-
-            // Try to get last fetch time from FETCH_HEAD
-            let last_fetch = get_last_fetch_time(&repo, remote_name);
-
-            statuses.push(RemoteFetchStatus {
-                remote: remote_name.to_string(),
-                url,
-                last_fetch,
-                branches,
-            });
         }
-    }
 
-    Ok(statuses)
+        Ok(statuses)
+    })
+    .await
 }
 
 /// Get the last fetch time for a remote by checking FETCH_HEAD modification time

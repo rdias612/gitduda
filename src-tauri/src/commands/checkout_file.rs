@@ -211,34 +211,32 @@ pub async fn checkout_file_from_commit(
     #[allow(non_snake_case)] filePath: String,
     commit: String,
 ) -> Result<FileAtCommitResult> {
-    let repo = git2::Repository::open(Path::new(&path))?;
-    let resolved_commit = resolve_commit(&repo, &commit)?;
-    let (blob, filemode) = find_blob_in_commit(&repo, &resolved_commit, &filePath)?;
+    crate::utils::blocking_git(move || {
+        let repo = git2::Repository::open(Path::new(&path))?;
+        let resolved_commit = resolve_commit(&repo, &commit)?;
+        let (blob, filemode) = find_blob_in_commit(&repo, &resolved_commit, &filePath)?;
 
-    let content = blob.content();
-    let is_binary = is_binary_content(content);
-    let size = content.len() as u64;
+        let content = blob.content();
+        let is_binary = is_binary_content(content);
+        let size = content.len() as u64;
 
-    restore_blob_to_worktree(&repo, &path, &filePath, &blob, filemode)?;
+        restore_blob_to_worktree(&repo, &path, &filePath, &blob, filemode)?;
 
-    // File checkout (retrieving a file from a commit): git runs post-checkout
-    // with flag=0 and HEAD unchanged as both old and new ref. Non-blocking.
-    let head = crate::commands::hooks::head_oid_string(&repo);
-    crate::commands::hooks::run_post_checkout(&repo, &head, &head, false);
+        // File checkout (retrieving a file from a commit): git runs post-checkout
+        // with flag=0 and HEAD unchanged as both old and new ref. Non-blocking.
+        let head = crate::commands::hooks::head_oid_string(&repo);
+        crate::commands::hooks::run_post_checkout(&repo, &head, &head, false);
 
-    let content_str = if is_binary {
-        String::new()
-    } else {
-        String::from_utf8_lossy(content).to_string()
-    };
-
-    Ok(FileAtCommitResult {
-        file_path: filePath,
-        commit_oid: resolved_commit.id().to_string(),
-        content: content_str,
-        is_binary,
-        size,
+        // Write operation: do not echo the entire file text back over IPC.
+        Ok(FileAtCommitResult {
+            file_path: filePath,
+            commit_oid: resolved_commit.id().to_string(),
+            content: String::new(),
+            is_binary,
+            size,
+        })
     })
+    .await
 }
 
 /// Checkout a file from a specific branch, restoring it in the working directory
@@ -250,44 +248,42 @@ pub async fn checkout_file_from_branch(
     #[allow(non_snake_case)] filePath: String,
     branch: String,
 ) -> Result<FileAtCommitResult> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || {
+        let repo = git2::Repository::open(Path::new(&path))?;
 
-    // Try to resolve as a local branch first, then as a remote branch
-    let branch_ref = repo
-        .find_branch(&branch, git2::BranchType::Local)
-        .or_else(|_| repo.find_branch(&branch, git2::BranchType::Remote))
-        .map_err(|_| GitdudaError::BranchNotFound(branch.clone()))?;
+        // Try to resolve as a local branch first, then as a remote branch
+        let branch_ref = repo
+            .find_branch(&branch, git2::BranchType::Local)
+            .or_else(|_| repo.find_branch(&branch, git2::BranchType::Remote))
+            .map_err(|_| GitdudaError::BranchNotFound(branch.clone()))?;
 
-    let commit = branch_ref.get().peel_to_commit().map_err(|e| {
-        GitdudaError::OperationFailed(format!("Failed to resolve branch to commit: {}", e))
-    })?;
+        let commit = branch_ref.get().peel_to_commit().map_err(|e| {
+            GitdudaError::OperationFailed(format!("Failed to resolve branch to commit: {}", e))
+        })?;
 
-    let (blob, filemode) = find_blob_in_commit(&repo, &commit, &filePath)?;
+        let (blob, filemode) = find_blob_in_commit(&repo, &commit, &filePath)?;
 
-    let content = blob.content();
-    let is_binary = is_binary_content(content);
-    let size = content.len() as u64;
+        let content = blob.content();
+        let is_binary = is_binary_content(content);
+        let size = content.len() as u64;
 
-    restore_blob_to_worktree(&repo, &path, &filePath, &blob, filemode)?;
+        restore_blob_to_worktree(&repo, &path, &filePath, &blob, filemode)?;
 
-    // File checkout (retrieving a file from a branch tip): git runs
-    // post-checkout with flag=0 and HEAD unchanged. Non-blocking.
-    let head = crate::commands::hooks::head_oid_string(&repo);
-    crate::commands::hooks::run_post_checkout(&repo, &head, &head, false);
+        // File checkout (retrieving a file from a branch tip): git runs
+        // post-checkout with flag=0 and HEAD unchanged. Non-blocking.
+        let head = crate::commands::hooks::head_oid_string(&repo);
+        crate::commands::hooks::run_post_checkout(&repo, &head, &head, false);
 
-    let content_str = if is_binary {
-        String::new()
-    } else {
-        String::from_utf8_lossy(content).to_string()
-    };
-
-    Ok(FileAtCommitResult {
-        file_path: filePath,
-        commit_oid: commit.id().to_string(),
-        content: content_str,
-        is_binary,
-        size,
+        // Write operation: do not echo the entire file text back over IPC.
+        Ok(FileAtCommitResult {
+            file_path: filePath,
+            commit_oid: commit.id().to_string(),
+            content: String::new(),
+            is_binary,
+            size,
+        })
     })
+    .await
 }
 
 /// View a file at a specific commit without modifying the working directory
@@ -299,27 +295,63 @@ pub async fn get_file_at_commit(
     #[allow(non_snake_case)] filePath: String,
     commit: String,
 ) -> Result<FileAtCommitResult> {
-    let repo = git2::Repository::open(Path::new(&path))?;
-    let resolved_commit = resolve_commit(&repo, &commit)?;
-    let (blob, _filemode) = find_blob_in_commit(&repo, &resolved_commit, &filePath)?;
+    crate::utils::blocking_git(move || {
+        let repo = git2::Repository::open(Path::new(&path))?;
+        let resolved_commit = resolve_commit(&repo, &commit)?;
 
-    let content = blob.content();
-    let is_binary = is_binary_content(content);
-    let size = content.len() as u64;
+        // Check ODB header size before inflating the blob so a multi-gigabyte
+        // committed object never hits RAM before being rejected.
+        let tree = resolved_commit.tree().map_err(|e| {
+            GitdudaError::OperationFailed(format!("Failed to get commit tree: {}", e))
+        })?;
+        let normalized_path = filePath.replace('\\', "/");
+        let entry = tree.get_path(Path::new(&normalized_path)).map_err(|_| {
+            GitdudaError::OperationFailed(format!(
+                "File '{}' not found in commit {}",
+                filePath,
+                resolved_commit.id()
+            ))
+        })?;
+        if let Ok(odb) = repo.odb() {
+            if let Ok((header_size, _)) = odb.read_header(entry.id()) {
+                if header_size as u64 > crate::utils::MAX_CONTENT_READ_BYTES {
+                    return Err(GitdudaError::OperationFailed(format!(
+                        "File is too large to display ({} bytes; the viewer limit is {} bytes)",
+                        header_size,
+                        crate::utils::MAX_CONTENT_READ_BYTES
+                    )));
+                }
+            }
+        }
 
-    let content_str = if is_binary {
-        String::new()
-    } else {
-        String::from_utf8_lossy(content).to_string()
-    };
+        let (blob, _filemode) = find_blob_in_commit(&repo, &resolved_commit, &filePath)?;
 
-    Ok(FileAtCommitResult {
-        file_path: filePath,
-        commit_oid: resolved_commit.id().to_string(),
-        content: content_str,
-        is_binary,
-        size,
+        let content = blob.content();
+        let size = content.len() as u64;
+        if size > crate::utils::MAX_CONTENT_READ_BYTES {
+            return Err(GitdudaError::OperationFailed(format!(
+                "File is too large to display ({} bytes; the viewer limit is {} bytes)",
+                size,
+                crate::utils::MAX_CONTENT_READ_BYTES
+            )));
+        }
+        let is_binary = is_binary_content(content);
+
+        let content_str = if is_binary {
+            String::new()
+        } else {
+            String::from_utf8_lossy(content).to_string()
+        };
+
+        Ok(FileAtCommitResult {
+            file_path: filePath,
+            commit_oid: resolved_commit.id().to_string(),
+            content: content_str,
+            is_binary,
+            size,
+        })
     })
+    .await
 }
 
 #[cfg(test)]
@@ -444,7 +476,7 @@ mod tests {
 
         assert!(result.is_ok());
         let file_result = result.unwrap();
-        assert_eq!(file_result.content, "# Test Repo");
+        assert!(file_result.content.is_empty());
         assert_eq!(file_result.commit_oid, first_oid.to_string());
 
         // Verify working directory was updated
@@ -510,7 +542,7 @@ mod tests {
 
         assert!(result.is_ok());
         let file_result = result.unwrap();
-        assert_eq!(file_result.content, "# Feature Branch");
+        assert!(file_result.content.is_empty());
 
         // Verify working directory was updated
         let restored_content = std::fs::read_to_string(repo.path.join("README.md")).unwrap();

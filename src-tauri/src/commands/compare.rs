@@ -44,6 +44,12 @@ pub struct BranchComparison {
     pub total_deletions: u32,
 }
 
+/// Maximum commits returned per side (`commits_ahead` / `commits_behind`) in
+/// `compare_branches`. Exact `ahead` / `behind` counts are still reported.
+const MAX_COMPARE_COMMITS: usize = 500;
+/// Maximum changed files returned in `compare_branches`.
+const MAX_COMPARE_FILES: usize = 1_000;
+
 /// Compare two branches or refs
 ///
 /// Returns information about how the two refs relate to each other,
@@ -100,14 +106,9 @@ pub async fn compare_branches(
 
             let diff = repo.diff_tree_to_tree(Some(&merge_base_tree), Some(&compare_tree), None)?;
 
-            let files = get_changed_files(&repo, &diff)?;
-            let stats = diff.stats()?;
+            let (files, total_additions, total_deletions) = get_changed_files(&repo, &diff)?;
 
-            (
-                Some(files),
-                stats.insertions() as u32,
-                stats.deletions() as u32,
-            )
+            (Some(files), total_additions, total_deletions)
         } else {
             (None, 0, 0)
         };
@@ -141,7 +142,7 @@ fn get_commits_between(
 
     let mut commits = Vec::new();
 
-    for oid_result in revwalk {
+    for oid_result in revwalk.take(MAX_COMPARE_COMMITS) {
         let oid = oid_result?;
         let commit = repo.find_commit(oid)?;
 
@@ -160,11 +161,18 @@ fn get_commits_between(
     Ok(commits)
 }
 
-/// Get changed files from a diff
-fn get_changed_files(_repo: &git2::Repository, diff: &git2::Diff) -> Result<Vec<ChangedFile>> {
-    let mut files = Vec::new();
+/// Get changed files from a diff, accumulating total additions/deletions in a
+/// single pass (avoiding a second full-tree `diff.stats()` pass).
+fn get_changed_files(
+    _repo: &git2::Repository,
+    diff: &git2::Diff,
+) -> Result<(Vec<ChangedFile>, u32, u32)> {
+    let delta_count = diff.deltas().len().min(MAX_COMPARE_FILES);
+    let mut files = Vec::with_capacity(delta_count);
+    let mut total_additions: u32 = 0;
+    let mut total_deletions: u32 = 0;
 
-    for i in 0..diff.deltas().len() {
+    for i in 0..delta_count {
         let delta = diff.get_delta(i).expect("delta index within bounds");
 
         let path = delta
@@ -202,6 +210,9 @@ fn get_changed_files(_repo: &git2::Repository, diff: &git2::Diff) -> Result<Vec<
                 (0, 0)
             };
 
+        total_additions = total_additions.saturating_add(additions);
+        total_deletions = total_deletions.saturating_add(deletions);
+
         files.push(ChangedFile {
             path,
             status: status_to_string(&status),
@@ -211,7 +222,7 @@ fn get_changed_files(_repo: &git2::Repository, diff: &git2::Diff) -> Result<Vec<
         });
     }
 
-    Ok(files)
+    Ok((files, total_additions, total_deletions))
 }
 
 /// Convert FileStatus to string representation

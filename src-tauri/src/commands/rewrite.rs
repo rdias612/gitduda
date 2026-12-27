@@ -58,7 +58,11 @@ pub struct RebaseTodo {
 /// Get the current interactive rebase state
 #[command]
 pub async fn get_rebase_state(path: String) -> Result<RebaseState> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || get_rebase_state_sync(&path)).await
+}
+
+fn get_rebase_state_sync(path: &str) -> Result<RebaseState> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     let state = repo.state();
     let in_progress = matches!(
@@ -191,7 +195,11 @@ fn parse_todo_line(line: &str, repo: &git2::Repository) -> Option<RebaseTodoEntr
 /// Get the current rebase todo list
 #[command]
 pub async fn get_rebase_todo(path: String) -> Result<RebaseTodo> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || get_rebase_todo_sync(&path)).await
+}
+
+fn get_rebase_todo_sync(path: &str) -> Result<RebaseTodo> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     let state = repo.state();
     if !matches!(
@@ -242,7 +250,11 @@ pub async fn get_rebase_todo(path: String) -> Result<RebaseTodo> {
 /// Update the rebase todo list (reorder, change actions)
 #[command]
 pub async fn update_rebase_todo(path: String, entries: Vec<RebaseTodoEntry>) -> Result<()> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || update_rebase_todo_sync(&path, &entries)).await
+}
+
+fn update_rebase_todo_sync(path: &str, entries: &[RebaseTodoEntry]) -> Result<()> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     let state = repo.state();
     if !matches!(
@@ -288,28 +300,35 @@ pub async fn update_rebase_todo(path: String, entries: Vec<RebaseTodoEntry>) -> 
 /// Skip the current commit during an interactive rebase
 #[command]
 pub async fn skip_rebase_commit(path: String) -> Result<()> {
-    // Use git rebase --skip via CLI as it's the most reliable way
-    let output = crate::utils::create_command("git")
-        .current_dir(&path)
-        .args(["rebase", "--skip"])
-        .output()
-        .map_err(|e| GitdudaError::OperationFailed(e.to_string()))?;
+    crate::utils::blocking_git(move || {
+        // Use git rebase --skip via CLI as it's the most reliable way
+        let output = crate::utils::create_command("git")
+            .current_dir(&path)
+            .args(["rebase", "--skip"])
+            .output()
+            .map_err(|e| GitdudaError::OperationFailed(e.to_string()))?;
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        if stderr.contains("CONFLICT") || stderr.contains("conflict") {
-            return Err(GitdudaError::RebaseConflict);
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if stderr.contains("CONFLICT") || stderr.contains("conflict") {
+                return Err(GitdudaError::RebaseConflict);
+            }
+            return Err(GitdudaError::OperationFailed(stderr.to_string()));
         }
-        return Err(GitdudaError::OperationFailed(stderr.to_string()));
-    }
 
-    Ok(())
+        Ok(())
+    })
+    .await
 }
 
 /// Reset the current branch to a specific commit
 #[command]
 pub async fn reset(path: String, target_ref: String, mode: String) -> Result<()> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || reset_sync(&path, &target_ref, &mode)).await
+}
+
+fn reset_sync(path: &str, target_ref: &str, mode: &str) -> Result<()> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     // Shared with the reflog dialog's reset, which was written later with the
     // researched rule and refuses only the states where libgit2's state cleanup
@@ -322,14 +341,14 @@ pub async fn reset(path: String, target_ref: String, mode: String) -> Result<()>
 
     // Find the target commit
     let obj = repo
-        .revparse_single(&target_ref)
-        .map_err(|_| GitdudaError::CommitNotFound(target_ref.clone()))?;
+        .revparse_single(target_ref)
+        .map_err(|_| GitdudaError::CommitNotFound(target_ref.to_string()))?;
     let commit = obj
         .peel_to_commit()
-        .map_err(|_| GitdudaError::CommitNotFound(target_ref.clone()))?;
+        .map_err(|_| GitdudaError::CommitNotFound(target_ref.to_string()))?;
 
     // Determine reset type
-    let reset_type = match mode.as_str() {
+    let reset_type = match mode {
         "soft" => git2::ResetType::Soft,
         "mixed" => git2::ResetType::Mixed,
         "hard" => git2::ResetType::Hard,

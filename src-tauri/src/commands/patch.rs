@@ -1,10 +1,28 @@
 //! Patch command handlers
 //! Create and apply patch files
 
+use std::io::{BufWriter, Write};
 use std::path::Path;
 use tauri::command;
 
 use crate::error::{GitdudaError, Result};
+
+/// Maximum patch file size accepted by `apply_patch` / `apply_patch_to_index` (50 MiB).
+/// Prevents reading a multi-gigabyte file into RAM via `std::fs::read`.
+const MAX_PATCH_READ_BYTES: u64 = 50 * 1024 * 1024;
+
+fn read_patch_bounded(patch_path: &str) -> Result<Vec<u8>> {
+    if let Ok(meta) = std::fs::metadata(patch_path) {
+        if meta.len() > MAX_PATCH_READ_BYTES {
+            return Err(GitdudaError::OperationFailed(format!(
+                "Patch file is too large ({} bytes; maximum supported is {} bytes)",
+                meta.len(),
+                MAX_PATCH_READ_BYTES
+            )));
+        }
+    }
+    Ok(std::fs::read(patch_path)?)
+}
 
 /// Create a patch from commits
 #[command]
@@ -48,9 +66,6 @@ pub async fn create_patch(
             find_opts.renames(true);
             diff.find_similar(Some(&mut find_opts))?;
 
-            // Format patch
-            let mut patch_content = String::new();
-
             // Email header format
             let sig = commit.author();
             let time = commit.time();
@@ -63,63 +78,11 @@ pub async fn create_patch(
             let offset_mins = (offset % 60).abs();
             let sign = if offset >= 0 { "+" } else { "-" };
 
-            patch_content.push_str(&format!("From {} Mon Sep 17 00:00:00 2001\n", oid_str));
-            patch_content.push_str(&format!(
-                "From: {} <{}>\n",
-                sig.name().unwrap_or("Unknown"),
-                sig.email().unwrap_or("unknown@unknown.com")
-            ));
-            patch_content.push_str(&format!(
-                "Date: {}{}{:02}{:02}\n",
-                epoch,
-                sign,
-                offset_hours.abs(),
-                offset_mins
-            ));
-
             // Subject from first line of message
             let first_line = message.lines().next().unwrap_or("");
-            patch_content.push_str(&format!(
-                "Subject: [PATCH {}/{}] {}\n\n",
-                i + 1,
-                commit_oids.len(),
-                first_line
-            ));
 
-            // Remaining message lines
-            let remaining: Vec<&str> = message.lines().skip(1).collect();
-            if !remaining.is_empty() {
-                for line in &remaining {
-                    patch_content.push_str(line);
-                    patch_content.push('\n');
-                }
-                patch_content.push('\n');
-            }
-
-            patch_content.push_str("---\n");
-
-            // Diff stats
-            let stats = diff.stats()?;
-            let stats_buf = stats.to_buf(git2::DiffStatsFormat::FULL, 80)?;
-            patch_content.push_str(stats_buf.as_str().unwrap_or(""));
-            patch_content.push('\n');
-
-            // Actual diff. Accumulate as raw bytes so that non-UTF8 content
-            // (Latin-1, Shift-JIS, binary literal data, ...) is written verbatim
-            // instead of being silently dropped, which would corrupt the patch.
-            let mut patch_bytes = patch_content.into_bytes();
-            diff.print(git2::DiffFormat::Patch, |_delta, _hunk, line| {
-                let origin = line.origin();
-                if origin == '+' || origin == '-' || origin == ' ' {
-                    patch_bytes.push(origin as u8);
-                }
-                patch_bytes.extend_from_slice(line.content());
-                true
-            })?;
-
-            patch_bytes.extend_from_slice(b"\n-- \n");
-
-            // Write patch file
+            // Prepare output path and stream the patch directly to disk so a
+            // large commit (or binary patch) never materialises in a Vec<u8>.
             let short_id = &oid_str[..8.min(oid_str.len())];
             let sanitized_subject = first_line
                 .chars()
@@ -137,7 +100,83 @@ pub async fn create_patch(
             if let Some(parent_dir) = patch_path.parent() {
                 std::fs::create_dir_all(parent_dir)?;
             }
-            std::fs::write(&patch_path, &patch_bytes)?;
+
+            let write_result = (|| -> Result<()> {
+                let file = std::fs::File::create(&patch_path)?;
+                let mut writer = BufWriter::new(file);
+
+                writeln!(writer, "From {} Mon Sep 17 00:00:00 2001", oid_str)?;
+                writeln!(
+                    writer,
+                    "From: {} <{}>",
+                    sig.name().unwrap_or("Unknown"),
+                    sig.email().unwrap_or("unknown@unknown.com")
+                )?;
+                writeln!(
+                    writer,
+                    "Date: {}{}{:02}{:02}",
+                    epoch,
+                    sign,
+                    offset_hours.abs(),
+                    offset_mins
+                )?;
+                write!(
+                    writer,
+                    "Subject: [PATCH {}/{}] {}\n\n",
+                    i + 1,
+                    commit_oids.len(),
+                    first_line
+                )?;
+
+                // Remaining message lines
+                let mut remaining = message.lines().skip(1).peekable();
+                if remaining.peek().is_some() {
+                    for line in remaining {
+                        writeln!(writer, "{}", line)?;
+                    }
+                    writeln!(writer)?;
+                }
+
+                writeln!(writer, "---")?;
+
+                // Diff stats
+                let stats = diff.stats()?;
+                let stats_buf = stats.to_buf(git2::DiffStatsFormat::FULL, 80)?;
+                writeln!(writer, "{}", stats_buf.as_str().unwrap_or(""))?;
+
+                // Stream raw diff bytes directly to BufWriter so non-UTF8
+                // content (Latin-1, Shift-JIS, binary literal data, ...) is
+                // written verbatim without buffering the full patch in RAM.
+                let mut write_err: Option<std::io::Error> = None;
+                let print_res = diff.print(git2::DiffFormat::Patch, |_delta, _hunk, line| {
+                    let origin = line.origin();
+                    if origin == '+' || origin == '-' || origin == ' ' {
+                        if let Err(e) = writer.write_all(&[origin as u8]) {
+                            write_err = Some(e);
+                            return false;
+                        }
+                    }
+                    if let Err(e) = writer.write_all(line.content()) {
+                        write_err = Some(e);
+                        return false;
+                    }
+                    true
+                });
+                if let Some(e) = write_err {
+                    return Err(e.into());
+                }
+                print_res?;
+
+                writer.write_all(b"\n-- \n")?;
+                writer.flush()?;
+                Ok(())
+            })();
+
+            if let Err(e) = write_result {
+                let _ = std::fs::remove_file(&patch_path);
+                return Err(e);
+            }
+
             patch_files.push(patch_path.to_string_lossy().to_string());
         }
 
@@ -151,7 +190,7 @@ pub async fn create_patch(
 pub async fn apply_patch(path: String, patch_path: String, check_only: Option<bool>) -> Result<()> {
     crate::utils::blocking_git(move || {
         let repo = git2::Repository::open(Path::new(&path))?;
-        let patch_content = std::fs::read(&patch_path)?;
+        let patch_content = read_patch_bounded(&patch_path)?;
 
         let diff = git2::Diff::from_buffer(&patch_content)?;
 
@@ -180,7 +219,7 @@ pub async fn apply_patch(path: String, patch_path: String, check_only: Option<bo
 pub async fn apply_patch_to_index(path: String, patch_path: String) -> Result<()> {
     crate::utils::blocking_git(move || {
         let repo = git2::Repository::open(Path::new(&path))?;
-        let patch_content = std::fs::read(&patch_path)?;
+        let patch_content = read_patch_bounded(&patch_path)?;
 
         let diff = git2::Diff::from_buffer(&patch_content)?;
         repo.apply(&diff, git2::ApplyLocation::Index, None)?;

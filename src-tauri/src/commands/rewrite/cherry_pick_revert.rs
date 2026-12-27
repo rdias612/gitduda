@@ -401,7 +401,17 @@ pub async fn cherry_pick(
     no_commit: Option<bool>,
     mainline: Option<u32>,
 ) -> Result<Commit> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || cherry_pick_sync(&path, &commit_oid, no_commit, mainline))
+        .await
+}
+
+fn cherry_pick_sync(
+    path: &str,
+    commit_oid: &str,
+    no_commit: Option<bool>,
+    mainline: Option<u32>,
+) -> Result<Commit> {
+    let repo = git2::Repository::open(Path::new(path))?;
     let no_commit = no_commit.unwrap_or(false);
 
     // Check for existing operations in progress
@@ -428,11 +438,11 @@ pub async fn cherry_pick(
     ensure_index_matches_head(&repo)?;
 
     // Find the commit to cherry-pick
-    let oid = git2::Oid::from_str(&commit_oid)
-        .map_err(|_| GitdudaError::CommitNotFound(commit_oid.clone()))?;
+    let oid = git2::Oid::from_str(commit_oid)
+        .map_err(|_| GitdudaError::CommitNotFound(commit_oid.to_string()))?;
     let commit = repo
         .find_commit(oid)
-        .map_err(|_| GitdudaError::CommitNotFound(commit_oid.clone()))?;
+        .map_err(|_| GitdudaError::CommitNotFound(commit_oid.to_string()))?;
 
     // Verify commit has a parent (can't cherry-pick root commit)
     if commit.parent_count() == 0 {
@@ -537,7 +547,11 @@ pub async fn cherry_pick(
 /// Continue a cherry-pick after resolving conflicts
 #[command]
 pub async fn continue_cherry_pick(path: String) -> Result<Commit> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || continue_cherry_pick_sync(&path)).await
+}
+
+fn continue_cherry_pick_sync(path: &str) -> Result<Commit> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     // Check if we're actually in a cherry-pick state. Resolve the state file via
     // repo.path() so this works in linked worktrees (where <wt>/.git is a file).
@@ -620,7 +634,11 @@ pub async fn continue_cherry_pick(path: String) -> Result<Commit> {
 /// commit the resumed sequence created, or None when nothing was left to apply.
 #[command]
 pub async fn skip_cherry_pick(path: String) -> Result<Option<Commit>> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || skip_cherry_pick_sync(&path)).await
+}
+
+fn skip_cherry_pick_sync(path: &str) -> Result<Option<Commit>> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     // git refuses to skip when no cherry-pick is in progress and leaves the
     // working tree untouched. Resolve via repo.path() (worktree-safe).
@@ -648,7 +666,11 @@ pub async fn skip_cherry_pick(path: String) -> Result<Option<Commit>> {
 /// Abort a cherry-pick in progress
 #[command]
 pub async fn abort_cherry_pick(path: String) -> Result<()> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || abort_cherry_pick_sync(&path)).await
+}
+
+fn abort_cherry_pick_sync(path: &str) -> Result<()> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     // git refuses to abort when no cherry-pick is in progress and leaves the
     // working tree untouched; blindly force-resetting here would destroy
@@ -688,7 +710,11 @@ pub async fn abort_cherry_pick(path: String) -> Result<()> {
 /// Revert a commit (create a new commit that undoes the changes)
 #[command]
 pub async fn revert(path: String, commit_oid: String, mainline: Option<u32>) -> Result<Commit> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || revert_sync(&path, &commit_oid, mainline)).await
+}
+
+fn revert_sync(path: &str, commit_oid: &str, mainline: Option<u32>) -> Result<Commit> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     // Check for existing operations in progress
     if repo.state() != git2::RepositoryState::Clean {
@@ -699,11 +725,11 @@ pub async fn revert(path: String, commit_oid: String, mainline: Option<u32>) -> 
     ensure_index_matches_head(&repo)?;
 
     // Find the commit to revert
-    let oid = git2::Oid::from_str(&commit_oid)
-        .map_err(|_| GitdudaError::CommitNotFound(commit_oid.clone()))?;
+    let oid = git2::Oid::from_str(commit_oid)
+        .map_err(|_| GitdudaError::CommitNotFound(commit_oid.to_string()))?;
     let commit = repo
         .find_commit(oid)
-        .map_err(|_| GitdudaError::CommitNotFound(commit_oid.clone()))?;
+        .map_err(|_| GitdudaError::CommitNotFound(commit_oid.to_string()))?;
 
     // Verify commit has a parent (can't revert root commit)
     if commit.parent_count() == 0 {
@@ -805,7 +831,11 @@ pub async fn revert(path: String, commit_oid: String, mainline: Option<u32>) -> 
 /// Continue a revert after resolving conflicts
 #[command]
 pub async fn continue_revert(path: String) -> Result<Commit> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || continue_revert_sync(&path)).await
+}
+
+fn continue_revert_sync(path: &str) -> Result<Commit> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     // Check if we're actually in a revert state. Resolve via repo.path() so this
     // works in linked worktrees (where <wt>/.git is a file, not a directory).
@@ -877,7 +907,11 @@ pub async fn continue_revert(path: String) -> Result<Commit> {
 /// aborting) is not framed as rolling anything back.
 #[command]
 pub async fn skip_revert(path: String) -> Result<()> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || skip_revert_sync(&path)).await
+}
+
+fn skip_revert_sync(path: &str) -> Result<()> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     // git refuses to skip when no revert is in progress and leaves the working
     // tree untouched. Resolve via repo.path() (worktree-safe).
@@ -899,7 +933,11 @@ pub async fn skip_revert(path: String) -> Result<()> {
 /// Abort a revert in progress
 #[command]
 pub async fn abort_revert(path: String) -> Result<()> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || abort_revert_sync(&path)).await
+}
+
+fn abort_revert_sync(path: &str) -> Result<()> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     // git refuses to abort when no revert is in progress and leaves the working
     // tree untouched; blindly force-resetting here would destroy uncommitted
@@ -922,7 +960,11 @@ pub async fn abort_revert(path: String) -> Result<()> {
 /// Cherry-pick a range of commits onto the current branch (oldest first order)
 #[command]
 pub async fn cherry_pick_range(path: String, commit_oids: Vec<String>) -> Result<Vec<Commit>> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || cherry_pick_range_sync(&path, &commit_oids)).await
+}
+
+fn cherry_pick_range_sync(path: &str, commit_oids: &[String]) -> Result<Vec<Commit>> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     // Check for existing operations in progress
     if repo.state() != git2::RepositoryState::Clean {
@@ -941,7 +983,7 @@ pub async fn cherry_pick_range(path: String, commit_oids: Vec<String>) -> Result
     // Resolve and check the whole set before touching the repository, so a
     // commit the sequence was never going to accept is refused with nothing
     // applied rather than partway through.
-    let commits = resolve_sequence(&repo, &commit_oids)?;
+    let commits = resolve_sequence(&repo, commit_oids)?;
 
     // Record the HEAD the sequence starts from so an abort mid-sequence can
     // rewind to it (matching git's return-to-pre-sequence-HEAD on --abort).
@@ -1009,7 +1051,15 @@ pub async fn cherry_pick_from_branch(
     branch: String,
     count: Option<u32>,
 ) -> Result<Vec<Commit>> {
-    let repo = git2::Repository::open(Path::new(&path))?;
+    crate::utils::blocking_git(move || cherry_pick_from_branch_sync(&path, &branch, count)).await
+}
+
+fn cherry_pick_from_branch_sync(
+    path: &str,
+    branch: &str,
+    count: Option<u32>,
+) -> Result<Vec<Commit>> {
+    let repo = git2::Repository::open(Path::new(path))?;
 
     // Check for existing operations in progress
     if repo.state() != git2::RepositoryState::Clean {
@@ -1043,14 +1093,14 @@ pub async fn cherry_pick_from_branch(
 
     // Resolve the branch name to a commit
     let branch_ref = repo
-        .find_branch(&branch, git2::BranchType::Local)
-        .or_else(|_| repo.find_branch(&branch, git2::BranchType::Remote))
-        .map_err(|_| GitdudaError::BranchNotFound(branch.clone()))?;
+        .find_branch(branch, git2::BranchType::Local)
+        .or_else(|_| repo.find_branch(branch, git2::BranchType::Remote))
+        .map_err(|_| GitdudaError::BranchNotFound(branch.to_string()))?;
 
     let tip_oid = branch_ref
         .get()
         .target()
-        .ok_or_else(|| GitdudaError::BranchNotFound(branch.clone()))?;
+        .ok_or_else(|| GitdudaError::BranchNotFound(branch.to_string()))?;
 
     // Walk backwards from the tip to collect `count` commits (oldest first)
     let mut revwalk = repo.revwalk()?;

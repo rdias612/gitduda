@@ -497,12 +497,33 @@ fn parse_cli_clone_progress(line: &str) -> Option<CloneProgress> {
     }
 }
 
+/// Maximum bytes of non-progress stderr retained for the clone error message (64 KiB tail).
+const MAX_CLONE_STDERR_BYTES: usize = 64 * 1024;
+
+fn append_tail_bounded(tail: &mut Vec<u8>, data: &[u8], cap: usize) {
+    if data.is_empty() {
+        return;
+    }
+    if data.len() >= cap {
+        tail.clear();
+        tail.extend_from_slice(&data[data.len() - cap..]);
+        return;
+    }
+    tail.extend_from_slice(data);
+    if tail.len() > cap * 2 {
+        let drop_len = tail.len() - cap;
+        tail.drain(..drop_len);
+    }
+}
+
 /// Drain `git clone`'s stderr, emitting a `CloneProgress` for every progress
-/// update it reports, and return the full text for the failure message.
+/// update it reports, and return the tail of non-progress text for the failure
+/// message.
 ///
 /// Draining is mandatory (an unread pipe deadlocks the child once its buffer
-/// fills); parsing while draining is what gives shallow/partial/single-branch
-/// clones the progress the git2 path already has.
+/// fills); parsing while draining gives shallow/partial/single-branch clones
+/// the progress the git2 path already has, and discarding already-emitted
+/// progress lines keeps memory bounded even on multi-million-object clones.
 fn drain_clone_stderr<R: std::io::Read>(
     mut pipe: R,
     mut emit: impl FnMut(CloneProgress),
@@ -511,11 +532,9 @@ fn drain_clone_stderr<R: std::io::Read>(
     // message, and read_to_string aborts on the first invalid sequence —
     // leaving the pipe undrained (the very deadlock this exists to prevent)
     // and the error lost.
-    let mut buf: Vec<u8> = Vec::new();
+    let mut pending: Vec<u8> = Vec::new();
+    let mut tail: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 4096];
-    // Offset of the first not-yet-parsed byte. `buf` is never drained, so the
-    // complete text survives for `git clone failed: {stderr}`.
-    let mut parsed_from = 0usize;
     let mut last_emitted: Option<(String, u8)> = None;
     let mut max_bytes = 0usize;
 
@@ -531,40 +550,63 @@ fn drain_clone_stderr<R: std::io::Read>(
             Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => break,
         };
-        buf.extend_from_slice(&chunk[..read]);
+        pending.extend_from_slice(&chunk[..read]);
 
         // git overwrites an in-place progress update with `\r` and terminates a
         // finished phase with `\n`; a trailing partial segment stays buffered
         // until its terminator arrives with a later chunk.
-        let mut segment_start = parsed_from;
-        for i in parsed_from..buf.len() {
-            if buf[i] != b'\r' && buf[i] != b'\n' {
+        let mut segment_start = 0usize;
+        for i in 0..pending.len() {
+            if pending[i] != b'\r' && pending[i] != b'\n' {
                 continue;
             }
-            let segment = String::from_utf8_lossy(&buf[segment_start..i]).into_owned();
+            let raw_segment = &pending[segment_start..i];
+            let sep = pending[i];
+            let segment = String::from_utf8_lossy(raw_segment);
             segment_start = i + 1;
 
-            let Some(mut progress) = parse_cli_clone_progress(&segment) else {
-                continue;
-            };
-            // Carry the transferred size forward so later phases report what
-            // was downloaded instead of `0 B`.
-            max_bytes = max_bytes.max(progress.received_bytes);
-            progress.received_bytes = max_bytes;
+            if let Some(mut progress) = parse_cli_clone_progress(&segment) {
+                // Carry the transferred size forward so later phases report what
+                // was downloaded instead of `0 B`.
+                max_bytes = max_bytes.max(progress.received_bytes);
+                progress.received_bytes = max_bytes;
 
-            // Same "only emit when it changed" discipline as the git2 callback,
-            // so a percent repeated across refreshes is not re-broadcast.
-            let key = (progress.stage.clone(), progress.percent);
-            if last_emitted.as_ref() == Some(&key) {
-                continue;
+                // Same "only emit when it changed" discipline as the git2 callback,
+                // so a percent repeated across refreshes is not re-broadcast.
+                let key = (progress.stage.clone(), progress.percent);
+                if last_emitted.as_ref() != Some(&key) {
+                    last_emitted = Some(key);
+                    emit(progress);
+                }
+            } else if !raw_segment.is_empty() {
+                append_tail_bounded(&mut tail, raw_segment, MAX_CLONE_STDERR_BYTES);
+                append_tail_bounded(&mut tail, &[sep], MAX_CLONE_STDERR_BYTES);
             }
-            last_emitted = Some(key);
-            emit(progress);
         }
-        parsed_from = segment_start;
+        if segment_start > 0 {
+            pending.drain(..segment_start);
+        }
+        // Guard against an arbitrarily long line with no `\r`/`\n`.
+        if pending.len() > MAX_CLONE_STDERR_BYTES {
+            let spill = pending.len() - MAX_CLONE_STDERR_BYTES;
+            append_tail_bounded(&mut tail, &pending[..spill], MAX_CLONE_STDERR_BYTES);
+            pending.drain(..spill);
+        }
     }
 
-    String::from_utf8_lossy(&buf).into_owned()
+    if !pending.is_empty() {
+        let segment = String::from_utf8_lossy(&pending);
+        if parse_cli_clone_progress(&segment).is_none() {
+            append_tail_bounded(&mut tail, &pending, MAX_CLONE_STDERR_BYTES);
+        }
+    }
+
+    if tail.len() > MAX_CLONE_STDERR_BYTES {
+        let drop_len = tail.len() - MAX_CLONE_STDERR_BYTES;
+        tail.drain(..drop_len);
+    }
+
+    String::from_utf8_lossy(&tail).into_owned()
 }
 
 /// How polling a spawned `git clone` ended.
@@ -1264,30 +1306,80 @@ pub async fn get_clone_filter_info(path: String) -> Result<CloneFilterInfo> {
     .await
 }
 
-/// List all tracked files in the repository
+/// Default maximum number of tracked file paths returned by `list_tracked_files`.
+const MAX_TRACKED_FILES: usize = 50_000;
+
+/// List tracked files in the repository, bounded to `limit` (default 50,000)
+/// and streamed line-by-line so huge monorepos never buffer the entire tree
+/// listing twice in RAM.
 #[command]
-pub async fn list_tracked_files(path: String) -> Result<Vec<String>> {
+pub async fn list_tracked_files(path: String, limit: Option<usize>) -> Result<Vec<String>> {
     let path_clone = path.clone();
+    let max_files = limit.unwrap_or(MAX_TRACKED_FILES).min(MAX_TRACKED_FILES);
     crate::utils::blocking_git(move || {
-        let output = std::process::Command::new("git")
+        use std::io::{BufRead, BufReader, Read};
+        use std::process::Stdio;
+
+        let mut child = std::process::Command::new("git")
             .arg("-C")
             .arg(&path_clone)
             .arg("ls-files")
-            .output()
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
             .map_err(|e| GitdudaError::Custom(format!("Failed to execute git ls-files: {}", e)))?;
 
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
+        let stderr = child.stderr.take();
+        let stderr_reader = std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = stderr {
+                let _ = pipe.by_ref().take(64 * 1024).read_to_end(&mut bytes);
+                let _ = std::io::copy(&mut pipe, &mut std::io::sink());
+            }
+            bytes
+        });
+
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| GitdudaError::Custom("Failed to capture git ls-files stdout".into()))?;
+        let mut reader = BufReader::new(stdout);
+        let mut files = Vec::new();
+        let mut line = Vec::new();
+        let mut reached_limit = false;
+
+        while files.len() < max_files {
+            line.clear();
+            let n = reader.read_until(b'\n', &mut line).map_err(|e| {
+                GitdudaError::Custom(format!("Failed to read git ls-files output: {}", e))
+            })?;
+            if n == 0 {
+                break;
+            }
+            while matches!(line.last(), Some(b'\n' | b'\r')) {
+                line.pop();
+            }
+            files.push(String::from_utf8_lossy(&line).into_owned());
+        }
+
+        if files.len() >= max_files {
+            reached_limit = true;
+            let _ = child.kill();
+        }
+
+        let status = child
+            .wait()
+            .map_err(|e| GitdudaError::Custom(format!("Failed to wait for git ls-files: {}", e)))?;
+        let stderr_bytes = stderr_reader.join().unwrap_or_default();
+
+        if !reached_limit && !status.success() {
+            let stderr = String::from_utf8_lossy(&stderr_bytes);
             return Err(GitdudaError::Custom(format!(
                 "git ls-files failed: {}",
                 stderr.trim()
             )));
         }
 
-        let files = String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .map(String::from)
-            .collect();
         Ok(files)
     })
     .await
@@ -1878,7 +1970,9 @@ mod tests {
         // 7-byte reads guarantee updates are split mid-line.
         let (text, events) = drain(transcript.as_bytes(), 7);
 
-        assert_eq!(text, transcript);
+        // Emitted progress lines are drained so memory stays bounded; non-progress
+        // lines (like the initial status banner) are preserved.
+        assert_eq!(text, "Cloning into 'r'...\n");
         assert!(
             events.len() >= 5,
             "expected a stream of updates, got {:?}",
@@ -1948,8 +2042,12 @@ mod tests {
             |p| events.push(p),
         );
 
-        // Everything after the interruption must still arrive.
-        assert_eq!(text, transcript, "stderr truncated at the interruption");
+        // Non-progress error text after the interruption must still arrive
+        // (already-emitted progress updates are drained).
+        assert_eq!(
+            text, "fatal: the remote end hung up unexpectedly\n",
+            "stderr truncated at the interruption"
+        );
         assert_eq!(
             events.iter().map(|e| e.percent).collect::<Vec<_>>(),
             vec![20, 80],
