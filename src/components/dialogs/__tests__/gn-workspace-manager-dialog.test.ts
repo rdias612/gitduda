@@ -4,7 +4,8 @@ import type { Workspace, WorkspaceRepoStatus, WorkspaceSearchResponse, Workspace
 import type { GnWorkspaceManagerDialog } from '../gn-workspace-manager-dialog.ts'
 // Import the actual component — registers <gn-workspace-manager-dialog>
 import '../gn-workspace-manager-dialog.ts'
-import { repositoryStore, uiStore } from '../../../stores/index.ts'
+import { dialogs } from '../../../stores/dialog.store.ts'
+import { repositoryStore, uiStore, workspaceStore } from '../../../stores/index.ts'
 
 /**
  * Workspace Manager Dialog Tests
@@ -186,6 +187,8 @@ function setupDefaultMocks(
         return undefined
       case 'pull':
         return undefined
+      case 'open_in_configured_editor':
+        return { success: true, message: 'Opened in code' }
 
       // ── Tauri plugins ─────────────────────────────────────────────
       case 'plugin:notification|is_permission_granted':
@@ -1354,5 +1357,228 @@ describe('gn-workspace-manager-dialog', () => {
       expect(repositoryStore.getState().openRepositories.length).to.equal(0)
     })
     /* eslint-enable @typescript-eslint/no-explicit-any */
+  })
+
+  // ── Repository context menu ("Open in Editor") ────────────────────────
+  describe('Repository context menu', () => {
+    beforeEach(() => {
+      uiStore.setState({ toasts: [] })
+      dialogs.reset()
+      repositoryStore.getState().reset()
+      workspaceStore.getState().setActiveWorkspaceId(null)
+    })
+
+    afterEach(() => {
+      dialogs.reset()
+      repositoryStore.getState().reset()
+      workspaceStore.getState().setActiveWorkspaceId(null)
+    })
+
+    async function openRepoContextMenu(el: GnWorkspaceManagerDialog, index: number, x = 120, y = 200): Promise<HTMLElement> {
+      const items = el.shadowRoot!.querySelectorAll('.repo-item')
+      const item = items[index] as HTMLElement
+      expect(item, `repo item at index ${index}`).to.not.be.null
+      item.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y }))
+      await el.updateComplete
+      const menu = el.shadowRoot!.querySelector('.context-menu') as HTMLElement
+      expect(menu, 'context menu should render').to.not.be.null
+      return menu
+    }
+
+    it('opens the context menu at the clicked position with "Open in Editor"', async () => {
+      const el = await renderDialog()
+
+      const menu = await openRepoContextMenu(el, 0, 120, 200)
+      expect(menu.getAttribute('role')).to.equal('menu')
+      expect(menu.style.left).to.equal('120px')
+      expect(menu.style.top).to.equal('200px')
+
+      const item = menu.querySelector('.context-menu-item') as HTMLButtonElement
+      expect(item).to.not.be.null
+      expect(item.textContent?.trim()).to.equal('Open in Editor')
+      expect(item.disabled).to.be.false
+    })
+
+    it('targets the clicked repository when multiple repositories are listed', async () => {
+      const el = await renderDialog()
+      clearHistory()
+
+      // Right-click alpha first, then switch to beta before clicking the action
+      await openRepoContextMenu(el, 0, 80, 120)
+      const menu = await openRepoContextMenu(el, 1, 140, 220)
+      expect(menu.style.left).to.equal('140px')
+      expect(menu.style.top).to.equal('220px')
+
+      ;(menu.querySelector('.context-menu-item') as HTMLButtonElement).click()
+      await tick(el)
+
+      const calls = findCommands('open_in_configured_editor')
+      expect(calls).to.have.length(1)
+      expect(calls[0].args).to.deep.equal({ path: '/repos/beta', filePath: '/repos/beta', line: undefined })
+      expect(el.shadowRoot!.querySelector('.context-menu')).to.be.null
+      expect(el.open).to.be.true
+    })
+
+    it('disables "Open in Editor" for a missing repository and does not invoke the backend', async () => {
+      setupDefaultMocks({
+        statuses: [makeRepoStatus({ path: '/repos/alpha', name: 'alpha', exists: false, isValidRepo: false }), STATUS_BETA],
+      })
+      const el = await renderDialog()
+      clearHistory()
+
+      const menu = await openRepoContextMenu(el, 0)
+      const item = menu.querySelector('.context-menu-item') as HTMLButtonElement
+      expect(item.disabled).to.be.true
+      expect(item.title).to.include('no longer exists')
+
+      item.click()
+      await tick(el)
+
+      expect(findCommands('open_in_configured_editor')).to.have.length(0)
+      // Clicking inside the menu container on a disabled item keeps it open
+      expect(el.shadowRoot!.querySelector('.context-menu')).to.not.be.null
+    })
+
+    it('disables "Open in Editor" for an invalid repository', async () => {
+      setupDefaultMocks({
+        statuses: [makeRepoStatus({ path: '/repos/alpha', name: 'alpha', exists: true, isValidRepo: false }), STATUS_BETA],
+      })
+      const el = await renderDialog()
+
+      const menu = await openRepoContextMenu(el, 0)
+      const item = menu.querySelector('.context-menu-item') as HTMLButtonElement
+      expect(item.disabled).to.be.true
+      expect(item.title).to.include('not a valid Git repository')
+    })
+
+    it('does not load, replace, or alter open repositories or active workspace', async () => {
+      const el = await renderDialog()
+      expect(repositoryStore.getState().openRepositories).to.have.length(0)
+      expect(workspaceStore.getState().activeWorkspaceId).to.be.null
+      clearHistory()
+
+      const menu = await openRepoContextMenu(el, 0)
+      ;(menu.querySelector('.context-menu-item') as HTMLButtonElement).click()
+      await tick(el)
+
+      expect(findCommands('open_in_configured_editor')).to.have.length(1)
+      expect(findCommands('open_repository')).to.have.length(0)
+      expect(findCommands('update_workspace_last_opened')).to.have.length(0)
+      expect(repositoryStore.getState().openRepositories).to.have.length(0)
+      expect(workspaceStore.getState().activeWorkspaceId).to.be.null
+      expect(el.open).to.be.true
+    })
+
+    it('closes only the context menu on first Escape, and closes the dialog on second Escape', async () => {
+      const el = await renderDialog()
+
+      await openRepoContextMenu(el, 0)
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await el.updateComplete
+
+      expect(el.shadowRoot!.querySelector('.context-menu')).to.be.null
+      expect(el.open).to.be.true
+
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await el.updateComplete
+
+      expect(el.open).to.be.false
+    })
+
+    it('closes the context menu when clicking outside without closing the dialog', async () => {
+      const el = await renderDialog()
+
+      await openRepoContextMenu(el, 0)
+      const header = el.shadowRoot!.querySelector('.header') as HTMLElement
+      header.click()
+      await el.updateComplete
+
+      expect(el.shadowRoot!.querySelector('.context-menu')).to.be.null
+      expect(el.open).to.be.true
+    })
+
+    it('closes the context menu when switching workspaces or closing the dialog', async () => {
+      const el = await renderDialog()
+
+      await openRepoContextMenu(el, 0)
+      const wsItems = el.shadowRoot!.querySelectorAll('.workspace-item')
+      ;(wsItems[1] as HTMLButtonElement).click()
+      await tick(el)
+      expect(el.shadowRoot!.querySelector('.context-menu')).to.be.null
+
+      await openRepoContextMenu(el, 0)
+      el.close()
+      await el.updateComplete
+      expect(el.shadowRoot!.querySelector('.context-menu')).to.be.null
+    })
+
+    it('shows the warning toast with Configure Editor action when no editor is configured', async () => {
+      const origMock = mockInvoke
+      mockInvoke = async (command, args) => {
+        if (command === 'open_in_configured_editor') {
+          return {
+            success: false,
+            notConfigured: true,
+            message: 'No editor is configured (e.g., VS Code). Configure an editor in Settings.',
+          }
+        }
+        return origMock(command, args)
+      }
+
+      const el = await renderDialog()
+      const menu = await openRepoContextMenu(el, 0)
+      ;(menu.querySelector('.context-menu-item') as HTMLButtonElement).click()
+      await tick(el)
+
+      const warnings = uiStore.getState().toasts.filter(t => t.type === 'warning')
+      expect(warnings).to.have.length(1)
+      expect(warnings[0].message).to.contain('No editor is configured')
+      expect(warnings[0].action?.label).to.equal('Configure Editor')
+
+      warnings[0].action!.callback()
+      expect(dialogs.isOpen('settings')).to.be.true
+      expect(dialogs.context('settings')).to.deep.equal({ focusSection: 'external-tools' })
+    })
+
+    it('shows an error toast when open_in_configured_editor rejects', async () => {
+      const origMock = mockInvoke
+      mockInvoke = async (command, args) => {
+        if (command === 'open_in_configured_editor') {
+          return Promise.reject({ code: 'INVALID_PATH', message: 'Invalid path: /repos/alpha' })
+        }
+        return origMock(command, args)
+      }
+
+      const el = await renderDialog()
+      const menu = await openRepoContextMenu(el, 0)
+      ;(menu.querySelector('.context-menu-item') as HTMLButtonElement).click()
+      await tick(el)
+
+      const errors = uiStore.getState().toasts.filter(t => t.type === 'error')
+      expect(errors).to.have.length(1)
+      expect(errors[0].message).to.contain('Invalid path: /repos/alpha')
+    })
+
+    it('surfaces the terminal editor notice as an info toast', async () => {
+      const origMock = mockInvoke
+      mockInvoke = async (command, args) => {
+        if (command === 'open_in_configured_editor') {
+          return {
+            success: true,
+            notice: "Git's core.editor (vim) runs in a terminal, so the repository directory was opened with the system default app instead.",
+          }
+        }
+        return origMock(command, args)
+      }
+
+      const el = await renderDialog()
+      const menu = await openRepoContextMenu(el, 0)
+      ;(menu.querySelector('.context-menu-item') as HTMLButtonElement).click()
+      await tick(el)
+
+      const infos = uiStore.getState().toasts.filter(t => t.type === 'info')
+      expect(infos).to.have.length(1)
+      expect(infos[0].message).to.contain('runs in a terminal')
+    })
   })
 })

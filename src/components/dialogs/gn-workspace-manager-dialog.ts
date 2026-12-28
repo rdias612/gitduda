@@ -9,15 +9,30 @@ import { customElement, property, state } from 'lit/decorators.js'
 import { openDialog, openRepositoriesDialog, saveDialog, showConfirm } from '../../services/dialog.service.ts'
 import * as gitService from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
+import { openRepositoryInEditor } from '../../services/open-location.service.ts'
 import * as workspaceService from '../../services/workspace.service.ts'
 import { workspaceStore } from '../../stores/workspace.store.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
-import type { Workspace, WorkspaceRepoStatus, WorkspaceSearchResult } from '../../types/git.types.ts'
+import type { Workspace, WorkspaceRepository, WorkspaceRepoStatus, WorkspaceSearchResult } from '../../types/git.types.ts'
 import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
 import { releaseRefOp, tryAcquireRefOp } from '../../utils/ref-lock.ts'
 import { hasConfiguredRemote } from '../../utils/remote-availability.ts'
 
 const WORKSPACE_COLORS = ['#4fc3f7', '#81c784', '#ef5350', '#ffb74d', '#ce93d8', '#4dd0e1', '#ff8a65', '#aed581']
+
+interface RepoContextMenuState {
+  visible: boolean
+  x: number
+  y: number
+  repo: WorkspaceRepository | null
+}
+
+const CLOSED_CONTEXT_MENU: RepoContextMenuState = {
+  visible: false,
+  x: 0,
+  y: 0,
+  repo: null,
+}
 
 @customElement('gn-workspace-manager-dialog')
 export class GnWorkspaceManagerDialog extends LitElement {
@@ -690,6 +705,47 @@ export class GnWorkspaceManagerDialog extends LitElement {
         width: 12px;
         height: 12px;
       }
+
+      .context-menu {
+        position: fixed;
+        z-index: var(--z-tooltip, 300);
+        min-width: 170px;
+        background: var(--color-bg-secondary);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        box-shadow: var(--shadow-lg);
+        padding: var(--spacing-xs) 0;
+      }
+
+      .context-menu-item {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-sm);
+        width: 100%;
+        padding: var(--spacing-xs) var(--spacing-md);
+        border: none;
+        background: none;
+        color: var(--color-text-primary);
+        font-size: var(--font-size-sm);
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .context-menu-item:hover:not(:disabled) {
+        background: var(--color-bg-hover);
+      }
+
+      .context-menu-item:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      .context-menu-item svg {
+        width: 14px;
+        height: 14px;
+        color: var(--color-text-muted);
+        flex-shrink: 0;
+      }
     `,
   ]
 
@@ -705,6 +761,7 @@ export class GnWorkspaceManagerDialog extends LitElement {
   @state() private addingRepositories = false
   @state() private removingRepoPath: string | null = null
   @state() private statusLoading = false
+  @state() private contextMenu: RepoContextMenuState = CLOSED_CONTEXT_MENU
 
   // Search
   @state() private searchQuery = ''
@@ -728,6 +785,7 @@ export class GnWorkspaceManagerDialog extends LitElement {
         pushOverlay(this)
       } else {
         removeOverlay(this)
+        this.closeContextMenu()
       }
     }
     if (changedProps.has('open') && this.open) {
@@ -769,6 +827,7 @@ export class GnWorkspaceManagerDialog extends LitElement {
   private selectWorkspace(id: string): void {
     this.selectedWorkspaceId = id
     this.repoStatuses = new Map()
+    this.closeContextMenu()
     this.resetSearchState()
     this.syncEditorFields()
     this.refreshStatus()
@@ -938,6 +997,9 @@ export class GnWorkspaceManagerDialog extends LitElement {
     const result = await workspaceService.removeRepositoryFromWorkspace(ws.id, path)
     this.removingRepoPath = null
     if (result.success) {
+      if (this.contextMenu.repo?.path === path) {
+        this.closeContextMenu()
+      }
       const newStatuses = new Map(this.repoStatuses)
       newStatuses.delete(path)
       this.repoStatuses = newStatuses
@@ -1250,27 +1312,90 @@ export class GnWorkspaceManagerDialog extends LitElement {
     }
   }
 
+  private handleDocumentClick = (): void => {
+    if (this.contextMenu.visible) {
+      this.closeContextMenu()
+    }
+  }
+
   private handleKeyDown = (e: KeyboardEvent): void => {
     // Only the topmost overlay owns Escape.
     if (!this.open || !isTopOverlay(this)) return
 
     if (e.key === 'Escape') {
+      if (this.contextMenu.visible) {
+        e.preventDefault()
+        e.stopPropagation()
+        this.closeContextMenu()
+        return
+      }
       this.close()
     }
   }
 
+  private closeContextMenu(): void {
+    if (!this.contextMenu.visible && !this.contextMenu.repo) return
+    this.contextMenu = CLOSED_CONTEXT_MENU
+  }
+
+  private isRepoUnavailable(path: string): boolean {
+    const status = this.repoStatuses.get(path)
+    return Boolean(status && (!status.exists || !status.isValidRepo))
+  }
+
+  private handleRepoContextMenu(e: MouseEvent, repo: WorkspaceRepository): void {
+    e.preventDefault()
+    e.stopPropagation()
+    const menuWidth = 180
+    const menuHeight = 40
+    const x = Math.max(0, Math.min(e.clientX, window.innerWidth - menuWidth - 8))
+    const y = Math.max(0, Math.min(e.clientY, window.innerHeight - menuHeight - 8))
+    this.contextMenu = {
+      visible: true,
+      x,
+      y,
+      repo,
+    }
+  }
+
+  private handleContextMenuKeydown(e: KeyboardEvent): void {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      this.closeContextMenu()
+      return
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const items = Array.from(this.shadowRoot?.querySelectorAll<HTMLButtonElement>('.context-menu-item') ?? [])
+    const current = this.shadowRoot?.activeElement as HTMLButtonElement | null
+    const index = current ? items.indexOf(current) : -1
+    const next = e.key === 'ArrowDown' ? Math.min(index + 1, items.length - 1) : Math.max(index - 1, 0)
+    items[next]?.focus()
+  }
+
+  private async handleOpenRepoInEditor(repo: WorkspaceRepository): Promise<void> {
+    this.closeContextMenu()
+    if (this.isRepoUnavailable(repo.path)) return
+    await openRepositoryInEditor(repo.path)
+  }
+
   connectedCallback(): void {
     super.connectedCallback()
+    document.addEventListener('click', this.handleDocumentClick)
     document.addEventListener('keydown', this.handleKeyDown)
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback()
     removeOverlay(this)
+    this.closeContextMenu()
+    document.removeEventListener('click', this.handleDocumentClick)
     document.removeEventListener('keydown', this.handleKeyDown)
   }
 
   public close(): void {
+    this.closeContextMenu()
     this.open = false
     this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }))
   }
@@ -1297,6 +1422,34 @@ export class GnWorkspaceManagerDialog extends LitElement {
     if (status.ahead > 0) parts.push(`↑${status.ahead}`)
     if (status.behind > 0) parts.push(`↓${status.behind}`)
     return html`<span class="repo-ahead-behind">${parts.join(' ')}</span>`
+  }
+
+  private renderContextMenu() {
+    const repo = this.contextMenu.repo
+    if (!this.contextMenu.visible || !repo) return nothing
+
+    const status = this.repoStatuses.get(repo.path)
+    const isUnavailable = this.isRepoUnavailable(repo.path)
+    const disabledReason = !isUnavailable ? '' : status && !status.exists ? 'Repository directory no longer exists on disk' : 'Path is not a valid Git repository'
+
+    return html`
+      <div
+        class="context-menu"
+        role="menu"
+        aria-label="Repository actions"
+        style="left: ${this.contextMenu.x}px; top: ${this.contextMenu.y}px"
+        @click=${(e: Event) => e.stopPropagation()}
+        @keydown=${(e: KeyboardEvent) => this.handleContextMenuKeydown(e)}
+      >
+        <button class="context-menu-item" role="menuitem" ?disabled=${isUnavailable} title=${disabledReason} @click=${() => this.handleOpenRepoInEditor(repo)}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+          </svg>
+          Open in Editor
+        </button>
+      </div>
+    `
   }
 
   render() {
@@ -1495,9 +1648,9 @@ export class GnWorkspaceManagerDialog extends LitElement {
                             <div class="repo-list">
                               ${ws.repositories.map(repo => {
                                 const status = this.repoStatuses.get(repo.path)
-                                const isMissing = status && (!status.exists || !status.isValidRepo)
+                                const isMissing = this.isRepoUnavailable(repo.path)
                                 return html`
-                                  <div class="repo-item ${isMissing ? 'missing' : ''}">
+                                  <div class="repo-item ${isMissing ? 'missing' : ''}" @contextmenu=${(e: MouseEvent) => this.handleRepoContextMenu(e, repo)}>
                                     <div class="repo-info">
                                       <span class="repo-name" title="${repo.path}">${repo.name}</span>
                                       ${status?.currentBranch ? html`<span class="repo-branch">${status.currentBranch}</span>` : status?.isDetached ? html`<span class="repo-branch detached">detached HEAD</span>` : nothing}
@@ -1546,6 +1699,7 @@ export class GnWorkspaceManagerDialog extends LitElement {
           </div>
         </div>
       </div>
+      ${this.renderContextMenu()}
     `
   }
 }
