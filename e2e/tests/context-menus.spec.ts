@@ -822,11 +822,10 @@ test.describe('Context Menus - Error Scenarios', () => {
       await invoke('checkout', { path: '/tmp/test-repo', refName: 'feature/test' })
       // Trigger a store refresh to update the UI
       const stores = (window as unknown as { __GITDUDA_STORES__: Record<string, unknown> }).__GITDUDA_STORES__
-      const repoStore = stores.repositoryStore as { getState: () => { setBranches: (b: unknown[]) => void; setCurrentBranch: (b: unknown) => void } }
+      const repoStore = stores.repositoryStore as { getState: () => { updateRepoData: (path: string, data: Record<string, unknown>) => void } }
       const branches = (await invoke('get_branches', { path: '/tmp/test-repo' })) as unknown[]
       const currentBranch = await invoke('get_current_branch', { path: '/tmp/test-repo' })
-      repoStore.getState().setBranches(branches)
-      repoStore.getState().setCurrentBranch(currentBranch)
+      repoStore.getState().updateRepoData('/tmp/test-repo', { branches, currentBranch })
     })
 
     // After checkout, the branch list should show feature/test as the active (current) branch

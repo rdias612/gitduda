@@ -36,7 +36,6 @@ function makeCommit(index: number): Commit {
   return {
     oid,
     shortId: oid.slice(0, 7),
-    message: `Commit ${index}`,
     summary: `Commit ${index}`,
     body: null,
     author: { name: 'Test User', email: 'test@example.com', timestamp: 1700000000 - index },

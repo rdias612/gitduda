@@ -1,10 +1,11 @@
 import type { CommandResult } from '../../types/api.types.ts'
+import { fingerprintCredential } from '../../utils/credential-fingerprint.ts'
 import { invokeCommand } from '../tauri-api.ts'
 import { githubRepoReadCache } from './read-cache.ts'
 import { storeGitCredentials } from './security-credentials.ts'
 import { blockedResult, checkNetworkAllowed, invokeProviderCommand, isNetworkPolicyActive } from './shared.ts'
 
-/** Last `${org}::${token}` written to the keyring ADO git credential (dedup). */
+/** Non-reversible fingerprint of the last (org, token) written to the keyring (dedup). */
 let lastSyncedAdoGitCredKey: string | null = null
 
 /**
@@ -19,11 +20,11 @@ export function resetAdoGitCredentialSyncCache(): void {
 /**
  * Write the Azure DevOps git credentials to the OS keyring for both dev.azure.com
  * and {org}.visualstudio.com so external git CLI operations use a valid token.
- * Best-effort and deduped by (org, token); storeGitCredentials never throws.
- * Only call with a token verified to work for `org`.
+ * Best-effort and deduped by a non-reversible fingerprint of (org, token);
+ * storeGitCredentials never throws. Only call with a token verified to work for `org`.
  */
 export async function syncAdoGitCredentials(org: string, token: string): Promise<void> {
-  const key = `${org}::${token}`
+  const key = await fingerprintCredential(org, token)
   if (key === lastSyncedAdoGitCredKey) return
   const c1 = await storeGitCredentials('https://dev.azure.com', 'pat', token)
   const c2 = await storeGitCredentials(`https://${org}.visualstudio.com`, 'pat', token)

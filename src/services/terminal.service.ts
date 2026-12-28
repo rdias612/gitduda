@@ -336,7 +336,9 @@ export async function startTerminalEvents(): Promise<void> {
 /** Close the sessions of repository tabs that are no longer open. */
 function ensureRepoWatch(): void {
   if (unsubscribeRepos) return
-  unsubscribeRepos = repositoryStore.subscribe(state => {
+  unsubscribeRepos = repositoryStore.subscribe((state, prevState) => {
+    const repoListChanged = state.openRepositories.length !== prevState.openRepositories.length || state.openRepositories.some((r, idx) => r.repository.path !== prevState.openRepositories[idx]?.repository.path)
+    if (!repoListChanged) return
     const open = new Set(state.openRepositories.map(r => r.repository.path))
     for (const session of [...sessions]) {
       if (!open.has(session.repoPath)) {

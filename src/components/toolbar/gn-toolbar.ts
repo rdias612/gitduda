@@ -1380,8 +1380,8 @@ export class GnToolbar extends LitElement {
   private renderTabBadges(repo: OpenRepository) {
     // Same tolerance as detectProvider: never missing in the app, but a
     // render function must not throw on a missing collection.
-    const dirty = (repo.status ?? []).length > 0
-    const ab = repo.currentBranch?.aheadBehind
+    const dirty = repo.badgeSummary ? repo.badgeSummary.dirtyCount > 0 : (repo.status ?? []).length > 0
+    const ab = repo.currentBranch?.aheadBehind ?? (repo.badgeSummary ? { ahead: repo.badgeSummary.ahead, behind: repo.badgeSummary.behind } : undefined)
     const showAheadBehind = ab && (ab.ahead > 0 || ab.behind > 0)
     return html`
       ${showAheadBehind ? html`<span class="tab-ahead-behind" title=${msg(str`${ab.ahead} ahead, ${ab.behind} behind upstream`)}>${ab.ahead > 0 ? `↑${ab.ahead}` : ''}${ab.behind > 0 ? `↓${ab.behind}` : ''}</span>` : nothing}

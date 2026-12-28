@@ -15,7 +15,6 @@ function makeCommit(oid: string, summary: string, timestamp = 1700000000): Commi
   return {
     oid: oid.padEnd(40, '0'),
     shortId: oid.substring(0, 7),
-    message: summary,
     summary,
     body: null,
     author: { name: 'Test Author', email: 'test@example.com', timestamp },

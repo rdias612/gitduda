@@ -63,7 +63,6 @@ const mockCommit: Commit = {
   oid: 'abc123def456',
   shortId: 'abc123d',
   summary: 'Test commit',
-  message: 'Test commit',
   body: null,
   timestamp: Math.floor(Date.now() / 1000),
   author: { name: 'Test User', email: 'test@example.com', timestamp: Math.floor(Date.now() / 1000) },

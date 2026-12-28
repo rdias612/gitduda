@@ -53,7 +53,6 @@ function makeCommit(parentIds: string[]): Commit {
     oid: 'target00000000',
     shortId: 'target0',
     summary: 'A commit',
-    message: 'A commit',
     body: null,
     timestamp: ts,
     author: { name: 'Test User', email: 'test@example.com', timestamp: ts },

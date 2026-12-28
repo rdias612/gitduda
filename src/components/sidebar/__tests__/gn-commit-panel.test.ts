@@ -94,14 +94,16 @@ function setupStore(): void {
     isPartialClone: false,
     cloneFilter: null,
   })
-  repositoryStore.getState().setCurrentBranch({
-    name: 'main',
-    shorthand: 'main',
-    isHead: true,
-    isRemote: false,
-    upstream: null,
-    targetOid: 'abc123',
-    isStale: false,
+  repositoryStore.getState().updateRepoData(REPO_PATH, {
+    currentBranch: {
+      name: 'main',
+      shorthand: 'main',
+      isHead: true,
+      isRemote: false,
+      upstream: null,
+      targetOid: 'abc123',
+      isStale: false,
+    },
   })
 }
 

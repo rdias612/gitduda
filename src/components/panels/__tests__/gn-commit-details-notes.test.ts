@@ -98,7 +98,6 @@ const mockCommit: Commit = {
   oid: 'abc123def4567890',
   shortId: 'abc123d',
   summary: 'Test commit',
-  message: 'Test commit',
   body: null,
   timestamp: 1700000000,
   author: { name: 'Test User', email: 'test@example.com', timestamp: 1700000000 },
@@ -112,7 +111,6 @@ const otherCommit: Commit = {
   oid: 'fee9900112233445',
   shortId: 'fee9900',
   summary: 'Another commit',
-  message: 'Another commit',
 }
 
 async function settle(el: GnCommitDetails): Promise<void> {

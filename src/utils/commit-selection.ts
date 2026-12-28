@@ -138,7 +138,7 @@ export function validateSquashSelection(commits: readonly Commit[]): string | nu
  */
 export function combinedSquashMessage(commits: readonly Commit[]): string {
   return commits
-    .map(c => (c.message || c.summary).trim())
+    .map(c => (c.body ? `${c.summary}\n\n${c.body}` : c.summary).trim())
     .filter(m => m.length > 0)
     .join('\n\n')
 }

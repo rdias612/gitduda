@@ -4,6 +4,7 @@ import type { DetectedGitHubRepo } from './providers.ts'
 import type { Worktree } from './remotes.ts'
 
 export const GIT_READ_CACHE_TTL_MS = 1_500
+export const GIT_READ_CACHE_MAX_ENTRIES = 64
 
 interface CacheEntry<T> {
   value: CommandResult<T>
@@ -28,7 +29,7 @@ function syncInvokeEpoch(): void {
   }
 }
 
-export function createGitReadCache<T>(ttlMs = GIT_READ_CACHE_TTL_MS): GitReadCache<T> {
+export function createGitReadCache<T>(ttlMs = GIT_READ_CACHE_TTL_MS, maxEntries = GIT_READ_CACHE_MAX_ENTRIES): GitReadCache<T> {
   const inFlight = new Map<string, Promise<CommandResult<T>>>()
   const entries = new Map<string, CacheEntry<T>>()
 
@@ -39,6 +40,9 @@ export function createGitReadCache<T>(ttlMs = GIT_READ_CACHE_TTL_MS): GitReadCac
       const cached = entries.get(key)
       if (cached) {
         if (now < cached.expiresAt) {
+          // Refresh LRU position
+          entries.delete(key)
+          entries.set(key, cached)
           return Promise.resolve(cached.value)
         }
         entries.delete(key)
@@ -54,6 +58,12 @@ export function createGitReadCache<T>(ttlMs = GIT_READ_CACHE_TTL_MS): GitReadCac
           if (inFlight.get(key) === promise) {
             inFlight.delete(key)
             if (result.success) {
+              entries.delete(key)
+              while (entries.size >= maxEntries) {
+                const oldestKey = entries.keys().next().value
+                if (oldestKey === undefined) break
+                entries.delete(oldestKey)
+              }
               entries.set(key, {
                 value: result,
                 expiresAt: Date.now() + ttlMs,

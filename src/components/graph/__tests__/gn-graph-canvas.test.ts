@@ -41,7 +41,6 @@ function makeCommit(overrides: Partial<Commit> = {}): Commit {
   return {
     oid: 'abc1234567890abcdef1234567890abcdef123456',
     shortId: 'abc1234',
-    message: 'Initial commit\n\nSome body text',
     summary: 'Initial commit',
     body: 'Some body text',
     author: { name: 'Test Author', email: 'test@example.com', timestamp: 1700000000 },
@@ -56,7 +55,6 @@ const commit1 = makeCommit({
   oid: 'aaa1111111111111111111111111111111111111111',
   shortId: 'aaa1111',
   summary: 'First commit',
-  message: 'First commit',
   timestamp: 1700000000,
   parentIds: [],
 })
@@ -65,7 +63,6 @@ const commit2 = makeCommit({
   oid: 'bbb2222222222222222222222222222222222222222',
   shortId: 'bbb2222',
   summary: 'Second commit',
-  message: 'Second commit',
   timestamp: 1700001000,
   parentIds: [commit1.oid],
 })
@@ -74,7 +71,6 @@ const commit3 = makeCommit({
   oid: 'ccc3333333333333333333333333333333333333333',
   shortId: 'ccc3333',
   summary: 'Third commit',
-  message: 'Third commit',
   timestamp: 1700002000,
   parentIds: [commit2.oid],
 })
@@ -100,7 +96,6 @@ function makeMoreCommits(count: number, startIndex: number): Commit[] {
         oid: hexIdx,
         shortId: hexIdx.substring(0, 7),
         summary: `Extra commit ${idx}`,
-        message: `Extra commit ${idx}`,
         timestamp: 1700000000 - idx * 1000,
         parentIds: idx > 0 ? [(idx - 1).toString(16).padStart(40, '0')] : [],
       }),
@@ -413,11 +408,11 @@ describe('gn-graph-canvas', () => {
         ['origin/dev', 11000],
       ]
       const oidOf = (index: number) => (100 + index).toString(16).padStart(40, '0')
-      const base = makeCommit({ oid: oidOf(0), shortId: oidOf(0).slice(0, 7), summary: 'Base commit', message: 'Base commit', timestamp: 1000, parentIds: [] })
+      const base = makeCommit({ oid: oidOf(0), shortId: oidOf(0).slice(0, 7), summary: 'Base commit', timestamp: 1000, parentIds: [] })
 
       function tipCommit(index: number, name: string, timestamp: number): Commit {
         const oid = oidOf(index + 1)
-        return makeCommit({ oid, shortId: oid.slice(0, 7), summary: `${name} tip`, message: `${name} tip`, timestamp, parentIds: [base.oid] })
+        return makeCommit({ oid, shortId: oid.slice(0, 7), summary: `${name} tip`, timestamp, parentIds: [base.oid] })
       }
 
       const tipCommits = tipDates.map(([name, timestamp], index) => tipCommit(index, name, timestamp))
@@ -1551,7 +1546,6 @@ describe('gn-graph-canvas', () => {
         oid: 'ddd4444444444444444444444444444444444444',
         shortId: 'ddd4444',
         summary: 'Third commit (amended)',
-        message: 'Third commit (amended)',
         timestamp: 1700002500,
         parentIds: [commit2.oid],
       })
@@ -1615,7 +1609,6 @@ describe('gn-graph-canvas', () => {
         oid: 'ddd4444444444444444444444444444444444444',
         shortId: 'ddd4444',
         summary: 'Fourth commit',
-        message: 'Fourth commit',
         timestamp: 1700003000,
         parentIds: [commit3.oid],
       })
@@ -1678,7 +1671,6 @@ describe('gn-graph-canvas', () => {
         oid: 'ddd4444444444444444444444444444444444444',
         shortId: 'ddd4444',
         summary: 'Third commit (amended)',
-        message: 'Third commit (amended)',
         timestamp: 1700002500,
         parentIds: [commit2.oid],
       })
@@ -1706,7 +1698,6 @@ describe('gn-graph-canvas', () => {
         oid: 'ddd4444444444444444444444444444444444444',
         shortId: 'ddd4444',
         summary: 'Deep commit',
-        message: 'Deep commit',
         timestamp: 1699999000,
         parentIds: [],
       })
@@ -1743,7 +1734,6 @@ describe('gn-graph-canvas', () => {
         oid: 'ddd4444444444444444444444444444444444444',
         shortId: 'ddd4444',
         summary: 'Deep commit',
-        message: 'Deep commit',
         timestamp: 1699999000,
         parentIds: [],
       })
@@ -1763,7 +1753,6 @@ describe('gn-graph-canvas', () => {
         oid: 'eee5555555555555555555555555555555555555',
         shortId: 'eee5555',
         summary: 'Deep commit (rewritten)',
-        message: 'Deep commit (rewritten)',
         timestamp: 1699999000,
         parentIds: [],
       })
@@ -2449,7 +2438,6 @@ describe('gn-graph-canvas', () => {
         oid: 'ddd4444444444444444444444444444444444444444',
         shortId: 'ddd4444',
         summary: 'New commit',
-        message: 'New commit',
         timestamp: 1700003000,
         parentIds: [commit3.oid],
       })

@@ -1545,16 +1545,12 @@ export async function initializeRepositoryStore(page: Page, customMocks?: Partia
 
   // Initialize the repository store with mock data
   await page.evaluate(
-    ({ repository, branches, stashes, tags, status }) => {
+    ({ repository, branches, status }) => {
       const stores = (window as unknown as Record<string, unknown>).__GITDUDA_STORES__ as {
         repositoryStore: {
           getState: () => {
             addRepository: (repo: unknown) => void
-            setBranches: (branches: unknown[]) => void
-            setStashes: (stashes: unknown[]) => void
-            setTags: (tags: unknown[]) => void
-            setStatus: (status: unknown[]) => void
-            setCurrentBranch: (branch: unknown) => void
+            updateRepoData: (path: string, data: Record<string, unknown>) => void
           }
         }
       }
@@ -1568,23 +1564,20 @@ export async function initializeRepositoryStore(page: Page, customMocks?: Partia
       // Add the repository to open it
       state.addRepository(repository)
 
-      // Set branches, stashes, tags, and status
-      state.setBranches(branches)
-      state.setStashes(stashes)
-      state.setTags(tags)
-      state.setStatus([...status.staged, ...status.unstaged])
-
-      // Set current branch
+      // Set branches, status, and current branch
       const currentBranch = branches.find((b: { isHead?: boolean }) => b.isHead)
-      if (currentBranch) {
-        state.setCurrentBranch(currentBranch)
-      }
+      const combinedStatus = [...status.staged, ...status.unstaged]
+      state.updateRepoData((repository as { path: string }).path, {
+        branches,
+        status: combinedStatus,
+        stagedFiles: status.staged,
+        unstagedFiles: status.unstaged,
+        ...(currentBranch ? { currentBranch } : {}),
+      })
     },
     {
       repository: mocks.repository,
       branches: mocks.branches,
-      stashes: mocks.stashes,
-      tags: mocks.tags,
       status: mocks.status,
     },
   )

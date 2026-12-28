@@ -1,13 +1,19 @@
 import { persist } from 'zustand/middleware'
 import { createStore } from 'zustand/vanilla'
-import type { Branch, Remote, Repository, Stash, StatusEntry, Tag } from '../types/git.types.ts'
+import type { Branch, Remote, Repository, StatusEntry } from '../types/git.types.ts'
 import { samePath } from '../utils/path-compare.ts'
-import { commitsStore } from './commits.store.ts'
 
 export interface RecentRepository {
   path: string
   name: string
   lastOpened: number
+}
+
+export interface RepoBadgeSummary {
+  dirtyCount: number
+  currentBranchName: string | null
+  ahead: number
+  behind: number
 }
 
 export interface OpenRepository {
@@ -29,11 +35,11 @@ export interface OpenRepository {
    * writer has to remember to set it.
    */
   remotesLoaded?: boolean
-  tags: Tag[]
-  stashes: Stash[]
   status: StatusEntry[]
   stagedFiles: StatusEntry[]
   unstagedFiles: StatusEntry[]
+  /** Lightweight tab-badge snapshot preserved for background tabs. */
+  badgeSummary?: RepoBadgeSummary
 }
 
 // Persisted state for open repositories (just paths, not full data)
@@ -81,13 +87,6 @@ export interface RepositoryState {
   setError: (error: string | null) => void
   /** Update any open repo's data by path — works for background tabs too */
   updateRepoData: (path: string, data: Partial<Omit<OpenRepository, 'repository'>>) => void
-  // Convenience setters for the ACTIVE repo
-  setBranches: (branches: Branch[]) => void
-  setCurrentBranch: (branch: Branch | null) => void
-  setRemotes: (remotes: Remote[]) => void
-  setTags: (tags: Tag[]) => void
-  setStashes: (stashes: Stash[]) => void
-  setStatus: (status: StatusEntry[]) => void
   updateActiveRepository: (repo: Repository) => void
 
   // Actions - Recent repositories
@@ -120,12 +119,57 @@ const createEmptyRepoData = (repo: Repository): OpenRepository => ({
   // Seeded, NOT read: see `remotesLoaded`.
   remotes: [],
   remotesLoaded: false,
-  tags: [],
-  stashes: [],
   status: [],
   stagedFiles: [],
   unstagedFiles: [],
 })
+
+function buildBadgeSummary(entry: OpenRepository): RepoBadgeSummary {
+  const previous = entry.badgeSummary
+  return {
+    dirtyCount: entry.status.length > 0 ? entry.status.length : (previous?.dirtyCount ?? 0),
+    currentBranchName: entry.currentBranch?.shorthand ?? previous?.currentBranchName ?? null,
+    ahead: entry.currentBranch?.aheadBehind?.ahead ?? previous?.ahead ?? 0,
+    behind: entry.currentBranch?.aheadBehind?.behind ?? previous?.behind ?? 0,
+  }
+}
+
+function compactInactiveRepo(entry: OpenRepository): OpenRepository {
+  const badgeSummary = buildBadgeSummary(entry)
+  if (
+    entry.branches.length === 0 &&
+    entry.status.length === 0 &&
+    entry.stagedFiles.length === 0 &&
+    entry.unstagedFiles.length === 0 &&
+    entry.currentBranch === null &&
+    entry.badgeSummary?.dirtyCount === badgeSummary.dirtyCount &&
+    entry.badgeSummary?.currentBranchName === badgeSummary.currentBranchName &&
+    entry.badgeSummary?.ahead === badgeSummary.ahead &&
+    entry.badgeSummary?.behind === badgeSummary.behind
+  ) {
+    return entry
+  }
+  return {
+    ...entry,
+    branches: [],
+    currentBranch: null,
+    status: [],
+    stagedFiles: [],
+    unstagedFiles: [],
+    badgeSummary,
+  }
+}
+
+function compactPreviousActive(repos: OpenRepository[], previousActiveIndex: number, nextActiveIndex: number): OpenRepository[] {
+  if (previousActiveIndex === nextActiveIndex || previousActiveIndex < 0 || previousActiveIndex >= repos.length) {
+    return repos
+  }
+  const compacted = compactInactiveRepo(repos[previousActiveIndex])
+  if (compacted === repos[previousActiveIndex]) return repos
+  const next = [...repos]
+  next[previousActiveIndex] = compacted
+  return next
+}
 
 function toPersistedOpenRepo(repo: Repository): PersistedOpenRepo {
   return {
@@ -153,23 +197,25 @@ export const repositoryStore = createStore<RepositoryState>()(
           const existingIndex = state.openRepositories.findIndex(r => r.repository.path === repo.path)
 
           if (existingIndex >= 0) {
-            return activate ? { activeIndex: existingIndex } : state
+            if (!activate) return state
+            return {
+              openRepositories: compactPreviousActive(state.openRepositories, state.activeIndex, existingIndex),
+              activeIndex: existingIndex,
+            }
           }
 
-          const newRepos = [...state.openRepositories, createEmptyRepoData(repo)]
+          const newIndex = state.openRepositories.length
+          const baseRepos = activate ? compactPreviousActive(state.openRepositories, state.activeIndex, newIndex) : state.openRepositories
+          const newRepos = [...baseRepos, createEmptyRepoData(repo)]
           const newPersistedRepos = state.persistedOpenRepos.some(r => r.path === repo.path) ? state.persistedOpenRepos : [...state.persistedOpenRepos, persistedRepo]
 
           return {
             openRepositories: newRepos,
-            activeIndex: activate ? newRepos.length - 1 : state.activeIndex,
+            activeIndex: activate ? newIndex : state.activeIndex,
             persistedOpenRepos: newPersistedRepos,
             error: null,
           }
         })
-
-        if (activate) {
-          commitsStore.getState().setActiveRepo(repo.path)
-        }
 
         // Add to recent
         get().addRecentRepository(persistedRepo.path, persistedRepo.name)
@@ -189,22 +235,17 @@ export const repositoryStore = createStore<RepositoryState>()(
 
         const retainedIndex = activeRepo ? openRepositories.indexOf(activeRepo) : -1
         const activeIndex = retainedIndex >= 0 ? retainedIndex : openRepositories.length - 1
-        const persistedOpenRepos = openRepositories.map(entry => toPersistedOpenRepo(entry.repository))
-        const activePath = openRepositories[activeIndex]?.repository.path ?? null
+        const compactedRepositories = openRepositories.map((entry, idx) => (idx === activeIndex ? entry : compactInactiveRepo(entry)))
+        const persistedOpenRepos = compactedRepositories.map(entry => toPersistedOpenRepo(entry.repository))
+        const activePath = compactedRepositories[activeIndex]?.repository.path ?? null
         set({
-          openRepositories,
+          openRepositories: compactedRepositories,
           persistedOpenRepos,
           activeIndex,
           persistedActivePath: activePath,
           error: null,
         })
 
-        const commits = commitsStore.getState()
-        commits.setActiveRepo(activePath)
-        const openPaths = new Set(persistedOpenRepos.map(repo => repo.path))
-        for (const { repository } of state.openRepositories) {
-          if (!openPaths.has(repository.path)) commits.evictRepo(repository.path)
-        }
         for (const { path, name } of persistedOpenRepos) {
           state.addRecentRepository(path, name)
         }
@@ -237,10 +278,6 @@ export const repositoryStore = createStore<RepositoryState>()(
             activeIndex: newActiveIndex,
           }
         })
-
-        commitsStore.getState().evictRepo(path)
-        const nextActive = get().getActiveRepository()
-        commitsStore.getState().setActiveRepo(nextActive?.repository.path ?? null)
       },
 
       prunePersistedRepo: path => {
@@ -254,20 +291,24 @@ export const repositoryStore = createStore<RepositoryState>()(
           if (index < 0 || index >= state.openRepositories.length) {
             return state
           }
-          return { activeIndex: index }
+          if (index === state.activeIndex) return state
+          return {
+            openRepositories: compactPreviousActive(state.openRepositories, state.activeIndex, index),
+            activeIndex: index,
+          }
         })
-        const active = get().getActiveRepository()
-        commitsStore.getState().setActiveRepo(active?.repository.path ?? null)
       },
 
       setActiveByPath: path => {
         set(state => {
           const index = state.openRepositories.findIndex(r => r.repository.path === path)
           if (index < 0) return state
-          return { activeIndex: index }
+          if (index === state.activeIndex) return state
+          return {
+            openRepositories: compactPreviousActive(state.openRepositories, state.activeIndex, index),
+            activeIndex: index,
+          }
         })
-        const active = get().getActiveRepository()
-        commitsStore.getState().setActiveRepo(active?.repository.path ?? null)
       },
 
       // Loading/error state
@@ -275,63 +316,36 @@ export const repositoryStore = createStore<RepositoryState>()(
 
       setError: error => set({ error, isLoading: false }),
 
-      // Update repo data. All setters funnel through updateRepoData so any
+      // Update repo data. All updates funnel through updateRepoData so any
       // open repo (active or background) can be updated by path without
       // touching activeIndex.
       updateRepoData: (path, data) => {
         set(state => {
           const index = state.openRepositories.findIndex(r => r.repository.path === path)
           if (index < 0) return state
-          const newRepos = [...state.openRepositories]
-          // A write that carries a real `remotes` list is an answer from git,
-          // so it also settles "have this repository's remotes been read?" —
-          // marked here rather than at each writer, because a writer that
-          // forgot would leave the value indistinguishable from the empty seed
-          // and the no-remote rule would go on refusing a repository that has
-          // one.
-          newRepos[index] = {
-            ...newRepos[index],
+          const current = state.openRepositories[index]
+          const next: OpenRepository = {
+            ...current,
             ...data,
             ...(data.remotes != null ? { remotesLoaded: true } : {}),
           }
+          if (data.status !== undefined && data.stagedFiles === undefined && data.unstagedFiles === undefined) {
+            next.stagedFiles = data.status.filter(s => s.isStaged)
+            next.unstagedFiles = data.status.filter(s => !s.isStaged)
+          }
+          if (data.badgeSummary === undefined && (data.status !== undefined || data.currentBranch !== undefined)) {
+            const prevBadge = current.badgeSummary
+            next.badgeSummary = {
+              dirtyCount: data.status !== undefined ? data.status.length : (prevBadge?.dirtyCount ?? current.status.length),
+              currentBranchName: data.currentBranch !== undefined ? (data.currentBranch?.shorthand ?? null) : (prevBadge?.currentBranchName ?? current.currentBranch?.shorthand ?? null),
+              ahead: data.currentBranch !== undefined ? (data.currentBranch?.aheadBehind?.ahead ?? 0) : (prevBadge?.ahead ?? current.currentBranch?.aheadBehind?.ahead ?? 0),
+              behind: data.currentBranch !== undefined ? (data.currentBranch?.aheadBehind?.behind ?? 0) : (prevBadge?.behind ?? current.currentBranch?.aheadBehind?.behind ?? 0),
+            }
+          }
+          const newRepos = [...state.openRepositories]
+          newRepos[index] = next
           return { openRepositories: newRepos }
         })
-      },
-
-      setBranches: branches => {
-        const path = get().getActiveRepository()?.repository.path
-        if (path) get().updateRepoData(path, { branches })
-      },
-
-      setCurrentBranch: currentBranch => {
-        const path = get().getActiveRepository()?.repository.path
-        if (path) get().updateRepoData(path, { currentBranch })
-      },
-
-      setRemotes: remotes => {
-        const path = get().getActiveRepository()?.repository.path
-        if (path) get().updateRepoData(path, { remotes })
-      },
-
-      setTags: tags => {
-        const path = get().getActiveRepository()?.repository.path
-        if (path) get().updateRepoData(path, { tags })
-      },
-
-      setStashes: stashes => {
-        const path = get().getActiveRepository()?.repository.path
-        if (path) get().updateRepoData(path, { stashes })
-      },
-
-      setStatus: status => {
-        const path = get().getActiveRepository()?.repository.path
-        if (path) {
-          get().updateRepoData(path, {
-            status,
-            stagedFiles: status.filter(s => s.isStaged),
-            unstagedFiles: status.filter(s => !s.isStaged),
-          })
-        }
       },
 
       updateActiveRepository: repo => {
@@ -386,7 +400,6 @@ export const repositoryStore = createStore<RepositoryState>()(
 
       reset: () => {
         set(initialState)
-        commitsStore.getState().reset()
       },
     }),
     {

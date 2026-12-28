@@ -50,7 +50,6 @@ function commit(oid: string, shortId: string, summary: string): Commit {
     oid,
     shortId,
     summary,
-    message: summary,
     body: null,
     timestamp: now,
     author: { name: 'Test User', email: 'test@example.com', timestamp: now },

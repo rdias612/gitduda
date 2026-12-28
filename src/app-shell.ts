@@ -72,7 +72,7 @@ import type { GnRepositoryHealthDialog } from './components/dialogs/gn-repositor
 import type { SearchDialogMode } from './components/dialogs/gn-search-dialog.ts'
 import type { SettingsSection } from './components/dialogs/gn-settings-dialog.ts'
 import type { ImportToProfilesDetail } from './components/dialogs/gn-system-accounts-dialog.ts'
-import { evictGraphCache, type CommitSelectedEvent, type GnGraphCanvas, type HistoryScope, type RefreshSource } from './components/graph/gn-graph-canvas.ts'
+import { type CommitSelectedEvent, type GnGraphCanvas, type HistoryScope, type RefreshSource } from './components/graph/gn-graph-canvas.ts'
 import type { SearchFilter } from './components/toolbar/gn-search-bar.ts'
 import { TauriListenerController } from './controllers/tauri-listener.controller.ts'
 import { buildPaletteCommands, type PaletteCommandHost } from './palette-commands.ts'
@@ -86,6 +86,7 @@ import { handleOpenEditorFailure, openRepositoryInEditor } from './services/open
 import { detectPullRequestProvider, type PullRequestProviderId } from './services/pull-request.service.ts'
 import { checkPushGuardrail } from './services/push-guardrail.service.ts'
 import { runFetch, runPull, runPush } from './services/remote-operations.service.ts'
+import { disposeRepositoryClientState } from './services/repository-disposal.service.ts'
 import { searchIndexService } from './services/search-index.service.ts'
 import { emitSecuritySettings } from './services/security-sync.service.ts'
 import * as unifiedProfileService from './services/unified-profile.service.ts'
@@ -1785,10 +1786,13 @@ export class AppShell extends LitElement {
     // Without this the backend keeps fetching (and toasting about) the
     // closed repo forever
     this.stopAutoFetchLogged(path)
-    // A later repo at the same path must not flash this repo's graph
-    evictGraphCache(path)
+    disposeRepositoryClientState(path)
     this.staleRepoPaths.delete(path)
     this.focusFetchInFlight.delete(path)
+    this.badgeHydrationSeq.delete(path)
+    this.autoFetchStartSeq.delete(path)
+    this.shownIntegrationSuggestions.delete(path)
+    this.autoFetchFailureReported.delete(path)
     const pendingHydration = this.badgeHydrationTimers.get(path)
     if (pendingHydration) {
       clearTimeout(pendingHydration)
@@ -1899,14 +1903,21 @@ export class AppShell extends LitElement {
       // A newer hydration for this path superseded us while we were loading
       if (this.badgeHydrationSeq.get(repoPath) !== seq) return
       const data: Partial<Omit<OpenRepository, 'repository'>> = {}
-      if (statusResult.success && statusResult.data) {
-        data.status = statusResult.data
-        data.stagedFiles = statusResult.data.filter(s => s.isStaged)
-        data.unstagedFiles = statusResult.data.filter(s => !s.isStaged)
-      }
-      if (branchesResult && branchesResult.success && branchesResult.data) {
-        data.branches = branchesResult.data
-        data.currentBranch = branchesResult.data.find(b => b.isHead) ?? null
+      if (isActive) {
+        if (statusResult.success && statusResult.data) {
+          data.status = statusResult.data
+          data.stagedFiles = statusResult.data.filter(s => s.isStaged)
+          data.unstagedFiles = statusResult.data.filter(s => !s.isStaged)
+        }
+      } else {
+        const existing = repositoryStore.getState().openRepositories.find(r => r.repository.path === repoPath)?.badgeSummary
+        const headBranch = branchesResult && branchesResult.success && branchesResult.data ? (branchesResult.data.find(b => b.isHead) ?? null) : null
+        data.badgeSummary = {
+          dirtyCount: statusResult.success && statusResult.data ? statusResult.data.length : (existing?.dirtyCount ?? 0),
+          currentBranchName: branchesResult && branchesResult.success && branchesResult.data ? (headBranch?.shorthand ?? null) : (existing?.currentBranchName ?? null),
+          ahead: headBranch ? (headBranch.aheadBehind?.ahead ?? 0) : (existing?.ahead ?? 0),
+          behind: headBranch ? (headBranch.aheadBehind?.behind ?? 0) : (existing?.behind ?? 0),
+        }
       }
       if (Object.keys(data).length > 0) {
         repositoryStore.getState().updateRepoData(repoPath, data)
@@ -2212,245 +2223,221 @@ export class AppShell extends LitElement {
 
     this.activeRepository ??= repositoryStore.getState().getActiveRepository()
     void this.loadCommitDetailsGitHub(this.activeRepository?.repository.path)
-    this.unsubscribe = repositoryStore.subscribe(state => {
+    this.unsubscribe = repositoryStore.subscribe((state, prevState) => {
       const newActiveRepo = state.getActiveRepository()
+      const prevActiveRepo = prevState.getActiveRepository()
       const previousStatus = this.activeRepository?.status
       const repoChanged = this.activeRepository?.repository.path !== newActiveRepo?.repository.path
+      const openReposChanged = state.openRepositories.length !== prevState.openRepositories.length || state.openRepositories.some((r, idx) => r.repository.path !== prevState.openRepositories[idx]?.repository.path)
+      const activeChanged = prevActiveRepo?.repository.path !== newActiveRepo?.repository.path
       if (!repoChanged && this.activityBranchRef(newActiveRepo) !== this.activityBranchRef(this.activeRepository)) {
         this.clearActivityGraphFilter()
       }
       this.activeRepository = newActiveRepo
 
-      // Repository-scoped menu items must be greyed out the moment the last
-      // tab closes, and live again the moment one opens.
-      this.syncAppMenuState(state.openRepositories.length > 0)
+      if (openReposChanged || activeChanged) {
+        // Repository-scoped menu items must be greyed out the moment the last
+        // tab closes, and live again the moment one opens.
+        this.syncAppMenuState(state.openRepositories.length > 0)
 
-      // Every repo-scoped dialog must die with the last repository.      //
-      // These dialogs render inside the `${this.activeRepository ? ...}` block,
-      // so closing the last tab destroys the ELEMENT while its open flag stays
-      // set. Open the next repository and the element is reconstructed with
-      // ?open=true — a full-screen overlay springing up unbidden over a repo
-      // the user just opened, freshly constructed with every button
-      // re-enabled. gn-repository-health-dialog carries that exact story, and
-      // gn-bisect-dialog then reproduced it because it has no pinned path and
-      // so was in neither hand-written sweep.
-      //
-      // This used to reflect over Lit's reactive-property map and match field
-      // names against /^show[A-Z]/, minus a hand-kept exclusion list, because
-      // nothing enumerated the dialogs. DIALOG_REGISTRY does, so it is now a
-      // plain loop over the dialogs declared `repoScoped` — and repo-scoping is
-      // a property of the dialog rather than of how its field was named. The
-      // default is still the safe one: a newly declared dialog is repo-scoped
-      // unless it says otherwise.
-      if (state.openRepositories.length === 0) {
-        dialogs.closeRepoScoped()
+        // Every repo-scoped dialog must die with the last repository.
+        if (state.openRepositories.length === 0) {
+          dialogs.closeRepoScoped()
+        }
+
+        // Closing the pinned repo's TAB while its conflict dialog is up
+        // would leave the dialog floating over whatever renders next, with
+        // dead completion plumbing (the open-time guard only covers closes
+        // during the triggering operation's await). Close it with an
+        // explanation — the operation itself persists on disk and resurfaces
+        // when the repo is reopened.
+        if (dialogs.isOpen('conflict') && this.conflictDialogConfig && !state.openRepositories.some(r => r.repository.path === this.conflictDialogConfig!.repoPath)) {
+          this.closeConflictDialog()
+          showToast('The repository tab was closed — reopen it to continue resolving its conflicts', 'warning')
+        }
+
+        // ONE sweep for EVERY repo-scoped dialog. Only runs when the open tab
+        // set or active tab actually changed (avoids querySelectorAll('*') on
+        // unrelated store writes such as status/badge updates).
+        sweepRepoScopedDialogs({
+          root: this.renderRoot,
+          isRepoOpen: path => state.openRepositories.some(r => r.repository.path === path),
+          hostHasRepositories: state.openRepositories.length > 0,
+          entries: {
+            'gn-cherry-pick-dialog': {
+              dismissed: 'cherry-pick cancelled',
+              running: 'cherry-pick',
+            },
+            'gn-interactive-rebase-dialog': {
+              dismissed: 'interactive rebase cancelled',
+              running: 'interactive rebase',
+            },
+            'gn-rebase-confirm-dialog': {
+              dismissed: 'rebase cancelled',
+              running: 'rebase confirmation',
+            },
+            // create-branch even moves HEAD via checkout, so a "cancelled" it did
+            // not honour is a silent mutation of a repo not in the tab bar.
+            'gn-create-tag-dialog': {
+              dismissed: 'tag creation cancelled',
+              running: 'tag creation',
+            },
+            'gn-create-branch-dialog': {
+              dismissed: 'branch creation cancelled',
+              running: 'branch creation',
+            },
+            'gn-clean-dialog': {
+              dismissed: 'clean cancelled',
+              running: 'clean',
+              clearFlag: () => {
+                dialogs.close('clean')
+              },
+            },
+            // No clearFlag: this dialog owns its own open state via open()/close(),
+            // like gn-create-branch-dialog.
+            'gn-export-import-dialog': {
+              dismissed: 'export/import cancelled',
+              running: 'patch/bundle operation',
+            },
+            'gn-start-agent-dialog': {
+              dismissed: 'agent task cancelled',
+              running: 'agent worktree setup',
+              clearFlag: () => {
+                dialogs.close('startAgent')
+              },
+            },
+            'gn-change-feed-dialog': {
+              dismissed: 'agent change feed closed',
+              running: 'accept/revert of an agent change',
+              clearFlag: () => {
+                dialogs.close('changeFeed')
+              },
+            },
+            'gn-agent-sessions-dialog': {
+              dismissed: 'agent sessions closed',
+              running: 'agent session refresh',
+              clearFlag: () => {
+                dialogs.close('agentSessions')
+              },
+            },
+            'gn-checkpoints-dialog': {
+              dismissed: 'checkpoints closed',
+              running: 'checkpoint restore',
+              clearFlag: () => {
+                dialogs.close('checkpoints')
+              },
+            },
+            'gn-commit-composer-dialog': {
+              dismissed: 'commit composer closed',
+              running: 'recompose',
+              clearFlag: () => {
+                dialogs.close('commitComposer')
+              },
+            },
+            'gn-reflog-dialog': {
+              dismissed: 'undo history closed',
+              running: 'reset',
+              clearFlag: () => {
+                dialogs.close('reflog')
+              },
+            },
+            // Read-only: it never reports work in flight, so the sweep always
+            // takes the dismissal branch here.
+            'gn-describe-dialog': {
+              dismissed: 'describe closed',
+              running: 'describe',
+            },
+            'gn-compare-branches-dialog': {
+              dismissed: 'branch comparison closed',
+              running: 'branch comparison',
+            },
+            'gn-search-dialog': {
+              dismissed: 'search closed',
+              running: 'search',
+              clearFlag: () => {
+                dialogs.close('search')
+              },
+            },
+            'gn-remote-dialog': {
+              dismissed: 'remote management closed',
+              running: 'remote update',
+              clearFlag: () => {
+                dialogs.close('remotes')
+              },
+            },
+            // Closing this one DESTROYS the element (its render block is gated on
+            // the repositoryHealth dialog), so it implements closeWhenIdle() and the
+            // sweep hands the close over rather than orphaning a running gc.
+            'gn-repository-health-dialog': {
+              dismissed: 'repository health closed',
+              running: 'maintenance operation',
+              clearFlag: () => {
+                dialogs.close('repositoryHealth')
+              },
+            },
+            'gn-worktree-dialog': {
+              dismissed: 'worktrees closed',
+              running: 'worktree removal',
+              clearFlag: () => {
+                dialogs.close('worktrees')
+              },
+            },
+            'gn-submodule-dialog': {
+              dismissed: 'submodules closed',
+              running: 'submodule removal',
+              clearFlag: () => {
+                dialogs.close('submodules')
+              },
+            },
+            'gn-lfs-dialog': {
+              dismissed: 'Git LFS closed',
+              running: 'LFS prune',
+              clearFlag: () => {
+                dialogs.close('lfs')
+              },
+            },
+            'gn-gpg-dialog': {
+              dismissed: 'signing settings closed',
+              running: 'signing update',
+              clearFlag: () => {
+                dialogs.close('gpg')
+              },
+            },
+            'gn-config-dialog': {
+              dismissed: 'configuration closed',
+              running: 'configuration save',
+              clearFlag: () => {
+                dialogs.close('config')
+              },
+            },
+            'gn-credentials-dialog': {
+              dismissed: 'credentials closed',
+              running: 'credential test',
+              clearFlag: () => {
+                dialogs.close('credentials')
+              },
+            },
+            'gn-hooks-dialog': {
+              dismissed: 'hooks closed',
+              running: 'hook save',
+              clearFlag: () => {
+                dialogs.close('hooks')
+              },
+            },
+            'gn-gitignore-dialog': {
+              dismissed: 'ignore rules closed',
+              running: 'ignore rule update',
+              clearFlag: () => {
+                dialogs.close('gitignore')
+              },
+            },
+            'gn-changelog-dialog': {
+              dismissed: 'changelog closed',
+              running: 'changelog generation',
+            },
+          },
+        })
       }
-
-      // Closing the pinned repo's TAB while its conflict dialog is up
-      // would leave the dialog floating over whatever renders next, with
-      // dead completion plumbing (the open-time guard only covers closes
-      // during the triggering operation's await). Close it with an
-      // explanation — the operation itself persists on disk and resurfaces
-      // when the repo is reopened.
-      if (dialogs.isOpen('conflict') && this.conflictDialogConfig && !state.openRepositories.some(r => r.repository.path === this.conflictDialogConfig!.repoPath)) {
-        this.closeConflictDialog()
-        showToast('The repository tab was closed — reopen it to continue resolving its conflicts', 'warning')
-      }
-
-      // ONE sweep for EVERY repo-scoped dialog. They all pin to their repo at
-      // open() and stay open across tab switches, so closing the pinned tab
-      // must dismiss them — otherwise they float over another repo and their
-      // next click runs against a repository that is no longer in the tab bar.
-      //
-      // Discovery is from the DOM (`pinnedRepositoryPathIfOpen`), not a list of
-      // tag names. This used to be seven hand-written arms plus a hand-written
-      // table, and the arms were the stale half: each one force-cleared the
-      // host flag or called a bare `close()`, bypassing the dialog's OWN
-      // in-flight guard, so closing a tab mid-`clean_files` reported "clean
-      // cancelled" and then deleted 4,913 files anyway. The sweep now consults
-      // `operationInFlight` — the same flag `dismiss()`/`handleModalClose()`
-      // refuse on — and NEVER announces a dismissal that did not happen.
-      //
-      // The table below only supplies wording and the host flag to clear; a
-      // dialog missing from it is still swept, with generic wording.
-      sweepRepoScopedDialogs({
-        root: this.renderRoot,
-        isRepoOpen: path => state.openRepositories.some(r => r.repository.path === path),
-        hostHasRepositories: state.openRepositories.length > 0,
-        entries: {
-          'gn-cherry-pick-dialog': {
-            dismissed: 'cherry-pick cancelled',
-            running: 'cherry-pick',
-          },
-          'gn-interactive-rebase-dialog': {
-            dismissed: 'interactive rebase cancelled',
-            running: 'interactive rebase',
-          },
-          'gn-rebase-confirm-dialog': {
-            dismissed: 'rebase cancelled',
-            running: 'rebase confirmation',
-          },
-          // create-branch even moves HEAD via checkout, so a "cancelled" it did
-          // not honour is a silent mutation of a repo not in the tab bar.
-          'gn-create-tag-dialog': {
-            dismissed: 'tag creation cancelled',
-            running: 'tag creation',
-          },
-          'gn-create-branch-dialog': {
-            dismissed: 'branch creation cancelled',
-            running: 'branch creation',
-          },
-          'gn-clean-dialog': {
-            dismissed: 'clean cancelled',
-            running: 'clean',
-            clearFlag: () => {
-              dialogs.close('clean')
-            },
-          },
-          // No clearFlag: this dialog owns its own open state via open()/close(),
-          // like gn-create-branch-dialog.
-          'gn-export-import-dialog': {
-            dismissed: 'export/import cancelled',
-            running: 'patch/bundle operation',
-          },
-          'gn-start-agent-dialog': {
-            dismissed: 'agent task cancelled',
-            running: 'agent worktree setup',
-            clearFlag: () => {
-              dialogs.close('startAgent')
-            },
-          },
-          'gn-change-feed-dialog': {
-            dismissed: 'agent change feed closed',
-            running: 'accept/revert of an agent change',
-            clearFlag: () => {
-              dialogs.close('changeFeed')
-            },
-          },
-          'gn-agent-sessions-dialog': {
-            dismissed: 'agent sessions closed',
-            running: 'agent session refresh',
-            clearFlag: () => {
-              dialogs.close('agentSessions')
-            },
-          },
-          'gn-checkpoints-dialog': {
-            dismissed: 'checkpoints closed',
-            running: 'checkpoint restore',
-            clearFlag: () => {
-              dialogs.close('checkpoints')
-            },
-          },
-          'gn-commit-composer-dialog': {
-            dismissed: 'commit composer closed',
-            running: 'recompose',
-            clearFlag: () => {
-              dialogs.close('commitComposer')
-            },
-          },
-          'gn-reflog-dialog': {
-            dismissed: 'undo history closed',
-            running: 'reset',
-            clearFlag: () => {
-              dialogs.close('reflog')
-            },
-          },
-          // Read-only: it never reports work in flight, so the sweep always
-          // takes the dismissal branch here.
-          'gn-describe-dialog': {
-            dismissed: 'describe closed',
-            running: 'describe',
-          },
-          'gn-compare-branches-dialog': {
-            dismissed: 'branch comparison closed',
-            running: 'branch comparison',
-          },
-          'gn-search-dialog': {
-            dismissed: 'search closed',
-            running: 'search',
-            clearFlag: () => {
-              dialogs.close('search')
-            },
-          },
-          'gn-remote-dialog': {
-            dismissed: 'remote management closed',
-            running: 'remote update',
-            clearFlag: () => {
-              dialogs.close('remotes')
-            },
-          },
-          // Closing this one DESTROYS the element (its render block is gated on
-          // the repositoryHealth dialog), so it implements closeWhenIdle() and the
-          // sweep hands the close over rather than orphaning a running gc.
-          'gn-repository-health-dialog': {
-            dismissed: 'repository health closed',
-            running: 'maintenance operation',
-            clearFlag: () => {
-              dialogs.close('repositoryHealth')
-            },
-          },
-          'gn-worktree-dialog': {
-            dismissed: 'worktrees closed',
-            running: 'worktree removal',
-            clearFlag: () => {
-              dialogs.close('worktrees')
-            },
-          },
-          'gn-submodule-dialog': {
-            dismissed: 'submodules closed',
-            running: 'submodule removal',
-            clearFlag: () => {
-              dialogs.close('submodules')
-            },
-          },
-          'gn-lfs-dialog': {
-            dismissed: 'Git LFS closed',
-            running: 'LFS prune',
-            clearFlag: () => {
-              dialogs.close('lfs')
-            },
-          },
-          'gn-gpg-dialog': {
-            dismissed: 'signing settings closed',
-            running: 'signing update',
-            clearFlag: () => {
-              dialogs.close('gpg')
-            },
-          },
-          'gn-config-dialog': {
-            dismissed: 'configuration closed',
-            running: 'configuration save',
-            clearFlag: () => {
-              dialogs.close('config')
-            },
-          },
-          'gn-credentials-dialog': {
-            dismissed: 'credentials closed',
-            running: 'credential test',
-            clearFlag: () => {
-              dialogs.close('credentials')
-            },
-          },
-          'gn-hooks-dialog': {
-            dismissed: 'hooks closed',
-            running: 'hook save',
-            clearFlag: () => {
-              dialogs.close('hooks')
-            },
-          },
-          'gn-gitignore-dialog': {
-            dismissed: 'ignore rules closed',
-            running: 'ignore rule update',
-            clearFlag: () => {
-              dialogs.close('gitignore')
-            },
-          },
-          'gn-changelog-dialog': {
-            dismissed: 'changelog closed',
-            running: 'changelog generation',
-          },
-        },
-      })
 
       // The open diff binds a click-time StatusEntry snapshot. Re-derive it
       // from every status refresh so a file that became conflicted since the
@@ -6457,10 +6444,21 @@ export class AppShell extends LitElement {
   private applyAheadBehind(repoPath: string, ahead: number, behind: number): void {
     const store = repositoryStore.getState()
     const repo = store.openRepositories.find(r => r.repository.path === repoPath)
-    if (!repo?.currentBranch) return
-    store.updateRepoData(repoPath, {
-      currentBranch: { ...repo.currentBranch, aheadBehind: { ahead, behind } },
-    })
+    if (!repo) return
+    const nextBadge = {
+      dirtyCount: repo.badgeSummary?.dirtyCount ?? repo.status.length,
+      currentBranchName: repo.currentBranch?.shorthand ?? repo.badgeSummary?.currentBranchName ?? null,
+      ahead,
+      behind,
+    }
+    if (repo.currentBranch) {
+      store.updateRepoData(repoPath, {
+        currentBranch: { ...repo.currentBranch, aheadBehind: { ahead, behind } },
+        badgeSummary: nextBadge,
+      })
+    } else if (repo.badgeSummary) {
+      store.updateRepoData(repoPath, { badgeSummary: nextBadge })
+    }
   }
 
   // Auto-fetch runs for every open repo. Every successful result updates that

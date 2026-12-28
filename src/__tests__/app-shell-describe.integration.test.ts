@@ -46,8 +46,6 @@ const mockOpenRepository: OpenRepository = {
   branches: [],
   currentBranch: null,
   remotes: [],
-  tags: [],
-  stashes: [],
   status: [],
   stagedFiles: [],
   unstagedFiles: [],

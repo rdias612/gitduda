@@ -833,7 +833,11 @@ mod tests {
 
         // Check revert message format
         assert!(revert_commit.summary.contains("Original message"));
-        assert!(revert_commit.message.contains(&commit_oid.to_string()));
+        assert!(revert_commit
+            .body
+            .as_deref()
+            .unwrap_or("")
+            .contains(&commit_oid.to_string()));
     }
 
     // ==================== Reset Tests ====================

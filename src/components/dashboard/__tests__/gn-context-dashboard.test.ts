@@ -148,9 +148,7 @@ function setupStores(
   if (repository) {
     const repoState = repositoryStore.getState()
     repoState.addRepository(repository)
-    // Update the active repo data
-    repoState.setCurrentBranch(currentBranch)
-    repoState.setRemotes(remotes)
+    repoState.updateRepoData(repository.path, { currentBranch, remotes })
   }
 }
 

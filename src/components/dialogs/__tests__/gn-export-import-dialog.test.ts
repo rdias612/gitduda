@@ -51,7 +51,6 @@ function makeCommit(oid: string, summary: string, timestamp: number): Commit {
   return {
     oid,
     shortId: oid.substring(0, 7),
-    message: summary,
     summary,
     body: null,
     author: { name: 'A', email: 'a@example.com', timestamp },

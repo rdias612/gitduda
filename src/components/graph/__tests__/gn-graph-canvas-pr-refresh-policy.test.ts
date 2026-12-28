@@ -26,7 +26,6 @@ const REPO_PATH = '/test/pr-policy-repo'
 const commitA: Commit = {
   oid: 'a'.repeat(40),
   shortId: 'aaaaaaa',
-  message: 'Initial commit',
   summary: 'Initial commit',
   body: '',
   author: { name: 'Dev', email: 'dev@example.com', timestamp: 1700000000 },

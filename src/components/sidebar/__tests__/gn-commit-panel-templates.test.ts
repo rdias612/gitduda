@@ -126,14 +126,16 @@ function setupStoreWithBranch(branchName: string): void {
     cloneFilter: null,
   })
   if (branchName) {
-    repositoryStore.getState().setCurrentBranch({
-      name: branchName,
-      shorthand: branchName,
-      isHead: true,
-      isRemote: false,
-      upstream: null,
-      targetOid: 'abc123',
-      isStale: false,
+    repositoryStore.getState().updateRepoData(REPO_PATH, {
+      currentBranch: {
+        name: branchName,
+        shorthand: branchName,
+        isHead: true,
+        isRemote: false,
+        upstream: null,
+        targetOid: 'abc123',
+        isStale: false,
+      },
     })
   }
 }

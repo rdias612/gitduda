@@ -148,10 +148,10 @@ describe('repository.store', () => {
         expect(repositoryStore.getState().openRepositories[0].remotesLoaded, 'git answered: there are none').to.equal(true)
       })
 
-      it('is set through the active-repo setter too', () => {
+      it('is set when remotes are provided via updateRepoData', () => {
         repositoryStore.getState().addRepository(createMockRepo('/repo/one'))
 
-        repositoryStore.getState().setRemotes([{ name: 'origin', url: 'https://example.test/o/r.git', pushUrl: null }])
+        repositoryStore.getState().updateRepoData('/repo/one', { remotes: [{ name: 'origin', url: 'https://example.test/o/r.git', pushUrl: null }] })
 
         expect(repositoryStore.getState().openRepositories[0].remotesLoaded).to.equal(true)
       })
@@ -174,27 +174,54 @@ describe('repository.store', () => {
       expect(repositoryStore.getState().openRepositories).to.deep.equal(before)
     })
 
-    it('active-repo setters delegate to the active repo only', () => {
+    it('updateRepoData updates only the targeted repo path', () => {
       repositoryStore.getState().addRepository(createMockRepo('/repo/one'))
       repositoryStore.getState().addRepository(createMockRepo('/repo/two'))
 
-      repositoryStore.getState().setBranches([branch])
+      repositoryStore.getState().updateRepoData('/repo/two', { branches: [branch] })
 
       const state = repositoryStore.getState()
       expect(state.openRepositories[1].branches).to.deep.equal([branch])
       expect(state.openRepositories[0].branches).to.deep.equal([])
     })
 
-    it('setStatus computes staged/unstaged for the active repo', () => {
+    it('updateRepoData derives staged/unstaged when only status is provided', () => {
       repositoryStore.getState().addRepository(createMockRepo('/repo/one'))
       const staged = { path: 'a.txt', status: 'modified', isStaged: true } as never
       const unstaged = { path: 'b.txt', status: 'modified', isStaged: false } as never
 
-      repositoryStore.getState().setStatus([staged, unstaged])
+      repositoryStore.getState().updateRepoData('/repo/one', { status: [staged, unstaged] })
 
       const repo = repositoryStore.getState().openRepositories[0]
       expect(repo.stagedFiles).to.deep.equal([staged])
       expect(repo.unstagedFiles).to.deep.equal([unstaged])
+      expect(repo.badgeSummary?.dirtyCount).to.equal(2)
+    })
+
+    it('compacts inactive tab full lists into badgeSummary when switching away (D8)', () => {
+      repositoryStore.getState().addRepository(createMockRepo('/repo/one'))
+      const status = [{ path: 'dirty.ts', status: 'modified' as const, isStaged: false, isConflicted: false }]
+      const currentBranch = { ...branch, shorthand: 'main', isHead: true, aheadBehind: { ahead: 2, behind: 1 } }
+      repositoryStore.getState().updateRepoData('/repo/one', {
+        branches: [currentBranch],
+        currentBranch,
+        status,
+      })
+
+      repositoryStore.getState().addRepository(createMockRepo('/repo/two'))
+
+      const inactive = repositoryStore.getState().openRepositories[0]
+      expect(inactive.branches).to.deep.equal([])
+      expect(inactive.status).to.deep.equal([])
+      expect(inactive.stagedFiles).to.deep.equal([])
+      expect(inactive.unstagedFiles).to.deep.equal([])
+      expect(inactive.currentBranch).to.be.null
+      expect(inactive.badgeSummary).to.deep.equal({
+        dirtyCount: 1,
+        currentBranchName: 'main',
+        ahead: 2,
+        behind: 1,
+      })
     })
   })
 
@@ -308,37 +335,26 @@ describe('repository.store', () => {
     })
   })
 
-  describe('setBranches, setTags, setStashes, setRemotes', () => {
+  describe('updateRepoData for branches and remotes', () => {
     beforeEach(() => {
       const repo = createMockRepo('/test/path')
       repositoryStore.getState().addRepository(repo)
     })
 
-    it('sets branches on active repository', () => {
-      repositoryStore.getState().setBranches([{ name: 'main', shorthand: 'main', isHead: true, isRemote: false, targetOid: 'abc123', upstream: null, isStale: false }])
+    it('sets branches on repository', () => {
+      repositoryStore.getState().updateRepoData('/test/path', {
+        branches: [{ name: 'main', shorthand: 'main', isHead: true, isRemote: false, targetOid: 'abc123', upstream: null, isStale: false }],
+      })
 
       const active = repositoryStore.getState().getActiveRepository()
       expect(active?.branches.length).to.equal(1)
       expect(active?.branches[0].name).to.equal('main')
     })
 
-    it('sets tags on active repository', () => {
-      repositoryStore.getState().setTags([{ name: 'v1.0.0', targetOid: 'abc123', isAnnotated: false, message: null, tagger: null }])
-
-      const active = repositoryStore.getState().getActiveRepository()
-      expect(active?.tags.length).to.equal(1)
-      expect(active?.tags[0].name).to.equal('v1.0.0')
-    })
-
-    it('sets stashes on active repository', () => {
-      repositoryStore.getState().setStashes([{ index: 0, message: 'WIP', oid: 'abc123' }])
-
-      const active = repositoryStore.getState().getActiveRepository()
-      expect(active?.stashes.length).to.equal(1)
-    })
-
-    it('sets remotes on active repository', () => {
-      repositoryStore.getState().setRemotes([{ name: 'origin', url: 'https://github.com/test/repo.git', pushUrl: null }])
+    it('sets remotes on repository', () => {
+      repositoryStore.getState().updateRepoData('/test/path', {
+        remotes: [{ name: 'origin', url: 'https://github.com/test/repo.git', pushUrl: null }],
+      })
 
       const active = repositoryStore.getState().getActiveRepository()
       expect(active?.remotes.length).to.equal(1)
@@ -346,17 +362,19 @@ describe('repository.store', () => {
     })
   })
 
-  describe('setStatus', () => {
+  describe('updateRepoData for status', () => {
     beforeEach(() => {
       const repo = createMockRepo('/test/path')
       repositoryStore.getState().addRepository(repo)
     })
 
     it('sets status and separates staged/unstaged', () => {
-      repositoryStore.getState().setStatus([
-        { path: 'staged.txt', status: 'modified', isStaged: true, isConflicted: false },
-        { path: 'unstaged.txt', status: 'modified', isStaged: false, isConflicted: false },
-      ])
+      repositoryStore.getState().updateRepoData('/test/path', {
+        status: [
+          { path: 'staged.txt', status: 'modified', isStaged: true, isConflicted: false },
+          { path: 'unstaged.txt', status: 'modified', isStaged: false, isConflicted: false },
+        ],
+      })
 
       const active = repositoryStore.getState().getActiveRepository()
       expect(active?.status.length).to.equal(2)

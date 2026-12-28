@@ -1,5 +1,6 @@
 import { settingsStore } from '../stores/settings.store.ts'
 import type { CommandResult } from '../types/api.types.ts'
+import { fingerprintCredential } from '../utils/credential-fingerprint.ts'
 
 export type IssueReferenceRelation = 'refs' | 'closes'
 export interface IssueTrackerTarget {
@@ -27,9 +28,35 @@ export interface IssueTrackerProvider {
   formatReference(issue: TrackedIssue, relation?: IssueReferenceRelation): string
 }
 
+const CACHE_MAX_REPOS = 32
+const DETECTION_CACHE_TTL_MS = 10 * 60 * 1000
+const LIST_CACHE_TTL_MS = 2 * 60 * 1000
+
 const providers = new Map<string, IssueTrackerProvider>()
-const detections = new Map<string, Promise<IssueTrackerTarget | null>>()
-const lists = new Map<string, { token: string; result: Promise<IssueListState> }>()
+const detections = new Map<string, { value: Promise<IssueTrackerTarget | null>; expiresAt: number }>()
+const lists = new Map<string, { tokenFingerprint: string; result: Promise<IssueListState>; expiresAt: number }>()
+
+function setLru<T>(map: Map<string, T>, key: string, value: T): void {
+  map.delete(key)
+  while (map.size >= CACHE_MAX_REPOS) {
+    const oldestKey = map.keys().next().value
+    if (oldestKey === undefined) break
+    map.delete(oldestKey)
+  }
+  map.set(key, value)
+}
+
+function getFresh<T extends { expiresAt: number }>(map: Map<string, T>, key: string): T | undefined {
+  const entry = map.get(key)
+  if (!entry) return undefined
+  if (Date.now() >= entry.expiresAt) {
+    map.delete(key)
+    return undefined
+  }
+  map.delete(key)
+  map.set(key, entry)
+  return entry
+}
 
 export function invalidateIssueTrackerCache(path?: string) {
   if (path === undefined) {
@@ -63,8 +90,8 @@ export function clearIssueTrackerProviders() {
 }
 
 export async function detectIssueTracker(path: string): Promise<IssueTrackerTarget | null> {
-  const cached = detections.get(path)
-  if (cached) return cached
+  const cached = getFresh(detections, path)
+  if (cached) return cached.value
   const detection = (async () => {
     for (const provider of providers.values()) {
       const target = await provider.detectTarget(path)
@@ -72,11 +99,11 @@ export async function detectIssueTracker(path: string): Promise<IssueTrackerTarg
     }
     return null
   })()
-  detections.set(path, detection)
+  setLru(detections, path, { value: detection, expiresAt: Date.now() + DETECTION_CACHE_TTL_MS })
   try {
     return await detection
   } catch (error) {
-    if (detections.get(path) === detection) detections.delete(path)
+    if (detections.get(path)?.value === detection) detections.delete(path)
     throw error
   }
 }
@@ -85,14 +112,15 @@ export async function listOpenIssues(path: string): Promise<IssueListState> {
   if (settingsStore.getState().offlineMode) return { status: 'offline' }
   try {
     const detection = detectIssueTracker(path)
-    const generation = detections.get(path)
+    const generation = detections.get(path)?.value
     const target = await detection
     const provider = target && providers.get(target.providerId)
     if (!target || !provider) return { status: 'no-provider' }
     const token = await provider.getToken(target)
     if (!token) return { status: 'unauthenticated' }
-    const cached = lists.get(path)
-    if (cached?.token === token) return await cached.result
+    const tokenFingerprint = await fingerprintCredential(target.providerId, token)
+    const cached = getFresh(lists, path)
+    if (cached?.tokenFingerprint === tokenFingerprint) return await cached.result
     const result = provider.listOpenIssues(target, token).then((response): IssueListState => {
       if (response.success && response.data) return { status: 'ready', target, issues: response.data }
       if (response.error?.code === 'BLOCKED') {
@@ -100,7 +128,9 @@ export async function listOpenIssues(path: string): Promise<IssueListState> {
       }
       return { status: 'error', message: response.error?.message ?? '' }
     })
-    if (generation === detections.get(path)) lists.set(path, { token, result })
+    if (generation === detections.get(path)?.value) {
+      setLru(lists, path, { tokenFingerprint, result, expiresAt: Date.now() + LIST_CACHE_TTL_MS })
+    }
     try {
       const state = await result
       if (state.status !== 'ready' && lists.get(path)?.result === result) lists.delete(path)

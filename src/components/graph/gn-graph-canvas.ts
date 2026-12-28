@@ -8,7 +8,6 @@ import { appendLanes, type GraphCommit } from '../../graph/lane-assignment.ts'
 import { ScrollStateManager, VirtualScrollManager, type GraphPullRequest, type RenderData, type Viewport } from '../../graph/virtual-scroll.ts'
 import { checkGitHubConnection, detectGitHubRepo, getBranches, getBranchHistory, getCommitHistory, getCommitsSignatures, getCommitsStats, getCommitTotal, getRefsByCommit, listPullRequests, searchCommits } from '../../services/git.service.ts'
 import { searchIndexService } from '../../services/search-index.service.ts'
-import { commitsStore } from '../../stores/commits.store.ts'
 import { clampRecentBranchCount, DEFAULT_RECENT_BRANCH_COUNT, settingsStore } from '../../stores/settings.store.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import type { CommandResult } from '../../types/api.types.ts'
@@ -1136,7 +1135,6 @@ export class GnGraphCanvas extends LitElement {
       // Render instantly from the per-repo cache when switching back to a
       // visited tab, then revalidate in the background (no spinner). A repo
       // seen for the first time takes the normal loading path.
-      commitsStore.getState().setActiveRepo(this.repositoryPath || null)
       const cached = this.historyScope === 'repository' ? graphCache.get(this.repositoryPath) : undefined
       if (cached) {
         this.applyCachedGraph(cached)
@@ -1434,8 +1432,6 @@ export class GnGraphCanvas extends LitElement {
     this.commits = cached.commits.map(commit => commitToGraphCommit(commit))
     this.totalLoadedCommits = cached.commits.length
     this.hasMoreCommits = cached.hasMore
-    commitsStore.getState().setCommits(cached.commits, this.repositoryPath)
-    commitsStore.getState().setHasMore(cached.hasMore, this.repositoryPath)
     this.isLoading = false
     this.loadError = null
     // A cached page is a completed load for this repo: an empty cached page
@@ -1623,8 +1619,6 @@ export class GnGraphCanvas extends LitElement {
         this.commitTotal = total
       }
       this.notifyLoadedCommitsChanged()
-      commitsStore.getState().setCommits(page.commits, repoPath)
-      commitsStore.getState().setHasMore(this.hasMoreCommits, repoPath)
 
       if (!page.branch) {
         // The repository walk total is cheap once its first page is loaded.
@@ -1787,11 +1781,9 @@ export class GnGraphCanvas extends LitElement {
       }
       this.notifyLoadedCommitsChanged()
       const newGraphCommits = this.toGraphCommits(page)
-      this.commits = [...this.commits, ...newGraphCommits]
+      for (const graphCommit of newGraphCommits) this.commits.push(graphCommit)
       this.totalLoadedCommits += page.commits.length
       this.hasMoreCommits = this.commitTotal !== null ? this.totalLoadedCommits < this.commitTotal : page.commits.length >= batchSize
-      commitsStore.getState().appendCommits(page.commits, this.repositoryPath)
-      commitsStore.getState().setHasMore(this.hasMoreCommits, this.repositoryPath)
 
       // Incremental append keeps rows/lanes/colors of already-visible
       // commits stable. A branch filter or active search changes which
@@ -3447,8 +3439,6 @@ export class GnGraphCanvas extends LitElement {
       // Get refs for this commit
       refs = this.refsByCommit[this.selectedNode.oid] ?? []
     }
-
-    commitsStore.getState().selectCommit(commit?.oid ?? null)
 
     this.dispatchEvent(
       new CustomEvent<CommitSelectedEvent>('commit-selected', {

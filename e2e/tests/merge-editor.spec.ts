@@ -472,9 +472,14 @@ test.describe('Merge Editor - Live diff transitions', () => {
     // open diff to the merge-editor redirect instead of rendering marker text.
     await page.evaluate(() => {
       const stores = (window as unknown as Record<string, unknown>).__GITDUDA_STORES__ as {
-        repositoryStore: { getState: () => { setStatus: (s: unknown[]) => void } }
+        repositoryStore: { getState: () => { getActiveRepository: () => { repository: { path: string } } | null; updateRepoData: (path: string, data: Record<string, unknown>) => void } }
       }
-      stores.repositoryStore.getState().setStatus([{ path: 'src/live.ts', status: 'conflicted', isStaged: false, isConflicted: true }])
+      const repoPath = stores.repositoryStore.getState().getActiveRepository()?.repository.path
+      if (repoPath) {
+        stores.repositoryStore.getState().updateRepoData(repoPath, {
+          status: [{ path: 'src/live.ts', status: 'conflicted', isStaged: false, isConflicted: true }],
+        })
+      }
     })
 
     await expect(page.locator('gn-diff-view .conflict-redirect')).toBeVisible()
@@ -486,9 +491,12 @@ test.describe('Merge Editor - Live diff transitions', () => {
     // forever.
     await page.evaluate(() => {
       const stores = (window as unknown as Record<string, unknown>).__GITDUDA_STORES__ as {
-        repositoryStore: { getState: () => { setStatus: (s: unknown[]) => void } }
+        repositoryStore: { getState: () => { getActiveRepository: () => { repository: { path: string } } | null; updateRepoData: (path: string, data: Record<string, unknown>) => void } }
       }
-      stores.repositoryStore.getState().setStatus([])
+      const repoPath = stores.repositoryStore.getState().getActiveRepository()?.repository.path
+      if (repoPath) {
+        stores.repositoryStore.getState().updateRepoData(repoPath, { status: [] })
+      }
     })
 
     await expect(page.locator('gn-diff-view .conflict-redirect')).toHaveCount(0)

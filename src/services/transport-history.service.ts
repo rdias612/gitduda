@@ -8,6 +8,7 @@
 import type { RemoteTransportUsedEvent } from './git/security-credentials.ts'
 
 const MAX_EVENTS_PER_REPO = 10
+const MAX_REPOS = 20
 
 const eventsByRepo = new Map<string, RemoteTransportUsedEvent[]>()
 const listeners = new Set<() => void>()
@@ -40,6 +41,13 @@ export function recordTransportEvent(event: RemoteTransportUsedEvent): void {
 
   const existing = eventsByRepo.get(key) ?? []
   const next = [event, ...existing].slice(0, MAX_EVENTS_PER_REPO)
+  // Refresh LRU position and cap total tracked repositories
+  eventsByRepo.delete(key)
+  while (eventsByRepo.size >= MAX_REPOS) {
+    const oldestKey = eventsByRepo.keys().next().value
+    if (oldestKey === undefined) break
+    eventsByRepo.delete(oldestKey)
+  }
   eventsByRepo.set(key, next)
   notifyListeners()
 }
@@ -53,6 +61,8 @@ export function getLatestTransportEvent(repoPath: string, remoteName?: string): 
 
   const events = eventsByRepo.get(key)
   if (!events || events.length === 0) return null
+  eventsByRepo.delete(key)
+  eventsByRepo.set(key, events)
 
   if (remoteName !== undefined) {
     return events.find(event => event.remoteName === remoteName) ?? null
@@ -68,7 +78,10 @@ export function getRepoTransportEvents(repoPath: string): RemoteTransportUsedEve
   if (!key) return []
 
   const events = eventsByRepo.get(key)
-  return events ? [...events] : []
+  if (!events) return []
+  eventsByRepo.delete(key)
+  eventsByRepo.set(key, events)
+  return [...events]
 }
 
 /**

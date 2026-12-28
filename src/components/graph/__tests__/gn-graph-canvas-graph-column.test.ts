@@ -57,7 +57,6 @@ function makeCommit(overrides: Partial<Commit> = {}): Commit {
   return {
     oid: 'abc1234567890abcdef1234567890abcdef123456',
     shortId: 'abc1234',
-    message: 'Commit',
     summary: 'Commit',
     body: '',
     author: { name: 'Test Author', email: 'test@example.com', timestamp: 1700000000 },
@@ -72,7 +71,6 @@ const ROOT = makeCommit({
   oid: '0'.repeat(40),
   shortId: '0000000',
   summary: 'Root',
-  message: 'Root',
   timestamp: 1700000000,
 })
 
@@ -87,7 +85,6 @@ function makeWideHistory(): { commits: Commit[]; refs: RefsByCommit } {
         oid,
         shortId: oid.slice(0, 7),
         summary: `Tip ${i}`,
-        message: `Tip ${i}`,
         timestamp: 1700100000 - i,
         parentIds: [ROOT.oid],
       }),

@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 pub struct Commit {
     pub oid: String,
     pub short_id: String,
-    pub message: String,
     pub summary: String,
     pub body: Option<String>,
     pub author: Signature,
@@ -73,7 +72,6 @@ impl Commit {
         Commit {
             oid: commit.id().to_string(),
             short_id: commit.id().to_string()[..7].to_string(),
-            message: message.clone(),
             summary,
             body: if body.is_empty() { None } else { Some(body) },
             author: Signature::from(commit.author()),

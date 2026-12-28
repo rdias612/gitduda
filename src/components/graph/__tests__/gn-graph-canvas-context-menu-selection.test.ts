@@ -36,7 +36,6 @@ function makeCommit(oid: string, summary: string, parentIds: string[], timestamp
   return {
     oid,
     shortId: oid.substring(0, 7),
-    message: summary,
     summary,
     body: '',
     author: { name: 'Test Author', email: 'test@example.com', timestamp },

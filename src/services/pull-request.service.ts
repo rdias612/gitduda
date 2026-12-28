@@ -79,9 +79,34 @@ const SIDEBAR_PAGE_SIZE = 30
  * asynchronously under the user's cursor, and keeps an expanded list section
  * from re-detecting on every refresh.
  */
-const detectionCache = new Map<string, PullRequestProviderTarget | null>()
+const DETECTION_CACHE_MAX_REPOS = 32
+const DETECTION_CACHE_TTL_MS = 10 * 60 * 1000
+
+const detectionCache = new Map<string, { target: PullRequestProviderTarget | null; expiresAt: number }>()
 /** In-flight detections, so concurrent callers share one round of IPC. */
 const detectionInFlight = new Map<string, Promise<PullRequestProviderTarget | null>>()
+
+function getCachedDetection(repoPath: string): { hit: boolean; value: PullRequestProviderTarget | null } {
+  const entry = detectionCache.get(repoPath)
+  if (!entry) return { hit: false, value: null }
+  if (Date.now() >= entry.expiresAt) {
+    detectionCache.delete(repoPath)
+    return { hit: false, value: null }
+  }
+  detectionCache.delete(repoPath)
+  detectionCache.set(repoPath, entry)
+  return { hit: true, value: entry.target }
+}
+
+function setCachedDetection(repoPath: string, target: PullRequestProviderTarget | null): void {
+  detectionCache.delete(repoPath)
+  while (detectionCache.size >= DETECTION_CACHE_MAX_REPOS) {
+    const oldestKey = detectionCache.keys().next().value
+    if (oldestKey === undefined) break
+    detectionCache.delete(oldestKey)
+  }
+  detectionCache.set(repoPath, { target, expiresAt: Date.now() + DETECTION_CACHE_TTL_MS })
+}
 
 /**
  * Forget cached detection. Called when a repository's remotes may have changed
@@ -115,7 +140,8 @@ export async function detectPullRequestProvider(repoPath: string, options?: { fo
     detectionCache.delete(repoPath)
     detectionInFlight.delete(repoPath)
   } else {
-    if (detectionCache.has(repoPath)) return detectionCache.get(repoPath) ?? null
+    const cached = getCachedDetection(repoPath)
+    if (cached.hit) return cached.value
     const pending = detectionInFlight.get(repoPath)
     if (pending) return pending
   }
@@ -166,7 +192,7 @@ export async function detectPullRequestProvider(repoPath: string, options?: { fo
       }
     }
 
-    detectionCache.set(repoPath, target)
+    setCachedDetection(repoPath, target)
     return target
   })()
 

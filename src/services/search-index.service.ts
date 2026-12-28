@@ -5,7 +5,7 @@
  * same time, and searching one repo never returns another repo's commits.
  */
 
-import { createCacheKey, searchResultCache } from './cache.service.ts'
+import { createCacheKey, invalidateRepositorySearchCache, searchResultCache } from './cache.service.ts'
 import { invokeCommand } from './tauri-api.ts'
 
 export interface IndexedCommit {
@@ -139,8 +139,8 @@ class SearchIndexService {
         return
       }
       if (result.success) {
-        // Invalidate search cache since results may have changed
-        searchResultCache.clear()
+        // Invalidate only this repository's cached search results
+        invalidateRepositorySearchCache(repoPath)
       } else {
         // A genuine refresh failure (e.g. corrupt/locked repo) means the
         // backend took the index out and never reinserted it — the path is no
@@ -161,7 +161,7 @@ class SearchIndexService {
   async drop(repoPath: string): Promise<void> {
     this.dropEpochs.set(repoPath, (this.dropEpochs.get(repoPath) ?? 0) + 1)
     this.readyRepos.delete(repoPath)
-    searchResultCache.clear()
+    invalidateRepositorySearchCache(repoPath)
     const result = await invokeCommand<void>('drop_search_index', { path: repoPath })
     if (!result.success) {
       console.warn('[SearchIndex] Failed to drop index:', result.error?.message)
@@ -176,10 +176,11 @@ class SearchIndexService {
   invalidate(repoPath?: string): void {
     if (repoPath) {
       this.readyRepos.delete(repoPath)
+      invalidateRepositorySearchCache(repoPath)
     } else {
       this.readyRepos.clear()
+      searchResultCache.clear()
     }
-    searchResultCache.clear()
   }
 
   /**

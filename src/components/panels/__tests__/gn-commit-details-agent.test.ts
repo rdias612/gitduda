@@ -38,7 +38,6 @@ function commit(oid: string): Commit {
     oid,
     shortId: oid.slice(0, 7),
     summary: 'Change',
-    message: 'Change',
     body: null,
     timestamp: now,
     author: { name: 'Dev', email: 'dev@example.com', timestamp: now },

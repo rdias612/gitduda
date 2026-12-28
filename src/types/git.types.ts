@@ -31,7 +31,6 @@ export interface CloneFilterInfo {
 export interface Commit {
   oid: string
   shortId: string
-  message: string
   summary: string
   body: string | null
   author: Signature

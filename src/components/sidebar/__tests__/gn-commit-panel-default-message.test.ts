@@ -125,14 +125,16 @@ function addTestRepository(path: string, name: string): void {
 
 function setupStore(): void {
   addTestRepository(REPO_PATH, 'test-repo')
-  repositoryStore.getState().setCurrentBranch({
-    name: 'main',
-    shorthand: 'main',
-    isHead: true,
-    isRemote: false,
-    upstream: null,
-    targetOid: 'abc123',
-    isStale: false,
+  repositoryStore.getState().updateRepoData(REPO_PATH, {
+    currentBranch: {
+      name: 'main',
+      shorthand: 'main',
+      isHead: true,
+      isRemote: false,
+      upstream: null,
+      targetOid: 'abc123',
+      isStale: false,
+    },
   })
 }
 
