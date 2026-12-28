@@ -1964,11 +1964,7 @@ export class GnBranchList extends LitElement {
     // invoked on, even if the user switches tabs while the confirm is up.
     const repoPath = this.repositoryPath
     const prediction = await mergePreviewSummary(repoPath, branch.name, undefined, { squash: true })
-    const confirmed = await showConfirm(
-      msg('Squash Merge Branch'),
-      `${msg(str`Squash changes from "${branch.name}" into the current branch and stage them for a manual commit?`)}${prediction}`,
-      'info',
-    )
+    const confirmed = await showConfirm(msg('Squash Merge Branch'), `${msg(str`Squash changes from "${branch.name}" into the current branch and stage them for a manual commit?`)}${prediction}`, 'info')
 
     if (!confirmed) {
       this.releaseOperation(lockedRepo)

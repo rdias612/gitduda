@@ -38,20 +38,14 @@ export function formatMergePreview(preview: MergePreview, sourceLabel: string, o
       lines.push(squash ? 'Already up to date — this squash merge would do nothing.' : 'Already up to date — this merge would do nothing.')
       break
     case 'fastForward':
-      lines.push(
-        squash ? 'Changes will be squashed and staged for a single commit — no conflicts predicted.' : 'This will fast-forward — no merge commit, no conflicts.',
-      )
+      lines.push(squash ? 'Changes will be squashed and staged for a single commit — no conflicts predicted.' : 'This will fast-forward — no merge commit, no conflicts.')
       break
     case 'unborn':
-      lines.push(
-        squash ? 'Cannot squash merge into a branch with no commits yet.' : `The branch being merged into has no commits yet — it will be set to "${sourceLabel}".`,
-      )
+      lines.push(squash ? 'Cannot squash merge into a branch with no commits yet.' : `The branch being merged into has no commits yet — it will be set to "${sourceLabel}".`)
       break
     case 'normal':
       if (preview.conflictCount === 0) {
-        lines.push(
-          squash ? 'Changes will be squashed and staged for a single commit. No conflicts predicted.' : 'This will create a merge commit. No conflicts predicted.',
-        )
+        lines.push(squash ? 'Changes will be squashed and staged for a single commit. No conflicts predicted.' : 'This will create a merge commit. No conflicts predicted.')
       } else {
         const shown = preview.conflictingFiles.slice(0, MERGE_PREVIEW_LISTED_PATHS)
         lines.push(preview.conflictCount === 1 ? '1 file would conflict:' : `${preview.conflictCount} files would conflict:`)

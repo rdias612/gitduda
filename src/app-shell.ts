@@ -3356,13 +3356,7 @@ export class AppShell extends LitElement {
 
     if (!this.claimRefOperation(repoPath)) return
     const prediction = await mergePreviewSummary(repoPath, refName, undefined, { squash: true })
-    if (
-      !(await showConfirm(
-        msg('Squash Merge Branch'),
-        `${msg(str`Squash changes from "${refName}" into the current branch and stage them for a manual commit?`)}${prediction}`,
-        'info',
-      ))
-    ) {
+    if (!(await showConfirm(msg('Squash Merge Branch'), `${msg(str`Squash changes from "${refName}" into the current branch and stage them for a manual commit?`)}${prediction}`, 'info'))) {
       this.releaseRefOperation(repoPath)
       return
     }
@@ -3383,11 +3377,7 @@ export class AppShell extends LitElement {
         this.conflictSquashMerge = true
         this.openConflictDialogPinned(repoPath)
         this.refreshConflictDialogRepo(repoPath)
-        notifyWarning(
-          msg('Squash Merge Conflict'),
-          msg(str`Conflicts detected while squash merging ${refName}. Please resolve conflicts to continue.`),
-          !settingsStore.getState().showNativeNotifications,
-        )
+        notifyWarning(msg('Squash Merge Conflict'), msg(str`Conflicts detected while squash merging ${refName}. Please resolve conflicts to continue.`), !settingsStore.getState().showNativeNotifications)
       } else {
         log.error('Squash merge failed:', result.error)
         showErrorWithSuggestion(result.error?.message || '', msg('Squash merge failed'))
