@@ -30,6 +30,7 @@ class BaseDialog {
   }
 
   async closeWithEscape(): Promise<void> {
+    await this.dialog.waitFor({ state: 'visible' })
     await this.page.keyboard.press('Escape')
     await this.dialog.waitFor({ state: 'hidden' })
   }

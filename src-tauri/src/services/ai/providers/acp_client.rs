@@ -330,7 +330,7 @@ impl AcpTransport {
         let _ = self.stdin.shutdown().await;
         terminate_child_tree(&mut self.child).await;
         if let Some(task) = self.stderr_task.take() {
-            let _ = tokio::time::timeout(Duration::from_millis(150), task).await;
+            let _ = tokio::time::timeout(Duration::from_millis(500), task).await;
         }
     }
 }
@@ -1076,8 +1076,9 @@ rl.on('line', (line) => {
        process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{protocolVersion:1, models:['gpt-4o'], account:{login:'octocat'}}}) + '\n');
      }, 600);
    } else if (mode === 'stderr_crash') {
-     process.stderr.write('fatal auth failure with gho_supersecret123 and Bearer secret_bearer_456 and github_pat_789\n');
-     process.exit(2);
+     process.stderr.write('fatal auth failure with gho_supersecret123 and Bearer secret_bearer_456 and github_pat_789\n', () => {
+       process.exit(2);
+     });
    } else {
      process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:message.id, result:{protocolVersion:1, models:['gpt-4o'], account:{login:'octocat'}}}) + '\n');
    }
