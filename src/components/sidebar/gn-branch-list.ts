@@ -1,3 +1,4 @@
+import { localized, msg, str } from '@lit/localize'
 import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property, query, state } from 'lit/decorators.js'
 import { resolveManualCheckoutOptions, showConfirm, showPrompt } from '../../services/dialog.service.ts'
@@ -65,6 +66,7 @@ interface ContextMenuState {
  * Branch list component
  * Displays local and remote branches with checkout and management functionality
  */
+@localized()
 @customElement('gn-branch-list')
 export class GnBranchList extends LitElement {
   static styles = [
@@ -1950,6 +1952,59 @@ export class GnBranchList extends LitElement {
     }
   }
 
+  private async handleSquashMergeBranch(): Promise<void> {
+    const branch = this.contextMenu.branch
+    if (!branch) return
+    const lockedRepo = this.repositoryPath
+    if (!this.claimOperation(lockedRepo)) return
+
+    this.contextMenu = { ...this.contextMenu, visible: false }
+
+    // Captured BEFORE the confirm await: the merge must run on the repo it was
+    // invoked on, even if the user switches tabs while the confirm is up.
+    const repoPath = this.repositoryPath
+    const prediction = await mergePreviewSummary(repoPath, branch.name, undefined, { squash: true })
+    const confirmed = await showConfirm(
+      msg('Squash Merge Branch'),
+      `${msg(str`Squash changes from "${branch.name}" into the current branch and stage them for a manual commit?`)}${prediction}`,
+      'info',
+    )
+
+    if (!confirmed) {
+      this.releaseOperation(lockedRepo)
+      return
+    }
+
+    try {
+      const result = await gitService.merge({
+        path: repoPath,
+        // `branch.name` (origin/feature), NOT `shorthand` (feature): avoid
+        // resolving a remote branch onto a local branch with the same name.
+        sourceRef: branch.name,
+        squash: true,
+      })
+
+      if (result.success) {
+        await this.loadBranches()
+        showToast(msg(str`Squashed ${branch.name} into staged changes — ready to commit`), 'success')
+        this.dispatchBranchesChanged(repoPath)
+      } else if (result.error?.code === 'MERGE_CONFLICT') {
+        this.dispatchEvent(
+          new CustomEvent('merge-conflict', {
+            bubbles: true,
+            composed: true,
+            detail: { repositoryPath: repoPath, squash: true },
+          }),
+        )
+      } else {
+        console.error('Squash merge failed:', result.error)
+        showToast(msg(str`Squash merge failed: ${result.error?.message ?? 'Unknown error'}`), 'error')
+      }
+    } finally {
+      this.releaseOperation(lockedRepo)
+    }
+  }
+
   private requestRebaseConfirm(options: RebaseConfirmOptions): Promise<boolean> {
     return new Promise<boolean>(resolve => {
       const event = new CustomEvent<{
@@ -3129,6 +3184,15 @@ export class GnBranchList extends LitElement {
                     <path d="M6 21V9a9 9 0 009 9"></path>
                   </svg>
                   Merge into current branch
+                </button>
+                <button class="context-menu-item" role="menuitem" ?disabled=${this.operationInProgress} @click=${this.handleSquashMergeBranch}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <circle cx="6" cy="6" r="2.5"></circle>
+                    <circle cx="6" cy="12" r="2.5"></circle>
+                    <circle cx="18" cy="18" r="3"></circle>
+                    <path d="M6 14.5v1A2.5 2.5 0 0 0 8.5 18H15"></path>
+                  </svg>
+                  ${msg('Squash into current branch')}
                 </button>
                 <button class="context-menu-item" role="menuitem" ?disabled=${this.operationInProgress} @click=${this.handleRebaseBranch}>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">

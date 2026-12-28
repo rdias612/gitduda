@@ -29,22 +29,29 @@ export const MERGE_PREVIEW_LISTED_PATHS = 8
  * The prediction as a block appended to a merge confirm, starting with a blank
  * line. Empty string when there is nothing to say.
  */
-export function formatMergePreview(preview: MergePreview, sourceLabel: string): string {
+export function formatMergePreview(preview: MergePreview, sourceLabel: string, options?: { squash?: boolean }): string {
   const lines: string[] = []
+  const squash = options?.squash ?? false
 
   switch (preview.outcome) {
     case 'upToDate':
-      lines.push('Already up to date — this merge would do nothing.')
+      lines.push(squash ? 'Already up to date — this squash merge would do nothing.' : 'Already up to date — this merge would do nothing.')
       break
     case 'fastForward':
-      lines.push('This will fast-forward — no merge commit, no conflicts.')
+      lines.push(
+        squash ? 'Changes will be squashed and staged for a single commit — no conflicts predicted.' : 'This will fast-forward — no merge commit, no conflicts.',
+      )
       break
     case 'unborn':
-      lines.push(`The branch being merged into has no commits yet — it will be set to "${sourceLabel}".`)
+      lines.push(
+        squash ? 'Cannot squash merge into a branch with no commits yet.' : `The branch being merged into has no commits yet — it will be set to "${sourceLabel}".`,
+      )
       break
     case 'normal':
       if (preview.conflictCount === 0) {
-        lines.push('This will create a merge commit. No conflicts predicted.')
+        lines.push(
+          squash ? 'Changes will be squashed and staged for a single commit. No conflicts predicted.' : 'This will create a merge commit. No conflicts predicted.',
+        )
       } else {
         const shown = preview.conflictingFiles.slice(0, MERGE_PREVIEW_LISTED_PATHS)
         lines.push(preview.conflictCount === 1 ? '1 file would conflict:' : `${preview.conflictCount} files would conflict:`)
@@ -53,7 +60,7 @@ export function formatMergePreview(preview: MergePreview, sourceLabel: string): 
         // is counted from conflictCount — the only exact number available.
         const remaining = preview.conflictCount - shown.length
         if (remaining > 0) lines.push(`  …and ${remaining} more`)
-        lines.push('You can still merge and resolve the conflicts.')
+        lines.push(squash ? 'You can still squash merge and resolve the conflicts.' : 'You can still merge and resolve the conflicts.')
       }
       break
     default:
@@ -82,8 +89,9 @@ export function formatMergePreview(preview: MergePreview, sourceLabel: string): 
  * nothing, so it cannot deadlock against the merge it is previewing.
  *
  * @param intoRef Branch the merge will land on; omit for HEAD.
+ * @param options Optional merge flags (e.g. `squash`) to tailor the wording.
  */
-export async function mergePreviewSummary(repoPath: string, sourceRef: string, intoRef?: string): Promise<string> {
+export async function mergePreviewSummary(repoPath: string, sourceRef: string, intoRef?: string, options?: { squash?: boolean }): Promise<string> {
   try {
     const result = await gitService.previewMerge(repoPath, sourceRef, intoRef)
     if (!result.success || !result.data) {
@@ -93,7 +101,7 @@ export async function mergePreviewSummary(repoPath: string, sourceRef: string, i
       loggers.git.warn('Merge preview unavailable:', result.error)
       return ''
     }
-    return formatMergePreview(result.data, sourceRef)
+    return formatMergePreview(result.data, sourceRef, options)
   } catch (error) {
     loggers.git.warn('Merge preview failed:', error)
     return ''

@@ -39,6 +39,7 @@ call site is here, and nothing else in `src/` has one.
   previews, risk warnings, and confirmation controls.
 - `src/components/dialogs/gn-tag-delete-dialog.ts` — local and remote tag deletion confirmations.
 - `src/components/graph/gn-graph-canvas.ts` — the accessible description for unpushed commits, and the recent-branches control of the Branch Visibility panel (the "Show Latest" action label and the count field's accessible name).
+- `src/components/sidebar/gn-branch-list.ts` — squash merge context menu item, confirmation dialog, and completion/error toasts.
 - `src/components/sidebar/gn-changes-panel.ts` — commit panel height controls.
 - `src/components/sidebar/gn-commit-panel.ts` — draft indicator, issue search, commit references, and the summary, description, scope and body field labels.
 - `src/components/sidebar/gn-file-status.ts` — staging section headings and the per-file stage, unstage and discard button labels.

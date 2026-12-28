@@ -5055,6 +5055,38 @@ Esta ação não pode ser desfeita.</target>
   <source>Maximum of <x id="0" equiv-text="${MAX_TERMINAL_SESSIONS}"/> terminal sessions reached. Close an existing terminal to open a new one.</source>
   <target>Limite máximo de <x id="0" equiv-text="${MAX_TERMINAL_SESSIONS}"/> sessões de terminal atingido. Feche um terminal existente para abrir um novo.</target>
 </trans-unit>
+<trans-unit id="s57e97b4faa33f9a2">
+  <source>Squash Merge Conflict</source>
+  <target>Conflito de squash merge</target>
+</trans-unit>
+<trans-unit id="sc1a1ec420e10f1c2">
+  <source>Conflicts detected while squash merging <x id="0" equiv-text="${refName}"/>. Please resolve conflicts to continue.</source>
+  <target>Conflitos detectados ao fazer squash merge de <x id="0" equiv-text="${refName}"/>. Resolva os conflitos para continuar.</target>
+</trans-unit>
+<trans-unit id="se63d3c6afee1a2d5">
+  <source>Squash merge failed</source>
+  <target>Falha no squash merge</target>
+</trans-unit>
+<trans-unit id="s88facebc749eb190">
+  <source>Squash Merge Branch</source>
+  <target>Fazer squash merge da branch</target>
+</trans-unit>
+<trans-unit id="sd835cea7ce2cd148">
+  <source>Squash changes from "<x id="0" equiv-text="${branch.name}"/>" into the current branch and stage them for a manual commit?</source>
+  <target>Consolidar as alterações de "<x id="0" equiv-text="${branch.name}"/>" na branch atual e colocá-las em stage para um commit manual?</target>
+</trans-unit>
+<trans-unit id="s37b7af4bc5fb6783">
+  <source>Squashed <x id="0" equiv-text="${branch.name}"/> into staged changes — ready to commit</source>
+  <target>Alterações de <x id="0" equiv-text="${branch.name}"/> consolidadas em stage — prontas para commit</target>
+</trans-unit>
+<trans-unit id="s2eddaf81e2667b5b">
+  <source>Squash merge failed: <x id="0" equiv-text="${result.error?.message ?? 'Unknown error'}"/></source>
+  <target>Falha no squash merge: <x id="0" equiv-text="${result.error?.message ?? 'Unknown error'}"/></target>
+</trans-unit>
+<trans-unit id="s87b96bb2d65cbec9">
+  <source>Squash into current branch</source>
+  <target>Fazer squash na branch atual</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

@@ -2058,13 +2058,14 @@ export class AppShell extends LitElement {
 
   // Handle merge-conflict events from branch list (e.g., sidebar merge resulting in conflicts)
   private handleMergeConflictEvent = (e?: Event): void => {
-    const detail = (e as CustomEvent<{ repositoryPath?: string; operationType?: 'merge' | 'rebase' }> | undefined)?.detail
+    const detail = (e as CustomEvent<{ repositoryPath?: string; operationType?: 'merge' | 'rebase'; squash?: boolean }> | undefined)?.detail
     // A pull configured to rebase raises REBASE_CONFLICT, and the dialog's
     // Complete/Abort actions differ per operation — continuing a rebase is not
     // committing a merge. Dispatchers that omit the type are all merges, so the
     // default keeps them working unchanged.
     this.conflictOperationType = detail?.operationType ?? 'merge'
     this.resetConflictDetailState()
+    this.conflictSquashMerge = detail?.squash ?? false
     this.openConflictDialogPinned(detail?.repositoryPath)
     this.refreshConflictDialogRepo(detail?.repositoryPath ?? null)
   }
@@ -3340,6 +3341,56 @@ export class AppShell extends LitElement {
       } else {
         log.error('Merge failed:', result.error)
         showErrorWithSuggestion(result.error?.message || '', 'Merge failed')
+      }
+    } finally {
+      this.releaseRefOperation(repoPath)
+    }
+  }
+
+  private async handleRefSquashMerge(): Promise<void> {
+    if (!this.activeRepository) return
+
+    const refName = this.refContextMenu.refName
+    const repoPath = this.activeRepository.repository.path
+    this.refContextMenu = { ...this.refContextMenu, visible: false }
+
+    if (!this.claimRefOperation(repoPath)) return
+    const prediction = await mergePreviewSummary(repoPath, refName, undefined, { squash: true })
+    if (
+      !(await showConfirm(
+        msg('Squash Merge Branch'),
+        `${msg(str`Squash changes from "${refName}" into the current branch and stage them for a manual commit?`)}${prediction}`,
+        'info',
+      ))
+    ) {
+      this.releaseRefOperation(repoPath)
+      return
+    }
+
+    try {
+      const result = await gitService.merge({
+        path: repoPath,
+        sourceRef: refName,
+        squash: true,
+      })
+
+      if (result.success) {
+        this.refreshConflictDialogRepo(repoPath)
+        showToast(msg(str`Squashed ${refName} into staged changes — ready to commit`), 'success')
+      } else if (result.error?.code === 'MERGE_CONFLICT') {
+        this.conflictOperationType = 'merge'
+        this.resetConflictDetailState()
+        this.conflictSquashMerge = true
+        this.openConflictDialogPinned(repoPath)
+        this.refreshConflictDialogRepo(repoPath)
+        notifyWarning(
+          msg('Squash Merge Conflict'),
+          msg(str`Conflicts detected while squash merging ${refName}. Please resolve conflicts to continue.`),
+          !settingsStore.getState().showNativeNotifications,
+        )
+      } else {
+        log.error('Squash merge failed:', result.error)
+        showErrorWithSuggestion(result.error?.message || '', msg('Squash merge failed'))
       }
     } finally {
       this.releaseRefOperation(repoPath)
@@ -7604,6 +7655,21 @@ export class AppShell extends LitElement {
                           </svg>
                           Merge into current branch
                         </button>
+                        ${
+                          this.refContextMenu.isHead
+                            ? nothing
+                            : html`
+                                <button class="context-menu-item" ?disabled=${this.isRefOperationInFlight()} @click=${this.handleRefSquashMerge}>
+                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                    <circle cx="6" cy="6" r="2.5"></circle>
+                                    <circle cx="6" cy="12" r="2.5"></circle>
+                                    <circle cx="18" cy="18" r="3"></circle>
+                                    <path d="M6 14.5v1A2.5 2.5 0 0 0 8.5 18H15"></path>
+                                  </svg>
+                                  ${msg('Squash into current branch')}
+                                </button>
+                              `
+                        }
                         <button class="context-menu-item" ?disabled=${this.isRefOperationInFlight()} @click=${this.handleRefRebase}>
                           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <line x1="6" y1="3" x2="6" y2="15"></line>
@@ -7648,6 +7714,15 @@ export class AppShell extends LitElement {
                               <path d="M6 21V9a9 9 0 0 0 9 9"></path>
                             </svg>
                             Merge into current branch
+                          </button>
+                          <button class="context-menu-item" ?disabled=${this.isRefOperationInFlight()} @click=${this.handleRefSquashMerge}>
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                              <circle cx="6" cy="6" r="2.5"></circle>
+                              <circle cx="6" cy="12" r="2.5"></circle>
+                              <circle cx="18" cy="18" r="3"></circle>
+                              <path d="M6 14.5v1A2.5 2.5 0 0 0 8.5 18H15"></path>
+                            </svg>
+                            ${msg('Squash into current branch')}
                           </button>
                           <button class="context-menu-item" ?disabled=${this.isRefOperationInFlight()} @click=${this.handleRefRebase}>
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">

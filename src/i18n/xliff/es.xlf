@@ -5055,6 +5055,38 @@ Esta acción no se puede deshacer.</target>
   <source>Maximum of <x id="0" equiv-text="${MAX_TERMINAL_SESSIONS}"/> terminal sessions reached. Close an existing terminal to open a new one.</source>
   <target>Se alcanzó el máximo de <x id="0" equiv-text="${MAX_TERMINAL_SESSIONS}"/> sesiones de terminal. Cierra una terminal existente para abrir una nueva.</target>
 </trans-unit>
+<trans-unit id="s57e97b4faa33f9a2">
+  <source>Squash Merge Conflict</source>
+  <target>Conflicto de squash merge</target>
+</trans-unit>
+<trans-unit id="sc1a1ec420e10f1c2">
+  <source>Conflicts detected while squash merging <x id="0" equiv-text="${refName}"/>. Please resolve conflicts to continue.</source>
+  <target>Se detectaron conflictos al hacer squash merge de <x id="0" equiv-text="${refName}"/>. Resuelve los conflictos para continuar.</target>
+</trans-unit>
+<trans-unit id="se63d3c6afee1a2d5">
+  <source>Squash merge failed</source>
+  <target>Error en el squash merge</target>
+</trans-unit>
+<trans-unit id="s88facebc749eb190">
+  <source>Squash Merge Branch</source>
+  <target>Hacer squash merge de rama</target>
+</trans-unit>
+<trans-unit id="sd835cea7ce2cd148">
+  <source>Squash changes from "<x id="0" equiv-text="${branch.name}"/>" into the current branch and stage them for a manual commit?</source>
+  <target>¿Consolidar los cambios de "<x id="0" equiv-text="${branch.name}"/>" en la rama actual y prepararlos para un commit manual?</target>
+</trans-unit>
+<trans-unit id="s37b7af4bc5fb6783">
+  <source>Squashed <x id="0" equiv-text="${branch.name}"/> into staged changes — ready to commit</source>
+  <target>Cambios de <x id="0" equiv-text="${branch.name}"/> consolidados y preparados — listos para commit</target>
+</trans-unit>
+<trans-unit id="s2eddaf81e2667b5b">
+  <source>Squash merge failed: <x id="0" equiv-text="${result.error?.message ?? 'Unknown error'}"/></source>
+  <target>Error en el squash merge: <x id="0" equiv-text="${result.error?.message ?? 'Unknown error'}"/></target>
+</trans-unit>
+<trans-unit id="s87b96bb2d65cbec9">
+  <source>Squash into current branch</source>
+  <target>Consolidar (squash) en la rama actual</target>
+</trans-unit>
 </body>
 </file>
 </xliff>
