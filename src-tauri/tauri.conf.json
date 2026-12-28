@@ -42,7 +42,7 @@
       "icons/icon.ico",
       "icons/icon.icns"
     ],
-    "createUpdaterArtifacts": false,
+    "createUpdaterArtifacts": true,
     "category": "DeveloperTool",
     "shortDescription": "Git GUI Client",
     "longDescription": "A fully-featured, open-source, cross-platform Git GUI client",
@@ -73,7 +73,7 @@
       "endpoints": [
         "https://github.com/rdias612/gitduda/releases/latest/download/latest.json"
       ],
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI3MTNGRTQ2NTVGRUI5QzMKUldURHVmNVZSdjRUSnlkZHlCRWRtR0lxRVdMeFByU3JHRFlXNlQ4VmY2RUx2OUhGUFBmWW1ReUYK"
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IHJzaWduIGVuY3J5cHRlZCBzZWNyZXQga2V5ClJXUlRZMEl5UDNaMURyT1ZqeHdWNGpVM2lEK0JYQ3hYb2ZiNHV4YjhVTVREYTYzTUlJa0FBQkFBQUFBQUFBQUFBQUlBQUFBQVl2eDVOZ0RhVnFubVFzVEY2L1RmSzZoUHJ5OUxqam5relM5YkIxNEZRMUw2cVczSlE5Y3lodDZyaHBlUnRYRDFyMWN2dTFqeUtMNkpudDJQa05lL2szTlpGdkkvcXBSRXJrZ3lOQVhFNjF0ZC9Od05HNTczR3hoWk55ZWh4YlkwdjEzelk4R2xNV1U9Cg=="
     },
     "deep-link": {
       "desktop": {
