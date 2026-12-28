@@ -206,7 +206,7 @@ describe('app-shell teardown without the event plugin internals', () => {
     document.body.appendChild(el)
     try {
       await el.updateComplete
-      await waitUntil(() => (el as any).updateUnlisteners.length >= 4, 'the update listeners never attached')
+      await waitUntil(() => (el as any).tauriListeners.size >= 4, 'the update listeners never attached')
 
       const rejections = await collectUnhandledRejections(() => {
         el.remove()

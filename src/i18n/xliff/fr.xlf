@@ -5049,8 +5049,8 @@ Cette action est irréversible.</target>
   <target>, <x id="0" equiv-text="${skipped}"/> commit(s) déjà appliqué(s) upstream</target>
 </trans-unit>
 <trans-unit id="s4f10821e10883baf">
-  <source>Rebased onto <x id="0" equiv-text="${target}${skippedCommitsSuffix(skipped)}"/></source>
-  <target>Rebase sur <x id="0" equiv-text="${target}${skippedCommitsSuffix(skipped)}"/></target>
+  <source>Rebased onto <x id="0" equiv-text="${target}"/><x id="1" equiv-text="${skippedCommitsSuffix(skipped)}"/></source>
+  <target>Rebase sur <x id="0" equiv-text="${target}"/><x id="1" equiv-text="${skippedCommitsSuffix(skipped)}"/></target>
 </trans-unit>
 <trans-unit id="sd18819f03f9bb993">
   <source>Maximum of <x id="0" equiv-text="${MAX_TERMINAL_SESSIONS}"/> terminal sessions reached. Close an existing terminal to open a new one.</source>

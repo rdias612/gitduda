@@ -860,14 +860,14 @@ mod tests {
     #[test]
     fn decode_carries_split_multibyte_sequences() {
         let mut carry = Vec::new();
-        let bytes = "hÃ©llo âœ“".as_bytes();
+        let bytes = "héllo ✓".as_bytes();
         // Split inside the 3-byte check mark.
         let split = bytes.len() - 1;
         let a = decode_utf8_chunk(&mut carry, &bytes[..split]);
-        assert_eq!(a, "hÃ©llo ");
+        assert_eq!(a, "héllo ");
         assert_eq!(carry.len(), 2);
         let b = decode_utf8_chunk(&mut carry, &bytes[split..]);
-        assert_eq!(b, "âœ“");
+        assert_eq!(b, "✓");
         assert!(carry.is_empty());
     }
 

@@ -1137,7 +1137,9 @@ export class GnCommitPanel extends LitElement {
     // user made on the draft in front of them, and it cannot arm a sign-off
     // this repository has no identity to write (the identity load above has
     // already settled by now).
-    this.signOff = settingsStore.getState().alwaysSignOff && this.hasIdentity
+    if (settingsStore.getState().alwaysSignOff) {
+      this.signOff = this.hasIdentity
+    }
   }
 
   disconnectedCallback(): void {
@@ -1159,6 +1161,11 @@ export class GnCommitPanel extends LitElement {
     if (changed.has('repositoryPath')) {
       this.closeIssuePicker()
       const oldPath = changed.get('repositoryPath') as string | undefined
+      if (oldPath) {
+        // Cancel any in-flight initial setup from the previous repository so
+        // it cannot clobber the switched or restored draft state.
+        this.initGen++
+      }
 
       // Save draft for the previous repo
       if (oldPath) {

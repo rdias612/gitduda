@@ -1,5 +1,5 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
-import { expect, fixture, html } from '@open-wc/testing'
+import { expect, fixture, html, waitUntil } from '@open-wc/testing'
 import type { GnBranchList } from '../gn-branch-list.ts'
 import '../gn-branch-list.ts'
 
@@ -67,6 +67,9 @@ async function createComponent(branches: ReturnType<typeof makeBranch>[] = []): 
   }
   const el = await fixture<GnBranchList>(html`<gn-branch-list .repositoryPath=${REPO_PATH}></gn-branch-list>`)
   await el.updateComplete
+  if (branches.length > 0) {
+    await waitUntil(() => el.shadowRoot!.querySelector('.branch-item') !== null, 'expected branch items to render')
+  }
   return el
 }
 

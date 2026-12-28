@@ -67,8 +67,8 @@ function mockBranch(aheadBehind?: { ahead: number; behind: number }) {
 }
 
 /** Seed an OPEN repo with a current branch so ahead/behind has somewhere to land. */
-function seedRepo(path: string, name: string, aheadBehind?: { ahead: number; behind: number }) {
-  repositoryStore.getState().addRepository(mockRepo(path, name))
+function seedRepo(path: string, name: string, aheadBehind?: { ahead: number; behind: number }, options?: { activate?: boolean }) {
+  repositoryStore.getState().addRepository(mockRepo(path, name), options)
   repositoryStore.getState().updateRepoData(path, { currentBranch: mockBranch(aheadBehind) as any })
 }
 
@@ -82,7 +82,10 @@ function statusBadges(el: AppShell) {
 }
 
 function aheadBehindOf(path: string) {
-  return repositoryStore.getState().openRepositories.find(r => r.repository.path === path)?.currentBranch?.aheadBehind
+  const repo = repositoryStore.getState().openRepositories.find(r => r.repository.path === path)
+  if (repo?.currentBranch?.aheadBehind) return repo.currentBranch.aheadBehind
+  if (repo?.badgeSummary) return { ahead: repo.badgeSummary.ahead, behind: repo.badgeSummary.behind }
+  return undefined
 }
 
 /**
@@ -153,7 +156,7 @@ describe('app-shell multi-repo behavior', () => {
     it("a BACKGROUND repo's result never lands on the active repo", () => {
       const el = createAppShell()
       seedRepo('/repo/active', 'active', { ahead: 0, behind: 0 })
-      seedRepo('/repo/background', 'background', { ahead: 0, behind: 0 })
+      seedRepo('/repo/background', 'background', { ahead: 0, behind: 0 }, { activate: false })
       ;(el as any).activeRepository = { repository: mockRepo('/repo/active', 'active') }
 
       ;(el as any).handleAutoFetchCompleted({
@@ -726,14 +729,14 @@ describe('app-shell multi-repo behavior', () => {
         repositoryStore.getState().addRepository(mockRepo('/repo/bg', 'bg'), { activate: false })
         await waitUntil(() => {
           const bg = repositoryStore.getState().openRepositories.find(r => r.repository.path === '/repo/bg')
-          return !!bg && bg.status.length > 0
+          return !!bg && (bg.badgeSummary?.dirtyCount ?? 0) > 0
         }, 'expected the background repo status to be hydrated')
 
         const bg = repositoryStore.getState().openRepositories.find(r => r.repository.path === '/repo/bg')!
-        expect(bg.status.length).to.equal(1)
-        expect(bg.unstagedFiles.length).to.equal(1)
+        expect(bg.badgeSummary?.dirtyCount).to.equal(1)
         // Background repos have no mounted branch list — hydration supplies it
-        expect(bg.currentBranch?.name).to.equal('main')
+        // via the compact badgeSummary without retaining full Branch[]/StatusEntry[].
+        expect(bg.badgeSummary?.currentBranchName).to.equal('main')
       } finally {
         el.remove()
       }

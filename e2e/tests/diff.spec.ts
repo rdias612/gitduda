@@ -828,9 +828,9 @@ test.describe('Diff Error Scenarios', () => {
   })
 
   test('shows changed lines when the syntax highlighter module fails to load', async ({ page }) => {
-    let wasmRequests = 0
-    await page.route(/\/wasm(?:-[^/?]+)?\.m?js(?:\?|$)/, async route => {
-      wasmRequests++
+    let highlighterRequests = 0
+    await page.route(/\/(?:github-dark|github-light|typescript|wasm)(?:-[^/?]+)?\.m?js(?:\?|$)/, async route => {
+      highlighterRequests++
       await route.fulfill({ status: 504 })
     })
     await injectCommandMock(page, {
@@ -858,7 +858,7 @@ test.describe('Diff Error Scenarios', () => {
 
     await rightPanel.getUnstagedFile('src/main.ts').click()
 
-    await expect.poll(() => wasmRequests).toBeGreaterThan(0)
+    await expect.poll(() => highlighterRequests).toBeGreaterThan(0)
     await expect(page.locator('gn-diff-view .line.code-deletion')).toContainText('const oldValue = 1;')
     await expect(page.locator('gn-diff-view .line.code-addition')).toContainText('const newValue = 2;')
     await expect(page.locator('gn-diff-view .error')).toHaveCount(0)

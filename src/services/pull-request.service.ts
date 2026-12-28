@@ -20,6 +20,7 @@ import type { CommandResult } from '../types/api.types.ts'
 import * as credentialService from './credential.service.ts'
 import * as gitService from './git.service.ts'
 import type { DetectedAdoRepo, DetectedBitbucketRepo, DetectedGitHubRepo, DetectedGitLabRepo, ProviderUserStatus } from './git.service.ts'
+import { githubRepoReadCache } from './git/read-cache.ts'
 import * as unifiedProfileService from './unified-profile.service.ts'
 
 /** The hosting providers that can back the sidebar's request list. */
@@ -117,9 +118,11 @@ export function invalidateProviderDetection(repoPath?: string): void {
   if (repoPath) {
     detectionCache.delete(repoPath)
     detectionInFlight.delete(repoPath)
+    githubRepoReadCache.invalidate(repoPath)
   } else {
     detectionCache.clear()
     detectionInFlight.clear()
+    githubRepoReadCache.clear()
   }
 }
 

@@ -1,5 +1,5 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
-import { expect, fixture, html } from '@open-wc/testing'
+import { expect, fixture, html, waitUntil } from '@open-wc/testing'
 import { repositoryStore, uiStore } from '../../../stores/index.ts'
 import type { Repository } from '../../../types/git.types.ts'
 import type { GnBranchList } from '../gn-branch-list.ts'
@@ -283,6 +283,8 @@ describe('gn-branch-list operationInProgress guards', () => {
 
     // Should be in progress now
     expect((el as unknown as { operationInProgress: boolean }).operationInProgress).to.equal(true)
+
+    await waitUntil(() => typeof resolveCheckout === 'function', 'expected checkout_with_autostash to be invoked')
 
     // Resolve the checkout
     resolveCheckout({ success: true, data: { success: true, message: 'ok', stashed: false, stashApplied: false, stashConflict: false } })

@@ -16,4 +16,8 @@ ignore = [
     "RUSTSEC-2026-0546",
     "RUSTSEC-2026-0547",
     "RUSTSEC-2026-0548",
+    # Transitive via tauri-plugin-notification 2.8.1 (notify-rust 4.18.2) and
+    # tauri-plugin-single-instance 2.5.5 on Linux (zbus 5.x); upstream Tauri
+    # plugins have not migrated to zbus >= 6.9.0 yet.
+    "RUSTSEC-2026-0724",
 ]
