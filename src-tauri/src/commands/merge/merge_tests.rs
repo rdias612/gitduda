@@ -116,6 +116,7 @@ mod tests {
     async fn test_merge_squash() {
         let repo = TestRepo::with_initial_commit();
         let initial_branch = repo.current_branch();
+        let initial_oid = repo.head_oid();
 
         // Create a feature branch with multiple commits
         repo.create_branch("feature");
@@ -138,15 +139,269 @@ mod tests {
 
         assert!(result.is_ok());
 
-        // Squash merge should have only 1 parent (not a merge commit)
+        // Squash merge must NOT advance HEAD or leave MERGE_HEAD behind
         let git_repo = repo.repo();
-        let head = git_repo.head().unwrap();
-        let commit = head.peel_to_commit().unwrap();
-        assert_eq!(commit.parent_count(), 1);
+        assert_eq!(repo.head_oid(), initial_oid);
+        assert_eq!(git_repo.state(), git2::RepositoryState::Clean);
+        assert!(!git_repo.path().join("MERGE_HEAD").exists());
+        assert!(!git_repo.path().join("SQUASH_MSG").exists());
 
-        // But both files should exist
+        // Both files should exist in worktree and be staged in the index
         assert!(repo.path.join("file1.txt").exists());
         assert!(repo.path.join("file2.txt").exists());
+        let statuses = git_repo.statuses(None).unwrap();
+        for file in ["file1.txt", "file2.txt"] {
+            let entry = statuses
+                .iter()
+                .find(|s| s.path().ok() == Some(file))
+                .unwrap_or_else(|| panic!("{file} should be staged in index"));
+            assert!(
+                entry.status().contains(git2::Status::INDEX_NEW),
+                "{file} should have INDEX_NEW status, got {:?}",
+                entry.status()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_merge_squash_conflict_writes_squash_msg_and_keeps_merge_state() {
+        let repo = TestRepo::with_initial_commit();
+        let initial_branch = repo.current_branch();
+        repo.create_commit("base", &[("shared.txt", "base\n")]);
+        repo.create_branch("feature");
+        repo.checkout_branch("feature");
+        repo.create_commit("feature change", &[("shared.txt", "feature\n")]);
+        repo.checkout_branch(&initial_branch);
+        repo.create_commit("main change", &[("shared.txt", "main\n")]);
+
+        let result = merge(
+            repo.path_str(),
+            "feature".to_string(),
+            None,
+            Some(true),
+            None,
+        )
+        .await;
+
+        assert!(matches!(result, Err(GitdudaError::MergeConflict)));
+        let git_repo = repo.repo();
+        assert_eq!(git_repo.state(), git2::RepositoryState::Merge);
+        assert!(git_repo.path().join("SQUASH_MSG").exists());
+        assert!(git_repo.index().unwrap().has_conflicts());
+    }
+
+    #[tokio::test]
+    async fn test_commit_merge_squash_with_unresolved_conflicts_errors() {
+        let repo = TestRepo::with_initial_commit();
+        let initial_branch = repo.current_branch();
+        repo.create_commit("base", &[("shared.txt", "base\n")]);
+        repo.create_branch("feature");
+        repo.checkout_branch("feature");
+        repo.create_commit("feature change", &[("shared.txt", "feature\n")]);
+        repo.checkout_branch(&initial_branch);
+        repo.create_commit("main change", &[("shared.txt", "main\n")]);
+
+        let result = merge(
+            repo.path_str(),
+            "feature".to_string(),
+            None,
+            Some(true),
+            None,
+        )
+        .await;
+        assert!(matches!(result, Err(GitdudaError::MergeConflict)));
+
+        let commit_result = commit_merge(
+            repo.path_str(),
+            Some("Resolved squash".to_string()),
+            Some(true),
+        )
+        .await;
+        assert!(matches!(commit_result, Err(GitdudaError::MergeConflict)));
+        assert_eq!(repo.repo().state(), git2::RepositoryState::Merge);
+        assert!(repo.repo().path().join("SQUASH_MSG").exists());
+    }
+
+    #[tokio::test]
+    async fn test_commit_merge_squash_explicit_creates_single_parent_commit() {
+        let repo = TestRepo::with_initial_commit();
+        let initial_branch = repo.current_branch();
+        repo.create_commit("base", &[("shared.txt", "base\n")]);
+        repo.create_branch("feature");
+        repo.checkout_branch("feature");
+        repo.create_commit("feature change", &[("shared.txt", "feature\n")]);
+        repo.checkout_branch(&initial_branch);
+        let main_oid = repo.create_commit("main change", &[("shared.txt", "main\n")]);
+
+        let result = merge(
+            repo.path_str(),
+            "feature".to_string(),
+            None,
+            Some(true),
+            None,
+        )
+        .await;
+        assert!(matches!(result, Err(GitdudaError::MergeConflict)));
+
+        repo.create_file("shared.txt", "resolved\n");
+        repo.stage_file("shared.txt");
+
+        commit_merge(
+            repo.path_str(),
+            Some("Squashed resolution".to_string()),
+            Some(true),
+        )
+        .await
+        .unwrap();
+
+        let git_repo = repo.repo();
+        assert_eq!(git_repo.state(), git2::RepositoryState::Clean);
+        assert!(!git_repo.path().join("SQUASH_MSG").exists());
+        let head = git_repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(head.parent_count(), 1);
+        assert_eq!(head.parent(0).unwrap().id(), main_oid);
+        assert_eq!(head.summary().unwrap(), Some("Squashed resolution"));
+        assert_eq!(
+            std::fs::read_to_string(repo.path.join("shared.txt")).unwrap(),
+            "resolved\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_commit_merge_squash_inferred_from_squash_msg_creates_single_parent_commit() {
+        let repo = TestRepo::with_initial_commit();
+        let initial_branch = repo.current_branch();
+        repo.create_commit("base", &[("shared.txt", "base\n")]);
+        repo.create_branch("feature");
+        repo.checkout_branch("feature");
+        repo.create_commit("feature change", &[("shared.txt", "feature\n")]);
+        repo.checkout_branch(&initial_branch);
+        let main_oid = repo.create_commit("main change", &[("shared.txt", "main\n")]);
+
+        let result = merge(
+            repo.path_str(),
+            "feature".to_string(),
+            None,
+            Some(true),
+            None,
+        )
+        .await;
+        assert!(matches!(result, Err(GitdudaError::MergeConflict)));
+
+        repo.create_file("shared.txt", "resolved\n");
+        repo.stage_file("shared.txt");
+
+        // Passing squash=None simulates reopening the conflict dialog without
+        // transient UI state; SQUASH_MSG on disk must preserve squash semantics.
+        commit_merge(repo.path_str(), Some("Squashed reopened".to_string()), None)
+            .await
+            .unwrap();
+
+        let git_repo = repo.repo();
+        assert_eq!(git_repo.state(), git2::RepositoryState::Clean);
+        assert!(!git_repo.path().join("SQUASH_MSG").exists());
+        let head = git_repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(head.parent_count(), 1);
+        assert_eq!(head.parent(0).unwrap().id(), main_oid);
+        assert_eq!(head.summary().unwrap(), Some("Squashed reopened"));
+    }
+
+    #[tokio::test]
+    async fn test_abort_squash_conflict_removes_squash_msg_and_preserves_changes() {
+        let repo = TestRepo::with_initial_commit();
+        let initial_branch = repo.current_branch();
+        repo.create_commit(
+            "base",
+            &[("shared.txt", "base\n"), ("notes.txt", "notes\n")],
+        );
+        repo.create_branch("feature");
+        repo.checkout_branch("feature");
+        repo.create_commit("feature change", &[("shared.txt", "feature\n")]);
+        repo.checkout_branch(&initial_branch);
+        repo.create_commit("main change", &[("shared.txt", "main\n")]);
+
+        repo.create_file("notes.txt", "notes\nlocal edit\n");
+
+        let result = merge(
+            repo.path_str(),
+            "feature".to_string(),
+            None,
+            Some(true),
+            None,
+        )
+        .await;
+        assert!(matches!(result, Err(GitdudaError::MergeConflict)));
+        assert!(repo.repo().path().join("SQUASH_MSG").exists());
+
+        abort_merge(repo.path_str()).await.unwrap();
+
+        let git_repo = repo.repo();
+        assert_eq!(git_repo.state(), git2::RepositoryState::Clean);
+        assert!(!git_repo.path().join("SQUASH_MSG").exists());
+        assert!(!git_repo.index().unwrap().has_conflicts());
+        assert_eq!(
+            std::fs::read_to_string(repo.path.join("shared.txt")).unwrap(),
+            "main\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(repo.path.join("notes.txt")).unwrap(),
+            "notes\nlocal edit\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_merge_squash_refused_with_dirty_worktree_or_merge_in_progress() {
+        let repo = TestRepo::with_initial_commit();
+        let initial_branch = repo.current_branch();
+        repo.create_commit("base", &[("shared.txt", "base\n")]);
+        repo.create_branch("feature");
+        repo.checkout_branch("feature");
+        repo.create_commit("feature change", &[("shared.txt", "feature\n")]);
+        repo.checkout_branch(&initial_branch);
+        let main_oid = repo.create_commit("main change", &[("shared.txt", "main\n")]);
+
+        // 1. Conflicting dirty working tree
+        repo.create_file("shared.txt", "dirty local\n");
+        let dirty_result = merge(
+            repo.path_str(),
+            "feature".to_string(),
+            None,
+            Some(true),
+            None,
+        )
+        .await;
+        assert!(dirty_result.is_err());
+        assert_eq!(repo.head_oid(), main_oid);
+        assert_eq!(repo.repo().state(), git2::RepositoryState::Clean);
+        assert_eq!(
+            std::fs::read_to_string(repo.path.join("shared.txt")).unwrap(),
+            "dirty local\n"
+        );
+
+        // 2. Operation already in progress
+        repo.create_file("shared.txt", "main\n");
+        let conflict_result = merge(
+            repo.path_str(),
+            "feature".to_string(),
+            None,
+            Some(true),
+            None,
+        )
+        .await;
+        assert!(matches!(conflict_result, Err(GitdudaError::MergeConflict)));
+
+        let in_progress_result = merge(
+            repo.path_str(),
+            "feature".to_string(),
+            None,
+            Some(true),
+            None,
+        )
+        .await;
+        assert!(matches!(
+            in_progress_result,
+            Err(GitdudaError::OperationFailed(msg)) if msg.contains("MERGE_HEAD exists")
+        ));
     }
 
     #[tokio::test]

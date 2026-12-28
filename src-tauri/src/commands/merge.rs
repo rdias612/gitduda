@@ -44,7 +44,7 @@ fn merge_sync(
     squash: Option<bool>,
     message: Option<String>,
 ) -> Result<()> {
-    let signed_merge: Option<(String, bool)> = 'merge_body: {
+    let signed_merge: Option<String> = 'merge_body: {
         let repo = git2::Repository::open(Path::new(path))?;
 
         // Like git's pre-merge checks: refuse to start a merge while another
@@ -141,7 +141,22 @@ fn merge_sync(
             // conflict-resolution flow that needs MERGE_HEAD intact (and
             // `abort_merge` to undo), so return before any cleanup.
             if repo.index()?.has_conflicts() {
+                if squash.unwrap_or(false) {
+                    let squash_msg = std::fs::read_to_string(repo.path().join("MERGE_MSG"))
+                        .unwrap_or_else(|_| format!("Squashed commit of '{}'\n", source_ref));
+                    std::fs::write(repo.path().join("SQUASH_MSG"), squash_msg)?;
+                }
                 return Err(GitdudaError::MergeConflict);
+            }
+
+            // A squash merge never creates a commit automatically: clean up
+            // MERGE_HEAD/MERGE_MSG so the repository returns to Clean state with
+            // the branch's changes staged in the index, awaiting manual commit.
+            if squash.unwrap_or(false) {
+                repo.cleanup_state()?;
+                // git runs post-merge after a squash merge with flag 1. Non-blocking.
+                crate::commands::hooks::run_hook_noblock(&repo, "post-merge", &["1"]);
+                break 'merge_body None;
             }
 
             // git runs pre-merge-commit before creating the automatic merge commit,
@@ -149,10 +164,8 @@ fn merge_sync(
             // MERGE_HEAD/MERGE_MSG in place ("Not committing merge; use 'git commit'
             // to complete the merge"). So on a veto, return WITHOUT cleanup_state,
             // keeping the merge resumable via commit_merge and abortable via
-            // abort_merge. (A squash merge records no merge commit, so no hook.)
-            if !squash.unwrap_or(false) {
-                crate::commands::hooks::run_hook_blocking(&repo, "pre-merge-commit", &[], None)?;
-            }
+            // abort_merge.
+            crate::commands::hooks::run_hook_blocking(&repo, "pre-merge-commit", &[], None)?;
 
             // Default to the MERGE_MSG libgit2 wrote during repo.merge() — git's
             // canonical auto-message ("Merge branch 'feature'") — with '#' comment
@@ -172,9 +185,8 @@ fn merge_sync(
             // fail.
             //
             // MERGE_HEAD and the merged index are already on disk here, so
-            // `git commit -S` records the correct two-parent merge commit (or, for
-            // a squash, the single-parent commit after the helper clears the merge
-            // metadata) and runs the hooks natively.
+            // `git commit -S` records the correct two-parent merge commit and runs
+            // the hooks natively.
             //
             // This is deliberately BEFORE the commit-msg hook below: `git commit`
             // runs commit-msg itself, so running it here as well would fire the
@@ -182,49 +194,33 @@ fn merge_sync(
             // stamp the message twice, and a counting/notifying one would double
             // its effect. commit_merge takes the same route for the same reason.
             if crate::commands::commit::should_sign_commit(path, None)? {
-                break 'merge_body Some((commit_message, squash.unwrap_or(false)));
+                break 'merge_body Some(commit_message);
             }
 
             // git runs commit-msg for an automatic merge commit (after
             // pre-merge-commit); the hook may rewrite the message or veto it. Like
             // pre-merge-commit, a veto leaves the merge resumable, so run it before
-            // the cleanup-guarded commit closure. (A squash merge records no merge
-            // commit, so no hook — matching `git merge --squash`.)
-            let commit_message = if squash.unwrap_or(false) {
-                commit_message
-            } else {
-                crate::commands::hooks::run_commit_msg_hook(&repo, &commit_message)?
-            };
+            // the cleanup-guarded commit closure.
+            let commit_message =
+                crate::commands::hooks::run_commit_msg_hook(&repo, &commit_message)?;
 
             let result = (|| -> Result<()> {
                 let signature = repo.signature()?;
                 let head = repo.head()?.peel_to_commit()?;
                 let tree_oid = repo.index()?.write_tree()?;
                 let tree = repo.find_tree(tree_oid)?;
+                let source_commit = repo.find_commit(annotated_commit.id())?;
+                repo.commit(
+                    Some("HEAD"),
+                    &signature,
+                    &signature,
+                    &commit_message,
+                    &tree,
+                    &[&head, &source_commit],
+                )?;
 
-                if squash.unwrap_or(false) {
-                    repo.commit(
-                        Some("HEAD"),
-                        &signature,
-                        &signature,
-                        &commit_message,
-                        &tree,
-                        &[&head],
-                    )?;
-                } else {
-                    let source_commit = repo.find_commit(annotated_commit.id())?;
-                    repo.commit(
-                        Some("HEAD"),
-                        &signature,
-                        &signature,
-                        &commit_message,
-                        &tree,
-                        &[&head, &source_commit],
-                    )?;
-
-                    // post-merge after the merge commit (flag 0 = not a squash).
-                    crate::commands::hooks::run_hook_noblock(&repo, "post-merge", &["0"]);
-                }
+                // post-merge after the merge commit (flag 0 = not a squash).
+                crate::commands::hooks::run_hook_noblock(&repo, "post-merge", &["0"]);
                 Ok(())
             })();
 
@@ -255,8 +251,8 @@ fn merge_sync(
         None
     };
 
-    if let Some((commit_message, is_squash)) = signed_merge {
-        commit_merge_signed(path, &commit_message, is_squash)?;
+    if let Some(commit_message) = signed_merge {
+        commit_merge_signed(path, &commit_message, false)?;
 
         // `git commit -S` clears the merge state itself, so there is no
         // cleanup_state here — the same shape commit_merge uses.
@@ -266,10 +262,8 @@ fn merge_sync(
         // would be told the merge failed and asked to retry one that already
         // happened. post-merge is advisory (run_hook_noblock never blocks), so
         // it is simply skipped.
-        if !is_squash {
-            if let Ok(repo) = git2::Repository::open(Path::new(path)) {
-                crate::commands::hooks::run_hook_noblock(&repo, "post-merge", &["0"]);
-            }
+        if let Ok(repo) = git2::Repository::open(Path::new(path)) {
+            crate::commands::hooks::run_hook_noblock(&repo, "post-merge", &["0"]);
         }
     }
 
@@ -536,6 +530,7 @@ fn abort_merge_sync(path: &str) -> Result<()> {
     }
 
     repo.cleanup_state()?;
+    let _ = std::fs::remove_file(repo.path().join("SQUASH_MSG"));
     Ok(())
 }
 
@@ -558,8 +553,8 @@ pub async fn commit_merge(
 }
 
 fn commit_merge_sync(path: &str, message: Option<String>, squash: Option<bool>) -> Result<()> {
-    let is_squash = squash.unwrap_or(false);
     let mut repo = git2::Repository::open(Path::new(path))?;
+    let is_squash = squash.unwrap_or(false) || repo.path().join("SQUASH_MSG").exists();
 
     if repo.state() != git2::RepositoryState::Merge {
         return Err(GitdudaError::OperationFailed(
@@ -651,6 +646,7 @@ fn commit_merge_sync(path: &str, message: Option<String>, squash: Option<bool>) 
         )?;
     }
     repo.cleanup_state()?;
+    let _ = std::fs::remove_file(repo.path().join("SQUASH_MSG"));
 
     // post-commit runs after the merge commit is recorded; never blocks.
     crate::commands::hooks::run_hook_noblock(&repo, "post-commit", &[]);
@@ -670,17 +666,24 @@ fn commit_merge_signed(path: &str, message: &str, is_squash: bool) -> Result<()>
     // commit` produces a single-parent commit, not a 2-parent merge). But if the
     // CLI commit then fails (missing GPG key, failing pre-commit hook), that
     // cleanup would strand the user: a retry reports "No merge in progress" and
-    // `abort_merge` has nothing to abort. Snapshot MERGE_HEAD/MERGE_MSG first and
-    // restore them on failure so the merge stays resumable.
+    // `abort_merge` has nothing to abort. Snapshot MERGE_HEAD/MERGE_MSG/SQUASH_MSG
+    // first and restore them on failure so the merge stays resumable.
     let saved_state = if is_squash {
         let repo = git2::Repository::open(Path::new(path))?;
         let git_dir = repo.path().to_path_buf();
         let merge_head_path = git_dir.join("MERGE_HEAD");
         let merge_msg_path = git_dir.join("MERGE_MSG");
+        let squash_msg_path = git_dir.join("SQUASH_MSG");
         let merge_head = std::fs::read_to_string(&merge_head_path)?;
         let merge_msg = std::fs::read_to_string(&merge_msg_path).ok();
+        let squash_msg = std::fs::read_to_string(&squash_msg_path).ok();
         repo.cleanup_state()?;
-        Some((merge_head_path, merge_head, merge_msg_path, merge_msg))
+        let _ = std::fs::remove_file(&squash_msg_path);
+        Some(vec![
+            (merge_head_path, Some(merge_head)),
+            (merge_msg_path, merge_msg),
+            (squash_msg_path, squash_msg),
+        ])
     } else {
         None
     };
@@ -694,10 +697,11 @@ fn commit_merge_signed(path: &str, message: &str, is_squash: bool) -> Result<()>
     if !output.status.success() {
         // Restore the merge metadata we cleared so the user can retry or abort.
         // (The resolved index is untouched by cleanup_state.)
-        if let Some((merge_head_path, merge_head, merge_msg_path, merge_msg)) = saved_state {
-            let _ = std::fs::write(&merge_head_path, merge_head);
-            if let Some(msg) = merge_msg {
-                let _ = std::fs::write(&merge_msg_path, msg);
+        if let Some(files) = saved_state {
+            for (file_path, content) in files {
+                if let Some(text) = content {
+                    let _ = std::fs::write(&file_path, text);
+                }
             }
         }
         let stderr = String::from_utf8_lossy(&output.stderr);
