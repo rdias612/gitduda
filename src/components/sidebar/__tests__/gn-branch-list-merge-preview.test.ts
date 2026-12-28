@@ -3,7 +3,7 @@ import { expect, fixture, html } from '@open-wc/testing'
 import type { GnBranchList } from '../gn-branch-list.ts'
 import '../gn-branch-list.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
-import { resetRefOpLocks } from '../../../utils/ref-lock.ts'
+import { isRefOpRunning, resetRefOpLocks } from '../../../utils/ref-lock.ts'
 
 /**
  * Tests for the merge-conflict prediction shown in gn-branch-list's confirms.
@@ -95,13 +95,23 @@ function fakeDragEvent(altKey = false): DragEvent {
   return { preventDefault() {}, altKey } as unknown as DragEvent
 }
 
-type MergeMenuHost = { contextMenu: { branch: unknown; visible: boolean }; handleMergeBranch(): Promise<void> }
+type MergeMenuHost = {
+  contextMenu: { branch: unknown; visible: boolean; x?: number; y?: number }
+  handleMergeBranch(): Promise<void>
+  handleSquashMergeBranch(): Promise<void>
+}
 type DropHost = { draggingBranch: unknown; handleDrop(e: DragEvent, b: unknown): Promise<void> }
 
 async function mergeFromContextMenu(el: GnBranchList, branchName: string): Promise<void> {
   const host = el as unknown as MergeMenuHost
   host.contextMenu = { branch: makeBranch(branchName), visible: true }
   await host.handleMergeBranch()
+}
+
+async function squashMergeFromContextMenu(el: GnBranchList, branchName: string, shorthand = branchName): Promise<void> {
+  const host = el as unknown as MergeMenuHost
+  host.contextMenu = { branch: { ...makeBranch(branchName), shorthand }, visible: true }
+  await host.handleSquashMergeBranch()
 }
 
 describe('gn-branch-list merge preview', () => {
@@ -289,5 +299,72 @@ describe('gn-branch-list merge preview', () => {
       invokeCalls.some(c => c.command === 'preview_merge'),
       'a rebase is not a merge',
     ).to.be.false
+  })
+
+  describe('squash merge from context menu', () => {
+    it('renders "Squash into current branch" only when the branch is not HEAD', async () => {
+      const el = await createComponent()
+      const host = el as unknown as MergeMenuHost
+
+      host.contextMenu = { branch: makeBranch('feature', false), visible: true, x: 0, y: 0 }
+      await el.updateComplete
+      const nonHeadItems = Array.from(el.shadowRoot!.querySelectorAll('.context-menu-item')).map(b => b.textContent?.trim() ?? '')
+      expect(nonHeadItems.some(text => text.includes('Squash into current branch'))).to.be.true
+
+      host.contextMenu = { branch: makeBranch('main', true), visible: true, x: 0, y: 0 }
+      await el.updateComplete
+      const headItems = Array.from(el.shadowRoot!.querySelectorAll('.context-menu-item')).map(b => b.textContent?.trim() ?? '')
+      expect(headItems.some(text => text.includes('Squash into current branch'))).to.be.false
+    })
+
+    it('previews before confirm and merge, sends branch.name with squash: true, and shows staged toast', async () => {
+      const el = await createComponent()
+      mockInvoke = (command, args) => {
+        if (command === 'preview_merge') {
+          return Promise.resolve(preview({ conflictCount: 1, conflictingFiles: ['src/a.ts'] }))
+        }
+        return baseMock(command, args)
+      }
+
+      await squashMergeFromContextMenu(el, 'origin/feature', 'feature')
+
+      const message = confirmMessage()
+      expect(message, 'the squash confirm was shown').to.not.be.null
+      expect(message!).to.contain('origin/feature')
+      expect(message!).to.contain('1 file would conflict:')
+      expect(message!).to.contain('You can still squash merge and resolve the conflicts.')
+
+      const previewAt = indexOfCommand('preview_merge')
+      const confirmAt = indexOfCommand('plugin:dialog|message')
+      const mergeAt = indexOfCommand('merge')
+      expect(previewAt).to.be.greaterThan(-1)
+      expect(confirmAt).to.be.greaterThan(previewAt)
+      expect(mergeAt).to.be.greaterThan(confirmAt)
+
+      const mergeCall = invokeCalls.find(c => c.command === 'merge')
+      expect(mergeCall!.args).to.deep.equal({
+        path: REPO_PATH,
+        sourceRef: 'origin/feature',
+        squash: true,
+      })
+
+      const toasts = uiStore.getState().toasts
+      expect(toasts.some(t => t.type === 'success' && t.message === 'Squashed origin/feature into staged changes — ready to commit')).to.be.true
+      expect(isRefOpRunning(REPO_PATH)).to.be.false
+    })
+
+    it('does not call merge and releases the lock when cancelled', async () => {
+      const el = await createComponent()
+      confirmAnswer = 'Cancel'
+      mockInvoke = (command, args) => {
+        if (command === 'preview_merge') return Promise.resolve(preview())
+        return baseMock(command, args)
+      }
+
+      await squashMergeFromContextMenu(el, 'feature')
+
+      expect(invokeCalls.some(c => c.command === 'merge')).to.be.false
+      expect(isRefOpRunning(REPO_PATH)).to.be.false
+    })
   })
 })

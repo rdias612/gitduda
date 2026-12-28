@@ -9,6 +9,7 @@ import type { Repository } from '../types/git.types.ts'
 // Import the real component
 import '../app-shell.ts'
 import { dialogs } from '../stores/dialog.store.ts'
+import { isRefOpRunning } from '../utils/ref-lock.ts'
 
 /**
  * Integration tests for app-shell ref context menu handlers.
@@ -446,6 +447,95 @@ describe('app-shell ref context menu handlers (integration)', () => {
       await (el as any).handleRefMerge()
 
       expect(invokeHistory.some(c => c.command === 'merge')).to.be.false
+    })
+  })
+
+  describe('handleRefSquashMerge', () => {
+    type SquashMergeShell = {
+      handleRefSquashMerge(): Promise<void>
+      conflictOperationType: string | null
+      conflictSquashMerge: boolean
+    }
+
+    it('previews before confirm and merge, sends squash: true, and shows staged toast', async () => {
+      const previous = mockInvoke
+      mockInvoke = (command: string, args?: unknown) => {
+        if (command === 'preview_merge') {
+          return Promise.resolve({
+            outcome: 'normal',
+            conflictCount: 2,
+            conflictingFiles: ['src/a.ts', 'src/b.ts'],
+            unrelatedHistories: false,
+            operationInProgress: null,
+          })
+        }
+        return previous(command, args)
+      }
+
+      uiStore.setState({ toasts: [] })
+      const el = createAppShell()
+      setRefContextMenu(el, 'feature-branch')
+
+      const shell = el as unknown as SquashMergeShell
+      await shell.handleRefSquashMerge()
+
+      const confirms = findCommands('plugin:dialog|message')
+      expect(confirms.length).to.be.greaterThan(0)
+      const message = (confirms[0].args as { message?: string }).message ?? ''
+      expect(message).to.contain('2 files would conflict:')
+      expect(message).to.contain('You can still squash merge and resolve the conflicts.')
+
+      expect(commandIndex('preview_merge')).to.be.greaterThan(-1)
+      expect(commandIndex('plugin:dialog|message')).to.be.greaterThan(commandIndex('preview_merge'))
+      expect(commandIndex('merge')).to.be.greaterThan(commandIndex('plugin:dialog|message'))
+
+      const calls = findCommands('merge')
+      expect(calls.length).to.equal(1)
+      expect(calls[0].args).to.deep.include({
+        path: REPO_PATH,
+        sourceRef: 'feature-branch',
+        squash: true,
+      })
+
+      const toasts = uiStore.getState().toasts
+      expect(toasts.some(t => t.type === 'success' && t.message === 'Squashed feature-branch into staged changes — ready to commit')).to.be.true
+      expect(isRefOpRunning(REPO_PATH)).to.be.false
+    })
+
+    it('opens conflict dialog with conflictSquashMerge = true on MERGE_CONFLICT', async () => {
+      mockInvoke = async (command: string) => {
+        if (command === 'plugin:dialog|message') return 'Ok'
+        if (command === 'merge') {
+          throw { code: 'MERGE_CONFLICT', message: 'Merge conflict' }
+        }
+        return null
+      }
+
+      const el = createAppShell()
+      setRefContextMenu(el, 'feature-branch')
+
+      const shell = el as unknown as SquashMergeShell
+      await shell.handleRefSquashMerge()
+
+      expect(dialogs.isOpen('conflict')).to.be.true
+      expect(shell.conflictOperationType).to.equal('merge')
+      expect(shell.conflictSquashMerge).to.be.true
+      expect(dialogs.context('conflict')?.squashMerge).to.be.true
+      expect(isRefOpRunning(REPO_PATH)).to.be.false
+    })
+
+    it('declining blocks the squash merge and releases the lock', async () => {
+      setupDefaultMocks()
+      declineConfirms()
+      const el = createAppShell()
+      setRefContextMenu(el, 'feature-branch')
+      invokeHistory.length = 0
+
+      const shell = el as unknown as SquashMergeShell
+      await shell.handleRefSquashMerge()
+
+      expect(invokeHistory.some(c => c.command === 'merge')).to.be.false
+      expect(isRefOpRunning(REPO_PATH)).to.be.false
     })
   })
 

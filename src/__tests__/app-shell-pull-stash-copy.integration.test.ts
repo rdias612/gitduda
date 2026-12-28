@@ -618,6 +618,25 @@ describe('app-shell pull/stash/copy handlers (integration)', () => {
       expect(shell.conflictSquashMerge).to.be.false
     })
 
+    it('preserves squash: true on handleMergeConflictEvent and forwards it to dialog context', async () => {
+      const el = createAppShell()
+      type ConflictEventShell = {
+        handleMergeConflictEvent(event: CustomEvent<{ repositoryPath: string; squash?: boolean }>): void
+        conflictSquashMerge: boolean
+      }
+      const shell = el as unknown as ConflictEventShell
+      shell.handleMergeConflictEvent(
+        new CustomEvent('merge-conflict', {
+          detail: { repositoryPath: REPO_PATH, squash: true },
+        }),
+      )
+      await new Promise(r => setTimeout(r, 0))
+
+      expect(dialogs.isOpen('conflict')).to.be.true
+      expect(shell.conflictSquashMerge).to.be.true
+      expect(dialogs.context('conflict')?.squashMerge).to.be.true
+    })
+
     it('resets a stale squash flag when a plain merge conflict opens the dialog', async () => {
       const el = createAppShell()
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -628,6 +647,7 @@ describe('app-shell pull/stash/copy handlers (integration)', () => {
       await new Promise(r => setTimeout(r, 0))
 
       expect(shell.conflictSquashMerge).to.be.false
+      expect(dialogs.context('conflict')?.squashMerge).to.be.false
     })
   })
 

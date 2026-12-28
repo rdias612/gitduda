@@ -126,6 +126,47 @@ describe('formatMergePreview', () => {
     const unknown = { ...preview(), outcome: 'somethingNew' } as unknown as MergePreview
     expect(formatMergePreview(unknown, 'feature')).to.equal('')
   })
+
+  describe('with squash: true', () => {
+    it('says an already-merged branch would do nothing', () => {
+      const text = formatMergePreview(preview({ outcome: 'upToDate' }), 'feature', { squash: true })
+      expect(text).to.contain('Already up to date — this squash merge would do nothing.')
+    })
+
+    it('warns that an unborn branch cannot be squash merged', () => {
+      const text = formatMergePreview(preview({ outcome: 'unborn' }), 'feature', { squash: true })
+      expect(text).to.contain('Cannot squash merge into a branch with no commits yet.')
+      expect(text).to.not.contain('will be set to')
+    })
+
+    it('says a fast-forward will be squashed and staged for a single commit', () => {
+      const text = formatMergePreview(preview({ outcome: 'fastForward' }), 'feature', { squash: true })
+      expect(text).to.contain('Changes will be squashed and staged for a single commit — no conflicts predicted.')
+      expect(text).to.not.contain('This will fast-forward')
+    })
+
+    it('says a divergent clean squash merge will be staged for a single commit', () => {
+      const text = formatMergePreview(preview({ outcome: 'normal' }), 'feature', { squash: true })
+      expect(text).to.contain('Changes will be squashed and staged for a single commit. No conflicts predicted.')
+      expect(text).to.not.contain('merge commit')
+    })
+
+    it('names conflicting files and says the user can still squash merge', () => {
+      const text = formatMergePreview(
+        preview({
+          outcome: 'normal',
+          conflictCount: 2,
+          conflictingFiles: ['src/a.ts', 'src/b.ts'],
+        }),
+        'feature',
+        { squash: true },
+      )
+      expect(text).to.contain('2 files would conflict:')
+      expect(text).to.contain('src/a.ts')
+      expect(text).to.contain('src/b.ts')
+      expect(text).to.contain('You can still squash merge and resolve the conflicts.')
+    })
+  })
 })
 
 describe('mergePreviewSummary', () => {
@@ -170,5 +211,13 @@ describe('mergePreviewSummary', () => {
     mockInvoke = async () => undefined
 
     expect(await mergePreviewSummary(REPO_PATH, 'feature')).to.equal('')
+  })
+
+  it('formats squash wording when squash option is true', async () => {
+    mockInvoke = async () => preview({ outcome: 'fastForward' })
+
+    const text = await mergePreviewSummary(REPO_PATH, 'feature', undefined, { squash: true })
+
+    expect(text).to.contain('Changes will be squashed and staged for a single commit — no conflicts predicted.')
   })
 })

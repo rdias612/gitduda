@@ -113,6 +113,42 @@ describe('gn-branch-list conflict dispatch', () => {
     expect(invokeCalls.filter(c => c.command === 'abort_merge')).to.have.length(0)
   })
 
+  it('handleSquashMergeBranch dispatches "merge-conflict" with squash: true on MERGE_CONFLICT', async () => {
+    const el = await createComponent()
+
+    mockInvoke = (command: string) => {
+      if (command === 'merge') {
+        return Promise.reject({ code: 'MERGE_CONFLICT', message: 'conflicts' })
+      }
+      return defaultMockInvoke(command)
+    }
+
+    const branch = makeBranch({ name: 'origin/feature/squash-me', shorthand: 'feature/squash-me' })
+    ;(el as unknown as { contextMenu: { visible: boolean; x: number; y: number; branch: typeof branch | null } }).contextMenu = {
+      visible: true,
+      x: 0,
+      y: 0,
+      branch,
+    }
+
+    let conflictEvent: CustomEvent | null = null
+    el.addEventListener('merge-conflict', e => {
+      conflictEvent = e as CustomEvent
+    })
+
+    invokeCalls.length = 0
+    await (el as unknown as { handleSquashMergeBranch: () => Promise<void> }).handleSquashMergeBranch()
+
+    expect(conflictEvent, 'merge-conflict should be dispatched').to.not.be.null
+    expect(conflictEvent!.bubbles).to.be.true
+    expect(conflictEvent!.composed).to.be.true
+    expect(conflictEvent!.detail).to.deep.equal({
+      repositoryPath: REPO_PATH,
+      squash: true,
+    })
+    expect(invokeCalls.filter(c => c.command === 'abort_merge')).to.have.length(0)
+  })
+
   it('handleRebaseBranch dispatches "open-conflict-dialog" with rebase detail on REBASE_CONFLICT', async () => {
     const el = await createComponent()
 
