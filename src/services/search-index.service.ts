@@ -12,7 +12,6 @@ export interface IndexedCommit {
   oid: string
   shortOid: string
   summary: string
-  messageLower: string
   authorName: string
   authorEmail: string
   authorDate: number

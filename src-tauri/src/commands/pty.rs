@@ -43,7 +43,8 @@ pub async fn pty_spawn(
         .map_err(|e| crate::error::GitdudaError::OperationFailed(e.to_string()))?
 }
 
-/// Send input to a terminal session.
+/// Send input to a terminal session. Only queues the bytes for the session's
+/// writer thread, so it never blocks the async runtime.
 #[command]
 pub async fn pty_write(registry: State<'_, PtyRegistry>, id: u32, data: String) -> Result<()> {
     registry.write(id, &data)
@@ -57,13 +58,19 @@ pub async fn pty_resize(
     cols: u16,
     rows: u16,
 ) -> Result<()> {
-    registry.resize(id, cols, rows)
+    let registry = registry.inner().clone();
+    tokio::task::spawn_blocking(move || registry.resize(id, cols, rows))
+        .await
+        .map_err(|e| crate::error::GitdudaError::OperationFailed(e.to_string()))?
 }
 
-/// Terminate a terminal session's process.
+/// Terminate a terminal session's process and its descendants.
 #[command]
 pub async fn pty_kill(registry: State<'_, PtyRegistry>, id: u32) -> Result<()> {
-    registry.kill(id)
+    let registry = registry.inner().clone();
+    tokio::task::spawn_blocking(move || registry.kill(id))
+        .await
+        .map_err(|e| crate::error::GitdudaError::OperationFailed(e.to_string()))?
 }
 
 /// List running terminal sessions.

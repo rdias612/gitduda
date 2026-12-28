@@ -2705,7 +2705,6 @@ describe('gn-graph-canvas', () => {
               oid: c.oid,
               shortOid: c.shortId,
               summary: c.summary,
-              messageLower: c.message.toLowerCase(),
               authorName: c.author.name,
               authorEmail: c.author.email,
               authorDate: c.timestamp,

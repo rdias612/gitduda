@@ -84,6 +84,10 @@ tauri-plugin-window-state = "2"
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 keyring = { version = "3", features = ["windows-native", "linux-native-sync-persistent"] }
 
+# Process-group kill for terminal sessions (already in the tree via portable-pty).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 # tauri-plugin-deep-link 2.6.2 constructs `ini::ParseOption` with a two-field
 # struct literal on Linux; rust-ini 0.21.2+ added two public fields to
 # `ParseOption`, breaking Linux compilation unless pinned to 0.21.1.

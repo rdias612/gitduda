@@ -32,7 +32,6 @@ const mockInvoke = async (command: string, args?: Record<string, unknown>): Prom
           oid: 'abc1234567890',
           shortOid: 'abc1234',
           summary: 'Test commit',
-          messageLower: 'test commit',
           authorName: 'Test User',
           authorEmail: 'test@example.com',
           authorDate: 1700000000,

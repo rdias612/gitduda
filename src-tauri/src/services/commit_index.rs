@@ -19,6 +19,17 @@ const MAX_INDEXED_COMMITS: usize = 100_000;
 /// Maximum number of changed file paths indexed per commit.
 const MAX_DIFF_FILES: usize = 100;
 
+/// Commits collected in memory and written per SQLite transaction while
+/// indexing, so peak memory stays flat regardless of repository size.
+#[cfg(not(test))]
+const INDEX_BATCH_SIZE: usize = 500;
+#[cfg(test)]
+const INDEX_BATCH_SIZE: usize = 3;
+
+/// Bumped whenever the on-disk layout changes; older databases are migrated in
+/// `init_schema`.
+const SCHEMA_VERSION: i64 = 2;
+
 /// An indexed commit for fast search.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,7 +37,6 @@ pub struct IndexedCommit {
     pub oid: String,
     pub short_oid: String,
     pub summary: String,
-    pub message_lower: String,
     pub author_name: String,
     pub author_email: String,
     pub author_date: i64,
@@ -229,7 +239,7 @@ impl CommitIndex {
 
     /// Walk all visible refs in `repo_path`, skip commits already stored in
     /// SQLite, extract changed file paths without patch/symbol parsing, and
-    /// insert the new commits in a single SQLite transaction.
+    /// insert the new commits in fixed-size batches, one transaction each.
     fn index_missing_commits(&mut self, repo_path: &str) -> Result<usize> {
         let existing_oids = {
             let conn = self.lock_conn()?;
@@ -243,7 +253,8 @@ impl CommitIndex {
         crate::utils::push_visible_refs(&repo, &mut revwalk)?;
         revwalk.set_sorting(git2::Sort::TIME)?;
 
-        let mut new_records = Vec::new();
+        let mut batch = Vec::with_capacity(INDEX_BATCH_SIZE);
+        let mut inserted = 0usize;
 
         for oid_result in revwalk.take(MAX_INDEXED_COMMITS) {
             let oid = match oid_result {
@@ -251,10 +262,10 @@ impl CommitIndex {
                 Err(_) => continue,
             };
 
-            let oid_str = oid.to_string();
-            if existing_oids.contains(&oid_str) {
+            if existing_oids.contains(&oid) {
                 continue;
             }
+            let oid_str = oid.to_string();
 
             let commit = match repo.find_commit(oid) {
                 Ok(c) => c,
@@ -271,7 +282,7 @@ impl CommitIndex {
             let parent_count = i64::try_from(commit.parent_count()).unwrap_or(0);
             let files_text = extract_changed_files(&repo, &commit);
 
-            new_records.push(CommitRecord {
+            batch.push(CommitRecord {
                 oid: oid_str,
                 short_oid,
                 summary,
@@ -282,30 +293,43 @@ impl CommitIndex {
                 parent_count,
                 files_text,
             });
+
+            if batch.len() >= INDEX_BATCH_SIZE {
+                inserted += self.insert_batch(&batch)?;
+                batch.clear();
+            }
         }
 
-        if new_records.is_empty() {
+        if !batch.is_empty() {
+            inserted += self.insert_batch(&batch)?;
+        }
+
+        if inserted == 0 {
             return Ok(0);
         }
 
+        self.trim_to_limit(existing_count + inserted)?;
+        self.release_memory();
+        Ok(inserted)
+    }
+
+    /// Write one batch in its own transaction and return how many rows were
+    /// new. The `commits_meta` triggers keep `commits_fts` in sync.
+    fn insert_batch(&self, batch: &[CommitRecord]) -> Result<usize> {
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
 
         let mut inserted = 0usize;
         {
-            let mut insert_meta = tx.prepare(
+            let mut insert_meta = tx.prepare_cached(
                 "INSERT OR IGNORE INTO commits_meta (
                     oid, short_oid, summary, body, author_name, author_email,
                     author_date, parent_count, files_text
                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             )?;
-            let mut insert_fts = tx.prepare(
-                "INSERT INTO commits_fts (oid, summary, body, author, files)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-            )?;
 
-            for record in &new_records {
-                let rows = insert_meta.execute(params![
+            for record in batch {
+                inserted += insert_meta.execute(params![
                     record.oid,
                     record.short_oid,
                     record.summary,
@@ -316,43 +340,43 @@ impl CommitIndex {
                     record.parent_count,
                     record.files_text,
                 ])?;
-
-                if rows > 0 {
-                    let author_fts = format!("{} {}", record.author_name, record.author_email);
-                    insert_fts.execute(params![
-                        record.oid,
-                        record.summary,
-                        record.body,
-                        author_fts.trim(),
-                        record.files_text,
-                    ])?;
-                    inserted += 1;
-                }
             }
-        }
-
-        if existing_count + inserted > MAX_INDEXED_COMMITS {
-            let max_commits = i64::try_from(MAX_INDEXED_COMMITS).unwrap_or(i64::MAX);
-            tx.execute(
-                "DELETE FROM commits_fts WHERE oid IN (
-                    SELECT oid FROM commits_meta
-                    ORDER BY author_date DESC
-                    LIMIT -1 OFFSET ?1
-                )",
-                params![max_commits],
-            )?;
-            tx.execute(
-                "DELETE FROM commits_meta WHERE oid IN (
-                    SELECT oid FROM commits_meta
-                    ORDER BY author_date DESC
-                    LIMIT -1 OFFSET ?1
-                )",
-                params![max_commits],
-            )?;
         }
 
         tx.commit()?;
         Ok(inserted)
+    }
+
+    /// Drop the oldest commits once the index exceeds `MAX_INDEXED_COMMITS`.
+    fn trim_to_limit(&self, total: usize) -> Result<()> {
+        if total <= MAX_INDEXED_COMMITS {
+            return Ok(());
+        }
+        let max_commits = i64::try_from(MAX_INDEXED_COMMITS).unwrap_or(i64::MAX);
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "DELETE FROM commits_meta WHERE oid IN (
+                SELECT oid FROM commits_meta
+                ORDER BY author_date DESC
+                LIMIT -1 OFFSET ?1
+            )",
+            params![max_commits],
+        )?;
+        Ok(())
+    }
+
+    /// Truncate the WAL and hand SQLite's page caches back to the allocator
+    /// after a bulk write. Best effort: a busy checkpoint is not an error.
+    fn release_memory(&self) {
+        let Ok(conn) = self.lock_conn() else {
+            return;
+        };
+        if let Err(err) = conn.execute_batch(
+            "PRAGMA wal_checkpoint(TRUNCATE);
+             PRAGMA shrink_memory;",
+        ) {
+            tracing::warn!("Failed to release commit index memory: {}", err);
+        }
     }
 
     #[cfg(test)]
@@ -386,12 +410,19 @@ fn db_path_for_repo(base_dir: &Path, repo_path: &str) -> PathBuf {
     base_dir.join(format!("{hex}.db"))
 }
 
-/// Initialize SQLite pragmas, metadata table, date index, and FTS5 virtual table.
+/// Initialize SQLite pragmas, metadata table, date index, and the external-content
+/// FTS5 table (migrating databases created before it existed).
 fn init_schema(conn: &Connection) -> Result<()> {
+    // Small page cache, no mmap and a bounded journal keep the resident size of
+    // an idle index close to its working set instead of its file size.
     conn.execute_batch(
         "
         PRAGMA journal_mode = WAL;
         PRAGMA synchronous = NORMAL;
+        PRAGMA cache_size = -1024;
+        PRAGMA mmap_size = 0;
+        PRAGMA journal_size_limit = 4194304;
+        PRAGMA temp_store = FILE;
 
         CREATE TABLE IF NOT EXISTS commits_meta (
             oid TEXT PRIMARY KEY,
@@ -402,31 +433,100 @@ fn init_schema(conn: &Connection) -> Result<()> {
             author_email TEXT NOT NULL,
             author_date INTEGER NOT NULL,
             parent_count INTEGER NOT NULL,
-            files_text TEXT NOT NULL
+            files_text TEXT NOT NULL,
+            author TEXT GENERATED ALWAYS AS (TRIM(author_name || ' ' || author_email)) VIRTUAL,
+            files TEXT GENERATED ALWAYS AS (files_text) VIRTUAL
         );
 
         CREATE INDEX IF NOT EXISTS idx_commits_meta_author_date
             ON commits_meta (author_date DESC);
+        ",
+    )?;
 
-        CREATE VIRTUAL TABLE IF NOT EXISTS commits_fts USING fts5(
-            oid UNINDEXED,
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if version < SCHEMA_VERSION {
+        migrate_to_external_content_fts(conn)?;
+    }
+    Ok(())
+}
+
+/// Replace the self-contained `commits_fts` table (which stored a second copy
+/// of every message, author and file list) with an external-content one that
+/// indexes `commits_meta` in place, and rebuild it from the existing rows.
+///
+/// The FTS rowid is the `commits_meta` rowid. That is stable as long as the
+/// database is never `VACUUM`ed, which nothing here does.
+fn migrate_to_external_content_fts(conn: &Connection) -> Result<()> {
+    let has_generated_columns: bool = conn.query_row(
+        "SELECT COUNT(*) = 2 FROM pragma_table_xinfo('commits_meta')
+         WHERE name IN ('author', 'files')",
+        [],
+        |row| row.get(0),
+    )?;
+
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(
+        "
+        DROP TRIGGER IF EXISTS commits_meta_ai;
+        DROP TRIGGER IF EXISTS commits_meta_ad;
+        DROP TABLE IF EXISTS commits_fts;
+        ",
+    )?;
+    if !has_generated_columns {
+        tx.execute_batch(
+            "
+            ALTER TABLE commits_meta ADD COLUMN author TEXT
+                GENERATED ALWAYS AS (TRIM(author_name || ' ' || author_email)) VIRTUAL;
+            ALTER TABLE commits_meta ADD COLUMN files TEXT
+                GENERATED ALWAYS AS (files_text) VIRTUAL;
+            ",
+        )?;
+    }
+    tx.execute_batch(&format!(
+        "
+        CREATE VIRTUAL TABLE commits_fts USING fts5(
             summary,
             body,
             author,
             files,
+            content = 'commits_meta',
+            content_rowid = 'rowid',
             tokenize = 'porter unicode61 remove_diacritics 2'
         );
-        ",
-    )?;
+
+        CREATE TRIGGER commits_meta_ai AFTER INSERT ON commits_meta BEGIN
+            INSERT INTO commits_fts (rowid, summary, body, author, files)
+            VALUES (
+                new.rowid, new.summary, new.body,
+                TRIM(new.author_name || ' ' || new.author_email), new.files_text
+            );
+        END;
+
+        CREATE TRIGGER commits_meta_ad AFTER DELETE ON commits_meta BEGIN
+            INSERT INTO commits_fts (commits_fts, rowid, summary, body, author, files)
+            VALUES (
+                'delete', old.rowid, old.summary, old.body,
+                TRIM(old.author_name || ' ' || old.author_email), old.files_text
+            );
+        END;
+
+        INSERT INTO commits_fts (commits_fts) VALUES ('rebuild');
+
+        PRAGMA user_version = {SCHEMA_VERSION};
+        "
+    ))?;
+    tx.commit()?;
     Ok(())
 }
 
-fn load_existing_oids(conn: &Connection) -> Result<HashSet<String>> {
+fn load_existing_oids(conn: &Connection) -> Result<HashSet<git2::Oid>> {
     let mut stmt = conn.prepare("SELECT oid FROM commits_meta")?;
     let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
     let mut oids = HashSet::new();
     for oid in rows {
-        oids.insert(oid?);
+        if let Ok(parsed) = git2::Oid::from_str(&oid?) {
+            oids.insert(parsed);
+        }
     }
     Ok(oids)
 }
@@ -493,14 +593,6 @@ fn escape_fts5_query(raw: &str) -> Option<String> {
         None
     } else {
         Some(tokens.join(" "))
-    }
-}
-
-fn build_message_lower(summary: &str, body: &str) -> String {
-    if body.is_empty() {
-        summary.to_lowercase()
-    } else {
-        format!("{summary}\n\n{body}").to_lowercase()
     }
 }
 
@@ -583,7 +675,7 @@ fn search_structured_only(
     limit: usize,
 ) -> Result<Vec<IndexedCommit>> {
     let mut sql = String::from(
-        "SELECT m.oid, m.short_oid, m.summary, m.body, m.author_name, m.author_email,
+        "SELECT m.oid, m.short_oid, m.summary, m.author_name, m.author_email,
                 m.author_date, m.parent_count
          FROM commits_meta m
          WHERE 1 = 1",
@@ -602,17 +694,14 @@ fn search_structured_only(
 
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params_from_iter(params.iter()), |row| {
-        let summary: String = row.get(2)?;
-        let body: String = row.get(3)?;
-        let parent_count: i64 = row.get(7)?;
+        let parent_count: i64 = row.get(6)?;
         Ok(IndexedCommit {
             oid: row.get(0)?,
             short_oid: row.get(1)?,
-            message_lower: build_message_lower(&summary, &body),
-            summary,
-            author_name: row.get(4)?,
-            author_email: row.get(5)?,
-            author_date: row.get(6)?,
+            summary: row.get(2)?,
+            author_name: row.get(3)?,
+            author_email: row.get(4)?,
+            author_date: row.get(5)?,
             parent_count: usize::try_from(parent_count).unwrap_or(0),
             matched_files: Vec::new(),
             score: None,
@@ -635,7 +724,7 @@ fn search_by_sha_prefix(
     limit: usize,
 ) -> Result<Vec<IndexedCommit>> {
     let mut sql = String::from(
-        "SELECT m.oid, m.short_oid, m.summary, m.body, m.author_name, m.author_email,
+        "SELECT m.oid, m.short_oid, m.summary, m.author_name, m.author_email,
                 m.author_date, m.parent_count
          FROM commits_meta m
          WHERE m.oid LIKE ? ESCAPE '\\'",
@@ -657,17 +746,14 @@ fn search_by_sha_prefix(
 
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params_from_iter(params.iter()), |row| {
-        let summary: String = row.get(2)?;
-        let body: String = row.get(3)?;
-        let parent_count: i64 = row.get(7)?;
+        let parent_count: i64 = row.get(6)?;
         Ok(IndexedCommit {
             oid: row.get(0)?,
             short_oid: row.get(1)?,
-            message_lower: build_message_lower(&summary, &body),
-            summary,
-            author_name: row.get(4)?,
-            author_email: row.get(5)?,
-            author_date: row.get(6)?,
+            summary: row.get(2)?,
+            author_name: row.get(3)?,
+            author_email: row.get(4)?,
+            author_date: row.get(5)?,
             parent_count: usize::try_from(parent_count).unwrap_or(0),
             matched_files: Vec::new(),
             score: None,
@@ -691,11 +777,11 @@ fn execute_fts_query(
     limit: usize,
 ) -> rusqlite::Result<Vec<IndexedCommit>> {
     let mut sql = String::from(
-        "SELECT m.oid, m.short_oid, m.summary, m.body, m.author_name, m.author_email,
+        "SELECT m.oid, m.short_oid, m.summary, m.author_name, m.author_email,
                 m.author_date, m.parent_count, m.files_text,
-                bm25(commits_fts, 0.0, 10.0, 4.0, 3.0, 2.0) AS rank
+                bm25(commits_fts, 10.0, 4.0, 3.0, 2.0) AS rank
          FROM commits_fts
-         JOIN commits_meta m ON m.oid = commits_fts.oid
+         JOIN commits_meta m ON m.rowid = commits_fts.rowid
          WHERE commits_fts MATCH ?",
     );
     let mut params = vec![Value::Text(fts_expr.to_string())];
@@ -712,19 +798,16 @@ fn execute_fts_query(
 
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params_from_iter(params.iter()), |row| {
-        let summary: String = row.get(2)?;
-        let body: String = row.get(3)?;
-        let parent_count: i64 = row.get(7)?;
-        let files_text: String = row.get(8)?;
-        let rank: f64 = row.get(9)?;
+        let parent_count: i64 = row.get(6)?;
+        let files_text: String = row.get(7)?;
+        let rank: f64 = row.get(8)?;
         Ok(IndexedCommit {
             oid: row.get(0)?,
             short_oid: row.get(1)?,
-            message_lower: build_message_lower(&summary, &body),
-            summary,
-            author_name: row.get(4)?,
-            author_email: row.get(5)?,
-            author_date: row.get(6)?,
+            summary: row.get(2)?,
+            author_name: row.get(3)?,
+            author_email: row.get(4)?,
+            author_date: row.get(5)?,
             parent_count: usize::try_from(parent_count).unwrap_or(0),
             matched_files: compute_matched_files(&files_text, original_query),
             score: Some(rank),
@@ -1314,6 +1397,109 @@ mod tests {
             .unwrap();
         assert_eq!(date_only.len(), 1);
         assert_eq!(date_only[0].author_name, "Bob Ops");
+    }
+
+    #[test]
+    fn test_indexes_across_multiple_batches() {
+        let repo = TestRepo::with_initial_commit();
+        let extra = INDEX_BATCH_SIZE * 2 + 1;
+        for i in 0..extra {
+            repo.create_commit(
+                &format!("Batched commit {i}"),
+                &[(&format!("f{i}.txt"), "x")],
+            );
+        }
+
+        let index = CommitIndex::build(&repo.path_str()).unwrap();
+        assert_eq!(index.len(), extra + 1);
+
+        let found = index
+            .search(Some("Batched"), None, None, None, Some(1000))
+            .unwrap();
+        assert_eq!(found.len(), extra);
+        assert_fts_in_sync(&index);
+    }
+
+    #[test]
+    fn test_deleting_a_commit_removes_it_from_the_fts_index() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_commit("Ephemeral zebra commit", &[("z.txt", "z")]);
+        let index = CommitIndex::build(&repo.path_str()).unwrap();
+        assert_eq!(
+            index
+                .search(Some("zebra"), None, None, None, None)
+                .unwrap()
+                .len(),
+            1
+        );
+
+        index
+            .lock_conn()
+            .unwrap()
+            .execute("DELETE FROM commits_meta WHERE summary LIKE '%zebra%'", [])
+            .unwrap();
+
+        assert!(index
+            .search(Some("zebra"), None, None, None, None)
+            .unwrap()
+            .is_empty());
+        assert_fts_in_sync(&index);
+    }
+
+    #[test]
+    fn test_legacy_schema_is_migrated_to_external_content_fts() {
+        let repo = TestRepo::with_initial_commit();
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = db_path_for_repo(temp_dir.path(), &repo.path_str());
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE commits_meta (
+                    oid TEXT PRIMARY KEY, short_oid TEXT NOT NULL, summary TEXT NOT NULL,
+                    body TEXT NOT NULL, author_name TEXT NOT NULL, author_email TEXT NOT NULL,
+                    author_date INTEGER NOT NULL, parent_count INTEGER NOT NULL,
+                    files_text TEXT NOT NULL
+                );
+                CREATE VIRTUAL TABLE commits_fts USING fts5(
+                    oid UNINDEXED, summary, body, author, files,
+                    tokenize = 'porter unicode61 remove_diacritics 2'
+                );
+                INSERT INTO commits_meta VALUES
+                    ('0000000000000000000000000000000000000001', '0000000', 'Legacy walrus',
+                     '', 'Old Author', 'old@example.com', 1, 0, 'legacy.txt');
+                INSERT INTO commits_fts VALUES
+                    ('0000000000000000000000000000000000000001', 'Legacy walrus', '',
+                     'Old Author old@example.com', 'legacy.txt');",
+            )
+            .unwrap();
+        }
+
+        let index = CommitIndex::open_persistent(&repo.path_str(), temp_dir.path()).unwrap();
+
+        let by_summary = index
+            .search(Some("walrus"), None, None, None, None)
+            .unwrap();
+        assert_eq!(by_summary.len(), 1);
+        let by_author = index
+            .search(Some("author:old"), None, None, None, None)
+            .unwrap();
+        assert_eq!(by_author.len(), 1);
+        let version: i64 = index
+            .lock_conn()
+            .unwrap()
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        assert_fts_in_sync(&index);
+    }
+
+    fn assert_fts_in_sync(index: &CommitIndex) {
+        let conn = index.lock_conn().unwrap();
+        conn.execute(
+            "INSERT INTO commits_fts (commits_fts, rank) VALUES ('integrity-check', 1)",
+            [],
+        )
+        .expect("external-content FTS index must match commits_meta");
     }
 
     #[test]

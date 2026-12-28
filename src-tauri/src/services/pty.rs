@@ -8,16 +8,23 @@
 //! the session lifecycle can be tested without an `AppHandle`.
 //!
 //! Lifecycle: one reader thread per session reads the PTY master until EOF
-//! (which happens once the child and every copy of the slave side are gone),
-//! then reaps the child, reports its exit status, and removes the session from
-//! the registry. Killing a session only signals the child; the reader thread
-//! still performs the cleanup, so exit is reported exactly once on every path.
+//! (which happens once the child and every copy of the slave side are gone)
+//! and hands the bytes to an emitter thread that coalesces them into few,
+//! larger events, then reaps the child, reports its exit status, and removes
+//! the session from the registry. Killing a session only signals the child
+//! (and its descendants); the emitter thread still performs the cleanup, so
+//! exit is reported exactly once on every path.
+//!
+//! Input goes through a per-session writer thread, so a terminal that stops
+//! draining its input can never block an async runtime worker or the registry.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
@@ -32,6 +39,21 @@ pub const PTY_EXIT_EVENT: &str = "pty-exit";
 
 const MIN_DIMENSION: u16 = 2;
 const MAX_DIMENSION: u16 = 1000;
+
+/// Bytes read from the PTY per `read` call.
+const READ_CHUNK_BYTES: usize = 8192;
+/// How long output is held back to merge bursts into one `pty-output` event.
+const COALESCE_WINDOW: Duration = Duration::from_millis(8);
+/// Upper bound for the payload of a single `pty-output` event.
+const MAX_EVENT_BYTES: usize = 64 * 1024;
+/// Chunks the reader may queue ahead of the emitter before it blocks, which
+/// in turn applies back-pressure to the child process.
+const READ_QUEUE_CHUNKS: usize = 32;
+/// Stack for the threads that only shuffle bytes; the default (MiBs per
+/// thread, per session) is far more than they need.
+const IO_THREAD_STACK_BYTES: usize = 256 * 1024;
+/// The emitter also runs the sink (Tauri event serialization).
+const EMITTER_THREAD_STACK_BYTES: usize = 512 * 1024;
 
 /// Receives output and exit notifications for PTY sessions.
 pub trait PtySink: Send + Sync + 'static {
@@ -102,16 +124,64 @@ pub struct PtySessionInfo {
     pub started_at: i64,
 }
 
+/// One live terminal. Shared by `Arc` so the registry lock is only held for
+/// the lookup; each operation then takes just this session's own locks.
 struct Session {
-    info: PtySessionInfo,
-    master: Box<dyn MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
-    killer: Box<dyn ChildKiller + Send + Sync>,
+    info: Mutex<PtySessionInfo>,
+    master: Mutex<Box<dyn MasterPty + Send>>,
+    /// Feeds the session's writer thread. Sending never blocks.
+    input: Sender<Vec<u8>>,
+    killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
+    pid: Option<u32>,
+}
+
+impl Session {
+    /// Kill the shell and everything it started.
+    fn terminate(&self) {
+        kill_process_tree(self.pid);
+        if let Ok(mut killer) = self.killer.lock() {
+            // The process may already be gone; the emitter reports the outcome.
+            let _ = killer.kill();
+        }
+    }
+}
+
+/// Kill `pid` together with its descendants. A plain `kill` only reaches the
+/// shell, leaving whatever it launched (dev servers, agents) running.
+fn kill_process_tree(pid: Option<u32>) {
+    let Some(pid) = pid else {
+        return;
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::{Command, Stdio};
+
+        // CREATE_NO_WINDOW = 0x08000000 keeps a console from flashing.
+        let _ = Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(0x0800_0000)
+            .status();
+    }
+    #[cfg(unix)]
+    {
+        // portable-pty makes the child a session leader, so its pid is also
+        // the id of the process group holding every descendant.
+        if let Ok(pgid) = i32::try_from(pid) {
+            // SAFETY: killpg takes no pointers; a stale id only yields ESRCH.
+            unsafe {
+                libc::killpg(pgid, libc::SIGKILL);
+            }
+        }
+    }
 }
 
 #[derive(Default)]
 struct Inner {
-    sessions: Mutex<HashMap<u32, Session>>,
+    sessions: Mutex<HashMap<u32, Arc<Session>>>,
     next_id: AtomicU32,
 }
 
@@ -125,8 +195,8 @@ impl Drop for Inner {
     fn drop(&mut self) {
         // Never leave orphaned shells behind when the app shuts down.
         if let Ok(mut sessions) = self.sessions.lock() {
-            for (_, mut session) in sessions.drain() {
-                let _ = session.killer.kill();
+            for (_, session) in sessions.drain() {
+                session.terminate();
             }
         }
     }
@@ -186,6 +256,25 @@ impl DefaultShell {
             shell: None,
         }
     }
+}
+
+/// Block for the next piece of output, then keep collecting for up to `window`
+/// (or until `max_bytes` is reached) so a burst becomes one batch. Returns
+/// `None` once the reader is gone and everything has been delivered.
+fn next_batch(rx: &Receiver<Vec<u8>>, window: Duration, max_bytes: usize) -> Option<Vec<u8>> {
+    let mut batch = rx.recv().ok()?;
+    let deadline = Instant::now() + window;
+    while batch.len() + READ_CHUNK_BYTES <= max_bytes {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        match rx.recv_timeout(remaining) {
+            Ok(chunk) => batch.extend_from_slice(&chunk),
+            Err(_) => break,
+        }
+    }
+    Some(batch)
 }
 
 /// Decode a chunk of PTY output as UTF-8, carrying an incomplete trailing
@@ -282,7 +371,7 @@ impl PtyRegistry {
         let pair = native_pty_system()
             .openpty(size)
             .map_err(|e| op_failed("Failed to open terminal", e))?;
-        let mut child = pair
+        let child = pair
             .slave
             .spawn_command(cmd)
             .map_err(|e| op_failed(&format!("Failed to start {program}"), e))?;
@@ -312,22 +401,67 @@ impl PtyRegistry {
             started_at: now_secs(),
         };
 
-        let session = Session {
-            info: info.clone(),
-            master: pair.master,
-            writer,
-            killer: child.clone_killer(),
-        };
+        let (input_tx, input_rx) = mpsc::channel::<Vec<u8>>();
+        let session = Arc::new(Session {
+            info: Mutex::new(info.clone()),
+            master: Mutex::new(pair.master),
+            input: input_tx,
+            killer: Mutex::new(child.clone_killer()),
+            pid: info.pid,
+        });
         self.inner
             .sessions
             .lock()
             .map_err(|_| op_failed("Terminal registry", "lock poisoned"))?
-            .insert(id, session);
+            .insert(id, session.clone());
 
-        let (exit_tx, exit_rx) = std::sync::mpsc::channel();
-        let waiter_inner = Arc::downgrade(&self.inner);
+        let spawned =
+            Self::spawn_session_threads(&self.inner, id, child, reader, writer, input_rx, sink);
+        if let Err(err) = spawned {
+            // Without its threads the session is unusable: tear it down.
+            if let Ok(mut sessions) = self.inner.sessions.lock() {
+                sessions.remove(&id);
+            }
+            session.terminate();
+            return Err(err);
+        }
+
+        Ok(info)
+    }
+
+    fn spawn_session_threads(
+        inner: &Arc<Inner>,
+        id: u32,
+        mut child: Box<dyn portable_pty::Child + Send + Sync>,
+        reader: Box<dyn Read + Send>,
+        writer: Box<dyn Write + Send>,
+        input_rx: Receiver<Vec<u8>>,
+        sink: Arc<dyn PtySink>,
+    ) -> Result<()> {
+        std::thread::Builder::new()
+            .name(format!("pty-writer-{id}"))
+            .stack_size(IO_THREAD_STACK_BYTES)
+            .spawn(move || {
+                let mut writer = writer;
+                // Ends when the session is dropped (sender gone) or the PTY
+                // refuses input; later writes then fail clearly.
+                for data in input_rx {
+                    if writer
+                        .write_all(&data)
+                        .and_then(|()| writer.flush())
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+            .map_err(|e| op_failed("Failed to start terminal writer", e))?;
+
+        let (exit_tx, exit_rx) = mpsc::channel();
+        let waiter_inner = Arc::downgrade(inner);
         std::thread::Builder::new()
             .name(format!("pty-waiter-{id}"))
+            .stack_size(IO_THREAD_STACK_BYTES)
             .spawn(move || {
                 let exit_code = child.wait().ok().map(|status| status.exit_code() as i32);
                 // Dropping the session closes the PTY master (HPCON on Windows),
@@ -342,24 +476,38 @@ impl PtyRegistry {
             })
             .map_err(|e| op_failed("Failed to start terminal waiter", e))?;
 
+        let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(READ_QUEUE_CHUNKS);
         std::thread::Builder::new()
             .name(format!("pty-reader-{id}"))
+            .stack_size(IO_THREAD_STACK_BYTES)
             .spawn(move || {
                 let mut reader = reader;
-                let mut buf = [0u8; 8192];
-                let mut carry = Vec::new();
+                let mut buf = [0u8; READ_CHUNK_BYTES];
                 loop {
                     match reader.read(&mut buf) {
                         Ok(0) => break,
                         Ok(n) => {
-                            let text = decode_utf8_chunk(&mut carry, &buf[..n]);
-                            if !text.is_empty() {
-                                sink.output(id, text);
+                            if chunk_tx.send(buf[..n].to_vec()).is_err() {
+                                break;
                             }
                         }
                         Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                         // EIO is how Linux reports "slave closed".
                         Err(_) => break,
+                    }
+                }
+            })
+            .map_err(|e| op_failed("Failed to start terminal reader", e))?;
+
+        std::thread::Builder::new()
+            .name(format!("pty-emitter-{id}"))
+            .stack_size(EMITTER_THREAD_STACK_BYTES)
+            .spawn(move || {
+                let mut carry = Vec::new();
+                while let Some(bytes) = next_batch(&chunk_rx, COALESCE_WINDOW, MAX_EVENT_BYTES) {
+                    let text = decode_utf8_chunk(&mut carry, &bytes);
+                    if !text.is_empty() {
+                        sink.output(id, text);
                     }
                 }
                 if !carry.is_empty() {
@@ -368,34 +516,34 @@ impl PtyRegistry {
                 let exit_code = exit_rx.recv().ok().flatten();
                 sink.exit(id, exit_code);
             })
-            .map_err(|e| op_failed("Failed to start terminal reader", e))?;
+            .map_err(|e| op_failed("Failed to start terminal emitter", e))?;
 
-        Ok(info)
+        Ok(())
     }
 
-    /// Send input (keystrokes or pasted text) to a session.
-    pub fn write(&self, id: u32, data: &str) -> Result<()> {
-        let mut sessions = self
-            .inner
+    /// The registry lock is held only for the lookup.
+    fn session(&self, id: u32) -> Result<Arc<Session>> {
+        self.inner
             .sessions
             .lock()
-            .map_err(|_| op_failed("Terminal registry", "lock poisoned"))?;
-        let session = sessions.get_mut(&id).ok_or_else(|| not_found(id))?;
-        session
-            .writer
-            .write_all(data.as_bytes())
-            .and_then(|_| session.writer.flush())
-            .map_err(|e| op_failed("Failed to write to terminal", e))
+            .map_err(|_| op_failed("Terminal registry", "lock poisoned"))?
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| not_found(id))
+    }
+
+    /// Queue input (keystrokes or pasted text) for a session. Never blocks;
+    /// the session's writer thread delivers it in order.
+    pub fn write(&self, id: u32, data: &str) -> Result<()> {
+        self.session(id)?
+            .input
+            .send(data.as_bytes().to_vec())
+            .map_err(|_| op_failed("Failed to write to terminal", "input closed"))
     }
 
     /// Resize a session's PTY (cols x rows, clamped to a sane range).
     pub fn resize(&self, id: u32, cols: u16, rows: u16) -> Result<()> {
-        let mut sessions = self
-            .inner
-            .sessions
-            .lock()
-            .map_err(|_| op_failed("Terminal registry", "lock poisoned"))?;
-        let session = sessions.get_mut(&id).ok_or_else(|| not_found(id))?;
+        let session = self.session(id)?;
         let size = PtySize {
             rows: clamp_dimension(rows),
             cols: clamp_dimension(cols),
@@ -404,37 +552,39 @@ impl PtyRegistry {
         };
         session
             .master
+            .lock()
+            .map_err(|_| op_failed("Terminal", "lock poisoned"))?
             .resize(size)
             .map_err(|e| op_failed("Failed to resize terminal", e))?;
-        session.info.cols = size.cols;
-        session.info.rows = size.rows;
+        if let Ok(mut info) = session.info.lock() {
+            info.cols = size.cols;
+            info.rows = size.rows;
+        }
         Ok(())
     }
 
-    /// Terminate a session's process. Exit is reported through the sink once
-    /// the process is gone. Killing an already-finished session is a no-op.
+    /// Terminate a session's process and its descendants. Exit is reported
+    /// through the sink once the process is gone. Killing an already-finished
+    /// session is a no-op.
     pub fn kill(&self, id: u32) -> Result<()> {
-        let mut sessions = self
-            .inner
-            .sessions
-            .lock()
-            .map_err(|_| op_failed("Terminal registry", "lock poisoned"))?;
-        if let Some(session) = sessions.get_mut(&id) {
-            // The process may already be exiting; the reader thread reports
-            // the outcome either way.
-            let _ = session.killer.kill();
+        if let Ok(session) = self.session(id) {
+            session.terminate();
         }
         Ok(())
     }
 
     /// All live sessions, oldest first.
     pub fn list(&self) -> Vec<PtySessionInfo> {
-        let mut infos: Vec<PtySessionInfo> = self
+        let sessions: Vec<Arc<Session>> = self
             .inner
             .sessions
             .lock()
-            .map(|s| s.values().map(|s| s.info.clone()).collect())
+            .map(|s| s.values().cloned().collect())
             .unwrap_or_default();
+        let mut infos: Vec<PtySessionInfo> = sessions
+            .iter()
+            .filter_map(|s| s.info.lock().ok().map(|i| i.clone()))
+            .collect();
         infos.sort_by_key(|i| i.id);
         infos
     }
@@ -486,6 +636,59 @@ mod test_util {
     }
 }
 
+#[cfg(test)]
+mod batching_tests {
+    use super::*;
+
+    #[test]
+    fn next_batch_merges_a_burst_into_one_event() {
+        let (tx, rx) = mpsc::sync_channel(READ_QUEUE_CHUNKS);
+        for part in ["a", "b", "c"] {
+            tx.send(part.as_bytes().to_vec()).unwrap();
+        }
+        let batch = next_batch(&rx, Duration::from_millis(200), MAX_EVENT_BYTES).unwrap();
+        assert_eq!(batch, b"abc");
+    }
+
+    #[test]
+    fn next_batch_stops_at_the_size_cap() {
+        let (tx, rx) = mpsc::sync_channel(READ_QUEUE_CHUNKS);
+        for _ in 0..4 {
+            tx.send(vec![b'x'; READ_CHUNK_BYTES]).unwrap();
+        }
+        let cap = READ_CHUNK_BYTES * 2;
+        let first = next_batch(&rx, Duration::from_millis(200), cap).unwrap();
+        assert!(
+            first.len() <= cap,
+            "batch of {} exceeds cap {cap}",
+            first.len()
+        );
+        let second = next_batch(&rx, Duration::from_millis(200), cap).unwrap();
+        assert!(second.len() <= cap);
+    }
+
+    #[test]
+    fn next_batch_returns_pending_output_after_the_reader_disconnects() {
+        let (tx, rx) = mpsc::sync_channel(READ_QUEUE_CHUNKS);
+        tx.send(b"tail".to_vec()).unwrap();
+        drop(tx);
+        assert_eq!(
+            next_batch(&rx, Duration::from_millis(200), MAX_EVENT_BYTES).unwrap(),
+            b"tail"
+        );
+        assert!(next_batch(&rx, Duration::from_millis(200), MAX_EVENT_BYTES).is_none());
+    }
+
+    #[test]
+    fn next_batch_does_not_wait_past_the_window() {
+        let (tx, rx) = mpsc::sync_channel(READ_QUEUE_CHUNKS);
+        tx.send(b"x".to_vec()).unwrap();
+        let started = Instant::now();
+        let _ = next_batch(&rx, COALESCE_WINDOW, MAX_EVENT_BYTES).unwrap();
+        assert!(started.elapsed() < Duration::from_millis(500));
+        drop(tx);
+    }
+}
 #[cfg(all(test, unix))]
 mod tests {
     use super::test_util::{drain, sink};
@@ -657,14 +860,14 @@ mod tests {
     #[test]
     fn decode_carries_split_multibyte_sequences() {
         let mut carry = Vec::new();
-        let bytes = "héllo ✓".as_bytes();
+        let bytes = "hÃ©llo âœ“".as_bytes();
         // Split inside the 3-byte check mark.
         let split = bytes.len() - 1;
         let a = decode_utf8_chunk(&mut carry, &bytes[..split]);
-        assert_eq!(a, "héllo ");
+        assert_eq!(a, "hÃ©llo ");
         assert_eq!(carry.len(), 2);
         let b = decode_utf8_chunk(&mut carry, &bytes[split..]);
-        assert_eq!(b, "✓");
+        assert_eq!(b, "âœ“");
         assert!(carry.is_empty());
     }
 

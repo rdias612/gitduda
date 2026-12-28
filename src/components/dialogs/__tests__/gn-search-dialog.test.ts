@@ -498,7 +498,6 @@ describe('gn-search-dialog', () => {
             oid: 'def4567890abc',
             shortOid: 'def4567',
             summary: 'Fix auth token refresh',
-            messageLower: 'fix auth token refresh',
             authorName: 'Ada',
             authorEmail: 'ada@example.com',
             authorDate: 1700000000,
