@@ -414,5 +414,28 @@ describe('shiki-highlighter', () => {
       expect(highlightLineToHtmlSync('<img src=x onerror=1>', null)).to.equal('&lt;img src=x onerror=1&gt;')
       expect(highlightLinesToHtmlSync(['<script>alert(1)</script>'], null)).to.deep.equal(['&lt;script&gt;alert(1)&lt;/script&gt;'])
     })
+
+    it('should strip trailing LF and CRLF newlines without duplicating or shifting lines', async () => {
+      await preloadLanguage('java')
+      document.documentElement.setAttribute('data-theme', 'dark')
+      clearHighlightCache()
+
+      const lfLines = ['int a = 1;\n', 'int b = 2;\n', '\n', 'int c = 3;\n']
+      const crlfLines = ['int a = 1;\r\n', 'int b = 2;\r\n', '\r\n', 'int c = 3;\r\n']
+      const plainLines = ['int a = 1;', 'int b = 2;', '', 'int c = 3;']
+
+      const plainHtml = highlightLinesToHtmlSync(plainLines, 'java')
+      const lfHtml = highlightLinesToHtmlSync(lfLines, 'java')
+      const crlfHtml = highlightLinesToHtmlSync(crlfLines, 'java')
+
+      expect(lfHtml).to.have.lengthOf(4)
+      expect(crlfHtml).to.have.lengthOf(4)
+      expect(lfHtml).to.deep.equal(plainHtml)
+      expect(crlfHtml).to.deep.equal(plainHtml)
+
+      expect(highlightLineToHtmlSync('int a = 1;\n', 'java')).to.equal(highlightLineToHtmlSync('int a = 1;', 'java'))
+      expect(highlightLineToHtmlSync('int a = 1;\r\n', 'java')).to.equal(highlightLineToHtmlSync('int a = 1;', 'java'))
+      expect(highlightLinesToHtmlSync(['int a = 1;\n', 'int b = 2;\r\n'], null)).to.deep.equal(['int a = 1;', 'int b = 2;'])
+    })
   })
 })

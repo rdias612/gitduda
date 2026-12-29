@@ -5017,5 +5017,49 @@ describe('gn-diff-view', () => {
       expect(calls.length).to.equal(1)
       expect((calls[0].args as { patch: string }).patch).to.contain('newWord0')
     })
+
+    it('renders every line of a new file in order when backend lines include trailing newlines', async () => {
+      const sourceLines = ['package br.openlabs.demo;', 'public class Example {', '  int priority = 1;', '  boolean active = true;', '}']
+      const diff = makeDiffFile({
+        path: 'Example.java',
+        status: 'new',
+        additions: sourceLines.length,
+        deletions: 0,
+        hunks: [
+          makeDiffHunk({
+            header: `@@ -0,0 +1,${sourceLines.length} @@`,
+            oldStart: 0,
+            oldLines: 0,
+            newStart: 1,
+            newLines: sourceLines.length,
+            lines: sourceLines.map((text, idx) =>
+              makeDiffLine({
+                content: `${text}${idx % 2 === 0 ? '\n' : '\r\n'}`,
+                origin: 'addition',
+                oldLineNo: null,
+                newLineNo: idx + 1,
+              }),
+            ),
+          }),
+        ],
+      })
+
+      setupDefaultMocks({ diff })
+      const el = await renderDiffView({ file: makeStatusEntry({ path: 'Example.java', status: 'new' }) })
+      // Wait for async Java grammar preload and re-render so batch Shiki path runs
+      await settleAsyncUpdates(el, 10)
+
+      const rendered = Array.from(el.shadowRoot!.querySelectorAll('.line.code-addition .line-content')).map(node => node.textContent)
+      expect(rendered).to.deep.equal(sourceLines)
+
+      // Split view uses highlightLinesBatch per pane too
+      const splitBtn = Array.from(el.shadowRoot!.querySelectorAll('.view-btn')).find(btn => btn.getAttribute('title') === 'Split view') as HTMLElement | undefined
+      expect(splitBtn).to.not.be.undefined
+      splitBtn!.click()
+      await settleAsyncUpdates(el)
+
+      const splitRendered = Array.from(el.shadowRoot!.querySelectorAll('.split-pane:last-child .split-line.code-addition .split-line-content')).map(node => node.textContent)
+      expect(splitRendered).to.deep.equal(sourceLines)
+    })
   })
 })

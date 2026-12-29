@@ -481,18 +481,19 @@ export function clearHighlightCache(): void {
  */
 export function highlightLinesToHtmlSync(lines: string[], language: BundledLanguage | null): string[] {
   if (lines.length === 0) return []
+  const normalizedLines = lines.map(line => line.replace(/\r?\n$/, ''))
   if (!language || !highlighterInstance) {
-    return lines.map(escapeHtml)
+    return normalizedLines.map(escapeHtml)
   }
 
   const loadedLangs = highlighterInstance.getLoadedLanguages()
   if (!loadedLangs.includes(language)) {
     void ensureLanguageLoaded(language)
-    return lines.map(escapeHtml)
+    return normalizedLines.map(escapeHtml)
   }
 
   const theme = getCurrentTheme()
-  const joinedCode = lines.join('\n')
+  const joinedCode = normalizedLines.join('\n')
   const cacheKey = `${theme}\0${language}\0${joinedCode}`
 
   const cached = batchHtmlCache.get(cacheKey)
@@ -522,18 +523,19 @@ export function highlightLinesToHtmlSync(lines: string[], language: BundledLangu
  * Results are cached in a bounded LRU cache keyed by (theme, language, line).
  */
 export function highlightLineToHtmlSync(line: string, language: BundledLanguage | null): string {
+  const normalizedLine = line.replace(/\r?\n$/, '')
   if (!language || !highlighterInstance) {
-    return escapeHtml(line)
+    return escapeHtml(normalizedLine)
   }
 
   const loadedLangs = highlighterInstance.getLoadedLanguages()
   if (!loadedLangs.includes(language)) {
     void ensureLanguageLoaded(language)
-    return escapeHtml(line)
+    return escapeHtml(normalizedLine)
   }
 
   const theme = getCurrentTheme()
-  const cacheKey = `${theme}\0${language}\0${line}`
+  const cacheKey = `${theme}\0${language}\0${normalizedLine}`
 
   const cached = lineHtmlCache.get(cacheKey)
   if (cached !== undefined) {
@@ -544,7 +546,7 @@ export function highlightLineToHtmlSync(line: string, language: BundledLanguage 
   }
 
   try {
-    const result = highlighterInstance.codeToTokens(line, {
+    const result = highlighterInstance.codeToTokens(normalizedLine, {
       lang: language,
       theme,
     })
