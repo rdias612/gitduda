@@ -1,10 +1,11 @@
-//! Shared HTTP client construction, security gate validation, and response
-//! error mapping for Git hosting provider integrations (GitHub, GitLab,
-//! Bitbucket, Azure DevOps).
+//! Process-wide shared HTTP client pool, redirect validation against the
+//! security gate, and response error mapping for Git hosting provider
+//! integrations (GitHub, GitLab, Bitbucket, Azure DevOps).
 
 use std::time::Duration;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+use once_cell::sync::Lazy;
 
 use crate::error::{GitdudaError, Result};
 
@@ -20,18 +21,84 @@ pub fn ensure_url_allowed(url: &str) -> Result<()> {
     crate::services::security::guard_url(url)
 }
 
-/// Construct a configured `reqwest::Client` with the standard provider
-/// timeout (`DEFAULT_PROVIDER_TIMEOUT_SECS`) and user agent
-/// (`DEFAULT_PROVIDER_USER_AGENT`).
-pub fn build_provider_http_client() -> Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(DEFAULT_PROVIDER_TIMEOUT_SECS))
-        .user_agent(DEFAULT_PROVIDER_USER_AGENT)
-        .build()
-        .map_err(|e| GitdudaError::OperationFailed(format!("Failed to build HTTP client: {}", e)))
+/// A URL minus what must never reach a log or an error message:
+/// credentials, query and fragment.
+fn url_without_query(url: &reqwest::Url) -> String {
+    let mut bare = url.clone();
+    let _ = bare.set_username("");
+    let _ = bare.set_password(None);
+    bare.set_query(None);
+    bare.set_fragment(None);
+    bare.to_string()
 }
 
-/// Validate `url` against the security gate and build a provider HTTP client.
+fn check_redirect(previous: &reqwest::Url, next: &reqwest::Url) -> Result<()> {
+    let safe_next = url_without_query(next);
+    ensure_url_allowed(&safe_next)?;
+    if previous.scheme() == "https" && next.scheme() != "https" {
+        return Err(GitdudaError::NetworkBlocked(format!(
+            "Redirect from \"{}\" to \"{}\" would downgrade https to http",
+            url_without_query(previous),
+            safe_next
+        )));
+    }
+    Ok(())
+}
+
+fn guarded_redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        let verdict = match attempt.previous().last() {
+            Some(previous) => check_redirect(previous, attempt.url()),
+            None => Ok(()),
+        };
+        match verdict {
+            Err(refused) => {
+                tracing::warn!(
+                    from = %attempt.previous().last().map(url_without_query).unwrap_or_default(),
+                    to = %url_without_query(attempt.url()),
+                    "Refused redirect"
+                );
+                attempt.error(refused)
+            }
+            Ok(()) => reqwest::redirect::Policy::default().redirect(attempt),
+        }
+    })
+}
+
+fn shared_client_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .user_agent(DEFAULT_PROVIDER_USER_AGENT)
+        .redirect(guarded_redirect_policy())
+}
+
+static SHARED_PROVIDER_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
+    shared_client_builder()
+        .timeout(Duration::from_secs(DEFAULT_PROVIDER_TIMEOUT_SECS))
+        .build()
+        .expect("shared provider HTTP client")
+});
+
+/// Return a clone of the process-wide shared `reqwest::Client` configured with
+/// `DEFAULT_PROVIDER_TIMEOUT_SECS`, `DEFAULT_PROVIDER_USER_AGENT`, and a
+/// redirect policy that revalidates every hop against the security gate and
+/// refuses `https -> http` downgrades.
+pub fn shared_provider_client() -> reqwest::Client {
+    SHARED_PROVIDER_CLIENT.clone()
+}
+
+/// Return a clone of the shared `reqwest::Client` configured with the standard
+/// provider timeout (`DEFAULT_PROVIDER_TIMEOUT_SECS`), user agent
+/// (`DEFAULT_PROVIDER_USER_AGENT`), and redirect policy that revalidates every
+/// hop against the security gate and refuses `https -> http` downgrades.
+///
+/// The returned `Result` is infallible; client construction happens once in
+/// the process-wide `Lazy` initializer.
+pub fn build_provider_http_client() -> Result<reqwest::Client> {
+    Ok(shared_provider_client())
+}
+
+/// Validate `url` against the security gate and return a clone of the shared
+/// provider HTTP client (which also revalidates every redirect hop).
 pub fn build_guarded_provider_http_client(url: &str) -> Result<reqwest::Client> {
     ensure_url_allowed(url)?;
     build_provider_http_client()
@@ -289,5 +356,262 @@ mod tests {
             true,
         );
         assert!(matches!(ado_203, GitdudaError::AuthenticationRequired));
+    }
+
+    #[test]
+    fn check_redirect_allows_a_hop_to_the_same_allowed_host() {
+        let _guard = test_support::allowlist(&["api.github.com"]);
+        let from = reqwest::Url::parse("https://api.github.com/a").unwrap();
+        let to = reqwest::Url::parse("https://api.github.com/b").unwrap();
+        assert!(check_redirect(&from, &to).is_ok());
+    }
+
+    #[test]
+    fn check_redirect_refuses_a_hop_outside_the_allowlist() {
+        let _guard = test_support::allowlist(&["api.github.com"]);
+        let from = reqwest::Url::parse("https://api.github.com/a").unwrap();
+        let to = reqwest::Url::parse("https://uploads.github.com.evil.test/x").unwrap();
+        let err =
+            check_redirect(&from, &to).expect_err("redirect outside allowlist must be refused");
+        assert!(matches!(err, GitdudaError::NetworkBlocked(_)));
+        assert!(
+            err.to_string().contains("not in your allowlist"),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn check_redirect_refuses_any_hop_while_offline() {
+        let _guard = test_support::offline();
+        let from = reqwest::Url::parse("https://api.github.com/a").unwrap();
+        let to = reqwest::Url::parse("https://api.github.com/b").unwrap();
+        let err = check_redirect(&from, &to).expect_err("redirect while offline must be refused");
+        assert!(matches!(err, GitdudaError::NetworkBlocked(_)));
+    }
+
+    #[test]
+    fn check_redirect_refuses_https_to_http_downgrade() {
+        let _guard = no_policy();
+        let https_url = reqwest::Url::parse("https://gitlab.example.com/a").unwrap();
+        let http_url = reqwest::Url::parse("http://gitlab.example.com/a").unwrap();
+        let err = check_redirect(&https_url, &http_url)
+            .expect_err("https -> http downgrade must be refused");
+        assert!(matches!(err, GitdudaError::NetworkBlocked(_)));
+        assert!(
+            err.to_string().contains("downgrade"),
+            "unexpected error: {err:?}"
+        );
+        assert!(check_redirect(&http_url, &https_url).is_ok());
+    }
+
+    #[test]
+    fn check_redirect_refuses_a_loopback_hop_without_an_explicit_entry() {
+        let from = reqwest::Url::parse("http://127.0.0.1:1/a").unwrap();
+        let to = reqwest::Url::parse("http://localhost:2/b").unwrap();
+        {
+            let _guard = test_support::offline();
+            let err =
+                check_redirect(&from, &to).expect_err("offline mode must block loopback redirect");
+            assert!(matches!(err, GitdudaError::NetworkBlocked(_)));
+        }
+        {
+            let _guard = test_support::allowlist(&["api.github.com"]);
+            let err = check_redirect(&from, &to)
+                .expect_err("allowlist without localhost must block loopback redirect");
+            assert!(matches!(err, GitdudaError::NetworkBlocked(_)));
+        }
+        {
+            let _guard = test_support::allowlist(&["localhost"]);
+            assert!(check_redirect(&from, &to).is_ok());
+        }
+    }
+
+    fn spawn_responder<F>(
+        hits: usize,
+        respond: F,
+    ) -> (reqwest::Url, std::thread::JoinHandle<Vec<String>>)
+    where
+        F: Fn(&reqwest::Url) -> String + Send + 'static,
+    {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::time::Instant;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback responder");
+        let addr = listener.local_addr().expect("responder local addr");
+        let base_url = reqwest::Url::parse(&format!("http://{}", addr)).expect("responder url");
+        listener
+            .set_nonblocking(true)
+            .expect("set listener nonblocking");
+
+        let thread_url = base_url.clone();
+        let handle = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut received = Vec::with_capacity(hits);
+
+            while received.len() < hits && Instant::now() < deadline {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let remaining = deadline.saturating_duration_since(Instant::now());
+                        if remaining.is_zero() {
+                            break;
+                        }
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(remaining));
+                        let _ = stream.set_write_timeout(Some(remaining));
+
+                        let mut buf = Vec::new();
+                        let mut chunk = [0u8; 1024];
+                        while Instant::now() < deadline {
+                            match stream.read(&mut chunk) {
+                                Ok(0) => break,
+                                Ok(n) => {
+                                    buf.extend_from_slice(&chunk[..n]);
+                                    if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                                        break;
+                                    }
+                                }
+                                Err(err)
+                                    if err.kind() == std::io::ErrorKind::WouldBlock
+                                        || err.kind() == std::io::ErrorKind::TimedOut =>
+                                {
+                                    break;
+                                }
+                                Err(_) => break,
+                            }
+                        }
+
+                        let header_text = String::from_utf8_lossy(&buf).into_owned();
+                        received.push(header_text);
+
+                        let response = respond(&thread_url);
+                        let _ = stream.write_all(response.as_bytes());
+                        let _ = stream.flush();
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(3));
+                    }
+                    Err(_) => break,
+                }
+            }
+
+            received
+        });
+
+        (base_url, handle)
+    }
+
+    #[tokio::test]
+    async fn shared_policy_follows_a_hop_to_another_origin_without_the_authorization_header() {
+        let _guard = no_policy();
+        let (url_b, handle_b) = spawn_responder(1, |_| {
+            "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+        });
+        let location_b = url_b.to_string();
+        let (url_a, handle_a) = spawn_responder(1, move |_| {
+            format!(
+                "HTTP/1.1 302 Found\r\nLocation: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                location_b
+            )
+        });
+
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(guarded_redirect_policy())
+            .build()
+            .expect("test client");
+        let response = tokio::time::timeout(
+            Duration::from_secs(10),
+            client.get(url_a).bearer_auth("secret-token").send(),
+        )
+        .await
+        .expect("request timed out")
+        .expect("redirect to second origin should succeed");
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+
+        let hits_a = handle_a.join().expect("responder A thread");
+        let hits_b = handle_b.join().expect("responder B thread");
+        assert_eq!(hits_a.len(), 1);
+        assert_eq!(hits_b.len(), 1);
+        assert!(
+            hits_a[0]
+                .to_ascii_lowercase()
+                .contains("authorization: bearer secret-token"),
+            "first origin must receive Authorization header, got: {}",
+            hits_a[0]
+        );
+        assert!(
+            !hits_b[0].to_ascii_lowercase().contains("authorization:"),
+            "second origin must not receive Authorization header, got: {}",
+            hits_b[0]
+        );
+    }
+
+    #[tokio::test]
+    async fn shared_policy_refuses_a_hop_the_allowlist_does_not_cover() {
+        let _guard = test_support::allowlist(&["127.0.0.1"]);
+        let (url_a, handle_a) = spawn_responder(1, |_| {
+            "HTTP/1.1 302 Found\r\nLocation: http://redirect-target.invalid/x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_string()
+        });
+
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(guarded_redirect_policy())
+            .build()
+            .expect("test client");
+        let err = tokio::time::timeout(Duration::from_secs(10), client.get(url_a).send())
+            .await
+            .expect("request timed out")
+            .expect_err("redirect outside allowlist must fail");
+
+        let hits_a = handle_a.join().expect("responder A thread");
+        assert_eq!(hits_a.len(), 1);
+
+        let err_text = err.to_string();
+        assert!(
+            err_text.contains("error following redirect"),
+            "unexpected error display: {err_text}"
+        );
+        let source_text = std::error::Error::source(&err)
+            .expect("redirect error must carry policy cause")
+            .to_string();
+        assert!(
+            source_text.contains("redirect-target.invalid")
+                && source_text.contains("not in your allowlist"),
+            "unexpected error source: {source_text}"
+        );
+    }
+
+    #[tokio::test]
+    async fn shared_policy_stops_a_redirect_loop() {
+        let _guard = no_policy();
+        let (url, handle) = spawn_responder(11, |self_url| {
+            format!(
+                "HTTP/1.1 302 Found\r\nLocation: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                self_url
+            )
+        });
+
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(guarded_redirect_policy())
+            .build()
+            .expect("test client");
+        let err = tokio::time::timeout(Duration::from_secs(10), client.get(url).send())
+            .await
+            .expect("request timed out")
+            .expect_err("redirect loop must stop at default limit");
+
+        let hits = handle.join().expect("responder thread");
+        assert_eq!(hits.len(), 11);
+
+        let source_text = std::error::Error::source(&err)
+            .expect("redirect loop error must carry cause")
+            .to_string();
+        assert!(
+            source_text.contains("too many redirects"),
+            "unexpected error source: {source_text}"
+        );
     }
 }
