@@ -24,7 +24,59 @@ use crate::utils::create_command;
 
 /// Get the path to the unified profiles config file
 fn get_unified_profiles_path() -> Result<std::path::PathBuf> {
+    #[cfg(test)]
+    if let Some(path) = TEST_UNIFIED_PROFILES_PATH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+    {
+        return Ok(path);
+    }
+
     Ok(crate::utils::app_paths::config_dir()?.join("unified_profiles.json"))
+}
+
+#[cfg(test)]
+static TEST_UNIFIED_PROFILES_PATH: LazyLock<Mutex<Option<std::path::PathBuf>>> =
+    LazyLock::new(|| Mutex::new(None));
+
+#[cfg(test)]
+static TEST_UNIFIED_PROFILES_LOCK: LazyLock<tokio::sync::Mutex<()>> =
+    LazyLock::new(|| tokio::sync::Mutex::new(()));
+
+#[cfg(test)]
+pub(crate) struct TestUnifiedProfilesPathGuard {
+    previous: Option<std::path::PathBuf>,
+    _lock: tokio::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(test)]
+impl Drop for TestUnifiedProfilesPathGuard {
+    fn drop(&mut self) {
+        let mut guard = TEST_UNIFIED_PROFILES_PATH
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        *guard = self.previous.take();
+    }
+}
+
+/// Temporarily redirect `get_unified_profiles_path()` across threads (including
+/// `blocking_git` workers) for isolated async tests.
+#[cfg(test)]
+pub(crate) async fn override_unified_profiles_path_for_test(
+    path: std::path::PathBuf,
+) -> TestUnifiedProfilesPathGuard {
+    let lock = TEST_UNIFIED_PROFILES_LOCK.lock().await;
+    let previous = {
+        let mut guard = TEST_UNIFIED_PROFILES_PATH
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        guard.replace(path)
+    };
+    TestUnifiedProfilesPathGuard {
+        previous,
+        _lock: lock,
+    }
 }
 
 /// Get the path to the legacy profiles config file
@@ -561,16 +613,10 @@ pub async fn get_repository_preferred_account(
 // Profile Detection and Assignment Commands
 // =============================================================================
 
-/// Detect the profile for a repository given its path, optional remote URL, and
-/// optional home directory (for `~/.ssh/config` alias expansion).
-///
-/// Precedence:
-/// 1. Manual repository assignment.
-/// 2. Profile `url_patterns` matching the original `remote_url`.
-/// 3. When `remote_url` is an SSH remote, profile `url_patterns` matching its
-///    canonical `https://` URL expanded from `~/.ssh/config`.
-/// 4. The default profile.
-fn detect_profile_for_remote_url(
+/// Resolve a profile explicitly matched to a repository (manual assignment or
+/// `url_patterns` matching either `remote_url` or its canonical `https://` URL
+/// expanded from `~/.ssh/config`), without falling back to the default profile.
+fn resolve_matched_profile_for_remote_url(
     config: &UnifiedProfilesConfig,
     repo_path: &str,
     remote_url: Option<&str>,
@@ -595,28 +641,63 @@ fn detect_profile_for_remote_url(
         }
     }
 
-    config.get_default_profile().cloned()
+    None
+}
+
+/// Detect the profile for a repository given its path, optional remote URL, and
+/// optional home directory (for `~/.ssh/config` alias expansion).
+///
+/// Precedence:
+/// 1. Manual repository assignment.
+/// 2. Profile `url_patterns` matching the original `remote_url`.
+/// 3. When `remote_url` is an SSH remote, profile `url_patterns` matching its
+///    canonical `https://` URL expanded from `~/.ssh/config`.
+/// 4. The default profile.
+fn detect_profile_for_remote_url(
+    config: &UnifiedProfilesConfig,
+    repo_path: &str,
+    remote_url: Option<&str>,
+    home_dir: Option<&Path>,
+) -> Option<UnifiedProfile> {
+    resolve_matched_profile_for_remote_url(config, repo_path, remote_url, home_dir)
+        .or_else(|| config.get_default_profile().cloned())
 }
 
 /// Detect which profile should be used for a repository based on URL patterns
 #[command]
 pub async fn detect_unified_profile_for_repository(path: String) -> Result<Option<UnifiedProfile>> {
-    let config = load_unified_profiles_config()?;
-    let repo_path = Path::new(&path);
+    crate::utils::blocking_git(move || {
+        let config = load_unified_profiles_config()?;
+        let repo_path = Path::new(&path);
 
-    // First check for manual assignment (avoids spawning git when already assigned)
-    if let Some(profile) = config.get_assigned_profile(&path) {
-        return Ok(Some(profile.clone()));
-    }
+        // First check for manual assignment (avoids spawning git when already assigned)
+        let matched = if let Some(profile) = config.get_assigned_profile(&path) {
+            Some(profile.clone())
+        } else {
+            let remote_url = get_remote_url(repo_path);
+            let home_dir = dirs::home_dir();
+            resolve_matched_profile_for_remote_url(
+                &config,
+                &path,
+                remote_url.as_deref(),
+                home_dir.as_deref(),
+            )
+        };
 
-    let remote_url = get_remote_url(repo_path);
-    let home_dir = dirs::home_dir();
-    Ok(detect_profile_for_remote_url(
-        &config,
-        &path,
-        remote_url.as_deref(),
-        home_dir.as_deref(),
-    ))
+        if let Some(ref profile) = matched {
+            if let Err(err) = sync_profile_git_config_if_needed(repo_path, profile) {
+                tracing::warn!(
+                    repo = %path,
+                    profile_id = %profile.id,
+                    error = %err,
+                    "Failed to sync matched profile git config during detection"
+                );
+            }
+        }
+
+        Ok(matched.or_else(|| config.get_default_profile().cloned()))
+    })
+    .await
 }
 
 /// Get the assigned profile for a repository (checking assignment first, then auto-detect)
@@ -770,8 +851,13 @@ fn apply_profile_git_config(repo_path: &Path, profile: &UnifiedProfile) -> Resul
         &["--local", "user.email", &profile.git_email],
     )?;
 
-    match profile.signing_key.as_deref() {
-        Some(signing_key) if !signing_key.is_empty() => {
+    match profile
+        .signing_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+    {
+        Some(signing_key) => {
             run_git_config(
                 Some(repo_path),
                 &["--local", "user.signingkey", signing_key],
@@ -796,6 +882,97 @@ fn apply_profile_git_config(repo_path: &Path, profile: &UnifiedProfile) -> Resul
     }
 
     Ok(())
+}
+
+/// Read a single key from the repository's local git config, returning `None`
+/// when unset or empty.
+fn read_local_config_value(repo_path: &Path, key: &str) -> Result<Option<String>> {
+    let value = run_git_config(Some(repo_path), &["--local", "--get", key])?;
+    if value.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(value))
+    }
+}
+
+/// Apply `profile`'s git identity and signing settings to the repository's
+/// local `.git/config` only when any of the 5 managed keys differs or is unset.
+///
+/// Returns `Ok(true)` if `apply_profile_git_config` was invoked, or `Ok(false)`
+/// when the local config already matched (no-op).
+fn sync_profile_git_config_if_needed(repo_path: &Path, profile: &UnifiedProfile) -> Result<bool> {
+    fn expected_non_empty(s: &str) -> Option<&str> {
+        let trimmed = s.trim();
+        (!trimmed.is_empty()).then_some(trimmed)
+    }
+
+    let expected_name = expected_non_empty(&profile.git_name);
+    let expected_email = expected_non_empty(&profile.git_email);
+    let (expected_signing_key, expected_gpg_format, expected_gpgsign) =
+        match profile.signing_key.as_deref().and_then(expected_non_empty) {
+            Some(key) => (
+                Some(key),
+                Some(detect_gpg_format(key).unwrap_or("openpgp")),
+                Some("true"),
+            ),
+            None => (None, None, Some("false")),
+        };
+
+    let current_name = read_local_config_value(repo_path, "user.name")?;
+    let current_email = read_local_config_value(repo_path, "user.email")?;
+    let current_signing_key = read_local_config_value(repo_path, "user.signingkey")?;
+    let current_gpg_format = read_local_config_value(repo_path, "gpg.format")?;
+    let current_gpgsign = read_local_config_value(repo_path, "commit.gpgsign")?;
+
+    let already_synced = current_name.as_deref() == expected_name
+        && current_email.as_deref() == expected_email
+        && current_signing_key.as_deref() == expected_signing_key
+        && current_gpg_format.as_deref() == expected_gpg_format
+        && current_gpgsign.as_deref() == expected_gpgsign;
+
+    if already_synced {
+        return Ok(false);
+    }
+
+    apply_profile_git_config(repo_path, profile)?;
+    Ok(true)
+}
+
+/// Resolve an explicitly matched profile (manual assignment or `url_patterns`,
+/// never the default fallback) and idempotently synchronize its git config
+/// into the repository without mutating `repository_assignments`.
+pub(crate) fn sync_matched_profile_git_config_with_config(
+    repo_path: &Path,
+    config: &UnifiedProfilesConfig,
+    home_dir: Option<&Path>,
+) -> Result<Option<UnifiedProfile>> {
+    let repo_path_str = repo_path.to_string_lossy();
+    let matched = if let Some(profile) = config.get_assigned_profile(&repo_path_str) {
+        Some(profile.clone())
+    } else {
+        let remote_url = get_remote_url(repo_path);
+        resolve_matched_profile_for_remote_url(
+            config,
+            &repo_path_str,
+            remote_url.as_deref(),
+            home_dir,
+        )
+    };
+
+    if let Some(ref profile) = matched {
+        sync_profile_git_config_if_needed(repo_path, profile)?;
+    }
+
+    Ok(matched)
+}
+
+/// Load the unified profiles config and synchronize any matched profile's git
+/// config into `repo_path`.
+pub(crate) fn sync_matched_profile_git_config(
+    repo_path: &Path,
+) -> Result<Option<UnifiedProfile>> {
+    let config = load_unified_profiles_config()?;
+    sync_matched_profile_git_config_with_config(repo_path, &config, dirs::home_dir().as_deref())
 }
 
 /// Store an edited profile AND push its identity back into every repository
