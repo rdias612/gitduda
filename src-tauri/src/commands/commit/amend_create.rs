@@ -70,6 +70,14 @@ pub async fn create_commit(
         false
     };
 
+    // Ensure local .git/config reflects the matched unified profile before
+    // resolving commit signing and reading repo.signature() / invoking git CLI.
+    let sync_path = path.clone();
+    crate::utils::blocking_git(move || {
+        crate::commands::unified_profiles::sync_matched_profile_git_config(Path::new(&sync_path))
+    })
+    .await?;
+
     // Check if we need to sign via git CLI
     let should_sign = should_sign_commit(&path, sign_commit)?;
 
