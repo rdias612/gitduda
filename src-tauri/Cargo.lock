@@ -1544,7 +1544,7 @@ dependencies = [
 
 [[package]]
 name = "gitduda"
-version = "1.6.3"
+version = "1.7.0"
 dependencies = [
  "anyhow",
  "async-trait",
