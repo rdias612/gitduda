@@ -5,8 +5,8 @@
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
-import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { Submodule } from '../../../services/git.service.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 // Import AFTER setting up the mock
 import '../gn-submodule-dialog.ts'
 import { settingsStore } from '../../../stores/settings.store.ts'

@@ -1,7 +1,7 @@
 import { expect, fixture, html } from '@open-wc/testing'
-import { installAutoConfirmDialogs } from '../../../test-utils/confirm-dialog.ts'
 import { customElement } from 'lit/decorators.js'
 import { unifiedProfileStore } from '../../../stores/unified-profile.store.ts'
+import { installAutoConfirmDialogs } from '../../../test-utils/confirm-dialog.ts'
 import type { CommandResult } from '../../../types/api.types.ts'
 import { GnProviderDialogBase, type PrReviewComment } from '../gn-provider-dialog-base.ts'
 

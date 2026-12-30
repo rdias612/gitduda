@@ -6,8 +6,8 @@
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
-import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { Worktree } from '../../../services/git.service.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 // Import the component AFTER setting up the mock
 import '../gn-worktree-dialog.ts'
 import { resetRefOpLocks } from '../../../utils/ref-lock.ts'

@@ -1,7 +1,7 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect } from '@open-wc/testing'
-import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../test-utils/confirm-dialog.ts'
 import { uiStore } from '../../stores/ui.store.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../test-utils/confirm-dialog.ts'
 import { isRefOpRunning, resetRefOpLocks, tryAcquireRefOp } from '../ref-lock.ts'
 import { restoreFileConfirmCopy, restoreFileFromCommit } from '../restore-file.ts'
 

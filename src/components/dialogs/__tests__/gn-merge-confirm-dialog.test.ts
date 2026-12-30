@@ -1,3 +1,12 @@
+import { expect, fixture, html } from '@open-wc/testing'
+import type { MergePreview } from '../../../services/git.service.ts'
+import { deepActiveElement } from '../../../utils/focus.ts'
+import { resetOverlayStack } from '../../../utils/overlay-stack.ts'
+import '../gn-merge-confirm-dialog.ts'
+import type { GnMergeConfirmDialog } from '../gn-merge-confirm-dialog.ts'
+import '../gn-modal.ts'
+import type { GnModal } from '../gn-modal.ts'
+
 // ── Tauri mock (must be set before any imports) ────────────────────────────
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 
@@ -12,15 +21,6 @@ const invokeHistory: Array<{ command: string; args?: unknown }> = []
   },
   transformCallback: () => cbId++,
 }
-
-import { expect, fixture, html } from '@open-wc/testing'
-import type { MergePreview } from '../../../services/git.service.ts'
-import { deepActiveElement } from '../../../utils/focus.ts'
-import { resetOverlayStack } from '../../../utils/overlay-stack.ts'
-import '../gn-merge-confirm-dialog.ts'
-import type { GnMergeConfirmDialog } from '../gn-merge-confirm-dialog.ts'
-import '../gn-modal.ts'
-import type { GnModal } from '../gn-modal.ts'
 
 const REPO_PATH = '/test/repo'
 

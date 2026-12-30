@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { setupOpenRepository } from '../fixtures/tauri-mock'
-import { emitBackendEvent, findCommand } from '../fixtures/test-helpers'
+import { autoConfirmDialogs, emitBackendEvent, findCommand } from '../fixtures/test-helpers'
 import { DialogsPage } from '../pages/dialogs.page'
 
 interface HitTestInfo {
@@ -158,14 +158,12 @@ async function installRepoAuthSshMocks(page: Page): Promise<void> {
             username: 'octocat',
           }
         }
-        case 'plugin:dialog|message':
-        case 'plugin:dialog|confirm':
-          return 'Ok'
         default:
           return originalInvoke(command, args)
       }
     }
   })
+  await autoConfirmDialogs(page)
 }
 
 async function deepHitTestAtPoint(page: Page, x: number, y: number): Promise<HitTestInfo | null> {

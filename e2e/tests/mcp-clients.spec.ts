@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { setupOpenRepository } from '../fixtures/tauri-mock'
-import { findCommand, injectCommandError, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
+import { autoConfirmDialogs, findCommand, injectCommandError, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
 import { SettingsDialogPage } from '../pages/dialogs.page'
 
 /**
@@ -56,8 +56,8 @@ test.describe('MCP client tokens', () => {
       ...base,
       list_mcp_clients: [{ id: 'c7', name: 'Cursor', createdAt: 0, lastUsedAt: null }],
       revoke_mcp_client: null,
-      'plugin:dialog|message': 'Ok',
     })
+    await autoConfirmDialogs(page)
     await openSettings(page)
     await expect(clients(page).locator('.client')).toContainText('Cursor')
 

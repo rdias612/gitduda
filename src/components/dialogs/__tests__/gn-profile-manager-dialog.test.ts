@@ -1,9 +1,9 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
-import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import { repositoryStore } from '../../../stores/repository.store.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
 import { unifiedProfileStore } from '../../../stores/unified-profile.store.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import { PROFILE_COLORS, type IntegrationAccount, type UnifiedProfile } from '../../../types/unified-profile.types.ts'
 // Import the actual component — registers <gn-profile-manager-dialog> custom element
 import '../gn-profile-manager-dialog.ts'

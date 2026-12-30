@@ -11,7 +11,7 @@
 
 import { expect, Page, test } from '@playwright/test'
 import { setupOpenRepository, setupProfilesAndAccounts, setupTauriMocks } from '../fixtures/tauri-mock'
-import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, startCommandCapture, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
+import { autoCancelDialogs, autoConfirmDialogs, findCommand, getCapturedDialogs, injectCommandError, injectCommandMock, startCommandCapture, startCommandCaptureWithMocks, waitForCommand, waitForDialog } from '../fixtures/test-helpers'
 import { AppPage } from '../pages/app.page'
 import { DialogsPage } from '../pages/dialogs.page'
 
@@ -1804,19 +1804,14 @@ test.describe('Integration dialog - disconnect & token management', () => {
       },
     })
     // Auto-reject the confirm — user clicks Cancel.
-    await injectCommandMock(page, {
-      'plugin:dialog|confirm': false,
-      'plugin:dialog|ask': false,
-    })
+    await autoCancelDialogs(page)
 
     const app = new AppPage(page)
     await app.executeCommand('GitHub')
     await dialogs.github.connectionTab.click()
 
-    await startCommandCaptureWithMocks(page, {
-      'plugin:dialog|confirm': false,
-      'plugin:dialog|ask': false,
-    })
+    await startCommandCapture(page)
+    await autoCancelDialogs(page)
 
     await page.locator('gn-github-dialog button.btn-danger-outline', { hasText: /^\s*Delete\s*$/ }).click()
 
@@ -2211,18 +2206,15 @@ test.describe('Parity - GitLab dialog', () => {
       get_assigned_unified_profile: gitlabProfile,
       get_keyring_token: 'glpat_existing',
       check_gitlab_connection: { connected: true, user: { username: 'gitlabA', name: 'A', avatarUrl: null }, instanceUrl: 'https://gitlab.com' },
-      'plugin:dialog|confirm': false,
-      'plugin:dialog|ask': false,
     })
+    await autoCancelDialogs(page)
 
     const app = new AppPage(page)
     await app.executeCommand('GitLab')
     await expect(page.locator('gn-gitlab-dialog gn-modal[open]')).toBeVisible()
 
-    await startCommandCaptureWithMocks(page, {
-      'plugin:dialog|confirm': false,
-      'plugin:dialog|ask': false,
-    })
+    await startCommandCapture(page)
+    await autoCancelDialogs(page)
     await page.locator('gn-gitlab-dialog button.btn-danger-outline', { hasText: /^\s*Delete\s*$/ }).click()
 
     const deletes = await findCommand(page, 'delete_global_account')
@@ -2410,18 +2402,15 @@ test.describe('Parity - Bitbucket dialog', () => {
       get_assigned_unified_profile: bitbucketProfile,
       get_keyring_token: 'bbp_existing',
       check_bitbucket_connection_with_token: { connected: true, user: { username: 'bbuser', displayName: 'BB' } },
-      'plugin:dialog|confirm': false,
-      'plugin:dialog|ask': false,
     })
+    await autoCancelDialogs(page)
 
     const app = new AppPage(page)
     await app.executeCommand('Bitbucket')
     await expect(page.locator('gn-bitbucket-dialog gn-modal[open]')).toBeVisible()
 
-    await startCommandCaptureWithMocks(page, {
-      'plugin:dialog|confirm': false,
-      'plugin:dialog|ask': false,
-    })
+    await startCommandCapture(page)
+    await autoCancelDialogs(page)
     await page.locator('gn-bitbucket-dialog button.btn-danger-outline', { hasText: /^\s*Delete\s*$/ }).click()
     const deletes = await findCommand(page, 'delete_global_account')
     expect(deletes.length).toBe(0)
@@ -2606,18 +2595,15 @@ test.describe('Parity - Azure DevOps dialog', () => {
       get_assigned_unified_profile: adoProfile,
       get_keyring_token: 'adopat_existing',
       check_ado_connection: { connected: true, user: { displayName: 'ADO', imageUrl: null }, organization: 'acme' },
-      'plugin:dialog|confirm': false,
-      'plugin:dialog|ask': false,
     })
+    await autoCancelDialogs(page)
 
     const app = new AppPage(page)
     await app.executeCommand('Azure DevOps')
     await expect(page.locator('gn-azure-devops-dialog gn-modal[open]')).toBeVisible()
 
-    await startCommandCaptureWithMocks(page, {
-      'plugin:dialog|confirm': false,
-      'plugin:dialog|ask': false,
-    })
+    await startCommandCapture(page)
+    await autoCancelDialogs(page)
     await page.locator('gn-azure-devops-dialog button.btn-danger-outline', { hasText: /^\s*Delete\s*$/ }).click()
     const deletes = await findCommand(page, 'delete_global_account')
     expect(deletes.length).toBe(0)
@@ -2909,8 +2895,8 @@ test.describe('Unsaved-changes guard', () => {
     await page.locator('gn-profile-manager-dialog .close-btn').click()
 
     // A confirm dialog was shown (the guard fired) and the dialog then closed.
-    await waitForCommand(page, 'plugin:dialog|message')
-    const confirms = await findCommand(page, 'plugin:dialog|message')
+    await waitForDialog(page)
+    const confirms = await getCapturedDialogs(page)
     expect(confirms.length).toBeGreaterThan(0)
     await expect(page.locator('gn-profile-manager-dialog[open]')).toHaveCount(0, { timeout: 5000 })
   })

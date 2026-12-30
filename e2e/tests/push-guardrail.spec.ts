@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { setupOpenRepository } from '../fixtures/tauri-mock'
-import { emitBackendEvent, findCommand, injectCommandError, injectCommandMock, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
+import { autoCancelDialogs, autoConfirmDialogs, emitBackendEvent, findCommand, getCapturedDialogs, injectCommandError, startCommandCaptureWithMocks, waitForCommand, waitForDialog } from '../fixtures/test-helpers'
 import { AppPage } from '../pages/app.page'
 import { SettingsDialogPage } from '../pages/dialogs.page'
 
@@ -44,21 +44,21 @@ const push = (page: Page) => emitBackendEvent(page, 'app-menu-action', 'push')
 test.describe('Push guardrail', () => {
   test('warns by default on an agent branch and pushes once confirmed', async ({ page }) => {
     await openOn(page, 'agent/fix-login')
-    await injectCommandMock(page, { 'plugin:dialog|message': 'Ok' })
+    await autoConfirmDialogs(page)
     await push(page)
 
     await waitForCommand(page, 'push')
     const scan = await findCommand(page, 'scan_outgoing_changes')
     expect(scan[0].args).toMatchObject({ branch: 'agent/fix-login' })
-    const confirm = await findCommand(page, 'plugin:dialog|message')
-    expect(JSON.stringify(confirm[0].args)).toContain('Possible AWS Access Key ID detected (config/aws.env)')
+    const confirm = await getCapturedDialogs(page)
+    expect(confirm[0].message).toContain('Possible AWS Access Key ID detected (config/aws.env)')
   })
 
   test('a declined warning keeps the commits local', async ({ page }) => {
     await openOn(page, 'agent/fix-login')
-    await injectCommandMock(page, { 'plugin:dialog|message': 'Cancel' })
+    await autoCancelDialogs(page)
     await push(page)
-    await waitForCommand(page, 'plugin:dialog|message')
+    await waitForDialog(page)
     await expect.poll(async () => (await findCommand(page, 'scan_outgoing_changes')).length).toBe(1)
     expect(await findCommand(page, 'push')).toHaveLength(0)
   })

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { setupChangesRepository, setupOpenRepository, withConflicts } from '../fixtures/tauri-mock'
-import { findCommand, injectCommandError, injectCommandMock, startCommandCapture, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
+import { autoCancelDialogs, autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, startCommandCapture, waitForCommand, waitForDialog } from '../fixtures/test-helpers'
 
 /**
  * E2E tests for Merge Editor and Conflict Resolution Dialog
@@ -287,16 +287,18 @@ test.describe('Merge Editor - Conflict Resolution Dialog', () => {
 
     // Declining must leave the pick exactly as it was. The whole-file blobs
     // all read as `base` here, so its absence proves nothing was overwritten.
-    await startCommandCaptureWithMocks(page, { 'plugin:dialog|confirm': false })
+    await startCommandCapture(page)
+    await autoCancelDialogs(page)
     await page.locator('gn-merge-editor .toolbar-actions .btn-ours').click()
-    await waitForCommand(page, 'plugin:dialog|message')
+    await waitForDialog(page)
     await expect(output).toContainText('const value = "theirs";')
     await expect(output).not.toContainText('const value = "base";')
 
     // Accepting replaces the pick with the whole ours blob.
-    await startCommandCaptureWithMocks(page, { 'plugin:dialog|confirm': true })
+    await startCommandCapture(page)
+    await autoConfirmDialogs(page)
     await page.locator('gn-merge-editor .toolbar-actions .btn-ours').click()
-    await waitForCommand(page, 'plugin:dialog|message')
+    await waitForDialog(page)
     await expect(output).toContainText('const value = "base";')
     await expect(output).not.toContainText('const value = "theirs";')
   })
@@ -328,16 +330,18 @@ test.describe('Merge Editor - Conflict Resolution Dialog', () => {
     })
     await expect(deleteBtn).toBeVisible()
 
-    await startCommandCaptureWithMocks(page, { 'plugin:dialog|confirm': false })
+    await startCommandCapture(page)
+    await autoCancelDialogs(page)
     await deleteBtn.click()
-    await waitForCommand(page, 'plugin:dialog|message')
+    await waitForDialog(page)
     expect(await findCommand(page, 'resolve_conflict_take_side')).toHaveLength(0)
     await expect(output).toContainText('const value = "base";')
 
     // Confirming stages the deletion and lands in the terminal deleted state.
     // (Each stacked mock wrapper records the call, so assert on the args, not
     // on how many times the capture layers saw it.)
-    await startCommandCaptureWithMocks(page, { 'plugin:dialog|confirm': true })
+    await startCommandCapture(page)
+    await autoConfirmDialogs(page)
     await deleteBtn.click()
     await waitForCommand(page, 'resolve_conflict_take_side')
     const taken = await findCommand(page, 'resolve_conflict_take_side')

@@ -1850,10 +1850,7 @@ describe('gn-conflict-resolution-dialog', () => {
       await (el as unknown as { handleSkip: () => Promise<void> }).handleSkip.bind(el)()
       await el.updateComplete
 
-      expect(
-        dialogs.calls.length > 0,
-        'the user is asked first',
-      ).to.be.true
+      expect(dialogs.calls.length > 0, 'the user is asked first').to.be.true
       expect(
         invokeHistory.find(c => c.command === 'skip_cherry_pick'),
         'a declined confirm must not run the skip',
@@ -1873,10 +1870,7 @@ describe('gn-conflict-resolution-dialog', () => {
       await (el as unknown as { handleSkip: () => Promise<void> }).handleSkip.bind(el)()
       await el.updateComplete
 
-      expect(
-        dialogs.calls.length > 0,
-        'nothing to confirm away',
-      ).to.be.false
+      expect(dialogs.calls.length > 0, 'nothing to confirm away').to.be.false
       expect(invokeHistory.find(c => c.command === 'skip_cherry_pick')).to.not.be.undefined
     })
 

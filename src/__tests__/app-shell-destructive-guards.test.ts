@@ -1,6 +1,6 @@
 import { expect, waitUntil } from '@open-wc/testing'
-import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../test-utils/confirm-dialog.ts'
 import type { AppShell } from '../app-shell.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../test-utils/confirm-dialog.ts'
 import { answerTagDeleteDialog } from '../test-utils/tag-delete-dialog.ts'
 import '../app-shell.ts'
 import { dialogs } from '../stores/dialog.store.ts'

@@ -1,6 +1,18 @@
 import { expect, test, type Page } from '@playwright/test'
 import { initializeRepositoryStore, setupOpenRepository, setupTauriMocks } from '../fixtures/tauri-mock'
-import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandHang, injectCommandMock, isAppDialogOpen, openViaCommandPalette, startCommandCapture, startCommandCaptureWithMocks } from '../fixtures/test-helpers'
+import {
+  autoCancelDialogs,
+  autoConfirmDialogs,
+  findCommand,
+  getCapturedDialogs,
+  injectCommandError,
+  injectCommandHang,
+  injectCommandMock,
+  isAppDialogOpen,
+  openViaCommandPalette,
+  startCommandCapture,
+  startCommandCaptureWithMocks,
+} from '../fixtures/test-helpers'
 
 /**
  * E2E tests for the separated Git Configuration dialogs:
@@ -882,22 +894,22 @@ for (const scope of ['global', 'local'] as const) {
       const dialog = page.locator(scope === 'global' ? GLOBAL_DIALOG : LOCAL_DIALOG)
       await dialog.locator('.setting-item', { hasText: 'pull.rebase' }).locator('select').selectOption('true')
       await dialog.locator('.tab', { hasText: 'Identity' }).click()
-      await injectCommandMock(page, { 'plugin:dialog|message': 'Cancel' })
+      await autoCancelDialogs(page)
 
       await dialog.locator('gn-modal .close-btn').click()
-      await expect.poll(async () => (await findCommand(page, 'plugin:dialog|message')).length).toBe(1)
-      expect((await findCommand(page, 'plugin:dialog|message'))[0].args).toMatchObject({ message: 'Discard pending settings changes?' })
+      await expect.poll(async () => (await getCapturedDialogs(page)).length).toBe(1)
+      expect((await getCapturedDialogs(page))[0]).toMatchObject({ message: 'Discard pending settings changes?' })
       await expect(dialog.locator('gn-modal[open]')).toBeVisible()
       await page.keyboard.press('Escape')
-      await expect.poll(async () => (await findCommand(page, 'plugin:dialog|message')).length).toBe(2)
+      await expect.poll(async () => (await getCapturedDialogs(page)).length).toBe(2)
       await expect(dialog.locator('gn-modal[open]')).toBeVisible()
       await dialog.locator('gn-modal .overlay').click({ position: { x: 5, y: 5 }, force: true })
-      await expect.poll(async () => (await findCommand(page, 'plugin:dialog|message')).length).toBe(3)
+      await expect.poll(async () => (await getCapturedDialogs(page)).length).toBe(3)
       await expect(dialog.locator('gn-modal[open]')).toBeVisible()
       await dialog.locator('.tab', { hasText: 'Settings' }).click()
       await expect(dialog.locator('.setting-item', { hasText: 'pull.rebase' }).locator('select')).toHaveValue('true')
       await expect(dialog.locator('.pending-badge')).toHaveCount(1)
-      await injectCommandMock(page, { 'plugin:dialog|message': 'Ok' })
+      await autoConfirmDialogs(page)
       await dialog.locator('gn-modal .close-btn').click()
       await expect(dialog.locator('gn-modal[open]')).toHaveCount(0)
       expect(await findCommand(page, 'set_config_value')).toHaveLength(0)
@@ -962,7 +974,7 @@ test('Settings batch prevents closing and editing while a write is in flight', a
   expect(await dialog.evaluate(el => (el as HTMLElement & { operationInFlight: boolean }).operationInFlight)).toBe(true)
   await dialog.locator('gn-modal .close-btn').click()
   await expect(dialog.locator('gn-modal[open]')).toBeVisible()
-  expect(await findCommand(page, 'plugin:dialog|message')).toHaveLength(0)
+  expect(await getCapturedDialogs(page)).toHaveLength(0)
 })
 
 // --------------------------------------------------------------------------

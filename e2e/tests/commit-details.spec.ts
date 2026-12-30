@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { setupOpenRepository } from '../fixtures/tauri-mock'
-import { findCommand, injectCommandError, injectCommandMock, startCommandCapture, startCommandCaptureWithMocks } from '../fixtures/test-helpers'
+import { autoCancelDialogs, autoConfirmDialogs, findCommand, getCapturedDialogs, injectCommandError, injectCommandMock, startCommandCapture, startCommandCaptureWithMocks, waitForDialog } from '../fixtures/test-helpers'
 import { RightPanelPage } from '../pages/panels.page'
 
 /**
@@ -499,8 +499,8 @@ test.describe('Commit Details - Restore file from commit', () => {
         isBinary: false,
         size: 8,
       },
-      'plugin:dialog|message': 'Ok',
     })
+    await autoConfirmDialogs(page)
     await selectCommit(page, defaultCommit)
     await rightPanel.switchToDetails()
     await expect(rightPanel.commitFilesChanged).toHaveCount(2)
@@ -512,13 +512,14 @@ test.describe('Commit Details - Restore file from commit', () => {
     await restoreItem(page).click()
 
     // The user is warned before the working copy is overwritten and staged.
-    const confirms = await findCommand(page, 'plugin:dialog|message')
+    await waitForDialog(page)
+    const confirms = await getCapturedDialogs(page)
     expect(confirms.length).toBeGreaterThan(0)
-    const confirmArgs = confirms[confirms.length - 1].args as Record<string, string>
-    expect(confirmArgs.title).toBe('Restore File')
-    expect(confirmArgs.message).toContain('src/main.ts')
-    expect(confirmArgs.message).toMatch(/overwrites/i)
-    expect(confirmArgs.message).toMatch(/stages/i)
+    const confirmDialog = confirms[confirms.length - 1]
+    expect(confirmDialog.title).toBe('Restore File')
+    expect(confirmDialog.message).toContain('src/main.ts')
+    expect(confirmDialog.message).toMatch(/overwrites/i)
+    expect(confirmDialog.message).toMatch(/stages/i)
 
     await expect.poll(async () => (await findCommand(page, 'checkout_file_from_commit')).length).toBe(1)
     const calls = await findCommand(page, 'checkout_file_from_commit')
@@ -547,12 +548,12 @@ test.describe('Commit Details - Restore file from commit', () => {
   })
 
   test('declining the confirm restores nothing', async ({ page }) => {
-    await injectCommandMock(page, { 'plugin:dialog|message': 'Cancel' })
+    await autoCancelDialogs(page)
 
     await rightPanel.commitFilesChanged.first().click({ button: 'right' })
     await restoreItem(page).click()
 
-    await expect.poll(async () => (await findCommand(page, 'plugin:dialog|message')).length).toBeGreaterThan(0)
+    await waitForDialog(page)
     expect(await findCommand(page, 'checkout_file_from_commit')).toHaveLength(0)
     await expect(page.locator('gn-toast-container .toast')).toHaveCount(0)
   })

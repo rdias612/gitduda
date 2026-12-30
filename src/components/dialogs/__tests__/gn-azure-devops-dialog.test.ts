@@ -1,7 +1,7 @@
 import { expect, fixture, html } from '@open-wc/testing'
-import { installAutoConfirmDialogs } from '../../../test-utils/confirm-dialog.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
 import { unifiedProfileStore } from '../../../stores/unified-profile.store.ts'
+import { installAutoConfirmDialogs } from '../../../test-utils/confirm-dialog.ts'
 import { createEmptyIntegrationAccount, type IntegrationAccount } from '../../../types/unified-profile.types.ts'
 import '../gn-azure-devops-dialog.ts'
 import type { GnAzureDevOpsDialog } from '../gn-azure-devops-dialog.ts'

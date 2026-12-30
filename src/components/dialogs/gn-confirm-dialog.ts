@@ -154,8 +154,7 @@ export class GnConfirmDialog extends LitElement {
       void this.updateComplete.then(() => {
         if (this.resolve !== resolve) return
         const selector = this.mode === 'message' || this.kind === 'info' ? '.btn-confirm' : '.btn-cancel'
-        const target =
-          this.shadowRoot?.querySelector<HTMLButtonElement>(selector) ?? this.shadowRoot?.querySelector<HTMLButtonElement>('.btn-confirm')
+        const target = this.shadowRoot?.querySelector<HTMLButtonElement>(selector) ?? this.shadowRoot?.querySelector<HTMLButtonElement>('.btn-confirm')
         target?.focus()
       })
     })
@@ -260,11 +259,7 @@ export class GnConfirmDialog extends LitElement {
           <p class="message">${this.message}</p>
         </div>
         <div slot="footer" class="footer-actions">
-          ${
-            this.mode !== 'message'
-              ? html`<button class="btn btn-secondary btn-cancel" @click=${this.handleCancel}>${this.getCancelLabel()}</button>`
-              : nothing
-          }
+          ${this.mode !== 'message' ? html`<button class="btn btn-secondary btn-cancel" @click=${this.handleCancel}>${this.getCancelLabel()}</button>` : nothing}
           <button class=${this.getConfirmButtonClass()} @click=${this.handleConfirm}>${this.getConfirmLabel()}</button>
         </div>
       </gn-modal>

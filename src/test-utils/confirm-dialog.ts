@@ -70,9 +70,7 @@ function getHostOpenModal(host: Element): Element | null {
 
 function clickDialogButton(modal: Element, confirmed: boolean, mode?: string): void {
   const preferred = confirmed ? CONFIRM_SELECTOR : CANCEL_SELECTOR
-  const button =
-    modal.querySelector<HTMLButtonElement>(preferred) ??
-    (mode === 'message' ? modal.querySelector<HTMLButtonElement>(CONFIRM_SELECTOR) : null)
+  const button = modal.querySelector<HTMLButtonElement>(preferred) ?? (mode === 'message' ? modal.querySelector<HTMLButtonElement>(CONFIRM_SELECTOR) : null)
   if (!button) {
     throw new Error(`Dialog button "${preferred}" not found in open modal`)
   }
@@ -177,12 +175,7 @@ export function installAutoConfirmDialogs(options: AutoConfirmDialogsOptions = {
           if (shouldAbort()) return
         }
 
-        const confirmed =
-          gateOverride !== undefined
-            ? gateOverride
-            : options.respond
-              ? await options.respond(entry)
-              : (options.confirm ?? true)
+        const confirmed = gateOverride !== undefined ? gateOverride : options.respond ? await options.respond(entry) : (options.confirm ?? true)
         if (shouldAbort()) return
 
         const modal = getHostOpenModal(this)

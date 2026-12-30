@@ -1,7 +1,7 @@
 import { expect } from '@open-wc/testing'
-import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../test-utils/confirm-dialog.ts'
 import { settingsStore } from '../../stores/settings.store.ts'
 import { uiStore } from '../../stores/ui.store.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../test-utils/confirm-dialog.ts'
 import {
   addSubmodule,
   checkoutWithAutoStash,

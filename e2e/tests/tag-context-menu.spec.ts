@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { setupOpenRepository } from '../fixtures/tauri-mock'
-import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, startCommandCapture, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
+import { autoConfirmDialogs, findCommand, getCapturedDialogs, injectCommandError, injectCommandMock, startCommandCapture, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
 import { LeftPanelPage } from '../pages/panels.page'
 
 function tagDeleteDialog(page: Page) {
@@ -45,10 +45,9 @@ test.describe('Tag List Context Menu', () => {
     })
 
     await startCommandCaptureWithMocks(page, {
-      'plugin:dialog|confirm': true,
-      'plugin:dialog|ask': true,
       checkout_with_autostash: { success: true, message: 'Switched to tag' },
     })
+    await autoConfirmDialogs(page)
   })
 
   test('should display tags after expanding section', async () => {
@@ -286,10 +285,9 @@ test.describe('Tag Context Menu - Event Propagation', () => {
     })
 
     await injectCommandMock(page, {
-      'plugin:dialog|confirm': true,
-      'plugin:dialog|ask': true,
       checkout_with_autostash: { success: true, message: 'Switched to tag' },
     })
+    await autoConfirmDialogs(page)
   })
 
   test('should dispatch tag-checkout event after tag checkout', async ({ page }) => {
@@ -413,6 +411,7 @@ test.describe('Tag Context Menu - Last tag in a short window', () => {
     test(`deletes the local tag and ${name}`, async ({ page }) => {
       await setupOpenRepository(page, { tags, remotes })
       await startCommandCapture(page)
+      await autoConfirmDialogs(page)
       await injectCommandMock(page, { get_push_remote: 'upstream' })
       if (remoteError) await injectCommandError(page, 'delete_remote_tag', remoteError)
 
@@ -439,7 +438,7 @@ test.describe('Tag Context Menu - Last tag in a short window', () => {
 
       await dialog.getByRole('button', { name: keepRemote ? 'Keep on Remote' : 'Delete on Remote' }).click()
       await expect(dialog).toHaveCount(0)
-      expect(await findCommand(page, 'plugin:dialog|message')).toHaveLength(0)
+      expect(await getCapturedDialogs(page)).toHaveLength(0)
 
       if (keepRemote) {
         await leftPanel.tagItems.last().click({ button: 'right' })
@@ -658,10 +657,9 @@ test.describe('Tag Context Menu - UI Outcome Verification', () => {
     })
 
     await startCommandCaptureWithMocks(page, {
-      'plugin:dialog|confirm': true,
-      'plugin:dialog|ask': true,
       checkout_with_autostash: { success: true, stashed: false, stashApplied: false, stashConflict: false, message: 'Switched to tag' },
     })
+    await autoConfirmDialogs(page)
 
     await leftPanel.expandTags()
 

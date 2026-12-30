@@ -18,7 +18,7 @@
 
 import { expect, Page, test } from '@playwright/test'
 import { setupProfilesAndAccounts, type MockIntegrationAccount, type MockUnifiedProfile } from '../fixtures/tauri-mock'
-import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
+import { autoCancelDialogs, autoConfirmDialogs, findCommand, getCapturedDialogs, injectCommandError, injectCommandMock, startCommandCapture, startCommandCaptureWithMocks, waitForCommand, waitForDialog } from '../fixtures/test-helpers'
 import { AppPage } from '../pages/app.page'
 import { DialogsPage } from '../pages/dialogs.page'
 
@@ -352,19 +352,17 @@ test.describe('profile delete confirmation copy', () => {
 
     await openProfileManager(page, dialogs)
 
-    // Capture the confirm dialog message (plugin:dialog|message). Reject so the
+    // Capture the confirm dialog message. Reject so the
     // profile is NOT actually deleted — we only care about the copy.
-    await startCommandCaptureWithMocks(page, {
-      'plugin:dialog|confirm': false,
-      'plugin:dialog|ask': false,
-    })
+    await startCommandCapture(page)
+    await autoCancelDialogs(page)
 
     await page.getByRole('button', { name: 'Delete profile' }).first().click()
-    await waitForCommand(page, 'plugin:dialog|message')
+    await waitForDialog(page)
 
-    const confirms = await findCommand(page, 'plugin:dialog|message')
+    const confirms = await getCapturedDialogs(page)
     expect(confirms.length).toBeGreaterThan(0)
-    const message = (confirms[confirms.length - 1].args as { message: string }).message
+    const message = confirms[confirms.length - 1].message
     expect(message).toContain('remain available globally')
     expect(message).not.toContain('remove all associated integration accounts')
   })

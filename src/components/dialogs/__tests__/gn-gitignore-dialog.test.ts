@@ -9,8 +9,8 @@
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
-import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { GitAttribute, GitignoreEntry, GitignoreTemplate } from '../../../services/git.service.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 // Import AFTER the mock is installed
 import '../gn-gitignore-dialog.ts'
 import { uiStore } from '../../../stores/ui.store.ts'

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { setupOpenRepository } from '../fixtures/tauri-mock'
-import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, openViaCommandPalette, startCommandCapture, waitForCommand } from '../fixtures/test-helpers'
+import { autoCancelDialogs, autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, openViaCommandPalette, startCommandCapture, waitForCommand } from '../fixtures/test-helpers'
 
 /**
  * E2E tests for Worktree Dialog and Clean Dialog
@@ -577,7 +577,7 @@ test.describe('Clean Dialog - Operations', () => {
     // Untracked files are unlinked with no recovery path anywhere, so the
     // dialog's checkbox list is a selection UI, not a confirmation.
     await startCommandCapture(page)
-    await injectCommandMock(page, { 'plugin:dialog|message': 'Cancel' })
+    await autoCancelDialogs(page)
     await openCleanDialog(page)
 
     await page.locator('gn-clean-dialog .btn-danger').click()

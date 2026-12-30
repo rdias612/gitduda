@@ -7,9 +7,9 @@
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
-import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { GitHubConnectionStatus, GitHubSshKey, SshConfig, SshKey, SshKeyUsage } from '../../../services/git.service.ts'
 import * as oauthService from '../../../services/oauth.service.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import '../gn-ssh-dialog.ts'
 import { settingsStore } from '../../../stores/settings.store.ts'
 import { uiStore } from '../../../stores/ui.store.ts'

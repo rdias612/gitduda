@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { defaultMockData, setupOpenRepository } from '../fixtures/tauri-mock'
-import { autoConfirmDialogs, findCommand, getCapturedCommands, injectCommandError, injectCommandMock, startCommandCapture, startCommandCaptureWithMocks, waitForCommand, waitForRepositoryChanged } from '../fixtures/test-helpers'
+import { autoConfirmDialogs, findCommand, getCapturedCommands, getCapturedDialogs, injectCommandError, injectCommandMock, startCommandCapture, waitForCommand, waitForDialog, waitForRepositoryChanged } from '../fixtures/test-helpers'
 import { DialogsPage } from '../pages/dialogs.page'
 import { LeftPanelPage } from '../pages/panels.page'
 
@@ -644,10 +644,8 @@ test.describe('Branch Delete via Context Menu', () => {
   })
 
   test('should invoke delete_branch command via context menu', async ({ page }) => {
-    await startCommandCaptureWithMocks(page, {
-      'plugin:dialog|confirm': true,
-      'plugin:dialog|ask': true,
-    })
+    await startCommandCapture(page)
+    await autoConfirmDialogs(page)
 
     await leftPanel.openBranchContextMenu('feature/to-delete')
     const deleteItem = page.locator('.context-menu-item', { hasText: /delete/i })
@@ -662,10 +660,8 @@ test.describe('Branch Delete via Context Menu', () => {
   })
 
   test('should dispatch repository-changed event after branch deletion', async ({ page }) => {
-    await startCommandCaptureWithMocks(page, {
-      'plugin:dialog|confirm': true,
-      'plugin:dialog|ask': true,
-    })
+    await startCommandCapture(page)
+    await autoConfirmDialogs(page)
 
     const eventReceived = await waitForRepositoryChanged(page, async () => {
       await leftPanel.openBranchContextMenu('feature/to-delete')
@@ -1046,10 +1042,8 @@ test.describe('Branches - UI Outcome Verification', () => {
     expect(initialCount).toBe(3)
 
     // Set up command capture with dialog auto-confirm
-    await startCommandCaptureWithMocks(page, {
-      'plugin:dialog|confirm': true,
-      'plugin:dialog|ask': true,
-    })
+    await startCommandCapture(page)
+    await autoConfirmDialogs(page)
 
     // Delete the feature/old-feature branch via context menu
     await leftPanel.openBranchContextMenu('feature/old-feature')
@@ -1219,9 +1213,8 @@ test.describe('Merge Conflict Prediction', () => {
 
   /** The text of the first confirm dialog raised during the run. */
   async function firstConfirmMessage(page: import('@playwright/test').Page): Promise<string> {
-    const commands = await getCapturedCommands(page)
-    const confirm = commands.find(c => c.command === 'plugin:dialog|message')
-    return (confirm?.args as { message?: string } | undefined)?.message ?? ''
+    const dialogs = await getCapturedDialogs(page)
+    return dialogs[0]?.message ?? ''
   }
 
   test('warns which files would conflict before the merge runs', async ({ page }) => {
@@ -1246,7 +1239,8 @@ test.describe('Merge Conflict Prediction', () => {
     await waitForCommand(page, 'merge')
 
     // The prediction reached the user in the confirm...
-    const message = await firstConfirmMessage(page)
+    const dialog = await waitForDialog(page, { tag: 'gn-merge-confirm-dialog' })
+    const message = dialog.message
     expect(message).toContain('3 files would conflict:')
     expect(message).toContain('src/a.ts')
     expect(message).toContain('src/c.ts')
@@ -1255,11 +1249,9 @@ test.describe('Merge Conflict Prediction', () => {
     // ...and it did so BEFORE the merge touched the working tree.
     const commands = await getCapturedCommands(page)
     const previewAt = commands.findIndex(c => c.command === 'preview_merge')
-    const confirmAt = commands.findIndex(c => c.command === 'plugin:dialog|message')
     const mergeAt = commands.findIndex(c => c.command === 'merge')
     expect(previewAt).toBeGreaterThanOrEqual(0)
-    expect(confirmAt).toBeGreaterThan(previewAt)
-    expect(mergeAt).toBeGreaterThan(confirmAt)
+    expect(mergeAt).toBeGreaterThan(previewAt)
 
     // Previewed against the branch that was right-clicked.
     const previews = await findCommand(page, 'preview_merge')

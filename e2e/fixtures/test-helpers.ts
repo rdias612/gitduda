@@ -5,9 +5,233 @@ import type { Page } from '@playwright/test'
  * Eliminates repetitive boilerplate for command capture, event waiting, and dialog navigation.
  */
 
+export interface CapturedDialog {
+  tag: string
+  title: string
+  message: string
+  kind?: string
+}
+
+type DialogAutoWindow = Window & {
+  __GN_DIALOG_AUTO_INSTALLED__?: boolean
+  __AUTO_DIALOG_RESPONSE__?: boolean
+  __CAPTURED_DIALOGS__?: CapturedDialog[]
+}
+
+/**
+ * Self-contained browser routine serialized via both page.evaluate() and
+ * page.addInitScript(). Must not reference any outer module bindings.
+ */
+function installDialogAutoResponder(confirmed: boolean): void {
+  const win = window as DialogAutoWindow
+  win.__AUTO_DIALOG_RESPONSE__ = confirmed
+  if (!Array.isArray(win.__CAPTURED_DIALOGS__)) {
+    win.__CAPTURED_DIALOGS__ = []
+  }
+
+  if (win.__GN_DIALOG_AUTO_INSTALLED__) return
+  win.__GN_DIALOG_AUTO_INSTALLED__ = true
+
+  const DIALOG_TAGS = new Set(['gn-confirm-dialog', 'gn-merge-confirm-dialog'])
+  const observedModals = new WeakSet<Element>()
+  const handledModals = new WeakSet<Element>()
+  const waitingHosts = new WeakSet<Element>()
+  const openGenerations = new WeakMap<Element, number>()
+
+  const getNextGeneration = (modal: Element): number => {
+    const next = (openGenerations.get(modal) ?? 0) + 1
+    openGenerations.set(modal, next)
+    return next
+  }
+
+  const waitForReadyToInteract = async (host: Element, modal: Element, generation: number): Promise<boolean> => {
+    const litHost = host as Element & { updateComplete?: Promise<unknown> }
+    const litModal = modal as Element & { updateComplete?: Promise<unknown> }
+
+    if (litHost.updateComplete) {
+      await litHost.updateComplete
+    }
+    if (litModal.updateComplete) {
+      await litModal.updateComplete
+    }
+    if (!modal.hasAttribute('open') || openGenerations.get(modal) !== generation) {
+      return false
+    }
+
+    if (host.tagName.toLowerCase() === 'gn-merge-confirm-dialog' && modal.querySelector('[aria-busy="true"]')) {
+      const previewSettled = await new Promise<boolean>(resolve => {
+        let observer: MutationObserver | null = null
+        const check = (): boolean => {
+          if (!modal.hasAttribute('open') || openGenerations.get(modal) !== generation) {
+            observer?.disconnect()
+            resolve(false)
+            return true
+          }
+          if (!modal.querySelector('[aria-busy="true"]')) {
+            observer?.disconnect()
+            resolve(true)
+            return true
+          }
+          return false
+        }
+
+        observer = new MutationObserver(() => {
+          check()
+        })
+        observer.observe(modal, {
+          attributes: true,
+          attributeFilter: ['open', 'aria-busy'],
+          childList: true,
+          subtree: true,
+        })
+        check()
+      })
+
+      if (!previewSettled) return false
+      if (litHost.updateComplete) {
+        await litHost.updateComplete
+      }
+      if (litModal.updateComplete) {
+        await litModal.updateComplete
+      }
+      if (!modal.hasAttribute('open') || openGenerations.get(modal) !== generation) {
+        return false
+      }
+    }
+
+    return true
+  }
+
+  const handleModalState = (host: Element, modal: Element): void => {
+    if (!modal.hasAttribute('open')) {
+      getNextGeneration(modal)
+      handledModals.delete(modal)
+      return
+    }
+    if (handledModals.has(modal)) return
+
+    const generation = getNextGeneration(modal)
+    void waitForReadyToInteract(host, modal, generation).then(ready => {
+      if (!ready) return
+      if (!modal.hasAttribute('open') || openGenerations.get(modal) !== generation || handledModals.has(modal)) {
+        return
+      }
+
+      handledModals.add(modal)
+
+      const tag = host.tagName.toLowerCase()
+      const title = modal.shadowRoot?.querySelector('#modal-title')?.textContent?.trim() ?? ''
+      const message = (tag === 'gn-confirm-dialog' ? modal.querySelector('.message') : modal)?.textContent?.trim() ?? ''
+
+      const entry: CapturedDialog = { tag, title, message }
+      if (tag === 'gn-confirm-dialog') {
+        if (modal.querySelector('.icon-error')) entry.kind = 'error'
+        else if (modal.querySelector('.icon-warning')) entry.kind = 'warning'
+        else if (modal.querySelector('.icon-info')) entry.kind = 'info'
+      }
+
+      if (!Array.isArray(win.__CAPTURED_DIALOGS__)) {
+        win.__CAPTURED_DIALOGS__ = []
+      }
+      win.__CAPTURED_DIALOGS__.push(entry)
+
+      const cancelBtn = modal.querySelector<HTMLButtonElement>('.btn-cancel')
+      const confirmBtn = modal.querySelector<HTMLButtonElement>('.btn-confirm')
+      const shouldConfirm = win.__AUTO_DIALOG_RESPONSE__ !== false || !cancelBtn
+      ;(shouldConfirm ? confirmBtn : cancelBtn)?.click()
+    })
+  }
+
+  const observeModal = (host: Element, modal: Element): void => {
+    if (observedModals.has(modal)) return
+    observedModals.add(modal)
+
+    const modalObserver = new MutationObserver(mutations => {
+      if (modal.hasAttribute('open') && mutations.some(m => m.oldValue === null)) {
+        handledModals.delete(modal)
+      }
+      handleModalState(host, modal)
+    })
+    modalObserver.observe(modal, { attributes: true, attributeFilter: ['open'], attributeOldValue: true })
+
+    if (modal.hasAttribute('open')) {
+      handleModalState(host, modal)
+    }
+  }
+
+  const attachHost = (host: Element): void => {
+    const existingModal = host.shadowRoot?.querySelector('gn-modal')
+    if (existingModal) {
+      observeModal(host, existingModal)
+      return
+    }
+    if (waitingHosts.has(host)) return
+    waitingHosts.add(host)
+
+    const tryAttach = (): boolean => {
+      const modal = host.shadowRoot?.querySelector('gn-modal')
+      if (modal) {
+        waitingHosts.delete(host)
+        observeModal(host, modal)
+        return true
+      }
+      return false
+    }
+
+    const litHost = host as Element & { updateComplete?: Promise<unknown> }
+    if (litHost.updateComplete) {
+      void litHost.updateComplete.then(() => {
+        if (tryAttach()) return
+        if (host.shadowRoot) {
+          const shadowObserver = new MutationObserver(() => {
+            if (tryAttach()) {
+              shadowObserver.disconnect()
+            }
+          })
+          shadowObserver.observe(host.shadowRoot, { childList: true, subtree: true })
+        }
+      })
+      return
+    }
+
+    let attempts = 0
+    const poll = (): void => {
+      if (tryAttach() || !host.isConnected || attempts++ >= 60) {
+        waitingHosts.delete(host)
+        return
+      }
+      requestAnimationFrame(poll)
+    }
+    requestAnimationFrame(poll)
+  }
+
+  const startObservingBody = (): void => {
+    for (const host of Array.from(document.body.querySelectorAll('gn-confirm-dialog, gn-merge-confirm-dialog'))) {
+      attachHost(host)
+    }
+    const bodyObserver = new MutationObserver(mutations => {
+      for (const mutation of mutations) {
+        for (const node of Array.from(mutation.addedNodes)) {
+          if (node instanceof Element && DIALOG_TAGS.has(node.tagName.toLowerCase())) {
+            attachHost(node)
+          }
+        }
+      }
+    })
+    bodyObserver.observe(document.body, { childList: true })
+  }
+
+  if (document.body) {
+    startObservingBody()
+  } else {
+    document.addEventListener('DOMContentLoaded', startObservingBody, { once: true })
+  }
+}
+
 /**
  * Start recording all Tauri invoke calls.
  * Must be called before the actions you want to capture.
+ * Also resets captured in-app dialogs so getCapturedDialogs stays synced per test.
  */
 export async function startCommandCapture(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -22,6 +246,7 @@ export async function startCommandCapture(page: Page): Promise<void> {
         __INVOKED_COMMANDS__: { command: string; args: unknown }[]
       }
     ).__INVOKED_COMMANDS__ = []
+    ;(window as DialogAutoWindow).__CAPTURED_DIALOGS__ = []
 
     ;(
       window as unknown as {
@@ -133,22 +358,6 @@ export async function injectCommandMock(page: Page, overrides: Record<string, un
         __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> }
       }
     ).__TAURI_INTERNALS__.invoke = async (command: string, args?: unknown) => {
-      // plugin-dialog 2.7 implements confirm()/ask() by invoking the `message`
-      // command and comparing the resolved button label. Translate legacy
-      // boolean confirm/ask mocks to the matching label so specs keep working.
-      if (command === 'plugin:dialog|message' && !('plugin:dialog|message' in mocks)) {
-        const buttons = (args as { buttons?: unknown } | undefined)?.buttons
-        const yesNo = buttons === 'YesNo'
-        const legacyKey = yesNo ? 'plugin:dialog|ask' : 'plugin:dialog|confirm'
-        if (legacyKey in mocks) {
-          const captured = (window as unknown as { __INVOKED_COMMANDS__?: { command: string; args: unknown }[] }).__INVOKED_COMMANDS__
-          if (captured) {
-            captured.push({ command, args })
-          }
-          const affirmative = mocks[legacyKey] !== false
-          return yesNo ? (affirmative ? 'Yes' : 'No') : affirmative ? 'Ok' : 'Cancel'
-        }
-      }
       if (command in mocks) {
         // Record the command for waitForCommand/findCommand if capture is active,
         // since we short-circuit and don't call originalInvoke which may have its own recording
@@ -207,17 +416,63 @@ export async function waitForCommand(page: Page, commandName: string, timeout = 
 }
 
 /**
- * Auto-confirm all native dialog prompts (confirm/ask).
+ * Auto-confirm all themed in-app dialogs (gn-confirm-dialog / gn-merge-confirm-dialog).
+ * Executes immediately on the current document and registers via addInitScript for future reloads.
  */
 export async function autoConfirmDialogs(page: Page): Promise<void> {
-  await injectCommandMock(page, {
-    'plugin:dialog|confirm': true,
-    'plugin:dialog|ask': true,
-    // plugin-dialog 2.x routes confirm() through `message` and resolves true
-    // only when the command returns the OK button label. Without this, every
-    // showConfirm() in the app reads as "declined" under test.
-    'plugin:dialog|message': 'Ok',
+  await page.evaluate(installDialogAutoResponder, true)
+  await page.addInitScript(installDialogAutoResponder, true)
+}
+
+/**
+ * Auto-cancel all themed in-app dialogs (gn-confirm-dialog / gn-merge-confirm-dialog).
+ * Message-mode dialogs without a cancel button still click their confirm button.
+ * Executes immediately on the current document and registers via addInitScript for future reloads.
+ */
+export async function autoCancelDialogs(page: Page): Promise<void> {
+  await page.evaluate(installDialogAutoResponder, false)
+  await page.addInitScript(installDialogAutoResponder, false)
+}
+
+/**
+ * Get all captured in-app dialogs recorded by autoConfirmDialogs / autoCancelDialogs.
+ */
+export async function getCapturedDialogs(page: Page): Promise<CapturedDialog[]> {
+  return page.evaluate(() => {
+    return (window as DialogAutoWindow).__CAPTURED_DIALOGS__ ?? []
   })
+}
+
+/**
+ * Clear all captured in-app dialogs without affecting the auto-responder installation.
+ */
+export async function clearCapturedDialogs(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    ;(window as DialogAutoWindow).__CAPTURED_DIALOGS__ = []
+  })
+}
+
+/**
+ * Wait for a captured in-app dialog matching the optional filter criteria.
+ */
+export async function waitForDialog(page: Page, options?: { tag?: string; title?: string; message?: string; timeout?: number }): Promise<CapturedDialog> {
+  const { tag, title, message, timeout = 5000 } = options ?? {}
+  const handle = await page.waitForFunction(
+    ({ matchTag, matchTitle, matchMessage }) => {
+      const dialogs = (window as DialogAutoWindow).__CAPTURED_DIALOGS__ ?? []
+      return (
+        dialogs.find(d => {
+          if (matchTag && d.tag !== matchTag) return false
+          if (matchTitle && !d.title.includes(matchTitle)) return false
+          if (matchMessage && !d.message.includes(matchMessage)) return false
+          return true
+        }) ?? null
+      )
+    },
+    { matchTag: tag, matchTitle: title, matchMessage: message },
+    { timeout },
+  )
+  return (await handle.jsonValue()) as CapturedDialog
 }
 
 /**
@@ -254,6 +509,8 @@ export async function startCommandCaptureWithMocks(page: Page, overrides: Record
         __INVOKED_COMMANDS__: { command: string; args: unknown }[]
       }
     ).__INVOKED_COMMANDS__ = []
+    // Keep captured dialogs synced with command capture per test
+    ;(window as DialogAutoWindow).__CAPTURED_DIALOGS__ = []
 
     const savedAccounts = new Map<string, Record<string, unknown>>()
 
@@ -273,19 +530,6 @@ export async function startCommandCaptureWithMocks(page: Page, overrides: Record
           return { ...config, accounts: [...accounts, ...savedAccounts.values()] }
         }
         return config
-      }
-
-      // plugin-dialog 2.7 implements confirm()/ask() by invoking the `message`
-      // command and comparing the resolved button label. Translate legacy
-      // boolean confirm/ask mocks to the matching label so specs keep working.
-      if (command === 'plugin:dialog|message' && !('plugin:dialog|message' in mocks)) {
-        const buttons = (args as { buttons?: unknown } | undefined)?.buttons
-        const yesNo = buttons === 'YesNo'
-        const legacyKey = yesNo ? 'plugin:dialog|ask' : 'plugin:dialog|confirm'
-        if (legacyKey in mocks) {
-          const affirmative = mocks[legacyKey] !== false
-          return yesNo ? (affirmative ? 'Yes' : 'No') : affirmative ? 'Ok' : 'Cancel'
-        }
       }
 
       if (command in mocks) {

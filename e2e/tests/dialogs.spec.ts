@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { setupOpenRepository, setupTauriMocks } from '../fixtures/tauri-mock'
-import { autoConfirmDialogs, injectCommandError, injectCommandMock, startCommandCaptureWithMocks } from '../fixtures/test-helpers'
+import { autoCancelDialogs, autoConfirmDialogs, injectCommandError, injectCommandMock, startCommandCaptureWithMocks, waitForDialog } from '../fixtures/test-helpers'
 import { AppPage } from '../pages/app.page'
 import { DialogsPage, SettingsDialogPage } from '../pages/dialogs.page'
 
@@ -611,9 +611,7 @@ test.describe('Settings Dialog - Reset to Defaults', () => {
   })
 
   test('cancelling the reset keeps the current settings', async ({ page }) => {
-    // plugin-dialog 2.x routes confirm() through `message`; anything other than
-    // the OK label reads as "declined".
-    await injectCommandMock(page, { 'plugin:dialog|message': 'Cancel' })
+    await autoCancelDialogs(page)
 
     await page.keyboard.press('Meta+,')
     await expect(dialogs.settings.dialog).toBeVisible()
@@ -628,10 +626,7 @@ test.describe('Settings Dialog - Reset to Defaults', () => {
 
     // Wait until the prompt has actually been raised, so the assertions below
     // are not just racing the click.
-    await page.waitForFunction(() => {
-      const commands = (window as unknown as { __INVOKED_COMMANDS__?: { command: string }[] }).__INVOKED_COMMANDS__ || []
-      return commands.some(c => c.command === 'plugin:dialog|message')
-    })
+    await waitForDialog(page)
 
     await expect(dialogs.settings.themeSelect).toHaveValue('light')
     const theme = await page.evaluate(() => (window as unknown as WindowWithSettingsStore).__GITDUDA_STORES__?.settingsStore?.getState?.()?.theme)

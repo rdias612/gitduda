@@ -358,8 +358,8 @@ test.describe('Profile Manager Dialog - Integration Accounts', () => {
 
     await startCommandCaptureWithMocks(page, {
       delete_global_account: null,
-      'plugin:dialog|message': 'Ok',
     })
+    await autoConfirmDialogs(page)
 
     await page.getByRole('button', { name: 'Delete Account' }).click()
     await waitForCommand(page, 'delete_global_account')

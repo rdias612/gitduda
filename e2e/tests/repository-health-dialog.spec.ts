@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { setupOpenRepository } from '../fixtures/tauri-mock'
-import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, openViaCommandPalette, startCommandCapture, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
+import { autoCancelDialogs, autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, openViaCommandPalette, startCommandCapture, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
 
 async function openHealthDialog(page: import('@playwright/test').Page): Promise<void> {
   await openViaCommandPalette(page, 'health')
@@ -493,8 +493,8 @@ test.describe('Repository Health - Extended Tests', () => {
 
     await openHealthDialog(page)
 
-    // Decline: plugin-dialog treats any non-OK label as cancel.
-    await injectCommandMock(page, { 'plugin:dialog|message': 'Cancel' })
+    // Decline the GC confirmation dialog.
+    await autoCancelDialogs(page)
 
     const healthDialog = page.locator('gn-repository-health-dialog')
     const gcButton = healthDialog.locator('.action-btn', { hasText: /Garbage Collection/i }).first()

@@ -10,7 +10,7 @@
 
 import { expect, test, type Page } from '@playwright/test'
 import { defaultMockData, setupChangesRepository, setupOpenRepository, withConflicts } from '../fixtures/tauri-mock'
-import { emitBackendEvent, findCommand, injectCommandError, injectCommandHang, injectCommandMock, openViaCommandPalette, startCommandCapture, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
+import { autoConfirmDialogs, emitBackendEvent, findCommand, injectCommandError, injectCommandHang, injectCommandMock, openViaCommandPalette, startCommandCapture, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
 
 // ============================================================================
 // Helpers
@@ -1431,9 +1431,8 @@ test.describe('remotes added and removed through the Remotes dialog', () => {
     await setupOpenRepository(page)
     await startCommandCaptureWithMocks(page, {
       fetch: null,
-      'plugin:dialog|confirm': true,
-      'plugin:dialog|ask': true,
     })
+    await autoConfirmDialogs(page)
     await statefulRemotes(page, [ORIGIN])
 
     await expect(toolbarFetch(page)).toBeEnabled()

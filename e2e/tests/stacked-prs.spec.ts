@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { initializeRepositoryStore, setupTauriMocks } from '../fixtures/tauri-mock'
-import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
+import { autoConfirmDialogs, findCommand, getCapturedDialogs, injectCommandError, injectCommandMock, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
 
 /**
  * Stacked pull requests: "Sync PRs" on a stack opens or updates one request
@@ -93,8 +93,8 @@ test.describe('Stacked pull requests', () => {
     expect(body11).toContain('[#12](https://github.com/octo/gitduda/pull/12) `feat-b`')
     expect(body11).toContain('`feat-a` ← this one')
 
-    const confirm = await findCommand(page, 'plugin:dialog|message')
-    expect(JSON.stringify(confirm[0].args)).toContain('feat-b: open a pull request into feat-a')
+    const confirm = await getCapturedDialogs(page)
+    expect(confirm[0].message).toContain('feat-b: open a pull request into feat-a')
   })
 
   test('retargets a PR whose base no longer matches the stack', async ({ page }) => {

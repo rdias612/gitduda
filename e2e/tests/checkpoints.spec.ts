@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { setupOpenRepository } from '../fixtures/tauri-mock'
-import { findCommand, injectCommandError, openViaCommandPalette, startCommandCaptureWithMocks, waitForRepositoryChanged } from '../fixtures/test-helpers'
+import { autoConfirmDialogs, findCommand, injectCommandError, openViaCommandPalette, startCommandCaptureWithMocks, waitForRepositoryChanged } from '../fixtures/test-helpers'
 
 /**
  * E2E tests for working-tree checkpoints (roadmap 4.1, issue #607).
@@ -71,8 +71,8 @@ test.describe('Checkpoints', () => {
         restored: checkpoint('1', 'After turn 1'),
         backup: checkpoint('2', 'Before restoring "After turn 1"'),
       },
-      'plugin:dialog|message': 'Ok',
     })
+    await autoConfirmDialogs(page)
     await openViaCommandPalette(page, 'Checkpoints')
 
     // The working tree changed, so the app must refresh the repository.
@@ -89,8 +89,8 @@ test.describe('Checkpoints', () => {
   test('a failed restore is reported', async ({ page }) => {
     await startCommandCaptureWithMocks(page, {
       list_checkpoints: [checkpoint('1', 'After turn 1')],
-      'plugin:dialog|message': 'Ok',
     })
+    await autoConfirmDialogs(page)
     await injectCommandError(page, 'restore_checkpoint', 'Resolve merge conflicts before restoring a checkpoint')
     await openViaCommandPalette(page, 'Checkpoints')
 

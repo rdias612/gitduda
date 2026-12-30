@@ -8,8 +8,8 @@
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
-import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { Worktree } from '../../../services/git.service.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import '../gn-worktree-dialog.ts'
 import type { GnWorktreeDialog } from '../gn-worktree-dialog.ts'
 

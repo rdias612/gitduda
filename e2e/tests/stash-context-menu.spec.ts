@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { setupOpenRepository } from '../fixtures/tauri-mock'
-import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, startCommandCaptureWithMocks, waitForRepositoryChanged } from '../fixtures/test-helpers'
+import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, startCommandCapture, startCommandCaptureWithMocks, waitForRepositoryChanged } from '../fixtures/test-helpers'
 import { LeftPanelPage } from '../pages/panels.page'
 
 test.describe('Stash List Context Menu', () => {
@@ -17,10 +17,8 @@ test.describe('Stash List Context Menu', () => {
       ],
     })
 
-    await startCommandCaptureWithMocks(page, {
-      'plugin:dialog|confirm': true,
-      'plugin:dialog|ask': true,
-    })
+    await startCommandCapture(page)
+    await autoConfirmDialogs(page)
   })
 
   test('should display stash items', async () => {
@@ -186,10 +184,7 @@ test.describe('Stash Context Menu - Event Propagation', () => {
       stashes: [{ index: 0, message: 'WIP on main: abc123 first stash', oid: 'stash1' }],
     })
 
-    await injectCommandMock(page, {
-      'plugin:dialog|confirm': true,
-      'plugin:dialog|ask': true,
-    })
+    await autoConfirmDialogs(page)
   })
 
   test('should dispatch repository-changed event after stash apply', async ({ page }) => {
@@ -290,10 +285,7 @@ test.describe('Stash Context Menu - Error Handling', () => {
   })
 
   test('should show error toast when drop_stash fails', async ({ page }) => {
-    await injectCommandMock(page, {
-      'plugin:dialog|confirm': true,
-      'plugin:dialog|ask': true,
-    })
+    await autoConfirmDialogs(page)
 
     await injectCommandError(page, 'drop_stash', 'Drop failed: stash not found')
 
@@ -327,10 +319,8 @@ test.describe('Stash Context Menu - Error Handling', () => {
   })
 
   test('should verify drop triggers get_stashes refresh on success', async ({ page }) => {
-    await startCommandCaptureWithMocks(page, {
-      'plugin:dialog|confirm': true,
-      'plugin:dialog|ask': true,
-    })
+    await startCommandCapture(page)
+    await autoConfirmDialogs(page)
 
     await leftPanel.expandStashes()
     const stash = leftPanel.getStash(0)
@@ -403,10 +393,8 @@ test.describe('Stash Context Menu - Extended Tests', () => {
       ],
     })
 
-    await startCommandCaptureWithMocks(page, {
-      'plugin:dialog|confirm': true,
-      'plugin:dialog|ask': true,
-    })
+    await startCommandCapture(page)
+    await autoConfirmDialogs(page)
 
     await leftPanel.expandStashes()
 
@@ -446,10 +434,8 @@ test.describe('Stash Contents Preview', () => {
       ],
     })
 
-    await startCommandCaptureWithMocks(page, {
-      'plugin:dialog|confirm': true,
-      'plugin:dialog|ask': true,
-    })
+    await startCommandCapture(page)
+    await autoConfirmDialogs(page)
   })
 
   test('clicking a stash reveals its file list', async ({ page }) => {

@@ -10,12 +10,12 @@
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
-import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import { SYSTEM_CLI_LOGIN_EVENT, type SystemCliLoginEvent, type SystemCliProviderStatus, type SystemGitCredentialEntry, type SystemGitCredentialOverview } from '../../../services/system-accounts.service.ts'
 import { repositoryStore } from '../../../stores/repository.store.ts'
 import { settingsStore } from '../../../stores/settings.store.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
 import { unifiedProfileStore } from '../../../stores/unified-profile.store.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { GnSystemAccountsDialog, ImportToProfilesDetail } from '../gn-system-accounts-dialog.ts'
 import '../gn-system-accounts-dialog.ts'
 

@@ -1,7 +1,7 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, waitUntil } from '@open-wc/testing'
-import { installAutoConfirmDialogs } from '../test-utils/confirm-dialog.ts'
 import type { AppShell } from '../app-shell.ts'
+import { installAutoConfirmDialogs } from '../test-utils/confirm-dialog.ts'
 import '../app-shell.ts'
 import { searchIndexService } from '../services/search-index.service.ts'
 import { ensureDialogLoaded } from '../stores/dialog-loaders.ts'

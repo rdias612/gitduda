@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { setupOpenRepository } from '../fixtures/tauri-mock'
-import { findCommand, injectCommandError, openViaCommandPalette, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
+import { autoConfirmDialogs, findCommand, injectCommandError, openViaCommandPalette, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
 
 /**
  * E2E tests for squash- and rebase-merged branch detection in the Branch
@@ -57,8 +57,8 @@ test.describe('Branch Cleanup - squash/rebase-merged detection', () => {
       get_remotes: [],
       delete_branch: null,
       prune_remote_tracking_branches: { success: true, branchesPruned: [] },
-      'plugin:dialog|message': 'Ok',
     })
+    await autoConfirmDialogs(page)
   })
 
   test('lists squash- and rebase-merged branches as Safe with how they merged', async ({ page }) => {

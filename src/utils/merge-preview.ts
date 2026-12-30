@@ -61,9 +61,7 @@ export function describeMergePreview(preview: MergePreview, sourceLabel: string,
       outcomeSummary = squash ? msg('Already up to date — this squash merge would do nothing.') : msg('Already up to date — this merge would do nothing.')
       break
     case 'fastForward':
-      outcomeSummary = squash
-        ? msg('Changes will be squashed and staged for a single commit — no conflicts predicted.')
-        : msg('This will fast-forward — no merge commit, no conflicts.')
+      outcomeSummary = squash ? msg('Changes will be squashed and staged for a single commit — no conflicts predicted.') : msg('This will fast-forward — no merge commit, no conflicts.')
       break
     case 'unborn':
       if (squash) {
@@ -75,9 +73,7 @@ export function describeMergePreview(preview: MergePreview, sourceLabel: string,
       break
     case 'normal':
       if (preview.conflictCount === 0) {
-        outcomeSummary = squash
-          ? msg('Changes will be squashed and staged for a single commit. No conflicts predicted.')
-          : msg('This will create a merge commit. No conflicts predicted.')
+        outcomeSummary = squash ? msg('Changes will be squashed and staged for a single commit. No conflicts predicted.') : msg('This will create a merge commit. No conflicts predicted.')
       } else {
         hasConflicts = true
         severity = 'error'

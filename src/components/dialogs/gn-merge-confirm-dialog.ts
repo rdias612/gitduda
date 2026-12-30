@@ -361,8 +361,7 @@ export class GnMergeConfirmDialog extends LitElement {
                           `
                         : nothing
                     }
-                    ${description.remainingText ? html`<span class="conflict-more">${description.remainingText}</span>` : nothing}
-                    ${description.conflictActionHint ? html`<span>${description.conflictActionHint}</span>` : nothing}
+                    ${description.remainingText ? html`<span class="conflict-more">${description.remainingText}</span>` : nothing} ${description.conflictActionHint ? html`<span>${description.conflictActionHint}</span>` : nothing}
                   </div>
                 </div>
               `

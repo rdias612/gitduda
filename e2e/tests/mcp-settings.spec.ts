@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { setupOpenRepository } from '../fixtures/tauri-mock'
-import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, startCommandCaptureWithMocks } from '../fixtures/test-helpers'
+import { autoCancelDialogs, autoConfirmDialogs, findCommand, getCapturedDialogs, injectCommandError, startCommandCaptureWithMocks, waitForDialog } from '../fixtures/test-helpers'
 import { SettingsDialogPage } from '../pages/dialogs.page'
 
 /**
@@ -250,8 +250,9 @@ test.describe('Settings Dialog — MCP Server', () => {
     await expect.poll(async () => (await findCommand(page, 'regenerate_mcp_token')).length).toBe(1)
 
     // The confirmation must say what breaks
-    const confirms = await findCommand(page, 'plugin:dialog|message')
-    expect(JSON.stringify(confirms[confirms.length - 1].args)).toContain('stop working')
+    const confirms = await getCapturedDialogs(page)
+    expect(confirms.length).toBeGreaterThan(0)
+    expect(JSON.stringify(confirms[confirms.length - 1])).toContain('stop working')
 
     await expect(page.locator('gn-toast-container .toast.success')).toContainText('regenerated')
 
@@ -264,12 +265,11 @@ test.describe('Settings Dialog — MCP Server', () => {
   test('does not regenerate the token when the confirmation is declined', async ({ page }) => {
     await startCommandCaptureWithMocks(page, mcpMocks())
     await openSettings(page)
-    // plugin-dialog resolves confirm() to false for anything but the OK label
-    await injectCommandMock(page, { 'plugin:dialog|message': 'Cancel' })
+    await autoCancelDialogs(page)
 
     await page.locator('gn-settings-dialog button.mcp-token-regenerate').click()
 
-    await expect.poll(async () => (await findCommand(page, 'plugin:dialog|message')).length).toBeGreaterThan(0)
+    await waitForDialog(page)
     expect(await findCommand(page, 'regenerate_mcp_token')).toHaveLength(0)
 
     await page.locator('gn-settings-dialog button.mcp-token-reveal').click()

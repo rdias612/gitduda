@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { setupOpenRepository } from '../fixtures/tauri-mock'
-import { findCommand, injectCommandError, openAppDialog, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
+import { autoConfirmDialogs, findCommand, injectCommandError, openAppDialog, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
 import { RightPanelPage } from '../pages/panels.page'
 
 /**
@@ -636,8 +636,8 @@ test.describe('File History - Restore this version', () => {
         isBinary: false,
         size: 8,
       },
-      'plugin:dialog|message': 'Ok',
     })
+    await autoConfirmDialogs(page)
     await showFileHistory(page)
   })
 

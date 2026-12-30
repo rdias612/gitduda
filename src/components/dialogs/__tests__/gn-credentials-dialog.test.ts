@@ -7,8 +7,8 @@
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
-import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { CredentialHelper, CredentialTestResult } from '../../../services/git.service.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { Remote } from '../../../types/git.types.ts'
 // Import the component AFTER setting up the mock
 import '../gn-credentials-dialog.ts'

@@ -1,7 +1,7 @@
 // ── Imports (after the Tauri mock) ─────────────────────────────────────────
 import { expect } from '@open-wc/testing'
-import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../test-utils/confirm-dialog.ts'
 import type { AppShell } from '../app-shell.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../test-utils/confirm-dialog.ts'
 import '../app-shell.ts'
 import { dialogs } from '../stores/dialog.store.ts'
 import { repositoryStore, uiStore } from '../stores/index.ts'

@@ -8,8 +8,8 @@
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
-import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import { LitElement } from 'lit'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import '../gn-repo-auth-dialog.ts'
 import '../gn-ssh-dialog.ts'
 import type { SshConfig, SshKey, SshKeyUsage } from '../../../services/git.service.ts'

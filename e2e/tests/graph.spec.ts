@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { setupOpenRepository } from '../fixtures/tauri-mock'
-import { findCommand, injectCommandError, injectCommandMock, startCommandCapture, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
+import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, startCommandCapture, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
 import { AppPage } from '../pages/app.page'
 import { GraphPanelPage, RightPanelPage } from '../pages/panels.page'
 
@@ -1142,9 +1142,9 @@ test.describe('Graph multi-selection actions', () => {
       get_commit_total: 3,
       get_refs_by_commit: {},
       cherry_pick: HISTORY[0],
-      'plugin:dialog|message': 'Ok',
       ...extraMocks,
     })
+    await autoConfirmDialogs(page)
     const handle = await getGraphCanvasHandle(page)
     await page.evaluate(el => {
       ;(el as HTMLElement & { refresh(): void }).refresh()

@@ -1,10 +1,10 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect } from '@open-wc/testing'
-import { answerMergeConfirmDialog, installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../test-utils/confirm-dialog.ts'
 import type { AppShell } from '../app-shell.ts'
 import type { OpenRepository } from '../stores/index.ts'
 import { repositoryStore } from '../stores/repository.store.ts'
 import { uiStore } from '../stores/ui.store.ts'
+import { answerMergeConfirmDialog, installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../test-utils/confirm-dialog.ts'
 import { answerTagDeleteDialog } from '../test-utils/tag-delete-dialog.ts'
 import type { Repository } from '../types/git.types.ts'
 // Import the real component

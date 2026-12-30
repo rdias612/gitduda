@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { setupOpenRepository } from '../fixtures/tauri-mock'
-import { findCommand, injectCommandError, injectCommandMock, openViaCommandPalette, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
+import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, openViaCommandPalette, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
 
 async function openRemoteDialog(page: import('@playwright/test').Page): Promise<void> {
   await openViaCommandPalette(page, 'remotes')
@@ -20,9 +20,8 @@ test.describe('Remote Dialog - List View', () => {
       remove_remote: { success: true },
       rename_remote: { success: true },
       set_remote_url: { success: true },
-      'plugin:dialog|confirm': true,
-      'plugin:dialog|ask': true,
     })
+    await autoConfirmDialogs(page)
   })
 
   test('should open remote dialog from command palette', async ({ page }) => {
@@ -168,9 +167,8 @@ test.describe('Remote Dialog - Delete Remote', () => {
         { name: 'upstream', url: 'https://github.com/original/repo.git', pushUrl: null },
       ],
       remove_remote: { success: true },
-      'plugin:dialog|confirm': true,
-      'plugin:dialog|ask': true,
     })
+    await autoConfirmDialogs(page)
   })
 
   test('clicking Delete should trigger remove_remote command', async ({ page }) => {
@@ -295,9 +293,8 @@ test.describe('Remote Dialog - Add Remote E2E', () => {
         { name: 'upstream', url: 'https://github.com/original/repo.git', pushUrl: null },
       ],
       remove_remote: { success: true },
-      'plugin:dialog|confirm': true,
-      'plugin:dialog|ask': true,
     })
+    await autoConfirmDialogs(page)
 
     await openRemoteDialog(page)
 
@@ -421,9 +418,8 @@ test.describe('Remote Dialog Error Scenarios', () => {
         { name: 'origin', url: 'https://github.com/user/repo.git', pushUrl: null },
         { name: 'upstream', url: 'https://github.com/original/repo.git', pushUrl: null },
       ],
-      'plugin:dialog|confirm': true,
-      'plugin:dialog|ask': true,
     })
+    await autoConfirmDialogs(page)
 
     await injectCommandError(page, 'remove_remote', 'Failed to remove remote: remote is in use')
 

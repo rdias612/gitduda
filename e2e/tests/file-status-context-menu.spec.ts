@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { setupChangesRepository } from '../fixtures/tauri-mock'
-import { findCommand, getCapturedCommands, injectCommandError, injectCommandMock, startCommandCapture, startCommandCaptureWithMocks } from '../fixtures/test-helpers'
+import { autoConfirmDialogs, findCommand, getCapturedCommands, injectCommandError, startCommandCapture, startCommandCaptureWithMocks } from '../fixtures/test-helpers'
 import { RightPanelPage } from '../pages/panels.page'
 
 test.describe('File Status Context Menu', () => {
@@ -21,7 +21,7 @@ test.describe('File Status Context Menu', () => {
     })
 
     await startCommandCapture(page)
-    await injectCommandMock(page, { 'plugin:dialog|confirm': true, 'plugin:dialog|ask': true })
+    await autoConfirmDialogs(page)
   })
 
   test('should display unstaged files', async () => {
@@ -196,10 +196,8 @@ test.describe('File Status Context Menu - Command Execution', () => {
       },
     })
 
-    await startCommandCaptureWithMocks(page, {
-      'plugin:dialog|confirm': true,
-      'plugin:dialog|ask': true,
-    })
+    await startCommandCapture(page)
+    await autoConfirmDialogs(page)
   })
 
   test('should invoke stage_files and reload status after staging', async ({ page }) => {
@@ -399,10 +397,8 @@ test.describe('File Status Context Menu - Extended Tests', () => {
       },
     })
 
-    await startCommandCaptureWithMocks(page, {
-      'plugin:dialog|confirm': true,
-      'plugin:dialog|ask': true,
-    })
+    await startCommandCapture(page)
+    await autoConfirmDialogs(page)
   })
 
   test('staging a file via context menu moves it from unstaged to staged list', async ({ page }) => {
@@ -534,8 +530,8 @@ test.describe('File Status Context Menu - History and Blame', () => {
     await startCommandCaptureWithMocks(page, {
       get_file_history: HISTORY_ENTRIES,
       get_file_blame: BLAME_DATA,
-      'plugin:dialog|confirm': true,
     })
+    await autoConfirmDialogs(page)
   })
 
   test('File history on a tracked file opens the file history panel', async ({ page }) => {

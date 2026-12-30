@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { defaultMockData, setupOpenRepository } from '../fixtures/tauri-mock'
-import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, startCommandCapture, startCommandCaptureWithMocks } from '../fixtures/test-helpers'
+import { autoCancelDialogs, autoConfirmDialogs, findCommand, getCapturedDialogs, injectCommandError, injectCommandMock, startCommandCapture, startCommandCaptureWithMocks, waitForDialog } from '../fixtures/test-helpers'
 
 /**
  * Helper to find and right-click on a commit in the graph.
@@ -391,12 +391,12 @@ test.describe('Operation Banner', () => {
     })
     await startCommandCapture(page)
 
-    // Decline: plugin-dialog treats any non-OK label as "cancel".
-    await injectCommandMock(page, { 'plugin:dialog|message': 'Cancel' })
+    await autoCancelDialogs(page)
 
     const abortBtn = page.locator('.operation-abort-btn')
     await expect(abortBtn).toBeEnabled()
     await abortBtn.click()
+    await waitForDialog(page)
 
     await expect(page.locator('.operation-banner')).toBeVisible()
     expect(await findCommand(page, 'abort_cherry_pick')).toHaveLength(0)
@@ -498,9 +498,9 @@ test.describe('Operation Banner', () => {
     })
     await startCommandCapture(page)
 
-    // Decline: plugin-dialog treats any non-OK label as "cancel".
-    await injectCommandMock(page, { 'plugin:dialog|message': 'Cancel' })
+    await autoCancelDialogs(page)
     await page.locator('.operation-skip-btn').click()
+    await waitForDialog(page)
     await expect(page.locator('.operation-banner')).toBeVisible()
     expect(await findCommand(page, 'skip_cherry_pick')).toHaveLength(0)
 
@@ -511,10 +511,10 @@ test.describe('Operation Banner', () => {
     expect(await findCommand(page, 'skip_cherry_pick')).toHaveLength(1)
 
     // The prompt itself reads as prose too, not as the raw state token.
-    const prompts = await findCommand(page, 'plugin:dialog|message')
+    const prompts = await getCapturedDialogs(page)
     expect(prompts.length).toBeGreaterThan(0)
-    expect(JSON.stringify(prompts[0].args)).toContain('cherry-pick')
-    expect(JSON.stringify(prompts[0].args)).not.toContain('cherrypick')
+    expect(JSON.stringify(prompts[0])).toContain('cherry-pick')
+    expect(JSON.stringify(prompts[0])).not.toContain('cherrypick')
   })
 
   test('should show Resolve Conflicts button for cherry-pick state', async ({ page }) => {

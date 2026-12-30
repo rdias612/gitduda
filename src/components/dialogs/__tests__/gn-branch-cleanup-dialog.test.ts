@@ -1,9 +1,9 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html, waitUntil } from '@open-wc/testing'
-import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import * as pullRequestService from '../../../services/pull-request.service.ts'
 import { settingsStore } from '../../../stores/settings.store.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { CleanupCandidate } from '../../../types/git.types.ts'
 // Import the actual component — registers <gn-branch-cleanup-dialog>
 import '../gn-branch-cleanup-dialog.ts'

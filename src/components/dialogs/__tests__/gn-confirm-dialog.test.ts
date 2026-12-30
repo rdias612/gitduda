@@ -16,7 +16,7 @@ function pressEscape(): void {
       key: 'Escape',
       bubbles: true,
       cancelable: true,
-    })
+    }),
   )
 }
 

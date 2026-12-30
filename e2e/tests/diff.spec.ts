@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { setupChangesRepository, withModifiedFiles } from '../fixtures/tauri-mock'
-import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, startCommandCapture, waitForCommand } from '../fixtures/test-helpers'
+import { autoConfirmDialogs, findCommand, getCapturedDialogs, injectCommandError, injectCommandMock, startCommandCapture, waitForCommand } from '../fixtures/test-helpers'
 import { SettingsDialogPage } from '../pages/dialogs.page'
 import { GraphPanelPage, RightPanelPage } from '../pages/panels.page'
 
@@ -738,11 +738,10 @@ test.describe('Diff View - Discard Block', () => {
     expect(discardCalls).toHaveLength(1)
     expect((discardCalls[0].args as { patch: string }).patch).toBe(BLOCK3_PATCH)
 
-    const dialogCalls = await findCommand(page, 'plugin:dialog|message')
+    const dialogCalls = await getCapturedDialogs(page)
     expect(dialogCalls).toHaveLength(1)
-    const dialogArgs = dialogCalls[0].args as { title: string; message: string }
-    expect(dialogArgs.title).toBe('Discard Block')
-    expect(dialogArgs.message).toBe(EXPECTED_BLOCK3_MESSAGE)
+    expect(dialogCalls[0].title).toBe('Discard Block')
+    expect(dialogCalls[0].message).toBe(EXPECTED_BLOCK3_MESSAGE)
   })
 
   test('keeps Discard hunk on a context line and hides Discard block there', async ({ page }) => {
@@ -763,11 +762,10 @@ test.describe('Diff View - Discard Block', () => {
     await page.locator('gn-diff-view .context-menu-item', { hasText: 'Discard hunk' }).click()
     await waitForCommand(page, 'discard_hunk')
 
-    const dialogCalls = await findCommand(page, 'plugin:dialog|message')
+    const dialogCalls = await getCapturedDialogs(page)
     expect(dialogCalls).toHaveLength(1)
-    const dialogArgs = dialogCalls[0].args as { title: string; message: string }
-    expect(dialogArgs.title).toBe('Discard Hunk')
-    expect(dialogArgs.message).toBe(EXPECTED_HUNK_MESSAGE)
+    expect(dialogCalls[0].title).toBe('Discard Hunk')
+    expect(dialogCalls[0].message).toBe(EXPECTED_HUNK_MESSAGE)
 
     const discardCalls = await findCommand(page, 'discard_hunk')
     expect(discardCalls).toHaveLength(1)
@@ -793,11 +791,10 @@ test.describe('Diff View - Discard Block', () => {
     expect(discardCalls).toHaveLength(1)
     expect((discardCalls[0].args as { patch: string }).patch).toBe(BLOCK3_PATCH)
 
-    const dialogCalls = await findCommand(page, 'plugin:dialog|message')
+    const dialogCalls = await getCapturedDialogs(page)
     expect(dialogCalls).toHaveLength(1)
-    const dialogArgs = dialogCalls[0].args as { title: string; message: string }
-    expect(dialogArgs.title).toBe('Discard Block')
-    expect(dialogArgs.message).toBe(EXPECTED_BLOCK3_MESSAGE)
+    expect(dialogCalls[0].title).toBe('Discard Block')
+    expect(dialogCalls[0].message).toBe(EXPECTED_BLOCK3_MESSAGE)
   })
 
   test('highlights the hunk and the block while the context menu is open', async ({ page }) => {

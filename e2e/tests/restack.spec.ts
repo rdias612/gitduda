@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { setupOpenRepository } from '../fixtures/tauri-mock'
-import { autoConfirmDialogs, findCommand, injectCommandError, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
+import { autoConfirmDialogs, findCommand, getCapturedDialogs, injectCommandError, startCommandCaptureWithMocks, waitForCommand } from '../fixtures/test-helpers'
 
 const branch = (name: string, isHead = false) => ({
   name,
@@ -75,8 +75,8 @@ test.describe('Restack a stack', () => {
     await waitForCommand(page, 'restack')
     expect((await findCommand(page, 'preview_restack'))[0].args).toMatchObject({ base: 'main' })
     expect((await findCommand(page, 'restack'))[0].args).toMatchObject({ base: 'main' })
-    const confirm = await findCommand(page, 'plugin:dialog|message')
-    expect(JSON.stringify(confirm[0].args)).toContain('feat-b → onto feat-a')
+    const confirm = await getCapturedDialogs(page)
+    expect(confirm[0].message).toContain('feat-b → onto feat-a')
     await expect(page.locator('.toast', { hasText: 'Restacked 2 branches on main' })).toBeVisible()
     await expect(page.locator('gn-branch-list .stack-badge')).toHaveCount(0)
     await expect(restackBtn).toHaveCount(0)
@@ -106,8 +106,8 @@ test.describe('Restack a stack', () => {
     await startCommandCaptureWithMocks(page, { get_stacks: BEHIND, preview_restack: plan, restack: plan })
     await page.locator('gn-branch-list .restack-btn').click()
     await waitForCommand(page, 'restack')
-    const confirm = await findCommand(page, 'plugin:dialog|message')
-    expect(JSON.stringify(confirm[0].args)).toContain('feat-a is already merged into main')
+    const confirm = await getCapturedDialogs(page)
+    expect(confirm[0].message).toContain('feat-a is already merged into main')
     await expect(page.locator('.toast', { hasText: 'Restacked 1 branch on main' })).toBeVisible()
   })
 

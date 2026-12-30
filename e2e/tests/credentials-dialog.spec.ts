@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { setupOpenRepository } from '../fixtures/tauri-mock'
-import { findCommand, injectCommandError, injectCommandMock, openViaCommandPalette, startCommandCaptureWithMocks } from '../fixtures/test-helpers'
+import { autoConfirmDialogs, findCommand, injectCommandError, injectCommandMock, openViaCommandPalette, startCommandCaptureWithMocks } from '../fixtures/test-helpers'
 
 /**
  * E2E tests for the Credential Management dialog (gn-credentials-dialog).
@@ -14,6 +14,7 @@ import { findCommand, injectCommandError, injectCommandMock, openViaCommandPalet
  * happens" loop instead of silently passing.
  */
 async function mockCredentialHelpers(page: import('@playwright/test').Page, helper: { name: string; command: string; scope: string; configScope: string; urlPattern: string | null }): Promise<void> {
+  await autoConfirmDialogs(page)
   await page.evaluate(initialHelper => {
     const win = window as unknown as {
       __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> }
@@ -41,9 +42,6 @@ async function mockCredentialHelpers(page: import('@playwright/test').Page, help
           }
           return null
         }
-        // showConfirm() resolves true only for the OK button label.
-        case 'plugin:dialog|message':
-          return 'Ok'
         default:
           return originalInvoke(command, args)
       }
@@ -209,8 +207,8 @@ test.describe('Credentials Dialog - testing a remote', () => {
         message: 'Credentials found for git.internal.test',
       },
       erase_credentials: null,
-      'plugin:dialog|message': 'Ok',
     })
+    await autoConfirmDialogs(page)
     await openTestTab(page)
 
     const result = page.locator('gn-credentials-dialog .test-result')
