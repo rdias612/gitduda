@@ -277,6 +277,7 @@ pub async fn check_ado_connection(
     debug!("Response status: {}", response.status());
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         let error_msg = if body.is_empty() {
@@ -949,6 +950,7 @@ pub async fn get_ado_pr_comments(
         })?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -1003,6 +1005,7 @@ pub async fn add_ado_pr_comment(
         })?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -1203,6 +1206,7 @@ pub async fn query_ado_work_items(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to query work items: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         // Azure DevOps caps a flat WIQL result at 20000 work items (VS402337).
@@ -1437,6 +1441,7 @@ async fn resolve_ado_repository_id(
         })?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(map_repository_lookup_error(
@@ -1806,6 +1811,7 @@ pub async fn list_ado_repositories(
         })?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         error!("Azure DevOps API error: status={}", status);
@@ -1925,6 +1931,7 @@ pub async fn check_ado_user_exists(
             })?;
 
         if !response.status().is_success() {
+            provider_http::note_rate_limit(&response);
             return Ok(ProviderUserStatus {
                 status: "unknown".to_string(),
                 matched_name: None,

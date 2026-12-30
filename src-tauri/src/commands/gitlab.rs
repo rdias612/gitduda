@@ -302,6 +302,7 @@ pub async fn check_gitlab_connection(
     };
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         return Ok(GitLabConnectionStatus {
             connected: false,
             user: None,
@@ -471,6 +472,7 @@ pub async fn list_gitlab_merge_requests(
     let response = gitlab_get(&url, &token).await?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -550,6 +552,7 @@ pub async fn get_gitlab_merge_request(
     let response = gitlab_get(&url, &token).await?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -647,6 +650,7 @@ pub async fn create_gitlab_merge_request(
     let response = gitlab_post(&url, &token, &body).await?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -793,6 +797,7 @@ pub async fn get_gitlab_mr_comments(
     let response = gitlab_get(&url, &token).await?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -875,6 +880,7 @@ pub async fn list_gitlab_issues(
     let response = gitlab_get(&url, &token).await?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -973,6 +979,7 @@ pub async fn create_gitlab_issue(
     let response = gitlab_post(&url, &token, &body).await?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -1069,6 +1076,7 @@ pub async fn list_gitlab_pipelines(
     let response = gitlab_get(&url, &token).await?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -1130,6 +1138,7 @@ pub async fn get_gitlab_labels(
     let response = gitlab_get(&url, &token).await?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         // Only a missing project means "no labels"; a bad token or server error
         // must surface, not silently render an empty labels dropdown.
         if response.status() == reqwest::StatusCode::NOT_FOUND {
@@ -1262,6 +1271,7 @@ pub async fn list_gitlab_projects(
     let response = gitlab_get(&url, &token).await?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(map_project_list_error(status, &body));
@@ -1369,6 +1379,7 @@ pub async fn check_gitlab_user_exists(
         let response = gitlab_get(&url, &token).await?;
 
         if !response.status().is_success() {
+            provider_http::note_rate_limit(&response);
             return Ok(ProviderUserStatus {
                 status: "unknown".to_string(),
                 matched_name: None,
@@ -1461,6 +1472,7 @@ pub async fn update_gitlab_merge_request(
             .map_err(|e| GitdudaError::OperationFailed(format!("Request failed: {}", e)))?;
     }
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(

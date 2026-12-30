@@ -344,6 +344,7 @@ pub async fn check_github_connection(token: Option<String>) -> Result<GitHubConn
         })?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let error_body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -655,6 +656,7 @@ pub async fn list_github_repositories(
     })?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(map_repository_list_error(status, &body));
@@ -703,6 +705,7 @@ pub async fn list_pull_requests(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to fetch PRs: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -805,6 +808,7 @@ pub async fn get_pull_request(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to fetch PR: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -980,6 +984,7 @@ pub async fn create_pull_request(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to create PR: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -1074,6 +1079,7 @@ pub async fn get_pull_request_reviews(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to fetch reviews: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -1250,6 +1256,7 @@ pub async fn get_github_pr_comments(
         })?;
 
     if !issue_response.status().is_success() {
+        provider_http::note_rate_limit(&issue_response);
         let status = issue_response.status();
         let body = issue_response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -1279,6 +1286,7 @@ pub async fn get_github_pr_comments(
         })?;
 
     if !review_response.status().is_success() {
+        provider_http::note_rate_limit(&review_response);
         let status = review_response.status();
         let body = review_response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -1340,6 +1348,7 @@ pub async fn add_github_pr_comment(
                 })?;
 
             if !pr_resp.status().is_success() {
+                provider_http::note_rate_limit(&pr_resp);
                 let status = pr_resp.status();
                 let err_body = pr_resp.text().await.unwrap_or_default();
                 return Err(GitdudaError::OperationFailed(format!(
@@ -1396,6 +1405,7 @@ pub async fn add_github_pr_comment(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to post PR comment: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let err_body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -1520,6 +1530,7 @@ pub async fn get_check_runs(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to fetch check runs: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -1591,6 +1602,7 @@ pub async fn get_commit_status(
         })?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -1757,6 +1769,7 @@ pub async fn list_issues(
             .map_err(|e| GitdudaError::OperationFailed(format!("Failed to fetch issues: {}", e)))?;
 
         if !response.status().is_success() {
+            provider_http::note_rate_limit(&response);
             let status = response.status();
             let body = response.text().await.unwrap_or_default();
             return Err(GitdudaError::OperationFailed(format!(
@@ -1858,6 +1871,7 @@ pub async fn get_issue(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to fetch issue: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -1989,6 +2003,7 @@ pub async fn create_issue(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to create issue: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -2108,6 +2123,7 @@ pub async fn update_issue_state(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to update issue: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -2224,6 +2240,7 @@ pub async fn get_issue_comments(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to fetch comments: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -2307,6 +2324,7 @@ pub async fn add_issue_comment(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to add comment: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -2400,6 +2418,7 @@ pub async fn get_repo_labels(
             .map_err(|e| GitdudaError::OperationFailed(format!("Failed to fetch labels: {}", e)))?;
 
         if !response.status().is_success() {
+            provider_http::note_rate_limit(&response);
             let status = response.status();
             let body = response.text().await.unwrap_or_default();
             return Err(GitdudaError::OperationFailed(format!(
@@ -2513,6 +2532,7 @@ pub async fn list_releases(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to fetch releases: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -2599,6 +2619,7 @@ pub async fn get_release_by_tag(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to fetch release: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -2683,6 +2704,7 @@ pub async fn get_latest_release(
         })?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -2793,6 +2815,7 @@ pub async fn create_release(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to create release: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -2876,6 +2899,7 @@ pub async fn delete_release(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to delete release: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -2969,6 +2993,7 @@ pub async fn check_github_user_exists(
                     matched_name: None,
                 });
             }
+            provider_http::note_rate_limit(&response);
             if response.status().is_success() {
                 let user: ApiSimpleUser = response.json().await.map_err(|e| {
                     GitdudaError::OperationFailed(format!("Failed to parse GitHub user: {}", e))
@@ -3000,6 +3025,7 @@ pub async fn check_github_user_exists(
                     GitdudaError::OperationFailed(format!("Failed to check GitHub user: {}", e))
                 })?;
 
+            provider_http::note_rate_limit(&response);
             if response.status().is_success() {
                 if let Ok(user) = response.json::<ApiSimpleUser>().await {
                     return Ok(ProviderUserStatus {
@@ -3035,6 +3061,7 @@ pub async fn check_github_user_exists(
             })?;
 
         if !response.status().is_success() {
+            provider_http::note_rate_limit(&response);
             return Ok(ProviderUserStatus {
                 status: "unknown".to_string(),
                 matched_name: None,
@@ -3108,6 +3135,7 @@ pub async fn update_pull_request(
         .await
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to update PR: {}", e)))?;
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -3997,6 +4025,7 @@ pub async fn configure_github_app(
         .map_err(|e| GitdudaError::OperationFailed(format!("Connection test failed: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         return Err(GitdudaError::OperationFailed(
             "Installation token verification failed".to_string(),
         ));
@@ -4261,6 +4290,7 @@ pub async fn list_github_ssh_keys(token: Option<String>) -> Result<Vec<GitHubSsh
         })?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let error_body = response.text().await.unwrap_or_default();
         return Err(map_github_ssh_key_http_error(
@@ -4304,6 +4334,7 @@ pub async fn create_github_ssh_key(
         })?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let error_body = response.text().await.unwrap_or_default();
         return Err(map_github_ssh_key_http_error(

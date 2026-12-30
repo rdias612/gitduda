@@ -269,6 +269,7 @@ pub async fn test_jira_connection(
         })?;
 
     if !response.status().is_success() {
+        crate::services::provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -344,6 +345,7 @@ pub async fn get_jira_issues(
         })?;
 
     if !response.status().is_success() {
+        crate::services::provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -445,6 +447,7 @@ pub async fn get_jira_issue(path: String, issue_key: String) -> Result<JiraIssue
         })?;
 
     if !response.status().is_success() {
+        crate::services::provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -535,6 +538,7 @@ pub async fn get_jira_transitions(path: String, issue_key: String) -> Result<Vec
         })?;
 
     if !response.status().is_success() {
+        crate::services::provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -621,6 +625,7 @@ pub async fn transition_jira_issue(
 
     // JIRA returns 204 No Content on successful transition
     if !response.status().is_success() {
+        crate::services::provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -667,6 +672,7 @@ pub async fn create_branch_from_jira(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to fetch JIRA issue: {}", e)))?;
 
     if !response.status().is_success() {
+        crate::services::provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(

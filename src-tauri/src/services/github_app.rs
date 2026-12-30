@@ -182,6 +182,7 @@ pub async fn get_installation_token(
         })?;
 
     if !response.status().is_success() {
+        crate::services::provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response
             .text()
@@ -235,6 +236,7 @@ pub async fn list_installations(jwt: &str) -> crate::error::Result<Vec<AppInstal
         })?;
 
     if !response.status().is_success() {
+        crate::services::provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response
             .text()

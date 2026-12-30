@@ -243,6 +243,7 @@ pub async fn check_bitbucket_connection(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to check connection: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         return Ok(BitbucketConnectionStatus {
             connected: false,
             user: None,
@@ -308,6 +309,7 @@ pub async fn check_bitbucket_connection_with_token(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to check connection: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         return Ok(BitbucketConnectionStatus {
             connected: false,
             user: None,
@@ -828,6 +830,7 @@ pub async fn get_bitbucket_pr_comments(
         })?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -876,6 +879,7 @@ pub async fn add_bitbucket_pr_comment(
         })?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(GitdudaError::OperationFailed(format!(
@@ -1075,6 +1079,7 @@ pub async fn list_bitbucket_issues(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to fetch issues: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         // A 404 means the issue tracker is not enabled for this repo — treat as empty.
         // Other failures (401/403/500…) are real errors and must be surfaced, not
         // silently swallowed as "no issues".
@@ -1344,6 +1349,7 @@ pub async fn list_bitbucket_pipelines(
         .map_err(|e| GitdudaError::OperationFailed(format!("Failed to fetch pipelines: {}", e)))?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         // A 404 means Pipelines is not enabled for this repo — treat as empty.
         // Other failures (401/403/500…) are real errors and must be surfaced, not
         // silently swallowed as "no pipelines".
@@ -1597,6 +1603,7 @@ pub async fn list_bitbucket_repositories(
         })?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         return Err(map_repository_list_error(status, &body));
@@ -1741,6 +1748,7 @@ pub async fn check_bitbucket_user_exists(
         })?;
 
     if !response.status().is_success() {
+        provider_http::note_rate_limit(&response);
         return Ok(ProviderUserStatus {
             status: "unknown".to_string(),
             matched_name: None,
