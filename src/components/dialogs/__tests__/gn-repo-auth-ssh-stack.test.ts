@@ -8,6 +8,7 @@
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import { LitElement } from 'lit'
 import '../gn-repo-auth-dialog.ts'
 import '../gn-ssh-dialog.ts'
@@ -92,7 +93,6 @@ const mockSshConfig: SshConfig = {
 
 const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
   if (command === 'plugin:notification|is_permission_granted') return false
-  if (command === 'plugin:dialog|message' || command === 'plugin:dialog|confirm') return 'Ok'
 
   switch (command) {
     case 'get_unified_profiles_config':
@@ -187,6 +187,7 @@ function dispatchEscape(): void {
 }
 
 describe('gn-repo-auth-dialog <-> gn-ssh-dialog stack', () => {
+  let confirmDialogs: AutoConfirmDialogsController
   const initialWorkKey: SshKey = {
     name: 'id_work',
     path: '/home/user/.ssh/id_work',
@@ -198,6 +199,7 @@ describe('gn-repo-auth-dialog <-> gn-ssh-dialog stack', () => {
   }
 
   beforeEach(() => {
+    confirmDialogs = installAutoConfirmDialogs()
     dialogs.reset()
     resetOverlayStack()
     repositoryStore.getState().reset()
@@ -265,6 +267,7 @@ describe('gn-repo-auth-dialog <-> gn-ssh-dialog stack', () => {
   })
 
   afterEach(() => {
+    confirmDialogs.dispose()
     dialogs.reset()
     resetOverlayStack()
   })

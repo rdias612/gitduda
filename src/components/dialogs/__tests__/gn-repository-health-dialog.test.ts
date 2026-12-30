@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
-import { expect, fixture, html } from '@open-wc/testing'
+import { expect, fixture, html, waitUntil } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import '../gn-repository-health-dialog.ts'
 import { clearTransportHistory, recordTransportEvent } from '../../../services/transport-history.service.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
@@ -23,14 +24,11 @@ type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 
 let cbId = 0
 const invokeHistory: Array<{ command: string; args?: unknown }> = []
-/** plugin-dialog's confirm() resolves true only for the OK button label. */
 let confirmResult = true
+let dialogs: AutoConfirmDialogsController
 
 const defaultMockInvoke: MockInvoke = async (command: string) => {
   if (command === 'plugin:notification|is_permission_granted') return false
-  if (command === 'plugin:dialog|message' || command === 'plugin:dialog|confirm' || command === 'plugin:dialog|ask') {
-    return confirmResult ? 'Ok' : 'Cancel'
-  }
   if (command === 'get_repository_health') {
     return { objectCount: 10, packCount: 1, looseObjectCount: 9, repositorySize: 1024, hasReflog: true }
   }
@@ -73,6 +71,11 @@ describe('gn-repository-health-dialog destructive actions', () => {
   beforeEach(() => {
     invokeHistory.length = 0
     confirmResult = true
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmResult })
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('does not run GC when the confirm is declined', async () => {
@@ -119,10 +122,12 @@ describe('gn-repository-health-dialog deferred close', () => {
     resetMaintenanceLocks()
     invokeHistory.length = 0
     confirmResult = true
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmResult })
     mockInvoke = defaultMockInvoke
   })
 
   afterEach(() => {
+    dialogs.dispose()
     resetMaintenanceLocks()
     mockInvoke = defaultMockInvoke
   })
@@ -150,7 +155,6 @@ describe('gn-repository-health-dialog deferred close', () => {
         return new Promise(r => {
           resolveGc = r
         })
-      if (command === 'plugin:dialog|message') return 'Ok'
       return null
     }
 
@@ -161,8 +165,8 @@ describe('gn-repository-health-dialog deferred close', () => {
     })
 
     const gc = internalOf(el).runGc(true)
+    await waitUntil(() => Boolean(resolveGc), 'gc started')
     await el.updateComplete
-    await new Promise(r => setTimeout(r, 0))
     expect(el.isRunning, 'gc in flight').to.be.true
 
     el.closeWhenIdle()
@@ -189,15 +193,9 @@ describe('gn-repository-health-dialog deferred close', () => {
   // nothing running: the dialog stayed open pinned to a repo with no tab,
   // having just promised in a toast that it would close.
   it('closes when the confirm that was up during the tab close is declined', async () => {
-    let answerConfirm!: (v: unknown) => void
-    mockInvoke = async (command: string) => {
-      if (command === 'plugin:dialog|message') {
-        return new Promise(r => {
-          answerConfirm = r
-        })
-      }
-      return null
-    }
+    dialogs.dispose()
+    dialogs = installAutoConfirmDialogs({ hold: true })
+    mockInvoke = async () => null
 
     const el = await render()
     let closed = 0
@@ -206,7 +204,7 @@ describe('gn-repository-health-dialog deferred close', () => {
     })
 
     const gc = internalOf(el).runGc(false)
-    await new Promise(r => setTimeout(r, 0))
+    await waitUntil(() => dialogs.pendingCount > 0, 'gc confirm opened')
     expect(el.isRunning, 'claimed before the confirm').to.be.true
 
     // The pinned repo's tab closes while the confirm is still up.
@@ -214,7 +212,7 @@ describe('gn-repository-health-dialog deferred close', () => {
     await el.updateComplete
     expect(closed, 'cannot close with an action claimed').to.equal(0)
 
-    answerConfirm('Cancel')
+    dialogs.release(false)
     await gc
     await el.updateComplete
 
@@ -223,15 +221,9 @@ describe('gn-repository-health-dialog deferred close', () => {
   })
 
   it('closes when prune loses the maintenance claim after the tab closed', async () => {
-    let answerConfirm!: (v: unknown) => void
-    mockInvoke = async (command: string) => {
-      if (command === 'plugin:dialog|message') {
-        return new Promise(r => {
-          answerConfirm = r
-        })
-      }
-      return null
-    }
+    dialogs.dispose()
+    dialogs = installAutoConfirmDialogs({ hold: true })
+    mockInvoke = async () => null
 
     const el = await render()
     let closed = 0
@@ -240,7 +232,7 @@ describe('gn-repository-health-dialog deferred close', () => {
     })
 
     const prune = internalOf(el).runPrune()
-    await new Promise(r => setTimeout(r, 0))
+    await waitUntil(() => dialogs.pendingCount > 0, 'prune confirm opened')
 
     el.closeWhenIdle()
     await el.updateComplete
@@ -249,7 +241,7 @@ describe('gn-repository-health-dialog deferred close', () => {
     // Another surface takes the maintenance slot while the confirm is up.
     expect(tryAcquireMaintenance(REPO_PATH), 'other surface wins the slot').to.be.true
 
-    answerConfirm('Ok')
+    dialogs.release(true)
     await prune
     await el.updateComplete
 
@@ -266,6 +258,11 @@ describe('gn-repository-health-dialog maintenance lock', () => {
     // An earlier suite swaps in a hanging gc mock; restore the default so
     // these tests are not left waiting on it.
     mockInvoke = defaultMockInvoke
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   // gc/prune/fsck have two implementations — this dialog and the command
@@ -320,9 +317,11 @@ describe('gn-repository-health-dialog compact layout', () => {
     resetMaintenanceLocks()
     mockInvoke = defaultMockInvoke
     invokeHistory.length = 0
+    dialogs = installAutoConfirmDialogs()
   })
 
   afterEach(() => {
+    dialogs.dispose()
     resetMaintenanceLocks()
     mockInvoke = defaultMockInvoke
   })
@@ -437,7 +436,6 @@ describe('gn-repository-health-dialog compact layout', () => {
         return new Promise(r => {
           resolveGc = r
         })
-      if (command === 'plugin:dialog|message') return 'Ok'
       if (command === 'get_repository_stats') return { count: 1000, loose: 10, sizeKb: 2048 }
       if (command === 'get_pack_info') return { packCount: 1, packSizeKb: 1024 }
       return null
@@ -447,6 +445,7 @@ describe('gn-repository-health-dialog compact layout', () => {
     await settle(el)
 
     const gc = internalOf(el).runGc(false)
+    await waitUntil(() => Boolean(resolveGc), 'gc started')
     await settle(el)
     expect(el.isRunning).to.be.true
 

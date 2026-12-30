@@ -1,5 +1,6 @@
 import { expect, fixture, html } from '@open-wc/testing'
 import { uiStore } from '../../../stores/ui.store.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { GnBranchList } from '../gn-branch-list.ts'
 import '../gn-branch-list.ts'
 import { invalidateProviderDetection } from '../../../services/pull-request.service.ts'
@@ -61,8 +62,6 @@ function mocks(overrides: Record<string, unknown> = {}): void {
         return []
       case 'get_branch_sort_mode':
         return 'name'
-      case 'plugin:dialog|message':
-        return 'Ok'
       default:
         return null
     }
@@ -109,14 +108,18 @@ async function answerPrompt(value: string | null): Promise<void> {
 const toastMessages = () => uiStore.getState().toasts.map(t => `${t.type}:${t.message}`)
 
 describe('gn-branch-list stacks', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     resetRefOpLocks()
     invokeCalls.length = 0
     uiStore.setState({ toasts: [] })
     mocks()
+    dialogs = installAutoConfirmDialogs()
   })
 
   afterEach(() => {
+    dialogs.dispose()
     document.querySelectorAll('gn-prompt-dialog').forEach(d => d.remove())
   })
 
@@ -269,17 +272,10 @@ describe('gn-branch-list stacks', () => {
     })
 
     it('previews, confirms with the plan, restacks, reloads and dispatches branches-changed', async () => {
-      let confirmText = ''
       mocks({
         preview_restack: PLAN,
         restack: PLAN,
-        'plugin:dialog|message': () => 'Ok',
       })
-      const inner = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (command === 'plugin:dialog|message') confirmText = JSON.stringify(args)
-        return inner(command, args)
-      }
       const el = await createList()
       let changed = false
       el.addEventListener('branches-changed', () => {
@@ -289,6 +285,7 @@ describe('gn-branch-list stacks', () => {
       restackBtn(el)!.click()
       await settle(el, () => toastMessages().length > 0)
 
+      const confirmText = dialogs.calls[0]?.message ?? ''
       expect(invokeCalls.find(c => c.command === 'preview_restack')!.args).to.deep.equal({ path: REPO_PATH, base: 'main' })
       expect(confirmText).to.contain('feat-b → onto feat-a (1 commit)')
       expect(confirmText).to.not.contain('feat-a → onto')
@@ -315,15 +312,17 @@ describe('gn-branch-list stacks', () => {
       await settle(el, () => toastMessages().length > 0)
       expect(toastMessages()[0]).to.match(/^error:Restacking would conflict: feat-a at "edit a" in a\.ts/)
       expect(invokeCalls.some(c => c.command === 'restack')).to.be.false
-      expect(invokeCalls.some(c => c.command === 'plugin:dialog|message')).to.be.false
+      expect(dialogs.calls).to.have.length(0)
     })
 
     it('does nothing when the confirm is declined', async () => {
-      mocks({ preview_restack: PLAN, 'plugin:dialog|message': 'Cancel' })
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ confirm: false })
+      mocks({ preview_restack: PLAN })
       const el = await createList()
       invokeCalls.length = 0
       restackBtn(el)!.click()
-      await settle(el, () => invokeCalls.some(c => c.command === 'plugin:dialog|message'))
+      await settle(el, () => dialogs.calls.length > 0)
       await new Promise(r => setTimeout(r, 20))
       expect(invokeCalls.some(c => c.command === 'restack')).to.be.false
       expect(uiStore.getState().toasts).to.have.length(0)
@@ -377,9 +376,7 @@ describe('gn-branch-list stacks', () => {
       mergeable: null,
       htmlUrl: `https://gh/pr/${number}`,
     })
-    let confirmText = ''
     const github = (overrides: Record<string, unknown> = {}) => {
-      confirmText = ''
       mocks({
         get_branches: PUSHED,
         detect_github_repo: { owner: 'octo', repo: 'gitduda', remoteName: 'origin' },
@@ -389,11 +386,6 @@ describe('gn-branch-list stacks', () => {
         get_pull_request: { body: '' },
         ...overrides,
       })
-      const inner = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (command === 'plugin:dialog|message') confirmText = JSON.stringify(args)
-        return inner(command, args)
-      }
     }
     const syncBtn = (el: GnBranchList) => el.shadowRoot!.querySelector('.sync-prs-btn') as HTMLButtonElement | null
     const waitForToast = async () => {
@@ -431,6 +423,7 @@ describe('gn-branch-list stacks', () => {
       syncBtn(el)!.click()
       await waitForToast()
 
+      const confirmText = dialogs.calls[0]?.message ?? ''
       expect(confirmText).to.contain('feat-a: update the stack table on pull request 11')
       expect(confirmText).to.contain('feat-b: open a pull request into feat-a')
       expect(invokeCalls.find(c => c.command === 'create_pull_request')!.args).to.deep.include({ owner: 'octo', repo: 'gitduda' })
@@ -454,15 +447,17 @@ describe('gn-branch-list stacks', () => {
       syncBtn(el)!.click()
       await waitForToast()
       expect(toastMessages()[0]).to.match(/^warning:Nothing to sync: feat-a — it has not been pushed yet/)
-      expect(confirmText).to.equal('')
+      expect(dialogs.calls).to.have.length(0)
     })
 
     it('does nothing when the confirm is declined, and reports listing failures', async () => {
-      github({ 'plugin:dialog|message': 'Cancel' })
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ confirm: false })
+      github()
       const el = await createReady()
       invokeCalls.length = 0
       syncBtn(el)!.click()
-      for (let i = 0; i < 100 && !confirmText; i++) await new Promise(r => setTimeout(r, 10))
+      for (let i = 0; i < 100 && dialogs.calls.length === 0; i++) await new Promise(r => setTimeout(r, 10))
       await new Promise(r => setTimeout(r, 30))
       expect(invokeCalls.some(c => c.command === 'create_pull_request')).to.be.false
       expect(toastMessages()).to.have.length(0)

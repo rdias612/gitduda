@@ -7,6 +7,7 @@
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { GitHubConnectionStatus, GitHubSshKey, SshConfig, SshKey, SshKeyUsage } from '../../../services/git.service.ts'
 import * as oauthService from '../../../services/oauth.service.ts'
 import '../gn-ssh-dialog.ts'
@@ -50,7 +51,7 @@ let listGithubCalls: Array<string | null> = []
 let createGithubCalls: Array<{ title: string; publicKey: string; token: string | null }> = []
 let oauthStartCalls: Array<{ clientId: string; githubWorkflowAccess?: boolean; githubSshKeyAccess?: boolean }> = []
 let lastGenerateArgs: { keyType?: string; email?: string; filename?: string; passphrase?: string } | null = null
-let lastConfirmMessage = ''
+let dialogs: AutoConfirmDialogsController
 let lastDeleteArgs: { keyName?: string; force?: boolean } | null = null
 
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
@@ -58,10 +59,6 @@ type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
   invokedCommands.push(command)
   if (command === 'plugin:notification|is_permission_granted') return false
-  if (command === 'plugin:dialog|message') {
-    lastConfirmMessage = (args as { message?: string } | undefined)?.message ?? ''
-    return 'Ok'
-  }
   if (command === 'plugin:shell|open') return null
 
   if (failCommands.has(command)) {
@@ -277,7 +274,7 @@ describe('gn-ssh-dialog', () => {
       tokenType: 'bearer',
       scope: 'repo read:user workflow write:public_key',
     }
-    lastConfirmMessage = ''
+    dialogs = installAutoConfirmDialogs()
     lastDeleteArgs = null
     mockKeys = [
       {
@@ -296,6 +293,7 @@ describe('gn-ssh-dialog', () => {
   })
 
   afterEach(() => {
+    dialogs.dispose()
     oauthService.cancelOAuth('github')
     settingsStore.setState({ offlineMode: false, remoteAllowlist: [] })
   })
@@ -398,6 +396,7 @@ describe('gn-ssh-dialog', () => {
     }
     await internal.handleDeleteKey(mockKeys[0])
 
+    const lastConfirmMessage = dialogs.calls[dialogs.calls.length - 1]?.message ?? ''
     expect(lastConfirmMessage).to.include('Work Profile')
     expect(lastConfirmMessage).to.include('/repos/service-api')
     expect(lastConfirmMessage).to.include('automatically clear')

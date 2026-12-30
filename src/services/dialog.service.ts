@@ -3,7 +3,7 @@
  * Wrapper around Tauri dialog plugin for file/folder selection
  */
 
-import { ask, confirm, message, open, save } from '@tauri-apps/plugin-dialog'
+import { open, save } from '@tauri-apps/plugin-dialog'
 import { settingsStore } from '../stores/settings.store.ts'
 import { loggers } from '../utils/logger.ts'
 import { hasUncommittedChanges } from './git/branches-tags.ts'
@@ -113,39 +113,54 @@ export async function saveDialog(options: SaveDialogOptions = {}): Promise<strin
   }
 }
 
-/**
- * Show a message dialog
- */
-export async function showMessage(title: string, messageText: string, kind: 'info' | 'warning' | 'error' = 'info'): Promise<void> {
-  await message(messageText, { title, kind })
-}
-
-/**
- * Show a confirmation dialog with Yes/No
- */
-export async function showConfirm(title: string, messageText: string, kind: 'info' | 'warning' | 'error' = 'info'): Promise<boolean> {
-  // A rejection here means we could not ask — an IPC failure or a window
-  // tearing down — so the only safe answer is "no". It also matters for the
-  // callers: every destructive handler claims the shared working-tree lock
-  // BEFORE this confirm (showConfirm is an IPC round trip, so a claim taken
-  // after it does not serialize a double-click), and most of them do that
-  // outside the try/finally that releases it. A throw from here would unwind
-  // past the release and leave the repo's lock held for the rest of the
-  // session, disabling every ref control in every surface. Swallowing it in
-  // the one shared place beats wrapping each call site — that is the
-  // hand-enumerated list that goes stale.
+async function openConfirmDialog(options: import('../components/dialogs/gn-confirm-dialog.ts').ConfirmDialogOptions): Promise<boolean> {
+  // A rejection here means we could not ask — the lazy chunk failed to load, or
+  // the element blew up constructing — so the only safe answer is "no". It also
+  // matters for the callers: every destructive handler claims the shared
+  // working-tree lock BEFORE this confirm (a claim taken after it does not
+  // serialize a double-click), and most of them do that outside the try/finally
+  // that releases it. A throw from here would unwind past the release and leave
+  // the repo's lock held for the rest of the session, disabling every ref
+  // control in every surface. Swallowing it in the one shared place beats
+  // wrapping each call site — that is the hand-enumerated list that goes stale.
   try {
-    return await confirm(messageText, { title, kind })
+    // Lazy-import to avoid circular dependencies; side-effect import registers the element
+    await import('../components/dialogs/gn-confirm-dialog.ts')
+
+    type ConfirmDialog = import('../components/dialogs/gn-confirm-dialog.ts').GnConfirmDialog
+
+    let dialog = document.querySelector<ConfirmDialog>('gn-confirm-dialog')
+    if (!dialog) {
+      dialog = document.createElement('gn-confirm-dialog') as ConfirmDialog
+      document.body.appendChild(dialog)
+      await dialog.updateComplete
+    }
+
+    return await dialog.open(options)
   } catch {
     return false
   }
 }
 
 /**
+ * Show a message dialog
+ */
+export async function showMessage(title: string, messageText: string, kind: 'info' | 'warning' | 'error' = 'info'): Promise<void> {
+  await openConfirmDialog({ mode: 'message', title, message: messageText, kind })
+}
+
+/**
+ * Show a confirmation dialog with Yes/No
+ */
+export async function showConfirm(title: string, messageText: string, kind: 'info' | 'warning' | 'error' = 'info'): Promise<boolean> {
+  return await openConfirmDialog({ mode: 'confirm', title, message: messageText, kind })
+}
+
+/**
  * Show an ask dialog with OK/Cancel
  */
 export async function showAsk(title: string, messageText: string, kind: 'info' | 'warning' | 'error' = 'info'): Promise<boolean> {
-  return await ask(messageText, { title, kind })
+  return await openConfirmDialog({ mode: 'ask', title, message: messageText, kind })
 }
 
 /**

@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { GnStashList } from '../gn-stash-list.ts'
 import '../gn-stash-list.ts'
 
@@ -41,9 +42,6 @@ let mockStashes: unknown[] = []
 
 function defaultMockInvoke(command: string): Promise<unknown> {
   if (command === 'get_stashes') return Promise.resolve(mockStashes)
-  // Tauri confirm() dialogs resolve via plugin:dialog|message; a truthy value =
-  // confirmed.
-  if (command === 'plugin:dialog|message') return Promise.resolve('Ok')
   return Promise.resolve(null)
 }
 
@@ -82,8 +80,15 @@ function setContextMenu(el: GnStashList, stash: ReturnType<typeof makeStash>): v
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-stash-list conflict handling', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     invokeCalls.length = 0
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('apply conflict opens the dialog with dropStashOnComplete=false and the stash index', async () => {

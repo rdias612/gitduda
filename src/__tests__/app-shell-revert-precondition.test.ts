@@ -1,4 +1,5 @@
 import { expect } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../test-utils/confirm-dialog.ts'
 import type { AppShell } from '../app-shell.ts'
 import '../app-shell.ts'
 import { dialogs } from '../stores/dialog.store.ts'
@@ -60,6 +61,8 @@ beforeEach(() => {
   dialogs.reset()
 })
 
+let confirmDialogs: AutoConfirmDialogsController
+
 describe('app-shell revert precondition failures', () => {
   beforeEach(() => {
     resetRefOpLocks()
@@ -68,12 +71,11 @@ describe('app-shell revert precondition failures', () => {
     for (const k of Object.keys(mockErrors)) delete mockErrors[k]
     uiStore.setState({ toasts: [] })
     repositoryStore.getState().reset()
-    // The revert gesture confirms first. plugin-dialog's confirm() routes
-    // through the 'message' command and reads the clicked button's label back.
-    mockResponses['plugin:dialog|message'] = () => 'Ok'
+    confirmDialogs = installAutoConfirmDialogs()
   })
 
   afterEach(() => {
+    confirmDialogs.dispose()
     repositoryStore.getState().reset()
   })
 

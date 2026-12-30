@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html, waitUntil } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { GnStashList } from '../gn-stash-list.ts'
 import type { GnTagList } from '../gn-tag-list.ts'
 import '../gn-stash-list.ts'
@@ -65,9 +66,6 @@ function installMock(loadCommand: string): void {
         })
       })
     }
-    if (command === 'plugin:dialog|confirm' || command === 'plugin:dialog|message') {
-      return Promise.resolve('Cancel')
-    }
     return Promise.resolve(null)
   }
 }
@@ -94,9 +92,16 @@ function texts(el: HTMLElement, selector: string): string[] {
 }
 
 describe('gn-tag-list load staleness', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     pending = []
     installMock('get_tags')
+    dialogs = installAutoConfirmDialogs({ confirm: false })
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('a superseded load never overwrites the tab the user is now looking at', async () => {
@@ -159,9 +164,16 @@ describe('gn-tag-list load staleness', () => {
 })
 
 describe('gn-stash-list load staleness', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     pending = []
     installMock('get_stashes')
+    dialogs = installAutoConfirmDialogs({ confirm: false })
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('a superseded load never overwrites the tab the user is now looking at', async () => {

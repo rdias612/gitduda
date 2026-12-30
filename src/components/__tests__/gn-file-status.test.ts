@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html, waitUntil } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../test-utils/confirm-dialog.ts'
 import type { GnFileStatus } from '../sidebar/gn-file-status.ts'
 import '../sidebar/gn-file-status.ts'
 import { repositoryStore } from '../../stores/repository.store.ts'
@@ -53,10 +54,6 @@ function findCommands(name: string): Array<{ command: string; args?: unknown }> 
   return invokeHistory.filter(h => h.command === name)
 }
 
-function isConfirmCommand(command: string): boolean {
-  return command === 'plugin:dialog|message' || command === 'plugin:dialog|confirm'
-}
-
 function setupDefaultMocks(opts: { entries?: typeof mockStatusEntries; postStageEntries?: typeof mockStatusEntries } = {}): void {
   let stageDone = false
   const entries = opts.entries ?? mockStatusEntries
@@ -78,9 +75,6 @@ function setupDefaultMocks(opts: { entries?: typeof mockStatusEntries; postStage
         return null
       case 'start_watching':
         return null
-      case 'plugin:dialog|message':
-      case 'plugin:dialog|confirm':
-        return 'Ok'
       default:
         return null
     }
@@ -108,11 +102,18 @@ async function typeFilter(el: GnFileStatus, value: string): Promise<void> {
   await el.updateComplete
 }
 
+let dialogs: AutoConfirmDialogsController
+
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-file-status', () => {
   beforeEach(() => {
     clearHistory()
     setupDefaultMocks()
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   // ── 1. Rendering ──────────────────────────────────────────────────────
@@ -778,7 +779,7 @@ describe('gn-file-status', () => {
       await waitUntil(() => findCommands('discard_changes').length === 1 && findCommands('get_status').length === 1)
       await el.updateComplete
 
-      expect(invokeHistory.some(h => isConfirmCommand(h.command))).to.be.true
+      expect(dialogs.calls.length > 0).to.be.true
       const discardCalls = findCommands('discard_changes')
       expect(discardCalls).to.have.length(1)
       const discardArgs = discardCalls[0].args as { path: string; paths: string[] }
@@ -1788,13 +1789,9 @@ describe('gn-file-status', () => {
       openRepoInStore(REPO_PATH)
       const el = await renderFileStatus()
 
-      let resolveConfirm!: (v: unknown) => void
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ hold: true })
       mockInvoke = async (command: string) => {
-        if (isConfirmCommand(command)) {
-          return new Promise(resolve => {
-            resolveConfirm = resolve
-          })
-        }
         if (command === 'get_status') return mockStatusEntries
         return null
       }
@@ -1810,10 +1807,10 @@ describe('gn-file-status', () => {
       const promise = (el as any).handleDiscardFile(file, new Event('click'))
 
       // The confirm is now in flight; the user switches tabs.
-      await new Promise(r => setTimeout(r, 10))
+      await waitUntil(() => dialogs.pendingCount === 1, 'confirm dialog should be open')
       el.repositoryPath = '/other/repo'
 
-      resolveConfirm('Ok')
+      dialogs.release(true)
       await promise
 
       const discard = findCommands('discard_changes')[0]

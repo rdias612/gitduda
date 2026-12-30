@@ -1,11 +1,12 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
-import { expect, fixture, html } from '@open-wc/testing'
+import { expect, fixture, html, waitUntil } from '@open-wc/testing'
 import type { DiffFile, DiffHunk, DiffLine, StatusEntry } from '../../../types/git.types.ts'
 import type { GnDiffView } from '../gn-diff-view.ts'
 // Import the actual component — registers <gn-diff-view> custom element
 import '../gn-diff-view.ts'
 import { settingsStore } from '../../../stores/settings.store.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import { releaseRefOp, resetRefOpLocks, tryAcquireRefOp } from '../../../utils/ref-lock.ts'
 import { DIFF_LINE_HEIGHT } from '../diff-virtual-scroll.ts'
 import { computeWordDiff, WORD_DIFF_MAX_CELLS } from '../gn-diff-view.ts'
@@ -155,8 +156,11 @@ function makeDeletionOnlyHunkDiff(): DiffFile {
 const CONFLICT_CONTENT = ['line before conflict', '<<<<<<< HEAD', 'our change line 1', 'our change line 2', '=======', 'their change line 1', '>>>>>>> feature-branch', 'line after conflict'].join('\n')
 
 // ── Helpers ────────────────────────────────────────────────────────────────
+let dialogs: AutoConfirmDialogsController | null = null
+
 function clearHistory(): void {
   invokeHistory.length = 0
+  if (dialogs) dialogs.calls.length = 0
 }
 
 function deferred<T>(): {
@@ -213,9 +217,6 @@ function setupDefaultMocks(
         return undefined
       case 'get_diff_tool':
         return opts.diffToolConfig ?? { tool: null }
-      // showConfirm() resolves to (this result === okLabel); default ok is 'Ok'.
-      case 'plugin:dialog|message':
-        return confirmAnswer
       default:
         return null
     }
@@ -264,9 +265,11 @@ function clickWordWrapButton(el: GnDiffView): void {
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-diff-view', () => {
   beforeEach(() => {
+    confirmAnswer = 'Ok'
+    dialogs?.dispose()
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer === 'Ok' })
     clearHistory()
     setupDefaultMocks()
-    confirmAnswer = 'Ok'
     // Word wrap is a shared setting now — start every test from a known off.
     settingsStore.getState().setWordWrap(false)
     // Whitespace mode and context lines are shared settings too — start every
@@ -274,6 +277,11 @@ describe('gn-diff-view', () => {
     settingsStore.getState().setDiffIgnoreWhitespace('none')
     settingsStore.getState().setDiffContextLines(3)
     localStorage.removeItem('gitduda-diff-word-wrap')
+  })
+
+  afterEach(() => {
+    dialogs?.dispose()
+    dialogs = null
   })
 
   describe('async diff context pinning', () => {
@@ -1466,16 +1474,13 @@ describe('gn-diff-view', () => {
       await new Promise(r => setTimeout(r, 100))
       await el.updateComplete
 
-      invokeHistory.length = 0
+      clearHistory()
       confirmAnswer = 'Cancel'
       ;(el.shadowRoot!.querySelector('.cancel-btn') as HTMLElement).click()
       await new Promise(r => setTimeout(r, 50))
       await el.updateComplete
 
-      expect(
-        invokeHistory.some(c => c.command === 'plugin:dialog|message'),
-        'nothing is at stake, so nothing is asked',
-      ).to.equal(false)
+      expect(dialogs!.calls.length, 'nothing is at stake, so nothing is asked').to.equal(0)
       expect(el.shadowRoot!.querySelector('.editor-textarea')).to.be.null
     })
 
@@ -3722,9 +3727,10 @@ describe('gn-diff-view', () => {
 
       clearHistory()
       discardBtn!.click()
+      await waitUntil(() => dialogs!.calls.length === 1, 'expected confirm dialog to open')
       await settleAsyncUpdates(el)
 
-      expect(findCommands('plugin:dialog|message').length).to.equal(1)
+      expect(dialogs!.calls.length).to.equal(1)
       expect(findCommands('discard_hunk').length).to.equal(0)
       expect(statusDetails.length).to.equal(0)
       expect(tryAcquireRefOp(REPO_PATH), 'cancelled discard must release the ref lock').to.be.true
@@ -3752,8 +3758,6 @@ describe('gn-diff-view', () => {
             return discarded ? reloadedDiff : initialDiff
           case 'get_diff_tool':
             return { tool: null }
-          case 'plugin:dialog|message':
-            return 'Ok'
           case 'discard_hunk':
             discarded = true
             return null
@@ -3772,9 +3776,10 @@ describe('gn-diff-view', () => {
       const discardBtn = findMenuButton(menu, 'Discard hunk')!
       clearHistory()
       discardBtn.click()
+      await waitUntil(() => findCommands('discard_hunk').length === 1, 'expected discard_hunk to be called')
       await settleAsyncUpdates(el)
 
-      expect(findCommands('plugin:dialog|message').length).to.equal(1)
+      expect(dialogs!.calls.length).to.equal(1)
       const discardCalls = findCommands('discard_hunk')
       expect(discardCalls.length).to.equal(1)
       const discardArgs = discardCalls[0].args as { repoPath: string; patch: string }
@@ -3801,7 +3806,7 @@ describe('gn-diff-view', () => {
       discardBtn.click()
       await settleAsyncUpdates(el)
 
-      expect(findCommands('plugin:dialog|message').length).to.equal(0)
+      expect(dialogs!.calls.length).to.equal(0)
       expect(findCommands('discard_hunk').length).to.equal(1)
       expect(statusDetails).to.deep.equal([{ repositoryPath: REPO_PATH }])
       expect(findCommands('get_file_diff').length).to.equal(1)
@@ -3910,7 +3915,7 @@ describe('gn-diff-view', () => {
       await (el as unknown as { handleContextDiscardHunk: () => Promise<void> }).handleContextDiscardHunk()
       await el.updateComplete
 
-      expect(findCommands('plugin:dialog|message').length).to.equal(0)
+      expect(dialogs!.calls.length).to.equal(0)
       expect(findCommands('discard_hunk').length).to.equal(0)
       const warnings = uiStore.getState().toasts.filter(t => t.type === 'warning')
       expect(warnings.length).to.equal(1)
@@ -3919,7 +3924,8 @@ describe('gn-diff-view', () => {
 
     it('targets the original repository and does not lock or overwrite a newly selected repository while confirm is pending', async () => {
       const OTHER_REPO = '/test/other-repo'
-      const confirmGate = deferred<string>()
+      dialogs?.dispose()
+      dialogs = installAutoConfirmDialogs({ hold: true })
       const repoADiff = makeDiffFile({
         path: 'src/first.ts',
         hunks: [
@@ -3949,8 +3955,6 @@ describe('gn-diff-view', () => {
           }
           case 'get_diff_tool':
             return { tool: null }
-          case 'plugin:dialog|message':
-            return confirmGate.promise
           case 'discard_hunk':
             return null
           default:
@@ -3961,8 +3965,8 @@ describe('gn-diff-view', () => {
       const el = await renderDiffView({ file: makeStatusEntry({ path: 'src/first.ts', isStaged: false }) })
       const menu = await openLineContextMenu(el)
       findMenuButton(menu, 'Discard hunk')!.click()
-      await flushAsyncUpdates(el)
-      expect(findCommands('plugin:dialog|message').length).to.equal(1)
+      await waitUntil(() => dialogs!.pendingCount === 1, 'expected confirm dialog to open')
+      expect(dialogs!.calls.length).to.equal(1)
 
       el.repositoryPath = OTHER_REPO
       el.file = makeStatusEntry({ path: 'src/other.ts', isStaged: false })
@@ -3979,7 +3983,7 @@ describe('gn-diff-view', () => {
       })
       clearHistory()
 
-      confirmGate.resolve('Ok')
+      dialogs.release(true)
       await settleAsyncUpdates(el)
 
       const discardCalls = findCommands('discard_hunk')
@@ -3996,7 +4000,8 @@ describe('gn-diff-view', () => {
     })
 
     it('targets the original file and does not overwrite a newly selected file in the same repository while confirm is pending', async () => {
-      const confirmGate = deferred<string>()
+      dialogs?.dispose()
+      dialogs = installAutoConfirmDialogs({ hold: true })
       const firstDiff = makeDiffFile({
         path: 'src/first.ts',
         hunks: [
@@ -4022,8 +4027,6 @@ describe('gn-diff-view', () => {
           }
           case 'get_diff_tool':
             return { tool: null }
-          case 'plugin:dialog|message':
-            return confirmGate.promise
           case 'discard_hunk':
             return null
           default:
@@ -4034,8 +4037,8 @@ describe('gn-diff-view', () => {
       const el = await renderDiffView({ file: makeStatusEntry({ path: 'src/first.ts', isStaged: false }) })
       const menu = await openLineContextMenu(el)
       findMenuButton(menu, 'Discard hunk')!.click()
-      await flushAsyncUpdates(el)
-      expect(findCommands('plugin:dialog|message').length).to.equal(1)
+      await waitUntil(() => dialogs!.pendingCount === 1, 'expected confirm dialog to open')
+      expect(dialogs!.calls.length).to.equal(1)
 
       el.file = makeStatusEntry({ path: 'src/second.ts', isStaged: false })
       await waitForDiffLoaded(el)
@@ -4046,7 +4049,7 @@ describe('gn-diff-view', () => {
       })
       clearHistory()
 
-      confirmGate.resolve('Ok')
+      dialogs.release(true)
       await settleAsyncUpdates(el)
 
       const discardCalls = findCommands('discard_hunk')
@@ -4126,8 +4129,6 @@ describe('gn-diff-view', () => {
               return diff
             case 'get_diff_tool':
               return { tool: null }
-            case 'plugin:dialog|message':
-              return confirmAnswer
             case 'discard_hunk':
               if (opts.failDiscard) throw { code: 'COMMAND_ERROR', message: 'patch does not apply' }
               return null
@@ -4159,15 +4160,16 @@ describe('gn-diff-view', () => {
 
       /** The args of the single confirmation dialog the last discard action opened. */
       function lastDialogArgs(): { message: string; title: string } {
-        const dialogs = findCommands('plugin:dialog|message')
-        expect(dialogs.length, 'expected exactly one confirmation dialog').to.equal(1)
-        return dialogs[0].args as { message: string; title: string }
+        expect(dialogs!.calls.length, 'expected exactly one confirmation dialog').to.equal(1)
+        const call = dialogs!.calls[0]
+        return { message: call.message ?? '', title: call.title ?? '' }
       }
 
       /** Click a menu button, let the discard flow settle, and return the patch it sent to discard_hunk. */
       async function clickAndDiscard(el: GnDiffView, menu: HTMLElement, label: string): Promise<string> {
         clearHistory()
         findMenuButton(menu, label)!.click()
+        await waitUntil(() => findCommands('discard_hunk').length === 1, `${label} should invoke discard_hunk once`)
         await settleAsyncUpdates(el)
         const calls = findCommands('discard_hunk')
         expect(calls.length, `${label} should invoke discard_hunk once`).to.equal(1)
@@ -4306,7 +4308,7 @@ describe('gn-diff-view', () => {
         const el = await renderDiffView({ file: makeStatusEntry({ isStaged: false }) })
 
         await clickAndDiscard(el, await openRowContextMenu(el, '.line', 'l6'), 'Discard block')
-        expect(findCommands('plugin:dialog|message').length).to.equal(0)
+        expect(dialogs!.calls.length).to.equal(0)
       })
 
       it('aborts a block discard on cancel with no command, no status-changed, and the lock released', async () => {
@@ -4321,9 +4323,10 @@ describe('gn-diff-view', () => {
         const menu = await openRowContextMenu(el, '.line', 'l6')
         clearHistory()
         findMenuButton(menu, 'Discard block')!.click()
+        await waitUntil(() => dialogs!.calls.length === 1, 'expected confirm dialog to open')
         await settleAsyncUpdates(el)
 
-        expect(findCommands('plugin:dialog|message').length).to.equal(1)
+        expect(dialogs!.calls.length).to.equal(1)
         expect(findCommands('discard_hunk').length).to.equal(0)
         expect(statusDetails.length).to.equal(0)
         expect(tryAcquireRefOp(REPO_PATH), 'a cancelled block discard must release the ref lock').to.be.true
@@ -4406,7 +4409,7 @@ describe('gn-diff-view', () => {
         await (el as unknown as { handleContextDiscardBlock: () => Promise<void> }).handleContextDiscardBlock()
         await el.updateComplete
 
-        expect(findCommands('plugin:dialog|message').length).to.equal(0)
+        expect(dialogs!.calls.length).to.equal(0)
         expect(findCommands('discard_hunk').length).to.equal(0)
         const warnings = uiStore.getState().toasts.filter(t => t.type === 'warning')
         expect(warnings.length).to.equal(1)
@@ -4441,6 +4444,7 @@ describe('gn-diff-view', () => {
         const menu = await openRowContextMenu(el, '.line', 'l6')
         clearHistory()
         findMenuButton(menu, 'Discard block')!.click()
+        await waitUntil(() => dialogs!.calls.length === 1, 'expected confirm dialog to open')
         await settleAsyncUpdates(el)
         expect(findCommands('discard_hunk').length).to.equal(0)
         expect([...(el as unknown as { selectedLines: Set<string> }).selectedLines]).to.have.members(SELECTION)

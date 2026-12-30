@@ -2,6 +2,7 @@
 import { expect, fixture, html } from '@open-wc/testing'
 import type { Worktree } from '../../../services/git.service.ts'
 import { repositoryStore } from '../../../stores/repository.store.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { Branch, StatusEntry } from '../../../types/git.types.ts'
 import '../gn-worktree-list.ts'
 import { closeRemovedWorktreeTab, openOrSwitchWorktreeTab, type GnWorktreeList } from '../gn-worktree-list.ts'
@@ -101,10 +102,13 @@ async function settle(el: { updateComplete: Promise<unknown> }): Promise<void> {
 }
 
 describe('gn-worktree-list & first-class worktree support', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     invokedCommands.length = 0
     repositoryStore.getState().reset()
     resetRefOpLocks()
+    dialogs = installAutoConfirmDialogs()
 
     repositoryStore.getState().addRepository({
       path: REPO_MAIN,
@@ -150,10 +154,6 @@ describe('gn-worktree-list & first-class worktree support', () => {
         case 'prune_worktrees':
         case 'open_in_configured_editor':
           return { success: true, message: 'Opened in code' }
-        case 'plugin:dialog|message':
-        case 'plugin:dialog|confirm':
-        case 'plugin:dialog|ask':
-          return 'Ok'
         default:
           return null
       }
@@ -161,6 +161,7 @@ describe('gn-worktree-list & first-class worktree support', () => {
   })
 
   afterEach(() => {
+    dialogs.dispose()
     repositoryStore.getState().reset()
     resetRefOpLocks()
   })

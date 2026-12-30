@@ -1,4 +1,5 @@
 import { expect } from '@open-wc/testing'
+import { answerConfirmDialog, installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../test-utils/confirm-dialog.ts'
 import { openCloneDestinationDialog, openDialog, openRepositoriesDialog, openRepositoryDialog, saveDialog, showAsk, showConfirm, showMessage, showPrompt } from '../dialog.service.ts'
 
 // Track invocations of the Tauri dialog commands
@@ -22,33 +23,65 @@ if (!(globalThis as Record<string, unknown>).__TAURI_INTERNALS__) {
 ;(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = (globalThis as unknown as Record<string, unknown>).__TAURI_INTERNALS__
 
 describe('dialog.service', () => {
+  let dialogs: AutoConfirmDialogsController | null = null
+
   beforeEach(() => {
     invokeLog.length = 0
     invokeResult = null
     invokeShouldThrow = false
   })
 
+  afterEach(() => {
+    dialogs?.dispose()
+    dialogs = null
+    document.querySelector('gn-confirm-dialog')?.remove()
+    document.querySelector('gn-prompt-dialog')?.remove()
+  })
+
   describe('showConfirm', () => {
-    it('returns false when the dialog IPC rejects, rather than throwing', async () => {
+    it('returns false when the confirm dialog cannot be created, rather than throwing', async () => {
       // Every destructive handler claims the shared working-tree lock BEFORE
-      // this confirm — showConfirm is an IPC round trip, so a claim taken after
-      // it does not serialize a double-click — and most claim outside the
-      // try/finally that releases. A throw from here would unwind past the
-      // release and leave the repo's lock held for the rest of the session,
-      // disabling every ref control in every surface. Not being able to ask
-      // also means the only safe answer is "no".
-      invokeShouldThrow = true
+      // this confirm — a claim taken after it does not serialize a double-click
+      // — and most claim outside the try/finally that releases. A throw from
+      // here would unwind past the release and leave the repo's lock held for
+      // the rest of the session, disabling every ref control in every surface.
+      // Not being able to ask also means the only safe answer is "no".
+      const original = document.createElement.bind(document)
+      ;(document as unknown as { createElement: unknown }).createElement = ((tag: string) => {
+        if (tag === 'gn-confirm-dialog') throw new Error('chunk load failed')
+        return original(tag)
+      }) as typeof document.createElement
 
-      const result = await showConfirm('Delete Branch', 'Are you sure?', 'warning')
-
-      expect(result, 'an unaskable confirm must read as declined').to.equal(false)
+      try {
+        const result = await showConfirm('Delete Branch', 'Are you sure?', 'warning')
+        expect(result, 'an unaskable confirm must read as declined').to.equal(false)
+      } finally {
+        ;(document as unknown as { createElement: unknown }).createElement = original
+      }
     })
 
-    it('still returns the answer on the happy path', async () => {
-      invokeResult = 'Ok'
-      expect(await showConfirm('Title', 'Message')).to.equal(true)
-      invokeResult = 'Cancel'
-      expect(await showConfirm('Title', 'Message')).to.equal(false)
+    it('opens the real gn-confirm-dialog in confirm mode and returns the user choice', async () => {
+      const pendingAccept = showConfirm('Confirm', 'Are you sure?')
+      expect(await answerConfirmDialog(true)).to.equal('Are you sure?')
+      expect(await pendingAccept).to.be.true
+      expect(invokeLog.some(c => c.command === 'plugin:dialog|message')).to.be.false
+
+      const pendingDecline = showConfirm('Delete', 'Remove file?', 'warning')
+      expect(await answerConfirmDialog(false)).to.equal('Remove file?')
+      expect(await pendingDecline).to.be.false
+    })
+
+    it('passes title, message, mode, and kind to gn-confirm-dialog', async () => {
+      dialogs = installAutoConfirmDialogs({ confirm: true })
+      expect(await showConfirm('Delete', 'Remove file?', 'warning')).to.be.true
+      expect(dialogs.calls).to.have.lengthOf(1)
+      expect(dialogs.calls[0]).to.include({
+        tag: 'gn-confirm-dialog',
+        mode: 'confirm',
+        kind: 'warning',
+        title: 'Delete',
+        message: 'Remove file?',
+      })
     })
   })
 
@@ -196,59 +229,80 @@ describe('dialog.service', () => {
   })
 
   describe('showMessage', () => {
-    it('should not throw', async () => {
-      invokeResult = undefined
-      await showMessage('Title', 'Body')
+    it('opens gn-confirm-dialog in message mode without a cancel button', async () => {
+      const pending = showMessage('Title', 'Body')
+      expect(await answerConfirmDialog(true)).to.equal('Body')
+      await pending
+      const modal = document.querySelector('gn-confirm-dialog')?.shadowRoot?.querySelector('gn-modal')
+      expect(modal?.querySelector('.btn-cancel')).to.be.null
+      expect(invokeLog.some(c => c.command === 'plugin:dialog|message')).to.be.false
     })
 
-    it('should accept kind parameter', async () => {
-      invokeResult = undefined
+    it('accepts kind parameter', async () => {
+      dialogs = installAutoConfirmDialogs({ confirm: true })
       await showMessage('Warning', 'Careful!', 'warning')
-    })
-  })
-
-  describe('showConfirm', () => {
-    it('should return true when confirmed', async () => {
-      // plugin-dialog 2.7: confirm() resolves true only when the underlying
-      // `plugin:dialog|message` command returns the OK button label ('Ok'),
-      // no longer a boolean.
-      invokeResult = 'Ok'
-      const result = await showConfirm('Confirm', 'Are you sure?')
-      expect(result).to.be.true
+      expect(dialogs.calls[0]).to.include({
+        tag: 'gn-confirm-dialog',
+        mode: 'message',
+        kind: 'warning',
+        title: 'Warning',
+        message: 'Careful!',
+      })
     })
 
-    it('should return false when denied', async () => {
-      invokeResult = 'Cancel'
-      const result = await showConfirm('Confirm', 'Are you sure?')
-      expect(result).to.be.false
-    })
+    it('does not throw when gn-confirm-dialog cannot be created', async () => {
+      const original = document.createElement.bind(document)
+      ;(document as unknown as { createElement: unknown }).createElement = ((tag: string) => {
+        if (tag === 'gn-confirm-dialog') throw new Error('chunk load failed')
+        return original(tag)
+      }) as typeof document.createElement
 
-    it('should accept kind parameter', async () => {
-      invokeResult = 'Ok'
-      const result = await showConfirm('Delete', 'Remove file?', 'warning')
-      expect(result).to.be.true
+      try {
+        await showMessage('Notice', 'Hello')
+      } finally {
+        ;(document as unknown as { createElement: unknown }).createElement = original
+      }
     })
   })
 
   describe('showAsk', () => {
-    it('should return true when OK is pressed', async () => {
-      // plugin-dialog 2.7: ask() resolves true only when the message command
-      // returns the affirmative button label ('Yes').
-      invokeResult = 'Yes'
-      const result = await showAsk('Question', 'Proceed?')
-      expect(result).to.be.true
+    it('opens gn-confirm-dialog in ask mode and returns true when accepted', async () => {
+      const pending = showAsk('Question', 'Proceed?')
+      expect(await answerConfirmDialog(true)).to.equal('Proceed?')
+      expect(await pending).to.be.true
+      expect(invokeLog.some(c => c.command === 'plugin:dialog|message')).to.be.false
     })
 
-    it('should return false when Cancel is pressed', async () => {
-      invokeResult = 'No'
-      const result = await showAsk('Question', 'Proceed?')
-      expect(result).to.be.false
+    it('returns false when declined', async () => {
+      const pending = showAsk('Question', 'Proceed?')
+      expect(await answerConfirmDialog(false)).to.equal('Proceed?')
+      expect(await pending).to.be.false
     })
 
-    it('should accept kind parameter', async () => {
-      invokeResult = 'No'
-      const result = await showAsk('Error', 'Retry?', 'error')
-      expect(result).to.be.false
+    it('passes kind parameter', async () => {
+      dialogs = installAutoConfirmDialogs({ confirm: false })
+      expect(await showAsk('Error', 'Retry?', 'error')).to.be.false
+      expect(dialogs.calls[0]).to.include({
+        tag: 'gn-confirm-dialog',
+        mode: 'ask',
+        kind: 'error',
+        title: 'Error',
+        message: 'Retry?',
+      })
+    })
+
+    it('returns false when gn-confirm-dialog cannot be created', async () => {
+      const original = document.createElement.bind(document)
+      ;(document as unknown as { createElement: unknown }).createElement = ((tag: string) => {
+        if (tag === 'gn-confirm-dialog') throw new Error('chunk load failed')
+        return original(tag)
+      }) as typeof document.createElement
+
+      try {
+        expect(await showAsk('Question', 'Proceed?')).to.equal(false)
+      } finally {
+        ;(document as unknown as { createElement: unknown }).createElement = original
+      }
     })
   })
 })

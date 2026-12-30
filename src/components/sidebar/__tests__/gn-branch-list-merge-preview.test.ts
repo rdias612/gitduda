@@ -1,17 +1,18 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
+import { answerMergeConfirmDialog, installAutoConfirmDialogs, type AutoConfirmDialogsController, type CapturedDialogCall } from '../../../test-utils/confirm-dialog.ts'
 import type { GnBranchList } from '../gn-branch-list.ts'
 import '../gn-branch-list.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
 import { isRefOpRunning, resetRefOpLocks } from '../../../utils/ref-lock.ts'
 
 /**
- * Tests for the merge-conflict prediction shown in gn-branch-list's confirms.
+ * Tests for the merge-conflict prediction shown in gn-branch-list's merge confirm dialog.
  *
- * Every surface that starts a merge has to predict it BEFORE the user commits
- * to it — the context menu and both drag-to-merge arms. The prediction must
- * also never gate the merge: if preview_merge fails, the confirm still appears
- * and the merge still runs.
+ * Every surface that starts a merge has to open `gn-merge-confirm-dialog` and
+ * predict it BEFORE the user commits to it — the context menu and both
+ * drag-to-merge arms. The prediction must also never gate the merge: if
+ * preview_merge fails, the dialog still appears and the merge still runs.
  */
 
 // ── Tauri mock (must be set before any imports) ────────────────────────────
@@ -20,13 +21,14 @@ type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 let cbId = 0
 let mockInvoke: MockInvoke = () => Promise.resolve(null)
 const invokeCalls: Array<{ command: string; args?: unknown }> = []
-/** Button label the mocked confirm resolves with. 'Ok' means accepted. */
-let confirmAnswer = 'Ok'
+const timeline: string[] = []
 
 ;(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
   invoke: (command: string, args?: unknown) => {
     invokeCalls.push({ command, args })
-    if (command === 'plugin:dialog|message') return Promise.resolve(confirmAnswer)
+    if (command === 'preview_merge' || command === 'merge' || command === 'checkout_with_autostash') {
+      timeline.push(command)
+    }
     return mockInvoke(command, args)
   },
   transformCallback: () => cbId++,
@@ -78,13 +80,18 @@ async function createComponent(): Promise<GnBranchList> {
   const el = await fixture<GnBranchList>(html`<gn-branch-list .repositoryPath=${REPO_PATH}></gn-branch-list>`)
   await el.updateComplete
   invokeCalls.length = 0
+  timeline.length = 0
   return el
 }
 
-/** The message text of the confirm dialog, or null when none was shown. */
-function confirmMessage(): string | null {
-  const call = invokeCalls.find(c => c.command === 'plugin:dialog|message')
-  return call ? ((call.args as { message?: string }).message ?? null) : null
+function getMergeModal(): Element | null {
+  return document.querySelector('gn-merge-confirm-dialog')?.shadowRoot?.querySelector('gn-modal[open]') ?? null
+}
+
+function getRefChips(): string[] {
+  const modal = getMergeModal()
+  if (!modal) return []
+  return Array.from(modal.querySelectorAll('.ref-chip')).map(el => el.textContent?.trim() ?? '')
 }
 
 function indexOfCommand(command: string): number {
@@ -115,18 +122,44 @@ async function squashMergeFromContextMenu(el: GnBranchList, branchName: string, 
 }
 
 describe('gn-branch-list merge preview', () => {
+  let dialogs: AutoConfirmDialogsController | null = null
+  let lastConfirmText = ''
+  let lastChips: string[] = []
+  let lastCall: CapturedDialogCall | undefined
+
+  function setupAutoDialog(confirm = true): void {
+    dialogs?.dispose()
+    dialogs = installAutoConfirmDialogs({
+      respond: call => {
+        lastCall = call
+        const modal = getMergeModal()
+        expect(modal, 'gn-merge-confirm-dialog modal should be open').to.not.be.null
+        lastConfirmText = modal?.textContent?.trim() ?? ''
+        lastChips = getRefChips()
+        timeline.push('merge_modal_ready')
+        return confirm
+      },
+    })
+  }
+
   beforeEach(() => {
     resetRefOpLocks()
     invokeCalls.length = 0
-    confirmAnswer = 'Ok'
+    timeline.length = 0
+    lastConfirmText = ''
+    lastChips = []
+    lastCall = undefined
     uiStore.setState({ toasts: [] })
   })
 
   afterEach(() => {
+    dialogs?.dispose()
+    dialogs = null
+    document.querySelector('gn-merge-confirm-dialog')?.remove()
     resetRefOpLocks()
   })
 
-  it('names the conflicting files in the confirm BEFORE the merge runs', async () => {
+  it('names the conflicting files in the modal BEFORE the merge runs', async () => {
     const el = await createComponent()
     mockInvoke = (command, args) => {
       if (command === 'preview_merge') {
@@ -135,24 +168,46 @@ describe('gn-branch-list merge preview', () => {
       return baseMock(command, args)
     }
 
-    await mergeFromContextMenu(el, 'feature')
+    const pending = mergeFromContextMenu(el, 'feature')
+    const text = await answerMergeConfirmDialog(true)
+    await pending
 
-    const message = confirmMessage()
-    expect(message, 'the merge confirm was shown').to.not.be.null
-    expect(message!).to.contain('2 files would conflict:')
-    expect(message!).to.contain('src/a.ts')
-    expect(message!).to.contain('src/b.ts')
+    expect(text).to.contain('2 files would conflict:')
+    expect(text).to.contain('src/a.ts')
+    expect(text).to.contain('src/b.ts')
+    expect(invokeCalls.some(c => c.command === 'plugin:dialog|message')).to.be.false
 
     // The prediction is worthless if it arrives after the merge started.
     const previewAt = indexOfCommand('preview_merge')
-    const confirmAt = indexOfCommand('plugin:dialog|message')
     const mergeAt = indexOfCommand('merge')
     expect(previewAt).to.be.greaterThan(-1)
-    expect(confirmAt).to.be.greaterThan(previewAt)
-    expect(mergeAt).to.be.greaterThan(confirmAt)
+    expect(mergeAt).to.be.greaterThan(previewAt)
+  })
+
+  it('enforces order preview_merge -> modal open -> merge and shows ref chips', async () => {
+    setupAutoDialog(true)
+    const el = await createComponent()
+    mockInvoke = (command, args) => {
+      if (command === 'preview_merge') {
+        return Promise.resolve(preview({ conflictCount: 1, conflictingFiles: ['src/a.ts'] }))
+      }
+      return baseMock(command, args)
+    }
+
+    await mergeFromContextMenu(el, 'origin/feature')
+
+    expect(timeline).to.deep.equal(['preview_merge', 'merge_modal_ready', 'merge'])
+    expect(lastChips).to.deep.equal(['origin/feature', 'HEAD'])
+    expect(lastCall).to.include({
+      tag: 'gn-merge-confirm-dialog',
+      repoPath: REPO_PATH,
+      sourceRef: 'origin/feature',
+      targetLabel: 'HEAD',
+    })
   })
 
   it('previews against HEAD, using the full ref name of the row', async () => {
+    setupAutoDialog(true)
     const el = await createComponent()
     mockInvoke = (command, args) => {
       if (command === 'preview_merge') return Promise.resolve(preview())
@@ -170,6 +225,7 @@ describe('gn-branch-list merge preview', () => {
   })
 
   it('says a fast-forward will fast-forward', async () => {
+    setupAutoDialog(true)
     const el = await createComponent()
     mockInvoke = (command, args) => {
       if (command === 'preview_merge') {
@@ -179,10 +235,11 @@ describe('gn-branch-list merge preview', () => {
     }
 
     await mergeFromContextMenu(el, 'feature')
-    expect(confirmMessage()!).to.contain('fast-forward')
+    expect(lastConfirmText).to.contain('fast-forward')
   })
 
   it('says a divergent clean merge will create a merge commit', async () => {
+    setupAutoDialog(true)
     const el = await createComponent()
     mockInvoke = (command, args) => {
       if (command === 'preview_merge') return Promise.resolve(preview())
@@ -190,10 +247,11 @@ describe('gn-branch-list merge preview', () => {
     }
 
     await mergeFromContextMenu(el, 'feature')
-    expect(confirmMessage()!).to.contain('merge commit')
+    expect(lastConfirmText).to.contain('merge commit')
   })
 
   it('still confirms and merges when the preview fails', async () => {
+    setupAutoDialog(true)
     const el = await createComponent()
     mockInvoke = (command, args) => {
       if (command === 'preview_merge') return Promise.reject(new Error('no preview'))
@@ -202,10 +260,8 @@ describe('gn-branch-list merge preview', () => {
 
     await mergeFromContextMenu(el, 'feature')
 
-    const message = confirmMessage()
-    expect(message, 'the confirm is shown without a prediction').to.not.be.null
-    expect(message!).to.contain('Merge "feature" into the current branch?')
-    expect(message!).to.not.contain('would conflict')
+    expect(lastChips).to.deep.equal(['feature', 'HEAD'])
+    expect(lastConfirmText).to.not.contain('would conflict')
     expect(
       invokeCalls.some(c => c.command === 'merge'),
       'merge still ran',
@@ -213,8 +269,8 @@ describe('gn-branch-list merge preview', () => {
   })
 
   it('does not merge when the user declines the predicted conflict', async () => {
+    setupAutoDialog(false)
     const el = await createComponent()
-    confirmAnswer = 'Cancel'
     mockInvoke = (command, args) => {
       if (command === 'preview_merge') {
         return Promise.resolve(preview({ conflictCount: 1, conflictingFiles: ['src/a.ts'] }))
@@ -224,7 +280,7 @@ describe('gn-branch-list merge preview', () => {
 
     await mergeFromContextMenu(el, 'feature')
 
-    expect(confirmMessage()!).to.contain('1 file would conflict:')
+    expect(lastConfirmText).to.contain('1 file would conflict:')
     expect(
       invokeCalls.some(c => c.command === 'merge'),
       'merge NOT called',
@@ -232,6 +288,7 @@ describe('gn-branch-list merge preview', () => {
   })
 
   it('predicts a drag-merge onto the current branch', async () => {
+    setupAutoDialog(true)
     const el = await createComponent()
     mockInvoke = (command, args) => {
       if (command === 'preview_merge') {
@@ -246,10 +303,13 @@ describe('gn-branch-list merge preview', () => {
     const call = invokeCalls.find(c => c.command === 'preview_merge')
     expect(call, 'the drop path previews too').to.not.be.undefined
     expect((call!.args as { intoRef?: string }).intoRef).to.be.undefined
-    expect(confirmMessage()!).to.contain('shared.txt')
+    expect(lastChips).to.deep.equal(['feature', 'main'])
+    expect(lastCall?.requiresCheckout).to.not.be.true
+    expect(lastConfirmText).to.contain('shared.txt')
   })
 
   it('predicts a drag-merge onto another branch against THAT branch', async () => {
+    setupAutoDialog(true)
     const el = await createComponent()
     mockInvoke = (command, args) => {
       if (command === 'preview_merge') {
@@ -273,14 +333,21 @@ describe('gn-branch-list merge preview', () => {
     })
 
     // Predicted BEFORE the checkout, which is the point of no return here.
-    const previewAt = indexOfCommand('preview_merge')
-    const checkoutAt = indexOfCommand('checkout_with_autostash')
-    expect(previewAt).to.be.greaterThan(-1)
-    expect(checkoutAt).to.be.greaterThan(previewAt)
-    expect(confirmMessage()!).to.contain('shared.txt')
+    expect(timeline).to.deep.equal(['preview_merge', 'merge_modal_ready', 'checkout_with_autostash', 'merge'])
+    expect(lastCall).to.include({
+      repoPath: REPO_PATH,
+      sourceRef: 'feature',
+      targetLabel: 'develop',
+      intoRef: 'develop',
+      requiresCheckout: true,
+    })
+    expect(lastChips).to.deep.equal(['feature', 'develop'])
+    expect(lastConfirmText).to.contain('shared.txt')
+    expect(lastConfirmText).to.contain('"develop" will be checked out before merging.')
   })
 
   it('does not preview an alt-drag rebase', async () => {
+    setupAutoDialog(true)
     const el = await createComponent()
     el.addEventListener('request-rebase-confirm', event => {
       ;(event as CustomEvent<{ resolve: (confirmed: boolean) => void }>).detail.resolve(false)
@@ -299,6 +366,7 @@ describe('gn-branch-list merge preview', () => {
       invokeCalls.some(c => c.command === 'preview_merge'),
       'a rebase is not a merge',
     ).to.be.false
+    expect(dialogs!.calls).to.have.lengthOf(0)
   })
 
   describe('squash merge from context menu', () => {
@@ -318,6 +386,7 @@ describe('gn-branch-list merge preview', () => {
     })
 
     it('previews before confirm and merge, sends branch.name with squash: true, and shows staged toast', async () => {
+      setupAutoDialog(true)
       const el = await createComponent()
       mockInvoke = (command, args) => {
         if (command === 'preview_merge') {
@@ -328,18 +397,13 @@ describe('gn-branch-list merge preview', () => {
 
       await squashMergeFromContextMenu(el, 'origin/feature', 'feature')
 
-      const message = confirmMessage()
-      expect(message, 'the squash confirm was shown').to.not.be.null
-      expect(message!).to.contain('origin/feature')
-      expect(message!).to.contain('1 file would conflict:')
-      expect(message!).to.contain('You can still squash merge and resolve the conflicts.')
+      expect(lastCall?.squash).to.be.true
+      expect(lastChips).to.deep.equal(['origin/feature', 'HEAD'])
+      expect(lastConfirmText).to.contain('origin/feature')
+      expect(lastConfirmText).to.contain('1 file would conflict:')
+      expect(lastConfirmText).to.contain('You can still squash merge and resolve the conflicts.')
 
-      const previewAt = indexOfCommand('preview_merge')
-      const confirmAt = indexOfCommand('plugin:dialog|message')
-      const mergeAt = indexOfCommand('merge')
-      expect(previewAt).to.be.greaterThan(-1)
-      expect(confirmAt).to.be.greaterThan(previewAt)
-      expect(mergeAt).to.be.greaterThan(confirmAt)
+      expect(timeline).to.deep.equal(['preview_merge', 'merge_modal_ready', 'merge'])
 
       const mergeCall = invokeCalls.find(c => c.command === 'merge')
       expect(mergeCall!.args).to.deep.equal({
@@ -354,8 +418,8 @@ describe('gn-branch-list merge preview', () => {
     })
 
     it('does not call merge and releases the lock when cancelled', async () => {
+      setupAutoDialog(false)
       const el = await createComponent()
-      confirmAnswer = 'Cancel'
       mockInvoke = (command, args) => {
         if (command === 'preview_merge') return Promise.resolve(preview())
         return baseMock(command, args)

@@ -1,4 +1,5 @@
 import { expect, waitUntil } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../test-utils/confirm-dialog.ts'
 import { repositoryStore } from '../../stores/repository.store.ts'
 import { settingsStore } from '../../stores/settings.store.ts'
 import { uiStore } from '../../stores/ui.store.ts'
@@ -57,12 +58,19 @@ function openRepoOn(branch: string | null): void {
 
 const toasts = () => uiStore.getState().toasts.map(t => `${t.type}:${t.message}`)
 const count = (command: string) => invoked.filter(c => c.command === command).length
-const confirmText = () => JSON.stringify(invoked.find(c => c.command === 'plugin:dialog|message')?.args ?? '')
+let dialogs: AutoConfirmDialogsController
+let confirmAnswer = true
+const confirmText = () => {
+  const call = dialogs.calls[dialogs.calls.length - 1]
+  return `${call?.title ?? ''} ${call?.message ?? ''}`
+}
 
 describe('push guardrail', () => {
   beforeEach(() => {
     invoked.length = 0
     responses = {}
+    confirmAnswer = true
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
     resetRefOpLocks()
     uiStore.setState({ toasts: [] })
     settingsStore.setState({
@@ -77,6 +85,7 @@ describe('push guardrail', () => {
   })
 
   afterEach(() => {
+    dialogs.dispose()
     resetRefOpLocks()
     repositoryStore.setState({ openRepositories: [], activeIndex: 0 } as never)
   })
@@ -112,7 +121,7 @@ describe('push guardrail', () => {
   it('lets a clean push through silently', async () => {
     responses.scan_outgoing_changes = CLEAN
     expect(await checkPushGuardrail(REPO)).to.be.true
-    expect(count('plugin:dialog|message')).to.equal(0)
+    expect(dialogs.calls.length).to.equal(0)
     expect(toasts()).to.deep.equal([])
   })
 
@@ -124,12 +133,12 @@ describe('push guardrail', () => {
 
   it('warn mode asks, naming each finding and file, and follows the answer', async () => {
     responses.scan_outgoing_changes = LEAK
-    responses['plugin:dialog|message'] = 'Ok'
+    confirmAnswer = true
     expect(await checkPushGuardrail(REPO)).to.be.true
     expect(confirmText()).to.contain('agent/fix would publish 1 possible secret')
     expect(confirmText()).to.contain('Possible AWS Access Key ID detected (cfg/aws.env)')
 
-    responses['plugin:dialog|message'] = 'Cancel'
+    confirmAnswer = false
     expect(await checkPushGuardrail(REPO)).to.be.false
   })
 
@@ -138,12 +147,12 @@ describe('push guardrail', () => {
     responses.scan_outgoing_changes = LEAK
     expect(await checkPushGuardrail(REPO)).to.be.false
     expect(toasts()[0]).to.match(/^error:Push blocked: 1 possible secret in agent\/fix\. .*Possible AWS Access Key ID detected \(cfg\/aws\.env\).*Settings → Agent Guardrails/)
-    expect(count('plugin:dialog|message')).to.equal(0)
+    expect(dialogs.calls.length).to.equal(0)
   })
 
   it('a failed scan asks in warn mode and blocks in block mode', async () => {
     responses.scan_outgoing_changes = new Error('git not found')
-    responses['plugin:dialog|message'] = 'Ok'
+    confirmAnswer = true
     expect(await checkPushGuardrail(REPO)).to.be.true
     expect(confirmText()).to.contain('could not be scanned for secrets (git not found)')
 
@@ -166,11 +175,11 @@ describe('push guardrail', () => {
 
     it('a declined warning stops the push; an accepted one pushes', async () => {
       responses.scan_outgoing_changes = LEAK
-      responses['plugin:dialog|message'] = 'Cancel'
+      confirmAnswer = false
       await runPush(REPO)
       expect(count('push')).to.equal(0)
 
-      responses['plugin:dialog|message'] = 'Ok'
+      confirmAnswer = true
       await runPush(REPO)
       await waitUntil(() => count('push') === 1, 'push sent')
     })

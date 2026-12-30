@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../test-utils/confirm-dialog.ts'
 import { uiStore } from '../../stores/ui.store.ts'
 import { isRefOpRunning, resetRefOpLocks, tryAcquireRefOp } from '../ref-lock.ts'
 import { restoreFileConfirmCopy, restoreFileFromCommit } from '../restore-file.ts'
@@ -18,19 +19,12 @@ type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 let cbId = 0
 let mockInvoke: MockInvoke = () => Promise.resolve(null)
 const invokeHistory: Array<{ command: string; args?: unknown }> = []
-/** Args of the last showConfirm(): plugin-dialog routes confirm() through it. */
-let lastConfirm: { title?: string; message?: string } | null = null
-/** Button label the mocked confirm resolves with. 'Ok' means accepted. */
-let confirmAnswer = 'Ok'
+let dialogs: AutoConfirmDialogsController
+let confirmAnswer = true
 
 ;(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
   invoke: (command: string, args?: unknown) => {
     invokeHistory.push({ command, args })
-    if (command === 'plugin:dialog|message') {
-      const a = args as { title?: string; message?: string }
-      lastConfirm = { title: a?.title, message: a?.message }
-      return Promise.resolve(confirmAnswer)
-    }
     return mockInvoke(command, args)
   },
   transformCallback: () => cbId++,
@@ -45,8 +39,8 @@ function checkoutCalls(): Array<{ command: string; args?: unknown }> {
   return invokeHistory.filter(c => c.command === 'checkout_file_from_commit')
 }
 
-function confirmCalls(): Array<{ command: string; args?: unknown }> {
-  return invokeHistory.filter(c => c.command === 'plugin:dialog|message')
+function confirmCalls() {
+  return dialogs.calls
 }
 
 function toasts(): Array<{ type: string; message: string }> {
@@ -83,30 +77,32 @@ describe('restoreFileFromCommit', () => {
   beforeEach(() => {
     resetRefOpLocks()
     invokeHistory.length = 0
-    lastConfirm = null
-    confirmAnswer = 'Ok'
+    confirmAnswer = true
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
     uiStore.setState({ toasts: [] })
     mockInvoke = async () => null
   })
 
   afterEach(() => {
+    dialogs.dispose()
     resetRefOpLocks()
   })
 
   it('names the file and warns that the working copy is overwritten and staged', async () => {
     await restoreFileFromCommit(REPO_PATH, FILE_PATH, COMMIT_OID, SHORT_ID)
 
-    expect(lastConfirm).to.not.be.null
-    expect(lastConfirm!.title).to.equal('Restore File')
-    expect(lastConfirm!.message).to.contain(FILE_PATH)
-    expect(lastConfirm!.message).to.contain(SHORT_ID)
-    expect(lastConfirm!.message).to.match(/overwrites/i)
-    expect(lastConfirm!.message).to.match(/stages/i)
+    const lastConfirm = dialogs.calls[dialogs.calls.length - 1]
+    expect(lastConfirm).to.not.be.undefined
+    expect(lastConfirm.title).to.equal('Restore File')
+    expect(lastConfirm.message).to.contain(FILE_PATH)
+    expect(lastConfirm.message).to.contain(SHORT_ID)
+    expect(lastConfirm.message).to.match(/overwrites/i)
+    expect(lastConfirm.message).to.match(/stages/i)
 
     // The shared copy helper is the single source both surfaces use.
     const copy = restoreFileConfirmCopy(FILE_PATH, SHORT_ID)
-    expect(copy.title).to.equal(lastConfirm!.title)
-    expect(copy.message).to.equal(lastConfirm!.message)
+    expect(copy.title).to.equal(lastConfirm.title)
+    expect(copy.message).to.equal(lastConfirm.message)
   })
 
   it('restores the file after the confirm is accepted', async () => {
@@ -140,7 +136,7 @@ describe('restoreFileFromCommit', () => {
   })
 
   it('does not touch the working tree when the confirm is declined', async () => {
-    confirmAnswer = 'Cancel'
+    confirmAnswer = false
     const events = watchRefreshEvents()
     try {
       const restored = await restoreFileFromCommit(REPO_PATH, FILE_PATH, COMMIT_OID, SHORT_ID)
@@ -200,22 +196,15 @@ describe('restoreFileFromCommit', () => {
 
   it('claims the lock before the confirm, so a double-clicked menu item cannot double-restore', async () => {
     let lockedDuringConfirm = false
-    const original = (globalThis as Record<string, unknown>).__TAURI_INTERNALS__ as {
-      invoke: MockInvoke
-    }
-    const originalInvoke = original.invoke
-    original.invoke = async (command: string, args?: unknown) => {
-      if (command === 'plugin:dialog|message') {
+    dialogs.dispose()
+    dialogs = installAutoConfirmDialogs({
+      respond: () => {
         lockedDuringConfirm = isRefOpRunning(REPO_PATH)
-      }
-      return originalInvoke(command, args)
-    }
+        return true
+      },
+    })
 
-    try {
-      await restoreFileFromCommit(REPO_PATH, FILE_PATH, COMMIT_OID, SHORT_ID)
-    } finally {
-      original.invoke = originalInvoke
-    }
+    await restoreFileFromCommit(REPO_PATH, FILE_PATH, COMMIT_OID, SHORT_ID)
 
     expect(lockedDuringConfirm).to.be.true
   })

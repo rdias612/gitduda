@@ -5,6 +5,7 @@
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import { pushOverlay, removeOverlay } from '../../../utils/overlay-stack.ts'
 // Import AFTER setting up the mock
 import '../gn-clean-dialog.ts'
@@ -15,33 +16,15 @@ import type { GnCleanDialog } from '../gn-clean-dialog.ts'
 let failingCommands: Set<string> = new Set()
 let cleanableEntries: unknown[] = []
 let lastCleanFilesArgs: Record<string, unknown> | null = null
-// Controls the result of the app's showConfirm() dialog (plugin-dialog's
-// confirm() routes through `plugin:dialog|message` and treats a truthy return
-// as "confirmed").
 let confirmResult = true
 /** When set, clean_files reports this many removed instead of all requested. */
 let partialCleanCount: number | null = null
-/** When set, the confirm dialog hangs until this is resolved. */
-let holdConfirm: (() => void) | null = null
-let confirmCount = 0
+let dialogs: AutoConfirmDialogsController
 
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 
 const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
   if (command === 'plugin:notification|is_permission_granted') return false
-
-  if (command === 'plugin:dialog|message' || command === 'plugin:dialog|confirm' || command === 'plugin:dialog|ask') {
-    confirmCount++
-    if (holdConfirm) {
-      const gate = new Promise<void>(resolve => {
-        holdConfirm = resolve
-      })
-      await gate
-    }
-    // plugin-dialog's confirm() resolves true only when the command returns the
-    // OK button label ('Ok'); anything else is treated as declined.
-    return confirmResult ? 'Ok' : 'Cancel'
-  }
 
   if (failingCommands.has(command)) {
     throw { code: 'COMMAND_ERROR', message: 'Permission denied' }
@@ -74,10 +57,13 @@ describe('gn-clean-dialog', () => {
     lastCleanFilesArgs = null
     confirmResult = true
     partialCleanCount = null
-    holdConfirm = null
-    confirmCount = 0
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmResult })
     const state = uiStore.getState()
     state.toasts.forEach(t => state.removeToast(t.id))
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('renders when open', async () => {
@@ -327,10 +313,13 @@ describe('gn-clean-dialog re-entrancy', () => {
     lastCleanFilesArgs = null
     confirmResult = true
     partialCleanCount = null
-    holdConfirm = null
-    confirmCount = 0
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmResult })
     const state = uiStore.getState()
     state.toasts.forEach(t => state.removeToast(t.id))
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('a double-click raises one confirm and deletes once', async () => {
@@ -345,18 +334,18 @@ describe('gn-clean-dialog re-entrancy', () => {
     ;(el as any).selectedPaths = new Set(['untracked.txt'])
 
     // Hold the first confirm open so the second click lands while it is up.
-    holdConfirm = () => {}
+    dialogs.dispose()
+    dialogs = installAutoConfirmDialogs({ hold: true })
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const first = (el as any).handleClean()
     await new Promise(r => setTimeout(r, 10))
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const second = (el as any).handleClean()
-    const release = holdConfirm
-    holdConfirm = null
-    release?.()
+    await new Promise(r => setTimeout(r, 10))
+    dialogs.release(true)
     await Promise.all([first, second])
 
-    expect(confirmCount, 'one prompt, not two').to.equal(1)
+    expect(dialogs.calls.length, 'one prompt, not two').to.equal(1)
     expect(lastCleanFilesArgs, 'the clean ran').to.not.be.null
     const warnings = uiStore.getState().toasts.filter(t => t.type === 'warning')
     expect(

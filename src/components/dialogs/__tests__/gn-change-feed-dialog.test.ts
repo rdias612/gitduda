@@ -1,4 +1,5 @@
 import { expect, fixture, html, waitUntil } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import '../gn-change-feed-dialog.ts'
 import { createTerminalSession, resetTerminalsForTests } from '../../../services/terminal.service.ts'
 import { repositoryStore } from '../../../stores/repository.store.ts'
@@ -59,7 +60,6 @@ function defaults(): void {
     get_worktrees: WORKTREES,
     get_status: () => status,
     get_file_hunks: { filePath: 'src/app.ts', hunks: [HUNK], totalAdditions: 1, totalDeletions: 1 },
-    'plugin:dialog|message': 'Ok',
   }
 }
 
@@ -78,13 +78,19 @@ const hunkButton = (el: GnChangeFeedDialog, file: string, hunk: string, action: 
 const toasts = () => uiStore.getState().toasts.map(t => `${t.type}:${t.message}`)
 
 describe('gn-change-feed-dialog', () => {
+  let confirmAnswer = true
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     calls.length = 0
     defaults()
+    confirmAnswer = true
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
     uiStore.setState({ toasts: [] })
     repositoryStore.setState({ openRepositories: [{ repository: { path: REPO, name: 'repo' } }], activeIndex: 0 } as never)
   })
   afterEach(() => {
+    dialogs.dispose()
     resetTerminalsForTests()
     document.querySelectorAll('gn-change-feed-dialog').forEach(d => {
       ;(d as GnChangeFeedDialog).open = false
@@ -127,13 +133,13 @@ describe('gn-change-feed-dialog', () => {
 
   it('Revert asks first, then reverts only that hunk; a declined confirm changes nothing', async () => {
     const el = await openFeed()
-    responses['plugin:dialog|message'] = 'Cancel'
+    confirmAnswer = false
     hunkButton(el, 'src/app.ts', '0', 'revert').click()
-    await waitUntil(() => calls.some(c => c.command === 'plugin:dialog|message'), 'asked')
+    await waitUntil(() => dialogs.calls.length > 0, 'asked')
     await new Promise(r => setTimeout(r, 20))
     expect(calls.some(c => c.command === 'discard_hunk_by_index')).to.be.false
 
-    responses['plugin:dialog|message'] = 'Ok'
+    confirmAnswer = true
     hunkButton(el, 'src/app.ts', '0', 'revert').click()
     await waitUntil(() => calls.some(c => c.command === 'discard_hunk_by_index'), 'reverted')
     expect(calls.find(c => c.command === 'discard_hunk_by_index')!.args).to.deep.equal({ path: WT, filePath: 'src/app.ts', hunkIndex: 0 })

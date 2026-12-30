@@ -6,6 +6,7 @@ import '../gn-stash-list.ts'
 // Side-effect import so showPrompt finds the singleton already in the DOM.
 import '../../dialogs/gn-prompt-dialog.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import { resetRefOpLocks, tryAcquireRefOp } from '../../../utils/ref-lock.ts'
 import type { GnPromptDialog } from '../../dialogs/gn-prompt-dialog.ts'
 
@@ -92,13 +93,17 @@ async function createComponent(): Promise<GnStashList> {
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-stash-list operationInProgress guards', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     resetRefOpLocks()
     invokeCalls.length = 0
     setupMockPrompt('')
+    dialogs = installAutoConfirmDialogs()
   })
 
   afterEach(() => {
+    dialogs.dispose()
     cleanupMockPrompt()
   })
 
@@ -284,15 +289,11 @@ describe('gn-stash-list operationInProgress guards', () => {
     // Dropping is irreversible and stash.index is from THIS repo's list.
     // showConfirm's await yields; a tab switch during it rebinds
     // this.repositoryPath. The drop must target the repo it was invoked on.
+    dialogs.dispose()
+    dialogs = installAutoConfirmDialogs({ hold: true })
     const el = await createComponent()
 
-    let resolveConfirm!: (v: unknown) => void
     mockInvoke = (command: string) => {
-      if (command === 'plugin:dialog|message') {
-        return new Promise(resolve => {
-          resolveConfirm = resolve
-        })
-      }
       if (command === 'drop_stash') return Promise.resolve(null)
       return defaultMockInvoke(command)
     }
@@ -308,10 +309,10 @@ describe('gn-stash-list operationInProgress guards', () => {
     invokeCalls.length = 0
     const promise = (el as unknown as { handleDropStash: () => Promise<void> }).handleDropStash()
 
-    await new Promise(r => setTimeout(r, 10))
+    await waitUntil(() => dialogs.pendingCount === 1, 'expected drop confirm dialog to open')
     ;(el as unknown as { repositoryPath: string }).repositoryPath = '/other/repo'
 
-    resolveConfirm('Ok')
+    dialogs.release(true)
     await promise
 
     const dropCall = invokeCalls.find(c => c.command === 'drop_stash')
@@ -335,10 +336,6 @@ describe('gn-stash-list operationInProgress guards', () => {
     // A new stash landed at 0, so the target now sits at index 2.
     mockStashes = [makeStash({ index: 0, message: 'brand new', oid: 'new-oid' }), makeStash({ index: 1, message: 'other', oid: 'other-oid' }), target]
 
-    // Confirm the drop: plugin-dialog's confirm() resolves via
-    // `plugin:dialog|message`, where the OK button label means confirmed.
-    mockInvoke = (command: string) => (command === 'plugin:dialog|message' ? Promise.resolve('Ok') : defaultMockInvoke(command))
-
     invokeCalls.length = 0
     await (el as unknown as { handleDropStash: () => Promise<void> }).handleDropStash()
 
@@ -359,10 +356,6 @@ describe('gn-stash-list operationInProgress guards', () => {
 
     // Someone dropped it from a terminal — it is no longer in the list.
     mockStashes = [makeStash({ index: 0, message: 'unrelated', oid: 'other-oid' })]
-
-    // Confirm the drop: plugin-dialog's confirm() resolves via
-    // `plugin:dialog|message`, where the OK button label means confirmed.
-    mockInvoke = (command: string) => (command === 'plugin:dialog|message' ? Promise.resolve('Ok') : defaultMockInvoke(command))
 
     invokeCalls.length = 0
     await (el as unknown as { handleDropStash: () => Promise<void> }).handleDropStash()
@@ -445,8 +438,6 @@ describe('gn-stash-list operationInProgress guards', () => {
         }
       ).contextMenu = { visible: true, x: 0, y: 0, stash: target }
 
-      mockInvoke = (c: string) => (c === 'plugin:dialog|message' ? Promise.resolve('Ok') : defaultMockInvoke(c))
-
       uiStore.setState({ toasts: [] })
       await (el as unknown as Record<string, () => Promise<void>>)[handler]()
 
@@ -498,7 +489,6 @@ describe('gn-stash-list operationInProgress guards', () => {
       ).contextMenu = { visible: true, x: 0, y: 0, stash: target }
 
       mockInvoke = (c: string) => {
-        if (c === 'plugin:dialog|message') return Promise.resolve('Ok')
         if (c === command) {
           return Promise.reject({ code: 'MERGE_CONFLICT', message: 'Merge conflict' })
         }

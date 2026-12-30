@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, waitUntil } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../test-utils/confirm-dialog.ts'
 import type { AppShell } from '../app-shell.ts'
 import '../app-shell.ts'
 import { ensureDialogLoaded } from '../stores/dialog-loaders.ts'
@@ -61,6 +62,9 @@ function mockRepo(path: string, name: string): Repository {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+let confirmDialogs: AutoConfirmDialogsController
+let confirmAnswer = true
+
 describe('app-shell remote-operation feedback', () => {
   beforeEach(() => {
     resetRefOpLocks()
@@ -68,11 +72,14 @@ describe('app-shell remote-operation feedback', () => {
     for (const k of Object.keys(mockResponses)) delete mockResponses[k]
     for (const k of Object.keys(failures)) delete failures[k]
     mockResponses['get_push_remote'] = args => args.remote ?? 'origin'
+    confirmAnswer = true
+    confirmDialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
     uiStore.setState({ toasts: [] })
     repositoryStore.getState().reset()
   })
 
   afterEach(() => {
+    confirmDialogs.dispose()
     repositoryStore.getState().reset()
   })
 
@@ -218,8 +225,7 @@ describe('app-shell remote-operation feedback', () => {
     it('a declined confirm produces no error toast', async () => {
       const { settingsStore } = await import('../stores/index.ts')
       settingsStore.setState({ confirmNetworkOps: true })
-      mockResponses['plugin:dialog|confirm'] = () => 'Cancel'
-      mockResponses['plugin:dialog|message'] = () => 'Cancel'
+      confirmAnswer = false
       try {
         const el = shellOnRepo()
         await (el as any).handleFetch()
@@ -453,8 +459,7 @@ describe('app-shell remote-operation feedback', () => {
     }
 
     it('asks before replacing the remote branch', async () => {
-      mockResponses['plugin:dialog|confirm'] = () => 'Cancel'
-      mockResponses['plugin:dialog|message'] = () => 'Cancel'
+      confirmAnswer = false
       const el = shellWithStoreRepo()
 
       await (el as any).forcePush('/repo/one')
@@ -468,10 +473,7 @@ describe('app-shell remote-operation feedback', () => {
     it('uses force-with-lease, not a bare force', async () => {
       // If someone else pushed while the suggestion toast was up, a bare force
       // would silently discard their commits. With-lease refuses instead.
-      // confirm() resolves to (message-dialog result === okLabel), and the
-      // default ok label is 'Ok'.
-      mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
+      confirmAnswer = true
       const el = shellWithStoreRepo()
 
       await (el as any).forcePush('/repo/one')
@@ -487,8 +489,7 @@ describe('app-shell remote-operation feedback', () => {
       // setupRemoteOperationListeners toasts it, naming the branch and remote —
       // which this handler could not. Adding one here stacked two success
       // toasts on a single click, the exact rule handleFetch documents.
-      mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
+      confirmAnswer = true
       const el = shellWithStoreRepo()
       uiStore.setState({ toasts: [] })
 
@@ -500,12 +501,7 @@ describe('app-shell remote-operation feedback', () => {
     it('the confirm names the branch it is about to overwrite', async () => {
       // This is the one operation in the app that can discard commits belonging
       // to someone else; naming only the repository was not enough.
-      let prompt = ''
-      mockResponses['plugin:dialog|message'] = args => {
-        prompt = String(args.message ?? '')
-        return 'Cancel'
-      }
-      mockResponses['plugin:dialog|confirm'] = () => 'Cancel'
+      confirmAnswer = false
       const el = shellOnRepo()
       repositoryStore.setState({
         openRepositories: [
@@ -519,17 +515,14 @@ describe('app-shell remote-operation feedback', () => {
 
       await (el as any).forcePush('/repo/one')
 
-      expect(prompt).to.contain('feature/x')
+      expect(confirmDialogs.calls[0]?.message ?? '').to.contain('feature/x')
     })
 
     it('a force push that is itself rejected does not offer Force Push again', async () => {
       // Routing this through the suggestion service would match the same branch
       // that produced the toast and loop the user back onto the one action that
       // discards remote commits.
-      // confirm() resolves to (message-dialog result === okLabel), and the
-      // default ok label is 'Ok'.
-      mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
+      confirmAnswer = true
       failures['push'] = {
         code: 'COMMAND_ERROR',
         message: 'cannot push non-fastforwardable reference',
@@ -545,8 +538,7 @@ describe('app-shell remote-operation feedback', () => {
     })
 
     it('is cancellable and passes its progress row id to the backend', async () => {
-      mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
+      confirmAnswer = true
       const { progressService } = await import('../services/progress.service.ts')
       const rows: Array<{ id: string; cancellable?: boolean }> = []
       const unsubscribe = progressService.subscribe(ops => {
@@ -569,8 +561,7 @@ describe('app-shell remote-operation feedback', () => {
     })
 
     it('a cancelled force push is not reported as a failure', async () => {
-      mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
+      confirmAnswer = true
       failures['push'] = { code: 'OPERATION_CANCELLED', message: 'Operation cancelled' }
       const el = shellWithStoreRepo()
       uiStore.setState({ toasts: [] })
@@ -583,17 +574,14 @@ describe('app-shell remote-operation feedback', () => {
     })
 
     it('force pushing a tag asks first and sends the force flag', async () => {
-      // confirm() resolves to (message-dialog result === okLabel), and the
-      // default ok label is 'Ok'.
-      mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
+      confirmAnswer = true
       const el = shellWithStoreRepo()
 
       await (el as any).forcePushTag('v1.2.0', '/repo/one')
 
-      const confirm = invokeCallArgs.find(c => c.command === 'plugin:dialog|confirm' || c.command === 'plugin:dialog|message')
+      const confirm = confirmDialogs.calls[0]
       expect(confirm, 'the force push asks for confirmation').to.not.be.undefined
-      expect(String(confirm!.args.message)).to.contain('"origin"')
+      expect(confirm.message ?? '').to.contain('"origin"')
       const pushTag = invokeCallArgs.find(c => c.command === 'push_tag')
       expect(pushTag).to.not.be.undefined
       expect(pushTag!.args.name).to.equal('v1.2.0')
@@ -605,8 +593,7 @@ describe('app-shell remote-operation feedback', () => {
       // menu. Leaving the retry's destination to the backend resolver
       // force-moves the tag on `origin` in a fork checkout — a destructive
       // write to a remote the user never aimed at, reported as success.
-      mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
+      confirmAnswer = true
       const el = shellWithStoreRepo()
 
       await (el as any).forcePushTag('v1.2.0', '/repo/one', 'upstream')
@@ -621,8 +608,7 @@ describe('app-shell remote-operation feedback', () => {
     })
 
     it('a tag force push resolves and names the destination when none was chosen', async () => {
-      mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
+      confirmAnswer = true
       const el = shellWithStoreRepo()
 
       await (el as any).forcePushTag('v1.2.0', '/repo/one')
@@ -637,8 +623,7 @@ describe('app-shell remote-operation feedback', () => {
       // moves the remote tag" confirm, and pushing anyway force-moves the tag
       // on whatever the backend picks — a destructive write to a remote the
       // user never aimed at.
-      mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
+      confirmAnswer = true
       failures['get_push_remote'] = {
         code: 'REMOTE_NOT_FOUND',
         message: 'Remote not found: origin',
@@ -651,10 +636,7 @@ describe('app-shell remote-operation feedback', () => {
       expect(errors.length, 'the user is told why nothing happened').to.equal(1)
       expect(errors[0].message).to.contain('Could not determine the tag destination')
       expect(errors[0].message).to.contain('Remote not found: origin')
-      expect(
-        invokeCallArgs.some(c => c.command === 'plugin:dialog|confirm' || c.command === 'plugin:dialog|message'),
-        'no confirm for a push that cannot happen',
-      ).to.equal(false)
+      expect(confirmDialogs.calls.length > 0, 'no confirm for a push that cannot happen').to.equal(false)
       expect(
         invokeCallArgs.some(c => c.command === 'push_tag'),
         'and nothing is pushed',
@@ -664,8 +646,7 @@ describe('app-shell remote-operation feedback', () => {
     it('the force-push-tag event carries the remote through to the push', async () => {
       // The suggestion service dispatches on `window`; the remote has to
       // survive the hop or the retry re-resolves the destination anyway.
-      mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
+      confirmAnswer = true
       const el = shellWithStoreRepo()
       document.body.appendChild(el)
       await (el as any).updateComplete
@@ -688,8 +669,7 @@ describe('app-shell remote-operation feedback', () => {
     })
 
     it('declining blocks the tag force push', async () => {
-      mockResponses['plugin:dialog|confirm'] = () => 'Cancel'
-      mockResponses['plugin:dialog|message'] = () => 'Cancel'
+      confirmAnswer = false
       const el = shellWithStoreRepo()
 
       await (el as any).forcePushTag('v1.2.0', '/repo/one')
@@ -700,8 +680,7 @@ describe('app-shell remote-operation feedback', () => {
     it('the suggestion action reaches the handler through the window event', async () => {
       // The suggestion service dispatches on `window`; app-shell has to be
       // listening, or the button is dead.
-      mockResponses['plugin:dialog|confirm'] = () => 'Cancel'
-      mockResponses['plugin:dialog|message'] = () => 'Cancel'
+      confirmAnswer = false
       const el = shellWithStoreRepo()
       document.body.appendChild(el)
       await (el as any).updateComplete
@@ -721,8 +700,7 @@ describe('app-shell remote-operation feedback', () => {
 
   describe('checking out a tag from the graph warns about detached HEAD', () => {
     it('declining the warning blocks the checkout', async () => {
-      mockResponses['plugin:dialog|confirm'] = () => 'Cancel'
-      mockResponses['plugin:dialog|message'] = () => 'Cancel'
+      confirmAnswer = false
       const el = shellOnRepo()
       ;(el as any).refContextMenu = { visible: true, x: 0, y: 0, refName: 'v1.0.0', refType: 'tag' }
 
@@ -735,8 +713,7 @@ describe('app-shell remote-operation feedback', () => {
     })
 
     it('a branch checkout is not gated by the tag warning', async () => {
-      mockResponses['plugin:dialog|confirm'] = () => 'Cancel'
-      mockResponses['plugin:dialog|message'] = () => 'Cancel'
+      confirmAnswer = false
       const el = shellOnRepo()
       ;(el as any).refContextMenu = {
         visible: true,
@@ -760,8 +737,7 @@ describe('app-shell remote-operation feedback', () => {
     }
 
     it('merge asks first, and declining blocks it', async () => {
-      mockResponses['plugin:dialog|confirm'] = () => 'Cancel'
-      mockResponses['plugin:dialog|message'] = () => 'Cancel'
+      confirmAnswer = false
       const el = await refMenuShell()
 
       await (el as any).handleRefMerge()
@@ -790,8 +766,7 @@ describe('app-shell remote-operation feedback', () => {
     })
 
     it('accepting the confirm runs the merge', async () => {
-      mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
+      confirmAnswer = true
       const el = await refMenuShell()
 
       await (el as any).handleRefMerge()

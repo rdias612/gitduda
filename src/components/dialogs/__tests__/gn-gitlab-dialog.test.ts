@@ -1,4 +1,5 @@
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs } from '../../../test-utils/confirm-dialog.ts'
 import * as oauthService from '../../../services/oauth.service.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
 import { unifiedProfileStore } from '../../../stores/unified-profile.store.ts'
@@ -779,14 +780,13 @@ describe('gn-gitlab-dialog', () => {
       invokeHistory.length = 0
 
       // Auto-confirm the destructive dialog.
-      const origMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (command.startsWith('plugin:dialog|')) return 'Ok'
-        return origMock(command, args)
+      const dialogs = installAutoConfirmDialogs()
+      try {
+        await (el as unknown as { handleDeleteIntegration: () => Promise<void> }).handleDeleteIntegration()
+        await el.updateComplete
+      } finally {
+        dialogs.dispose()
       }
-
-      await (el as unknown as { handleDeleteIntegration: () => Promise<void> }).handleDeleteIntegration()
-      await el.updateComplete
 
       const deleteAccountIdx = invokeHistory.findIndex(h => h.command === 'delete_global_account')
       const deleteTokenIdx = invokeHistory.findIndex(h => h.command === 'delete_keyring_token')
@@ -804,13 +804,17 @@ describe('gn-gitlab-dialog', () => {
 
       const origMock = mockInvoke
       mockInvoke = async (command: string, args?: unknown) => {
-        if (command.startsWith('plugin:dialog|')) return 'Ok'
         if (command === 'delete_global_account') throw new Error('delete record boom')
         return origMock(command, args)
       }
 
-      await (el as unknown as { handleDeleteIntegration: () => Promise<void> }).handleDeleteIntegration()
-      await el.updateComplete
+      const dialogs = installAutoConfirmDialogs()
+      try {
+        await (el as unknown as { handleDeleteIntegration: () => Promise<void> }).handleDeleteIntegration()
+        await el.updateComplete
+      } finally {
+        dialogs.dispose()
+      }
 
       // Inline error surfaced.
       expect((el as unknown as { error: string | null }).error).to.include('delete record boom')
@@ -828,7 +832,6 @@ describe('gn-gitlab-dialog', () => {
       const origMock = mockInvoke
       let recordDeleted = false
       mockInvoke = async (command: string, args?: unknown) => {
-        if (command.startsWith('plugin:dialog|')) return 'Ok'
         if (command === 'delete_global_account') {
           recordDeleted = true
           return null
@@ -841,8 +844,13 @@ describe('gn-gitlab-dialog', () => {
         return origMock(command, args)
       }
 
-      await (el as unknown as { handleDeleteIntegration: () => Promise<void> }).handleDeleteIntegration()
-      await el.updateComplete
+      const dialogs = installAutoConfirmDialogs()
+      try {
+        await (el as unknown as { handleDeleteIntegration: () => Promise<void> }).handleDeleteIntegration()
+        await el.updateComplete
+      } finally {
+        dialogs.dispose()
+      }
 
       // Account is gone from the dialog and no error surfaced on the happy path.
       expect((el as unknown as { accounts: IntegrationAccount[] }).accounts).to.have.lengthOf(0)

@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import '../gn-conflict-resolution-dialog.ts'
 import { dialogStore } from '../../../stores/dialog.store.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
@@ -693,27 +694,23 @@ describe('gn-conflict-resolution-dialog', () => {
       await editor.updateComplete
 
       // Confirm declined → the switch is cancelled and the picks survive.
-      let confirmCalls = 0
-      const prevMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (command === 'plugin:dialog|message') {
-          confirmCalls++
-          return false
-        }
-        return prevMock(command, args)
+      const dialogs = installAutoConfirmDialogs({ confirm: false })
+      try {
+        await internal.handleFileSelect.call(el, 2)
+        expect(dialogs.calls.length).to.be.greaterThan(0)
+        expect(internal.selectedIndex).to.equal(0)
+      } finally {
+        dialogs.dispose()
       }
-      await internal.handleFileSelect.call(el, 2)
-      expect(confirmCalls).to.be.greaterThan(0)
-      expect(internal.selectedIndex).to.equal(0)
 
-      // Confirm accepted → the switch proceeds. (The plugin maps the native
-      // dialog's button label: 'Ok' means confirmed.)
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (command === 'plugin:dialog|message') return 'Ok'
-        return prevMock(command, args)
+      // Confirm accepted → the switch proceeds.
+      const acceptDialogs = installAutoConfirmDialogs({ confirm: true })
+      try {
+        await internal.handleFileSelect.call(el, 2)
+        expect(internal.selectedIndex).to.equal(2)
+      } finally {
+        acceptDialogs.dispose()
       }
-      await internal.handleFileSelect.call(el, 2)
-      expect(internal.selectedIndex).to.equal(2)
     })
 
     it('wraps around to earlier unresolved files after resolving the last one', async () => {
@@ -918,30 +915,25 @@ describe('gn-conflict-resolution-dialog', () => {
       ]
       editorInternal.userTouched = true
 
-      let confirmAnswer: unknown = false
-      let confirmCalls = 0
+      let confirmAnswer = false
       let completedFired = false
       el.addEventListener('operation-completed', () => {
         completedFired = true
       })
-      const baseMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (command === 'plugin:dialog|message') {
-          confirmCalls++
-          return confirmAnswer
-        }
-        return baseMock(command, args)
+      const dialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
+      try {
+        // Declined: nothing commits, the dialog stays open with the rework.
+        await internal.handleContinue.call(el)
+        expect(dialogs.calls).to.have.lengthOf(1)
+        expect(completedFired).to.be.false
+
+        // Accepted: the continue proceeds normally.
+        confirmAnswer = true
+        await internal.handleContinue.call(el)
+        expect(completedFired).to.be.true
+      } finally {
+        dialogs.dispose()
       }
-
-      // Declined: nothing commits, the dialog stays open with the rework.
-      await internal.handleContinue.call(el)
-      expect(confirmCalls).to.equal(1)
-      expect(completedFired).to.be.false
-
-      // Accepted: the continue proceeds normally.
-      confirmAnswer = 'Ok'
-      await internal.handleContinue.call(el)
-      expect(completedFired).to.be.true
     })
 
     // A rebase that paused on a conflict finishes HERE, not in rebase(). Every
@@ -1283,25 +1275,22 @@ describe('gn-conflict-resolution-dialog', () => {
       expect(editor, 'the embedded editor is present').to.exist
       editor.hasUnsavedResolutions = () => true
 
-      let confirmCalls = 0
-      let releaseConfirm: (() => void) | null = null
       mockInvoke = async (command: string) => {
         if (command === 'get_conflicts') return TEST_CONFLICTS
-        if (command === 'plugin:dialog|message') {
-          confirmCalls++
-          return new Promise(res => {
-            releaseConfirm = () => res(false)
-          })
-        }
         return { success: true }
       }
 
-      const first = internal.handleContinue.call(el)
-      const second = internal.handleContinue.call(el)
-      await new Promise(r => setTimeout(r, 30))
-      expect(confirmCalls, 'only one confirm may be shown').to.equal(1)
-      releaseConfirm!()
-      await Promise.all([first, second])
+      const dialogs = installAutoConfirmDialogs({ hold: true })
+      try {
+        const first = internal.handleContinue.call(el)
+        const second = internal.handleContinue.call(el)
+        await new Promise(r => setTimeout(r, 30))
+        expect(dialogs.calls.length, 'only one confirm may be shown').to.equal(1)
+        dialogs.release(false)
+        await Promise.all([first, second])
+      } finally {
+        dialogs.dispose()
+      }
     })
 
     it('blocks Abort while Complete is running (and vice versa)', async () => {
@@ -1512,18 +1501,8 @@ describe('gn-conflict-resolution-dialog', () => {
       await new Promise(r => setTimeout(r, 100))
       await el.updateComplete
 
-      let confirmCalls = 0
       let launchCalls = 0
-      let releaseConfirm: (() => void) | null = null
-      let confirmMessage = ''
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (command === 'plugin:dialog|message') {
-          confirmCalls++
-          confirmMessage = String((args as { message?: unknown })?.message ?? '')
-          return new Promise(res => {
-            releaseConfirm = () => res('Ok')
-          })
-        }
+      mockInvoke = async (command: string) => {
         if (command === 'launch_merge_tool') {
           launchCalls++
           return { success: true }
@@ -1558,15 +1537,20 @@ describe('gn-conflict-resolution-dialog', () => {
         handleOpenExternalTool: (path: string) => Promise<void>
       }
       const selectedPath = internal.selectedConflict!.path
-      const first = internal.handleOpenExternalTool.call(el, selectedPath)
-      const second = internal.handleOpenExternalTool.call(el, selectedPath)
-      await new Promise(r => setTimeout(r, 30))
-      expect(confirmCalls, 'only one confirm may be shown').to.equal(1)
-      expect(confirmMessage, 'the confirm must use tool wording, not the file-switch copy').to.include('external tool works on the file as saved on disk')
-      releaseConfirm!()
-      await Promise.all([first, second])
-      await new Promise(r => setTimeout(r, 30))
-      expect(launchCalls, 'only one tool session may launch').to.equal(1)
+      const dialogs = installAutoConfirmDialogs({ hold: true })
+      try {
+        const first = internal.handleOpenExternalTool.call(el, selectedPath)
+        const second = internal.handleOpenExternalTool.call(el, selectedPath)
+        await new Promise(r => setTimeout(r, 30))
+        expect(dialogs.calls.length, 'only one confirm may be shown').to.equal(1)
+        expect(dialogs.calls[0].message ?? '', 'the confirm must use tool wording, not the file-switch copy').to.include('external tool works on the file as saved on disk')
+        dialogs.release(true)
+        await Promise.all([first, second])
+        await new Promise(r => setTimeout(r, 30))
+        expect(launchCalls, 'only one tool session may launch').to.equal(1)
+      } finally {
+        dialogs.dispose()
+      }
     })
 
     it('the two tool launchers are mutually exclusive in both directions', async () => {
@@ -1758,13 +1742,19 @@ describe('gn-conflict-resolution-dialog', () => {
   // The backend's empty-pick error tells the user to "Skip or abort"; these pin
   // the Skip half, which keeps already-applied picks instead of rewinding them.
   describe('skip flow', () => {
+    let skipConfirmAnswer = true
+    let dialogs: AutoConfirmDialogsController
+
     beforeEach(() => {
       clearToasts()
-      // Skip is behind showConfirm() -> plugin-dialog's confirm(), which
-      // resolves to `result === okLabel`. Accept by default so these tests
+      skipConfirmAnswer = true
+      // Skip is behind showConfirm(); accept by default so these tests
       // exercise the skip itself; the decline case overrides this.
-      const base = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => (command === 'plugin:dialog|message' ? 'Ok' : base(command, args))
+      dialogs = installAutoConfirmDialogs({ respond: () => skipConfirmAnswer })
+    })
+
+    afterEach(() => {
+      dialogs.dispose()
     })
 
     async function openDialog(operationType: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | 'stash'): Promise<GnConflictResolutionDialog> {
@@ -1828,7 +1818,6 @@ describe('gn-conflict-resolution-dialog', () => {
       mockInvoke = async (command: string) => {
         if (command === 'skip_cherry_pick') throw { code: 'CHERRY_PICK_CONFLICT', message: 'Cherry-pick conflict' }
         if (command === 'get_conflicts') return [makeConflict('src/next.ts')]
-        if (command === 'plugin:dialog|message') return 'Ok'
         return null
       }
 
@@ -1850,18 +1839,19 @@ describe('gn-conflict-resolution-dialog', () => {
       const el = await openDialog('cherry-pick')
       expect((el as unknown as { conflicts: ConflictFile[] }).conflicts.length, 'the dialog is showing resolution work').to.be.greaterThan(0)
 
+      skipConfirmAnswer = false
       mockInvoke = async (command: string) => {
         if (command === 'get_conflicts') return TEST_CONFLICTS
-        if (command === 'plugin:dialog|message') return 'Cancel'
         return null
       }
       invokeHistory.length = 0
+      dialogs.calls.length = 0
 
       await (el as unknown as { handleSkip: () => Promise<void> }).handleSkip.bind(el)()
       await el.updateComplete
 
       expect(
-        invokeHistory.some(c => c.command === 'plugin:dialog|message'),
+        dialogs.calls.length > 0,
         'the user is asked first',
       ).to.be.true
       expect(
@@ -1878,12 +1868,13 @@ describe('gn-conflict-resolution-dialog', () => {
       setupDefaultMocks([])
       const el = await openDialog('cherry-pick')
       invokeHistory.length = 0
+      dialogs.calls.length = 0
 
       await (el as unknown as { handleSkip: () => Promise<void> }).handleSkip.bind(el)()
       await el.updateComplete
 
       expect(
-        invokeHistory.some(c => c.command === 'plugin:dialog|message'),
+        dialogs.calls.length > 0,
         'nothing to confirm away',
       ).to.be.false
       expect(invokeHistory.find(c => c.command === 'skip_cherry_pick')).to.not.be.undefined
@@ -1894,7 +1885,6 @@ describe('gn-conflict-resolution-dialog', () => {
       mockInvoke = async (command: string) => {
         if (command === 'skip_cherry_pick') throw { code: 'COMMAND_ERROR', message: 'Repository is busy' }
         if (command === 'get_conflicts') return TEST_CONFLICTS
-        if (command === 'plugin:dialog|message') return 'Ok'
         return null
       }
 

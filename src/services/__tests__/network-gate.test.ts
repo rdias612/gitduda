@@ -1,4 +1,5 @@
 import { expect } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../test-utils/confirm-dialog.ts'
 import { settingsStore } from '../../stores/settings.store.ts'
 import { uiStore } from '../../stores/ui.store.ts'
 import {
@@ -103,9 +104,14 @@ const NETWORK_OPERATIONS: Array<{ name: string; command: string; run: () => Prom
 /** A plain https remote, so nothing is refused for a reason other than the gate. */
 const ALLOWED_URL = 'https://github.com/example/repo.git'
 
+let dialogs: AutoConfirmDialogsController
+let confirmAnswer = true
+
 describe('network security gate', () => {
   beforeEach(() => {
     invokeHistory.length = 0
+    confirmAnswer = true
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
     // Enough for every gated operation to REACH the gate. `startAutoFetch`
     // resolves the fetch remote and then its URL before checking anything; a
     // mock that answers only `get_fetch_remote` makes it bail with
@@ -116,6 +122,7 @@ describe('network security gate', () => {
   })
 
   afterEach(() => {
+    dialogs.dispose()
     settingsStore.setState({ offlineMode: false, confirmNetworkOps: false, remoteAllowlist: [] })
   })
 
@@ -474,9 +481,6 @@ describe('network security gate', () => {
             { name: 'upstream', url: upstreamUrl, fetchUrl: upstreamUrl, pushUrl: upstreamUrl },
           ])
         }
-        if (command === 'plugin:dialog|confirm' || command === 'plugin:dialog|message') {
-          return Promise.resolve('Ok')
-        }
         return Promise.resolve(null)
       }
     }
@@ -497,9 +501,8 @@ describe('network security gate', () => {
 
       await pruneRemoteTrackingBranches('/repo')
 
-      const prompts = invokeHistory.filter(c => c.command === 'plugin:dialog|confirm' || c.command === 'plugin:dialog|message')
-      expect(prompts.length, 'one prompt, not one per remote').to.equal(1)
-      const asked = JSON.stringify(prompts[0].args)
+      expect(dialogs.calls.length, 'one prompt, not one per remote').to.equal(1)
+      const asked = `${dialogs.calls[0].title ?? ''} ${dialogs.calls[0].message ?? ''}`
       expect(asked, 'the prompt names origin').to.contain('origin')
       expect(asked, 'the prompt names upstream').to.contain('upstream')
       expect(invokeHistory.some(c => c.command === 'prune_remote_tracking_branches')).to.equal(true)
@@ -546,10 +549,7 @@ describe('network security gate', () => {
       const result = await pruneRemoteTrackingBranches('/repo')
 
       expect(result.success, 'nothing to prune is not a failure').to.equal(true)
-      expect(
-        invokeHistory.some(c => c.command === 'plugin:dialog|confirm' || c.command === 'plugin:dialog|message'),
-        'nothing to gate, so nothing to ask about',
-      ).to.equal(false)
+      expect(dialogs.calls.length > 0, 'nothing to gate, so nothing to ask about').to.equal(false)
       expect(invokeHistory.some(c => c.command === 'prune_remote_tracking_branches')).to.equal(false)
     })
   })
@@ -557,13 +557,7 @@ describe('network security gate', () => {
   describe("declining the confirm is the user's decision, not a failure", () => {
     it('reports CANCELLED, not BLOCKED, so callers can stay quiet', async () => {
       settingsStore.setState({ confirmNetworkOps: true })
-      // plugin-dialog's confirm() resolves true only for the OK button label.
-      mockInvoke = (command: string) => {
-        if (command === 'plugin:dialog|confirm' || command === 'plugin:dialog|message') {
-          return Promise.resolve('Cancel')
-        }
-        return Promise.resolve(null)
-      }
+      confirmAnswer = false
 
       const result = await fetch({ path: '/repo', silent: true })
 
@@ -575,12 +569,7 @@ describe('network security gate', () => {
 
     it('accepting the confirm lets the operation through', async () => {
       settingsStore.setState({ confirmNetworkOps: true })
-      mockInvoke = (command: string) => {
-        if (command === 'plugin:dialog|confirm' || command === 'plugin:dialog|message') {
-          return Promise.resolve('Ok')
-        }
-        return Promise.resolve(null)
-      }
+      confirmAnswer = true
 
       await fetch({ path: '/repo', silent: true })
 
@@ -624,10 +613,7 @@ describe('network security gate', () => {
       settingsStore.setState({ confirmNetworkOps: true })
       try {
         await fetchInBackground('/repo')
-        expect(
-          invokeHistory.some(c => c.command === 'plugin:dialog|confirm'),
-          'alt-tabbing back into the app must not raise a modal',
-        ).to.equal(false)
+        expect(dialogs.calls.length > 0, 'alt-tabbing back into the app must not raise a modal').to.equal(false)
         expect(invokeHistory.some(c => c.command === 'fetch')).to.equal(true)
       } finally {
         settingsStore.setState({ confirmNetworkOps: false })

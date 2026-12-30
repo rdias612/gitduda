@@ -1,4 +1,5 @@
 import { expect, fixture, html, waitUntil } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import '../gn-checkpoints-dialog.ts'
 import type { Checkpoint } from '../../../services/git.service.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
@@ -78,8 +79,6 @@ function install(): void {
       case 'uninstall_agent_hooks':
         if (state.installResult instanceof Error) throw state.installResult
         return state.installResult
-      case 'plugin:dialog|message':
-        return state.confirm ? 'Ok' : 'Cancel'
       case 'plugin:notification|is_permission_granted':
         return false
       default:
@@ -113,11 +112,18 @@ const $ = (el: GnCheckpointsDialog, sel: string) => el.shadowRoot!.querySelector
 const $$ = (el: GnCheckpointsDialog, sel: string) => Array.from(el.shadowRoot!.querySelectorAll<HTMLElement>(sel))
 
 describe('gn-checkpoints-dialog', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     invokeCalls.length = 0
     uiStore.setState({ toasts: [] })
     state = { list: [], confirm: true }
     install()
+    dialogs = installAutoConfirmDialogs({ respond: () => state.confirm })
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('lists checkpoints with label, age, file count, branch and agent session', async () => {
@@ -220,7 +226,7 @@ describe('gn-checkpoints-dialog', () => {
     state.confirm = false
     const el = await render()
     $(el, '.restore-btn')!.click()
-    await waitUntil(() => calls('plugin:dialog|message').length > 0)
+    await waitUntil(() => dialogs.calls.length > 0)
     await new Promise(r => setTimeout(r, 10))
     expect(calls('restore_checkpoint')).to.have.length(0)
   })

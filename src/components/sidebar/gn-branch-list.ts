@@ -1,7 +1,7 @@
 import { localized, msg, str } from '@lit/localize'
 import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property, query, state } from 'lit/decorators.js'
-import { resolveManualCheckoutOptions, showConfirm, showPrompt } from '../../services/dialog.service.ts'
+import { resolveManualCheckoutOptions, showConfirm, showMergeConfirm, showPrompt } from '../../services/dialog.service.ts'
 import { dragDropService, type DragItem } from '../../services/drag-drop.service.ts'
 import { showErrorWithSuggestion } from '../../services/error-suggestion.service.ts'
 import * as gitService from '../../services/git.service.ts'
@@ -12,7 +12,6 @@ import { repositoryStore } from '../../stores/repository.store.ts'
 import { settingsStore } from '../../stores/settings.store.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import { fuzzyScore } from '../../utils/fuzzy-search.ts'
-import { mergePreviewSummary } from '../../utils/merge-preview.ts'
 import { sweepRepoScopedDialogs } from '../../utils/repo-scoped-dialogs.ts'
 import '../dialogs/gn-branch-cleanup-dialog.ts'
 import type { Worktree } from '../../services/git.service.ts'
@@ -1905,12 +1904,12 @@ export class GnBranchList extends LitElement {
     // Captured BEFORE the confirm await: the merge must run on the repo it was
     // invoked on, even if the user switches tabs while the confirm is up.
     const repoPath = this.repositoryPath
-    // Predicted BEFORE the confirm, inside the claim taken above: the user has
-    // to be able to see "N files would conflict" while deciding, not discover
-    // it from a working tree that is already conflicted. Read-only and
-    // in-memory in the backend, so it cannot race the merge it precedes.
-    const prediction = await mergePreviewSummary(repoPath, branch.name)
-    const confirmed = await showConfirm('Merge Branch', `Merge "${branch.name}" into the current branch?${prediction}`, 'info')
+    const headName = Array.from(this.localBranchesByName.values()).find(b => b.isHead)?.name ?? 'HEAD'
+    const confirmed = await showMergeConfirm({
+      repoPath,
+      sourceRef: branch.name,
+      targetLabel: headName,
+    })
 
     if (!confirmed) {
       this.releaseOperation(lockedRepo)
@@ -1963,8 +1962,13 @@ export class GnBranchList extends LitElement {
     // Captured BEFORE the confirm await: the merge must run on the repo it was
     // invoked on, even if the user switches tabs while the confirm is up.
     const repoPath = this.repositoryPath
-    const prediction = await mergePreviewSummary(repoPath, branch.name, undefined, { squash: true })
-    const confirmed = await showConfirm(msg('Squash Merge Branch'), `${msg(str`Squash changes from "${branch.name}" into the current branch and stage them for a manual commit?`)}${prediction}`, 'info')
+    const headName = Array.from(this.localBranchesByName.values()).find(b => b.isHead)?.name ?? 'HEAD'
+    const confirmed = await showMergeConfirm({
+      repoPath,
+      sourceRef: branch.name,
+      targetLabel: headName,
+      squash: true,
+    })
 
     if (!confirmed) {
       this.releaseOperation(lockedRepo)
@@ -2646,8 +2650,11 @@ export class GnBranchList extends LitElement {
         // Merge source branch into current (HEAD). Same conflict prediction the
         // context menu shows — a drag is the least deliberate of the merge
         // gestures, so it is the one that most needs the warning.
-        const prediction = await mergePreviewSummary(repoPath, sourceBranch.name)
-        const confirmed = await showConfirm('Merge Branch', `Merge "${sourceBranch.name}" into the current branch?${prediction}`, 'info')
+        const confirmed = await showMergeConfirm({
+          repoPath,
+          sourceRef: sourceBranch.name,
+          targetLabel: targetBranch.name,
+        })
         if (!confirmed) return
 
         const result = await gitService.merge({
@@ -2726,8 +2733,13 @@ export class GnBranchList extends LitElement {
         // Previewed against the TARGET branch, not HEAD: this arm checks the
         // target out first and merges into that, so a prediction against the
         // branch the user is leaving would describe a different merge.
-        const prediction = await mergePreviewSummary(repoPath, sourceBranch.name, targetBranch.name)
-        confirmed = await showConfirm('Merge Branch', `This will checkout "${targetBranch.name}" and merge "${sourceBranch.name}". Continue?` + prediction, 'info')
+        confirmed = await showMergeConfirm({
+          repoPath,
+          sourceRef: sourceBranch.name,
+          targetLabel: targetBranch.name,
+          intoRef: targetBranch.name,
+          requiresCheckout: true,
+        })
       }
       if (!confirmed) return
 
@@ -3179,7 +3191,7 @@ export class GnBranchList extends LitElement {
                     <circle cx="6" cy="6" r="3"></circle>
                     <path d="M6 21V9a9 9 0 009 9"></path>
                   </svg>
-                  Merge into current branch
+                  ${msg('Merge into current branch')}
                 </button>
                 <button class="context-menu-item" role="menuitem" ?disabled=${this.operationInProgress} @click=${this.handleSquashMergeBranch}>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">

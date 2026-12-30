@@ -1,4 +1,5 @@
-import { expect, fixture, html } from '@open-wc/testing'
+import { expect, fixture, html, waitUntil } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import '../gn-worktree-dialog.ts'
 import '../gn-submodule-dialog.ts'
 import '../gn-lfs-dialog.ts'
@@ -10,13 +11,12 @@ import '../../sidebar/gn-file-status.ts'
 /**
  * Every destructive button must claim its in-flight flag BEFORE its confirm.
  *
- * `showConfirm` goes through `plugin:dialog|message`, an IPC round trip that
- * happens before the native dialog opens and takes focus. A flag claimed after
- * that await leaves the button live through the whole window, so a double-click
- * re-enters the handler, stacks a second prompt for the same target, and — if
- * both are accepted — runs the operation twice. The second run then fails
- * against a target that is already gone and contradicts the success the user
- * just read.
+ * `showConfirm` opens the lazy singleton `gn-confirm-dialog` asynchronously.
+ * A flag claimed after that await leaves the button live through the whole
+ * window, so a double-click re-enters the handler, stacks a second prompt for
+ * the same target, and — if both are accepted — runs the operation twice. The
+ * second run then fails against a target that is already gone and contradicts
+ * the success the user just read.
  *
  * The context-menu surfaces (branch/tag/stash lists, the graph ref menu) are
  * deliberately not covered here: they close the menu synchronously at the top
@@ -24,23 +24,12 @@ import '../../sidebar/gn-file-status.ts'
  */
 
 const invoked: string[] = []
-let confirmCount = 0
-/** Resolves the pending confirm; while set, confirms hang. */
-let releaseConfirm: (() => void) | null = null
 let statusEntries: unknown[] = []
+let dialogs: AutoConfirmDialogsController
 
 ;(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
   invoke: async (command: string) => {
     invoked.push(command)
-    if (command === 'plugin:dialog|message') {
-      confirmCount++
-      if (releaseConfirm) {
-        await new Promise<void>(resolve => {
-          releaseConfirm = resolve
-        })
-      }
-      return 'Ok'
-    }
     if (command === 'get_status') return statusEntries
     if (command === 'get_worktrees') return []
     if (command === 'get_submodules') return []
@@ -61,25 +50,26 @@ let statusEntries: unknown[] = []
  * Returns how many confirm prompts were raised.
  */
 async function doubleClick(call: () => Promise<void>): Promise<number> {
-  confirmCount = 0
-  releaseConfirm = () => {}
+  const before = dialogs.calls.length
   const first = call()
-  await new Promise(r => setTimeout(r, 10))
+  await waitUntil(() => dialogs.pendingCount > 0, 'the first confirm dialog should open and wait on the gate')
   const second = call()
   await new Promise(r => setTimeout(r, 10))
-  const release = releaseConfirm
-  releaseConfirm = null
-  release?.()
+  dialogs.releaseAll(true)
   await Promise.all([first, second])
-  return confirmCount
+  return dialogs.calls.length - before
 }
 
 describe('destructive buttons claim their guard before the confirm', () => {
   beforeEach(() => {
     invoked.length = 0
-    confirmCount = 0
-    releaseConfirm = null
     statusEntries = []
+    dialogs = installAutoConfirmDialogs({ hold: true })
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
+    document.querySelector('gn-confirm-dialog')?.remove()
   })
 
   it('worktree removal', async () => {

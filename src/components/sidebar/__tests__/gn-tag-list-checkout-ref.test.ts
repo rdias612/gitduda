@@ -1,5 +1,6 @@
 import { expect, fixture, html } from '@open-wc/testing'
 import '../gn-tag-list.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import { resetRefOpLocks } from '../../../utils/ref-lock.ts'
 import type { GnTagList } from '../gn-tag-list.ts'
 
@@ -49,9 +50,6 @@ function makeTag(name: string) {
 function defaultMockInvoke(command: string): Promise<unknown> {
   if (command === 'get_tags') return Promise.resolve([])
   if (command === 'get_tag_sort_mode') return Promise.resolve('name')
-  // The "detached HEAD" confirm goes through the Tauri dialog plugin, which
-  // returns the clicked button label; 'Ok' means confirmed.
-  if (command === 'plugin:dialog|message') return Promise.resolve('Ok')
   if (command === 'checkout_with_autostash') {
     return Promise.resolve({
       success: true,
@@ -85,9 +83,16 @@ async function checkoutTag(el: GnTagList, name: string): Promise<void> {
 }
 
 describe('gn-tag-list checkout targets the tag ref', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     resetRefOpLocks()
     invokeCalls.length = 0
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('passes a fully-qualified refs/tags/<name> to the backend', async () => {

@@ -6,6 +6,7 @@
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { Worktree } from '../../../services/git.service.ts'
 // Import the component AFTER setting up the mock
 import '../gn-worktree-dialog.ts'
@@ -107,12 +108,6 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
       return null
     case 'get_branches':
       return []
-    // plugin-dialog 2.7 routes confirm() through `message` and returns the
-    // clicked button label; 'Ok' means the user confirmed.
-    case 'plugin:dialog|message':
-    case 'plugin:dialog|confirm':
-    case 'plugin:dialog|ask':
-      return 'Ok'
     case 'plugin:notification|is_permission_granted':
       return false
     default:
@@ -125,7 +120,10 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
 }
 
 describe('gn-worktree-dialog', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
+    dialogs = installAutoConfirmDialogs()
     invokedCommands.length = 0
     failingCommands = new Set()
     gatedCommands.clear()
@@ -136,6 +134,10 @@ describe('gn-worktree-dialog', () => {
     worktreeReads.length = 0
     worktreeFixture = mockWorktrees
     resetRefOpLocks()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('renders when open', async () => {

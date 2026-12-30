@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../test-utils/confirm-dialog.ts'
 import type { GnStashList } from '../sidebar/gn-stash-list.ts'
 import '../sidebar/gn-stash-list.ts'
 // Side-effect import so showPrompt finds the singleton already in the DOM.
@@ -81,10 +82,6 @@ function setupDefaultMocks(stashes = mockStashes): void {
         return null
       case 'drop_stash':
         return null
-      // plugin-dialog 2.7 routes confirm() through `message` and returns the
-      // clicked button label; 'Ok' means the user confirmed.
-      case 'plugin:dialog|message':
-        return 'Ok'
       default:
         return null
     }
@@ -99,6 +96,8 @@ async function renderStashList(): Promise<GnStashList> {
   return el
 }
 
+let dialogs: AutoConfirmDialogsController
+
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-stash-list', () => {
   beforeEach(() => {
@@ -106,9 +105,11 @@ describe('gn-stash-list', () => {
     clearHistory()
     setupDefaultMocks()
     setupMockPrompt('')
+    dialogs = installAutoConfirmDialogs()
   })
 
   afterEach(() => {
+    dialogs.dispose()
     cleanupMockPrompt()
   })
 

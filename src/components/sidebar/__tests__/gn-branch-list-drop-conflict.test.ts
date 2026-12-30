@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
+import { answerMergeConfirmDialog, installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { GnBranchList } from '../gn-branch-list.ts'
 import '../gn-branch-list.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
@@ -49,7 +50,6 @@ function defaultMockInvoke(command: string): Promise<unknown> {
   if (command === 'get_remotes') return Promise.resolve([])
   if (command === 'get_hidden_branches') return Promise.resolve([])
   if (command === 'get_branch_sort_mode') return Promise.resolve('name')
-  if (command === 'plugin:dialog|message') return Promise.resolve('Ok')
   return Promise.resolve(null)
 }
 
@@ -73,8 +73,15 @@ function fakeDragEvent(altKey = false): DragEvent {
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-branch-list drop stash-conflict (Fix 4)', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     invokeCalls.length = 0
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('opens the conflict dialog and does NOT merge when the checkout auto-stash conflicts', async () => {
@@ -234,16 +241,8 @@ describe('gn-branch-list drop stash-conflict (Fix 4)', () => {
  * the graph's ref menu both carry.
  */
 describe('the drag-drop rebase confirm dispatches request-rebase-confirm', () => {
-  let prompts: string[] = []
+  let dialogs: AutoConfirmDialogsController | null = null
   let rebaseRequests: Array<{ repoPath: string; baseRef: string; onto: string; requiresCheckout?: boolean }> = []
-
-  function mockWithPromptCapture(command: string, args?: unknown): Promise<unknown> {
-    if (command === 'plugin:dialog|message') {
-      prompts.push(String((args as { message?: string })?.message ?? ''))
-      return Promise.resolve('Cancel')
-    }
-    return defaultMockInvoke(command)
-  }
 
   function listenRebaseConfirm(el: GnBranchList, accept = false): void {
     el.addEventListener('request-rebase-confirm', e => {
@@ -255,8 +254,13 @@ describe('the drag-drop rebase confirm dispatches request-rebase-confirm', () =>
 
   beforeEach(() => {
     invokeCalls.length = 0
-    prompts = []
     rebaseRequests = []
+    dialogs = installAutoConfirmDialogs({ confirm: false })
+  })
+
+  afterEach(() => {
+    dialogs?.dispose()
+    dialogs = null
   })
 
   it('requests rebase confirmation when dropping onto the current branch', async () => {
@@ -265,13 +269,12 @@ describe('the drag-drop rebase confirm dispatches request-rebase-confirm', () =>
     const source = makeBranch('feature/source')
     const head = makeBranch('main', /* isHead */ true)
     ;(el as unknown as { draggingBranch: unknown }).draggingBranch = source
-    mockInvoke = mockWithPromptCapture
 
     // Alt-drag onto HEAD is the rebase gesture.
     await (el as unknown as { handleDrop: (e: DragEvent, b: unknown) => Promise<void> }).handleDrop(fakeDragEvent(true), head)
 
     expect(rebaseRequests).to.deep.equal([{ repoPath: REPO_PATH, baseRef: 'main', onto: 'feature/source', requiresCheckout: false }])
-    expect(prompts).to.have.length(0)
+    expect(dialogs!.calls).to.have.length(0)
     expect(
       invokeCalls.some(c => c.command === 'rebase'),
       'declining blocks it',
@@ -284,25 +287,27 @@ describe('the drag-drop rebase confirm dispatches request-rebase-confirm', () =>
     const source = makeBranch('feature/source')
     const target = makeBranch('feature/target', /* isHead */ false)
     ;(el as unknown as { draggingBranch: unknown }).draggingBranch = source
-    mockInvoke = mockWithPromptCapture
 
     await (el as unknown as { handleDrop: (e: DragEvent, b: unknown) => Promise<void> }).handleDrop(fakeDragEvent(true), target)
 
     expect(rebaseRequests).to.deep.equal([{ repoPath: REPO_PATH, baseRef: 'feature/target', onto: 'feature/source', requiresCheckout: true }])
-    expect(prompts).to.have.length(0)
+    expect(dialogs!.calls).to.have.length(0)
   })
 
-  it('a merge drop still uses showConfirm and is not labelled a history rewrite', async () => {
+  it('a merge drop opens the merge confirm dialog and is not labelled a history rewrite', async () => {
+    dialogs?.dispose()
+    dialogs = null
     const el = await createComponent()
     listenRebaseConfirm(el, false)
     const source = makeBranch('feature/source')
     const target = makeBranch('feature/target', /* isHead */ false)
     ;(el as unknown as { draggingBranch: unknown }).draggingBranch = source
-    mockInvoke = mockWithPromptCapture
 
-    await (el as unknown as { handleDrop: (e: DragEvent, b: unknown) => Promise<void> }).handleDrop(fakeDragEvent(false), target)
+    const dropPromise = (el as unknown as { handleDrop: (e: DragEvent, b: unknown) => Promise<void> }).handleDrop(fakeDragEvent(false), target)
+    const modalText = await answerMergeConfirmDialog(false)
+    await dropPromise
 
     expect(rebaseRequests).to.have.length(0)
-    expect(prompts.join(' ')).to.not.contain('rewrite commit history')
+    expect(modalText).to.not.contain('rewrite commit history')
   })
 })

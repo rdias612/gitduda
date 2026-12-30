@@ -1,4 +1,5 @@
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import '../gn-settings-dialog.ts'
 import { settingsStore } from '../../../stores/settings.store.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
@@ -17,24 +18,10 @@ import type { GnSettingsDialog } from '../gn-settings-dialog.ts'
 
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 
-/** The answer `plugin:dialog|message` returns, or an Error it throws. */
-let confirmAnswer: string | Error = 'Ok'
-let confirmCount = 0
-/** While set, confirms hang until it is called. */
-let releaseConfirm: (() => void) | null = null
+let dialogs: AutoConfirmDialogsController
 
 const mockInvoke: MockInvoke = async (command: string) => {
   switch (command) {
-    case 'plugin:dialog|message': {
-      confirmCount++
-      if (releaseConfirm) {
-        await new Promise<void>(resolve => {
-          releaseConfirm = resolve
-        })
-      }
-      if (confirmAnswer instanceof Error) throw confirmAnswer
-      return confirmAnswer
-    }
     case 'plugin:notification|is_permission_granted':
       return false
     case 'get_ai_providers':
@@ -99,9 +86,7 @@ describe('gn-settings-dialog Reset to Defaults', () => {
   let aiWatcher: { fired: () => boolean; stop: () => void }
 
   beforeEach(async () => {
-    confirmAnswer = 'Ok'
-    confirmCount = 0
-    releaseConfirm = null
+    dialogs = installAutoConfirmDialogs({ confirm: true })
     // Non-default values on both a visual setting and the security slice, so a
     // reset is unmistakable in either direction.
     settingsStore.setState({
@@ -117,9 +102,9 @@ describe('gn-settings-dialog Reset to Defaults', () => {
   })
 
   afterEach(() => {
+    dialogs.dispose()
     watcher.stop()
     aiWatcher.stop()
-    releaseConfirm = null
     settingsStore.getState().resetToDefaults()
     uiStore.setState({ toasts: [] })
   })
@@ -127,7 +112,7 @@ describe('gn-settings-dialog Reset to Defaults', () => {
   it('confirming the reset dispatches settings-changed so the rest of the app repaints', async () => {
     await (el as any).handleReset()
 
-    expect(confirmCount, 'the user was asked once').to.equal(1)
+    expect(dialogs.calls.length, 'the user was asked once').to.equal(1)
     expect(settingsStore.getState().theme).to.equal('dark')
     expect(settingsStore.getState().staleBranchDays).to.equal(90)
     expect(settingsStore.getState().remoteAllowlist).to.deep.equal([])
@@ -149,7 +134,8 @@ describe('gn-settings-dialog Reset to Defaults', () => {
   })
 
   it('declining the reset announces nothing to the AI surfaces either', async () => {
-    confirmAnswer = 'Cancel'
+    dialogs.dispose()
+    dialogs = installAutoConfirmDialogs({ confirm: false })
     settingsStore.setState({ offlineMode: true })
 
     await (el as any).handleReset()
@@ -159,11 +145,12 @@ describe('gn-settings-dialog Reset to Defaults', () => {
   })
 
   it('declining the confirm leaves every setting untouched', async () => {
-    confirmAnswer = 'Cancel'
+    dialogs.dispose()
+    dialogs = installAutoConfirmDialogs({ confirm: false })
 
     await (el as any).handleReset()
 
-    expect(confirmCount, 'the user was asked').to.equal(1)
+    expect(dialogs.calls.length, 'the user was asked').to.equal(1)
     expect(settingsStore.getState().theme).to.equal('light')
     expect(settingsStore.getState().staleBranchDays).to.equal(99)
     expect(settingsStore.getState().remoteAllowlist).to.deep.equal(['evil.example'])
@@ -181,9 +168,17 @@ describe('gn-settings-dialog Reset to Defaults', () => {
   })
 
   it('treats a failed confirm prompt as declined, not as approval', async () => {
-    confirmAnswer = new Error('ipc down')
-
-    await (el as any).handleReset()
+    dialogs.dispose()
+    await import('../gn-confirm-dialog.ts')
+    const ctor = customElements.get('gn-confirm-dialog')!
+    const proto = ctor.prototype as { open: (...args: unknown[]) => Promise<boolean> }
+    const originalOpen = proto.open
+    proto.open = () => Promise.reject(new Error('ipc down'))
+    try {
+      await (el as any).handleReset()
+    } finally {
+      proto.open = originalOpen
+    }
 
     expect(settingsStore.getState().theme).to.equal('light')
     expect(settingsStore.getState().remoteAllowlist).to.deep.equal(['evil.example'])
@@ -192,22 +187,22 @@ describe('gn-settings-dialog Reset to Defaults', () => {
   })
 
   it('raises one prompt for a double-click, not two', async () => {
-    releaseConfirm = () => {}
+    dialogs.dispose()
+    dialogs = installAutoConfirmDialogs({ hold: true })
     const first = (el as any).handleReset() as Promise<void>
     await new Promise(r => setTimeout(r, 10))
     const second = (el as any).handleReset() as Promise<void>
     await new Promise(r => setTimeout(r, 10))
-    const release = releaseConfirm
-    releaseConfirm = null
-    release?.()
+    dialogs.release(true)
     await Promise.all([first, second])
 
-    expect(confirmCount, 'one prompt for one gesture').to.equal(1)
+    expect(dialogs.calls.length, 'one prompt for one gesture').to.equal(1)
     expect(uiStore.getState().toasts.length, 'one confirmation, not two').to.equal(1)
   })
 
   it('disables the reset button while the confirm is open', async () => {
-    releaseConfirm = () => {}
+    dialogs.dispose()
+    dialogs = installAutoConfirmDialogs({ hold: true })
     const pending = (el as any).handleReset() as Promise<void>
     await new Promise(r => setTimeout(r, 10))
     await el.updateComplete
@@ -216,9 +211,7 @@ describe('gn-settings-dialog Reset to Defaults', () => {
     expect(button.textContent?.trim()).to.equal('Reset to Defaults')
     expect(button.disabled, 'disabled while the prompt is up').to.equal(true)
 
-    const release = releaseConfirm
-    releaseConfirm = null
-    release?.()
+    dialogs.release(true)
     await pending
     await el.updateComplete
 

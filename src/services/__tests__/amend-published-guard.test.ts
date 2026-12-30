@@ -1,4 +1,5 @@
 import { expect } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../test-utils/confirm-dialog.ts'
 import { createCommit, isNetworkGateRefusal } from '../git.service.ts'
 
 /**
@@ -24,21 +25,13 @@ const invoked: Array<{ command: string; args: unknown }> = []
     invoked.push({ command, args })
     if (command === 'is_head_published') return Promise.resolve(published)
     if (command === 'create_commit') return Promise.resolve({ shortId: 'abc1234' })
-    // showConfirm goes through the dialog plugin, so answering it here keeps
-    // the real service in the path rather than stubbing it out.
-    // The plugin's confirm() resolves by comparing this result to the OK
-    // button label, so a bare boolean would always read as "cancelled".
-    if (command.startsWith('plugin:dialog|')) {
-      confirmCalls++
-      return Promise.resolve(confirmAnswer ? 'Ok' : 'Cancel')
-    }
     return Promise.resolve(null)
   },
   transformCallback: () => cbId++,
 }
 
 let confirmAnswer = true
-let confirmCalls = 0
+let dialogs: AutoConfirmDialogsController
 
 const REPO = '/test/repo'
 
@@ -49,16 +42,20 @@ function ranCreateCommit(): boolean {
 describe('amending a published commit', () => {
   beforeEach(() => {
     invoked.length = 0
-    confirmCalls = 0
     confirmAnswer = true
     published = false
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('does not ask when the commit is only local', async () => {
     published = false
     await createCommit(REPO, { message: 'x', amend: true })
 
-    expect(confirmCalls, 'an unpublished amend is routine — do not nag').to.equal(0)
+    expect(dialogs.calls.length, 'an unpublished amend is routine — do not nag').to.equal(0)
     expect(ranCreateCommit()).to.be.true
   })
 
@@ -66,7 +63,7 @@ describe('amending a published commit', () => {
     published = true
     await createCommit(REPO, { message: 'x' })
 
-    expect(confirmCalls, 'only amend rewrites history').to.equal(0)
+    expect(dialogs.calls.length, 'only amend rewrites history').to.equal(0)
     expect(ranCreateCommit()).to.be.true
   })
 
@@ -75,7 +72,7 @@ describe('amending a published commit', () => {
     confirmAnswer = true
     await createCommit(REPO, { message: 'x', amend: true })
 
-    expect(confirmCalls, 'rewriting published history must be confirmed').to.equal(1)
+    expect(dialogs.calls.length, 'rewriting published history must be confirmed').to.equal(1)
     expect(ranCreateCommit(), 'confirming proceeds').to.be.true
   })
 
@@ -97,7 +94,7 @@ describe('amending a published commit', () => {
     confirmAnswer = false
     const result = await createCommit(REPO, { message: 'x', amend: true })
 
-    expect(confirmCalls).to.equal(1)
+    expect(dialogs.calls.length).to.equal(1)
     expect(ranCreateCommit(), 'declining must not rewrite anything').to.be.false
     expect(result.success).to.be.false
   })

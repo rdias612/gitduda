@@ -1,6 +1,7 @@
 import '../app-shell.ts'
 import '../components/sidebar/gn-branch-list.ts'
 import { expect } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../test-utils/confirm-dialog.ts'
 import type { AppShell } from '../app-shell.ts'
 import type { GnCheckoutDirtyDialog } from '../components/dialogs/gn-checkout-dirty-dialog.ts'
 import type { GnModal } from '../components/dialogs/gn-modal.ts'
@@ -117,10 +118,6 @@ function setupMocks(config: MockConfig = {}): void {
         return dirty
       case 'checkout_with_autostash':
         return checkoutResult
-      case 'plugin:dialog|message':
-        return 'Ok'
-      case 'plugin:dialog|confirm':
-        return true
       case 'open_repository':
         return mockOpenRepository
       case 'get_branches':
@@ -197,6 +194,8 @@ function cleanupDialogs(): void {
   document.querySelectorAll('gn-checkout-dirty-dialog').forEach(el => el.remove())
 }
 
+let confirmDialogs: AutoConfirmDialogsController
+
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('checkout dirty working tree decision flow (integration)', () => {
   beforeEach(() => {
@@ -206,9 +205,11 @@ describe('checkout dirty working tree decision flow (integration)', () => {
     uiStore.setState({ toasts: [] })
     settingsStore.getState().setCheckoutDirtyMode('ask')
     setupMocks()
+    confirmDialogs = installAutoConfirmDialogs()
   })
 
   afterEach(() => {
+    confirmDialogs.dispose()
     cleanupDialogs()
     dialogs.reset()
   })

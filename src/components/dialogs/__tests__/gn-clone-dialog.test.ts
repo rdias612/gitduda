@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs } from '../../../test-utils/confirm-dialog.ts'
 import '../gn-clone-dialog.ts'
 import { repositoryStore } from '../../../stores/index.ts'
 import { settingsStore } from '../../../stores/settings.store.ts'
@@ -1110,12 +1111,8 @@ describe('gn-clone-dialog', () => {
     it('a declined network confirm leaves no error in the dialog', async () => {
       const { settingsStore } = await import('../../../stores/settings.store.ts')
       settingsStore.setState({ confirmNetworkOps: true })
-      mockInvoke = (command: string) => {
-        if (command === 'plugin:dialog|confirm' || command === 'plugin:dialog|message') {
-          return Promise.resolve('Cancel')
-        }
-        return Promise.resolve(null)
-      }
+      mockInvoke = () => Promise.resolve(null)
+      const dialogs = installAutoConfirmDialogs({ confirm: false })
       try {
         const internal = el as unknown as {
           url: string
@@ -1133,6 +1130,7 @@ describe('gn-clone-dialog', () => {
         expect(internal.error, "the user's own Cancel is not an error").to.equal('')
         expect(internal.isCloning, 'the dialog is usable again').to.equal(false)
       } finally {
+        dialogs.dispose()
         settingsStore.setState({ confirmNetworkOps: false })
       }
     })

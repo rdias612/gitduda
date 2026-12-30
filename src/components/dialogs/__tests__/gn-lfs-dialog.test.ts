@@ -5,6 +5,7 @@
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 // Import AFTER setting up the mock
 import '../gn-lfs-dialog.ts'
 import { collectUnhandledRejections } from '../../../test-utils/unhandled-rejections.ts'
@@ -14,6 +15,7 @@ import type { GnLfsDialog } from '../gn-lfs-dialog.ts'
 let failingCommands: Set<string> = new Set()
 /** Result of the app's showConfirm(); prune is gated behind it. */
 let confirmResult = true
+let dialogs: AutoConfirmDialogsController
 
 /** Commands parked mid-flight until the test releases them. */
 const gatedCommands = new Set<string>()
@@ -66,11 +68,6 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
     await new Promise<void>(resolve => gateReleases.set(command, resolve))
   }
 
-  if (command === 'plugin:dialog|message' || command === 'plugin:dialog|confirm' || command === 'plugin:dialog|ask') {
-    // plugin-dialog's confirm() resolves true only for the OK button label.
-    return confirmResult ? 'Ok' : 'Cancel'
-  }
-
   if (failingCommands.has(command)) {
     throw { code: 'COMMAND_ERROR', message: 'Operation failed' }
   }
@@ -103,6 +100,7 @@ describe('gn-lfs-dialog', () => {
   beforeEach(() => {
     failingCommands = new Set()
     confirmResult = true
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmResult })
     gatedCommands.clear()
     // Release anything a failed test left parked, so its handler unwinds and
     // frees the shared lock instead of poisoning every test after it.
@@ -111,6 +109,10 @@ describe('gn-lfs-dialog', () => {
     statusReads.length = 0
     statusOverride = null
     resetMaintenanceLocks()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('renders the empty pattern state, not a rejected render, when the status carries no patterns', async () => {

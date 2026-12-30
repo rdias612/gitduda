@@ -1,6 +1,7 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html, waitUntil } from '@open-wc/testing'
 import { uiStore } from '../../../stores/ui.store.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { Commit, FileHistoryEntry } from '../../../types/git.types.ts'
 import type { GnFileHistory } from '../gn-file-history.ts'
 import '../gn-file-history.ts'
@@ -25,15 +26,10 @@ let mockInvoke: MockInvoke = () => Promise.resolve(null)
 
 /** Every invoke made during a test, so a restore can be asserted end to end. */
 const invokeHistory: Array<{ command: string; args?: unknown }> = []
-/** Button label the mocked confirm resolves with. 'Ok' means accepted. */
-let confirmAnswer = 'Ok'
 
 ;(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
   invoke: (command: string, args?: unknown) => {
     invokeHistory.push({ command, args })
-    // plugin-dialog 2.x routes confirm() through `message` and reads true only
-    // from the OK button label.
-    if (command === 'plugin:dialog|message') return Promise.resolve(confirmAnswer)
     return mockInvoke(command, args)
   },
   transformCallback: () => cbId++,
@@ -77,11 +73,13 @@ async function renderHistory(): Promise<GnFileHistory> {
 }
 
 describe('gn-file-history', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     uiStore.setState({ toasts: [] })
     invokeHistory.length = 0
-    confirmAnswer = 'Ok'
     resetRefOpLocks()
+    dialogs = installAutoConfirmDialogs()
     mockInvoke = async (command: string) => {
       if (command === 'get_file_history') return [postRename, preRename]
       return null
@@ -89,6 +87,7 @@ describe('gn-file-history', () => {
   })
 
   afterEach(() => {
+    dialogs.dispose()
     resetRefOpLocks()
   })
 
@@ -262,7 +261,7 @@ describe('gn-file-history', () => {
       const restore = items.find(i => RESTORE_LABEL.test(i.textContent ?? ''))
       expect(restore, 'the commit menu offers a restore').to.not.be.undefined
       restore!.click()
-      await el.updateComplete
+      await waitUntil(() => restoreCalls().length === 1, 'expected checkout_file_from_commit to be called')
       await new Promise(r => setTimeout(r, 0))
 
       // The path comes from the entry the user right-clicked, the version
@@ -291,8 +290,7 @@ describe('gn-file-history', () => {
 
       const items = await openMenu(el, 0)
       items.find(i => RESTORE_LABEL.test(i.textContent ?? ''))!.click()
-      await el.updateComplete
-      await new Promise(r => setTimeout(r, 0))
+      await waitUntil(() => uiStore.getState().toasts.some(t => t.type === 'error' && /not found in commit/.test(t.message)), 'expected error toast')
 
       const toasts = uiStore.getState().toasts
       expect(toasts.some(t => t.type === 'error' && /not found in commit/.test(t.message))).to.be.true
@@ -306,7 +304,7 @@ describe('gn-file-history', () => {
 
       const items = await openMenu(el, 1)
       items.find(i => RESTORE_LABEL.test(i.textContent ?? ''))!.click()
-      await el.updateComplete
+      await waitUntil(() => restoreCalls().length === 1, 'expected checkout_file_from_commit to be called')
       await new Promise(r => setTimeout(r, 0))
 
       const calls = restoreCalls()
@@ -320,13 +318,14 @@ describe('gn-file-history', () => {
     })
 
     it('does nothing when the confirm is declined', async () => {
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ confirm: false })
       const el = await renderHistory()
-      confirmAnswer = 'Cancel'
 
       const items = await openMenu(el, 0)
       items.find(i => RESTORE_LABEL.test(i.textContent ?? ''))!.click()
-      await el.updateComplete
-      await new Promise(r => setTimeout(r, 0))
+      await waitUntil(() => dialogs.calls.length === 1, 'expected confirm dialog to open')
+      await new Promise(r => setTimeout(r, 20))
 
       expect(restoreCalls()).to.have.lengthOf(0)
       expect(uiStore.getState().toasts).to.have.lengthOf(0)

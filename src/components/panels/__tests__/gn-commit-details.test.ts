@@ -4,9 +4,10 @@
  * Tests error handling on loadFiles failure.
  */
 
-import { expect, fixture, html } from '@open-wc/testing'
+import { expect, fixture, html, waitUntil } from '@open-wc/testing'
 import { settingsStore } from '../../../stores/settings.store.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { Commit } from '../../../types/git.types.ts'
 import { resetRefOpLocks } from '../../../utils/ref-lock.ts'
 // Import AFTER setting up the mock
@@ -19,17 +20,11 @@ let getCommitFilesOverride: ((args: unknown) => Promise<unknown[]>) | null = nul
 let cbId = 0
 /** Every invoke made during a test, so restore can be asserted end to end. */
 const invokeHistory: Array<{ command: string; args?: unknown }> = []
-/** Button label the mocked confirm resolves with. 'Ok' means accepted. */
-let confirmAnswer = 'Ok'
 
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 
 const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
   if (command === 'plugin:notification|is_permission_granted') return false
-
-  // plugin-dialog 2.x routes confirm() through `message` and reads true only
-  // from the OK button label.
-  if (command === 'plugin:dialog|message') return confirmAnswer
 
   if (failingCommands.has(command)) {
     throw { code: 'COMMAND_ERROR', message: 'Failed to get files' }
@@ -71,18 +66,21 @@ const mockCommit: Commit = {
 }
 
 describe('gn-commit-details', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     failingCommands = new Set()
     mockFiles = []
     getCommitFilesOverride = null
     invokeHistory.length = 0
-    confirmAnswer = 'Ok'
     uiStore.setState({ toasts: [] })
     settingsStore.getState().resetToDefaults()
     resetRefOpLocks()
+    dialogs = installAutoConfirmDialogs()
   })
 
   afterEach(() => {
+    dialogs.dispose()
     settingsStore.getState().resetToDefaults()
     resetRefOpLocks()
   })
@@ -261,7 +259,7 @@ describe('gn-commit-details', () => {
       const restore = itemMatching(items, RESTORE_LABEL)
       expect(restore).to.not.be.undefined
       restore!.click()
-      await el.updateComplete
+      await waitUntil(() => restoreCalls().length === 1, 'expected checkout_file_from_commit to be called')
       await new Promise(r => setTimeout(r, 0))
 
       const calls = restoreCalls()
@@ -289,8 +287,7 @@ describe('gn-commit-details', () => {
       try {
         const items = await openMenuOn(el, 'src/main.ts')
         itemMatching(items, RESTORE_LABEL)!.click()
-        await el.updateComplete
-        await new Promise(r => setTimeout(r, 0))
+        await waitUntil(() => uiStore.getState().toasts.some(t => t.type === 'error'), 'expected error toast')
 
         const toasts = uiStore.getState().toasts
         expect(toasts.some(t => t.type === 'error')).to.be.true

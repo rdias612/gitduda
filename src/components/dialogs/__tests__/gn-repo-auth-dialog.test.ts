@@ -3,6 +3,7 @@
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import '../gn-repo-auth-dialog.ts'
 import type { SshKey } from '../../../services/git.service.ts'
 import type { RegisteredRepositoryAuthSummary } from '../../../services/unified-profile.service.ts'
@@ -27,7 +28,8 @@ let failCommands: Set<string> = new Set()
 let mockRepos: unknown[] = []
 let mockSshKeys: unknown[] = []
 let mockKeyringTokens: Record<string, string | null> = {}
-let mockConfirmAnswer: 'Ok' | 'Cancel' = 'Ok'
+let mockConfirmAnswer = true
+let dialogs: AutoConfirmDialogsController
 let mockPrunePreviewResult = {
   staleAssignmentPaths: [] as string[],
   staleOverridePaths: [] as string[],
@@ -77,9 +79,6 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
       const dryRun = Boolean((args as { dryRun?: boolean } | undefined)?.dryRun)
       return dryRun ? mockPrunePreviewResult : mockPruneApplyResult
     }
-    case 'plugin:dialog|message':
-    case 'plugin:dialog|confirm':
-      return mockConfirmAnswer
     default:
       return null
   }
@@ -213,7 +212,8 @@ describe('gn-repo-auth-dialog', () => {
     mockRepos = []
     mockSshKeys = [...defaultKeys]
     mockKeyringTokens = { 'github_token_acc-check': 'secret-token' }
-    mockConfirmAnswer = 'Ok'
+    mockConfirmAnswer = true
+    dialogs = installAutoConfirmDialogs({ respond: () => mockConfirmAnswer })
     mockPrunePreviewResult = { staleAssignmentPaths: [], staleOverridePaths: [], removedCount: 0 }
     mockPruneApplyResult = { staleAssignmentPaths: [], staleOverridePaths: [], removedCount: 0 }
     mockProfilesConfig = baseConfig as unknown as Record<string, unknown>
@@ -223,6 +223,10 @@ describe('gn-repo-auth-dialog', () => {
     unifiedProfileStore.getState().setConfig(baseConfig)
     unifiedProfileStore.getState().setAccountConnectionStatus('acc-connected', 'connected')
     uiStore.setState({ toasts: [] })
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('renders empty state when no registered repositories exist and works with zero open repositories', async () => {
@@ -697,7 +701,7 @@ describe('gn-repo-auth-dialog', () => {
     expect(banner!.textContent).to.include('1 registered repository is missing on disk')
 
     // Cancelling confirmation must NOT execute destructive prune
-    mockConfirmAnswer = 'Cancel'
+    mockConfirmAnswer = false
     const previewBtn = el.shadowRoot!.querySelector('.preview-cleanup-btn') as HTMLButtonElement
     previewBtn.click()
     await flush()
@@ -708,7 +712,7 @@ describe('gn-repo-auth-dialog', () => {
     expect(pruneCallsAfterCancel[0].args).to.deep.equal({ dryRun: true })
 
     // Confirming executes non-dry-run prune, reloads profiles & inventory, and emits repo-auth-changed
-    mockConfirmAnswer = 'Ok'
+    mockConfirmAnswer = true
     mockRepos = [makeRepo({ path: '/repos/present', name: 'present', existsOnDisk: true })]
     let authChangedCount = 0
     el.addEventListener('repo-auth-changed', () => {
@@ -724,7 +728,9 @@ describe('gn-repo-auth-dialog', () => {
     expect(pruneCallsAfterConfirm[1].args).to.deep.equal({ dryRun: true })
     expect(pruneCallsAfterConfirm[2].args).to.deep.equal({ dryRun: false, paths: ['/repos/missing-gone'] })
     expect(invokedCalls.filter(c => c.command === 'get_unified_profiles_config')).to.have.lengthOf(1)
-    expect(invokedCalls.filter(c => c.command === 'inspect_registered_repositories_auth')).to.have.lengthOf(2)
+    // Initial open (1) + silent refresh when the real confirm modal closes after cancel (2)
+    // and after confirm (3) + explicit post-prune reload (4).
+    expect(invokedCalls.filter(c => c.command === 'inspect_registered_repositories_auth')).to.have.lengthOf(4)
     expect(authChangedCount).to.equal(1)
     expect(el.shadowRoot!.querySelector('.stale-cleanup-banner')).to.be.null
   })
@@ -768,7 +774,7 @@ describe('gn-repo-auth-dialog', () => {
     expect(repositoryStore.getState().recentRepositories.some(r => r.name === 'gitduda-issue-32')).to.be.true
 
     // Preview & Clean Up cleans remaining missing recent + bookmark even when stale assignments/overrides are empty
-    mockConfirmAnswer = 'Ok'
+    mockConfirmAnswer = true
     mockRepos = [makeRepo({ path: '/repos/present', name: 'present', existsOnDisk: true })]
     const previewBtn = el.shadowRoot!.querySelector('.preview-cleanup-btn') as HTMLButtonElement
     previewBtn.click()

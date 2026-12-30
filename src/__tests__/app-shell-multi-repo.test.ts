@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, waitUntil } from '@open-wc/testing'
+import { installAutoConfirmDialogs } from '../test-utils/confirm-dialog.ts'
 import type { AppShell } from '../app-shell.ts'
 import '../app-shell.ts'
 import { searchIndexService } from '../services/search-index.service.ts'
@@ -2028,26 +2029,22 @@ describe('app-shell multi-repo behavior', () => {
         commit: { oid: 'deadbeef', summary: 'a commit', shortId: 'deadbee' },
       }
 
-      let resolveConfirm: (v: unknown) => void = () => {}
-      // showConfirm() goes through @tauri-apps/plugin-dialog's confirm(), which
-      // is a wrapper over the message command — there is no dedicated
-      // `plugin:dialog|confirm` IPC command to mock.
-      mockResponses['plugin:dialog|message'] = () =>
-        new Promise(res => {
-          resolveConfirm = res
-        })
+      const confirmDialogs = installAutoConfirmDialogs({ hold: true })
+      try {
+        const promise = (el as any).handleResetToCommit('hard')
+        await waitUntil(() => confirmDialogs.pendingCount === 1, 'confirm dialog should open')
 
-      const promise = (el as any).handleResetToCommit('hard')
-      await new Promise(r => setTimeout(r, 0))
+        // User switches to repo B while the confirm is up.
+        ;(el as any).activeRepository = { repository: mockRepo('/repo/b', 'b') }
+        confirmDialogs.release(true)
+        await promise
 
-      // User switches to repo B while the confirm is up.
-      ;(el as any).activeRepository = { repository: mockRepo('/repo/b', 'b') }
-      resolveConfirm('Ok')
-      await promise
-
-      const resetCall = invokeCallArgs.find(c => c.command === 'reset')
-      expect(resetCall, 'reset was called').to.not.be.undefined
-      expect(resetCall!.args.path).to.equal('/repo/a')
+        const resetCall = invokeCallArgs.find(c => c.command === 'reset')
+        expect(resetCall, 'reset was called').to.not.be.undefined
+        expect(resetCall!.args.path).to.equal('/repo/a')
+      } finally {
+        confirmDialogs.dispose()
+      }
     })
 
     it('handleFixupCommit creates the fixup in the origin repo, not the tab switched to during the status check', async () => {

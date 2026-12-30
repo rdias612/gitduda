@@ -1,4 +1,5 @@
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import '../gn-workspace-manager-dialog.ts'
 import { uiStore } from '../../../stores/index.ts'
 import { settingsStore } from '../../../stores/settings.store.ts'
@@ -16,9 +17,8 @@ import type { GnWorkspaceManagerDialog } from '../gn-workspace-manager-dialog.ts
 const invoked: Array<{ command: string; args?: unknown }> = []
 let failCommands = new Set<string>()
 let failureFor: Map<string, { code: string; message: string }> = new Map()
-/** confirm() resolves to (message-dialog result === okLabel); the default is 'Ok'. */
-let confirmAnswer = 'Cancel'
-const dialogMessages: string[] = []
+let confirmAnswer = true
+let dialogs: AutoConfirmDialogsController
 /**
  * What `get_remotes` answers per repository path.
  *
@@ -33,10 +33,6 @@ const ONE_REMOTE = [{ name: 'origin', url: 'https://example.test/o/r.git', pushU
 ;(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
   invoke: (command: string, args?: unknown) => {
     invoked.push({ command, args })
-    if (command === 'plugin:dialog|message') {
-      dialogMessages.push(String((args as { message?: string })?.message ?? ''))
-      return Promise.resolve(confirmAnswer)
-    }
     const specific = failureFor.get(command)
     if (specific) return Promise.reject(specific)
     if (failCommands.has(command)) {
@@ -78,7 +74,13 @@ describe('deleting a workspace', () => {
     invoked.length = 0
     failCommands = new Set()
     failureFor = new Map()
+    confirmAnswer = false
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
     uiStore.setState({ toasts: [] })
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('asks first, and declining leaves the workspace alone', async () => {
@@ -86,7 +88,7 @@ describe('deleting a workspace', () => {
     // configuration with no undo. The profile manager — the sibling dialog
     // managing the same kind of object — has always confirmed; this one didn't.
     const el = await dialogWithWorkspace()
-    confirmAnswer = 'Cancel'
+    confirmAnswer = false
 
     await (el as any).handleDelete()
 
@@ -95,12 +97,12 @@ describe('deleting a workspace', () => {
 
   it('names the workspace and how much is in it', async () => {
     const el = await dialogWithWorkspace()
-    confirmAnswer = 'Cancel'
-    dialogMessages.length = 0
+    confirmAnswer = false
+    dialogs.calls.length = 0
 
     await (el as any).handleDelete()
 
-    const prompt = dialogMessages.join(' ')
+    const prompt = dialogs.calls.map(c => c.message ?? '').join(' ')
     expect(prompt).to.contain('Team')
     expect(prompt, 'the repository count is stated').to.contain('3')
     expect(prompt, 'and that the repos on disk survive').to.contain('not touched')
@@ -108,7 +110,7 @@ describe('deleting a workspace', () => {
 
   it('confirming deletes it and says so', async () => {
     const el = await dialogWithWorkspace()
-    confirmAnswer = 'Ok'
+    confirmAnswer = true
     uiStore.setState({ toasts: [] })
 
     await (el as any).handleDelete()
@@ -130,27 +132,33 @@ describe('removing a repository from a workspace', () => {
     invoked.length = 0
     failCommands = new Set()
     failureFor = new Map()
+    confirmAnswer = false
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
     uiStore.setState({ toasts: [] })
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('asks first, naming the row and what survives', async () => {
     // The × sits at the end of a dense row. Nothing on disk is touched, but
     // putting the entry back means knowing where that repo lives on disk.
     const el = await dialogWithWorkspace()
-    confirmAnswer = 'Cancel'
-    dialogMessages.length = 0
+    confirmAnswer = false
+    dialogs.calls.length = 0
 
     await (el as any).handleRemoveRepo('/repo/two')
 
     expect(invoked.some(c => c.command === 'remove_repository_from_workspace')).to.equal(false)
-    const prompt = dialogMessages.join(' ')
+    const prompt = dialogs.calls.map(c => c.message ?? '').join(' ')
     expect(prompt).to.contain('two')
     expect(prompt, 'and says the repository itself is safe').to.contain('not deleted')
   })
 
   it('confirming removes it and says so', async () => {
     const el = await dialogWithWorkspace()
-    confirmAnswer = 'Ok'
+    confirmAnswer = true
     uiStore.setState({ toasts: [] })
 
     await (el as any).handleRemoveRepo('/repo/two')

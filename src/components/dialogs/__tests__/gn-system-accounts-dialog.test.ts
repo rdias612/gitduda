@@ -10,6 +10,7 @@
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import { SYSTEM_CLI_LOGIN_EVENT, type SystemCliLoginEvent, type SystemCliProviderStatus, type SystemGitCredentialEntry, type SystemGitCredentialOverview } from '../../../services/system-accounts.service.ts'
 import { repositoryStore } from '../../../stores/repository.store.ts'
 import { settingsStore } from '../../../stores/settings.store.ts'
@@ -67,7 +68,7 @@ let mockRegisteredRepos: Array<{
 
 let failCommands: Set<string> = new Set()
 let confirmAccepted = true
-let lastConfirmMessage = ''
+let dialogs: AutoConfirmDialogsController
 let invokedCalls: InvokedCall[] = []
 let clipboardText = ''
 let openedExternalUrls: string[] = []
@@ -97,14 +98,6 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
   }
   if (command === 'plugin:event|unlisten') {
     return null
-  }
-  if (command === 'plugin:dialog|message') {
-    lastConfirmMessage = (args as { message?: string } | undefined)?.message ?? ''
-    return confirmAccepted ? 'Ok' : 'Cancel'
-  }
-  if (command === 'plugin:dialog|confirm') {
-    lastConfirmMessage = (args as { message?: string } | undefined)?.message ?? ''
-    return confirmAccepted
   }
   if (command === 'plugin:shell|open') {
     const path = (args as { path?: string } | undefined)?.path
@@ -232,7 +225,7 @@ describe('gn-system-accounts-dialog', () => {
   beforeEach(() => {
     failCommands = new Set()
     confirmAccepted = true
-    lastConfirmMessage = ''
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmAccepted })
     invokedCalls = []
     clipboardText = ''
     openedExternalUrls = []
@@ -270,6 +263,7 @@ describe('gn-system-accounts-dialog', () => {
   })
 
   afterEach(() => {
+    dialogs.dispose()
     settingsStore.setState({ offlineMode: false, remoteAllowlist: [] })
   })
 
@@ -484,7 +478,7 @@ describe('gn-system-accounts-dialog', () => {
     firstLogoutBtn.click()
     await flush()
 
-    expect(lastConfirmMessage).to.include('@octocat')
+    expect(dialogs.calls[dialogs.calls.length - 1]?.message ?? '').to.include('@octocat')
     expect(invokedCalls.some(c => c.command === 'logout_system_cli_account')).to.equal(false)
 
     // Now accept confirmation

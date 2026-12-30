@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect } from '@open-wc/testing'
+import { answerMergeConfirmDialog, installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../test-utils/confirm-dialog.ts'
 import type { AppShell } from '../app-shell.ts'
 import type { OpenRepository } from '../stores/index.ts'
 import { repositoryStore } from '../stores/repository.store.ts'
@@ -74,26 +75,17 @@ function commandIndex(name: string): number {
   return invokeHistory.findIndex(h => h.command === name)
 }
 
-/** Make every showConfirm() in the run resolve to "declined". */
+let confirmDialogs: AutoConfirmDialogsController
+let confirmAnswer = true
+
+/** Make every showConfirm() / showMergeConfirm() in the run resolve to "declined". */
 function declineConfirms(): void {
-  const previous = mockInvoke
-  mockInvoke = (command: string, args?: unknown) => {
-    if (command === 'plugin:dialog|confirm') return Promise.resolve(false)
-    if (command === 'plugin:dialog|message') return Promise.resolve('Cancel')
-    return previous(command, args)
-  }
+  confirmAnswer = false
 }
 
 function setupDefaultMocks(): void {
   mockInvoke = async (command: string) => {
     switch (command) {
-      // Tauri confirm() resolves via plugin:dialog|message; truthy = confirmed.
-      // The destructive branch handlers gate on this, matching
-      // their sidebar counterparts.
-      case 'plugin:dialog|message':
-        return 'Ok'
-      case 'plugin:dialog|confirm':
-        return true
       case 'checkout_with_autostash':
         return { success: true, stashed: false, stashApplied: false, stashConflict: false, message: 'ok' }
       case 'open_repository':
@@ -153,6 +145,12 @@ function setRefContextMenu(el: AppShell, refName: string, refType: 'localBranch'
 // free from its own `@state()` flags.
 beforeEach(() => {
   dialogs.reset()
+  confirmAnswer = true
+  confirmDialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
+})
+
+afterEach(() => {
+  confirmDialogs.dispose()
 })
 
 describe('app-shell ref context menu handlers (integration)', () => {
@@ -367,19 +365,19 @@ describe('app-shell ref context menu handlers (integration)', () => {
       const el = createAppShell()
       setRefContextMenu(el, 'feature-branch')
 
+      confirmDialogs.dispose()
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await (el as any).handleRefMerge()
+      const operation = (el as any).handleRefMerge() as Promise<void>
+      const dialogText = await answerMergeConfirmDialog(true)
+      expect(findCommands('merge'), 'merge waits for confirmation').to.have.length(0)
+      await operation
 
-      const confirms = findCommands('plugin:dialog|message')
-      expect(confirms.length).to.be.greaterThan(0)
-      const message = (confirms[0].args as { message?: string }).message ?? ''
-      expect(message).to.contain('2 files would conflict:')
-      expect(message).to.contain('src/a.ts')
+      expect(dialogText).to.contain('2 files would conflict:')
+      expect(dialogText).to.contain('src/a.ts')
 
       // Useless unless it lands before the merge does.
       expect(commandIndex('preview_merge')).to.be.greaterThan(-1)
-      expect(commandIndex('plugin:dialog|message')).to.be.greaterThan(commandIndex('preview_merge'))
-      expect(commandIndex('merge')).to.be.greaterThan(commandIndex('plugin:dialog|message'))
+      expect(commandIndex('merge')).to.be.greaterThan(commandIndex('preview_merge'))
     })
 
     it('still confirms and merges when the preview fails', async () => {
@@ -392,14 +390,16 @@ describe('app-shell ref context menu handlers (integration)', () => {
       const el = createAppShell()
       setRefContextMenu(el, 'feature-branch')
 
+      confirmDialogs.dispose()
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await (el as any).handleRefMerge()
+      const operation = (el as any).handleRefMerge() as Promise<void>
+      const dialogText = await answerMergeConfirmDialog(true)
+      await operation
 
-      const confirms = findCommands('plugin:dialog|message')
-      expect(confirms.length, 'the confirm is still shown').to.be.greaterThan(0)
-      const message = (confirms[0].args as { message?: string }).message ?? ''
-      expect(message).to.contain('Merge "feature-branch" into the current branch?')
-      expect(message).to.not.contain('would conflict')
+      expect(dialogText).to.contain('Merge')
+      expect(dialogText).to.contain('feature-branch')
+      expect(dialogText).to.contain('HEAD')
+      expect(dialogText).to.not.contain('would conflict')
       expect(findCommands('merge').length, 'the merge still runs').to.equal(1)
     })
 
@@ -415,8 +415,6 @@ describe('app-shell ref context menu handlers (integration)', () => {
 
     it('opens conflict dialog on MERGE_CONFLICT', async () => {
       mockInvoke = async (command: string) => {
-        // These handlers now confirm first, like their sidebar counterparts.
-        if (command === 'plugin:dialog|message') return 'Ok'
         if (command === 'merge') {
           throw { code: 'MERGE_CONFLICT', message: 'Merge conflict' }
         }
@@ -477,17 +475,17 @@ describe('app-shell ref context menu handlers (integration)', () => {
       setRefContextMenu(el, 'feature-branch')
 
       const shell = el as unknown as SquashMergeShell
-      await shell.handleRefSquashMerge()
+      confirmDialogs.dispose()
+      const operation = shell.handleRefSquashMerge()
+      const dialogText = await answerMergeConfirmDialog(true)
+      expect(findCommands('merge'), 'merge waits for confirmation').to.have.length(0)
+      await operation
 
-      const confirms = findCommands('plugin:dialog|message')
-      expect(confirms.length).to.be.greaterThan(0)
-      const message = (confirms[0].args as { message?: string }).message ?? ''
-      expect(message).to.contain('2 files would conflict:')
-      expect(message).to.contain('You can still squash merge and resolve the conflicts.')
+      expect(dialogText).to.contain('2 files would conflict:')
+      expect(dialogText).to.contain('You can still squash merge and resolve the conflicts.')
 
       expect(commandIndex('preview_merge')).to.be.greaterThan(-1)
-      expect(commandIndex('plugin:dialog|message')).to.be.greaterThan(commandIndex('preview_merge'))
-      expect(commandIndex('merge')).to.be.greaterThan(commandIndex('plugin:dialog|message'))
+      expect(commandIndex('merge')).to.be.greaterThan(commandIndex('preview_merge'))
 
       const calls = findCommands('merge')
       expect(calls.length).to.equal(1)
@@ -504,7 +502,6 @@ describe('app-shell ref context menu handlers (integration)', () => {
 
     it('opens conflict dialog with conflictSquashMerge = true on MERGE_CONFLICT', async () => {
       mockInvoke = async (command: string) => {
-        if (command === 'plugin:dialog|message') return 'Ok'
         if (command === 'merge') {
           throw { code: 'MERGE_CONFLICT', message: 'Merge conflict' }
         }

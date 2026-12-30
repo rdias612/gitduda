@@ -1,8 +1,9 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
-import { expect, fixture, html } from '@open-wc/testing'
+import { expect, fixture, html, waitUntil } from '@open-wc/testing'
 import type { GnTagList } from '../gn-tag-list.ts'
 import '../gn-tag-list.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import { answerTagDeleteDialog } from '../../../test-utils/tag-delete-dialog.ts'
 
 /**
@@ -35,8 +36,6 @@ function defaultMockInvoke(command: string): Promise<unknown> {
   if (command === 'get_tags') return Promise.resolve([])
   if (command === 'get_tag_sort_mode') return Promise.resolve('name')
   if (command === 'get_push_remote') return Promise.resolve('origin')
-  // Confirmation dialogs return the clicked button label; 'Ok' = confirmed.
-  if (command === 'plugin:dialog|message') return Promise.resolve('Ok')
   return Promise.resolve(null)
 }
 
@@ -88,9 +87,16 @@ async function createComponent(): Promise<GnTagList> {
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-tag-list feedback', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     const state = uiStore.getState()
     state.toasts.forEach(t => state.removeToast(t.id))
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('handleCheckoutTag failure shows the backend message, not [object Object]', async () => {
@@ -423,7 +429,7 @@ describe('gn-tag-list feedback', () => {
 
     const promise = (el as unknown as { handleCheckoutTag: () => Promise<void> }).handleCheckoutTag()
     // Let the confirm resolve and the checkout await begin, then switch tabs.
-    await new Promise(r => setTimeout(r, 10))
+    await waitUntil(() => typeof resolveCheckout === 'function', 'expected checkout_with_autostash to be invoked')
     ;(el as unknown as { repositoryPath: string }).repositoryPath = '/other/repo'
 
     resolveCheckout({ success: true, data: { success: true, message: 'ok', stashed: false, stashApplied: false, stashConflict: false } })

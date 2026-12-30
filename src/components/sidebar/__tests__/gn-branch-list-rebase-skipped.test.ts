@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { GnBranchList } from '../gn-branch-list.ts'
 import '../gn-branch-list.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
@@ -50,9 +51,6 @@ function makeBranch(name: string, isHead = false) {
 let skipped: unknown = 0
 
 function defaultMockInvoke(command: string): Promise<unknown> {
-  if (command === 'plugin:dialog|confirm' || command === 'plugin:dialog|message') {
-    return Promise.resolve('Ok')
-  }
   if (command === 'rebase') return Promise.resolve(skipped)
   // The drop-onto-a-non-HEAD-branch arm checks the target out first; without
   // this it takes the checkout-failed branch and never reaches the rebase.
@@ -104,12 +102,19 @@ function fakeDragEvent(altKey: boolean): DragEvent {
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-branch-list rebase skip reporting', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     resetRefOpLocks()
     invokeCalls.length = 0
     skipped = 0
     const state = uiStore.getState()
     state.toasts.forEach(t => state.removeToast(t.id))
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('names the dropped commits after a context-menu rebase', async () => {

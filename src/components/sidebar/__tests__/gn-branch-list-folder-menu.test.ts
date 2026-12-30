@@ -1,6 +1,7 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
 import { uiStore } from '../../../stores/index.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { GnBranchList } from '../gn-branch-list.ts'
 // Import the actual component
 import '../gn-branch-list.ts'
@@ -44,15 +45,7 @@ function makeBranch(name: string, overrides: Partial<{ isHead: boolean }> = {}) 
   }
 }
 
-/** plugin-dialog's confirm() treats the OK button label as "confirmed". */
-let confirmAnswers: string[] = []
-
 function defaultMockInvoke(command: string): Promise<unknown> {
-  // plugin-dialog's confirm() routes through messageCommand: the command is
-  // 'plugin:dialog|message' and its result is compared to the Ok label.
-  if (command === 'plugin:dialog|message') {
-    return Promise.resolve(confirmAnswers.shift() ?? 'Cancel')
-  }
   // invokeCommand wraps whatever invoke resolves with as {success, data}, so
   // these mocks return the RAW payloads the backend command would return.
   if (command === 'get_branches') {
@@ -106,7 +99,6 @@ describe('gn-branch-list folder context menu', () => {
   beforeEach(() => {
     resetRefOpLocks()
     invokeCalls.length = 0
-    confirmAnswers = ['Ok']
     uiStore.setState({ toasts: [] })
   })
 
@@ -183,11 +175,17 @@ describe('gn-branch-list folder context menu', () => {
 })
 
 describe('gn-branch-list delete folder branches', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     resetRefOpLocks()
     invokeCalls.length = 0
-    confirmAnswers = ['Ok']
     uiStore.setState({ toasts: [] })
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('deletes every folder branch LOCALLY, skipping HEAD and worktree branches', async () => {
@@ -239,17 +237,12 @@ describe('gn-branch-list delete folder branches', () => {
       groupPrefix: 'codex',
     }
 
-    let confirmText = ''
-    mockInvoke = (command: string, args?: unknown) => {
-      if (command === 'plugin:dialog|message') {
-        confirmText = (args as { message: string }).message
-        return Promise.resolve('Cancel')
-      }
-      return defaultMockInvoke(command)
-    }
+    dialogs.dispose()
+    dialogs = installAutoConfirmDialogs({ confirm: false })
 
     await internal.handleDeleteGroupBranches()
 
+    const confirmText = dialogs.calls[0]?.message ?? ''
     expect(confirmText).to.include('codex/one')
     expect(confirmText).to.include('codex/two')
     expect(confirmText).to.include('Remote branches are not touched')
@@ -299,12 +292,7 @@ describe('gn-branch-list delete folder branches', () => {
       groupPrefix: 'codex',
     }
 
-    const confirmMessages: string[] = []
     mockInvoke = (command: string, args?: unknown) => {
-      if (command === 'plugin:dialog|message') {
-        confirmMessages.push((args as { message: string }).message)
-        return Promise.resolve('Ok')
-      }
       if (command === 'delete_branch') {
         const { name, force } = args as { name: string; force?: boolean }
         if (!force) {
@@ -318,6 +306,7 @@ describe('gn-branch-list delete folder branches', () => {
 
     await (el as unknown as { handleDeleteGroupBranches: () => Promise<void> }).handleDeleteGroupBranches()
 
+    const confirmMessages = dialogs.calls.map(c => c.message ?? '')
     expect(confirmMessages, 'two confirms: bulk delete, then the escalation').to.have.length(2)
     expect(confirmMessages[1]).to.include('not fully merged')
     expect(confirmMessages[1]).to.include('codex/one')
@@ -344,12 +333,10 @@ describe('gn-branch-list delete folder branches', () => {
       groupPrefix: 'codex',
     }
 
-    const confirmQueue = ['Ok', 'Cancel']
+    dialogs.dispose()
+    let confirmIndex = 0
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmIndex++ === 0 })
     mockInvoke = (command: string, args?: unknown) => {
-      if (command === 'plugin:dialog|message') {
-        void (args as { message: string }).message
-        return Promise.resolve(confirmQueue.shift() ?? 'Cancel')
-      }
       if (command === 'delete_branch') {
         const { name, force } = args as { name: string; force?: boolean }
         if (!force) {

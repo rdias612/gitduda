@@ -3,6 +3,7 @@ import '../gn-mcp-external-servers.ts'
 import { repositoryStore, type OpenRepository } from '../../../stores/repository.store.ts'
 import { settingsStore } from '../../../stores/settings.store.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { GnMcpExternalServers } from '../gn-mcp-external-servers.ts'
 
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
@@ -11,7 +12,6 @@ let cbId = 0
 let servers: unknown[] = []
 let saveError: string | null = null
 let toolsError: string | null = null
-let confirm = true
 
 const mockInvoke: MockInvoke = async (command, args) => {
   switch (command) {
@@ -32,8 +32,6 @@ const mockInvoke: MockInvoke = async (command, args) => {
       return [{ name: 'get_issue', description: 'Look up an issue' }]
     case 'preview_external_mcp_context':
       return { server: 'Jira', text: 'PROJ-7: Fix login redirect' }
-    case 'plugin:dialog|message':
-      return confirm ? 'Ok' : 'Cancel'
     case 'plugin:notification|is_permission_granted':
       return false
     default:
@@ -83,18 +81,24 @@ async function fill(el: GnMcpExternalServers, sel: string, value: string): Promi
 }
 
 describe('gn-mcp-external-servers', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     invokeCalls.length = 0
     servers = []
     saveError = null
     toolsError = null
-    confirm = true
     uiStore.setState({ toasts: [] })
     settingsStore.setState({ offlineMode: false, remoteAllowlist: [] })
     repositoryStore.setState({
       openRepositories: [{ repository: { path: '/repo/app' } } as unknown as OpenRepository],
       activeIndex: 0,
     })
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('starts empty and adds an HTTP server with a keyring token', async () => {

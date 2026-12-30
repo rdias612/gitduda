@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
-import { expect, fixture, html } from '@open-wc/testing'
+import { expect, fixture, html, waitUntil } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
 import type { ReflogEntry } from '../../../types/git.types.ts'
 import type { GnReflogDialog } from '../gn-reflog-dialog.ts'
@@ -74,7 +75,6 @@ function mockReflogOfSize(total: number, calls: Array<{ limit?: number }>): void
       calls.push({ limit })
       return all.slice(0, limit ?? total)
     }
-    if (command === 'plugin:dialog|message') return 'Ok'
     return null
   }
 }
@@ -93,9 +93,16 @@ function commitEntry(): ReflogEntry {
 }
 
 describe('gn-reflog-dialog', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
+    dialogs = installAutoConfirmDialogs()
     uiStore.setState({ toasts: [] })
     mockInvoke = async () => null
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('shows an error toast when copying an entry hash fails', async () => {
@@ -125,7 +132,6 @@ describe('gn-reflog-dialog', () => {
     mockInvoke = async (command, args) => {
       calls.push({ command, args })
       if (command === 'get_reflog') return [mockEntry]
-      if (command === 'plugin:dialog|message') return 'Ok'
       return null
     }
 
@@ -493,7 +499,6 @@ describe('gn-reflog-dialog', () => {
           calls.push({ limit })
           return all.slice(0, limit ?? 120)
         }
-        if (command === 'plugin:dialog|message') return 'Ok'
         if (command === 'reset_to_reflog') throw new Error('reflog moved')
         return null
       }
@@ -557,7 +562,6 @@ describe('gn-reflog-dialog', () => {
               })
             })
           }
-          if (command === 'plugin:dialog|message') return 'Ok'
           if (command === 'reset_to_reflog') throw new Error('reflog moved')
           return null
         }
@@ -626,7 +630,7 @@ describe('gn-reflog-dialog', () => {
         // limit the in-flight page has not advanced yet.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const reset = (el as any).handleReset(all[5], 'mixed') as Promise<void>
-        await flush()
+        await waitUntil(() => pending.length >= 2, 'refresh started')
         expect(
           pending.map(p => p.limit),
           'the refresh re-reads page one',

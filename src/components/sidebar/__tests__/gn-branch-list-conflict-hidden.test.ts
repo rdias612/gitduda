@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html, waitUntil } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { GnBranchList } from '../gn-branch-list.ts'
 import '../gn-branch-list.ts'
 
@@ -54,9 +55,6 @@ function makeBranch(
 function defaultMockInvoke(command: string): Promise<unknown> {
   if (command === 'get_branches') return Promise.resolve([])
   if (command === 'get_remotes') return Promise.resolve([])
-  // Confirmation dialogs route through plugin:dialog|message and return the
-  // clicked button label; 'Ok' means confirmed.
-  if (command === 'plugin:dialog|message') return Promise.resolve('Ok')
   return Promise.resolve(null)
 }
 
@@ -75,9 +73,16 @@ async function createComponent(branches: ReturnType<typeof makeBranch>[] = []): 
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-branch-list conflict dispatch', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     invokeCalls.length = 0
     localStorage.clear()
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('handleMergeBranch dispatches "merge-conflict" on MERGE_CONFLICT (no abort confirm)', async () => {

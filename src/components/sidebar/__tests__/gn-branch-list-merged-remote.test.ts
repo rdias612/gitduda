@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { GnBranchList } from '../gn-branch-list.ts'
 import '../gn-branch-list.ts'
 import { repositoryStore } from '../../../stores/repository.store.ts'
@@ -68,7 +69,6 @@ async function createComponent(branches: ReturnType<typeof makeBranch>[], cleanu
     if (command === 'get_cleanup_candidates') {
       return failCleanup ? Promise.reject(new Error('candidate scan failed')) : Promise.resolve(cleanupCandidates)
     }
-    if (command === 'plugin:dialog|message') return Promise.resolve('Ok')
     return Promise.resolve(null)
   }
   const el = await fixture<GnBranchList>(html`<gn-branch-list .repositoryPath=${REPO_PATH}></gn-branch-list>`)
@@ -304,8 +304,15 @@ describe('gn-branch-list "Create tag from here" context menu', () => {
 })
 
 describe('gn-branch-list drop onto remote target (Finding 16)', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     invokeCalls.length = 0
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('checks out the full remote name (origin/topic), not the shorthand', async () => {
@@ -321,7 +328,6 @@ describe('gn-branch-list drop onto remote target (Finding 16)', () => {
           message: 'ok',
         })
       }
-      if (command === 'plugin:dialog|message') return Promise.resolve('Ok')
       if (command === 'merge') return Promise.resolve(null)
       return Promise.resolve(null)
     }
@@ -340,8 +346,15 @@ describe('gn-branch-list drop onto remote target (Finding 16)', () => {
 })
 
 describe('gn-branch-list remote-branch operations use the full ref', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     invokeCalls.length = 0
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   /**

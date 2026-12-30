@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
-import { expect, fixture, html } from '@open-wc/testing'
+import { expect, fixture, html, waitUntil } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { GnGitflowPanel } from '../gn-gitflow-panel.ts'
 import '../gn-gitflow-panel.ts'
 // Import prompt dialog so showPrompt (used by release/hotfix finish) finds it.
@@ -47,12 +48,6 @@ function cleanupMockPrompt(): void {
 }
 
 function defaultMockInvoke(command: string): Promise<unknown> {
-  // A squash finish discards the branch's individual commits, so it is gated
-  // by a confirm. plugin-dialog routes confirm() through `message` and treats
-  // the OK button label as confirmed.
-  if (command === 'plugin:dialog|message') {
-    return Promise.resolve('Ok')
-  }
   if (command === 'get_gitflow_config') {
     return Promise.resolve({
       initialized: true,
@@ -94,27 +89,26 @@ interface ConflictDetail {
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-gitflow-panel squash finish conflict (Fix 6)', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     invokeCalls.length = 0
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('runs only one squash finish when clicked twice before the confirm resolves', async () => {
-    // There is an IPC round trip between the click and the native confirm
+    // There is an IPC round trip between the click and the confirm dialog
     // opening, so a double-click lands a second call in that window. Testing
     // the guard only at function entry let both calls through: two concurrent
     // squash finishes on one repo can double-merge or mint a duplicate squash
     // commit, and the Rust command takes no repo-level lock.
+    dialogs.dispose()
+    dialogs = installAutoConfirmDialogs({ hold: true })
     const el = await createComponent()
-
-    let releaseConfirm!: (v: unknown) => void
-    mockInvoke = (command: string) => {
-      if (command === 'plugin:dialog|message') {
-        return new Promise(resolve => {
-          releaseConfirm = resolve
-        })
-      }
-      return defaultMockInvoke(command)
-    }
 
     const internal = el as unknown as {
       handleFinishFeature: (item: { name: string; branch: string }, squash?: boolean) => Promise<void>
@@ -125,13 +119,11 @@ describe('gn-gitflow-panel squash finish conflict (Fix 6)', () => {
     // Second click lands while the first confirm is still pending.
     const second = internal.handleFinishFeature({ name: 'x', branch: 'feature/x' }, true)
 
-    releaseConfirm('Ok')
+    await waitUntil(() => dialogs.pendingCount === 1, 'expected squash confirm dialog to open')
+    dialogs.release(true)
     await Promise.all([first, second])
 
-    expect(
-      invokeCalls.filter(c => c.command === 'plugin:dialog|message'),
-      'the second click must not raise a second confirm',
-    ).to.have.length(1)
+    expect(dialogs.calls, 'the second click must not raise a second confirm').to.have.length(1)
     expect(
       invokeCalls.filter(c => c.command === 'gitflow_finish_feature'),
       'only one squash finish may run',
@@ -139,12 +131,9 @@ describe('gn-gitflow-panel squash finish conflict (Fix 6)', () => {
   })
 
   it('releases the re-entrancy guard when the squash confirm is declined', async () => {
+    dialogs.dispose()
+    dialogs = installAutoConfirmDialogs({ confirm: false })
     const el = await createComponent()
-
-    mockInvoke = (command: string) => {
-      if (command === 'plugin:dialog|message') return Promise.resolve('Cancel')
-      return defaultMockInvoke(command)
-    }
 
     const internal = el as unknown as {
       handleFinishFeature: (item: { name: string; branch: string }, squash?: boolean) => Promise<void>
@@ -161,12 +150,9 @@ describe('gn-gitflow-panel squash finish conflict (Fix 6)', () => {
     // every original commit becomes unreachable. gitflow deletes via git2
     // directly, bypassing delete_branch's merged-check, so this confirm is the
     // only gate on the whole path.
+    dialogs.dispose()
+    dialogs = installAutoConfirmDialogs({ confirm: false })
     const el = await createComponent()
-
-    mockInvoke = (command: string) => {
-      if (command === 'plugin:dialog|message') return Promise.resolve('Cancel')
-      return defaultMockInvoke(command)
-    }
 
     invokeCalls.length = 0
     await (
@@ -193,7 +179,7 @@ describe('gn-gitflow-panel squash finish conflict (Fix 6)', () => {
       }
     ).handleFinishFeature({ name: 'x', branch: 'feature/x' }, false)
 
-    expect(invokeCalls.filter(c => c.command === 'plugin:dialog|message')).to.have.length(0)
+    expect(dialogs.calls).to.have.length(0)
     expect(invokeCalls.filter(c => c.command === 'gitflow_finish_feature')).to.have.length(1)
   })
 
@@ -255,8 +241,7 @@ describe('gn-gitflow-panel squash finish conflict (Fix 6)', () => {
 
     // Clicking the squash affordance must invoke the finish with squash=true.
     squashBtn.click()
-    await el.updateComplete
-    await new Promise(r => setTimeout(r, 0))
+    await waitUntil(() => invokeCalls.some(c => c.command === 'gitflow_finish_feature'), 'expected gitflow_finish_feature to be invoked')
 
     const finishCall = invokeCalls.find(c => c.command === 'gitflow_finish_feature')
     expect(finishCall, 'gitflow_finish_feature invoked from squash button').to.exist

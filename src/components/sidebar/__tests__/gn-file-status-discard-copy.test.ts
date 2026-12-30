@@ -2,6 +2,7 @@
 import { expect, fixture, html } from '@open-wc/testing'
 import '../gn-file-status.ts'
 import { settingsStore } from '../../../stores/settings.store.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { StatusEntry } from '../../../types/git.types.ts'
 import { isRefOpRunning, resetRefOpLocks, tryAcquireRefOp } from '../../../utils/ref-lock.ts'
 import type { GnFileStatus } from '../gn-file-status.ts'
@@ -22,17 +23,10 @@ type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 let cbId = 0
 let mockInvoke: MockInvoke = () => Promise.resolve(null)
 const invokeHistory: Array<{ command: string; args?: unknown }> = []
-/** Args of the last showConfirm(): plugin-dialog routes confirm() through it. */
-let lastConfirm: { title?: string; message?: string } | null = null
 
 ;(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
   invoke: (command: string, args?: unknown) => {
     invokeHistory.push({ command, args })
-    if (command === 'plugin:dialog|message') {
-      const a = args as { title?: string; message?: string }
-      lastConfirm = { title: a?.title, message: a?.message }
-      return Promise.resolve('Ok')
-    }
     return mockInvoke(command, args)
   },
   transformCallback: () => cbId++,
@@ -78,14 +72,17 @@ async function render(entries: StatusEntry[]): Promise<GnFileStatus> {
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-file-status discard confirm copy', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     resetRefOpLocks()
     invokeHistory.length = 0
-    lastConfirm = null
     settingsStore.setState({ confirmBeforeDiscard: true })
+    dialogs = installAutoConfirmDialogs()
   })
 
   afterEach(() => {
+    dialogs.dispose()
     settingsStore.setState({ confirmBeforeDiscard: true })
   })
 
@@ -130,11 +127,11 @@ describe('gn-file-status discard confirm copy', () => {
     const tracked = makeEntry({ path: 'src/main.ts', status: 'modified' })
     const el = await render([tracked])
     invokeHistory.length = 0
-    lastConfirm = null
+    dialogs.calls.length = 0
 
     await internalOf(el).handleDiscardFile(tracked, new Event('click'))
 
-    expect(lastConfirm, 'setting should suppress the prompt').to.be.null
+    expect(dialogs.calls, 'setting should suppress the prompt').to.have.length(0)
     expect(
       invokeHistory.filter(h => h.command === 'discard_changes'),
       'the discard should still run',
@@ -148,11 +145,12 @@ describe('gn-file-status discard confirm copy', () => {
     const untracked = makeEntry({ path: 'notes.md', status: 'untracked' })
     const el = await render([untracked])
     invokeHistory.length = 0
-    lastConfirm = null
+    dialogs.calls.length = 0
 
     await internalOf(el).handleDiscardFile(untracked, new Event('click'))
 
-    expect(lastConfirm, 'permanent deletion must always prompt').to.not.be.null
+    const lastConfirm = dialogs.calls.at(-1)
+    expect(lastConfirm, 'permanent deletion must always prompt').to.not.be.undefined
     expect(lastConfirm!.message!.toLowerCase()).to.include('permanently delete')
   })
 
@@ -162,7 +160,8 @@ describe('gn-file-status discard confirm copy', () => {
 
     await internalOf(el).handleDiscardFile(untracked, new Event('click'))
 
-    expect(lastConfirm, 'confirm shown').to.not.be.null
+    const lastConfirm = dialogs.calls.at(-1)
+    expect(lastConfirm, 'confirm shown').to.not.be.undefined
     expect(lastConfirm!.message!.toLowerCase()).to.include('permanently delete')
     expect(lastConfirm!.message).to.include('notes.md')
     expect(lastConfirm!.message!.toLowerCase()).to.include('cannot be recovered')
@@ -174,7 +173,8 @@ describe('gn-file-status discard confirm copy', () => {
 
     await internalOf(el).handleDiscardFile(tracked, new Event('click'))
 
-    expect(lastConfirm, 'confirm shown').to.not.be.null
+    const lastConfirm = dialogs.calls.at(-1)
+    expect(lastConfirm, 'confirm shown').to.not.be.undefined
     expect(lastConfirm!.message!.toLowerCase()).to.include('discard changes')
     expect(lastConfirm!.message!.toLowerCase()).to.not.include('permanently delete')
   })
@@ -191,7 +191,8 @@ describe('gn-file-status discard confirm copy', () => {
 
     await internal.handleDiscardSelected()
 
-    expect(lastConfirm, 'confirm shown').to.not.be.null
+    const lastConfirm = dialogs.calls.at(-1)
+    expect(lastConfirm, 'confirm shown').to.not.be.undefined
     expect(lastConfirm!.message).to.include('1 file')
     expect(lastConfirm!.message).to.include('2 untracked file')
     expect(lastConfirm!.message!.toLowerCase()).to.include('permanently delete')
@@ -208,7 +209,8 @@ describe('gn-file-status discard confirm copy', () => {
 
     await internal.handleDiscardSelected()
 
-    expect(lastConfirm, 'confirm shown').to.not.be.null
+    const lastConfirm = dialogs.calls.at(-1)
+    expect(lastConfirm, 'confirm shown').to.not.be.undefined
     expect(lastConfirm!.message!.toLowerCase()).to.include('permanently delete 2 untracked file')
     expect(lastConfirm!.message!.toLowerCase()).to.not.include('discard changes')
   })
@@ -217,7 +219,6 @@ describe('gn-file-status discard confirm copy', () => {
 describe('the context menu does not offer a discard that cannot do anything', () => {
   beforeEach(() => {
     invokeHistory.length = 0
-    lastConfirm = null
     settingsStore.setState({ confirmBeforeDiscard: true })
   })
 

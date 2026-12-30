@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { GnGitflowPanel } from '../gn-gitflow-panel.ts'
 import '../gn-gitflow-panel.ts'
 
@@ -75,9 +76,6 @@ function installMock(): void {
       const handler = branchHandlers.get(path)
       return handler ? handler() : Promise.resolve([])
     }
-    if (command === 'plugin:dialog|message' || command === 'plugin:dialog|confirm') {
-      return Promise.resolve('Ok')
-    }
     return Promise.resolve(null)
   }
 }
@@ -118,6 +116,15 @@ async function switchTo(el: GnGitflowPanel, path: string): Promise<void> {
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-gitflow-panel active-item staleness on a failed branch listing', () => {
+  let dialogs: AutoConfirmDialogsController
+
+  beforeEach(() => {
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
+  })
   it("clears the previous repo's items when the branch listing fails", async () => {
     const el = await mountWithLogin()
 

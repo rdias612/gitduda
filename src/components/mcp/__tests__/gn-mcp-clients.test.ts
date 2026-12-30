@@ -1,6 +1,7 @@
 import { expect, fixture, html, waitUntil } from '@open-wc/testing'
 import '../gn-mcp-clients.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { GnMcpClients } from '../gn-mcp-clients.ts'
 
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
@@ -8,7 +9,6 @@ const invokeCalls: Array<{ command: string; args?: unknown }> = []
 let cbId = 0
 let clients: unknown[] = []
 let createError: string | null = null
-let confirm = true
 
 const mockInvoke: MockInvoke = async (command, args) => {
   switch (command) {
@@ -24,8 +24,6 @@ const mockInvoke: MockInvoke = async (command, args) => {
     case 'revoke_mcp_client':
       clients = []
       return null
-    case 'plugin:dialog|message':
-      return confirm ? 'Ok' : 'Cancel'
     case 'plugin:notification|is_permission_granted':
       return false
     default:
@@ -65,12 +63,18 @@ async function addClient(el: GnMcpClients, name: string): Promise<void> {
 }
 
 describe('gn-mcp-clients', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     invokeCalls.length = 0
     clients = []
     createError = null
-    confirm = true
     uiStore.setState({ toasts: [] })
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('starts empty and requires a name', async () => {
@@ -129,12 +133,13 @@ describe('gn-mcp-clients', () => {
   })
 
   it('does not revoke when the confirmation is declined', async () => {
+    dialogs.dispose()
+    dialogs = installAutoConfirmDialogs({ confirm: false })
     clients = [{ id: 'c9', name: 'Claude Code', createdAt: 0, lastUsedAt: null }]
-    confirm = false
     const el = await render()
     expect($(el, '.client')!.textContent).to.contain('never used')
     $(el, '.revoke-btn')!.click()
-    await waitUntil(() => invokeCalls.some(c => c.command === 'plugin:dialog|message'))
+    await waitUntil(() => dialogs.calls.length > 0)
     await new Promise(r => setTimeout(r, 10))
     expect(invokeCalls.some(c => c.command === 'revoke_mcp_client')).to.be.false
   })

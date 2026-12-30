@@ -9,6 +9,7 @@
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { GitAttribute, GitignoreEntry, GitignoreTemplate } from '../../../services/git.service.ts'
 // Import AFTER the mock is installed
 import '../gn-gitignore-dialog.ts'
@@ -34,8 +35,6 @@ type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 
 const mockInvoke: MockInvoke = async (command: string) => {
   if (command === 'plugin:notification|is_permission_granted') return false
-  // plugin-dialog 2.7 routes confirm() through `message`; 'Ok' means confirmed.
-  if (command === 'plugin:dialog|message') return 'Ok'
 
   if (failWith[command]) throw failWith[command]
 
@@ -112,7 +111,10 @@ function trackChanges(el: GnGitignoreDialog): Array<string | undefined> {
 }
 
 describe('gn-gitignore-dialog', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
+    dialogs = installAutoConfirmDialogs()
     invokeCalls.length = 0
     failWith = {}
     checkVerboseResult = []
@@ -120,6 +122,10 @@ describe('gn-gitignore-dialog', () => {
     gitattributes = []
     const state = uiStore.getState()
     state.toasts.forEach(t => state.removeToast(t.id))
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('lists .gitignore rules, dimming comment lines', async () => {

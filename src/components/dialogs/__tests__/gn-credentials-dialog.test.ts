@@ -7,6 +7,7 @@
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { CredentialHelper, CredentialTestResult } from '../../../services/git.service.ts'
 import type { Remote } from '../../../types/git.types.ts'
 // Import the component AFTER setting up the mock
@@ -63,9 +64,6 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
       if (unsetFailure) throw unsetFailure
       mockHelpers = []
       return null
-    // showConfirm() resolves true when the dialog plugin answers "Ok".
-    case 'plugin:dialog|message':
-      return 'Ok'
     default:
       return null
   }
@@ -146,10 +144,17 @@ function offersErase(el: GnCredentialsDialog): boolean {
 }
 
 describe('gn-credentials-dialog helper removal', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
+    dialogs = installAutoConfirmDialogs()
     invokeCalls.length = 0
     unsetFailure = null
     mockHelpers = []
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('unsets a URL helper stored in the global config with --global', async () => {
@@ -223,7 +228,10 @@ describe('gn-credentials-dialog helper removal', () => {
  * in play.
  */
 describe('gn-credentials-dialog credential test result', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
+    dialogs = installAutoConfirmDialogs()
     invokeCalls.length = 0
     mockHelpers = []
     mockRemotes = [remote('deploy@git.example.test:team/app.git')]
@@ -233,6 +241,7 @@ describe('gn-credentials-dialog credential test result', () => {
   })
 
   afterEach(() => {
+    dialogs.dispose()
     testCredentialsFailure = null
     uiStore.setState({ toasts: [] })
     settingsStore.setState({ offlineMode: false })

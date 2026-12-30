@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../test-utils/confirm-dialog.ts'
 import type { Branch } from '../../types/git.types.ts'
 import type { GnBranchList } from '../sidebar/gn-branch-list.ts'
 // Import the actual component — registers <gn-branch-list> custom element
@@ -148,6 +149,8 @@ async function renderBranchList(): Promise<GnBranchList> {
   return el
 }
 
+let dialogs: AutoConfirmDialogsController
+
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-branch-list', () => {
   beforeEach(() => {
@@ -156,6 +159,11 @@ describe('gn-branch-list', () => {
     // Hidden branches persist to localStorage keyed by repo path — clear so
     // one test's hide action can't leak into the next test
     window.localStorage.clear()
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   // ── 1. Rendering ──────────────────────────────────────────────────────
@@ -828,10 +836,6 @@ describe('gn-branch-list', () => {
           case 'delete_branch':
             deleteCalled = true
             return null
-          // showConfirm uses Tauri dialog plugin; plugin-dialog 2.7 routes it
-          // through `message` and returns the clicked button label ('Ok').
-          case 'plugin:dialog|message':
-            return 'Ok'
           default:
             return null
         }
@@ -884,8 +888,6 @@ describe('gn-branch-list', () => {
             removed = true
             return null
           }
-          case 'plugin:dialog|message':
-            return 'Ok' // confirm both the initial delete AND the force prompt
           default:
             return null
         }

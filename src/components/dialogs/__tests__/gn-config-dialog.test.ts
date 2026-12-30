@@ -5,6 +5,7 @@
  */
 
 import { expect, fixture, html, waitUntil } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 // Import AFTER setting up the mock
 import '../gn-config-dialog.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
@@ -12,7 +13,8 @@ import type { GnConfigDialog } from '../gn-config-dialog.ts'
 
 let failingCommands: Set<string> = new Set()
 let failingSettingKeys: Set<string> = new Set()
-let confirmationResult = 'Ok'
+let confirmationResult = true
+let dialogs: AutoConfirmDialogsController
 
 /** Every command the component invoked, so tests can assert on the arguments. */
 let invokedCommands: Array<{ command: string; args?: unknown }> = []
@@ -75,10 +77,6 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
       commonSettings = [...(commonSettings ?? []).filter(entry => entry.key !== key), { key, value, scope: global ? 'global' : 'local' }]
       return null
     }
-    // plugin-dialog 2.7 routes confirm() through `message` and returns the
-    // clicked button label; 'Ok' means the user confirmed.
-    case 'plugin:dialog|message':
-      return confirmationResult
     default:
       return null
   }
@@ -92,7 +90,8 @@ describe('gn-config-dialog', () => {
   beforeEach(() => {
     failingCommands = new Set()
     failingSettingKeys = new Set()
-    confirmationResult = 'Ok'
+    confirmationResult = true
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmationResult })
     invokedCommands = []
     commonSettings = null
     userIdentity = {
@@ -104,6 +103,10 @@ describe('gn-config-dialog', () => {
     aliases = []
     const state = uiStore.getState()
     state.toasts.forEach(t => state.removeToast(t.id))
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   /** Open the dialog on the Settings tab with the backend data already loaded. */
@@ -793,15 +796,15 @@ describe('gn-config-dialog', () => {
     const modal = el.shadowRoot!.querySelector('gn-modal')!
     let closed = 0
     el.addEventListener('close', () => closed++)
-    confirmationResult = 'Cancel'
+    confirmationResult = false
     modal.close()
-    await waitUntil(() => invokedCommands.some(c => c.command === 'plugin:dialog|message'), 'confirmation requested')
+    await waitUntil(() => dialogs.calls.length > 0, 'confirmation requested')
     await settleOpenLoad()
     await el.updateComplete
     expect(modal.open).to.be.true
     expect(closed).to.equal(0)
     expect(invokedCommands.filter(c => c.command === 'set_config_value' || c.command === 'unset_config_value')).to.have.length(0)
-    confirmationResult = 'Ok'
+    confirmationResult = true
     modal.close()
     await waitUntil(() => closed === 1, 'dialog closed')
   })
@@ -1082,6 +1085,6 @@ describe('gn-config-dialog', () => {
     expect(dialogAccess.error).to.equal('Cannot delete global alias from repository configuration')
     expect(el.shadowRoot!.querySelector('.error-banner')!.textContent).to.include('Cannot delete global alias from repository configuration')
     expect(invokedCommands.filter(c => c.command === 'delete_alias')).to.have.lengthOf(0)
-    expect(invokedCommands.filter(c => c.command === 'plugin:dialog|message')).to.have.lengthOf(0)
+    expect(dialogs.calls).to.have.lengthOf(0)
   })
 })

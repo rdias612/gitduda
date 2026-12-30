@@ -1,7 +1,8 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
-import { expect, fixture, html } from '@open-wc/testing'
+import { expect, fixture, html, waitUntil } from '@open-wc/testing'
 import '../gn-merge-editor.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { ConflictFile } from '../../../types/git.types.ts'
 import type { GnMergeEditor } from '../gn-merge-editor.ts'
 
@@ -79,10 +80,6 @@ let workdirContent: string | (() => Promise<unknown>) = DEFAULT_WORKDIR_CONTENT
 let aiAvailable = false
 let aiUnavailable: { reason: string; providerSelected: boolean } | null = null
 let aiSuggestion: (() => Promise<unknown>) | null = null
-
-function isConfirmCommand(command: string): boolean {
-  return command === 'plugin:dialog|message' || command === 'plugin:dialog|confirm'
-}
 
 function setupDefaultMocks(): void {
   workdirContent = DEFAULT_WORKDIR_CONTENT
@@ -172,9 +169,16 @@ function findConflictButton(el: GnMergeEditor, label: string): HTMLButtonElement
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-merge-editor', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     invokeHistory.length = 0
     setupDefaultMocks()
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   // ── Rendering ──────────────────────────────────────────────────────────
@@ -1271,11 +1275,6 @@ describe('gn-merge-editor', () => {
 
     it('Reload re-reads the on-disk merge, restoring conflicts', async () => {
       // The whole-file accept is unsaved work, so Reload confirms first.
-      const baseMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) return 'Ok'
-        return baseMock(command, args)
-      }
       const el = await renderLoadedEditor()
       const useOurs = Array.from(el.shadowRoot!.querySelectorAll('.toolbar-actions .btn-ours')).find(b => b.textContent?.trim() === 'Use Ours') as HTMLButtonElement
       useOurs.click()
@@ -1284,8 +1283,7 @@ describe('gn-merge-editor', () => {
 
       const reload = Array.from(el.shadowRoot!.querySelectorAll('.toolbar-actions .btn')).find(b => b.textContent?.trim() === 'Reload') as HTMLButtonElement
       reload.click()
-      await new Promise(r => setTimeout(r, 50))
-      await el.updateComplete
+      await waitUntil(() => internalOf(el).segments.filter(s => s.type === 'conflict').length === 1, 'expected reload to restore conflict')
 
       expect(internalOf(el).segments.filter(s => s.type === 'conflict').length).to.equal(1)
     })
@@ -2373,10 +2371,11 @@ describe('gn-merge-editor', () => {
       setupDefaultMocks()
       let launchCalls = 0
       const baseMock = mockInvoke
-      let confirmAnswer: unknown = false
+      let confirmAnswer = false
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
       mockInvoke = async (command: string, args?: unknown) => {
         if (command === 'get_merge_tool_config') return { toolName: 'meld' }
-        if (isConfirmCommand(command)) return confirmAnswer
         if (command === 'launch_merge_tool') {
           launchCalls++
           return { success: true }
@@ -2396,33 +2395,26 @@ describe('gn-merge-editor', () => {
 
       // Declined: the tool never launches and the picks stay.
       toolBtn().click()
+      await waitUntil(() => dialogs.calls.length === 1, 'expected confirm dialog')
       await new Promise(r => setTimeout(r, 50))
       expect(launchCalls).to.equal(0)
       expect(el.hasUnsavedResolutions()).to.be.true
 
-      // Accepted ('Ok' is the plugin's confirmed value): the tool launches.
-      confirmAnswer = 'Ok'
+      // Accepted: the tool launches.
+      confirmAnswer = true
       toolBtn().click()
-      await new Promise(r => setTimeout(r, 80))
+      await waitUntil(() => launchCalls === 1, 'expected external tool launch')
       expect(launchCalls).to.equal(1)
     })
 
     it('a double-click during the confirm window launches only one tool session', async () => {
       setupDefaultMocks()
       let launchCalls = 0
-      let confirmCalls = 0
-      let releaseConfirm: (() => void) | null = null
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ hold: true })
       const baseMock = mockInvoke
       mockInvoke = async (command: string, args?: unknown) => {
         if (command === 'get_merge_tool_config') return { toolName: 'meld' }
-        if (isConfirmCommand(command)) {
-          confirmCalls++
-          // The native confirm is an async IPC round-trip — a second click
-          // can land before it resolves.
-          return new Promise(res => {
-            releaseConfirm = () => res('Ok')
-          })
-        }
         if (command === 'launch_merge_tool') {
           launchCalls++
           return { success: true }
@@ -2445,11 +2437,11 @@ describe('gn-merge-editor', () => {
       // launch flag, not stack a second confirm/tool session.
       const first = internal.handleOpenExternalMergeTool()
       const second = internal.handleOpenExternalMergeTool()
-      await new Promise(r => setTimeout(r, 30))
-      expect(confirmCalls, 'only one confirm may be shown').to.equal(1)
-      releaseConfirm!()
+      await waitUntil(() => dialogs.pendingCount === 1, 'expected confirm dialog to open')
+      expect(dialogs.calls, 'only one confirm may be shown').to.have.length(1)
+      dialogs.release(true)
       await Promise.all([first, second])
-      await new Promise(r => setTimeout(r, 30))
+      await waitUntil(() => launchCalls === 1, 'expected external tool launch')
       expect(launchCalls, 'only one tool session may launch').to.equal(1)
     })
 
@@ -2461,15 +2453,11 @@ describe('gn-merge-editor', () => {
       setupDefaultMocks()
       let launchCalls = 0
       let startedFired = false
-      let releaseConfirm: (() => void) | null = null
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ hold: true })
       const baseMock = mockInvoke
       mockInvoke = async (command: string, args?: unknown) => {
         if (command === 'get_merge_tool_config') return { toolName: 'meld' }
-        if (isConfirmCommand(command)) {
-          return new Promise(res => {
-            releaseConfirm = () => res('Ok')
-          })
-        }
         if (command === 'launch_merge_tool') {
           launchCalls++
           return { success: true }
@@ -2490,11 +2478,11 @@ describe('gn-merge-editor', () => {
         launchingExternalTool: boolean
       }
       const pending = internal.handleOpenExternalMergeTool()
-      await new Promise(r => setTimeout(r, 30))
+      await waitUntil(() => dialogs.pendingCount === 1, 'expected confirm dialog to open')
       // The host locks the editor while the confirm is up (abort/complete
       // started).
       internal.externalToolLocked = true
-      releaseConfirm!()
+      dialogs.release(true)
       await pending
       await new Promise(r => setTimeout(r, 30))
 
@@ -2507,10 +2495,11 @@ describe('gn-merge-editor', () => {
       setupDefaultMocks()
       let launchCalls = 0
       const baseMock = mockInvoke
-      let confirmAnswer: unknown = false
+      let confirmAnswer = false
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
       mockInvoke = async (command: string, args?: unknown) => {
         if (command === 'get_merge_tool_config') return { toolName: 'meld' }
-        if (isConfirmCommand(command)) return confirmAnswer
         if (command === 'launch_merge_tool') {
           launchCalls++
           return { success: true }
@@ -2531,9 +2520,9 @@ describe('gn-merge-editor', () => {
       // Declined: the claim must be released, or the button is dead forever.
       await internal.handleOpenExternalMergeTool()
       expect(launchCalls).to.equal(0)
-      confirmAnswer = 'Ok'
+      confirmAnswer = true
       await internal.handleOpenExternalMergeTool()
-      await new Promise(r => setTimeout(r, 30))
+      await waitUntil(() => launchCalls === 1, 'expected external tool launch')
       expect(launchCalls, 'a fresh attempt after cancel must work').to.equal(1)
     })
 
@@ -2827,33 +2816,21 @@ describe('gn-merge-editor', () => {
 
     it('a pasted marker line asks for confirmation and declining keeps the edit open', async () => {
       setupDefaultMocks()
-      let confirmCalls = 0
-      const baseMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          confirmCalls++
-          return false // decline
-        }
-        return baseMock(command, args)
-      }
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ confirm: false })
       const { el, internal } = await renderWithEdit()
       const editedId = internal.editingSegmentId
       internal.editDraft = '<<<<<<< HEAD\npasted raw conflict text'
       await internal.applyEditSegment.call(el)
       await el.updateComplete
 
-      expect(confirmCalls, 'marker-shaped edit must confirm').to.equal(1)
+      expect(dialogs.calls, 'marker-shaped edit must confirm').to.have.length(1)
       expect(internal.editingSegmentId, 'declining keeps the edit open').to.equal(editedId)
       expect(internal.segments.find(s => s.id === editedId)?.type, 'the segment stays an open conflict').to.equal('conflict')
     })
 
     it('confirming keeps intentional marker-like text (setext underlines are legal)', async () => {
       setupDefaultMocks()
-      const baseMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) return 'Ok'
-        return baseMock(command, args)
-      }
       const { el, internal } = await renderWithEdit()
       const editedId = internal.editingSegmentId!
       internal.editDraft = 'Heading\n======='
@@ -2868,26 +2845,18 @@ describe('gn-merge-editor', () => {
 
     it('a lock engaging during the confirm window makes the apply inert', async () => {
       setupDefaultMocks()
-      let releaseConfirm: (() => void) | null = null
-      const baseMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          return new Promise(res => {
-            releaseConfirm = () => res('Ok')
-          })
-        }
-        return baseMock(command, args)
-      }
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ hold: true })
       const { el, internal } = await renderWithEdit()
       const editedId = internal.editingSegmentId!
       internal.editDraft = '<<<<<<< HEAD\npasted'
       const applying = internal.applyEditSegment.call(el)
-      await new Promise(r => setTimeout(r, 10))
+      await waitUntil(() => dialogs.pendingCount === 1, 'expected confirm dialog to open')
 
       // A host tool session starts while the confirm is up — the apply
       // must re-check the lock after the await, like Reload does.
       el.externalToolLocked = true
-      releaseConfirm!()
+      dialogs.release(true)
       await applying
       await el.updateComplete
 
@@ -2897,19 +2866,9 @@ describe('gn-merge-editor', () => {
 
     it('whole-file accept with an open edit draft confirms before discarding it', async () => {
       setupDefaultMocks()
-      let confirmAnswer: unknown = false
-      let confirmCalls = 0
-      const confirms: { title?: string; message?: string }[] = []
-      const baseMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          confirmCalls++
-          const shown = (args ?? {}) as { title?: string; message?: string }
-          confirms.push({ title: shown.title, message: shown.message })
-          return confirmAnswer
-        }
-        return baseMock(command, args)
-      }
+      let confirmAnswer = false
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
       const { el, internal } = await renderWithEdit()
       const editedId = internal.editingSegmentId!
       internal.editDraft = 'careful hand-typed merge'
@@ -2918,18 +2877,18 @@ describe('gn-merge-editor', () => {
       // Declined: the draft and the open edit survive.
       await accept.call(el, 'ours')
       await el.updateComplete
-      expect(confirmCalls).to.equal(1)
+      expect(dialogs.calls).to.have.length(1)
       // The draft is the ONLY unsaved work here — a freshly loaded file with
       // an edit opened on it. The dialog must name the typed text it is about
       // to throw away, and must not enumerate picks the user never made.
-      expect(confirms[0].title).to.equal('Replace in-progress resolution?')
-      expect(confirms[0].message, 'the open draft is not in the output, so it must be named explicitly').to.contain('discards the edit that was typed but not applied')
-      expect(confirms[0].message, 'no pick, edit or whole-file choice exists to replace').to.not.contain('currently in the output')
+      expect(dialogs.calls[0].title).to.equal('Replace in-progress resolution?')
+      expect(dialogs.calls[0].message, 'the open draft is not in the output, so it must be named explicitly').to.contain('discards the edit that was typed but not applied')
+      expect(dialogs.calls[0].message, 'no pick, edit or whole-file choice exists to replace').to.not.contain('currently in the output')
       expect(internal.editingSegmentId, 'declining keeps the edit open').to.equal(editedId)
       expect(internal.editDraft).to.equal('careful hand-typed merge')
 
       // Accepted: the whole file replaces the segments.
-      confirmAnswer = 'Ok'
+      confirmAnswer = true
       await accept.call(el, 'ours')
       await el.updateComplete
       expect(internal.editingSegmentId).to.equal(null)
@@ -2939,16 +2898,8 @@ describe('gn-merge-editor', () => {
 
     it('whole-file accept with BOTH output work and an open draft names both losses', async () => {
       setupDefaultMocks()
-      const confirms: { title?: string; message?: string }[] = []
-      const baseMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          const shown = (args ?? {}) as { title?: string; message?: string }
-          confirms.push({ title: shown.title, message: shown.message })
-          return false // decline
-        }
-        return baseMock(command, args)
-      }
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ confirm: false })
       const el = await renderLoadedEditor()
       // A real pick lands in the output...
       findConflictButton(el, 'Use Ours').click()
@@ -2965,9 +2916,9 @@ describe('gn-merge-editor', () => {
       await (el as unknown as { acceptWholeFile: (origin: string) => Promise<void> }).acceptWholeFile.call(el, 'theirs')
       await el.updateComplete
 
-      expect(confirms).to.have.length(1)
-      expect(confirms[0].message).to.contain('replaces the picks, edits and whole-file choice currently in the output')
-      expect(confirms[0].message, 'the open draft is lost too and must be named').to.contain('discards the edit that was typed but not applied')
+      expect(dialogs.calls).to.have.length(1)
+      expect(dialogs.calls[0].message).to.contain('replaces the picks, edits and whole-file choice currently in the output')
+      expect(dialogs.calls[0].message, 'the open draft is lost too and must be named').to.contain('discards the edit that was typed but not applied')
       // Declining keeps both.
       expect(internal.editingSegmentId).to.not.equal(null)
       expect(internal.editDraft).to.equal('typed but never applied')
@@ -2975,16 +2926,8 @@ describe('gn-merge-editor', () => {
 
     it('a whole-file accept plus an open draft is not described as conflict picks', async () => {
       setupDefaultMocks()
-      const confirms: { title?: string; message?: string }[] = []
-      const baseMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          const shown = (args ?? {}) as { title?: string; message?: string }
-          confirms.push({ title: shown.title, message: shown.message })
-          return false // decline
-        }
-        return baseMock(command, args)
-      }
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ confirm: false })
       const el = await renderLoadedEditor()
       const internal = internalOf(el) as EditorInternal & {
         editingSegmentId: number | null
@@ -2996,7 +2939,7 @@ describe('gn-merge-editor', () => {
       // the output. It has nothing to replace, so it must not confirm.
       await accept.call(el, 'ours')
       await el.updateComplete
-      expect(confirms, 'the first whole-file accept replaces nothing').to.have.length(0)
+      expect(dialogs.calls, 'the first whole-file accept replaces nothing').to.have.length(0)
       expect(internal.segments.length).to.equal(1)
 
       // Opening an edit on that accepted segment takes outputIsWholeFileAccept
@@ -3008,11 +2951,11 @@ describe('gn-merge-editor', () => {
       await accept.call(el, 'theirs')
       await el.updateComplete
 
-      expect(confirms).to.have.length(1)
-      expect(confirms[0].title).to.equal('Replace in-progress resolution?')
-      expect(confirms[0].message, 'the only thing in the output is the whole-file choice — name it, not picks').to.not.contain('conflict pick')
-      expect(confirms[0].message).to.contain('replaces the picks, edits and whole-file choice currently in the output')
-      expect(confirms[0].message, 'the open draft is lost too and must be named').to.contain('discards the edit that was typed but not applied')
+      expect(dialogs.calls).to.have.length(1)
+      expect(dialogs.calls[0].title).to.equal('Replace in-progress resolution?')
+      expect(dialogs.calls[0].message, 'the only thing in the output is the whole-file choice — name it, not picks').to.not.contain('conflict pick')
+      expect(dialogs.calls[0].message).to.contain('replaces the picks, edits and whole-file choice currently in the output')
+      expect(dialogs.calls[0].message, 'the open draft is lost too and must be named').to.contain('discards the edit that was typed but not applied')
       // Declining keeps the accepted side and the draft.
       expect(internal.segments[0].origin).to.equal('ours')
       expect(internal.editingSegmentId).to.not.equal(null)
@@ -3021,15 +2964,11 @@ describe('gn-merge-editor', () => {
 
     it('take-side with only an open draft names the draft, not absent picks', async () => {
       setupDefaultMocks()
-      const confirms: { title?: string; message?: string }[] = []
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ confirm: false })
       let takeSideCalls = 0
       const baseMock = mockInvoke
       mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          const shown = (args ?? {}) as { title?: string; message?: string }
-          confirms.push({ title: shown.title, message: shown.message })
-          return false // decline
-        }
         if (command === 'resolve_conflict_take_side') {
           takeSideCalls++
           return { success: true }
@@ -3059,11 +2998,11 @@ describe('gn-merge-editor', () => {
       await (el as unknown as { handleTakeSide: (side: string) => Promise<void> }).handleTakeSide.call(el, 'theirs')
       await el.updateComplete
 
-      expect(confirms).to.have.length(1)
-      expect(confirms[0].title).to.equal('Take this whole side?')
-      expect(confirms[0].message).to.contain('deletes the file and stages the deletion')
-      expect(confirms[0].message, 'the typed text is the only thing being discarded — say so').to.contain('discarding the edit that was typed but not applied')
-      expect(confirms[0].message, 'no pick or whole-file choice is in the output to lose').to.not.contain('picks, edits and whole-file choice')
+      expect(dialogs.calls).to.have.length(1)
+      expect(dialogs.calls[0].title).to.equal('Take this whole side?')
+      expect(dialogs.calls[0].message).to.contain('deletes the file and stages the deletion')
+      expect(dialogs.calls[0].message, 'the typed text is the only thing being discarded — say so').to.contain('discarding the edit that was typed but not applied')
+      expect(dialogs.calls[0].message, 'no pick or whole-file choice is in the output to lose').to.not.contain('picks, edits and whole-file choice')
       // Declining writes nothing and keeps the draft.
       expect(takeSideCalls).to.equal(0)
       expect(internal.editingSegmentId).to.not.equal(null)
@@ -3072,37 +3011,19 @@ describe('gn-merge-editor', () => {
 
     it('whole-file accepts do not confirm before any in-editor work exists', async () => {
       setupDefaultMocks()
-      let confirmCalls = 0
-      const baseMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          confirmCalls++
-          return 'Ok'
-        }
-        return baseMock(command, args)
-      }
       const el = await renderLoadedEditor()
 
       await (el as unknown as { acceptWholeFile: (origin: string) => Promise<void> }).acceptWholeFile.call(el, 'ours')
       await (el as unknown as { acceptWholeFile: (origin: string) => Promise<void> }).acceptWholeFile.call(el, 'ours')
       await el.updateComplete
 
-      expect(confirmCalls).to.equal(0)
+      expect(dialogs.calls).to.have.length(0)
       expect(internalOf(el).segments).to.have.length(1)
       expect(internalOf(el).segments[0].origin).to.equal('ours')
     })
 
     it('swapping between whole-file sides does not confirm — nothing is lost', async () => {
       setupDefaultMocks()
-      let confirmCalls = 0
-      const baseMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          confirmCalls++
-          return 'Ok'
-        }
-        return baseMock(command, args)
-      }
       const el = await renderLoadedEditor()
       const internal = internalOf(el)
       const accept = (el as unknown as { acceptWholeFile: (o: string) => Promise<void> }).acceptWholeFile
@@ -3114,36 +3035,29 @@ describe('gn-merge-editor', () => {
       // Comparing the sides is a browse action, not a destructive one.
       await accept.call(el, 'theirs')
       await el.updateComplete
-      expect(confirmCalls, 'swapping whole-file sides must not confirm').to.equal(0)
+      expect(dialogs.calls, 'swapping whole-file sides must not confirm').to.have.length(0)
       expect(internal.segments).to.have.length(1)
       expect(internal.segments[0].origin).to.equal('theirs')
       expect(internal.segments[0].lines.join('\n')).to.equal(internal.theirsContent)
 
       await accept.call(el, 'base')
       await el.updateComplete
-      expect(confirmCalls).to.equal(0)
+      expect(dialogs.calls).to.have.length(0)
       expect(internal.segments[0].origin).to.equal('base')
       expect(internal.segments[0].lines.join('\n')).to.equal(internal.baseContent)
 
       // And back — the first side is one click away, so it stays silent too.
       await accept.call(el, 'ours')
       await el.updateComplete
-      expect(confirmCalls).to.equal(0)
+      expect(dialogs.calls).to.have.length(0)
       expect(internal.segments[0].origin).to.equal('ours')
       expect(internal.segments[0].lines.join('\n')).to.equal(internal.oursContent)
     })
 
     it('hand-editing a whole-file accept makes the next whole-file pick confirm', async () => {
       setupDefaultMocks()
-      let confirmCalls = 0
-      const baseMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          confirmCalls++
-          return false // decline
-        }
-        return baseMock(command, args)
-      }
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ confirm: false })
       const el = await renderLoadedEditor()
       const internal = el as unknown as EditorInternal & {
         startEditSegment: (segment: unknown) => Promise<void>
@@ -3161,7 +3075,7 @@ describe('gn-merge-editor', () => {
       await internal.acceptWholeFile.call(el, 'theirs')
       await el.updateComplete
 
-      expect(confirmCalls, 'a typed edit is real work and must confirm').to.equal(1)
+      expect(dialogs.calls, 'a typed edit is real work and must confirm').to.have.length(1)
       expect(internal.segments[0].lines).to.deep.equal(['hand written'])
       expect(internal.segments[0].origin).to.equal('manual')
     })
@@ -3171,14 +3085,11 @@ describe('gn-merge-editor', () => {
       // leaves a single ours-origin segment — but its lines are the block's
       // ours side, not the ours blob, so the toolbar button must still act.
       setupDefaultMocks()
-      let confirmAnswer: unknown = false
-      let confirmCalls = 0
+      let confirmAnswer = false
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
       const baseMock = mockInvoke
       mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          confirmCalls++
-          return confirmAnswer
-        }
         if (command === 'get_blob_content') {
           const oid = (args as { oid: string })?.oid
           if (oid === 'ours-oid') return 'ours-line\ntail'
@@ -3212,14 +3123,14 @@ describe('gn-merge-editor', () => {
       await accept.call(el, 'ours')
       await el.updateComplete
 
-      expect(confirmCalls, 'a per-block pick is real work and must confirm').to.equal(1)
+      expect(dialogs.calls, 'a per-block pick is real work and must confirm').to.have.length(1)
       expect(internal.segments, 'declining keeps the pick').to.deep.equal(before)
 
-      confirmAnswer = 'Ok'
+      confirmAnswer = true
       await accept.call(el, 'ours')
       await el.updateComplete
 
-      expect(confirmCalls).to.equal(2)
+      expect(dialogs.calls).to.have.length(2)
       expect(internal.segments).to.have.length(1)
       expect(internal.segments[0].fromConflict).to.be.false
       expect(internal.segments[0].lines, 'the whole ours blob replaces the block-only pick').to.deep.equal(['ours-line', 'tail'])
@@ -3228,16 +3139,9 @@ describe('gn-merge-editor', () => {
     for (const origin of ['ours', 'theirs'] as const) {
       it(`whole-file ${origin} confirms before replacing per-block resolutions`, async () => {
         setupDefaultMocks()
-        let confirmAnswer: unknown = false
-        let confirmCalls = 0
-        const baseMock = mockInvoke
-        mockInvoke = async (command: string, args?: unknown) => {
-          if (isConfirmCommand(command)) {
-            confirmCalls++
-            return confirmAnswer
-          }
-          return baseMock(command, args)
-        }
+        let confirmAnswer = false
+        dialogs.dispose()
+        dialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
         const el = await renderLoadedEditor()
         findConflictButton(el, 'Use Both').click()
         await el.updateComplete
@@ -3247,14 +3151,14 @@ describe('gn-merge-editor', () => {
         await accept.call(el, origin)
         await el.updateComplete
 
-        expect(confirmCalls).to.equal(1)
+        expect(dialogs.calls).to.have.length(1)
         expect(internalOf(el).segments).to.deep.equal(before)
 
-        confirmAnswer = 'Ok'
+        confirmAnswer = true
         await accept.call(el, origin)
         await el.updateComplete
 
-        expect(confirmCalls).to.equal(2)
+        expect(dialogs.calls).to.have.length(2)
         expect(internalOf(el).segments).to.have.length(1)
         expect(internalOf(el).segments[0].origin).to.equal(origin)
       })
@@ -3262,10 +3166,11 @@ describe('gn-merge-editor', () => {
 
     it('declining a verbatim take-side preserves per-block resolutions', async () => {
       setupDefaultMocks()
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ confirm: false })
       let takeSideCalls = 0
       const baseMock = mockInvoke
       mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) return false
         if (command === 'resolve_conflict_take_side') {
           takeSideCalls++
           return { success: true }
@@ -3287,14 +3192,9 @@ describe('gn-merge-editor', () => {
 
     it('accepting a deleted whole-file side confirms only once before taking it', async () => {
       setupDefaultMocks()
-      let confirmCalls = 0
       let takeSideCalls = 0
       const baseMock = mockInvoke
       mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          confirmCalls++
-          return 'Ok'
-        }
         if (command === 'resolve_conflict_take_side') {
           takeSideCalls++
           return { success: true }
@@ -3310,7 +3210,7 @@ describe('gn-merge-editor', () => {
       await (el as unknown as { acceptWholeFile: (origin: string) => Promise<void> }).acceptWholeFile.call(el, 'theirs')
       await el.updateComplete
 
-      expect(confirmCalls).to.equal(1)
+      expect(dialogs.calls).to.have.length(1)
       expect(takeSideCalls).to.equal(1)
     })
 
@@ -3322,15 +3222,11 @@ describe('gn-merge-editor', () => {
       // user must be told is that the file gets deleted and staged.
       setupDefaultMocks()
       workdirContent = 'const value = "ours";'
-      const confirms: { title?: string; message?: string }[] = []
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ confirm: false })
       let takeSideCalls = 0
       const baseMock = mockInvoke
       mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          const shown = (args ?? {}) as { title?: string; message?: string }
-          confirms.push({ title: shown.title, message: shown.message })
-          return false // decline
-        }
         if (command === 'resolve_conflict_take_side') {
           takeSideCalls++
           return { success: true }
@@ -3350,16 +3246,16 @@ describe('gn-merge-editor', () => {
 
       await (el as unknown as { acceptWholeFile: (origin: string) => Promise<void> }).acceptWholeFile.call(el, 'ours')
       await el.updateComplete
-      expect(confirms, 'the first whole-file accept has nothing to replace').to.have.length(0)
+      expect(dialogs.calls, 'the first whole-file accept has nothing to replace').to.have.length(0)
       const before = structuredClone(internal.segments)
 
       await (el as unknown as { handleTakeSide: (side: string) => Promise<void> }).handleTakeSide.call(el, 'theirs')
       await el.updateComplete
 
-      expect(confirms).to.have.length(1)
-      expect(confirms[0].title).to.equal('Take this whole side?')
-      expect(confirms[0].message).to.contain('deletes the file and stages the deletion')
-      expect(confirms[0].message, 'the in-editor whole-file lead describes a swap that is not what happens here').to.not.contain('Using one whole-file version')
+      expect(dialogs.calls).to.have.length(1)
+      expect(dialogs.calls[0].title).to.equal('Take this whole side?')
+      expect(dialogs.calls[0].message).to.contain('deletes the file and stages the deletion')
+      expect(dialogs.calls[0].message, 'the in-editor whole-file lead describes a swap that is not what happens here').to.not.contain('Using one whole-file version')
       // Declining leaves the accepted side in place and writes nothing.
       expect(takeSideCalls).to.equal(0)
       expect(internal.segments).to.deep.equal(before)
@@ -3367,16 +3263,8 @@ describe('gn-merge-editor', () => {
 
     it('a verbatim take-side confirm names the on-disk write, not an output swap', async () => {
       setupDefaultMocks()
-      const confirms: { title?: string; message?: string }[] = []
-      const baseMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          const shown = (args ?? {}) as { title?: string; message?: string }
-          confirms.push({ title: shown.title, message: shown.message })
-          return false
-        }
-        return baseMock(command, args)
-      }
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ confirm: false })
       const el = await renderLoadedEditor()
       findConflictButton(el, 'Use Ours').click()
       await el.updateComplete
@@ -3384,25 +3272,19 @@ describe('gn-merge-editor', () => {
       await (el as unknown as { handleTakeSide: (side: string) => Promise<void> }).handleTakeSide.call(el, 'theirs')
       await el.updateComplete
 
-      expect(confirms).to.have.length(1)
-      expect(confirms[0].title).to.equal('Take this whole side?')
-      expect(confirms[0].message).to.contain('writes it to disk and stages the file')
+      expect(dialogs.calls).to.have.length(1)
+      expect(dialogs.calls[0].title).to.equal('Take this whole side?')
+      expect(dialogs.calls[0].message).to.contain('writes it to disk and stages the file')
     })
 
     it('serializes take-side clicks while the overwrite confirmation is open', async () => {
       setupDefaultMocks()
-      let releaseConfirm: (() => void) | null = null
-      let confirmCalls = 0
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ hold: true })
       let takeSideCalls = 0
       let externalToolCalls = 0
       const baseMock = mockInvoke
       mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          confirmCalls++
-          return new Promise(resolve => {
-            releaseConfirm = () => resolve('Ok')
-          })
-        }
         if (command === 'resolve_conflict_take_side') {
           takeSideCalls++
           return { success: true }
@@ -3421,27 +3303,20 @@ describe('gn-merge-editor', () => {
       const first = takeSide.call(el, 'theirs')
       const second = takeSide.call(el, 'theirs')
       await (el as unknown as { handleOpenExternalMergeTool: () => Promise<void> }).handleOpenExternalMergeTool.call(el)
-      await new Promise(resolve => setTimeout(resolve, 0))
-      expect(confirmCalls).to.equal(1)
+      await waitUntil(() => dialogs.pendingCount === 1, 'expected confirm dialog to open')
+      expect(dialogs.calls).to.have.length(1)
       expect(externalToolCalls).to.equal(0)
 
-      releaseConfirm!()
+      dialogs.release(true)
       await Promise.all([first, second])
       expect(takeSideCalls).to.equal(1)
     })
 
     it('opening Edit on another segment confirms before discarding the open draft', async () => {
       setupDefaultMocks()
-      let confirmAnswer: unknown = false
-      let confirmCalls = 0
-      const baseMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          confirmCalls++
-          return confirmAnswer
-        }
-        return baseMock(command, args)
-      }
+      let confirmAnswer = false
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
       const { el, internal } = await renderWithEdit()
       const editedId = internal.editingSegmentId!
       internal.editDraft = 'careful hand-typed merge'
@@ -3452,12 +3327,12 @@ describe('gn-merge-editor', () => {
       // Declined: the original draft and target stay.
       await start.call(el, other)
       await el.updateComplete
-      expect(confirmCalls).to.equal(1)
+      expect(dialogs.calls).to.have.length(1)
       expect(internal.editingSegmentId).to.equal(editedId)
       expect(internal.editDraft).to.equal('careful hand-typed merge')
 
       // Accepted: the edit retargets.
-      confirmAnswer = 'Ok'
+      confirmAnswer = true
       await start.call(el, other)
       await el.updateComplete
       expect(internal.editingSegmentId).to.equal(other.id)
@@ -3465,22 +3340,13 @@ describe('gn-merge-editor', () => {
 
     it('marker-free edits apply without any confirmation', async () => {
       setupDefaultMocks()
-      let confirmCalls = 0
-      const baseMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          confirmCalls++
-          return 'Ok'
-        }
-        return baseMock(command, args)
-      }
       const { el, internal } = await renderWithEdit()
       const editedId = internal.editingSegmentId!
       internal.editDraft = 'hand merged'
       await internal.applyEditSegment.call(el)
       await el.updateComplete
 
-      expect(confirmCalls).to.equal(0)
+      expect(dialogs.calls).to.have.length(0)
       expect(internal.segments.find(s => s.id === editedId)?.lines).to.deep.equal(['hand merged'])
     })
   })
@@ -3489,16 +3355,9 @@ describe('gn-merge-editor', () => {
   describe('reload confirmation', () => {
     it('reload with unsaved picks confirms; declining keeps them', async () => {
       setupDefaultMocks()
-      let confirmAnswer: unknown = false
-      let confirmCalls = 0
-      const baseMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          confirmCalls++
-          return confirmAnswer
-        }
-        return baseMock(command, args)
-      }
+      let confirmAnswer = false
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
 
       const el = await renderLoadedEditor('src/test.ts')
       const internal = el as unknown as EditorInternal & {
@@ -3511,11 +3370,11 @@ describe('gn-merge-editor', () => {
       // Declined: picks stay, nothing reloads.
       await internal.handleReload.call(el)
       await el.updateComplete
-      expect(confirmCalls).to.equal(1)
+      expect(dialogs.calls).to.have.length(1)
       expect(el.hasUnsavedResolutions(), 'declining keeps the picks').to.be.true
 
       // Accepted: the file re-parses from disk and the picks are gone.
-      confirmAnswer = 'Ok'
+      confirmAnswer = true
       await internal.handleReload.call(el)
       for (let i = 0; i < 100; i++) {
         await new Promise(r => setTimeout(r, 20))
@@ -3533,7 +3392,6 @@ describe('gn-merge-editor', () => {
       setupDefaultMocks()
       const baseMock = mockInvoke
       mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) return 'Ok'
         if (command === 'resolve_conflict_take_side') return { success: true }
         return baseMock(command, args)
       }
@@ -3709,15 +3567,8 @@ describe('gn-merge-editor', () => {
 
     it('reload without unsaved picks does not ask', async () => {
       setupDefaultMocks()
-      let confirmCalls = 0
-      const baseMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          confirmCalls++
-          return false
-        }
-        return baseMock(command, args)
-      }
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ confirm: false })
       const el = await renderLoadedEditor('src/test.ts')
       const internal = el as unknown as EditorInternal & {
         handleReload: () => Promise<void>
@@ -3728,7 +3579,7 @@ describe('gn-merge-editor', () => {
         await new Promise(r => setTimeout(r, 20))
         if (!internal.loading && internal.segments.length > 0) break
       }
-      expect(confirmCalls).to.equal(0)
+      expect(dialogs.calls).to.have.length(0)
       expect(invokeHistory.some(h => h.command === 'read_file_content')).to.be.true
     })
   })
@@ -3896,16 +3747,10 @@ describe('gn-merge-editor', () => {
      * shape from arising via parsing, but the write-time confirm gate is
      * defense-in-depth for any other path (AI, stale segments), so it is
      * tested by constructing the segment directly. */
-    async function editorWithOrphanMarkerAccepted(confirmAnswers: { calls: number; answer: unknown }): Promise<GnMergeEditor> {
+    async function editorWithOrphanMarkerAccepted(confirmAnswer: boolean): Promise<GnMergeEditor> {
       setupDefaultMocks()
-      const baseMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          confirmAnswers.calls++
-          return confirmAnswers.answer
-        }
-        return baseMock(command, args)
-      }
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ confirm: confirmAnswer })
       const el = await renderLoadedEditor()
       const internal = el as unknown as EditorInternal & {
         segments: OutputSegmentShape[]
@@ -3929,23 +3774,21 @@ describe('gn-merge-editor', () => {
     }
 
     it('marking resolved with an orphaned real marker in an accepted side confirms first', async () => {
-      const confirms = { calls: 0, answer: false as unknown }
-      const el = await editorWithOrphanMarkerAccepted(confirms)
+      const el = await editorWithOrphanMarkerAccepted(false)
       invokeHistory.length = 0
 
       await internalOf(el).handleMarkResolved.call(el)
-      expect(confirms.calls, 'must confirm before writing an orphan marker').to.equal(1)
+      expect(dialogs.calls, 'must confirm before writing an orphan marker').to.have.length(1)
       // Declined: nothing is written.
       expect(invokeHistory.some(h => h.command === 'resolve_conflict')).to.be.false
     })
 
     it('confirming writes the content as-is', async () => {
-      const confirms = { calls: 0, answer: 'Ok' as unknown }
-      const el = await editorWithOrphanMarkerAccepted(confirms)
+      const el = await editorWithOrphanMarkerAccepted(true)
       invokeHistory.length = 0
 
       await internalOf(el).handleMarkResolved.call(el)
-      expect(confirms.calls).to.equal(1)
+      expect(dialogs.calls).to.have.length(1)
       const resolve = invokeHistory.find(h => h.command === 'resolve_conflict')
       expect(resolve, 'confirmed write proceeds').to.exist
       expect((resolve!.args as { content: string }).content).to.include('>>>>>>> junk')
@@ -3953,22 +3796,15 @@ describe('gn-merge-editor', () => {
 
     it('a clean resolution never raises the orphan-marker confirm', async () => {
       setupDefaultMocks()
-      let confirmCalls = 0
-      const baseMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          confirmCalls++
-          return false
-        }
-        return baseMock(command, args)
-      }
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ confirm: false })
       const el = await renderLoadedEditor()
       findConflictButton(el, 'Use Ours').click()
       await el.updateComplete
       invokeHistory.length = 0
 
       await internalOf(el).handleMarkResolved.call(el)
-      expect(confirmCalls).to.equal(0)
+      expect(dialogs.calls).to.have.length(0)
       expect(invokeHistory.some(h => h.command === 'resolve_conflict')).to.be.true
     })
 
@@ -3978,13 +3814,10 @@ describe('gn-merge-editor', () => {
       // ancestor verbatim — the orphan-marker check must recognize the
       // line as base blob content, not a real orphaned marker.
       setupDefaultMocks()
+      dialogs.dispose()
+      dialogs = installAutoConfirmDialogs({ confirm: false })
       const baseMock = mockInvoke
-      let confirmCalls = 0
       mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) {
-          confirmCalls++
-          return false
-        }
         if (command === 'get_blob_content') {
           const blobArgs = args as { oid: string }
           if (blobArgs?.oid === 'base-oid') return 'Heading\n=======\nbody'
@@ -4002,7 +3835,7 @@ describe('gn-merge-editor', () => {
       invokeHistory.length = 0
 
       await internalOf(el).handleMarkResolved.call(el)
-      expect(confirmCalls, 'clean ancestor content must not confirm').to.equal(0)
+      expect(dialogs.calls, 'clean ancestor content must not confirm').to.have.length(0)
       const resolve = invokeHistory.find(h => h.command === 'resolve_conflict')
       expect(resolve, 'the base content is written').to.exist
       expect((resolve!.args as { content: string }).content).to.include('=======')

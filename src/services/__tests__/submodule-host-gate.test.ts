@@ -1,4 +1,5 @@
 import { expect } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../test-utils/confirm-dialog.ts'
 import { settingsStore } from '../../stores/settings.store.ts'
 import { uiStore } from '../../stores/ui.store.ts'
 import { addSubmodule, updateSubmodules } from '../git.service.ts'
@@ -62,14 +63,20 @@ function reachedUpdate(): boolean {
   return invokeHistory.some(c => c.command === 'update_submodules')
 }
 
+let dialogs: AutoConfirmDialogsController
+let confirmAnswer = true
+
 describe('the submodule hosts the gate has to check', () => {
   beforeEach(() => {
     invokeHistory.length = 0
+    confirmAnswer = true
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
     uiStore.setState({ toasts: [] })
     settingsStore.setState({ offlineMode: false, confirmNetworkOps: false, remoteAllowlist: [] })
   })
 
   afterEach(() => {
+    dialogs.dispose()
     uiStore.setState({ toasts: [] })
     settingsStore.setState({ offlineMode: false, confirmNetworkOps: false, remoteAllowlist: [] })
   })
@@ -438,20 +445,12 @@ describe('the submodule hosts the gate has to check', () => {
 
   it('still asks for the confirm the user turned on, once, and honours a decline', async () => {
     mockRepo([{ name: 'dep', path: 'vendor/dep', url: 'https://github.com/x/y.git' }])
-    const repoMock = mockInvoke
-    mockInvoke = (command: string, args?: unknown) => {
-      // The native confirm the gate shows (`showConfirm` in dialog.service).
-      if (command === 'plugin:dialog|confirm' || command === 'plugin:dialog|message') {
-        return Promise.resolve(false)
-      }
-      return repoMock(command, args)
-    }
+    confirmAnswer = false
     settingsStore.setState({ remoteAllowlist: ['github.com'], confirmNetworkOps: true })
 
     const result = await updateSubmodules('/repo')
 
-    const confirms = invokeHistory.filter(c => c.command === 'plugin:dialog|confirm' || c.command === 'plugin:dialog|message')
-    expect(confirms.length, 'the confirm must still run exactly once').to.equal(1)
+    expect(dialogs.calls.length, 'the confirm must still run exactly once').to.equal(1)
     expect(result.success).to.equal(false)
     expect(result.error?.code, "a decline is the user's own choice, not a block").to.equal('CANCELLED')
     expect(reachedUpdate()).to.equal(false)

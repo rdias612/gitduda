@@ -76,7 +76,7 @@ import { type CommitSelectedEvent, type GnGraphCanvas, type HistoryScope, type R
 import type { SearchFilter } from './components/toolbar/gn-search-bar.ts'
 import { TauriListenerController } from './controllers/tauri-listener.controller.ts'
 import { buildPaletteCommands, type PaletteCommandHost } from './palette-commands.ts'
-import { resolveManualCheckoutOptions, showConfirm, showPrompt } from './services/dialog.service.ts'
+import { resolveManualCheckoutOptions, showConfirm, showMergeConfirm, showPrompt } from './services/dialog.service.ts'
 import { getGitHubWorkflowPushSuggestion, showErrorWithSuggestion } from './services/error-suggestion.service.ts'
 import { startGitCommandLogging, stopGitCommandLogging } from './services/git-output.service.ts'
 import * as gitService from './services/git.service.ts'
@@ -99,7 +99,6 @@ import type { Branch, Commit, RefInfo, RepositoryState, StatusEntry, SyncRefKind
 import type { IntegrationOpenContext, IntegrationType } from './types/integration-accounts.types.ts'
 import { cherryPickConfirmMessage, cherryPickFailureMessage, combinedSquashMessage, orderCommitsForApply, shortCommitLabel, squashConfirmMessage, validateSquashSelection } from './utils/commit-selection.ts'
 import { confirmGarbageCollection, confirmPrune, isMaintenanceBlocked, releaseMaintenance, summariseFsck, tryAcquireMaintenance, tryAcquireMaintenanceReadOnly } from './utils/maintenance-confirms.ts'
-import { mergePreviewSummary } from './utils/merge-preview.ts'
 import { isPushRunning, isRefOpRunning, pushTagKey, releasePush, releaseRefOp, subscribeRefOps, tryAcquirePush, tryAcquireRefOp, warnRepositoryBusy } from './utils/ref-lock.ts'
 import { stackStep } from './utils/stack-navigation.ts'
 import { confirmDeleteTag, offerRemoteTagDelete } from './utils/tag-delete.ts'
@@ -3314,11 +3313,8 @@ export class AppShell extends LitElement {
     // is an IPC round trip, so a claim taken after it does not serialize two
     // dispatches that both got past the check.
     if (!this.claimRefOperation(repoPath)) return
-    // Predicted before the confirm and inside the claim — see the sidebar's
-    // handleMergeBranch. Falls back to an unpredicted confirm when the preview
-    // cannot be computed; it must never be the reason a merge is unavailable.
-    const prediction = await mergePreviewSummary(repoPath, refName)
-    if (!(await showConfirm('Merge Branch', `Merge "${refName}" into the current branch?${prediction}`, 'info'))) {
+    const headName = this.activeRepository.currentBranch?.name ?? 'HEAD'
+    if (!(await showMergeConfirm({ repoPath, sourceRef: refName, targetLabel: headName }))) {
       this.releaseRefOperation(repoPath)
       return
     }
@@ -3355,8 +3351,8 @@ export class AppShell extends LitElement {
     this.refContextMenu = { ...this.refContextMenu, visible: false }
 
     if (!this.claimRefOperation(repoPath)) return
-    const prediction = await mergePreviewSummary(repoPath, refName, undefined, { squash: true })
-    if (!(await showConfirm(msg('Squash Merge Branch'), `${msg(str`Squash changes from "${refName}" into the current branch and stage them for a manual commit?`)}${prediction}`, 'info'))) {
+    const headName = this.activeRepository.currentBranch?.name ?? 'HEAD'
+    if (!(await showMergeConfirm({ repoPath, sourceRef: refName, targetLabel: headName, squash: true }))) {
       this.releaseRefOperation(repoPath)
       return
     }
@@ -3536,9 +3532,22 @@ export class AppShell extends LitElement {
     if (!this.claimRefOperation(repoPath)) return
     try {
       const branchesResult = await gitService.getBranches(repoPath)
+      if (branchesResult.success) {
+        const baseBranch = branchesResult.data?.find(b => b.name === baseRef)
+        if (baseBranch?.isRemote) {
+          showToast('Cannot merge or rebase into a remote branch', 'error')
+          return
+        }
+      }
       const isBaseHead = branchesResult.success && !!branchesResult.data?.some(b => b.name === baseRef && b.isHead)
-      const prediction = isBaseHead ? await mergePreviewSummary(repoPath, compareRef) : ''
-      if (!(await showConfirm('Merge Branch', `Merge "${compareRef}" into "${baseRef}"?${prediction}`, 'info'))) {
+      const confirmed = await showMergeConfirm({
+        repoPath,
+        sourceRef: compareRef,
+        targetLabel: baseRef,
+        intoRef: branchesResult.success && !isBaseHead ? baseRef : undefined,
+        requiresCheckout: branchesResult.success && !isBaseHead,
+      })
+      if (!confirmed) {
         return
       }
 
@@ -7643,7 +7652,7 @@ export class AppShell extends LitElement {
                             <circle cx="6" cy="6" r="3"></circle>
                             <path d="M6 21V9a9 9 0 0 0 9 9"></path>
                           </svg>
-                          Merge into current branch
+                          ${msg('Merge into current branch')}
                         </button>
                         ${
                           this.refContextMenu.isHead
@@ -7703,7 +7712,7 @@ export class AppShell extends LitElement {
                               <circle cx="6" cy="6" r="3"></circle>
                               <path d="M6 21V9a9 9 0 0 0 9 9"></path>
                             </svg>
-                            Merge into current branch
+                            ${msg('Merge into current branch')}
                           </button>
                           <button class="context-menu-item" ?disabled=${this.isRefOperationInFlight()} @click=${this.handleRefSquashMerge}>
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">

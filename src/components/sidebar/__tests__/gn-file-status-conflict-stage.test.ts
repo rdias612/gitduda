@@ -2,6 +2,7 @@
 import { expect, fixture, html } from '@open-wc/testing'
 import '../gn-file-status.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { StatusEntry } from '../../../types/git.types.ts'
 import type { GnFileStatus } from '../gn-file-status.ts'
 
@@ -90,10 +91,17 @@ async function renderFileStatus(entries: StatusEntry[]): Promise<GnFileStatus> {
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-file-status conflicted staging guards', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     invokeHistory.length = 0
     const state = uiStore.getState()
     state.toasts.forEach(t => state.removeToast(t.id))
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('staging a conflicted file opens the conflict flow instead of staging markers', async () => {
@@ -210,13 +218,6 @@ describe('gn-file-status conflicted staging guards', () => {
       handleDiscardSelected: () => Promise<void>
     }
     internal.selectedFiles = new Set(['src/ok.ts', 'src/conflict.ts'])
-
-    // The destructive confirm must be accepted for the clean file's discard.
-    const baseMock = mockInvoke
-    mockInvoke = async (command: string, args?: unknown) => {
-      if (command === 'plugin:dialog|message') return 'Ok'
-      return baseMock(command, args)
-    }
 
     invokeHistory.length = 0
     await internal.handleDiscardSelected()

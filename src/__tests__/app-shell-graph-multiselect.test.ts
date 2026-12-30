@@ -1,5 +1,6 @@
 // ── Imports (after the Tauri mock) ─────────────────────────────────────────
 import { expect } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../test-utils/confirm-dialog.ts'
 import type { AppShell } from '../app-shell.ts'
 import '../app-shell.ts'
 import { dialogs } from '../stores/dialog.store.ts'
@@ -149,13 +150,16 @@ function labelsOf(items: HTMLButtonElement[]): string[] {
   return items.map(b => (b.textContent ?? '').trim())
 }
 
+let confirmDialogs: AutoConfirmDialogsController
+let confirmAnswer = true
+
 describe('app-shell graph multi-selection', () => {
   beforeEach(() => {
     resetRefOpLocks()
     invokeCalls.length = 0
     for (const key of Object.keys(mockResponses)) delete mockResponses[key]
-    mockResponses['plugin:dialog|confirm'] = () => true
-    mockResponses['plugin:dialog|message'] = () => 'Ok'
+    confirmAnswer = true
+    confirmDialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
     mockResponses['cherry_pick'] = () => newest
     mockResponses['open_repository'] = () => ({
       repository: mockRepo(),
@@ -173,6 +177,7 @@ describe('app-shell graph multi-selection', () => {
   })
 
   afterEach(() => {
+    confirmDialogs.dispose()
     repositoryStore.getState().reset()
     resetRefOpLocks()
   })
@@ -314,9 +319,8 @@ describe('app-shell graph multi-selection', () => {
 
       await (el as any).handleCherryPickSelection()
 
-      const confirms = calls('plugin:dialog|message')
-      expect(confirms).to.have.length(1)
-      const message = String(confirms[0].args.message)
+      expect(confirmDialogs.calls).to.have.length(1)
+      const message = confirmDialogs.calls[0].message ?? ''
       expect(message).to.contain('Cherry-pick 3 commits onto main')
       expect(message).to.contain('1. aaa1111 First commit')
       expect(message).to.contain('2. bbb2222 Second commit')
@@ -324,8 +328,7 @@ describe('app-shell graph multi-selection', () => {
     })
 
     it('applies nothing when the confirm is declined', async () => {
-      mockResponses['plugin:dialog|message'] = () => 'Cancel'
-      mockResponses['plugin:dialog|confirm'] = () => false
+      confirmAnswer = false
       const el = shellOnRepo()
       selectAndOpenMenu(el, [newest, oldest], newest)
 
@@ -510,17 +513,15 @@ describe('app-shell graph multi-selection', () => {
 
       await (el as any).handleSquashSelection()
 
-      const confirms = calls('plugin:dialog|message')
-      expect(confirms).to.have.length(1)
-      const message = String(confirms[0].args.message)
+      expect(confirmDialogs.calls).to.have.length(1)
+      const message = confirmDialogs.calls[0].message ?? ''
       expect(message).to.contain('Squash 2 commits on main')
       expect(message).to.contain('1. bbb2222 Second commit')
       expect(message).to.contain('2. ccc3333 Third commit')
     })
 
     it('does nothing when confirm is declined', async () => {
-      mockResponses['plugin:dialog|message'] = () => 'Cancel'
-      mockResponses['plugin:dialog|confirm'] = () => false
+      confirmAnswer = false
       const el = shellOnRepo()
       selectAndOpenMenu(el, [newest, middle], newest)
 

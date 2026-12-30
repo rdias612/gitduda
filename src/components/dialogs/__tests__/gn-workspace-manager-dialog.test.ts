@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { Workspace, WorkspaceRepoStatus, WorkspaceSearchResponse, WorkspaceSearchResult } from '../../../types/git.types.ts'
 import type { GnWorkspaceManagerDialog } from '../gn-workspace-manager-dialog.ts'
 // Import the actual component — registers <gn-workspace-manager-dialog>
@@ -105,11 +106,9 @@ function findCommands(name: string): Array<{ command: string; args?: unknown }> 
   return invokeHistory.filter(h => h.command === name)
 }
 
-/**
- * Answer for the confirm dialog. showConfirm() resolves to
- * (plugin:dialog|message result === okLabel), and the default ok label is 'Ok'.
- */
-let confirmAnswer = 'Ok'
+/** Answer for the confirm dialog. */
+let confirmAnswer = true
+let confirmDialogs: AutoConfirmDialogsController
 /** Result to return from the next plugin:dialog|open invoke (repo picker / file picker). */
 let dialogOpenResult: string | string[] | null = null
 /** Result to return from the next plugin:dialog|save invoke (save dialog). */
@@ -193,8 +192,6 @@ function setupDefaultMocks(
       // ── Tauri plugins ─────────────────────────────────────────────
       case 'plugin:notification|is_permission_granted':
         return false
-      case 'plugin:dialog|message':
-        return confirmAnswer
       case 'plugin:dialog|open':
         return dialogOpenResult
       case 'plugin:dialog|save':
@@ -231,7 +228,12 @@ describe('gn-workspace-manager-dialog', () => {
     dialogOpenResult = null
     dialogSaveResult = null
     setupDefaultMocks()
-    confirmAnswer = 'Ok'
+    confirmAnswer = true
+    confirmDialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
+  })
+
+  afterEach(() => {
+    confirmDialogs.dispose()
   })
 
   // ── Rendering ──────────────────────────────────────────────────────────
@@ -411,7 +413,7 @@ describe('gn-workspace-manager-dialog', () => {
       // with no undo, while the sibling profile manager confirmed first.
       const el = await renderDialog()
       clearHistory()
-      confirmAnswer = 'Cancel'
+      confirmAnswer = false
 
       const deleteBtn = el.shadowRoot!.querySelector('.btn-danger') as HTMLButtonElement
       deleteBtn.click()

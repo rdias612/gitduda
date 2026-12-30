@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../test-utils/confirm-dialog.ts'
 import { answerTagDeleteDialog } from '../../test-utils/tag-delete-dialog.ts'
 import type { GnTagList } from '../sidebar/gn-tag-list.ts'
 import '../sidebar/gn-tag-list.ts'
@@ -58,10 +59,6 @@ function setupDefaultMocks(tags = mockTags): void {
         return null
       case 'checkout_with_autostash':
         return { success: true, stashed: false, stashApplied: false, stashConflict: false, message: 'ok' }
-      // plugin-dialog 2.7 routes confirm() through `message` and returns the
-      // clicked button label; 'Ok' means the user confirmed.
-      case 'plugin:dialog|message':
-        return 'Ok'
       default:
         return null
     }
@@ -76,11 +73,18 @@ async function renderTagList(): Promise<GnTagList> {
   return el
 }
 
+let dialogs: AutoConfirmDialogsController
+
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-tag-list', () => {
   beforeEach(() => {
     clearHistory()
     setupDefaultMocks()
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   // ── 1. Rendering ──────────────────────────────────────────────────────

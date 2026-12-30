@@ -7,6 +7,7 @@
  */
 
 import { expect, fixture, html, oneEvent } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { Commit } from '../../../types/git.types.ts'
 // Import AFTER the mock is installed
 import '../gn-commit-details.ts'
@@ -22,7 +23,6 @@ let cbId = 0
 let notesByRef: Record<string, MockNote[]> = {}
 let notesRefs: string[] = ['refs/notes/commits']
 let failingCommands: Set<string> = new Set()
-let confirmAnswer = 'Ok'
 let invoked: Array<{ command: string; args?: Record<string, unknown> }> = []
 /** Commands parked mid-flight, so a response can be made to land late. */
 let gates: Map<string, Promise<void>> = new Map()
@@ -48,8 +48,6 @@ const mockInvoke = async (command: string, args?: Record<string, unknown>): Prom
 
   const held = gates.get(command)
   if (held) await held
-
-  if (command === 'plugin:dialog|message') return confirmAnswer
 
   if (failingCommands.has(command)) {
     throw { code: 'COMMAND_ERROR', message: `${command} failed` }
@@ -145,13 +143,19 @@ async function typeNote(el: GnCommitDetails, text: string): Promise<void> {
 }
 
 describe('gn-commit-details notes section', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     notesByRef = {}
     notesRefs = ['refs/notes/commits']
     failingCommands = new Set()
-    confirmAnswer = 'Ok'
     invoked = []
     gates = new Map()
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('renders the note attached to the selected commit', async () => {
@@ -287,7 +291,8 @@ describe('gn-commit-details notes section', () => {
 
   it('leaves the note alone when the removal is declined', async () => {
     notesByRef['refs/notes/commits'] = [{ commitOid: mockCommit.oid, message: 'Keep me', notesRef: 'refs/notes/commits' }]
-    confirmAnswer = 'Cancel'
+    dialogs.dispose()
+    dialogs = installAutoConfirmDialogs({ confirm: false })
     const el = await mount()
 
     buttonWithText(el, 'Remove').click()

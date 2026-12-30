@@ -8,6 +8,7 @@
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { Worktree } from '../../../services/git.service.ts'
 import '../gn-worktree-dialog.ts'
 import type { GnWorktreeDialog } from '../gn-worktree-dialog.ts'
@@ -38,22 +39,15 @@ const mockWorktrees: Worktree[] = [
 ]
 
 const removeCalls: Array<{ worktreePath?: string; force?: boolean }> = []
-/** Messages the user was shown, in order. */
-const confirmMessages: string[] = []
 /** Answers handed back to each successive showConfirm. */
 let confirmAnswers: boolean[] = []
+let dialogs: AutoConfirmDialogsController
 /** When set, remove_worktree fails with this instead of succeeding. */
 let unforcedFailure: string | null = DIRTY
 
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 ;(globalThis as unknown as { __TAURI_INTERNALS__: { invoke: MockInvoke } }).__TAURI_INTERNALS__ = {
   invoke: async (command: string, args?: unknown) => {
-    // plugin-dialog's confirm() resolves true only for the OK button label.
-    if (command === 'plugin:dialog|confirm' || command === 'plugin:dialog|message') {
-      const a = (args ?? {}) as { message?: string }
-      confirmMessages.push(a.message ?? '')
-      return confirmAnswers.shift() ? 'Ok' : 'Cancel'
-    }
     if (command === 'remove_worktree') {
       const a = (args ?? {}) as { worktreePath?: string; force?: boolean }
       removeCalls.push({ worktreePath: a.worktreePath, force: a.force })
@@ -71,9 +65,13 @@ type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 describe('gn-worktree-dialog force removal', () => {
   beforeEach(() => {
     removeCalls.length = 0
-    confirmMessages.length = 0
     confirmAnswers = []
+    dialogs = installAutoConfirmDialogs({ respond: () => Boolean(confirmAnswers.shift()) })
     unforcedFailure = DIRTY
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('offers a force retry when git refuses a dirty worktree, and names the work at stake', async () => {
@@ -87,9 +85,9 @@ describe('gn-worktree-dialog force removal', () => {
       removeCalls.map(c => c.force),
       'unforced attempt, then forced',
     ).to.deep.equal([undefined, true])
-    expect(confirmMessages.length, 'a second confirm was shown').to.equal(2)
-    expect(confirmMessages[1]).to.contain('modified or untracked files')
-    expect(confirmMessages[1], 'says the work is discarded').to.contain('permanently discard')
+    expect(dialogs.calls.length, 'a second confirm was shown').to.equal(2)
+    expect(dialogs.calls[1].message ?? '').to.contain('modified or untracked files')
+    expect(dialogs.calls[1].message ?? '', 'says the work is discarded').to.contain('permanently discard')
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect((el as any).error, 'no dead-end error left on screen').to.equal('')
   })
@@ -111,7 +109,7 @@ describe('gn-worktree-dialog force removal', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await (el as any).handleRemove(mockWorktrees[1])
 
-    expect(confirmMessages[0]).to.contain('working directory will be deleted')
+    expect(dialogs.calls[0].message ?? '').to.contain('working directory will be deleted')
     expect(removeCalls).to.have.length(0)
   })
 

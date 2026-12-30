@@ -1,4 +1,5 @@
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs } from '../../../test-utils/confirm-dialog.ts'
 import { customElement } from 'lit/decorators.js'
 import { unifiedProfileStore } from '../../../stores/unified-profile.store.ts'
 import type { CommandResult } from '../../../types/api.types.ts'
@@ -259,7 +260,6 @@ describe('GnProviderDialogBase', () => {
   it('runDeleteIntegrationOperation deletes account, cleans up credentials, and transitions to remaining account', async () => {
     const callOrder: string[] = []
     mockInvoke = async (command: string) => {
-      if (command.startsWith('plugin:dialog|')) return 'Ok'
       if (command === 'delete_global_account') {
         callOrder.push('delete_global_account')
         return null
@@ -295,17 +295,22 @@ describe('GnProviderDialogBase', () => {
 
     let deletedNextId: string | null | undefined
 
-    await priv.runDeleteIntegrationOperation({
-      account: { id: 'acc-1', name: 'Primary' },
-      providerLabel: 'TestProvider',
-      deleteCredentials: async acc => {
-        callOrder.push(`deleteCredentials:${acc.id}`)
-      },
-      getRemainingAccounts: () => [{ id: 'acc-2', name: 'Secondary' }],
-      onDeleted: async nextAccountId => {
-        deletedNextId = nextAccountId
-      },
-    })
+    const dialogs = installAutoConfirmDialogs()
+    try {
+      await priv.runDeleteIntegrationOperation({
+        account: { id: 'acc-1', name: 'Primary' },
+        providerLabel: 'TestProvider',
+        deleteCredentials: async acc => {
+          callOrder.push(`deleteCredentials:${acc.id}`)
+        },
+        getRemainingAccounts: () => [{ id: 'acc-2', name: 'Secondary' }],
+        onDeleted: async nextAccountId => {
+          deletedNextId = nextAccountId
+        },
+      })
+    } finally {
+      dialogs.dispose()
+    }
 
     expect(callOrder).to.deep.equal(['delete_global_account', 'get_unified_profiles_config', 'deleteCredentials:acc-1'])
     expect(priv.selectedAccountId).to.equal('acc-2')
@@ -317,7 +322,6 @@ describe('GnProviderDialogBase', () => {
 
   it('runDeleteIntegrationOperation guards against stale generation after deleting credentials', async () => {
     mockInvoke = async (command: string) => {
-      if (command.startsWith('plugin:dialog|')) return 'Ok'
       if (command === 'get_unified_profiles_config') {
         return { version: 3, profiles: [], accounts: [], repositoryAssignments: {} }
       }
@@ -346,19 +350,24 @@ describe('GnProviderDialogBase', () => {
     let credsDeleted = false
     let onDeletedCalled = false
 
-    await priv.runDeleteIntegrationOperation({
-      account: { id: 'acc-1', name: 'Primary' },
-      providerLabel: 'TestProvider',
-      deleteCredentials: async () => {
-        credsDeleted = true
-        // Advance generation while delete operation is in-flight
-        priv.loadGeneration++
-      },
-      getRemainingAccounts: () => [],
-      onDeleted: async () => {
-        onDeletedCalled = true
-      },
-    })
+    const dialogs = installAutoConfirmDialogs()
+    try {
+      await priv.runDeleteIntegrationOperation({
+        account: { id: 'acc-1', name: 'Primary' },
+        providerLabel: 'TestProvider',
+        deleteCredentials: async () => {
+          credsDeleted = true
+          // Advance generation while delete operation is in-flight
+          priv.loadGeneration++
+        },
+        getRemainingAccounts: () => [],
+        onDeleted: async () => {
+          onDeletedCalled = true
+        },
+      })
+    } finally {
+      dialogs.dispose()
+    }
 
     expect(credsDeleted).to.be.true
     expect(onDeletedCalled).to.be.false

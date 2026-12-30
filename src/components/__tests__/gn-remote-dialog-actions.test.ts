@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../test-utils/confirm-dialog.ts'
 import type { GnRemoteDialog } from '../dialogs/gn-remote-dialog.ts'
 // Import the actual component — registers <gn-remote-dialog> custom element
 import '../dialogs/gn-remote-dialog.ts'
@@ -63,10 +64,6 @@ function setupDefaultMocks(remotes = mockRemotes): void {
         return { name: 'origin', url: 'https://new-url.com/repo.git', pushUrl: null }
       case 'detect_github_repo':
         return null
-      // plugin-dialog 2.7 routes confirm() through `message` and returns the
-      // clicked button label; 'Ok' means the user confirmed.
-      case 'plugin:dialog|message':
-        return 'Ok'
       default:
         return null
     }
@@ -95,11 +92,20 @@ function getActionButton(remoteItem: Element, title: string): HTMLButtonElement 
   return Array.from(buttons).find(btn => btn.getAttribute('title') === title) as HTMLButtonElement | undefined
 }
 
+let dialogs: AutoConfirmDialogsController
+let confirmAnswer = true
+
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-remote-dialog actions', () => {
   beforeEach(() => {
     clearHistory()
     setupDefaultMocks()
+    confirmAnswer = true
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   // ── 1. Rendering ──────────────────────────────────────────────────────
@@ -489,8 +495,7 @@ describe('gn-remote-dialog actions', () => {
       await el.updateComplete
 
       // Confirm dialog should have been shown
-      const confirmCalls = findCommands('plugin:dialog|message')
-      expect(confirmCalls.length).to.equal(1)
+      expect(dialogs.calls.length).to.equal(1)
 
       // remove_remote should have been called
       const removeCalls = findCommands('remove_remote')
@@ -502,12 +507,11 @@ describe('gn-remote-dialog actions', () => {
     })
 
     it('remove is cancelled when confirmation is declined', async () => {
+      confirmAnswer = false
       mockInvoke = async (command: string) => {
         switch (command) {
           case 'get_remotes':
             return mockRemotes
-          case 'plugin:dialog|message':
-            return 'Cancel' // User declined (any non-'Ok' label)
           default:
             return null
         }

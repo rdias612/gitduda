@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html, waitUntil } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import * as pullRequestService from '../../../services/pull-request.service.ts'
 import { settingsStore } from '../../../stores/settings.store.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
@@ -62,27 +63,17 @@ const REMOTES = [
 ]
 
 // ── Helpers ────────────────────────────────────────────────────────────────
+let dialogs: AutoConfirmDialogsController
+let confirmResponder: () => boolean = () => true
+
 function clearHistory(): void {
   invokeHistory.length = 0
-}
-
-/**
- * plugin-dialog 2.7 implements confirm() as a `plugin:dialog|message` call with
- * buttons: 'OkCancel', and compares the RETURNED BUTTON LABEL to 'Ok' — there
- * is no `plugin:dialog|confirm` command. So these mocks answer a confirm with
- * the string 'Ok'/'Cancel', not a boolean.
- */
-function isConfirmCommand(command: string): boolean {
-  return command === 'plugin:dialog|message'
-}
-
-function confirmResult(accepted: boolean): string {
-  return accepted ? 'Ok' : 'Cancel'
+  if (dialogs) dialogs.calls.length = 0
 }
 
 /** Messages passed to showConfirm(), in order. */
 function confirmMessages(): string[] {
-  return invokeHistory.filter(h => isConfirmCommand(h.command)).map(h => (h.args as { message?: string })?.message ?? '')
+  return dialogs.calls.map(c => c.message ?? '')
 }
 
 function findCommands(name: string): Array<{ command: string; args?: unknown }> {
@@ -109,8 +100,6 @@ async function renderAndOpen(candidates: CleanupCandidate[]): Promise<GnBranchCl
         return { success: true, branchesPruned: ['origin/gone'] }
       case 'plugin:notification|is_permission_granted':
         return false
-      case 'plugin:dialog|message':
-        return confirmResult(true)
       default:
         return null
     }
@@ -170,10 +159,16 @@ const allCandidates: CleanupCandidate[] = [mergedSafe, mergedWarning, protectedM
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-branch-cleanup-dialog (fixture)', () => {
   beforeEach(() => {
+    confirmResponder = () => true
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmResponder() })
     clearHistory()
     uiStore.setState({ toasts: [] })
     // Ensure settings store has staleBranchDays set
     settingsStore.setState({ staleBranchDays: 90 })
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   // ── Rendering ──────────────────────────────────────────────────────────
@@ -800,8 +795,8 @@ describe('gn-branch-cleanup-dialog (fixture)', () => {
 
     it('does not delete or prune safe branches when confirmation is declined', async () => {
       const el = await renderAndOpen([mergedSafe])
+      confirmResponder = () => false
       mockInvoke = async (command: string) => {
-        if (isConfirmCommand(command)) return confirmResult(false)
         if (command === 'get_cleanup_candidates') return []
         return null
       }
@@ -867,13 +862,10 @@ describe('gn-branch-cleanup-dialog (fixture)', () => {
 
       // Confirm the delete, then DECLINE the force escalation.
       let confirms = 0
+      confirmResponder = () => ++confirms === 1
       mockInvoke = async (command: string) => {
         if (command === 'get_cleanup_candidates') return []
         if (command === 'get_remotes') return REMOTES
-        if (isConfirmCommand(command)) {
-          confirms++
-          return confirmResult(confirms === 1)
-        }
         if (command === 'delete_branch') {
           throw {
             code: 'COMMAND_ERROR',
@@ -939,7 +931,6 @@ describe('gn-branch-cleanup-dialog (fixture)', () => {
       mockInvoke = async (command: string) => {
         if (command === 'get_cleanup_candidates') return []
         if (command === 'get_remotes') return REMOTES
-        if (isConfirmCommand(command)) return confirmResult(true)
         if (command === 'delete_branch') {
           deleteCalls++
           if (deleteCalls === 1) {
@@ -979,13 +970,10 @@ describe('gn-branch-cleanup-dialog (fixture)', () => {
       await settle(el)
 
       let confirms = 0
+      confirmResponder = () => ++confirms === 1
       mockInvoke = async (command: string) => {
         if (command === 'get_cleanup_candidates') return []
         if (command === 'get_remotes') return REMOTES
-        if (isConfirmCommand(command)) {
-          confirms++
-          return confirmResult(confirms === 1)
-        }
         if (command === 'delete_branch') {
           throw {
             code: 'COMMAND_ERROR',
@@ -1028,7 +1016,6 @@ describe('gn-branch-cleanup-dialog (fixture)', () => {
       mockInvoke = async (command: string) => {
         if (command === 'get_cleanup_candidates') return []
         if (command === 'get_remotes') return REMOTES
-        if (isConfirmCommand(command)) return confirmResult(true)
         if (command === 'delete_branch') return undefined
         if (command === 'prune_remote_tracking_branches') {
           throw { code: 'COMMAND_ERROR', message: 'could not connect to origin' }
@@ -1067,13 +1054,10 @@ describe('gn-branch-cleanup-dialog (fixture)', () => {
       // The delete confirm fires for any selection — accept it, then decline
       // the escalation.
       let confirms = 0
+      confirmResponder = () => ++confirms === 1
       mockInvoke = async (command: string) => {
         if (command === 'get_cleanup_candidates') return []
         if (command === 'get_remotes') return REMOTES
-        if (isConfirmCommand(command)) {
-          confirms++
-          return confirmResult(confirms === 1)
-        }
         if (command === 'delete_branch') {
           throw {
             code: 'COMMAND_ERROR',
@@ -1110,14 +1094,10 @@ describe('gn-branch-cleanup-dialog (fixture)', () => {
       await settle(el)
 
       let confirms = 0
+      confirmResponder = () => ++confirms === 1
       mockInvoke = async (command: string, args?: unknown) => {
         if (command === 'get_cleanup_candidates') return []
         if (command === 'get_remotes') return REMOTES
-        if (isConfirmCommand(command)) {
-          confirms++
-          // Confirm the delete, decline the force escalation.
-          return confirmResult(confirms === 1)
-        }
         if (command === 'delete_branch') {
           const name = (args as { name: string }).name
           throw name === 'a/fails'
@@ -1165,13 +1145,10 @@ describe('gn-branch-cleanup-dialog (fixture)', () => {
       await settle(el)
 
       let confirms = 0
+      confirmResponder = () => ++confirms === 1
       mockInvoke = async (command: string) => {
         if (command === 'get_cleanup_candidates') return []
         if (command === 'get_remotes') return REMOTES
-        if (isConfirmCommand(command)) {
-          confirms++
-          return confirmResult(confirms === 1)
-        }
         if (command === 'delete_branch') {
           throw {
             code: 'COMMAND_ERROR',
@@ -1361,7 +1338,6 @@ describe('gn-branch-cleanup-dialog (fixture)', () => {
       mockInvoke = async (command: string) => {
         if (command === 'get_cleanup_candidates') return []
         if (command === 'get_remotes') return []
-        if (isConfirmCommand(command)) return confirmResult(true)
         if (command === 'delete_branch') return undefined
         return null
       }
@@ -1389,7 +1365,6 @@ describe('gn-branch-cleanup-dialog (fixture)', () => {
       mockInvoke = async (command: string) => {
         if (command === 'get_cleanup_candidates') return []
         if (command === 'get_remotes') throw { code: 'COMMAND_ERROR', message: 'no remotes' }
-        if (isConfirmCommand(command)) return confirmResult(true)
         if (command === 'delete_branch') return undefined
         return null
       }
@@ -1656,7 +1631,6 @@ describe('gn-branch-cleanup-dialog (fixture)', () => {
       })
 
       mockInvoke = async (command: string, args?: unknown) => {
-        if (isConfirmCommand(command)) return confirmResult(true)
         if (command === 'get_remotes') return REMOTES
         if (command === 'delete_branch') {
           const name = (args as { name: string }).name

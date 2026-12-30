@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import '../gn-submodule-dialog.ts'
 import '../gn-worktree-dialog.ts'
 import '../gn-lfs-dialog.ts'
@@ -44,9 +45,6 @@ const mockInvoke: MockInvoke = async (command: string) => {
     throw { code: 'COMMAND_ERROR', message: `Failed: ${command}` }
   }
   if (command === 'plugin:notification|is_permission_granted') return false
-  if (command === 'plugin:dialog|message' || command === 'plugin:dialog|confirm' || command === 'plugin:dialog|ask') {
-    return 'Ok'
-  }
   switch (command) {
     case 'get_submodules':
       return [
@@ -367,14 +365,18 @@ describe('the worktree dialog will not delete the repository it has open', () =>
 })
 
 describe('destructive dialogs hold the shared locks', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     resetMaintenanceLocks()
     resetRefOpLocks()
     invoked.length = 0
     lfsEnabled = true
+    dialogs = installAutoConfirmDialogs()
   })
 
   afterEach(() => {
+    dialogs.dispose()
     resetMaintenanceLocks()
     resetRefOpLocks()
   })
@@ -390,7 +392,7 @@ describe('destructive dialogs hold the shared locks', () => {
     invoked.length = 0
     await (el as unknown as { handleRemove: (s: { name: string; path: string }) => Promise<void> }).handleRemove({ name: 'lib/utils', path: 'lib/utils' })
     expect(invoked, 'no confirm and no removal while another op holds the lock').to.not.include('remove_submodule')
-    expect(invoked, 'the irreversible warning must not even be raised').to.not.include('plugin:dialog|message')
+    expect(dialogs.calls, 'the irreversible warning must not even be raised').to.have.length(0)
   })
 
   it('worktree Remove greys out and refuses while the working tree is locked', async () => {
@@ -426,6 +428,6 @@ describe('destructive dialogs hold the shared locks', () => {
     invoked.length = 0
     await (el as unknown as { handlePrune: () => Promise<void> }).handlePrune()
     expect(invoked, 'no prune while another op holds the lock').to.not.include('lfs_prune')
-    expect(invoked, 'the irreversible warning must not even be raised').to.not.include('plugin:dialog|message')
+    expect(dialogs.calls, 'the irreversible warning must not even be raised').to.have.length(0)
   })
 })

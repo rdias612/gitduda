@@ -5049,8 +5049,8 @@ Cette action est irréversible.</target>
   <target>, <x id="0" equiv-text="${skipped}"/> commit(s) déjà appliqué(s) upstream</target>
 </trans-unit>
 <trans-unit id="s4f10821e10883baf">
-  <source>Rebased onto <x id="0" equiv-text="${target}${skippedCommitsSuffix(skipped)}"/></source>
-  <target>Rebase sur <x id="0" equiv-text="${target}${skippedCommitsSuffix(skipped)}"/></target>
+  <source>Rebased onto <x id="0" equiv-text="${target}"/><x id="1" equiv-text="${skippedCommitsSuffix(skipped)}"/></source>
+  <target>Rebase sur <x id="0" equiv-text="${target}"/><x id="1" equiv-text="${skippedCommitsSuffix(skipped)}"/></target>
 </trans-unit>
 <trans-unit id="sd18819f03f9bb993">
   <source>Maximum of <x id="0" equiv-text="${MAX_TERMINAL_SESSIONS}"/> terminal sessions reached. Close an existing terminal to open a new one.</source>
@@ -5071,10 +5071,6 @@ Cette action est irréversible.</target>
 <trans-unit id="s88facebc749eb190">
   <source>Squash Merge Branch</source>
   <target>Fusionner la branche en squash</target>
-</trans-unit>
-<trans-unit id="sd835cea7ce2cd148">
-  <source>Squash changes from "<x id="0" equiv-text="${branch.name}"/>" into the current branch and stage them for a manual commit?</source>
-  <target>Regrouper les modifications de « <x id="0" equiv-text="${branch.name}"/> » dans la branche actuelle et les indexer pour un commit manuel ?</target>
 </trans-unit>
 <trans-unit id="s37b7af4bc5fb6783">
   <source>Squashed <x id="0" equiv-text="${branch.name}"/> into staged changes — ready to commit</source>
@@ -5203,6 +5199,10 @@ Cette action est irréversible.</target>
 <trans-unit id="sf97d3d012363dfc1">
   <source>A <x id="0" equiv-text="${operation}"/> is already in progress — finish or abort it first, or this merge will be refused.</source>
   <target>Une opération <x id="0" equiv-text="${operation}"/> est déjà en cours — terminez-la ou abandonnez-la d'abord, sinon cette fusion sera refusée.</target>
+</trans-unit>
+<trans-unit id="s2e8084f87783c38a">
+  <source>Merge into current branch</source>
+  <target>Fusionner dans la branche actuelle</target>
 </trans-unit>
 </body>
 </file>

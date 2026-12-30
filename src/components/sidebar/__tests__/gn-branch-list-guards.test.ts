@@ -1,6 +1,7 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html, waitUntil } from '@open-wc/testing'
 import { repositoryStore, uiStore } from '../../../stores/index.ts'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { Repository } from '../../../types/git.types.ts'
 import type { GnBranchList } from '../gn-branch-list.ts'
 // Import the actual component
@@ -70,13 +71,7 @@ function makeBranch(
   }
 }
 
-/** plugin-dialog's confirm() treats the OK button label as "confirmed". */
-let confirmResult = true
-
 function defaultMockInvoke(command: string): Promise<unknown> {
-  if (command === 'plugin:dialog|confirm' || command === 'plugin:dialog|message') {
-    return Promise.resolve(confirmResult ? 'Ok' : 'Cancel')
-  }
   if (command === 'get_branches') {
     return Promise.resolve([])
   }
@@ -101,9 +96,16 @@ async function createComponent(): Promise<GnBranchList> {
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-branch-list operationInProgress guards', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     resetRefOpLocks()
     invokeCalls.length = 0
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('should have operationInProgress initially false', async () => {
@@ -234,13 +236,12 @@ describe('gn-branch-list operationInProgress guards', () => {
     internal.draggingBranch = makeBranch({ name: 'feature-b', shorthand: 'feature-b' })
     // Decline the confirm: the drop returns early, and the lock must still be
     // released — a stuck lock would freeze every branch operation afterwards.
-    confirmResult = false
-    try {
-      await internal.handleDrop(new DragEvent('drop'), makeBranch({ name: 'main', shorthand: 'main', isHead: true }))
-    } finally {
-      confirmResult = true
-    }
+    dialogs.dispose()
+    dialogs = installAutoConfirmDialogs({ confirm: false })
+    await internal.handleDrop(new DragEvent('drop'), makeBranch({ name: 'main', shorthand: 'main', isHead: true }))
 
+    expect(dialogs.calls).to.have.length(1)
+    expect(dialogs.calls[0].tag).to.equal('gn-merge-confirm-dialog')
     expect(internal.operationInProgress, 'lock released').to.equal(false)
   })
 
@@ -571,17 +572,13 @@ describe('gn-branch-list operationInProgress guards', () => {
   })
 
   it('handleMergeBranch merges the origin repo, not the tab switched to during the confirm', async () => {
-    // showConfirm's await yields; a tab switch during it rebinds
+    // showMergeConfirm's await yields; a tab switch during it rebinds
     // this.repositoryPath. The merge must run on the repo it was invoked on.
+    dialogs.dispose()
+    dialogs = installAutoConfirmDialogs({ hold: true })
     const el = await createComponent()
 
-    let resolveConfirm!: (v: unknown) => void
     mockInvoke = (command: string) => {
-      if (command === 'plugin:dialog|message') {
-        return new Promise(resolve => {
-          resolveConfirm = resolve
-        })
-      }
       if (command === 'merge') return Promise.resolve({ success: true })
       return defaultMockInvoke(command)
     }
@@ -596,10 +593,10 @@ describe('gn-branch-list operationInProgress guards', () => {
     invokeCalls.length = 0
     const promise = (el as unknown as { handleMergeBranch: () => Promise<void> }).handleMergeBranch()
 
-    await new Promise(r => setTimeout(r, 10))
+    await waitUntil(() => dialogs.pendingCount === 1, 'expected merge confirm dialog to open')
     ;(el as unknown as { repositoryPath: string }).repositoryPath = '/other/repo'
 
-    resolveConfirm('Ok')
+    dialogs.release(true)
     await promise
 
     const mergeCall = invokeCalls.find(c => c.command === 'merge')
@@ -679,10 +676,16 @@ describe('gn-branch-list operationInProgress guards', () => {
  * the same gap already fixed on the sibling tag list.
  */
 describe('gn-branch-list delete feedback', () => {
+  let dialogs: AutoConfirmDialogsController
+
   beforeEach(() => {
     invokeCalls.length = 0
-    confirmResult = true
     uiStore.setState({ toasts: [] })
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('confirms the branch is gone', async () => {

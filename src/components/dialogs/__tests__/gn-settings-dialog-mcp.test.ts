@@ -7,7 +7,8 @@
  * user turn off a start that keeps failing.
  */
 
-import { expect, fixture, html } from '@open-wc/testing'
+import { expect, fixture, html, waitUntil } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 // Import AFTER setting up the mock
 import '../gn-settings-dialog.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
@@ -35,8 +36,8 @@ let mcpConfig: Record<string, unknown> = {
   allowedOrigins: [],
   authToken: 'token-abc123',
 }
-/** Answer for showConfirm(): 'Ok' confirms, anything else cancels */
-let confirmAnswer = 'Ok'
+let confirmAnswer = true
+let dialogs: AutoConfirmDialogsController
 let regenerateError: string | null = null
 let regeneratedToken = 'token-new456'
 /** Values handed to navigator.clipboard.writeText */
@@ -73,9 +74,6 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
       if (regenerateError) throw new Error(regenerateError)
       mcpConfig = { ...mcpConfig, authToken: regeneratedToken }
       return regeneratedToken
-    // showConfirm() resolves true when the dialog plugin answers 'Ok'
-    case 'plugin:dialog|message':
-      return confirmAnswer
     case 'start_mcp_server':
       return null
     default:
@@ -103,7 +101,8 @@ describe('gn-settings-dialog MCP settings', () => {
     setMcpConfigError = null
     mcpStatus = { running: false, port: 3001, url: null, lastError: null }
     mcpConfig = { enabled: false, port: 3001, allowedOrigins: [], authToken: 'token-abc123' }
-    confirmAnswer = 'Ok'
+    confirmAnswer = true
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
     regenerateError = null
     regeneratedToken = 'token-new456'
     copied.length = 0
@@ -120,6 +119,10 @@ describe('gn-settings-dialog MCP settings', () => {
         },
       },
     })
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('persists the port when it changes', async () => {
@@ -344,11 +347,11 @@ describe('gn-settings-dialog MCP settings', () => {
       const el = await openDialog()
 
       el.shadowRoot?.querySelector<HTMLButtonElement>('button.mcp-token-regenerate')?.click()
+      await waitUntil(() => uiStore.getState().toasts.some(t => t.type === 'success'), 'token regenerated')
       await flush(el)
 
-      const confirms = invoked.filter(c => c.command === 'plugin:dialog|message')
-      expect(confirms.length, 'regenerating must be confirmed first').to.equal(1)
-      expect(JSON.stringify(confirms[0].args)).to.contain('stop working')
+      expect(dialogs.calls.length, 'regenerating must be confirmed first').to.equal(1)
+      expect(dialogs.calls[0].message ?? '').to.contain('stop working')
 
       expect(invoked.some(c => c.command === 'regenerate_mcp_token')).to.be.true
       expect((el as any).mcpToken).to.equal('token-new456')
@@ -365,9 +368,10 @@ describe('gn-settings-dialog MCP settings', () => {
 
     it('does not regenerate the token when the confirmation is declined', async () => {
       const el = await openDialog()
-      confirmAnswer = 'Cancel'
+      confirmAnswer = false
 
       el.shadowRoot?.querySelector<HTMLButtonElement>('button.mcp-token-regenerate')?.click()
+      await waitUntil(() => dialogs.calls.length > 0, 'confirm shown')
       await flush(el)
 
       expect(invoked.some(c => c.command === 'regenerate_mcp_token')).to.be.false
@@ -379,7 +383,8 @@ describe('gn-settings-dialog MCP settings', () => {
       regenerateError = 'Failed to write MCP config: disk full'
 
       el.shadowRoot?.querySelector<HTMLButtonElement>('button.mcp-token-regenerate')?.click()
-      await flush(el)
+      await waitUntil(() => uiStore.getState().toasts.some(t => t.type === 'error'), 'regenerate error shown')
+      await el.updateComplete
 
       expect(el.shadowRoot?.textContent ?? '').to.contain('Failed to write MCP config: disk full')
       const toasts = uiStore.getState().toasts

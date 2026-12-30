@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { GnTagList } from '../gn-tag-list.ts'
 import '../gn-tag-list.ts'
 
@@ -32,7 +33,6 @@ function makeTag(name = 'v1.0.0') {
 function defaultMockInvoke(command: string): Promise<unknown> {
   if (command === 'get_tags') return Promise.resolve([])
   if (command === 'get_tag_sort_mode') return Promise.resolve('name')
-  if (command === 'plugin:dialog|message') return Promise.resolve('Ok')
   return Promise.resolve(null)
 }
 
@@ -51,6 +51,15 @@ interface ConflictDetail {
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-tag-list stash conflict handling', () => {
+  let dialogs: AutoConfirmDialogsController
+
+  beforeEach(() => {
+    dialogs = installAutoConfirmDialogs()
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
+  })
   it('opens the conflict dialog when a tag checkout auto-stash pop conflicts', async () => {
     const el = await createComponent()
 

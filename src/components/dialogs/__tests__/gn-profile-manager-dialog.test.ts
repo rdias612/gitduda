@@ -1,5 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import { repositoryStore } from '../../../stores/repository.store.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
 import { unifiedProfileStore } from '../../../stores/unified-profile.store.ts'
@@ -117,10 +118,6 @@ function setupDefaultMocks(): void {
         return null
       case 'apply_unified_profile':
         return null
-      // plugin-dialog 2.7 routes confirm() through `message` and returns the
-      // clicked button label; 'Ok' means the user confirmed.
-      case 'plugin:dialog|message':
-        return 'Ok'
       default:
         return null
     }
@@ -160,8 +157,6 @@ function useConfig(profiles: UnifiedProfile[], accounts: IntegrationAccount[]): 
         }
       case 'delete_global_account':
         return null
-      case 'plugin:dialog|message':
-        return 'Ok'
       default:
         return null
     }
@@ -181,13 +176,19 @@ async function renderDialog(props: { open?: boolean; repoPath?: string } = {}): 
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 describe('gn-profile-manager-dialog', () => {
+  let dialogs: AutoConfirmDialogsController
+  let confirmAnswer = true
+
   beforeEach(() => {
     clearHistory()
     setupDefaultMocks()
     setupStoreState()
+    confirmAnswer = true
+    dialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
   })
 
   afterEach(() => {
+    dialogs.dispose()
     // Reset store state
     unifiedProfileStore.getState().reset()
     repositoryStore.getState().reset()
@@ -508,12 +509,8 @@ describe('gn-profile-manager-dialog', () => {
     })
 
     it('does NOT call delete_unified_profile when delete is cancelled', async () => {
-      // Override mock to reject confirmation
-      const defaultMock = mockInvoke
-      mockInvoke = async (command: string, args?: unknown) => {
-        if (command === 'plugin:dialog|message') return 'Cancel'
-        return defaultMock(command, args)
-      }
+      // Reject confirmation
+      confirmAnswer = false
 
       const el = await renderDialog()
       const deleteButtons = el.shadowRoot!.querySelectorAll('.action-btn.delete')
@@ -1437,8 +1434,6 @@ describe('gn-profile-manager-dialog', () => {
             return { hasBackup: false, backupDate: null, profilesCount: null, accountsCount: null }
           case 'delete_unified_profile':
             throw new Error('Delete failed!')
-          case 'plugin:dialog|message':
-            return 'Ok'
           default:
             return null
         }
@@ -1464,8 +1459,6 @@ describe('gn-profile-manager-dialog', () => {
             return { hasBackup: false, backupDate: null, profilesCount: null, accountsCount: null }
           case 'delete_global_account':
             throw new Error('Account removal failed!')
-          case 'plugin:dialog|message':
-            return 'Ok'
           default:
             return null
         }
@@ -1919,8 +1912,8 @@ describe('gn-profile-manager-dialog', () => {
       await new Promise(r => setTimeout(r, 50))
       await el.updateComplete
 
-      // A confirm dialog was shown, and (mock answers 'Ok') the dialog closed
-      expect(findCommands('plugin:dialog|message').length).to.equal(1)
+      // A confirm dialog was shown, and (mock accepts) the dialog closed
+      expect(dialogs.calls.length).to.equal(1)
       expect(closeFired).to.be.true
     })
 
@@ -1939,7 +1932,7 @@ describe('gn-profile-manager-dialog', () => {
       closeBtn.click()
       await el.updateComplete
 
-      expect(findCommands('plugin:dialog|message').length).to.equal(0)
+      expect(dialogs.calls.length).to.equal(0)
       expect(closeFired).to.be.true
     })
   })
@@ -2007,8 +2000,6 @@ describe('gn-profile-manager-dialog', () => {
             return { hasBackup: true, backupDate: '2026-01-01', profilesCount: 2, accountsCount: 2 }
           case 'needs_unified_profiles_migration':
             return true
-          case 'plugin:dialog|message':
-            return 'Ok'
           default:
             return null
         }
@@ -2343,8 +2334,7 @@ describe('gn-profile-manager-dialog', () => {
   // ── Delete-confirm copy (Wave 1, item 3) ───────────────────────────────────
   describe('delete profile confirmation copy', () => {
     it('explains accounts remain global and does NOT claim they are removed', async () => {
-      let confirmMessage = ''
-      mockInvoke = async (command: string, args?: unknown) => {
+      mockInvoke = async (command: string) => {
         switch (command) {
           case 'get_unified_profiles_config':
             return {
@@ -2355,9 +2345,6 @@ describe('gn-profile-manager-dialog', () => {
             }
           case 'get_migration_backup_info':
             return { hasBackup: false, backupDate: null, profilesCount: null, accountsCount: null }
-          case 'plugin:dialog|message':
-            confirmMessage = (args as { message?: string } | undefined)?.message ?? ''
-            return 'Ok'
           case 'delete_unified_profile':
             return null
           default:
@@ -2372,6 +2359,7 @@ describe('gn-profile-manager-dialog', () => {
       await new Promise(r => setTimeout(r, 50))
       await el.updateComplete
 
+      const confirmMessage = dialogs.calls[0]?.message ?? ''
       expect(confirmMessage).to.include('repository assignments')
       expect(confirmMessage).to.include('remain available globally')
       expect(confirmMessage).to.not.include('remove all associated integration accounts')

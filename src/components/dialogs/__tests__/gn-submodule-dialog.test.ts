@@ -5,6 +5,7 @@
  */
 
 import { expect, fixture, html } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import type { Submodule } from '../../../services/git.service.ts'
 // Import AFTER setting up the mock
 import '../gn-submodule-dialog.ts'
@@ -28,6 +29,7 @@ const mockSubmodules: Submodule[] = [
 let failingCommands: Set<string> = new Set()
 /** When true, the next confirm dialog is answered with Cancel. */
 let declineNextConfirm = false
+let dialogs: AutoConfirmDialogsController
 let lastUpdateSubmodulesArgs: Record<string, unknown> | null = null
 
 /** Commands parked mid-flight until the test releases them. */
@@ -97,11 +99,6 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
       return null
     case 'remove_submodule':
       return null
-    // plugin-dialog 2.7 routes confirm() through `message` and returns the
-    // clicked button label; 'Ok' means the user confirmed.
-    case 'plugin:dialog|message':
-      if (declineNextConfirm) return 'Cancel'
-      return 'Ok'
     default:
       return null
   }
@@ -114,6 +111,8 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
 describe('gn-submodule-dialog', () => {
   beforeEach(() => {
     failingCommands = new Set()
+    declineNextConfirm = false
+    dialogs = installAutoConfirmDialogs({ respond: () => !declineNextConfirm })
     lastUpdateSubmodulesArgs = null
     gatedCommands.clear()
     // Release anything a failed test left parked, so its handler unwinds and
@@ -124,6 +123,10 @@ describe('gn-submodule-dialog', () => {
     resetRefOpLocks()
     const state = uiStore.getState()
     state.toasts.forEach(t => state.removeToast(t.id))
+  })
+
+  afterEach(() => {
+    dialogs.dispose()
   })
 
   it('renders when open', async () => {

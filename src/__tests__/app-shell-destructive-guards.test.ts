@@ -1,4 +1,5 @@
-import { expect } from '@open-wc/testing'
+import { expect, waitUntil } from '@open-wc/testing'
+import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../test-utils/confirm-dialog.ts'
 import type { AppShell } from '../app-shell.ts'
 import { answerTagDeleteDialog } from '../test-utils/tag-delete-dialog.ts'
 import '../app-shell.ts'
@@ -101,17 +102,23 @@ beforeEach(() => {
   dialogs.reset()
 })
 
+let confirmDialogs: AutoConfirmDialogsController
+let confirmAnswer = true
+
 describe('app-shell destructive guards', () => {
   beforeEach(() => {
     resetRefOpLocks()
     invokeCallArgs.length = 0
     for (const k of Object.keys(mockResponses)) delete mockResponses[k]
+    confirmAnswer = true
+    confirmDialogs = installAutoConfirmDialogs({ respond: () => confirmAnswer })
     uiStore.setState({ toasts: [] })
     repositoryStore.getState().reset()
     setupMockPrompt('')
   })
 
   afterEach(() => {
+    confirmDialogs.dispose()
     repositoryStore.getState().reset()
     cleanupMockPrompt()
   })
@@ -270,34 +277,28 @@ describe('app-shell destructive guards', () => {
       // The flag used to be claimed after the confirm, and there is an IPC
       // round trip between the click and the native dialog taking focus — so a
       // second click landed while it was still false.
-      let confirms = 0
-      mockResponses['plugin:dialog|message'] = () => {
-        confirms++
-        return 'Ok'
-      }
       const el = shellOnRepo('merge')
 
       await Promise.all([(el as any).handleAbortOperation(), (el as any).handleAbortOperation()])
 
-      expect(confirms, 'one prompt, not two').to.equal(1)
+      expect(confirmDialogs.calls.length, 'one prompt, not two').to.equal(1)
       expect(invokeCallArgs.filter(c => c.command === 'abort_merge').length, 'the second abort would run against an already-restored tree').to.equal(1)
     })
 
     it('declining releases the guard so Abort still works afterwards', async () => {
-      mockResponses['plugin:dialog|message'] = () => 'Cancel'
+      confirmAnswer = false
       const el = shellOnRepo('merge')
 
       await (el as any).handleAbortOperation()
       expect(invokeCallArgs.some(c => c.command === 'abort_merge')).to.equal(false)
 
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
+      confirmAnswer = true
       await (el as any).handleAbortOperation()
 
       expect(invokeCallArgs.filter(c => c.command === 'abort_merge').length, 'a declined abort must not wedge the button').to.equal(1)
     })
 
     it('an unabortable state is rejected without claiming the guard', async () => {
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
       const el = shellOnRepo('clean')
 
       await (el as any).handleAbortOperation()
@@ -502,8 +503,6 @@ describe('app-shell destructive guards', () => {
     // graph could run beside it, and a sidebar discard could start during the
     // abort's confirm round trip.
     it('is inert while another surface holds the lock', async () => {
-      mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
       const el = shellOnRepo('cherrypick')
       tryAcquireRefOp('/repo/one')
       invokeCallArgs.length = 0
@@ -517,8 +516,6 @@ describe('app-shell destructive guards', () => {
     })
 
     it('claims and releases the lock around its own work', async () => {
-      mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
       const el = shellOnRepo('cherrypick')
 
       let heldDuringAbort = false
@@ -534,8 +531,7 @@ describe('app-shell destructive guards', () => {
     })
 
     it('a declined confirm releases the lock', async () => {
-      mockResponses['plugin:dialog|confirm'] = () => 'Cancel'
-      mockResponses['plugin:dialog|message'] = () => 'Cancel'
+      confirmAnswer = false
       const el = shellOnRepo('cherrypick')
 
       await (el as any).handleAbortOperation()
@@ -612,8 +608,6 @@ describe('app-shell destructive guards', () => {
     })
 
     it('force delete from a suggestion toast is inert while the lock is held', async () => {
-      mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
       const el = shellOnRepo()
       tryAcquireRefOp('/repo/one')
       invokeCallArgs.length = 0
@@ -720,8 +714,6 @@ describe('app-shell destructive guards', () => {
     })
 
     it('still checks out a different branch', async () => {
-      mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
       const el = shellOnRepo()
       ;(el as any).refContextMenu = {
         visible: true,
@@ -814,8 +806,6 @@ describe('app-shell destructive guards', () => {
     // saves, applies and drops by position, so the reset landed on the
     // just-applied tree with the stash entry already gone.
     it('a sidebar claim makes the graph menu inert', async () => {
-      mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
       const el = shellOnRepo()
       ;(el as any).refContextMenu = {
         visible: true,
@@ -838,8 +828,6 @@ describe('app-shell destructive guards', () => {
     })
 
     it('a graph claim is visible to the sidebar', async () => {
-      mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
       const el = shellOnRepo()
       ;(el as any).refContextMenu = {
         visible: true,
@@ -883,8 +871,6 @@ describe('app-shell destructive guards', () => {
 
     for (const [label, handler, menu] of cases) {
       it(`${label} is inert while another ref operation is running`, async () => {
-        mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-        mockResponses['plugin:dialog|message'] = () => 'Ok'
         const el = shellOnRepo()
         ;(el as any).refContextMenu = { visible: true, x: 0, y: 0, fullName: '', ...menu }
         tryAcquireRefOp('/repo/one')
@@ -899,8 +885,6 @@ describe('app-shell destructive guards', () => {
       })
 
       it(`${label} claims and releases the flag around its own work`, async () => {
-        mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-        mockResponses['plugin:dialog|message'] = () => 'Ok'
         const el = shellOnRepo()
         ;(el as any).refContextMenu = { visible: true, x: 0, y: 0, fullName: '', ...menu }
 
@@ -920,8 +904,6 @@ describe('app-shell destructive guards', () => {
       // tab greyed out every mutating control in EVERY other open repo — with
       // no banner to explain why, because those repos are clean. Separate
       // repos have separate working trees and nothing to serialize against.
-      mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
       const el = shellOnRepo()
       tryAcquireRefOp('/repo/two')
       ;(el as any).refContextMenu = {
@@ -944,8 +926,7 @@ describe('app-shell destructive guards', () => {
     })
 
     it('a declined confirm releases the flag', async () => {
-      mockResponses['plugin:dialog|confirm'] = () => 'Cancel'
-      mockResponses['plugin:dialog|message'] = () => 'Cancel'
+      confirmAnswer = false
       const el = shellOnRepo()
       ;(el as any).refContextMenu = {
         visible: true,
@@ -978,12 +959,7 @@ describe('app-shell destructive guards', () => {
     }
 
     it('a second force-push event during the confirm is inert', async () => {
-      let confirms = 0
-      mockResponses['plugin:dialog|message'] = () => {
-        confirms++
-        return 'Cancel'
-      }
-      mockResponses['plugin:dialog|confirm'] = () => 'Cancel'
+      confirmAnswer = false
       const el = shellWithStoreRepo()
       document.body.appendChild(el)
       try {
@@ -991,21 +967,17 @@ describe('app-shell destructive guards', () => {
         const evt = (): CustomEvent => new CustomEvent('force-push', { detail: { repoPath: '/repo/one' } })
         window.dispatchEvent(evt())
         window.dispatchEvent(evt())
-        await new Promise(r => setTimeout(r, 50))
+        await waitUntil(() => confirmDialogs.calls.length === 1 && !isRefOpRunning('/repo/one'), 'confirm completed')
+        await new Promise(r => setTimeout(r, 20))
 
-        expect(confirms, 'one prompt, not two').to.equal(1)
+        expect(confirmDialogs.calls.length, 'one prompt, not two').to.equal(1)
       } finally {
         el.remove()
       }
     })
 
     it('a second force-delete event during the confirm is inert', async () => {
-      let confirms = 0
-      mockResponses['plugin:dialog|message'] = () => {
-        confirms++
-        return 'Cancel'
-      }
-      mockResponses['plugin:dialog|confirm'] = () => 'Cancel'
+      confirmAnswer = false
       const el = shellWithStoreRepo()
       document.body.appendChild(el)
       try {
@@ -1016,31 +988,27 @@ describe('app-shell destructive guards', () => {
           })
         window.dispatchEvent(evt())
         window.dispatchEvent(evt())
-        await new Promise(r => setTimeout(r, 50))
+        await waitUntil(() => confirmDialogs.calls.length === 1 && !isRefOpRunning('/repo/one'), 'confirm completed')
+        await new Promise(r => setTimeout(r, 20))
 
-        expect(confirms).to.equal(1)
+        expect(confirmDialogs.calls.length).to.equal(1)
       } finally {
         el.remove()
       }
     })
 
     it('the claim is released, so the action can be retried', async () => {
-      let confirms = 0
-      mockResponses['plugin:dialog|message'] = () => {
-        confirms++
-        return 'Cancel'
-      }
-      mockResponses['plugin:dialog|confirm'] = () => 'Cancel'
+      confirmAnswer = false
       const el = shellWithStoreRepo()
       document.body.appendChild(el)
       try {
         await (el as any).updateComplete
         window.dispatchEvent(new CustomEvent('force-push', { detail: { repoPath: '/repo/one' } }))
-        await new Promise(r => setTimeout(r, 50))
+        await waitUntil(() => confirmDialogs.calls.length === 1 && !isRefOpRunning('/repo/one'), 'first confirm completed')
         window.dispatchEvent(new CustomEvent('force-push', { detail: { repoPath: '/repo/one' } }))
-        await new Promise(r => setTimeout(r, 50))
+        await waitUntil(() => confirmDialogs.calls.length === 2 && !isRefOpRunning('/repo/one'), 'second confirm completed')
 
-        expect(confirms, 'declining must not wedge the action forever').to.equal(2)
+        expect(confirmDialogs.calls.length, 'declining must not wedge the action forever').to.equal(2)
       } finally {
         el.remove()
       }
@@ -1182,8 +1150,6 @@ describe('app-shell destructive guards', () => {
 
     for (const [label, args] of handlers) {
       it(`${label} is inert while another graph operation is running`, async () => {
-        mockResponses['plugin:dialog|confirm'] = () => 'Ok'
-        mockResponses['plugin:dialog|message'] = () => 'Ok'
         const el = shellOnRepo()
         ;(el as any).contextMenu = {
           visible: true,
@@ -1203,8 +1169,7 @@ describe('app-shell destructive guards', () => {
       })
 
       it(`${label} releases the lock when it finishes`, async () => {
-        mockResponses['plugin:dialog|confirm'] = () => 'Cancel'
-        mockResponses['plugin:dialog|message'] = () => 'Cancel'
+        confirmAnswer = false
         const el = shellOnRepo()
         ;(el as any).contextMenu = {
           visible: true,
@@ -1318,42 +1283,34 @@ describe('app-shell destructive guards', () => {
     }
 
     it('confirms when the PINNED repo has conflicts, even though the active tab has none', async () => {
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
       const el = twoRepos([], [conflicted('CONFLICT.md')])
 
       await (el as any).handleSkipOperation('/repo/two')
 
-      expect(
-        invokeCallArgs.some(c => c.command === 'plugin:dialog|message'),
-        'the resolutions in /repo/two would have been discarded on one click',
-      ).to.equal(true)
+      expect(confirmDialogs.calls.length > 0, 'the resolutions in /repo/two would have been discarded on one click').to.equal(true)
       const skips = invokeCallArgs.filter(c => c.command === 'skip_cherry_pick')
       expect(skips.length).to.equal(1)
       expect(skips[0].args).to.deep.equal({ path: '/repo/two' })
     })
 
     it('does not confirm when only the ACTIVE tab has conflicts', async () => {
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
       const el = twoRepos([conflicted('CONFLICT.md')], [])
 
       await (el as any).handleSkipOperation('/repo/two')
 
-      expect(
-        invokeCallArgs.some(c => c.command === 'plugin:dialog|message'),
-        'an empty stop must not be gated behind another repo\u2019s conflicts',
-      ).to.equal(false)
+      expect(confirmDialogs.calls.length > 0, 'an empty stop must not be gated behind another repo\u2019s conflicts').to.equal(false)
       expect(invokeCallArgs.filter(c => c.command === 'skip_cherry_pick').length).to.equal(1)
     })
 
     it('spells the state the way the rest of the UI does', async () => {
-      mockResponses['plugin:dialog|message'] = () => 'Ok'
       const el = twoRepos([], [conflicted('CONFLICT.md')])
 
       await (el as any).handleSkipOperation('/repo/two')
 
-      const confirm = invokeCallArgs.find(c => c.command === 'plugin:dialog|message')
-      expect(JSON.stringify(confirm?.args), 'the banner beside this says "Cherry-pick in progress"').to.contain('cherry-pick')
-      expect(JSON.stringify(confirm?.args)).to.not.contain('cherrypick')
+      const confirm = confirmDialogs.calls[0]
+      const text = `${confirm?.title ?? ''} ${confirm?.message ?? ''}`
+      expect(text, 'the banner beside this says "Cherry-pick in progress"').to.contain('cherry-pick')
+      expect(text).to.not.contain('cherrypick')
       const toast = uiStore.getState().toasts.find(t => t.type === 'success')
       expect(toast?.message).to.equal('Skipped cherry-pick')
     })
