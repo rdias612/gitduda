@@ -111,7 +111,7 @@ impl GeminiProvider {
         Self {
             endpoint,
             api_key,
-            client: reqwest::Client::new(),
+            client: crate::services::provider_http::shared_streaming_client(),
         }
     }
 

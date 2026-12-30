@@ -391,7 +391,7 @@ pub async fn discover_oidc_config(issuer_url: &str) -> Result<OidcDiscovery, Str
         issuer_url.trim_end_matches('/')
     );
 
-    let client = reqwest::Client::new();
+    let client = crate::services::provider_http::shared_provider_client();
     let response = client
         .get(&discovery_url)
         .header("Accept", "application/json")

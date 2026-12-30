@@ -205,6 +205,21 @@ pub fn shared_provider_client() -> reqwest::Client {
     SHARED_PROVIDER_CLIENT.clone()
 }
 
+static SHARED_STREAMING_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
+    shared_client_builder()
+        .connect_timeout(Duration::from_secs(DEFAULT_PROVIDER_TIMEOUT_SECS))
+        .build()
+        .expect("shared streaming HTTP client")
+});
+
+/// Return a clone of the process-wide shared `reqwest::Client` for streaming
+/// and long-lived requests: enforces a connect timeout of
+/// `DEFAULT_PROVIDER_TIMEOUT_SECS`, `DEFAULT_PROVIDER_USER_AGENT`, and the
+/// same guarded redirect policy, without a total request timeout.
+pub fn shared_streaming_client() -> reqwest::Client {
+    SHARED_STREAMING_CLIENT.clone()
+}
+
 /// Return a clone of the shared `reqwest::Client` configured with the standard
 /// provider timeout (`DEFAULT_PROVIDER_TIMEOUT_SECS`), user agent
 /// (`DEFAULT_PROVIDER_USER_AGENT`), and redirect policy that revalidates every

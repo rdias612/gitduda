@@ -398,7 +398,7 @@ async fn http_session(
     params: Value,
 ) -> Result<Value, String> {
     crate::services::security::guard_url(url).map_err(|e| e.to_string())?;
-    let client = reqwest::Client::new();
+    let client = crate::services::provider_http::shared_streaming_client();
     let resp = http_post(
         &client,
         url,

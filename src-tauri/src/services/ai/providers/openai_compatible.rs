@@ -121,7 +121,7 @@ impl OpenAiCompatibleProvider {
             name,
             endpoint,
             api_key,
-            client: reqwest::Client::new(),
+            client: crate::services::provider_http::shared_streaming_client(),
             probe_cache: Mutex::new(None),
         }
     }

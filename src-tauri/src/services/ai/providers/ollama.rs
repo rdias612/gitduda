@@ -81,7 +81,7 @@ impl OllamaProvider {
     pub fn new(endpoint: String) -> Self {
         Self {
             endpoint,
-            client: reqwest::Client::new(),
+            client: crate::services::provider_http::shared_streaming_client(),
             probe_cache: Mutex::new(None),
         }
     }

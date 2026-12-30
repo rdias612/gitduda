@@ -309,10 +309,11 @@ Select the matching option in **Settings → AI Features → Z.AI Billing Mode**
 
 ### Offline Mode and Remote Allowlist
 
-Cloud providers respect the policies in **Settings → Security**. Local providers (Ollama and LM Studio on a loopback address) are not affected by them.
+Cloud providers respect the policies in **Settings → Security**. Local providers (Ollama and LM Studio on a loopback address) are not affected by them, except that if a local endpoint answers with a redirect, the redirect target is judged by the same rules with no loopback exemption (Ollama and LM Studio do not redirect).
 
 - **Offline Mode** blocks outbound reachability probes and AI requests to cloud providers, in both the frontend gate and the Rust backend.
 - **Remote Allowlist**: when it is not empty, outbound AI requests are blocked unless the provider's host is listed.
+- **Validated Redirects**: every redirect followed by a provider, sign-in (OAuth), or AI request is checked again against the policies above before it is followed, and a redirect from `https` to `http` is always refused.
 
 Hosts to allowlist (custom endpoints use their own host):
 

@@ -525,7 +525,7 @@ pub async fn oauth_exchange_code(
     // Offline mode / remote allowlist. An OAuth exchange is an outbound
     // request like any other.
     crate::services::security::guard_url(&token_url)?;
-    let client = reqwest::Client::new();
+    let client = crate::services::provider_http::shared_provider_client();
     let response = client
         .post(&token_url)
         .header("Accept", "application/json")
@@ -611,7 +611,7 @@ async fn github_device_request<T: serde::de::DeserializeOwned>(
     form: &[(&str, &str)],
 ) -> Result<T> {
     crate::services::security::guard_url(url)?;
-    let response = reqwest::Client::new()
+    let response = crate::services::provider_http::shared_provider_client()
         .post(url)
         .timeout(Duration::from_secs(15))
         .header("Accept", "application/json")
@@ -739,7 +739,7 @@ pub async fn oauth_refresh_token(
     // Offline mode / remote allowlist. An OAuth exchange is an outbound
     // request like any other.
     crate::services::security::guard_url(&token_url)?;
-    let client = reqwest::Client::new();
+    let client = crate::services::provider_http::shared_provider_client();
     let response = client
         .post(&token_url)
         .header("Accept", "application/json")
