@@ -2,6 +2,7 @@
  * Dialog component exports
  */
 export { GnModal } from './gn-modal.ts'
+export { GnConfirmDialog, type ConfirmDialogKind, type ConfirmDialogMode, type ConfirmDialogOptions } from './gn-confirm-dialog.ts'
 export { GnCloneDialog } from './gn-clone-dialog.ts'
 export { GnInitDialog } from './gn-init-dialog.ts'
 export { GnCreateBranchDialog } from './gn-create-branch-dialog.ts'

@@ -244,18 +244,26 @@ export class GnModal extends LitElement {
     }
   }
 
+  private onOverlayStackChange = (index: number, isTop: boolean): void => {
+    if (index < 0) {
+      this.style.zIndex = ''
+      this.demoted = false
+      return
+    }
+    this.style.zIndex = String(200 + index)
+    this.demoted = !isTop
+  }
+
+  public bringToFront(): void {
+    if (this.open) {
+      pushOverlay(this, this.onOverlayStackChange)
+    }
+  }
+
   updated(changedProperties: PropertyValues): void {
     if (changedProperties.has('open')) {
       if (this.open) {
-        pushOverlay(this, (index, isTop) => {
-          if (index < 0) {
-            this.style.zIndex = ''
-            this.demoted = false
-            return
-          }
-          this.style.zIndex = String(200 + index)
-          this.demoted = !isTop
-        })
+        pushOverlay(this, this.onOverlayStackChange)
       } else {
         removeOverlay(this)
         this.style.zIndex = ''
@@ -269,6 +277,7 @@ export class GnModal extends LitElement {
         this.previouslyFocused = deepActiveElement() as HTMLElement | null
         // Focus the dialog after render
         requestAnimationFrame(() => {
+          if (!this.open || this.demoted || !isTopOverlay(this)) return
           // Do not override a host that already focused something of its own.
           // getFocusableElements queries this shadow root BEFORE walking the
           // slot, so index 0 is our own header close button — and this rAF

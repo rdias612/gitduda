@@ -5048,8 +5048,8 @@ Esta acción no se puede deshacer.</target>
   <target>, <x id="0" equiv-text="${skipped}"/> commit(s) ya aplicado(s) upstream</target>
 </trans-unit>
 <trans-unit id="s4f10821e10883baf">
-  <source>Rebased onto <x id="0" equiv-text="${target}"/><x id="1" equiv-text="${skippedCommitsSuffix(skipped)}"/></source>
-  <target>Rebase sobre <x id="0" equiv-text="${target}"/><x id="1" equiv-text="${skippedCommitsSuffix(skipped)}"/></target>
+  <source>Rebased onto <x id="0" equiv-text="${target}${skippedCommitsSuffix(skipped)}"/></source>
+  <target>Rebase sobre <x id="0" equiv-text="${target}${skippedCommitsSuffix(skipped)}"/></target>
 </trans-unit>
 <trans-unit id="sd18819f03f9bb993">
   <source>Maximum of <x id="0" equiv-text="${MAX_TERMINAL_SESSIONS}"/> terminal sessions reached. Close an existing terminal to open a new one.</source>
@@ -5086,6 +5086,30 @@ Esta acción no se puede deshacer.</target>
 <trans-unit id="s87b96bb2d65cbec9">
   <source>Squash into current branch</source>
   <target>Consolidar (squash) en la rama actual</target>
+</trans-unit>
+<trans-unit id="s34be76c6b1eadbef">
+  <source>Warning</source>
+  <target>Advertencia</target>
+</trans-unit>
+<trans-unit id="s9117fb5195e75151">
+  <source>Notice</source>
+  <target>Aviso</target>
+</trans-unit>
+<trans-unit id="sb85774dc5d18ff0f">
+  <source>Confirm</source>
+  <target>Confirmar</target>
+</trans-unit>
+<trans-unit id="scb489a1a173ac3f0">
+  <source>Yes</source>
+  <target>Sí</target>
+</trans-unit>
+<trans-unit id="s091d3d07b5b3076f">
+  <source>OK</source>
+  <target>Aceptar</target>
+</trans-unit>
+<trans-unit id="s09205907b5b56cda">
+  <source>No</source>
+  <target>No</target>
 </trans-unit>
 </body>
 </file>

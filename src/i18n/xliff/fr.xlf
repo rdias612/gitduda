@@ -5049,8 +5049,8 @@ Cette action est irréversible.</target>
   <target>, <x id="0" equiv-text="${skipped}"/> commit(s) déjà appliqué(s) upstream</target>
 </trans-unit>
 <trans-unit id="s4f10821e10883baf">
-  <source>Rebased onto <x id="0" equiv-text="${target}"/><x id="1" equiv-text="${skippedCommitsSuffix(skipped)}"/></source>
-  <target>Rebase sur <x id="0" equiv-text="${target}"/><x id="1" equiv-text="${skippedCommitsSuffix(skipped)}"/></target>
+  <source>Rebased onto <x id="0" equiv-text="${target}${skippedCommitsSuffix(skipped)}"/></source>
+  <target>Rebase sur <x id="0" equiv-text="${target}${skippedCommitsSuffix(skipped)}"/></target>
 </trans-unit>
 <trans-unit id="sd18819f03f9bb993">
   <source>Maximum of <x id="0" equiv-text="${MAX_TERMINAL_SESSIONS}"/> terminal sessions reached. Close an existing terminal to open a new one.</source>
@@ -5087,6 +5087,30 @@ Cette action est irréversible.</target>
 <trans-unit id="s87b96bb2d65cbec9">
   <source>Squash into current branch</source>
   <target>Regrouper (squash) dans la branche actuelle</target>
+</trans-unit>
+<trans-unit id="s34be76c6b1eadbef">
+  <source>Warning</source>
+  <target>Avertissement</target>
+</trans-unit>
+<trans-unit id="s9117fb5195e75151">
+  <source>Notice</source>
+  <target>Information</target>
+</trans-unit>
+<trans-unit id="sb85774dc5d18ff0f">
+  <source>Confirm</source>
+  <target>Confirmer</target>
+</trans-unit>
+<trans-unit id="scb489a1a173ac3f0">
+  <source>Yes</source>
+  <target>Oui</target>
+</trans-unit>
+<trans-unit id="s091d3d07b5b3076f">
+  <source>OK</source>
+  <target>OK</target>
+</trans-unit>
+<trans-unit id="s09205907b5b56cda">
+  <source>No</source>
+  <target>Non</target>
 </trans-unit>
 </body>
 </file>
