@@ -2,7 +2,9 @@
 //! security gate, and response error mapping for Git hosting provider
 //! integrations (GitHub, GitLab, Bitbucket, Azure DevOps).
 
-use std::time::Duration;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use once_cell::sync::Lazy;
@@ -15,6 +17,123 @@ pub const DEFAULT_PROVIDER_USER_AGENT: &str = "Gitduda/1.0";
 
 /// Default timeout (in seconds) for outbound provider HTTP requests.
 pub const DEFAULT_PROVIDER_TIMEOUT_SECS: u64 = 30;
+
+const MAX_TRACKED_HOSTS: usize = 64;
+const MAX_RATE_LIMIT_COOLDOWN: Duration = Duration::from_secs(3600);
+
+#[derive(Default)]
+struct HostRateLimitTracker {
+    reset_at: Mutex<HashMap<String, Instant>>,
+}
+
+static HOST_COOLDOWNS: Lazy<HostRateLimitTracker> = Lazy::new(HostRateLimitTracker::default);
+
+impl HostRateLimitTracker {
+    fn note(&self, host: &str, reset_at: Instant, now: Instant) {
+        if reset_at <= now {
+            return;
+        }
+        let mut map = self.reset_at.lock().unwrap_or_else(|e| e.into_inner());
+        map.retain(|_, &mut expiry| expiry > now);
+        if let Some(existing) = map.get_mut(host) {
+            if reset_at > *existing {
+                *existing = reset_at;
+            }
+            return;
+        }
+        if map.len() >= MAX_TRACKED_HOSTS {
+            if let Some(earliest) = map
+                .iter()
+                .min_by_key(|(_, &expiry)| expiry)
+                .map(|(k, _)| k.clone())
+            {
+                map.remove(&earliest);
+            }
+        }
+        map.insert(host.to_string(), reset_at);
+    }
+
+    fn cooldown(&self, host: &str, now: Instant) -> Option<Duration> {
+        let map = self.reset_at.lock().unwrap_or_else(|e| e.into_inner());
+        let expiry = *map.get(host)?;
+        expiry.checked_duration_since(now).filter(|d| !d.is_zero())
+    }
+}
+
+fn rate_limit_reset_at(
+    status: reqwest::StatusCode,
+    headers: &reqwest::header::HeaderMap,
+    now: Instant,
+) -> Option<Instant> {
+    if status != reqwest::StatusCode::TOO_MANY_REQUESTS && status != reqwest::StatusCode::FORBIDDEN
+    {
+        return None;
+    }
+
+    if let Some(secs) = headers
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok())
+    {
+        let wait = Duration::from_secs(secs).min(MAX_RATE_LIMIT_COOLDOWN);
+        return Some(now + wait);
+    }
+
+    let remaining = headers
+        .get("x-ratelimit-remaining")
+        .or_else(|| headers.get("ratelimit-remaining"))
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim);
+
+    if remaining == Some("0") {
+        if let Some(reset_epoch) = headers
+            .get("x-ratelimit-reset")
+            .or_else(|| headers.get("ratelimit-reset"))
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<u64>().ok())
+        {
+            let now_epoch = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+            if reset_epoch > now_epoch {
+                let wait =
+                    Duration::from_secs(reset_epoch - now_epoch).min(MAX_RATE_LIMIT_COOLDOWN);
+                return Some(now + wait);
+            }
+        }
+    }
+
+    None
+}
+
+fn note_rate_limit_for(tracker: &HostRateLimitTracker, response: &reqwest::Response, now: Instant) {
+    if let Some(reset_at) = rate_limit_reset_at(response.status(), response.headers(), now) {
+        if let Some(host) = response.url().host_str() {
+            tracker.note(host, reset_at, now);
+        }
+    }
+}
+
+/// Record an active rate-limit cooldown for the response host when the
+/// response indicates throttling (`429`/`403` with `Retry-After` or exhausted
+/// rate-limit headers). Has no effect on `2xx` or non-throttled responses.
+pub fn note_rate_limit(response: &reqwest::Response) {
+    note_rate_limit_for(&HOST_COOLDOWNS, response, Instant::now());
+}
+
+fn ensure_not_rate_limited(tracker: &HostRateLimitTracker, url: &str, now: Instant) -> Result<()> {
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return Ok(());
+    };
+    let Some(host) = parsed.host_str() else {
+        return Ok(());
+    };
+    if let Some(left) = tracker.cooldown(host, now) {
+        let secs = (left.as_secs() + u64::from(left.subsec_nanos() > 0)).max(1);
+        return Err(GitdudaError::OperationFailed(format!(
+            "{host} is rate limited (retry after {secs}s)"
+        )));
+    }
+    Ok(())
+}
 
 /// Enforce offline mode and the remote host allowlist for an outbound URL.
 pub fn ensure_url_allowed(url: &str) -> Result<()> {
@@ -97,10 +216,12 @@ pub fn build_provider_http_client() -> Result<reqwest::Client> {
     Ok(shared_provider_client())
 }
 
-/// Validate `url` against the security gate and return a clone of the shared
-/// provider HTTP client (which also revalidates every redirect hop).
+/// Validate `url` against the security gate, fail fast if the host has an
+/// active rate-limit cooldown, and return a clone of the shared provider HTTP
+/// client (which also revalidates every redirect hop).
 pub fn build_guarded_provider_http_client(url: &str) -> Result<reqwest::Client> {
     ensure_url_allowed(url)?;
+    ensure_not_rate_limited(&HOST_COOLDOWNS, url, Instant::now())?;
     build_provider_http_client()
 }
 
@@ -220,6 +341,7 @@ pub async fn check_provider_response(
     if response.status().is_success() {
         return Ok(response);
     }
+    note_rate_limit(&response);
     let status = response.status();
     let headers = response.headers().clone();
     let body = response.text().await.unwrap_or_default();
@@ -435,7 +557,6 @@ mod tests {
     {
         use std::io::{Read, Write};
         use std::net::TcpListener;
-        use std::time::Instant;
 
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback responder");
         let addr = listener.local_addr().expect("responder local addr");
@@ -612,6 +733,230 @@ mod tests {
         assert!(
             source_text.contains("too many redirects"),
             "unexpected error source: {source_text}"
+        );
+    }
+
+    #[test]
+    fn rate_limit_reset_at_reads_retry_after_seconds() {
+        let now = Instant::now();
+
+        let mut headers_429 = HeaderMap::new();
+        headers_429.insert("retry-after", HeaderValue::from_static("45"));
+        assert_eq!(
+            rate_limit_reset_at(reqwest::StatusCode::TOO_MANY_REQUESTS, &headers_429, now),
+            Some(now + Duration::from_secs(45))
+        );
+
+        let mut headers_403 = HeaderMap::new();
+        headers_403.insert("retry-after", HeaderValue::from_static("30"));
+        assert_eq!(
+            rate_limit_reset_at(reqwest::StatusCode::FORBIDDEN, &headers_403, now),
+            Some(now + Duration::from_secs(30))
+        );
+    }
+
+    #[test]
+    fn rate_limit_reset_at_reads_github_remaining_and_reset() {
+        let now = Instant::now();
+        let now_epoch = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system time after epoch")
+            .as_secs();
+
+        let mut headers = HeaderMap::new();
+        headers.insert("x-ratelimit-remaining", HeaderValue::from_static("0"));
+        headers.insert(
+            "x-ratelimit-reset",
+            HeaderValue::from_str(&(now_epoch + 120).to_string()).unwrap(),
+        );
+
+        let reset = rate_limit_reset_at(reqwest::StatusCode::FORBIDDEN, &headers, now)
+            .expect("exhausted rate limit should return reset instant");
+        let expected = now + Duration::from_secs(120);
+        let diff = if reset >= expected {
+            reset.duration_since(expected)
+        } else {
+            expected.duration_since(reset)
+        };
+        assert!(
+            diff <= Duration::from_secs(2),
+            "expected reset within 2s of now + 120s, diff was {diff:?}"
+        );
+    }
+
+    #[test]
+    fn rate_limit_reset_at_ignores_responses_without_a_reset() {
+        let now = Instant::now();
+        let empty = HeaderMap::new();
+        assert_eq!(
+            rate_limit_reset_at(reqwest::StatusCode::FORBIDDEN, &empty, now),
+            None
+        );
+
+        let mut retry_headers = HeaderMap::new();
+        retry_headers.insert("retry-after", HeaderValue::from_static("45"));
+        assert_eq!(
+            rate_limit_reset_at(reqwest::StatusCode::BAD_REQUEST, &retry_headers, now),
+            None
+        );
+
+        let mut http_date = HeaderMap::new();
+        http_date.insert(
+            "retry-after",
+            HeaderValue::from_static("Wed, 21 Oct 2015 07:28:00 GMT"),
+        );
+        assert_eq!(
+            rate_limit_reset_at(reqwest::StatusCode::TOO_MANY_REQUESTS, &http_date, now),
+            None
+        );
+
+        let mut huge = HeaderMap::new();
+        huge.insert("retry-after", HeaderValue::from_static("99999999"));
+        assert_eq!(
+            rate_limit_reset_at(reqwest::StatusCode::TOO_MANY_REQUESTS, &huge, now),
+            Some(now + Duration::from_secs(3600))
+        );
+    }
+
+    #[test]
+    fn tracker_cooldown_lasts_until_the_reset_instant() {
+        let tracker = HostRateLimitTracker::default();
+        let now = Instant::now();
+        tracker.note("api.github.com", now + Duration::from_secs(60), now);
+
+        assert_eq!(
+            tracker.cooldown("api.github.com", now),
+            Some(Duration::from_secs(60))
+        );
+        assert_eq!(
+            tracker.cooldown("api.github.com", now + Duration::from_secs(61)),
+            None
+        );
+        assert_eq!(tracker.cooldown("gitlab.example.com", now), None);
+    }
+
+    #[test]
+    fn tracker_never_shortens_an_active_cooldown() {
+        let tracker = HostRateLimitTracker::default();
+        let now = Instant::now();
+        tracker.note("api.github.com", now + Duration::from_secs(60), now);
+        tracker.note("api.github.com", now + Duration::from_secs(10), now);
+        assert_eq!(
+            tracker.cooldown("api.github.com", now),
+            Some(Duration::from_secs(60))
+        );
+
+        tracker.note("api.github.com", now + Duration::from_secs(120), now);
+        assert_eq!(
+            tracker.cooldown("api.github.com", now),
+            Some(Duration::from_secs(120))
+        );
+    }
+
+    #[test]
+    fn tracker_evicts_only_a_new_host_when_full() {
+        let tracker = HostRateLimitTracker::default();
+        let now = Instant::now();
+
+        for i in 0..MAX_TRACKED_HOSTS {
+            let host = format!("host-{i}.example.test");
+            let wait = Duration::from_secs(((i + 1) * 10) as u64);
+            tracker.note(&host, now + wait, now);
+        }
+        assert_eq!(tracker.reset_at.lock().unwrap().len(), MAX_TRACKED_HOSTS);
+
+        // Updating an existing host must not evict any other active host.
+        tracker.note("host-1.example.test", now + Duration::from_secs(1000), now);
+        assert_eq!(tracker.reset_at.lock().unwrap().len(), MAX_TRACKED_HOSTS);
+        assert!(tracker.cooldown("host-0.example.test", now).is_some());
+
+        // Inserting a new host when full evicts the entry with the earliest reset_at.
+        tracker.note("host-new.example.test", now + Duration::from_secs(500), now);
+        assert_eq!(tracker.reset_at.lock().unwrap().len(), MAX_TRACKED_HOSTS);
+        assert!(tracker.cooldown("host-0.example.test", now).is_none());
+        assert!(tracker.cooldown("host-new.example.test", now).is_some());
+
+        // After advancing past expiration, recording a new host prunes expired entries.
+        let later = now + Duration::from_secs(700);
+        tracker.note(
+            "host-after.example.test",
+            later + Duration::from_secs(60),
+            later,
+        );
+        assert_eq!(tracker.reset_at.lock().unwrap().len(), 2);
+        assert!(tracker.cooldown("host-1.example.test", later).is_some());
+        assert!(tracker.cooldown("host-after.example.test", later).is_some());
+    }
+
+    #[test]
+    fn ensure_not_rate_limited_fails_fast_during_the_cooldown() {
+        let tracker = HostRateLimitTracker::default();
+        let now = Instant::now();
+        tracker.note("api.github.com", now + Duration::from_secs(45), now);
+
+        let err = ensure_not_rate_limited(&tracker, "https://api.github.com/user/repos", now)
+            .expect_err("host in cooldown must fail fast");
+        assert!(matches!(err, GitdudaError::OperationFailed(_)));
+        assert!(
+            err.to_string()
+                .contains("api.github.com is rate limited (retry after 45s)"),
+            "unexpected error: {err:?}"
+        );
+
+        assert!(ensure_not_rate_limited(
+            &tracker,
+            "https://api.github.com/user/repos",
+            now + Duration::from_secs(46)
+        )
+        .is_ok());
+        assert!(
+            ensure_not_rate_limited(&tracker, "https://gitlab.example.com/api/v4", now).is_ok()
+        );
+        assert!(ensure_not_rate_limited(&tracker, "not a valid url", now).is_ok());
+
+        let subsecond_now = now + Duration::from_secs(45) - Duration::from_millis(200);
+        let subsecond_err =
+            ensure_not_rate_limited(&tracker, "https://api.github.com/user/repos", subsecond_now)
+                .expect_err("subsecond remainder must still fail fast");
+        assert!(
+            subsecond_err
+                .to_string()
+                .contains("api.github.com is rate limited (retry after 1s)"),
+            "unexpected error: {subsecond_err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_real_429_response_puts_its_host_in_cooldown() {
+        let (url, handle) = spawn_responder(1, |_| {
+            "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 120\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_string()
+        });
+
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("test client");
+        let response = tokio::time::timeout(Duration::from_secs(10), client.get(url).send())
+            .await
+            .expect("request timed out")
+            .expect("429 response should be received");
+        assert_eq!(response.status(), reqwest::StatusCode::TOO_MANY_REQUESTS);
+
+        let hits = handle.join().expect("responder thread");
+        assert_eq!(hits.len(), 1);
+
+        let tracker = HostRateLimitTracker::default();
+        let now = Instant::now();
+        note_rate_limit_for(&tracker, &response, now);
+
+        let err = ensure_not_rate_limited(&tracker, response.url().as_str(), now)
+            .expect_err("host must be in cooldown after 429 with Retry-After");
+        assert!(matches!(err, GitdudaError::OperationFailed(_)));
+        assert!(
+            err.to_string()
+                .contains("127.0.0.1 is rate limited (retry after 120s)"),
+            "unexpected error: {err:?}"
         );
     }
 }

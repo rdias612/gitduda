@@ -14,10 +14,10 @@ const BITBUCKET_API_BASE: &str = "https://api.bitbucket.org/2.0";
 
 /// The HTTP client every outbound Bitbucket API call in this module goes
 /// through — see the note on GitHub's `api_client` for why the gate lives on
-/// the client constructor rather than on each command.
+/// the client constructor rather than on each command. Also enforces any
+/// active per-host rate-limit cooldown.
 fn api_client() -> Result<reqwest::Client> {
-    provider_http::ensure_url_allowed(BITBUCKET_API_BASE)?;
-    provider_http::build_provider_http_client()
+    provider_http::build_guarded_provider_http_client(BITBUCKET_API_BASE)
 }
 
 /// Sentinel prefix marking a per-account token slot that actually holds an

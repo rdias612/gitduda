@@ -13,15 +13,15 @@ const GITHUB_USER_AGENT: &str = "Gitduda-Git-Client";
 
 /// The HTTP client every outbound GitHub API call in this module goes through.
 ///
-/// Offline mode and the remote allowlist are enforced HERE rather than at each
-/// command: `reqwest::Client` construction is the first thing every
-/// network-touching function in this file does, so making it the one
-/// constructor means a command added later cannot forget the check. The host is
-/// the fixed API base, matching what the frontend gate checks the allowlist
-/// against (`providerApiHost` in src/services/git.service.ts).
+/// Offline mode, the remote allowlist, and the per-host rate-limit cooldown
+/// are enforced HERE rather than at each command: `reqwest::Client`
+/// construction is the first thing every network-touching function in this
+/// file does, so making it the one constructor means a command added later
+/// cannot forget the check. The host is the fixed API base, matching what the
+/// frontend gate checks the allowlist against (`providerApiHost` in
+/// src/services/git.service.ts).
 fn api_client() -> Result<reqwest::Client> {
-    provider_http::ensure_url_allowed(GITHUB_API_BASE)?;
-    provider_http::build_provider_http_client()
+    provider_http::build_guarded_provider_http_client(GITHUB_API_BASE)
 }
 
 /// GitHub user information

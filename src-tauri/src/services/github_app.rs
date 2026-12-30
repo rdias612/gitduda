@@ -144,10 +144,9 @@ const GITHUB_API_BASE: &str = "https://api.github.com";
 /// guard ran, `list_github_app_installations` never met a guard at all, and
 /// `check_github_connection` reached GitHub through the App fallback with
 /// offline mode on. Routing both through here makes all three inherit the gate
-/// (see services/security.rs).
+/// (see services/security.rs) and any active per-host rate-limit cooldown.
 fn api_client() -> crate::error::Result<reqwest::Client> {
-    crate::services::security::guard_url(GITHUB_API_BASE)?;
-    Ok(reqwest::Client::new())
+    crate::services::provider_http::build_guarded_provider_http_client(GITHUB_API_BASE)
 }
 
 /// Get an installation access token from GitHub.

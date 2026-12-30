@@ -27,10 +27,10 @@ fn resolve_token(token: Option<String>) -> Result<String> {
 ///
 /// GitLab is self-hostable, so the host to check is the instance URL the call
 /// is aimed at rather than a fixed constant — the same value the frontend gate
-/// passes (`providerApiHost` in src/services/git.service.ts).
+/// passes (`providerApiHost` in src/services/git.service.ts). Also enforces
+/// any active per-host rate-limit cooldown.
 fn api_client(instance_url: &str) -> Result<reqwest::Client> {
-    provider_http::ensure_url_allowed(instance_url)?;
-    provider_http::build_provider_http_client()
+    provider_http::build_guarded_provider_http_client(instance_url)
 }
 
 /// Helper to make authenticated GitLab API GET requests

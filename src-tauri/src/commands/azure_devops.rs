@@ -172,9 +172,9 @@ const ADO_API_HOST: &str = "https://dev.azure.com";
 
 /// The HTTP client every outbound Azure DevOps call goes through — see the note
 /// on GitHub's `api_client` for why the gate lives on the client constructor.
+/// Also enforces any active per-host rate-limit cooldown.
 fn api_client() -> Result<reqwest::Client> {
-    provider_http::ensure_url_allowed(ADO_API_HOST)?;
-    provider_http::build_provider_http_client()
+    provider_http::build_guarded_provider_http_client(ADO_API_HOST)
 }
 
 fn build_api_url(organization: &str, project: &str, path: &str) -> String {

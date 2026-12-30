@@ -59,10 +59,10 @@ fn get_jira_auth_header(email: &str, api_token: &str) -> String {
 /// The HTTP client every outbound Jira call in this module goes through.
 ///
 /// A Jira site is per-repository (`JiraConfig::base_url`), so that is the host
-/// the allowlist is checked against.
+/// the allowlist is checked against. Also enforces any active per-host
+/// rate-limit cooldown.
 fn api_client(base_url: &str) -> Result<reqwest::Client> {
-    crate::services::security::guard_url(base_url)?;
-    Ok(reqwest::Client::new())
+    crate::services::provider_http::build_guarded_provider_http_client(base_url)
 }
 
 fn build_jira_api_url(base_url: &str, path: &str) -> String {
