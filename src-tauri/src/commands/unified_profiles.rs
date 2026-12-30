@@ -24,59 +24,57 @@ use crate::utils::create_command;
 
 /// Get the path to the unified profiles config file
 fn get_unified_profiles_path() -> Result<std::path::PathBuf> {
-    #[cfg(test)]
-    if let Some(path) = TEST_UNIFIED_PROFILES_PATH
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
-    {
-        return Ok(path);
-    }
-
     Ok(crate::utils::app_paths::config_dir()?.join("unified_profiles.json"))
 }
 
 #[cfg(test)]
-static TEST_UNIFIED_PROFILES_PATH: LazyLock<Mutex<Option<std::path::PathBuf>>> =
-    LazyLock::new(|| Mutex::new(None));
+static TEST_UNIFIED_PROFILES_BY_REPO: LazyLock<
+    Mutex<HashMap<std::path::PathBuf, std::path::PathBuf>>,
+> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 #[cfg(test)]
-static TEST_UNIFIED_PROFILES_LOCK: LazyLock<tokio::sync::Mutex<()>> =
-    LazyLock::new(|| tokio::sync::Mutex::new(()));
+fn canonical_repo_key_for_test(repo_path: &Path) -> std::path::PathBuf {
+    std::fs::canonicalize(repo_path).unwrap_or_else(|_| repo_path.to_path_buf())
+}
 
 #[cfg(test)]
 pub(crate) struct TestUnifiedProfilesPathGuard {
+    repo_key: std::path::PathBuf,
     previous: Option<std::path::PathBuf>,
-    _lock: tokio::sync::MutexGuard<'static, ()>,
 }
 
 #[cfg(test)]
 impl Drop for TestUnifiedProfilesPathGuard {
     fn drop(&mut self) {
-        let mut guard = TEST_UNIFIED_PROFILES_PATH
+        let mut guard = TEST_UNIFIED_PROFILES_BY_REPO
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        *guard = self.previous.take();
+        match self.previous.take() {
+            Some(prev) => {
+                guard.insert(self.repo_key.clone(), prev);
+            }
+            None => {
+                guard.remove(&self.repo_key);
+            }
+        }
     }
 }
 
-/// Temporarily redirect `get_unified_profiles_path()` across threads (including
-/// `blocking_git` workers) for isolated async tests.
+/// Temporarily redirect unified profile loading for a single repository across
+/// threads (including `blocking_git` workers) without interfering with parallel tests.
 #[cfg(test)]
-pub(crate) async fn override_unified_profiles_path_for_test(
-    path: std::path::PathBuf,
+pub(crate) fn override_unified_profiles_path_for_repo_for_test(
+    repo_path: &Path,
+    config_path: std::path::PathBuf,
 ) -> TestUnifiedProfilesPathGuard {
-    let lock = TEST_UNIFIED_PROFILES_LOCK.lock().await;
+    let repo_key = canonical_repo_key_for_test(repo_path);
     let previous = {
-        let mut guard = TEST_UNIFIED_PROFILES_PATH
+        let mut guard = TEST_UNIFIED_PROFILES_BY_REPO
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        guard.replace(path)
+        guard.insert(repo_key.clone(), config_path)
     };
-    TestUnifiedProfilesPathGuard {
-        previous,
-        _lock: lock,
-    }
+    TestUnifiedProfilesPathGuard { repo_key, previous }
 }
 
 /// Get the path to the legacy profiles config file
@@ -968,9 +966,20 @@ pub(crate) fn sync_matched_profile_git_config_with_config(
 
 /// Load the unified profiles config and synchronize any matched profile's git
 /// config into `repo_path`.
-pub(crate) fn sync_matched_profile_git_config(
-    repo_path: &Path,
-) -> Result<Option<UnifiedProfile>> {
+pub(crate) fn sync_matched_profile_git_config(repo_path: &Path) -> Result<Option<UnifiedProfile>> {
+    #[cfg(test)]
+    let config = {
+        let override_path = TEST_UNIFIED_PROFILES_BY_REPO
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&canonical_repo_key_for_test(repo_path))
+            .cloned();
+        match override_path {
+            Some(path) => load_unified_profiles_config_from_path(&path)?,
+            None => load_unified_profiles_config()?,
+        }
+    };
+    #[cfg(not(test))]
     let config = load_unified_profiles_config()?;
     sync_matched_profile_git_config_with_config(repo_path, &config, dirs::home_dir().as_deref())
 }
@@ -3386,5 +3395,220 @@ mod tests {
             derive_repo_display_name("My Custom Repo", r"C:\Users\Rian\Documents\GitHub\racha",),
             "My Custom Repo"
         );
+    }
+
+    #[test]
+    fn test_resolve_matched_profile_ignores_default_fallback() {
+        let repo = TestRepo::with_initial_commit();
+        let mut config = UnifiedProfilesConfig::default();
+
+        let mut default_profile = UnifiedProfile::new(
+            "Default".to_string(),
+            "Default User".to_string(),
+            "default@example.com".to_string(),
+        );
+        default_profile.is_default = true;
+        let default_id = default_profile.id.clone();
+        config.save_profile(default_profile);
+
+        let remote_url = Some("https://github.com/unmatched/repo.git");
+        let matched =
+            resolve_matched_profile_for_remote_url(&config, &repo.path_str(), remote_url, None);
+        assert!(
+            matched.is_none(),
+            "default profile must not count as an explicit match"
+        );
+
+        let detected = detect_profile_for_remote_url(&config, &repo.path_str(), remote_url, None);
+        assert_eq!(detected.map(|p| p.id), Some(default_id));
+    }
+
+    #[test]
+    fn test_sync_profile_git_config_url_pattern_writes_without_assignment() {
+        let repo = TestRepo::with_initial_commit();
+        repo.repo()
+            .remote("origin", "https://github.com/acme/widget.git")
+            .expect("create origin remote");
+
+        let mut profile = UnifiedProfile::new(
+            "Acme".to_string(),
+            "Acme Dev".to_string(),
+            "dev@acme.example".to_string(),
+        );
+        profile.url_patterns = vec!["https://github.com/acme/*".to_string()];
+        profile.signing_key = Some("ssh-ed25519 AAAAC3Nz".to_string());
+        let profile_id = profile.id.clone();
+
+        let mut config = UnifiedProfilesConfig::default();
+        config.save_profile(profile);
+
+        let synced =
+            sync_matched_profile_git_config_with_config(repo.path.as_path(), &config, None)
+                .expect("sync should succeed");
+        assert_eq!(synced.map(|p| p.id), Some(profile_id));
+        assert!(
+            config.repository_assignments.is_empty(),
+            "url_patterns match must not mutate repository_assignments"
+        );
+        assert_eq!(
+            run_git_config(
+                Some(repo.path.as_path()),
+                &["--local", "--get", "user.name"]
+            )
+            .unwrap(),
+            "Acme Dev"
+        );
+        assert_eq!(
+            run_git_config(
+                Some(repo.path.as_path()),
+                &["--local", "--get", "user.email"]
+            )
+            .unwrap(),
+            "dev@acme.example"
+        );
+        assert_eq!(
+            run_git_config(
+                Some(repo.path.as_path()),
+                &["--local", "--get", "user.signingkey"]
+            )
+            .unwrap(),
+            "ssh-ed25519 AAAAC3Nz"
+        );
+        assert_eq!(
+            run_git_config(
+                Some(repo.path.as_path()),
+                &["--local", "--get", "gpg.format"]
+            )
+            .unwrap(),
+            "ssh"
+        );
+        assert_eq!(
+            run_git_config(
+                Some(repo.path.as_path()),
+                &["--local", "--get", "commit.gpgsign"]
+            )
+            .unwrap(),
+            "true"
+        );
+    }
+
+    #[test]
+    fn test_sync_profile_git_config_is_idempotent() {
+        let repo = TestRepo::with_initial_commit();
+        let profile = UnifiedProfile::new(
+            "Work".to_string(),
+            "Alice Work".to_string(),
+            "alice@work.example".to_string(),
+        );
+
+        assert!(sync_profile_git_config_if_needed(repo.path.as_path(), &profile).unwrap());
+        assert!(!sync_profile_git_config_if_needed(repo.path.as_path(), &profile).unwrap());
+
+        let blank_identity =
+            UnifiedProfile::new("Blank".to_string(), "   ".to_string(), "".to_string());
+        assert!(sync_profile_git_config_if_needed(repo.path.as_path(), &blank_identity).unwrap());
+        assert!(!sync_profile_git_config_if_needed(repo.path.as_path(), &blank_identity).unwrap());
+    }
+
+    #[test]
+    fn test_sync_profile_git_config_overwrites_divergent_local_identity() {
+        let repo = TestRepo::with_initial_commit();
+        let profile = UnifiedProfile::new(
+            "Work".to_string(),
+            "Alice Work".to_string(),
+            "alice@work.example".to_string(),
+        );
+
+        assert!(sync_profile_git_config_if_needed(repo.path.as_path(), &profile).unwrap());
+
+        run_git_config(
+            Some(repo.path.as_path()),
+            &["--local", "user.name", "Divergent Name"],
+        )
+        .unwrap();
+        run_git_config(
+            Some(repo.path.as_path()),
+            &["--local", "user.email", "divergent@example.com"],
+        )
+        .unwrap();
+
+        assert!(sync_profile_git_config_if_needed(repo.path.as_path(), &profile).unwrap());
+        assert_eq!(
+            run_git_config(
+                Some(repo.path.as_path()),
+                &["--local", "--get", "user.name"]
+            )
+            .unwrap(),
+            "Alice Work"
+        );
+        assert_eq!(
+            run_git_config(
+                Some(repo.path.as_path()),
+                &["--local", "--get", "user.email"]
+            )
+            .unwrap(),
+            "alice@work.example"
+        );
+    }
+
+    #[test]
+    fn test_sync_profile_git_config_syncs_and_clears_signing_key() {
+        let repo = TestRepo::with_initial_commit();
+        let mut profile = UnifiedProfile::new(
+            "Work".to_string(),
+            "Alice Work".to_string(),
+            "alice@work.example".to_string(),
+        );
+        profile.signing_key = Some("ssh-ed25519 AAAAC3Nz".to_string());
+
+        assert!(sync_profile_git_config_if_needed(repo.path.as_path(), &profile).unwrap());
+        assert_eq!(
+            run_git_config(
+                Some(repo.path.as_path()),
+                &["--local", "--get", "user.signingkey"]
+            )
+            .unwrap(),
+            "ssh-ed25519 AAAAC3Nz"
+        );
+        assert_eq!(
+            run_git_config(
+                Some(repo.path.as_path()),
+                &["--local", "--get", "gpg.format"]
+            )
+            .unwrap(),
+            "ssh"
+        );
+        assert_eq!(
+            run_git_config(
+                Some(repo.path.as_path()),
+                &["--local", "--get", "commit.gpgsign"]
+            )
+            .unwrap(),
+            "true"
+        );
+
+        profile.signing_key = None;
+        assert!(sync_profile_git_config_if_needed(repo.path.as_path(), &profile).unwrap());
+        assert!(run_git_config(
+            Some(repo.path.as_path()),
+            &["--local", "--get", "user.signingkey"]
+        )
+        .unwrap()
+        .is_empty());
+        assert!(run_git_config(
+            Some(repo.path.as_path()),
+            &["--local", "--get", "gpg.format"]
+        )
+        .unwrap()
+        .is_empty());
+        assert_eq!(
+            run_git_config(
+                Some(repo.path.as_path()),
+                &["--local", "--get", "commit.gpgsign"]
+            )
+            .unwrap(),
+            "false"
+        );
+        assert!(!sync_profile_git_config_if_needed(repo.path.as_path(), &profile).unwrap());
     }
 }

@@ -2929,4 +2929,207 @@ mod tests {
         assert!(result.success);
         assert_eq!(history(&repo), vec!["reworded head"]);
     }
+
+    fn write_assigned_profile_config(
+        config_path: &std::path::Path,
+        repo_path: String,
+        name: &str,
+        email: &str,
+    ) {
+        let profile = crate::models::UnifiedProfile::new(
+            "Work".to_string(),
+            name.to_string(),
+            email.to_string(),
+        );
+        let profile_id = profile.id.clone();
+        let mut config = crate::models::UnifiedProfilesConfig::default();
+        config.save_profile(profile);
+        config.assign_profile(repo_path, profile_id);
+        let json = serde_json::to_string_pretty(&config).expect("serialize unified profiles");
+        std::fs::write(config_path, json).expect("write unified profiles config");
+    }
+
+    #[tokio::test]
+    async fn test_create_commit_git2_syncs_profile_author_over_divergent_git_config() {
+        let config_dir = tempfile::tempdir().expect("create config temp dir");
+        let config_path = config_dir.path().join("unified_profiles.json");
+        let repo = TestRepo::with_initial_commit();
+        let _guard =
+            crate::commands::unified_profiles::override_unified_profiles_path_for_repo_for_test(
+                repo.path.as_path(),
+                config_path.clone(),
+            );
+
+        write_assigned_profile_config(
+            &config_path,
+            repo.path_str(),
+            "Profile Author",
+            "profile@example.com",
+        );
+
+        repo.create_file("git2.txt", "content\n");
+        repo.stage_file("git2.txt");
+
+        let created = create_commit(
+            repo.path_str(),
+            "git2 commit with synced profile".to_string(),
+            None,
+            Some(false),
+            None,
+            None,
+            None,
+        )
+        .await
+        .expect("git2 create_commit should succeed");
+
+        let git_repo = repo.repo();
+        let commit = git_repo
+            .find_commit(git2::Oid::from_str(&created.oid).expect("valid oid"))
+            .expect("commit should exist");
+        assert_eq!(commit.author().name().unwrap(), "Profile Author");
+        assert_eq!(commit.author().email().unwrap(), "profile@example.com");
+        assert_eq!(commit.committer().name().unwrap(), "Profile Author");
+        assert_eq!(commit.committer().email().unwrap(), "profile@example.com");
+    }
+
+    #[tokio::test]
+    async fn test_create_commit_cli_allow_empty_syncs_profile_author_over_divergent_git_config() {
+        let config_dir = tempfile::tempdir().expect("create config temp dir");
+        let config_path = config_dir.path().join("unified_profiles.json");
+        let repo = TestRepo::with_initial_commit();
+        let _guard =
+            crate::commands::unified_profiles::override_unified_profiles_path_for_repo_for_test(
+                repo.path.as_path(),
+                config_path.clone(),
+            );
+
+        write_assigned_profile_config(
+            &config_path,
+            repo.path_str(),
+            "CLI Profile Author",
+            "cli-profile@example.com",
+        );
+
+        let created = create_commit(
+            repo.path_str(),
+            "cli allow-empty commit with synced profile".to_string(),
+            None,
+            Some(false),
+            Some(true),
+            None,
+            None,
+        )
+        .await
+        .expect("CLI allow_empty create_commit should succeed");
+
+        let git_repo = repo.repo();
+        let commit = git_repo
+            .find_commit(git2::Oid::from_str(&created.oid).expect("valid oid"))
+            .expect("commit should exist");
+        assert_eq!(commit.author().name().unwrap(), "CLI Profile Author");
+        assert_eq!(commit.author().email().unwrap(), "cli-profile@example.com");
+        assert_eq!(commit.committer().name().unwrap(), "CLI Profile Author");
+        assert_eq!(
+            commit.committer().email().unwrap(),
+            "cli-profile@example.com"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_create_commit_amend_preserves_original_author() {
+        let config_dir = tempfile::tempdir().expect("create config temp dir");
+        let config_path = config_dir.path().join("unified_profiles.json");
+        let repo = TestRepo::with_initial_commit();
+        let _guard =
+            crate::commands::unified_profiles::override_unified_profiles_path_for_repo_for_test(
+                repo.path.as_path(),
+                config_path.clone(),
+            );
+
+        let original_author_name = repo
+            .repo()
+            .find_commit(repo.head_oid())
+            .unwrap()
+            .author()
+            .name()
+            .unwrap()
+            .to_string();
+        let original_author_email = repo
+            .repo()
+            .find_commit(repo.head_oid())
+            .unwrap()
+            .author()
+            .email()
+            .unwrap()
+            .to_string();
+
+        write_assigned_profile_config(
+            &config_path,
+            repo.path_str(),
+            "Different Profile",
+            "different@example.com",
+        );
+
+        let amended = create_commit(
+            repo.path_str(),
+            "amended message".to_string(),
+            Some(true),
+            Some(false),
+            None,
+            None,
+            None,
+        )
+        .await
+        .expect("amend create_commit should succeed");
+
+        let git_repo = repo.repo();
+        let commit = git_repo
+            .find_commit(git2::Oid::from_str(&amended.oid).expect("valid oid"))
+            .expect("commit should exist");
+        assert_eq!(
+            commit.author().name().unwrap(),
+            original_author_name.as_str()
+        );
+        assert_eq!(
+            commit.author().email().unwrap(),
+            original_author_email.as_str()
+        );
+        assert_eq!(commit.committer().name().unwrap(), "Different Profile");
+        assert_eq!(commit.committer().email().unwrap(), "different@example.com");
+    }
+
+    #[tokio::test]
+    async fn test_create_commit_aborts_on_invalid_unified_profiles_json() {
+        let config_dir = tempfile::tempdir().expect("create config temp dir");
+        let config_path = config_dir.path().join("unified_profiles.json");
+        std::fs::write(&config_path, "{ invalid json").expect("write invalid config");
+        let repo = TestRepo::with_initial_commit();
+        let _guard =
+            crate::commands::unified_profiles::override_unified_profiles_path_for_repo_for_test(
+                repo.path.as_path(),
+                config_path,
+            );
+
+        let head_before = repo.head_oid();
+        repo.create_file("abort.txt", "should not commit\n");
+        repo.stage_file("abort.txt");
+
+        let err = create_commit(
+            repo.path_str(),
+            "should abort".to_string(),
+            None,
+            Some(false),
+            None,
+            None,
+            None,
+        )
+        .await
+        .expect_err("create_commit must fail on corrupt unified_profiles.json");
+        assert!(
+            err.to_string().contains("Failed to parse unified profiles"),
+            "unexpected error: {}",
+            err
+        );
+        assert_eq!(repo.head_oid(), head_before);
+    }
 }
