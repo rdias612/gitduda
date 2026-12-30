@@ -29,6 +29,7 @@ call site is here, and nothing else in `src/` has one.
 - `src/components/panels/gn-file-history.ts` — the close button's accessible label.
 - `src/components/panels/gn-merge-editor.ts` — the three-way merge editor: the ours/base/theirs pane labels (per operation, since a rebase swaps the sides), per-block and whole-file actions, the binary, symbolic-link and submodule choosers, the overwrite and conflict-marker confirmations, load-failure states, and the failure reasons it reports back to the conflict-resolution dialog.
 - `src/components/dialogs/gn-modal.ts` — modal back and close accessible labels.
+- `src/components/dialogs/gn-merge-confirm-dialog.ts` — merge and squash merge confirmation dialog title, branch flow labels, checkout and squash notices, loading state, and action buttons.
 - `src/components/dialogs/gn-rebase-confirm-dialog.ts` — rebase confirmation preview, conflict warnings, file change summaries, and confirmation controls.
 - `src/components/dialogs/gn-repo-auth-dialog.ts` — repository authentication and SSH inspector, controls, conversion previews, status messages, and accessible labels.
 - `src/components/dialogs/gn-settings-dialog.ts` — everything the dialog
@@ -61,6 +62,7 @@ call site is here, and nothing else in `src/` has one.
 - `src/utils/remote-availability.ts` — the tooltip for operations without a configured remote.
 - `src/utils/repo-auth-utils.ts` — repository authentication badges and inherited credential origin descriptions.
 - `src/utils/format.ts` — relative timestamps.
+- `src/utils/merge-preview.ts` — shared merge and squash merge preview outcome summaries, conflict file overflow text, and warnings.
 - `src/utils/avatar-policy.ts` — why the avatar setting is unavailable when a
   security setting has turned it off.
 

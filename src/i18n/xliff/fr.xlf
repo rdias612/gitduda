@@ -5112,6 +5112,98 @@ Cette action est irréversible.</target>
   <source>No</source>
   <target>Non</target>
 </trans-unit>
+<trans-unit id="s47c0c6fefa9b67c3">
+  <source>Loading merge preview...</source>
+  <target>Chargement de l'aperçu de la fusion...</target>
+</trans-unit>
+<trans-unit id="sa550765cb225e825">
+  <source>Merge Branch</source>
+  <target>Fusionner la branche</target>
+</trans-unit>
+<trans-unit id="sf7afdb3055d807e0">
+  <source>Squash Merge</source>
+  <target>Fusionner en squash</target>
+</trans-unit>
+<trans-unit id="s0e0a962e81f739c7">
+  <source>Merge</source>
+  <target>Fusionner</target>
+</trans-unit>
+<trans-unit id="sb76fc296c7ed5a40">
+  <source>Squash merge</source>
+  <target>Fusionner en squash</target>
+</trans-unit>
+<trans-unit id="sf5a6c8c57a9061a3">
+  <source>into</source>
+  <target>dans</target>
+</trans-unit>
+<trans-unit id="s3903f1c7cb772ed3">
+  <source>"<x id="0" equiv-text="${targetLabel}"/>" will be checked out before merging.</source>
+  <target>« <x id="0" equiv-text="${targetLabel}"/> » sera extraite avant la fusion.</target>
+</trans-unit>
+<trans-unit id="s87276f1530bd1f3a">
+  <source>Changes will be consolidated and staged for a manual commit.</source>
+  <target>Les modifications seront consolidées et indexées pour un commit manuel.</target>
+</trans-unit>
+<trans-unit id="sfdabd8ba5bfe6921">
+  <source>Already up to date — this squash merge would do nothing.</source>
+  <target>Déjà à jour — cette fusion en squash n'aurait aucun effet.</target>
+</trans-unit>
+<trans-unit id="s252de289acd0e2e6">
+  <source>Already up to date — this merge would do nothing.</source>
+  <target>Déjà à jour — cette fusion n'aurait aucun effet.</target>
+</trans-unit>
+<trans-unit id="s3d27935603ba0935">
+  <source>Changes will be squashed and staged for a single commit — no conflicts predicted.</source>
+  <target>Les modifications seront regroupées et indexées pour un seul commit — aucun conflit prévu.</target>
+</trans-unit>
+<trans-unit id="s2343ac7dad6f40af">
+  <source>This will fast-forward — no merge commit, no conflicts.</source>
+  <target>Avance rapide (fast-forward) — aucun commit de fusion, aucun conflit.</target>
+</trans-unit>
+<trans-unit id="s4017f164a68aa2cf">
+  <source>Cannot squash merge into a branch with no commits yet.</source>
+  <target>Impossible de fusionner en squash dans une branche sans commit.</target>
+</trans-unit>
+<trans-unit id="s635f0d37b3e21eb3">
+  <source>The branch being merged into has no commits yet — it will be set to "<x id="0" equiv-text="${sourceLabel}"/>".</source>
+  <target>La branche cible n'a pas encore de commit — elle sera positionnée sur « <x id="0" equiv-text="${sourceLabel}"/> ».</target>
+</trans-unit>
+<trans-unit id="sb749f7caa125ba15">
+  <source>Changes will be squashed and staged for a single commit. No conflicts predicted.</source>
+  <target>Les modifications seront regroupées et indexées pour un seul commit. Aucun conflit prévu.</target>
+</trans-unit>
+<trans-unit id="s345dc5ddf724c051">
+  <source>This will create a merge commit. No conflicts predicted.</source>
+  <target>Cela créera un commit de fusion. Aucun conflit prévu.</target>
+</trans-unit>
+<trans-unit id="s91758885d3dde38b">
+  <source>1 file would conflict:</source>
+  <target>1 fichier entrerait en conflit :</target>
+</trans-unit>
+<trans-unit id="se6a5fff5c5fae7b3">
+  <source><x id="0" equiv-text="${preview.conflictCount}"/> files would conflict:</source>
+  <target><x id="0" equiv-text="${preview.conflictCount}"/> fichiers entreraient en conflit :</target>
+</trans-unit>
+<trans-unit id="s56e9b95b500310a9">
+  <source>…and <x id="0" equiv-text="${remainingCount}"/> more</source>
+  <target>…et <x id="0" equiv-text="${remainingCount}"/> de plus</target>
+</trans-unit>
+<trans-unit id="sddce671c93b55ace">
+  <source>You can still squash merge and resolve the conflicts.</source>
+  <target>Vous pouvez quand même fusionner en squash et résoudre les conflits.</target>
+</trans-unit>
+<trans-unit id="s3e7d60a31ebc0969">
+  <source>You can still merge and resolve the conflicts.</source>
+  <target>Vous pouvez quand même fusionner et résoudre les conflits.</target>
+</trans-unit>
+<trans-unit id="sa7385ae2147786b3">
+  <source>These branches share no common history.</source>
+  <target>Ces branches ne partagent aucun historique commun.</target>
+</trans-unit>
+<trans-unit id="sf97d3d012363dfc1">
+  <source>A <x id="0" equiv-text="${operation}"/> is already in progress — finish or abort it first, or this merge will be refused.</source>
+  <target>Une opération <x id="0" equiv-text="${operation}"/> est déjà en cours — terminez-la ou abandonnez-la d'abord, sinon cette fusion sera refusée.</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

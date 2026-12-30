@@ -1,7 +1,7 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect } from '@open-wc/testing'
 import type { MergePreview } from '../../services/git.service.ts'
-import { formatMergePreview, mergePreviewSummary } from '../merge-preview.ts'
+import { describeMergePreview, formatMergePreview, mergePreviewSummary } from '../merge-preview.ts'
 
 /**
  * Tests for the shared merge-confirm prediction.
@@ -166,6 +166,68 @@ describe('formatMergePreview', () => {
       expect(text).to.contain('src/b.ts')
       expect(text).to.contain('You can still squash merge and resolve the conflicts.')
     })
+  })
+})
+
+describe('describeMergePreview', () => {
+  it('returns info severity and clean flags for fast-forward and normal outcomes', () => {
+    const ff = describeMergePreview(preview({ outcome: 'fastForward' }), 'feature')
+    expect(ff.severity).to.equal('info')
+    expect(ff.hasConflicts).to.be.false
+    expect(ff.shownFiles).to.deep.equal([])
+    expect(ff.remainingCount).to.equal(0)
+    expect(ff.remainingText).to.be.null
+    expect(ff.warnings).to.deep.equal([])
+    expect(ff.outcomeSummary).to.equal('This will fast-forward — no merge commit, no conflicts.')
+
+    const normal = describeMergePreview(preview({ outcome: 'normal' }), 'feature')
+    expect(normal.severity).to.equal('info')
+    expect(normal.hasConflicts).to.be.false
+    expect(normal.outcomeSummary).to.equal('This will create a merge commit. No conflicts predicted.')
+  })
+
+  it('returns warning severity for unborn squash merge', () => {
+    const desc = describeMergePreview(preview({ outcome: 'unborn' }), 'feature', { squash: true })
+    expect(desc.severity).to.equal('warning')
+    expect(desc.hasConflicts).to.be.false
+    expect(desc.outcomeSummary).to.equal('Cannot squash merge into a branch with no commits yet.')
+  })
+
+  it('caps shownFiles at 8 and derives remainingCount from conflictCount', () => {
+    const files = Array.from({ length: 12 }, (_, i) => `src/file${i}.ts`)
+    const desc = describeMergePreview(preview({ outcome: 'normal', conflictCount: 20, conflictingFiles: files }), 'feature')
+    expect(desc.severity).to.equal('error')
+    expect(desc.hasConflicts).to.be.true
+    expect(desc.conflictCount).to.equal(20)
+    expect(desc.shownFiles).to.have.lengthOf(8)
+    expect(desc.shownFiles[7]).to.equal('src/file7.ts')
+    expect(desc.remainingCount).to.equal(12)
+    expect(desc.remainingText).to.equal('…and 12 more')
+    expect(desc.conflictActionHint).to.equal('You can still merge and resolve the conflicts.')
+  })
+
+  it('marks warnings with warning severity when there are no conflicts', () => {
+    const desc = describeMergePreview(
+      preview({
+        outcome: 'normal',
+        unrelatedHistories: true,
+        operationInProgress: 'Rebase',
+      }),
+      'feature',
+    )
+    expect(desc.severity).to.equal('warning')
+    expect(desc.hasConflicts).to.be.false
+    expect(desc.warnings).to.have.lengthOf(2)
+    expect(desc.warnings[0]).to.contain('no common history')
+    expect(desc.warnings[1]).to.contain('rebase is already in progress')
+  })
+
+  it('returns empty structure for unknown outcome with no warnings', () => {
+    const unknown = { ...preview(), outcome: 'somethingNew' } as unknown as MergePreview
+    const desc = describeMergePreview(unknown, 'feature')
+    expect(desc.outcomeSummary).to.be.null
+    expect(desc.hasConflicts).to.be.false
+    expect(desc.warnings).to.deep.equal([])
   })
 })
 

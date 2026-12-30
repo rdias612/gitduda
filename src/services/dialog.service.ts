@@ -206,6 +206,30 @@ export async function showCheckoutDirtyDialog(targetBranch: string): Promise<imp
 }
 
 /**
+ * Show a themed merge / squash merge confirmation dialog with live in-memory preview.
+ * Returns true if confirmed, false if cancelled or unavailable.
+ */
+export async function showMergeConfirm(options: import('../components/dialogs/gn-merge-confirm-dialog.ts').MergeConfirmOptions): Promise<boolean> {
+  try {
+    // Lazy-import to avoid circular dependencies; side-effect import registers the element
+    await import('../components/dialogs/gn-merge-confirm-dialog.ts')
+
+    type MergeConfirmDialog = import('../components/dialogs/gn-merge-confirm-dialog.ts').GnMergeConfirmDialog
+
+    let dialog = document.querySelector<MergeConfirmDialog>('gn-merge-confirm-dialog')
+    if (!dialog) {
+      dialog = document.createElement('gn-merge-confirm-dialog') as MergeConfirmDialog
+      document.body.appendChild(dialog)
+      await dialog.updateComplete
+    }
+
+    return await dialog.open(options)
+  } catch {
+    return false
+  }
+}
+
+/**
  * Resolve auto-stash options for a manual branch checkout.
  * - 'bring': stash and re-apply changes on the target branch
  * - 'stash': stash changes and leave them in the stash list
