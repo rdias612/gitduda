@@ -1,0 +1,1064 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Gitduda Privacy Policy: local-first storage, zero telemetry, OS keyring protection, external forge and AI recipients, retention/deletion controls, Offline Mode boundaries, and security limitations." data-pt-attribute="content" data-pt="Política de Privacidade do Gitduda: armazenamento local-first, zero telemetria, proteção via keyring do SO, destinatários externos de forges e IA, controles de retenção e exclusão, limites do Offline Mode e limitações de segurança.">
+  <meta name="theme-color" content="#0f1117">
+  <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-64.png">
+  <link rel="apple-touch-icon" href="assets/icon-256.png">
+  <link rel="canonical" href="https://gitduda.dev.br/privacy">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="en_US" data-pt-attribute="content" data-pt="pt_BR">
+  <meta property="og:title" content="Privacy Policy — Gitduda" data-pt-attribute="content" data-pt="Política de Privacidade — Gitduda">
+  <meta property="og:description" content="How Gitduda handles local data, credentials, SSH keys, forge and AI integrations, retention, deletion, Offline Mode, and security limitations." data-pt-attribute="content" data-pt="Como o Gitduda lida com dados locais, credenciais, chaves SSH, integrações com forges e IA, retenção, exclusão, Offline Mode e limitações de segurança.">
+  <meta property="og:url" content="https://gitduda.dev.br/privacy">
+  <meta property="og:image" content="https://gitduda.dev.br/assets/main-window.webp">
+  <meta name="twitter:card" content="summary_large_image">
+  <title data-pt="Política de Privacidade — Gitduda">Privacy Policy — Gitduda</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg-page: #0f1117;
+      --bg-surface: #151821;
+      --bg-inset: #0b0d12;
+      --border-hairline: #232734;
+      --border-strong: #343b4f;
+      --text-primary: #edf0f7;
+      --text-secondary: #8e96aa;
+      --text-mono-accent: #9df5ce;
+      --link-accent: #3b82f6;
+      --brand: #2445e7;
+      --brand-hover: #1d39c4;
+      --font-sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+      --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    }
+
+    html.light {
+      color-scheme: light;
+      --bg-page: #f5f5f1;
+      --bg-surface: #ffffff;
+      --bg-inset: #ecece6;
+      --border-hairline: #d9d9d0;
+      --border-strong: #b8b8ad;
+      --text-primary: #14161d;
+      --text-secondary: #555a68;
+      --text-mono-accent: #0c754d;
+      --link-accent: #2445e7;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-padding-top: 4.5rem; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background-color: var(--bg-page);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 0.92rem;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+    ::selection { background: var(--brand); color: #ffffff; }
+    a { color: var(--link-accent); text-decoration: none; text-underline-offset: 0.22em; }
+    a:hover { text-decoration: underline; }
+    :focus-visible { outline: 2px solid var(--link-accent); outline-offset: 3px; }
+    img, svg { display: block; max-width: 100%; }
+    h1, h2, h3, p, ul, ol { margin: 0; }
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.84em;
+      padding: 0.08rem 0.3rem;
+      border: 1px solid var(--border-hairline);
+      border-radius: 0.25rem;
+      background: var(--bg-inset);
+      color: var(--text-mono-accent);
+      overflow-wrap: anywhere;
+    }
+    [hidden] { display: none !important; }
+
+    .wrap {
+      width: 100%;
+      max-width: 60rem;
+      margin-inline: auto;
+      padding-inline: 1rem;
+    }
+
+    .skip {
+      position: fixed;
+      top: 0.6rem;
+      left: 0.75rem;
+      z-index: 100;
+      transform: translateY(-200%);
+      padding: 0.45rem 0.85rem;
+      border: 1px solid var(--border-strong);
+      border-radius: 0.375rem;
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+    .skip:focus { transform: translateY(0); }
+
+    /* Sticky Flat Header */
+    .masthead {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      border-bottom: 1px solid var(--border-hairline);
+      background-color: var(--bg-page);
+    }
+    .masthead-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding-block: 0.625rem;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.625rem;
+      font-size: 0.95rem;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: var(--text-primary);
+    }
+    .brand:hover { text-decoration: none; }
+    .brand img {
+      width: 1.5rem;
+      height: 1.5rem;
+      border-radius: 0.25rem;
+    }
+    .masthead-nav {
+      display: none;
+      align-items: center;
+      gap: 1.5rem;
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+    .masthead-nav a { color: inherit; transition: color 0.15s ease; }
+    .masthead-nav a:hover { color: var(--text-primary); text-decoration: none; }
+    .header-actions {
+      display: flex;
+      flex-shrink: 0;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 2rem;
+      height: 2rem;
+      padding: 0;
+      border: 1px solid var(--border-hairline);
+      border-radius: 0.375rem;
+      background: transparent;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: border-color 0.15s ease, color 0.15s ease;
+    }
+    .icon-btn:hover {
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+      text-decoration: none;
+    }
+    .icon-btn img, .icon-btn svg { width: 1rem; height: 1rem; }
+    .icon-invert { filter: invert(1); }
+    html.light .icon-invert { filter: none; }
+    .icon-sun { display: block; }
+    .icon-moon { display: none; }
+    html.light .icon-sun { display: none; }
+    html.light .icon-moon { display: block; }
+
+    .language-switch {
+      display: inline-flex;
+      gap: 0.125rem;
+      padding: 0.125rem;
+      border: 1px solid var(--border-hairline);
+      border-radius: 0.375rem;
+      background: var(--bg-inset);
+    }
+    .lang-btn {
+      border: 0;
+      border-radius: 0.25rem;
+      padding: 0.125rem 0.5rem;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 0.6875rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .lang-btn:hover { color: var(--text-primary); }
+    .lang-btn[aria-pressed="true"] {
+      background: var(--brand);
+      color: #ffffff;
+    }
+
+    /* Policy Content */
+    .policy-main {
+      padding-top: 2.5rem;
+      padding-bottom: 3.5rem;
+    }
+    .policy-doc {
+      display: flex;
+      flex-direction: column;
+      gap: 2.25rem;
+    }
+    .policy-header {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      padding-bottom: 1.5rem;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .policy-kicker {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+    }
+    .policy-header h1 {
+      font-size: clamp(1.9rem, 3.8vw, 2.5rem);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.15;
+    }
+    .policy-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1.25rem;
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+    }
+    .policy-callout {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      padding: 1rem 1.15rem;
+      border: 1px solid var(--border-strong);
+      border-left: 3px solid var(--brand);
+      border-radius: 0.5rem;
+      background: var(--bg-surface);
+      font-size: 0.88rem;
+    }
+    .policy-callout strong { color: var(--text-primary); }
+    .policy-section {
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
+    }
+    .policy-section h2 {
+      font-size: 1.25rem;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+      padding-bottom: 0.35rem;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .policy-section h3 {
+      font-size: 0.96rem;
+      font-weight: 600;
+      margin-top: 0.35rem;
+      color: var(--text-primary);
+    }
+    .policy-section p, .policy-section li {
+      color: var(--text-primary);
+    }
+    .policy-section ul {
+      padding-left: 1.35rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+    }
+    .policy-callout ul {
+      padding-left: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      border: 1px solid var(--border-hairline);
+      border-radius: 0.5rem;
+      background: var(--bg-surface);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.84rem;
+      line-height: 1.5;
+      text-align: left;
+    }
+    th, td {
+      padding: 0.7rem 0.85rem;
+      vertical-align: top;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    tr:last-child td { border-bottom: 0; }
+    th {
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: var(--bg-inset);
+      white-space: nowrap;
+    }
+    .muted { color: var(--text-secondary); }
+
+    /* Footer */
+    .footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding-block: 1.25rem 2rem;
+      border-top: 1px solid var(--border-hairline);
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+    }
+    .footer a { color: inherit; }
+    .footer-credit a { font-weight: 500; color: var(--text-primary); }
+    .footer-credit a:hover { text-decoration: underline; }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 1.25rem;
+      font-weight: 500;
+    }
+    .footer-links a:hover { color: var(--text-primary); text-decoration: none; }
+
+    @media (min-width: 40rem) {
+      .wrap { padding-inline: 1.5rem; }
+      .masthead-nav { display: flex; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#conteudo" data-i18n="Pular para o conteúdo">Skip to content</a>
+
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a class="brand" href="./">
+        <img src="assets/icon-256.png" width="24" height="24" alt="">
+        <span>Gitduda</span>
+      </a>
+
+      <nav class="masthead-nav" aria-label="Main navigation" data-pt-attribute="aria-label" data-i18n="Navegação principal">
+        <a href="./" data-i18n="Início">Home</a>
+        <a href="./#showcase" data-i18n="Vitrine">Showcase</a>
+        <a href="./#download" data-i18n="Instalar">Install</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="icon-btn" href="https://github.com/rdias612/gitduda" target="_blank" rel="noopener" aria-label="Gitduda repository on GitHub" data-pt-attribute="aria-label" data-i18n="Repositório do Gitduda no GitHub">
+          <img src="assets/github-invertocat.svg" width="16" height="16" alt="" class="icon-invert">
+        </a>
+
+        <button id="themeToggle" type="button" class="icon-btn" aria-pressed="false" aria-label="Toggle theme" data-pt-attribute="aria-label" data-i18n="Alternar tema">
+          <svg class="icon-sun" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z"/>
+          </svg>
+          <svg class="icon-moon" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.72 9.72 0 0 1 18 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 0 0 3 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 0 0 9.002-5.998Z"/>
+          </svg>
+        </button>
+
+        <div class="language-switch" role="group" aria-label="Site language" data-pt-attribute="aria-label" data-i18n="Idioma do site" hidden>
+          <button type="button" class="lang-btn" data-language="pt-BR" lang="pt-BR" aria-label="PT — Português" aria-pressed="false">PT</button>
+          <button type="button" class="lang-btn" data-language="en" lang="en" aria-label="EN — English" aria-pressed="true">EN</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="conteudo" tabindex="-1" class="wrap policy-main">
+    <!-- English (default, visible without JS) -->
+    <article class="policy-doc" lang="en" data-lang="en">
+      <header class="policy-header">
+        <p class="policy-kicker">Gitduda · Privacy Policy</p>
+        <h1>Privacy Policy</h1>
+        <div class="policy-meta">
+          <span><strong>Effective date:</strong> January 1, 2027</span>
+          <span><strong>Last updated:</strong> January 1, 2027</span>
+          <span><strong>License:</strong> MIT</span>
+          <span><strong>Source:</strong> <a href="https://github.com/rdias612/gitduda/blob/main/PRIVACY.md" target="_blank" rel="noopener">PRIVACY.md</a></span>
+        </div>
+        <p>This Privacy Policy describes how <strong>Gitduda</strong> accesses, stores, processes, protects, transmits, and deletes personal and sensitive data. It applies to the Gitduda desktop application (Windows, Linux, and source builds on macOS) and the companion <code>@gitduda/mcp-server</code> bridge.</p>
+      </header>
+
+      <aside class="policy-callout" aria-label="Version note">
+        <strong>Version note (<code>v1.1.0</code> vs. subsequent builds)</strong>
+        <p>This policy reflects the current <code>main</code> branch (<code>v1.7.0+</code>). If you are running <strong><code>v1.1.0</code></strong> (originally submitted in <a href="https://github.com/microsoft/winget-pkgs/pull/493250" target="_blank" rel="noopener">microsoft/winget-pkgs#493250</a>), four hardening improvements were added after <code>v1.1.0</code>:</p>
+        <ul>
+          <li><a href="https://github.com/rdias612/gitduda/issues/133" target="_blank" rel="noopener">#133</a> — Jira API tokens moved from plaintext <code>&lt;commondir&gt;/gitduda/jira.json</code> to the OS keyring (<code>gitduda-integrations</code>), with <code>0600</code> permissions on <code>jira.json</code> metadata (Unix).</li>
+          <li><a href="https://github.com/rdias612/gitduda/issues/134" target="_blank" rel="noopener">#134</a> — Added dedicated commands and UI controls to permanently delete persisted SQLite FTS5 search index files (<code>.db</code>, <code>-wal</code>, <code>-shm</code>) from disk.</li>
+          <li><a href="https://github.com/rdias612/gitduda/issues/135" target="_blank" rel="noopener">#135</a> — Embedded MCP server master token moved to the OS keyring (<code>gitduda-integrations</code>), <code>mcp_config.json</code> hardened to <code>0600</code> (Unix), and <code>~/.gitduda/mcp.json</code> automatically removed when the server stops or is disabled.</li>
+          <li><a href="https://github.com/rdias612/gitduda/issues/136" target="_blank" rel="noopener">#136</a> — SSH key generation moved in-process (<code>ssh-key</code> + <code>zeroize</code>) so passphrases are no longer passed via <code>ssh-keygen -N &lt;passphrase&gt;</code> process arguments (<code>argv</code>), with explicit <code>0700</code> Unix directory permissions and restricted NTFS DACLs on Windows.</li>
+        </ul>
+      </aside>
+
+      <section class="policy-section" id="overview-en">
+        <h2>1. Overview &amp; Zero Telemetry</h2>
+        <p>Gitduda is a <strong>local-first, open-source Git desktop client</strong>.</p>
+        <ul>
+          <li><strong>No developer-operated backend:</strong> Gitduda does not operate any server that receives user accounts, repository contents, prompts, settings, or analytics.</li>
+          <li><strong>Zero telemetry:</strong> Gitduda includes no analytics SDKs, usage tracking, advertising identifiers, or automatic crash reporting.</li>
+          <li><strong>Direct communication only:</strong> Network requests leave your machine only to services you configure or interact with (Git remotes, forges, Jira, AI providers, external MCP servers), optional Gravatar lookups (disabled by default), and GitHub Releases update checks (disabled in Microsoft Store MSIX builds and when blocked by Offline Mode).</li>
+        </ul>
+      </section>
+
+      <section class="policy-section" id="local-data-en">
+        <h2>2. Data Persisted Locally</h2>
+        <p>Gitduda stores configuration, caches, and workspace data locally on your device.</p>
+
+        <h3>User configuration directory (<code>&lt;config_dir&gt;/gitduda/</code>)</h3>
+        <ul>
+          <li><code>unified_profiles.json</code> — Git profiles (name, email, signing key), forge integration account metadata (provider type, instance URL, org/workspace, cached display username/avatar metadata, URL matching patterns), and repository-to-profile mappings. Enforces <code>0600</code> permissions on Unix; relies on user profile ACLs on Windows. Legacy <code>profiles.json</code> and <code>integration_accounts.json</code> files may remain as migration backups until deleted.</li>
+          <li><code>workspaces.json</code> — Saved workspace definitions and repository groupings.</li>
+          <li><code>security_settings.json</code> — Mirror of Offline Mode and Remote Allowlist settings so backend network guards enforce them immediately at startup.</li>
+          <li><code>ai_config.json</code> — Active AI provider, non-secret provider settings (endpoint, model, effort level, context tier, executable path, billing mode), per-task routing, and custom commit prompt. API keys are <strong>not</strong> serialized to this file.</li>
+          <li><code>mcp_config.json</code> — Embedded MCP server settings (<code>enabled</code>, <code>port</code>, <code>allowedOrigins</code>). Written atomically with <code>0600</code> permissions on Unix. The master bearer token is stored in the OS keyring when available and falls back to this file (<code>0600</code> on Unix) only when no OS keyring is available.</li>
+          <li><code>mcp-clients.json</code> — Named MCP client metadata (<code>id</code>, <code>name</code>, <code>createdAt</code>, <code>lastUsedAt</code>) and <strong>SHA-256 hashes</strong> of per-client bearer tokens (never plaintext client tokens).</li>
+          <li><code>mcp-write.json</code> — MCP write-tool toggle and saved per-repository/branch-glob consent policies.</li>
+          <li><code>mcp-external-servers.json</code> — User-configured external MCP servers (name, transport URL/command/args, context tool settings). Bearer tokens are stored in the OS keyring.</li>
+        </ul>
+
+        <h3>User data directory (<code>&lt;data_dir&gt;/gitduda/</code>)</h3>
+        <ul>
+          <li><code>bookmarks.json</code> — Bookmarked repositories and up to 50 recent repository paths.</li>
+          <li><code>search-indexes/&lt;sha256(canonical_repo_path)&gt;.db</code> (plus <code>-wal</code> / <code>-shm</code>) — Persistent SQLite FTS5 full-text search index for commits (up to 100,000 commits per repository). Stores commit OID, summary, body, author name, author email, author date, parent count, and up to 100 changed file paths per commit. Full file contents/blobs are <strong>not</strong> stored.</li>
+        </ul>
+
+        <h3>Temporary local MCP bridge file (<code>~/.gitduda/mcp.json</code>)</h3>
+        <ul>
+          <li>While the embedded MCP server is <strong>enabled</strong>, Gitduda atomically writes <code>{ "url": "http://127.0.0.1:&lt;port&gt;/mcp", "token": "&lt;master_token&gt;" }</code> to <code>~/.gitduda/mcp.json</code> (<code>0600</code> inside a <code>0700</code> directory on Unix; user profile ACLs on Windows) so local stdio bridges (<code>gitduda --mcp-stdio</code> and <code>@gitduda/mcp-server</code>) can authenticate.</li>
+          <li>Automatically removed when the embedded MCP server is stopped or disabled <em>(builds after <code>v1.1.0</code>, #135)</em>.</li>
+        </ul>
+
+        <h3>Per-repository Git directory &amp; refs</h3>
+        <ul>
+          <li><code>&lt;commondir&gt;/gitduda/jira.json</code> — Non-secret Jira settings (<code>baseUrl</code>, <code>email</code>, <code>projectKey</code>), <code>0600</code> on Unix; API token is stored in the OS keyring <em>(builds after <code>v1.1.0</code>, #133)</em>.</li>
+          <li><code>custom_actions.json</code>, <code>branch_rules.json</code>, <code>commit_rules.json</code>, <code>recompose.json</code>, and Gitflow configuration files.</li>
+          <li><code>agent-checkpoint.sh</code> and <code>turn-&lt;sid&gt;</code> state files when agent hooks are installed. Installing Claude Code hooks also updates repo-local <code>.claude/settings.local.json</code> and adds it to <code>.git/info/exclude</code>.</li>
+          <li>Checkpoints under <code>refs/gitduda/checkpoints/&lt;id&gt;</code>, agent attribution notes under <code>refs/notes/gitduda/agents</code>, stack/undo metadata in Git config (<code>branch.&lt;name&gt;.gitduda-parent</code>, <code>gitduda.redotarget</code>, <code>gitduda.redohead</code>, <code>gitduda.redoref</code>), and the standard Git reflog.</li>
+        </ul>
+
+        <h3>WebView storage, window state, in-memory state &amp; logs</h3>
+        <ul>
+          <li><code>localStorage</code> persists UI preferences (Offline Mode, Remote Allowlist, <code>showAvatars</code>, confirmation flags, auto-fetch interval, layout sizes, hidden branches, search presets, recent commands, commit message history, active workspace ID, and keyboard shortcuts). Window geometry is persisted by <code>tauri-plugin-window-state</code>.</li>
+          <li><strong>In-memory only (not written to disk):</strong> AI Privacy &amp; Activity Ledger (last 50 calls, truncated and token-redacted), hook execution logs (last 50 runs, max 16 KiB output each), and the Git HTTPS credential session cache (30-minute TTL).</li>
+          <li><strong>Application logs:</strong> No log files are written to disk. Diagnostic output (<code>tracing</code>) and panic backtraces go to stdout/stderr only. Short-lived temp files (e.g., line-staging patch files, merge temp dirs, atomic config write temp files) are created in the OS temp directory and cleaned up or atomically replaced.</li>
+        </ul>
+      </section>
+
+      <section class="policy-section" id="recipients-en">
+        <h2>3. External Recipients &amp; Purposes</h2>
+        <p>Gitduda transmits data externally only to the services listed below, strictly to perform the requested feature. Each third party governs received data under its own privacy policy.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Recipient</th>
+                <th>Endpoints</th>
+                <th>Purpose</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Git remotes</strong> (user-configured)</td>
+                <td>Any HTTPS, SSH, or Git remote URL</td>
+                <td>Clone, fetch, pull, push, tags, submodules, and LFS via <code>libgit2</code>, <code>git</code>, <code>ssh</code>, or <code>git-lfs</code>.</td>
+              </tr>
+              <tr>
+                <td><strong>GitHub</strong></td>
+                <td><code>api.github.com</code>, <code>github.com/login/*</code> (and enterprise host via <code>gh</code> CLI)</td>
+                <td>OAuth/Device Flow sign-in, PRs, issues, CI status/logs, SSH key registration, and system <code>gh</code> account actions.</td>
+              </tr>
+              <tr>
+                <td><strong>GitLab</strong> (Cloud or self-hosted)</td>
+                <td><code>gitlab.com</code> or configured instance URL</td>
+                <td>OAuth sign-in, merge requests, pipelines, and repository metadata.</td>
+              </tr>
+              <tr>
+                <td><strong>Azure DevOps / Microsoft Entra</strong></td>
+                <td><code>dev.azure.com</code>, <code>vssps.dev.azure.com</code>, <code>app.vssps.visualstudio.com</code>, <code>login.microsoftonline.com</code></td>
+                <td>OAuth sign-in, pull requests, builds, work items, and repository metadata.</td>
+              </tr>
+              <tr>
+                <td><strong>Bitbucket</strong></td>
+                <td><code>api.bitbucket.org/2.0</code>, <code>bitbucket.org/site/oauth2/*</code></td>
+                <td>OAuth sign-in, pull requests, and repository metadata.</td>
+              </tr>
+              <tr>
+                <td><strong>Jira</strong> (user-configured)</td>
+                <td><code>&lt;baseUrl&gt;/rest/api/3/*</code></td>
+                <td>Fetching and transitioning Jira issues linked to the repository.</td>
+              </tr>
+              <tr>
+                <td><strong>OIDC providers</strong> (user-configured)</td>
+                <td>Configured issuer discovery/token URLs</td>
+                <td>Optional OIDC authentication flows.</td>
+              </tr>
+              <tr>
+                <td><strong>AI providers</strong> (local or cloud)</td>
+                <td>Local by default: Ollama (<code>localhost:11434</code>), LM Studio (<code>localhost:1234/v1</code>). Cloud: OpenAI, Anthropic, GitHub Copilot CLI (via ACP / external <code>copilot</code> binary), Google Gemini, DeepSeek, Z.AI. Custom endpoints allowed.</td>
+                <td>Commit messages, PR descriptions, changelogs, diff/branch reviews, conflict explanations/resolutions, commit/hunk splits, branch/stash names, reflog lookups, and CI failure explanations.</td>
+              </tr>
+              <tr>
+                <td><strong>External MCP servers</strong> (user-configured)</td>
+                <td>Configured HTTP URL or stdio command</td>
+                <td>Optional external context for AI prompts (capped at 4,000 characters) when configured.</td>
+              </tr>
+              <tr>
+                <td><strong>Gravatar</strong> <em>(opt-in, OFF by default)</em></td>
+                <td><code>www.gravatar.com/avatar/&lt;md5(email)&gt;</code></td>
+                <td>Commit author avatars when <code>showAvatars</code> is enabled. Sends the MD5 hash of the lowercased email address and your IP address.</td>
+              </tr>
+              <tr>
+                <td><strong>GitHub Releases / API</strong> <em>(non-MSIX updater)</em></td>
+                <td><code>github.com/rdias612/gitduda/releases/latest/download/latest.json</code>, <code>api.github.com/repos/rdias612/gitduda/releases/tags/v*</code> (and referenced issue links)</td>
+                <td>Update check every 24h (30s after launch) and release notes enrichment. Downloads/installs only after explicit user confirmation. Disabled in <code>msix-store</code> builds and blocked by Offline Mode.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted">Shared HTTP clients send <code>User-Agent: Gitduda/1.0</code>, block <code>https</code> → <code>http</code> downgrades, and revalidate every redirect hop against the active network policy.</p>
+      </section>
+
+      <section class="policy-section" id="ai-en">
+        <h2>4. AI Prompts, Context &amp; Results</h2>
+        <p>When you explicitly run an AI command (or call the MCP <code>explain_commit</code> insight tool), Gitduda sends only the context required for that action to your chosen provider. Depending on the feature, this may include staged/unstaged/branch diffs, commit messages and history, conflict file contents, reflog entries, CI failure logs, your custom commit prompt, and optional output from a configured external MCP context tool (up to 4,000 characters).</p>
+        <p><strong>No disk retention:</strong> Gitduda does not persist AI chat history, prompts, or responses to disk. Only the last 50 calls are kept in the in-memory AI Privacy &amp; Activity Ledger (truncated and redacted). With local loopback providers (Ollama, LM Studio), prompt data stays on your machine.</p>
+      </section>
+
+      <section class="policy-section" id="credentials-en">
+        <h2>5. Credential, Token &amp; SSH Key Protection</h2>
+        <ul>
+          <li><strong>OS keyring services:</strong> <code>gitduda-integrations</code> (GitHub, GitLab, Azure DevOps, Bitbucket tokens, OIDC blobs, GitHub App config, external MCP bearer tokens, Jira API tokens after <code>v1.1.0</code>, and the embedded MCP master token after <code>v1.1.0</code>), <code>gitduda-git</code> (Git HTTPS credentials), and <code>gitduda-ai</code> (AI provider API keys).</li>
+          <li><strong>Platform backends:</strong> Windows Credential Manager (<code>windows-native</code>), Linux Secret Service (<code>linux-native-sync-persistent</code> via <code>keyutils</code>), and macOS Keychain via the <code>security</code> CLI (secrets piped via stdin, not <code>argv</code>). Large tokens (such as Entra JWTs) are transparently chunked for Windows size limits.</li>
+          <li><strong>No silent plaintext fallback:</strong> If keyring writes fail, Git/Forge/AI/Jira tokens are never silently written to disk in plaintext (Git HTTPS credentials stay only in the 30-minute session cache; legacy files are preserved rather than wiped).</li>
+          <li><strong>MCP token handling:</strong> Per-client tokens in <code>mcp-clients.json</code> are stored only as SHA-256 hashes. The master token falls back to <code>mcp_config.json</code> (<code>0600</code> on Unix) only when no OS keyring is available. <code>~/.gitduda/mcp.json</code> exists only while the server is enabled (<code>0600</code> inside a <code>0700</code> dir on Unix; user ACLs on Windows) and is removed on stop/disable <em>(#135)</em>.</li>
+          <li><strong>SSH keys:</strong> Only public metadata, fingerprints, and <code>.pub</code> contents are shown in the UI. In builds after <code>v1.1.0</code> (#136), Ed25519, RSA-4096, and ECDSA P-256 keys are generated <strong>in-process</strong> using <code>ssh-key</code> and <code>zeroize::Zeroizing</code> (never passing passphrases via <code>argv</code>), enforcing <code>0700</code> on <code>~/.ssh</code> (Unix) and restricted NTFS DACLs (SYSTEM, Administrators, current user, no inheritance) on Windows.</li>
+          <li><strong>Redaction:</strong> URL userinfo is stripped before logging, and the in-memory AI ledger redacts common API token prefixes (<code>Bearer</code>, <code>sk-</code>, <code>gh[pousr]_</code>, <code>AIza</code>, <code>AKIA</code>).</li>
+        </ul>
+      </section>
+
+      <section class="policy-section" id="retention-en">
+        <h2>6. Logs, Indexes, Checkpoints &amp; Retention / Deletion</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Data Category</th>
+                <th>Storage Location</th>
+                <th>Retention</th>
+                <th>How to Delete</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Application logs</td>
+                <td>stdout/stderr only</td>
+                <td>Process lifetime</td>
+                <td>Close app / discard terminal output</td>
+              </tr>
+              <tr>
+                <td>AI Privacy Ledger</td>
+                <td>In-memory (max 50 entries)</td>
+                <td>Current session</td>
+                <td>Clear in <strong>AI Routing &amp; Ledger</strong> or restart</td>
+              </tr>
+              <tr>
+                <td>Hook execution logs</td>
+                <td>In-memory (max 50 entries)</td>
+                <td>Current session</td>
+                <td>Clear in <strong>Hooks</strong> dialog or restart</td>
+              </tr>
+              <tr>
+                <td>Git HTTPS session cache</td>
+                <td>In-memory</td>
+                <td>30 minutes</td>
+                <td>Remove Git credentials or restart</td>
+              </tr>
+              <tr>
+                <td>SQLite FTS5 search indexes</td>
+                <td><code>&lt;data_dir&gt;/gitduda/search-indexes/&lt;sha256&gt;.db</code></td>
+                <td>Until deleted</td>
+                <td>Delete one or all indexes in <strong>Settings</strong> / Command Palette <em>(#134)</em>, or delete the folder manually</td>
+              </tr>
+              <tr>
+                <td>Checkpoints</td>
+                <td><code>refs/gitduda/checkpoints/&lt;id&gt;</code></td>
+                <td>Until deleted</td>
+                <td>Delete in <strong>Checkpoints</strong> dialog</td>
+              </tr>
+              <tr>
+                <td>Agent attribution notes</td>
+                <td><code>refs/notes/gitduda/agents</code></td>
+                <td>Until deleted</td>
+                <td><code>git update-ref -d refs/notes/gitduda/agents</code></td>
+              </tr>
+              <tr>
+                <td>Claude Code hooks</td>
+                <td><code>&lt;commondir&gt;/gitduda/agent-checkpoint.sh</code>, <code>.claude/settings.local.json</code></td>
+                <td>Until uninstalled</td>
+                <td>Uninstall in <strong>Agent Hooks</strong> dialog</td>
+              </tr>
+              <tr>
+                <td>Profiles, accounts &amp; tokens</td>
+                <td><code>unified_profiles.json</code> + OS keyring</td>
+                <td>Until removed</td>
+                <td>Remove in <strong>Profile Manager</strong></td>
+              </tr>
+              <tr>
+                <td>Jira config &amp; token</td>
+                <td><code>&lt;commondir&gt;/gitduda/jira.json</code> + OS keyring</td>
+                <td>Until deleted</td>
+                <td>Delete in <strong>Jira</strong> dialog</td>
+              </tr>
+              <tr>
+                <td>UI settings &amp; commit history</td>
+                <td>WebView <code>localStorage</code></td>
+                <td>Until reset</td>
+                <td>Reset in <strong>Settings</strong>; clear history in commit panel</td>
+              </tr>
+              <tr>
+                <td>Full removal</td>
+                <td>All paths above + OS keyring</td>
+                <td>Until manually removed</td>
+                <td>Uninstall app and delete <code>&lt;config_dir&gt;/gitduda/</code>, <code>&lt;data_dir&gt;/gitduda/</code>, <code>~/.gitduda/</code>, per-repo <code>&lt;commondir&gt;/gitduda/</code>, and keyring services <code>gitduda-integrations</code>, <code>gitduda-git</code>, <code>gitduda-ai</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="policy-section" id="controls-en">
+        <h2>7. User Controls, Account Removal &amp; Offline Mode</h2>
+        <ul>
+          <li><strong>Account &amp; credential controls:</strong> Disconnect/remove forge accounts, unified profiles, migration backups, Jira configs, GitHub App configs, Git HTTPS credentials (Gitduda keyring and system Git credential helpers), and AI API keys directly in the UI.</li>
+          <li><strong>MCP defaults:</strong> Binds strictly to loopback (<code>127.0.0.1:&lt;port&gt;</code>), requires Bearer authentication, supports revocable per-client tokens and master-token regeneration, and keeps all <strong>16 write tools OFF by default</strong> (requiring explicit consent or saved policy).</li>
+          <li><strong>Offline Mode &amp; Remote Allowlist</strong> (enforced in UI and backend via <code>security_settings.json</code>):
+            <ul>
+              <li><strong>Blocks:</strong> Git remote fetch/pull/push/clone/tags/submodules/auto-fetch, SSH connection probes, credential fills, all forge/Jira/OIDC HTTP calls, OAuth flows, <code>gh</code> CLI remote calls, non-loopback AI requests/probes, external MCP servers (HTTP and stdio), auto-updater checks/downloads, and Gravatar loads.</li>
+              <li><strong>Allows locally:</strong> local filesystem Git remotes and loopback AI endpoints (<code>localhost</code>, <code>127.0.0.1</code>, <code>[::1]</code>).</li>
+              <li><strong>Does NOT block:</strong> the integrated terminal (PTY), custom actions, repository Git hooks, external diff/merge tools, opening URLs in your OS browser, <code>git credential reject</code> (<code>erase_credentials</code>), and outbound calls made internally by the external <code>copilot</code> CLI binary if you manually configure a loopback override endpoint.</li>
+            </ul>
+          </li>
+        </ul>
+      </section>
+
+      <section class="policy-section" id="limitations-en">
+        <h2>8. Security Limitations</h2>
+        <ul>
+          <li><strong>Device &amp; third-party responsibility:</strong> Gitduda cannot protect credentials, keys, or repository data against compromised devices, malware, or security incidents on external services (forges, Jira, AI providers, MCP servers) you choose to connect.</li>
+          <li><strong>Windows file permissions:</strong> On Windows, JSON config files (and <code>~/.gitduda/mcp.json</code> while MCP is enabled) rely on user profile ACLs rather than Unix mode bits.</li>
+          <li><strong>No single &ldquo;delete all data&rdquo; button:</strong> Full cleanup currently requires deleting individual items via the UI or manually removing the directories and OS keyring services listed in Section 6.</li>
+          <li><strong>MCP master-token fallback:</strong> Without an available OS keyring (e.g., Linux without an unlocked Secret Service provider), the embedded MCP master token falls back to <code>mcp_config.json</code> (<code>0600</code> on Unix).</li>
+          <li><strong>SSH probe default:</strong> <code>test_ssh_connection</code> defaults to <code>StrictHostKeyChecking=accept-new</code> unless strict verification is enabled.</li>
+          <li><strong>macOS debug builds:</strong> Source debug builds on macOS pass <code>-A</code> to the <code>security</code> CLI; release builds omit <code>-A</code> for per-app Keychain ACL isolation.</li>
+          <li><strong>In-memory caches:</strong> Git HTTPS credentials stay cached in memory for up to 30 minutes per session; the AI ledger holds up to 50 redacted, truncated entries in memory.</li>
+          <li><strong>No warranty:</strong> Gitduda is provided &ldquo;as is&rdquo; under the <a href="https://github.com/rdias612/gitduda/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>.</li>
+        </ul>
+      </section>
+
+      <section class="policy-section" id="contact-en">
+        <h2>9. Policy Updates &amp; Contact</h2>
+        <p>Updates to this policy are tracked in the Git history of <a href="https://github.com/rdias612/gitduda/blob/main/PRIVACY.md" target="_blank" rel="noopener">PRIVACY.md</a> and published at <a href="https://gitduda.dev.br/privacy">https://gitduda.dev.br/privacy</a>.</p>
+        <p>For privacy questions, security reports, or requests, open an issue at <a href="https://github.com/rdias612/gitduda/issues" target="_blank" rel="noopener">github.com/rdias612/gitduda/issues</a>.</p>
+      </section>
+    </article>
+
+    <!-- Portuguese (Brazil) -->
+    <article class="policy-doc" lang="pt-BR" data-lang="pt-BR" hidden>
+      <header class="policy-header">
+        <p class="policy-kicker">Gitduda · Política de Privacidade</p>
+        <h1>Política de Privacidade</h1>
+        <div class="policy-meta">
+          <span><strong>Vigência:</strong> 1 de janeiro de 2027</span>
+          <span><strong>Última atualização:</strong> 1 de janeiro de 2027</span>
+          <span><strong>Licença:</strong> MIT</span>
+          <span><strong>Fonte (EN):</strong> <a href="https://github.com/rdias612/gitduda/blob/main/PRIVACY.md" target="_blank" rel="noopener">PRIVACY.md</a></span>
+        </div>
+        <p>Esta Política de Privacidade descreve como o <strong>Gitduda</strong> acessa, armazena, processa, protege, transmite e exclui dados pessoais e sensíveis. Ela se aplica ao aplicativo desktop Gitduda (Windows, Linux e builds pelo código-fonte no macOS) e ao bridge <code>@gitduda/mcp-server</code>.</p>
+      </header>
+
+      <aside class="policy-callout" aria-label="Nota de versão">
+        <strong>Nota de versão (<code>v1.1.0</code> vs. builds posteriores)</strong>
+        <p>Esta política reflete a branch <code>main</code> atual (<code>v1.7.0+</code>). Se você utiliza a <strong><code>v1.1.0</code></strong> (versão submetida em <a href="https://github.com/microsoft/winget-pkgs/pull/493250" target="_blank" rel="noopener">microsoft/winget-pkgs#493250</a>), observe quatro melhorias de endurecimento adicionadas após a <code>v1.1.0</code>:</p>
+        <ul>
+          <li><a href="https://github.com/rdias612/gitduda/issues/133" target="_blank" rel="noopener">#133</a> — Tokens de API do Jira movidos de <code>&lt;commondir&gt;/gitduda/jira.json</code> em texto puro para o keyring do SO (<code>gitduda-integrations</code>), com permissão <code>0600</code> nos metadados de <code>jira.json</code> (Unix).</li>
+          <li><a href="https://github.com/rdias612/gitduda/issues/134" target="_blank" rel="noopener">#134</a> — Novos comandos e controles na UI para excluir permanentemente do disco os índices SQLite FTS5 persistidos (<code>.db</code>, <code>-wal</code>, <code>-shm</code>).</li>
+          <li><a href="https://github.com/rdias612/gitduda/issues/135" target="_blank" rel="noopener">#135</a> — Token mestre do servidor MCP embutido movido para o keyring do SO (<code>gitduda-integrations</code>), <code>mcp_config.json</code> endurecido para <code>0600</code> (Unix) e remoção automática de <code>~/.gitduda/mcp.json</code> ao parar ou desabilitar o servidor.</li>
+          <li><a href="https://github.com/rdias612/gitduda/issues/136" target="_blank" rel="noopener">#136</a> — Geração de chaves SSH movida para execução in-process (<code>ssh-key</code> + <code>zeroize</code>), eliminando passphrases em <code>argv</code> do <code>ssh-keygen</code>, com permissão <code>0700</code> no diretório (Unix) e DACLs NTFS restritas no Windows.</li>
+        </ul>
+      </aside>
+
+      <section class="policy-section" id="overview-pt">
+        <h2>1. Visão geral e zero telemetria</h2>
+        <p>O Gitduda é um <strong>cliente Git desktop local-first e de código aberto</strong>.</p>
+        <ul>
+          <li><strong>Sem backend próprio:</strong> o Gitduda não opera nenhum servidor que receba contas, conteúdo de repositórios, prompts, configurações ou métricas.</li>
+          <li><strong>Zero telemetria:</strong> não há SDKs de analytics, rastreamento de uso, identificadores de publicidade nem envio automático de relatórios de falha.</li>
+          <li><strong>Comunicação direta:</strong> requisições saem da sua máquina apenas para serviços configurados ou acionados por você (remotes Git, forges, Jira, provedores de IA, servidores MCP externos), Gravatar opcional (desligado por padrão) e verificação de atualizações no GitHub Releases (desativada em builds MSIX da Microsoft Store e bloqueada pelo Offline Mode).</li>
+        </ul>
+      </section>
+
+      <section class="policy-section" id="local-data-pt">
+        <h2>2. Dados persistidos localmente</h2>
+        <p>O Gitduda armazena configurações, caches e dados de workspace localmente no seu dispositivo.</p>
+
+        <h3>Diretório de configuração do usuário (<code>&lt;config_dir&gt;/gitduda/</code>)</h3>
+        <ul>
+          <li><code>unified_profiles.json</code> — Perfis Git (nome, e-mail, chave de assinatura), metadados de contas de integração (provedor, URL da instância, org/workspace, nome/avatar em cache, padrões de URL) e vínculos repositório-perfil. Aplica <code>0600</code> no Unix; no Windows usa as ACLs do perfil. Arquivos legados <code>profiles.json</code> e <code>integration_accounts.json</code> podem permanecer como backup de migração até serem removidos.</li>
+          <li><code>workspaces.json</code> — Definições de workspaces e agrupamentos de repositórios.</li>
+          <li><code>security_settings.json</code> — Espelho do Offline Mode e da Remote Allowlist para aplicação imediata pelo backend já na inicialização.</li>
+          <li><code>ai_config.json</code> — Provedor de IA ativo, ajustes não secretos (endpoint, modelo, esforço, contexto, executável, modo de cobrança), roteamento por tarefa e prompt customizado. Chaves de API <strong>não</strong> são gravadas neste arquivo.</li>
+          <li><code>mcp_config.json</code> — Configurações do servidor MCP embutido (<code>enabled</code>, <code>port</code>, <code>allowedOrigins</code>). Gravado atomicamente com <code>0600</code> no Unix. O token mestre fica no keyring do SO quando disponível e só cai neste arquivo (<code>0600</code> no Unix) se nenhum keyring estiver disponível.</li>
+          <li><code>mcp-clients.json</code> — Metadados de clientes MCP nomeados e apenas <strong>hashes SHA-256</strong> dos tokens por cliente (nunca tokens em texto puro).</li>
+          <li><code>mcp-write.json</code> — Chave das ferramentas de escrita do MCP e políticas salvas de consentimento por repositório/branch.</li>
+          <li><code>mcp-external-servers.json</code> — Servidores MCP externos configurados pelo usuário. Bearer tokens ficam no keyring do SO.</li>
+        </ul>
+
+        <h3>Diretório de dados do usuário (<code>&lt;data_dir&gt;/gitduda/</code>)</h3>
+        <ul>
+          <li><code>bookmarks.json</code> — Repositórios favoritos e até 50 repositórios recentes.</li>
+          <li><code>search-indexes/&lt;sha256(canonical_repo_path)&gt;.db</code> (e <code>-wal</code> / <code>-shm</code>) — Índice SQLite FTS5 persistente de commits (até 100.000 commits por repositório). Armazena OID, título, corpo, nome e e-mail do autor, data, número de pais e até 100 caminhos de arquivos alterados por commit. Conteúdo completo de arquivos/blobs <strong>não</strong> é armazenado.</li>
+        </ul>
+
+        <h3>Arquivo temporário do bridge MCP local (<code>~/.gitduda/mcp.json</code>)</h3>
+        <ul>
+          <li>Enquanto o servidor MCP embutido está <strong>ativo</strong>, o Gitduda grava atomicamente <code>{ "url": "http://127.0.0.1:&lt;port&gt;/mcp", "token": "&lt;master_token&gt;" }</code> em <code>~/.gitduda/mcp.json</code> (<code>0600</code> em diretório <code>0700</code> no Unix; ACLs do perfil no Windows) para autenticação dos bridges stdio (<code>gitduda --mcp-stdio</code> e <code>@gitduda/mcp-server</code>).</li>
+          <li>Removido automaticamente ao parar ou desabilitar o servidor <em>(builds após <code>v1.1.0</code>, #135)</em>.</li>
+        </ul>
+
+        <h3>Diretório Git por repositório e refs</h3>
+        <ul>
+          <li><code>&lt;commondir&gt;/gitduda/jira.json</code> — Ajustes não secretos do Jira (<code>baseUrl</code>, <code>email</code>, <code>projectKey</code>), <code>0600</code> no Unix; o token de API fica no keyring do SO <em>(builds após <code>v1.1.0</code>, #133)</em>.</li>
+          <li><code>custom_actions.json</code>, <code>branch_rules.json</code>, <code>commit_rules.json</code>, <code>recompose.json</code> e arquivos de configuração do Gitflow.</li>
+          <li><code>agent-checkpoint.sh</code> e arquivos <code>turn-&lt;sid&gt;</code> quando hooks de agente estão instalados. Hooks do Claude Code também atualizam <code>.claude/settings.local.json</code> e o adicionam ao <code>.git/info/exclude</code>.</li>
+          <li>Checkpoints em <code>refs/gitduda/checkpoints/&lt;id&gt;</code>, notas de atribuição em <code>refs/notes/gitduda/agents</code>, metadados de stack/undo em config Git e o reflog padrão.</li>
+        </ul>
+
+        <h3>WebView, estado da janela, memória e logs</h3>
+        <ul>
+          <li><code>localStorage</code> guarda preferências de UI (Offline Mode, Remote Allowlist, <code>showAvatars</code>, confirmações, auto-fetch, layout, branches ocultas, presets de busca, comandos recentes, histórico de mensagens de commit, workspace ativo e atalhos). Dimensões da janela ficam em <code>tauri-plugin-window-state</code>.</li>
+          <li><strong>Somente em memória (não gravado em disco):</strong> AI Privacy &amp; Activity Ledger (últimas 50 chamadas, truncadas e com tokens redigidos), logs de execução de hooks (últimas 50 execuções, máx. 16 KiB cada) e cache de credenciais HTTPS do Git (TTL de 30 minutos).</li>
+          <li><strong>Logs da aplicação:</strong> nenhum arquivo de log é gravado em disco. Saída diagnóstica (<code>tracing</code>) e backtraces de panic vão apenas para stdout/stderr. Arquivos temporários curtos (patches de stage por linha, diretórios de merge e escritas atômicas) usam a pasta temporária do SO.</li>
+        </ul>
+      </section>
+
+      <section class="policy-section" id="recipients-pt">
+        <h2>3. Destinatários externos e finalidades</h2>
+        <p>O Gitduda envia dados externamente apenas para os serviços abaixo, exclusivamente para executar a funcionalidade solicitada. Cada terceiro rege os dados sob sua própria política de privacidade.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Destinatário</th>
+                <th>Endpoints</th>
+                <th>Finalidade</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Remotes Git</strong> (configurados por você)</td>
+                <td>Qualquer URL HTTPS, SSH ou Git</td>
+                <td>Clone, fetch, pull, push, tags, submódulos e LFS via <code>libgit2</code>, <code>git</code>, <code>ssh</code> ou <code>git-lfs</code>.</td>
+              </tr>
+              <tr>
+                <td><strong>GitHub</strong></td>
+                <td><code>api.github.com</code>, <code>github.com/login/*</code> (e host enterprise via <code>gh</code>)</td>
+                <td>Login OAuth/Device Flow, PRs, issues, status/logs de CI, cadastro de chaves SSH e contas do <code>gh</code>.</td>
+              </tr>
+              <tr>
+                <td><strong>GitLab</strong> (Cloud ou self-hosted)</td>
+                <td><code>gitlab.com</code> ou instância configurada</td>
+                <td>Login OAuth, merge requests, pipelines e metadados.</td>
+              </tr>
+              <tr>
+                <td><strong>Azure DevOps / Microsoft Entra</strong></td>
+                <td><code>dev.azure.com</code>, <code>vssps.dev.azure.com</code>, <code>app.vssps.visualstudio.com</code>, <code>login.microsoftonline.com</code></td>
+                <td>Login OAuth, pull requests, builds, work items e metadados.</td>
+              </tr>
+              <tr>
+                <td><strong>Bitbucket</strong></td>
+                <td><code>api.bitbucket.org/2.0</code>, <code>bitbucket.org/site/oauth2/*</code></td>
+                <td>Login OAuth, pull requests e metadados.</td>
+              </tr>
+              <tr>
+                <td><strong>Jira</strong> (configurado por você)</td>
+                <td><code>&lt;baseUrl&gt;/rest/api/3/*</code></td>
+                <td>Consulta e transição de issues do Jira ligadas ao repositório.</td>
+              </tr>
+              <tr>
+                <td><strong>Provedores OIDC</strong></td>
+                <td>URLs de discovery/token configuradas</td>
+                <td>Fluxos opcionais de autenticação OIDC.</td>
+              </tr>
+              <tr>
+                <td><strong>Provedores de IA</strong> (locais ou nuvem)</td>
+                <td>Locais por padrão: Ollama (<code>localhost:11434</code>), LM Studio (<code>localhost:1234/v1</code>). Nuvem: OpenAI, Anthropic, GitHub Copilot CLI (via ACP / binário <code>copilot</code>), Google Gemini, DeepSeek, Z.AI. Endpoints customizados permitidos.</td>
+                <td>Mensagens de commit, descrições de PR, changelogs, revisão de diff/branch, explicação/resolução de conflitos, divisão de commits/hunks, nomes de branch/stash, busca no reflog e explicação de falhas de CI.</td>
+              </tr>
+              <tr>
+                <td><strong>Servidores MCP externos</strong></td>
+                <td>URL HTTP ou comando stdio configurado</td>
+                <td>Contexto externo opcional para prompts de IA (até 4.000 caracteres) quando configurado.</td>
+              </tr>
+              <tr>
+                <td><strong>Gravatar</strong> <em>(opt-in, DESLIGADO por padrão)</em></td>
+                <td><code>www.gravatar.com/avatar/&lt;md5(email)&gt;</code></td>
+                <td>Avatares de autores quando <code>showAvatars</code> é ativado. Envia o hash MD5 do e-mail em minúsculas e seu endereço IP.</td>
+              </tr>
+              <tr>
+                <td><strong>GitHub Releases / API</strong> <em>(updater não-MSIX)</em></td>
+                <td><code>github.com/rdias612/gitduda/releases/latest/download/latest.json</code>, <code>api.github.com/repos/rdias612/gitduda/releases/tags/v*</code> (e issues referenciadas)</td>
+                <td>Verificação de atualizações a cada 24h (30s após abrir) e notas de release. Download/instalação somente com confirmação explícita. Desativado em builds <code>msix-store</code> e bloqueado pelo Offline Mode.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted">Clientes HTTP compartilhados enviam <code>User-Agent: Gitduda/1.0</code>, bloqueiam downgrade <code>https</code> → <code>http</code> e revalidam cada redirecionamento contra a política de rede ativa.</p>
+      </section>
+
+      <section class="policy-section" id="ai-pt">
+        <h2>4. Prompts, contexto e resultados de IA</h2>
+        <p>Ao acionar explicitamente um comando de IA (ou a tool MCP <code>explain_commit</code>), o Gitduda envia ao provedor selecionado apenas o contexto necessário: diffs (staged/unstaged/branch), mensagens e histórico de commits, arquivos em conflito, entradas do reflog, logs de falha de CI, seu prompt customizado e saída opcional de tool MCP externa (limite de 4.000 caracteres).</p>
+        <p><strong>Sem retenção em disco:</strong> nenhum histórico de chat, prompt ou resposta de IA é salvo em disco. Apenas as últimas 50 chamadas ficam no AI Privacy &amp; Activity Ledger em memória (truncadas e redigidas). Com provedores locais em loopback (Ollama, LM Studio), os prompts não saem da sua máquina.</p>
+      </section>
+
+      <section class="policy-section" id="credentials-pt">
+        <h2>5. Proteção de credenciais, tokens e chaves SSH</h2>
+        <ul>
+          <li><strong>Serviços no keyring do SO:</strong> <code>gitduda-integrations</code> (tokens OAuth/PAT de GitHub, GitLab, Azure DevOps e Bitbucket, blobs OIDC, GitHub App, tokens de MCP externo, tokens do Jira após <code>v1.1.0</code> e token mestre do MCP após <code>v1.1.0</code>), <code>gitduda-git</code> (credenciais HTTPS do Git) e <code>gitduda-ai</code> (chaves de API de IA).</li>
+          <li><strong>Backends por plataforma:</strong> Windows Credential Manager (<code>windows-native</code>), Linux Secret Service (<code>linux-native-sync-persistent</code> via <code>keyutils</code>) e macOS Keychain via CLI <code>security</code> (segredo enviado por stdin, sem <code>argv</code>). Tokens grandes (como JWTs do Entra) são fragmentados automaticamente para respeitar limites do Windows.</li>
+          <li><strong>Sem fallback silencioso em texto puro:</strong> se a gravação no keyring falhar, tokens de Git/Forge/IA/Jira não são gravados em disco em texto puro (credenciais HTTPS ficam apenas no cache em memória de 30 minutos; arquivos legados são preservados em vez de apagados).</li>
+          <li><strong>Tokens do MCP:</strong> tokens por cliente em <code>mcp-clients.json</code> ficam apenas como hashes SHA-256. O token mestre só cai em <code>mcp_config.json</code> (<code>0600</code> no Unix) se nenhum keyring estiver disponível. <code>~/.gitduda/mcp.json</code> existe apenas enquanto o servidor está ativo (<code>0600</code> em diretório <code>0700</code> no Unix; ACLs no Windows) e é removido ao parar/desabilitar <em>(#135)</em>.</li>
+          <li><strong>Chaves SSH:</strong> a UI exibe apenas metadados públicos, fingerprints e conteúdo <code>.pub</code>. Em builds após <code>v1.1.0</code> (#136), chaves Ed25519, RSA-4096 e ECDSA P-256 são geradas <strong>in-process</strong> com <code>ssh-key</code> e <code>zeroize::Zeroizing</code> (sem passar passphrase via <code>argv</code>), aplicando <code>0700</code> em <code>~/.ssh</code> (Unix) e DACLs NTFS restritas (SYSTEM, Administrators e usuário atual, sem herança) no Windows.</li>
+          <li><strong>Redação:</strong> credenciais em URLs são removidas antes do log e o ledger de IA em memória redige prefixos comuns de tokens (<code>Bearer</code>, <code>sk-</code>, <code>gh[pousr]_</code>, <code>AIza</code>, <code>AKIA</code>).</li>
+        </ul>
+      </section>
+
+      <section class="policy-section" id="retention-pt">
+        <h2>6. Logs, índices, checkpoints e retenção / exclusão</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Categoria</th>
+                <th>Local</th>
+                <th>Retenção</th>
+                <th>Como excluir</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Logs da aplicação</td>
+                <td>Apenas stdout/stderr</td>
+                <td>Vida do processo</td>
+                <td>Fechar o app / descartar saída do terminal</td>
+              </tr>
+              <tr>
+                <td>AI Privacy Ledger</td>
+                <td>Memória (máx. 50 entradas)</td>
+                <td>Sessão atual</td>
+                <td>Limpar em <strong>AI Routing &amp; Ledger</strong> ou reiniciar</td>
+              </tr>
+              <tr>
+                <td>Logs de hooks</td>
+                <td>Memória (máx. 50 entradas)</td>
+                <td>Sessão atual</td>
+                <td>Limpar em <strong>Hooks</strong> ou reiniciar</td>
+              </tr>
+              <tr>
+                <td>Cache HTTPS do Git</td>
+                <td>Memória</td>
+                <td>30 minutos</td>
+                <td>Remover credenciais Git ou reiniciar</td>
+              </tr>
+              <tr>
+                <td>Índices SQLite FTS5</td>
+                <td><code>&lt;data_dir&gt;/gitduda/search-indexes/&lt;sha256&gt;.db</code></td>
+                <td>Até exclusão</td>
+                <td>Excluir um ou todos nas <strong>Configurações</strong> / Command Palette <em>(#134)</em>, ou remover a pasta manualmente</td>
+              </tr>
+              <tr>
+                <td>Checkpoints</td>
+                <td><code>refs/gitduda/checkpoints/&lt;id&gt;</code></td>
+                <td>Até exclusão</td>
+                <td>Excluir no diálogo <strong>Checkpoints</strong></td>
+              </tr>
+              <tr>
+                <td>Notas de atribuição de agentes</td>
+                <td><code>refs/notes/gitduda/agents</code></td>
+                <td>Até exclusão</td>
+                <td><code>git update-ref -d refs/notes/gitduda/agents</code></td>
+              </tr>
+              <tr>
+                <td>Hooks do Claude Code</td>
+                <td><code>&lt;commondir&gt;/gitduda/agent-checkpoint.sh</code>, <code>.claude/settings.local.json</code></td>
+                <td>Até desinstalar</td>
+                <td>Desinstalar no diálogo <strong>Agent Hooks</strong></td>
+              </tr>
+              <tr>
+                <td>Perfis, contas e tokens</td>
+                <td><code>unified_profiles.json</code> + keyring do SO</td>
+                <td>Até remoção</td>
+                <td>Remover no <strong>Profile Manager</strong></td>
+              </tr>
+              <tr>
+                <td>Configuração e token do Jira</td>
+                <td><code>&lt;commondir&gt;/gitduda/jira.json</code> + keyring do SO</td>
+                <td>Até exclusão</td>
+                <td>Excluir no diálogo <strong>Jira</strong></td>
+              </tr>
+              <tr>
+                <td>Ajustes de UI e histórico de commits</td>
+                <td><code>localStorage</code> do WebView</td>
+                <td>Até resetar</td>
+                <td>Resetar em <strong>Configurações</strong>; limpar histórico no painel de commit</td>
+              </tr>
+              <tr>
+                <td>Remoção completa</td>
+                <td>Todos os caminhos acima + keyring</td>
+                <td>Até remoção manual</td>
+                <td>Desinstalar o app e remover <code>&lt;config_dir&gt;/gitduda/</code>, <code>&lt;data_dir&gt;/gitduda/</code>, <code>~/.gitduda/</code>, <code>&lt;commondir&gt;/gitduda/</code> por repo e os serviços <code>gitduda-integrations</code>, <code>gitduda-git</code> e <code>gitduda-ai</code> do keyring</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="policy-section" id="controls-pt">
+        <h2>7. Controles do usuário, remoção de contas e Offline Mode</h2>
+        <ul>
+          <li><strong>Controles de contas e credenciais:</strong> desconecte/remova contas de forges, perfis unificados, backups de migração, configurações do Jira, GitHub App, credenciais HTTPS do Git (keyring do Gitduda e helper do sistema) e chaves de API de IA diretamente pela UI.</li>
+          <li><strong>Padrões do MCP:</strong> escuta apenas em loopback (<code>127.0.0.1:&lt;port&gt;</code>), exige Bearer em toda requisição, suporta tokens revogáveis por cliente e regeneração do token mestre, e mantém todas as <strong>16 ferramentas de escrita DESLIGADAS por padrão</strong> (consentimento explícito ou política salva).</li>
+          <li><strong>Offline Mode e Remote Allowlist</strong> (aplicados na UI e no backend via <code>security_settings.json</code>):
+            <ul>
+              <li><strong>Bloqueia:</strong> fetch/pull/push/clone/tags/submódulos/auto-fetch, testes de conexão SSH, preenchimento de credenciais, todas as chamadas HTTP a forges/Jira/OIDC, fluxos OAuth, chamadas remotas do <code>gh</code>, requisições/sondas de IA não-loopback, servidores MCP externos (HTTP e stdio), verificações/downloads do updater e carregamentos do Gravatar.</li>
+              <li><strong>Permite localmente:</strong> remotes Git no sistema de arquivos local e endpoints de IA em loopback (<code>localhost</code>, <code>127.0.0.1</code>, <code>[::1]</code>).</li>
+              <li><strong>NÃO bloqueia:</strong> terminal integrado (PTY), custom actions, hooks Git do repositório, ferramentas externas de diff/merge, abertura de links no navegador do SO, <code>git credential reject</code> (<code>erase_credentials</code>) e chamadas internas feitas pelo binário externo <code>copilot</code> caso você configure manualmente um override em loopback.</li>
+            </ul>
+          </li>
+        </ul>
+      </section>
+
+      <section class="policy-section" id="limitations-pt">
+        <h2>8. Limitações de segurança</h2>
+        <ul>
+          <li><strong>Responsabilidade do dispositivo e terceiros:</strong> o Gitduda não protege credenciais, chaves ou dados contra malware, dispositivos comprometidos ou incidentes de segurança nos serviços externos conectados por você.</li>
+          <li><strong>Permissões de arquivo no Windows:</strong> arquivos JSON de configuração (e <code>~/.gitduda/mcp.json</code> enquanto o MCP está ativo) dependem das ACLs do perfil do usuário no Windows.</li>
+          <li><strong>Sem botão único de exclusão total:</strong> a remoção completa exige apagar itens pela UI ou excluir manualmente os diretórios e serviços do keyring listados na Seção 6.</li>
+          <li><strong>Fallback do token mestre MCP:</strong> na ausência de um keyring do SO (ex.: Linux sem Secret Service desbloqueado), o token mestre cai em <code>mcp_config.json</code> (<code>0600</code> no Unix).</li>
+          <li><strong>Padrão de teste SSH:</strong> <code>test_ssh_connection</code> usa <code>StrictHostKeyChecking=accept-new</code> por padrão, salvo quando o modo estrito é ativado.</li>
+          <li><strong>Builds debug no macOS:</strong> builds debug compilados no macOS passam <code>-A</code> ao CLI <code>security</code>; builds release omitem <code>-A</code> para isolamento por app no Keychain.</li>
+          <li><strong>Caches em memória:</strong> credenciais HTTPS permanecem em memória por até 30 minutos na sessão; o ledger de IA mantém até 50 entradas redigidas e truncadas.</li>
+          <li><strong>Sem garantia:</strong> o Gitduda é fornecido &ldquo;no estado em que se encontra&rdquo; sob a <a href="https://github.com/rdias612/gitduda/blob/main/LICENSE" target="_blank" rel="noopener">Licença MIT</a>.</li>
+        </ul>
+      </section>
+
+      <section class="policy-section" id="contact-pt">
+        <h2>9. Atualizações e contato</h2>
+        <p>Alterações nesta política ficam registradas no histórico Git de <a href="https://github.com/rdias612/gitduda/blob/main/PRIVACY.md" target="_blank" rel="noopener">PRIVACY.md</a> e publicadas em <a href="https://gitduda.dev.br/privacy">https://gitduda.dev.br/privacy</a>.</p>
+        <p>Para dúvidas de privacidade, relatos de segurança ou solicitações, abra uma issue em <a href="https://github.com/rdias612/gitduda/issues" target="_blank" rel="noopener">github.com/rdias612/gitduda/issues</a>.</p>
+      </section>
+    </article>
+  </main>
+
+  <div class="wrap">
+    <footer class="footer">
+      <p class="footer-credit">Gitduda · <span data-i18n="Derivado do">Forked from</span> <a href="https://github.com/hegsie/gitnado" target="_blank" rel="noopener">Gitnado</a><span data-i18n=", de Ben Hegarty"> by Ben Hegarty</span></p>
+      <nav class="footer-links" aria-label="Project links" data-pt-attribute="aria-label" data-i18n="Links do projeto">
+        <a href="./" data-i18n="Início">Home</a>
+        <a href="https://github.com/rdias612/gitduda" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/rdias612/gitduda/releases" target="_blank" rel="noopener" data-i18n="Versões">Releases</a>
+        <a href="https://github.com/rdias612/gitduda/issues" target="_blank" rel="noopener">Issues</a>
+        <a href="https://github.com/rdias612/gitduda/blob/main/LICENSE" target="_blank" rel="noopener" data-i18n="Licença MIT">MIT License</a>
+      </nav>
+    </footer>
+  </div>
+
+  <script>
+    const root = document.documentElement;
+    const languageKey = 'gitduda-site-language';
+    const themeKey = 'gitduda-site-theme';
+    const languageSwitch = document.querySelector('.language-switch');
+    const languageButtons = languageSwitch.querySelectorAll('[data-language]');
+    const themeToggle = document.getElementById('themeToggle');
+    const themeColor = document.querySelector('meta[name="theme-color"]');
+    const articles = Array.from(document.querySelectorAll('[data-lang]'));
+    const translations = Array.from(document.querySelectorAll('[data-i18n], [data-pt]'), (element) => {
+      const attribute = element.dataset.ptAttribute;
+      return {
+        element,
+        attribute,
+        english: attribute ? element.getAttribute(attribute) : element.textContent,
+        portuguese: element.dataset.i18n ?? element.dataset.pt,
+      };
+    });
+
+    function readPreference(key) {
+      try { return localStorage.getItem(key); } catch { return null; }
+    }
+
+    function savePreference(key, value) {
+      try { localStorage.setItem(key, value); } catch {}
+    }
+
+    function preferredLanguage() {
+      const saved = readPreference(languageKey);
+      if (saved === 'pt-BR' || saved === 'en') return saved;
+      return /^pt(?:-|$)/i.test(navigator.language) ? 'pt-BR' : 'en';
+    }
+
+    function setLanguage(language) {
+      root.lang = language;
+      for (const { element, attribute, english, portuguese } of translations) {
+        const value = language === 'pt-BR' ? portuguese : english;
+        if (attribute) element.setAttribute(attribute, value);
+        else element.textContent = value;
+      }
+      for (const article of articles) {
+        article.hidden = article.dataset.lang !== language;
+      }
+      for (const button of languageButtons) {
+        button.setAttribute('aria-pressed', String(button.dataset.language === language));
+      }
+    }
+
+    function applyTheme(theme) {
+      const light = theme === 'light';
+      root.classList.toggle('light', light);
+      themeToggle.setAttribute('aria-pressed', String(light));
+      themeColor.content = light ? '#f5f5f1' : '#0f1117';
+    }
+
+    for (const button of languageButtons) {
+      button.addEventListener('click', () => {
+        const next = button.dataset.language;
+        setLanguage(next);
+        savePreference(languageKey, next);
+      });
+    }
+
+    themeToggle.addEventListener('click', () => {
+      const theme = root.classList.contains('light') ? 'dark' : 'light';
+      applyTheme(theme);
+      savePreference(themeKey, theme);
+    });
+
+    applyTheme(readPreference(themeKey));
+    setLanguage(preferredLanguage());
+    languageSwitch.hidden = false;
+  </script>
+</body>
+</html>
