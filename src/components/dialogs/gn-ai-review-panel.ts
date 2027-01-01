@@ -26,6 +26,8 @@ export class GnAiReviewPanel extends LitElement {
 
   @property({ type: String }) error: string | null = null
   @property({ type: Boolean }) canPostComment = false
+  @property({ type: Boolean }) canLocalActions = false
+  @property({ type: Number }) generatingFixIndex: number | null = null
 
   static styles = [
     sharedStyles,
@@ -146,6 +148,13 @@ export class GnAiReviewPanel extends LitElement {
         display: flex;
         align-items: center;
         gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .finding-actions {
+        display: flex;
+        align-items: center;
+        gap: 4px;
         flex-wrap: wrap;
       }
 
@@ -293,6 +302,26 @@ export class GnAiReviewPanel extends LitElement {
     )
   }
 
+  private handleOpenAtLine(filePath: string, line: number | null): void {
+    this.dispatchEvent(
+      new CustomEvent<{ filePath: string; line: number | null }>('open-at-line', {
+        detail: { filePath, line },
+        bubbles: true,
+        composed: true,
+      }),
+    )
+  }
+
+  private handleGenerateFindingFix(finding: AiReviewFinding, index: number): void {
+    this.dispatchEvent(
+      new CustomEvent<{ finding: AiReviewFinding; index: number }>('generate-finding-fix', {
+        detail: { finding, index },
+        bubbles: true,
+        composed: true,
+      }),
+    )
+  }
+
   private handleApplyPatch(): void {
     if (!this.patchPreview) return
     this.dispatchEvent(
@@ -388,8 +417,9 @@ export class GnAiReviewPanel extends LitElement {
             ? html` <div class="ai-meta" data-testid="ai-review-no-findings">No issues found</div> `
             : html`
                 <div class="findings-list">
-                  ${findings.map(
-                    (finding, idx) => html`
+                  ${findings.map((finding, idx) => {
+                    const hasLocalActions = this.canLocalActions && Boolean(finding.filePath)
+                    return html`
                       <div class="finding-item" data-testid="ai-review-finding-${idx}">
                         <div class="finding-header">
                           <div class="finding-badges">
@@ -398,13 +428,29 @@ export class GnAiReviewPanel extends LitElement {
                             <span class="finding-title">${finding.title}</span>
                             ${finding.filePath ? html` <span class="finding-location"> ${finding.filePath}${finding.line ? `:${finding.line}` : ''} </span> ` : nothing}
                           </div>
-                          ${this.canPostComment ? html` <button class="btn btn-xs" data-testid="ai-finding-post-comment-${idx}" @click=${() => this.handlePostFinding(finding)}>Post as Comment</button> ` : nothing}
+                          ${
+                            hasLocalActions || this.canPostComment
+                              ? html`
+                                  <div class="finding-actions">
+                                    ${
+                                      hasLocalActions
+                                        ? html`
+                                            <button class="btn btn-xs" type="button" data-testid="ai-finding-open-line-${idx}" @click=${() => this.handleOpenAtLine(finding.filePath, finding.line)}>Open at Line</button>
+                                            <button class="btn btn-xs" type="button" data-testid="ai-finding-generate-fix-${idx}" ?disabled=${this.patchLoading} @click=${() => this.handleGenerateFindingFix(finding, idx)}>${this.generatingFixIndex === idx ? 'Generating...' : 'Generate Fix'}</button>
+                                          `
+                                        : nothing
+                                    }
+                                    ${this.canPostComment ? html` <button class="btn btn-xs" data-testid="ai-finding-post-comment-${idx}" @click=${() => this.handlePostFinding(finding)}>Post as Comment</button> ` : nothing}
+                                  </div>
+                                `
+                              : nothing
+                          }
                         </div>
                         <div class="finding-message">${finding.message}</div>
                         ${finding.suggestedFix ? html`<pre class="finding-fix">${finding.suggestedFix}</pre>` : nothing}
                       </div>
-                    `,
-                  )}
+                    `
+                  })}
                 </div>
               `
         }
@@ -423,6 +469,8 @@ export class GnAiReviewPanel extends LitElement {
 
     if (!this.patchPreview) return nothing
     const { filePath, explanation, unifiedDiff, canApplyCleanly } = this.patchPreview
+    const hunkMatch = /^@@\s+-\d+(?:,\d+)?\s+\+(\d+)/m.exec(unifiedDiff)
+    const firstPatchLine = hunkMatch ? Number.parseInt(hunkMatch[1], 10) : null
 
     return html`
       <div class="ai-card" data-testid="ai-comment-patch-section">
@@ -440,6 +488,7 @@ export class GnAiReviewPanel extends LitElement {
         ${this.renderDiffPreview(unifiedDiff)}
 
         <div class="ai-actions">
+          ${this.canLocalActions && filePath ? html`<button class="btn btn-xs" type="button" data-testid="ai-patch-open-line-btn" @click=${() => this.handleOpenAtLine(filePath, firstPatchLine)}>Open at Line</button>` : nothing}
           <button class="btn btn-primary btn-xs" data-testid="ai-patch-apply-btn" ?disabled=${this.applyingPatch || !unifiedDiff.trim()} @click=${this.handleApplyPatch}>${this.applyingPatch ? 'Applying...' : 'Apply Patch to Working Tree'}</button>
         </div>
       </div>

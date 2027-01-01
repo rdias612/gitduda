@@ -270,6 +270,161 @@ describe('AI Review & CI Diagnostics (Issues #623, #624, #626)', () => {
       expect(el.shadowRoot!.querySelector('[data-testid="ai-ci-failing-step"]')?.textContent?.trim()).to.equal('Run DB migrations')
       expect(el.shadowRoot!.querySelector('[data-testid="ai-ci-suggested-fix"]')?.textContent?.trim()).to.equal(ciExplanation.suggestedFix)
     })
+
+    it('renders local Open at Line and Generate Fix actions independently of canPostComment', async () => {
+      const reviewResult: AiBranchReviewResult = {
+        summary: 'Found 2 issues.',
+        riskLevel: 'medium',
+        filesReviewed: 2,
+        findings: [
+          {
+            filePath: 'src/auth.ts',
+            line: 27,
+            severity: 'warning',
+            category: 'bug',
+            title: 'Missing null guard',
+            message: 'Check user before access.',
+            suggestedFix: 'if (!user) return;',
+          },
+          {
+            filePath: 'src/util.ts',
+            line: null,
+            severity: 'suggestion',
+            category: 'maintainability',
+            title: 'Rename helper',
+            message: 'Use a clearer name.',
+            suggestedFix: null,
+          },
+        ],
+      }
+
+      const el = await fixture<GnAiReviewPanel>(html` <gn-ai-review-panel .reviewResult=${reviewResult} .canPostComment=${false} .canLocalActions=${true}></gn-ai-review-panel> `)
+
+      expect(el.shadowRoot!.querySelector('[data-testid="ai-finding-post-comment-0"]')).to.be.null
+
+      let openEvent: { filePath: string; line: number | null } | null = null
+      el.addEventListener('open-at-line', ((e: CustomEvent<{ filePath: string; line: number | null }>) => {
+        openEvent = e.detail
+      }) as EventListener)
+
+      let fixEvent: { finding: unknown; index: number } | null = null
+      el.addEventListener('generate-finding-fix', ((e: CustomEvent<{ finding: unknown; index: number }>) => {
+        fixEvent = e.detail
+      }) as EventListener)
+
+      const openBtn0 = el.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="ai-finding-open-line-0"]')
+      const fixBtn0 = el.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="ai-finding-generate-fix-0"]')
+      expect(openBtn0).to.exist
+      expect(fixBtn0).to.exist
+
+      openBtn0!.click()
+      expect(openEvent).to.deep.equal({ filePath: 'src/auth.ts', line: 27 })
+
+      const openBtn1 = el.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="ai-finding-open-line-1"]')
+      openBtn1!.click()
+      expect(openEvent).to.deep.equal({ filePath: 'src/util.ts', line: null })
+
+      fixBtn0!.click()
+      expect(fixEvent).to.deep.equal({ finding: reviewResult.findings[0], index: 0 })
+    })
+
+    it('hides local action buttons when canLocalActions is false', async () => {
+      const reviewResult: AiBranchReviewResult = {
+        summary: 'Found 1 issue.',
+        riskLevel: 'low',
+        filesReviewed: 1,
+        findings: [
+          {
+            filePath: 'src/auth.ts',
+            line: 10,
+            severity: 'suggestion',
+            category: 'maintainability',
+            title: 'Minor cleanup',
+            message: 'Simplify expression.',
+            suggestedFix: null,
+          },
+        ],
+      }
+      const patchPreview: CommentResolutionPatch = {
+        filePath: 'src/auth.ts',
+        explanation: 'Simplify.',
+        unifiedDiff: '--- a/src/auth.ts\n+++ b/src/auth.ts\n@@ -10,1 +10,1 @@\n-a\n+b\n',
+        canApplyCleanly: true,
+      }
+
+      const el = await fixture<GnAiReviewPanel>(html` <gn-ai-review-panel .reviewResult=${reviewResult} .patchPreview=${patchPreview} .canLocalActions=${false}></gn-ai-review-panel> `)
+
+      expect(el.shadowRoot!.querySelector('[data-testid="ai-finding-open-line-0"]')).to.be.null
+      expect(el.shadowRoot!.querySelector('[data-testid="ai-finding-generate-fix-0"]')).to.be.null
+      expect(el.shadowRoot!.querySelector('[data-testid="ai-patch-open-line-btn"]')).to.be.null
+    })
+
+    it('disables Generate Fix buttons and shows Generating... for generatingFixIndex', async () => {
+      const reviewResult: AiBranchReviewResult = {
+        summary: 'Found 2 issues.',
+        riskLevel: 'medium',
+        filesReviewed: 1,
+        findings: [
+          {
+            filePath: 'src/a.ts',
+            line: 5,
+            severity: 'warning',
+            category: 'bug',
+            title: 'First issue',
+            message: 'First message.',
+            suggestedFix: null,
+          },
+          {
+            filePath: 'src/a.ts',
+            line: 12,
+            severity: 'warning',
+            category: 'bug',
+            title: 'Second issue',
+            message: 'Second message.',
+            suggestedFix: null,
+          },
+        ],
+      }
+
+      const el = await fixture<GnAiReviewPanel>(html` <gn-ai-review-panel .reviewResult=${reviewResult} .canLocalActions=${true} .patchLoading=${true} .generatingFixIndex=${1}></gn-ai-review-panel> `)
+
+      const fixBtn0 = el.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="ai-finding-generate-fix-0"]')!
+      const fixBtn1 = el.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="ai-finding-generate-fix-1"]')!
+
+      expect(fixBtn0.disabled).to.be.true
+      expect(fixBtn0.textContent?.trim()).to.equal('Generate Fix')
+      expect(fixBtn1.disabled).to.be.true
+      expect(fixBtn1.textContent?.trim()).to.equal('Generating...')
+    })
+
+    it('emits open-at-line from patch preview using first hunk +N or null fallback', async () => {
+      const patchWithHunk: CommentResolutionPatch = {
+        filePath: 'src/lib.ts',
+        explanation: 'Guard null.',
+        unifiedDiff: '--- a/src/lib.ts\n+++ b/src/lib.ts\n@@ -10,2 +42,3 @@\n+if (!x) return;\n',
+        canApplyCleanly: true,
+      }
+      const el = await fixture<GnAiReviewPanel>(html` <gn-ai-review-panel .patchPreview=${patchWithHunk} .canLocalActions=${true}></gn-ai-review-panel> `)
+
+      let openEvent: { filePath: string; line: number | null } | null = null
+      el.addEventListener('open-at-line', ((e: CustomEvent<{ filePath: string; line: number | null }>) => {
+        openEvent = e.detail
+      }) as EventListener)
+
+      const patchOpenBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="ai-patch-open-line-btn"]')
+      expect(patchOpenBtn).to.exist
+      patchOpenBtn!.click()
+      expect(openEvent).to.deep.equal({ filePath: 'src/lib.ts', line: 42 })
+
+      el.patchPreview = {
+        ...patchWithHunk,
+        unifiedDiff: 'no hunk header here',
+      }
+      await el.updateComplete
+
+      el.shadowRoot!.querySelector<HTMLButtonElement>('[data-testid="ai-patch-open-line-btn"]')!.click()
+      expect(openEvent).to.deep.equal({ filePath: 'src/lib.ts', line: null })
+    })
   })
 
   describe('GnProviderDialogBase integration', () => {
