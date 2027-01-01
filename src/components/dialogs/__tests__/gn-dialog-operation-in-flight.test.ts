@@ -18,6 +18,7 @@ import '../gn-credentials-dialog.ts'
 import '../gn-repository-health-dialog.ts'
 import '../gn-changelog-dialog.ts'
 import '../gn-export-import-dialog.ts'
+import '../gn-local-review-dialog.ts'
 
 /**
  * Every repo-scoped dialog must expose `operationInFlight`, and it must track
@@ -65,6 +66,7 @@ const IN_FLIGHT_FIELDS: Array<[string, string, unknown]> = [
   ['gn-repository-health-dialog', 'runningAction', 'gc'],
   ['gn-changelog-dialog', 'isGenerating', true],
   ['gn-export-import-dialog', 'operationRunning', true],
+  ['gn-local-review-dialog', 'applyingPatch', true],
 ]
 
 type Probe = HTMLElement & { operationInFlight?: boolean }

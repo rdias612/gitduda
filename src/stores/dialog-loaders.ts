@@ -39,6 +39,7 @@ export const DIALOG_LOADERS: Partial<Record<DialogId, DialogLoader>> = {
   changeFeed: () => import('../components/dialogs/gn-change-feed-dialog.ts'),
   agentSessions: () => import('../components/dialogs/gn-agent-sessions-dialog.ts'),
   checkpoints: () => import('../components/dialogs/gn-checkpoints-dialog.ts'),
+  localReview: () => import('../components/dialogs/gn-local-review-dialog.ts'),
   commitComposer: () => import('../components/dialogs/gn-commit-composer-dialog.ts'),
   search: () => import('../components/dialogs/gn-search-dialog.ts'),
   remotes: () => import('../components/dialogs/gn-remote-dialog.ts'),

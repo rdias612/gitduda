@@ -917,6 +917,13 @@ export function buildPaletteCommands(shell: PaletteCommandHost): PaletteCommand[
       }),
     },
     {
+      id: 'ai-review-local-changes',
+      label: 'AI: Review Local Changes (Pre-Push)',
+      category: 'action',
+      icon: 'search',
+      action: shell.requiresRepository(() => dialogs.open('localReview')),
+    },
+    {
       id: 'workspaces',
       label: 'Manage workspaces',
       category: 'action',

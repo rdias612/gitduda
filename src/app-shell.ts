@@ -2323,6 +2323,13 @@ export class AppShell extends LitElement {
               dismissed: 'branch comparison closed',
               running: 'branch comparison',
             },
+            'gn-local-review-dialog': {
+              dismissed: 'local review closed',
+              running: 'patch apply',
+              clearFlag: () => {
+                dialogs.close('localReview')
+              },
+            },
             'gn-search-dialog': {
               dismissed: 'search closed',
               running: 'search',
@@ -7851,6 +7858,22 @@ export class AppShell extends LitElement {
                   }
                 }}
               ></gn-checkpoints-dialog>
+            `
+          : nothing
+      }
+      ${
+        this.activeRepository && dialogs.isOpen('localReview') && isDialogLoaded('localReview')
+          ? html`
+              <gn-local-review-dialog
+                open
+                .repositoryPath=${this.activeRepository.repository.path}
+                @close=${() => {
+                  dialogs.close('localReview')
+                }}
+                @local-review-applied=${(e: CustomEvent<{ repositoryPath?: string }>) => {
+                  this.refreshConflictDialogRepo(e.detail?.repositoryPath ?? null)
+                }}
+              ></gn-local-review-dialog>
             `
           : nothing
       }

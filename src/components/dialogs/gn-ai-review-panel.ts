@@ -436,7 +436,9 @@ export class GnAiReviewPanel extends LitElement {
                                       hasLocalActions
                                         ? html`
                                             <button class="btn btn-xs" type="button" data-testid="ai-finding-open-line-${idx}" @click=${() => this.handleOpenAtLine(finding.filePath, finding.line)}>Open at Line</button>
-                                            <button class="btn btn-xs" type="button" data-testid="ai-finding-generate-fix-${idx}" ?disabled=${this.patchLoading} @click=${() => this.handleGenerateFindingFix(finding, idx)}>${this.generatingFixIndex === idx ? 'Generating...' : 'Generate Fix'}</button>
+                                            <button class="btn btn-xs" type="button" data-testid="ai-finding-generate-fix-${idx}" ?disabled=${this.patchLoading} @click=${() => this.handleGenerateFindingFix(finding, idx)}>
+                                              ${this.generatingFixIndex === idx ? 'Generating...' : 'Generate Fix'}
+                                            </button>
                                           `
                                         : nothing
                                     }

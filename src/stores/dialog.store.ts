@@ -101,6 +101,7 @@ export const DIALOG_REGISTRY = {
   changeFeed: { repoScoped: true },
   agentSessions: { repoScoped: true },
   checkpoints: { repoScoped: true },
+  localReview: { repoScoped: true },
   commitComposer: { repoScoped: true },
   search: { repoScoped: true },
   remotes: { repoScoped: true },
