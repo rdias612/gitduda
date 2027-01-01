@@ -1,8 +1,19 @@
-import globals from 'globals';
-import tseslint from 'typescript-eslint';
-import overlayStackMembership from './eslint-rules/overlay-stack-membership.mjs';
+import globals from 'globals'
+import tseslint from 'typescript-eslint'
+import noRawTauriListen from './eslint-rules/no-raw-tauri-listen.mjs'
+import overlayStackMembership from './eslint-rules/overlay-stack-membership.mjs'
+
+const gitdudaPlugin = {
+  rules: {
+    'overlay-stack-membership': overlayStackMembership,
+    'no-raw-tauri-listen': noRawTauriListen,
+  },
+}
 
 export default tseslint.config(
+  {
+    plugins: { gitduda: gitdudaPlugin },
+  },
   {
     // src/i18n/generated/ is written by `npm run localize:build`; it is
     // committed so the app builds without the localization toolchain, but it is
@@ -11,9 +22,7 @@ export default tseslint.config(
   },
   {
     files: ['src/**/*.ts'],
-    extends: [
-      ...tseslint.configs.recommended,
-    ],
+    extends: [...tseslint.configs.recommended],
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',
@@ -28,6 +37,7 @@ export default tseslint.config(
       '@typescript-eslint/no-explicit-any': 'warn',
       '@typescript-eslint/no-unused-expressions': ['error', { allowShortCircuit: true, allowTernary: true }],
       'no-console': 'off',
+      'gitduda/no-raw-tauri-listen': 'error',
     },
   },
   {
@@ -37,7 +47,6 @@ export default tseslint.config(
     // Every component, not just dialogs: gn-toolbar owns a document capture
     // Escape handler that stopPropagation()s, and sat outside the old glob.
     files: ['src/components/**/*.ts'],
-    plugins: { gitduda: { rules: { 'overlay-stack-membership': overlayStackMembership } } },
     rules: {
       'gitduda/overlay-stack-membership': 'error',
     },
@@ -66,4 +75,4 @@ export default tseslint.config(
       '@typescript-eslint/no-unused-expressions': 'off',
     },
   },
-);
+)

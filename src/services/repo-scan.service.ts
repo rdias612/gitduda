@@ -7,9 +7,9 @@
  * directory).
  */
 
-import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import type { UnlistenFn } from '@tauri-apps/api/event'
 import type { CommandResult } from '../types/api.types.ts'
-import { invokeCommand } from './tauri-api.ts'
+import { invokeCommand, listenToEvent } from './tauri-api.ts'
 
 export interface DiscoveredRepository {
   path: string
@@ -64,20 +64,9 @@ export async function cancelRepositoryScan(): Promise<CommandResult<null>> {
  */
 export async function onRepositoryScanProgress(handler: (progress: RepositoryScanProgress) => void): Promise<UnlistenFn> {
   try {
-    const unlisten = await listen<RepositoryScanProgress>('repository-scan-progress', event => {
-      handler(event.payload)
-    })
-    // Teardown must never throw at the caller: `unlisten` reaches into the
-    // event plugin's internals, which are absent outside a real webview.
-    return () => {
-      void (async () => {
-        try {
-          await unlisten()
-        } catch {
-          /* the listener dies with the webview anyway */
-        }
-      })()
-    }
+    // Teardown must never throw at the caller - listenToEvent already returns
+    // an unlisten routed through safeUnlisten for exactly that reason.
+    return await listenToEvent<RepositoryScanProgress>('repository-scan-progress', handler)
   } catch {
     return () => {}
   }

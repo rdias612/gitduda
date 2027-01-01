@@ -17,10 +17,10 @@
  * arrives here as the same `BLOCKED` code these guards return.
  */
 
-import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import type { UnlistenFn } from '@tauri-apps/api/event'
 import type { CommandResult } from '../types/api.types.ts'
 import { checkOutboundHostAllowed } from './git.service.ts'
-import { invokeCommand } from './tauri-api.ts'
+import { invokeCommand, listenToEvent } from './tauri-api.ts'
 
 /**
  * Update check result from backend
@@ -140,25 +140,21 @@ export async function getAppVersion(): Promise<string> {
  * Subscribe to update available events
  */
 export async function onUpdateAvailable(handler: (event: UpdateCheckEvent) => void): Promise<UnlistenFn> {
-  return listen<UpdateCheckEvent>('update-available', event => {
-    handler(event.payload)
-  })
+  return listenToEvent<UpdateCheckEvent>('update-available', handler)
 }
 
 /**
  * Subscribe to update checked events (when no update available)
  */
 export async function onUpdateChecked(handler: (event: UpdateCheckEvent) => void): Promise<UnlistenFn> {
-  return listen<UpdateCheckEvent>('update-checked', event => {
-    handler(event.payload)
-  })
+  return listenToEvent<UpdateCheckEvent>('update-checked', handler)
 }
 
 /**
  * Subscribe to update downloading events
  */
 export async function onUpdateDownloading(handler: () => void): Promise<UnlistenFn> {
-  return listen<void>('update-downloading', () => {
+  return listenToEvent<void>('update-downloading', () => {
     handler()
   })
 }
@@ -167,16 +163,14 @@ export async function onUpdateDownloading(handler: () => void): Promise<Unlisten
  * Subscribe to download progress events
  */
 export async function onDownloadProgress(handler: (progress: UpdateProgressEvent) => void): Promise<UnlistenFn> {
-  return listen<UpdateProgressEvent>('update-download-progress', event => {
-    handler(event.payload)
-  })
+  return listenToEvent<UpdateProgressEvent>('update-download-progress', handler)
 }
 
 /**
  * Subscribe to update ready events
  */
 export async function onUpdateReady(handler: () => void): Promise<UnlistenFn> {
-  return listen<void>('update-ready', () => {
+  return listenToEvent<void>('update-ready', () => {
     handler()
   })
 }
@@ -185,7 +179,5 @@ export async function onUpdateReady(handler: () => void): Promise<UnlistenFn> {
  * Subscribe to update error events
  */
 export async function onUpdateError(handler: (error: UpdateErrorEvent) => void): Promise<UnlistenFn> {
-  return listen<UpdateErrorEvent>('update-error', event => {
-    handler(event.payload)
-  })
+  return listenToEvent<UpdateErrorEvent>('update-error', handler)
 }

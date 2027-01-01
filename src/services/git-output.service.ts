@@ -16,9 +16,9 @@
  * output, before the event is emitted — see `redact_secrets` there.
  */
 
-import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import type { UnlistenFn } from '@tauri-apps/api/event'
 import { claimGitOperationForEntry, logGitCommand } from './output-log.service.ts'
-import { safeUnlisten } from './tauri-api.ts'
+import { listenToEvent, safeUnlisten } from './tauri-api.ts'
 
 /** Payload of the backend's `git-command-executed` event. */
 export interface GitCommandExecutedEvent {
@@ -71,9 +71,7 @@ export async function startGitCommandLogging(): Promise<void> {
   }
 
   const gen = ++loggingGen
-  const setup = listen<GitCommandExecutedEvent>('git-command-executed', event => {
-    recordGitCommandEvent(event.payload)
-  })
+  const setup = listenToEvent<GitCommandExecutedEvent>('git-command-executed', recordGitCommandEvent)
     .then(fn => {
       if (gen !== loggingGen) {
         safeUnlisten(fn)

@@ -8,13 +8,12 @@
  * `127.0.0.1` and, best-effort, `[::1]`, so a `localhost` callback lands either way.
  */
 
-import { listen } from '@tauri-apps/api/event'
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link'
 import { open } from '@tauri-apps/plugin-shell'
 import type { CallbackResponse, OAuthFlowSource, OAuthFlowState, OAuthProvider, OAuthTokenResponse, PendingOAuth, StartOAuthResponse } from '../types/oauth.types'
 import { loggers } from '../utils/logger.ts'
 import { checkOutboundHostAllowed } from './git.service.ts'
-import { invokeCommand, safeUnlisten } from './tauri-api.ts'
+import { invokeCommand, listenToEvent, safeUnlisten } from './tauri-api.ts'
 
 /**
  * OAuth Client IDs for each provider
@@ -182,9 +181,7 @@ export async function initOAuthListener(): Promise<void> {
 
     // Also listen for deep links via single-instance plugin (Windows/Linux)
     try {
-      const unlistenDeepLink = await listen<string>('deep-link', event => {
-        handleDeepLink(event.payload)
-      })
+      const unlistenDeepLink = await listenToEvent<string>('deep-link', handleDeepLink)
       if (gen !== oauthListenerGen) {
         safeUnlisten(unlistenDeepLink)
         return

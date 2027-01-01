@@ -4,9 +4,9 @@
  * events tagged with the repository they came from.
  */
 
-import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import type { UnlistenFn } from '@tauri-apps/api/event'
 import { showToast } from './notification.service.ts'
-import { invokeCommand } from './tauri-api.ts'
+import { invokeCommand, listenToEvent } from './tauri-api.ts'
 
 export interface FileChangeEvent {
   repoPath: string
@@ -72,11 +72,11 @@ function reportWatchFailure(path: string, error: unknown): void {
 export async function startWatching(path: string): Promise<void> {
   // Set up the (single) event listener if not already done
   if (!listenerSetup) {
-    listenerSetup = listen<FileChangeEvent>('file-change', event => {
+    listenerSetup = listenToEvent<FileChangeEvent>('file-change', payload => {
       // Notify all registered handlers
       for (const handler of handlers) {
         try {
-          handler(event.payload)
+          handler(payload)
         } catch (err) {
           console.error('Error in file change handler:', err)
         }

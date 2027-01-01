@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "updatedAt": "2027-01-01",
+  "scopes": {
+    "changes-view": {
+      "aria-required-attr": 1,
+      "color-contrast": 8,
+      "label-content-name-mismatch": 5,
+      "nested-interactive": 2
+    },
+    "settings-dialog": {
+      "color-contrast": 8,
+      "label-content-name-mismatch": 3,
+      "nested-interactive": 1,
+      "select-name": 2
+    },
+    "workspace-shell": {
+      "color-contrast": 6,
+      "label-content-name-mismatch": 3,
+      "nested-interactive": 1
+    }
+  }
+}

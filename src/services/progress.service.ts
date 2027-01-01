@@ -3,8 +3,8 @@
  * Manages ongoing operations and their progress state
  */
 
-import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import { invokeCommand, safeUnlisten } from './tauri-api.ts'
+import type { UnlistenFn } from '@tauri-apps/api/event'
+import { invokeCommand, listenToEvent, safeUnlisten } from './tauri-api.ts'
 
 /**
  * Represents an ongoing operation with progress tracking.
@@ -67,8 +67,8 @@ class ProgressService {
 
   private async setupListeners(): Promise<void> {
     // Listen for progress events from Rust backend
-    const unlistenProgress = await listen<ProgressEvent>('operation-progress', event => {
-      const { operationId, message, progress, completed, error, receivedObjects, totalObjects, receivedBytes } = event.payload
+    const unlistenProgress = await listenToEvent<ProgressEvent>('operation-progress', payload => {
+      const { operationId, message, progress, completed, error, receivedObjects, totalObjects, receivedBytes } = payload
 
       if (completed || error) {
         this.removeOperation(operationId)

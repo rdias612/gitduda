@@ -4,14 +4,14 @@
  */
 
 import { msg } from '@lit/localize'
-import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import type { UnlistenFn } from '@tauri-apps/api/event'
 import { css, html, LitElement, nothing } from 'lit'
 import { customElement, query, state } from 'lit/decorators.js'
 import { getFreshTokenForAccount } from '../../services/credential.service.ts'
 import { openCloneDestinationDialog } from '../../services/dialog.service.ts'
 import { cancelClone, cloneRepository, getSubmodules, isNetworkGateRefusal, isOperationCancelled, updateSubmodules } from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
-import { safeUnlisten } from '../../services/tauri-api.ts'
+import { listenToEvent, safeUnlisten } from '../../services/tauri-api.ts'
 import { repositoryStore } from '../../stores/index.ts'
 import { settingsStore } from '../../stores/settings.store.ts'
 import { unifiedProfileStore } from '../../stores/unified-profile.store.ts'
@@ -643,9 +643,9 @@ export class GnCloneDialog extends LitElement {
 
     try {
       // Set up progress listener before starting clone
-      const unlisten = await listen<CloneProgress>('clone-progress', event => {
+      const unlisten = await listenToEvent<CloneProgress>('clone-progress', payload => {
         if (!this.isConnected) return
-        const { stage, receivedObjects, totalObjects, receivedBytes, percent } = event.payload
+        const { stage, receivedObjects, totalObjects, receivedBytes, percent } = payload
         this.progress = percent
 
         if (stage === 'Complete') {

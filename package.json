@@ -53,6 +53,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@ianvs/prettier-plugin-sort-imports": "^4.7.1",
     "@lit/localize-tools": "^0.8.2",
     "@open-wc/testing": "^5.0.0",

@@ -12,7 +12,7 @@
  */
 
 import { msg, str } from '@lit/localize'
-import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import type { UnlistenFn } from '@tauri-apps/api/event'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import { repositoryStore } from '../stores/repository.store.ts'
@@ -21,7 +21,7 @@ import type { TerminalShell } from '../types/api.types.ts'
 import { getPlatform, type Platform } from '../utils/platform.ts'
 import { copyToClipboard } from './git/ai-workspace.ts'
 import { showToast } from './notification.service.ts'
-import { invokeCommand } from './tauri-api.ts'
+import { invokeCommand, listenToEvent } from './tauri-api.ts'
 
 export type TerminalStatus = 'starting' | 'running' | 'exited' | 'failed'
 
@@ -319,7 +319,7 @@ export async function startTerminalEvents(): Promise<void> {
   ensureRepoWatch()
   if (eventUnlisteners.length > 0) return
   if (eventsStarting) return eventsStarting
-  eventsStarting = Promise.all([listen<PtyOutputPayload>('pty-output', e => handlePtyOutput(e.payload)), listen<PtyExitPayload>('pty-exit', e => handlePtyExit(e.payload))])
+  eventsStarting = Promise.all([listenToEvent<PtyOutputPayload>('pty-output', handlePtyOutput), listenToEvent<PtyExitPayload>('pty-exit', handlePtyExit)])
     .then(fns => {
       eventUnlisteners = fns
     })

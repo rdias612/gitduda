@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
-import { setupOpenRepository } from '../fixtures/tauri-mock'
+import { assertNoNewA11yViolations } from '../fixtures/a11y'
+import { setupChangesRepository, setupOpenRepository } from '../fixtures/tauri-mock'
+import { AppPage } from '../pages/app.page'
 
 /**
  * Keyboard focus visibility and the OS "reduce motion" setting.
@@ -62,7 +64,35 @@ async function resetFocus(page: Page): Promise<void> {
   await page.locator('gn-app-shell').click({ position: { x: 5, y: 5 } })
 }
 
-test.describe('Accessibility — keyboard focus ring', () => {
+test.describe('Accessibility - axe-core audit', () => {
+  // Each scope has its own ratchet baseline entry in a11y-baseline.json. A
+  // screen that gains a critical or serious violation beyond its baseline
+  // fails here; counts may only go down unless the baseline is regenerated
+  // with UPDATE_A11Y_BASELINE=1.
+  // axe injects and runs across every shadow root, and the first page load can
+  // wait on Vite's dependency optimization; both need more than the default 30s.
+  test('workspace shell has no new critical or serious violations', async ({ page }) => {
+    test.setTimeout(90_000)
+    await setupOpenRepository(page)
+    await assertNoNewA11yViolations('workspace-shell', page)
+  })
+
+  test('changes view has no new critical or serious violations', async ({ page }) => {
+    test.setTimeout(90_000)
+    await setupChangesRepository(page)
+    await assertNoNewA11yViolations('changes-view', page)
+  })
+
+  test('settings dialog has no new critical or serious violations', async ({ page }) => {
+    test.setTimeout(90_000)
+    await setupOpenRepository(page)
+    const app = new AppPage(page)
+    await app.openSettings()
+    await assertNoNewA11yViolations('settings-dialog', page)
+  })
+})
+
+test.describe('Accessibility - keyboard focus ring', () => {
   test.beforeEach(async ({ page }) => {
     await setupOpenRepository(page)
   })
