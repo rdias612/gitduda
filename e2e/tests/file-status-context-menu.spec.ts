@@ -429,7 +429,23 @@ test.describe('File Status Context Menu - Extended Tests', () => {
     expect(newUnstagedCount).toBe(1)
   })
 
-  test('clicking Copy Path calls the appropriate command or clipboard action', async ({ page }) => {
+  test('clicking Copy Path writes the file path to the clipboard', async ({ page }) => {
+    // Record clipboard writes on the page instead of touching the real
+    // clipboard, which headless Chromium refuses without a permission grant.
+    await page.evaluate(() => {
+      const copied: string[] = []
+      ;(window as unknown as { __COPIED__: string[] }).__COPIED__ = copied
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: (text: string) => {
+            copied.push(text)
+            return Promise.resolve()
+          },
+        },
+      })
+    })
+
     // Right-click on a file to open context menu
     const unstagedFile = rightPanel.getUnstagedFile('src/to-be-staged.ts')
     await unstagedFile.click({ button: 'right' })
@@ -445,20 +461,15 @@ test.describe('File Status Context Menu - Extended Tests', () => {
     // After clicking Copy Path, the context menu should close
     await expect(contextMenu).not.toBeVisible()
 
-    // Verify the clipboard write command was invoked or the path was copied
-    // The app uses `plugin:clipboard-manager|write_text` or `navigator.clipboard.writeText`
-    const commands = await findCommand(page, 'plugin:clipboard-manager|write_text')
-    if (commands.length > 0) {
-      // The clipboard write command was called with the file path
-      const args = commands[0].args as Record<string, unknown>
-      const text = (args?.text as string) || (args?.label as string) || ''
-      expect(text).toContain('to-be-staged.ts')
-    } else {
-      // Fallback: check if any clipboard-related command was invoked,
-      // or at least verify the menu item was clickable and closed the menu
-      // (browser clipboard API is not directly inspectable in E2E)
-      expect(true).toBe(true)
-    }
+    // handleContextCopyPath closes the menu before awaiting writeText, so poll
+    // for the recorded write instead of asserting immediately
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          ((window as unknown as { __COPIED__?: string[] }).__COPIED__ ?? []).join('\n'),
+        ),
+      )
+      .toContain('to-be-staged.ts')
   })
 })
 
