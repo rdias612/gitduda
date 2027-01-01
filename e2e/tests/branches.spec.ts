@@ -1303,8 +1303,11 @@ test.describe('Merge Conflict Prediction', () => {
     await waitForCommand(page, 'merge')
 
     // A failed prediction must not block the merge or leave a half-written confirm.
+    // The themed merge dialog renders the flow as source -> into -> target instead of a sentence.
     const message = await firstConfirmMessage(page)
-    expect(message).toContain('Merge "feature-drag" into the current branch?')
+    expect(message).toContain('feature-drag')
+    expect(message).toContain('into')
+    expect(message).toContain('main')
     expect(message).not.toContain('would conflict')
 
     const toastMessage = page.locator('gn-toast-container .toast.success .toast-message')

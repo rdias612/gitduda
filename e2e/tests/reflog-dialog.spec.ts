@@ -125,6 +125,8 @@ test.describe('Reflog Dialog', () => {
 
     await page.locator('gn-reflog-dialog .context-menu-item').filter({ hasText: 'Undo to this state' }).click()
 
+    // The reset is confirm-gated; wait for the auto-confirm to emit the command.
+    await waitForCommand(page, 'reset_to_reflog')
     const commands = await findCommand(page, 'reset_to_reflog')
     expect(commands.length).toBeGreaterThan(0)
   })
@@ -138,8 +140,9 @@ test.describe('Reflog Dialog', () => {
   test('clicking the Undo button should call reset_to_reflog with mixed mode', async ({ page }) => {
     await page.locator('gn-reflog-dialog .reset-btn:not(.hard)').first().click()
 
+    // The reset is confirm-gated; wait for the auto-confirm to emit the command.
+    await waitForCommand(page, 'reset_to_reflog')
     const commands = await findCommand(page, 'reset_to_reflog')
-    expect(commands.length).toBeGreaterThan(0)
     const args = commands[0].args as Record<string, unknown>
     expect(args.mode).toBe('mixed')
   })
@@ -316,7 +319,8 @@ test.describe('Reflog Dialog - Extended Tests', () => {
     await expect(undoItem).toBeAttached()
     await undoItem.click()
 
-    // Verify reset_to_reflog was called
+    // The reset is confirm-gated; wait for the auto-confirm to emit the command.
+    await waitForCommand(page, 'reset_to_reflog')
     const commands = await findCommand(page, 'reset_to_reflog')
     expect(commands.length).toBeGreaterThan(0)
 

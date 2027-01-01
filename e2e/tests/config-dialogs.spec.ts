@@ -415,12 +415,8 @@ test.describe('Global Config Dialog - Without Repository', () => {
     await expect(deleteBtn).toBeEnabled()
     await deleteBtn.click()
 
-    const deleteCmds = await findCommand(page, 'delete_alias')
-    expect(deleteCmds.at(-1)?.args).toMatchObject({
-      path: null,
-      name: 'co',
-      global: true,
-    })
+    // The delete is confirm-gated; the auto-confirm resolves asynchronously, so poll for the command.
+    await expect.poll(async () => (await findCommand(page, 'delete_alias')).at(-1)?.args).toMatchObject({ path: null, name: 'co', global: true })
   })
 
   test('closes gitConfig dialog state when closed', async ({ page }) => {
@@ -1059,13 +1055,8 @@ test.describe('Config Dialog - Aliases Tab', () => {
     await expect(localDeleteBtn).toBeEnabled()
     await localDeleteBtn.click()
 
-    const commands = await findCommand(page, 'delete_alias')
-    expect(commands.length).toBeGreaterThan(0)
-    expect(commands.at(-1)?.args).toMatchObject({
-      path: '/tmp/test-repo',
-      name: 'st',
-      global: false,
-    })
+    // The delete is confirm-gated; the auto-confirm resolves asynchronously, so poll for the command.
+    await expect.poll(async () => (await findCommand(page, 'delete_alias')).at(-1)?.args).toMatchObject({ path: '/tmp/test-repo', name: 'st', global: false })
 
     await expect(page.locator(`${LOCAL_DIALOG} .error-banner`)).not.toBeVisible()
   })
@@ -1287,12 +1278,8 @@ test.describe('Config Dialogs - Scope Isolation, Prevalence, and Pinned Reposito
     // 4. Deleting in local modal removes only the local override; global remains
     await localAliasRow.locator('.btn-icon.danger').click()
 
-    const deleteCmdsAfterLocal = await findCommand(page, 'delete_alias')
-    expect(deleteCmdsAfterLocal.at(-1)?.args).toMatchObject({
-      path: '/tmp/test-repo',
-      name: 'co',
-      global: false,
-    })
+    // The delete is confirm-gated; the auto-confirm resolves asynchronously, so poll for the command.
+    await expect.poll(async () => (await findCommand(page, 'delete_alias')).at(-1)?.args).toMatchObject({ path: '/tmp/test-repo', name: 'co', global: false })
     await expect(localAliasRow.locator('.scope-badge')).toHaveText('global')
     await expect(localAliasRow.locator('.alias-command')).toHaveText('checkout')
     await expect(localAliasRow.locator('.btn-icon.danger')).toBeDisabled()
@@ -1307,12 +1294,8 @@ test.describe('Config Dialogs - Scope Isolation, Prevalence, and Pinned Reposito
     await expect(globalDialog.locator('.alias-item .btn-icon.danger')).toBeEnabled()
     await globalDialog.locator('.alias-item .btn-icon.danger').click()
 
-    const deleteCmdsAfterGlobal = await findCommand(page, 'delete_alias')
-    expect(deleteCmdsAfterGlobal.at(-1)?.args).toMatchObject({
-      path: null,
-      name: 'co',
-      global: true,
-    })
+    // The delete is confirm-gated; the auto-confirm resolves asynchronously, so poll for the command.
+    await expect.poll(async () => (await findCommand(page, 'delete_alias')).at(-1)?.args).toMatchObject({ path: null, name: 'co', global: true })
     await expect(globalDialog.locator('.empty-state', { hasText: 'No global aliases configured' })).toBeVisible()
   })
 
