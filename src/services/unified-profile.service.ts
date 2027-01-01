@@ -1046,4 +1046,3 @@ export function stopPeriodicTokenValidation(): void {
     log.debug('Stopped periodic token validation')
   }
 }
-

@@ -463,13 +463,7 @@ test.describe('File Status Context Menu - Extended Tests', () => {
 
     // handleContextCopyPath closes the menu before awaiting writeText, so poll
     // for the recorded write instead of asserting immediately
-    await expect
-      .poll(() =>
-        page.evaluate(() =>
-          ((window as unknown as { __COPIED__?: string[] }).__COPIED__ ?? []).join('\n'),
-        ),
-      )
-      .toContain('to-be-staged.ts')
+    await expect.poll(() => page.evaluate(() => ((window as unknown as { __COPIED__?: string[] }).__COPIED__ ?? []).join('\n'))).toContain('to-be-staged.ts')
   })
 })
 
