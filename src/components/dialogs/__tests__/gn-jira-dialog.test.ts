@@ -75,7 +75,7 @@ describe('gn-jira-dialog', () => {
     mockConfig = {
       baseUrl: 'https://acme.atlassian.net',
       email: 'dev@acme.com',
-      apiToken: 'secret-token',
+      hasApiToken: true,
       projectKey: 'PROJ',
     }
     mockIssues = [
@@ -104,7 +104,7 @@ describe('gn-jira-dialog', () => {
     ]
   })
 
-  it('loads and saves Jira config and dispatches jira-config-changed', async () => {
+  it('loads and saves Jira config without exposing token and dispatches jira-config-changed', async () => {
     const el = await fixture<GnJiraDialog>(html` <gn-jira-dialog ?open=${true} .repositoryPath=${'/test/repo'}></gn-jira-dialog> `)
     await el.updateComplete
     await new Promise(r => setTimeout(r, 20))
@@ -119,31 +119,59 @@ describe('gn-jira-dialog', () => {
 
     const baseUrlInput = el.shadowRoot!.querySelector<HTMLInputElement>('#jira-base-url')!
     const emailInput = el.shadowRoot!.querySelector<HTMLInputElement>('#jira-email')!
+    const tokenInput = el.shadowRoot!.querySelector<HTMLInputElement>('#jira-api-token')!
     const projectInput = el.shadowRoot!.querySelector<HTMLInputElement>('#jira-project-key')!
 
     expect(baseUrlInput.value).to.equal('https://acme.atlassian.net')
     expect(emailInput.value).to.equal('dev@acme.com')
+    expect(tokenInput.value).to.equal('')
+    expect(tokenInput.placeholder).to.include('keyring')
     expect(projectInput.value).to.equal('PROJ')
 
     projectInput.value = 'NEWPROJ'
     projectInput.dispatchEvent(new Event('input'))
     await el.updateComplete
 
-    let configChangedFired = false
-    el.addEventListener('jira-config-changed', () => {
-      configChangedFired = true
-    })
+    let eventDetail: { config: JiraConfig | null } | null = null
+    el.addEventListener('jira-config-changed', ((e: CustomEvent<{ config: JiraConfig | null }>) => {
+      eventDetail = e.detail
+    }) as EventListener)
 
     const saveBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('.save-config-btn')!
     saveBtn.click()
     await new Promise(r => setTimeout(r, 20))
     await el.updateComplete
 
-    expect(configChangedFired).to.be.true
+    expect(eventDetail).to.not.be.null
+    expect(eventDetail!.config?.hasApiToken).to.be.true
+    expect(eventDetail!.config?.apiToken).to.be.undefined
     const saveCall = invokeCalls.find(c => c.command === 'save_jira_config')
     expect(saveCall).to.not.be.undefined
     expect((saveCall!.args as { config: JiraConfig }).config.projectKey).to.equal('NEWPROJ')
     expect(el.shadowRoot!.querySelector('.success-banner')).to.not.be.null
+  })
+
+  it('requires a new API token when changing the Jira base URL', async () => {
+    const el = await fixture<GnJiraDialog>(html` <gn-jira-dialog ?open=${true} .repositoryPath=${'/test/repo'}></gn-jira-dialog> `)
+    await new Promise(r => setTimeout(r, 20))
+    await el.updateComplete
+
+    const settingsTab = el.shadowRoot!.querySelector<HTMLButtonElement>('[data-tab="settings"]')!
+    settingsTab.click()
+    await el.updateComplete
+
+    const baseUrlInput = el.shadowRoot!.querySelector<HTMLInputElement>('#jira-base-url')!
+    baseUrlInput.value = 'https://other.atlassian.net'
+    baseUrlInput.dispatchEvent(new Event('input'))
+    await el.updateComplete
+
+    const saveBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('.save-config-btn')!
+    saveBtn.click()
+    await new Promise(r => setTimeout(r, 20))
+    await el.updateComplete
+
+    expect(invokeCalls.some(c => c.command === 'save_jira_config')).to.be.false
+    expect(el.shadowRoot!.querySelector('.error-banner')?.textContent).to.include('base URL')
   })
 
   it('deletes Jira config and dispatches jira-config-changed', async () => {
@@ -280,6 +308,10 @@ describe('gn-jira-dialog', () => {
     expect((el as any).email).to.equal('')
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect((el as any).apiToken).to.equal('')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((el as any).hasApiToken).to.be.false
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((el as any).savedBaseUrl).to.equal('')
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect((el as any).projectKey).to.equal('')
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

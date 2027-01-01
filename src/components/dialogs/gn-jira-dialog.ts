@@ -298,8 +298,10 @@ export class GnJiraDialog extends LitElement {
 
   // Settings form state
   @state() private baseUrl = ''
+  @state() private savedBaseUrl = ''
   @state() private email = ''
   @state() private apiToken = ''
+  @state() private hasApiToken = false
   @state() private projectKey = ''
   @state() private hasSavedConfig = false
 
@@ -357,8 +359,10 @@ export class GnJiraDialog extends LitElement {
         this.applyConfig(configResult.data)
       } else {
         this.baseUrl = ''
+        this.savedBaseUrl = ''
         this.email = ''
         this.apiToken = ''
+        this.hasApiToken = false
         this.projectKey = ''
         this.hasSavedConfig = false
         if (!configResult.success) {
@@ -391,10 +395,16 @@ export class GnJiraDialog extends LitElement {
 
   private applyConfig(config: JiraConfig): void {
     this.baseUrl = config.baseUrl ?? ''
+    this.savedBaseUrl = config.baseUrl ?? ''
     this.email = config.email ?? ''
-    this.apiToken = config.apiToken ?? ''
+    this.apiToken = ''
+    this.hasApiToken = Boolean(config.hasApiToken)
     this.projectKey = config.projectKey ?? ''
     this.hasSavedConfig = true
+  }
+
+  private isSameSavedBaseUrl(url: string): boolean {
+    return this.savedBaseUrl.trim().replace(/\/+$/, '') === url.trim().replace(/\/+$/, '')
   }
 
   private buildConfigFromForm(): JiraConfig {
@@ -429,8 +439,15 @@ export class GnJiraDialog extends LitElement {
     this.error = null
     this.success = null
     const config = this.buildConfigFromForm()
-    if (!config.baseUrl || !config.email || !config.apiToken) {
-      this.error = 'Base URL, email, and API token are required'
+    const baseUrlChanged = !this.isSameSavedBaseUrl(config.baseUrl)
+    const canReuseSavedToken = this.hasApiToken && !baseUrlChanged
+    if (!config.baseUrl || !config.email) {
+      this.error = 'Base URL and email are required'
+      showToast(this.error, 'error')
+      return
+    }
+    if (!config.apiToken && !canReuseSavedToken) {
+      this.error = baseUrlChanged && this.hasApiToken ? 'API token is required when changing the Jira base URL' : 'Base URL, email, and API token are required'
       showToast(this.error, 'error')
       return
     }
@@ -440,11 +457,20 @@ export class GnJiraDialog extends LitElement {
       const result = await saveJiraConfig(this.repositoryPath, config)
       if (result.success) {
         this.hasSavedConfig = true
+        this.hasApiToken = true
+        this.savedBaseUrl = config.baseUrl
+        this.apiToken = ''
         this.success = 'Jira configuration saved'
         showToast(this.success, 'success')
+        const publicConfig: JiraConfig = {
+          baseUrl: config.baseUrl,
+          email: config.email,
+          hasApiToken: true,
+          projectKey: config.projectKey,
+        }
         this.dispatchEvent(
           new CustomEvent('jira-config-changed', {
-            detail: { config },
+            detail: { config: publicConfig },
             bubbles: true,
             composed: true,
           }),
@@ -466,8 +492,10 @@ export class GnJiraDialog extends LitElement {
       const result = await deleteJiraConfig(this.repositoryPath)
       if (result.success) {
         this.baseUrl = ''
+        this.savedBaseUrl = ''
         this.email = ''
         this.apiToken = ''
+        this.hasApiToken = false
         this.projectKey = ''
         this.hasSavedConfig = false
         this.issues = []
@@ -716,7 +744,7 @@ export class GnJiraDialog extends LitElement {
           name="apiToken"
           class="form-input"
           type="password"
-          placeholder="Enter Jira API token"
+          placeholder=${this.hasApiToken && this.isSameSavedBaseUrl(this.baseUrl) ? 'API token saved in OS keyring (leave blank to keep)' : 'Enter Jira API token'}
           .value=${this.apiToken}
           @input=${(e: Event) => {
             this.apiToken = (e.target as HTMLInputElement).value

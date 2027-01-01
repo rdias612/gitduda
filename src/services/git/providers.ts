@@ -1696,7 +1696,10 @@ export async function detectRepositoryIntegration(repoPath: string): Promise<Int
 export interface JiraConfig {
   baseUrl: string
   email: string
-  apiToken: string
+  /** Optional on writes when keeping the existing token for the same baseUrl; never returned by getJiraConfig. */
+  apiToken?: string
+  /** Returned by getJiraConfig to indicate whether a token is stored in the OS keyring. */
+  hasApiToken?: boolean
   projectKey?: string | null
 }
 
