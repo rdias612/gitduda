@@ -1010,6 +1010,18 @@ pub fn guard_endpoint(endpoint: &str) -> Result<()> {
     guard_url(endpoint)
 }
 
+/// Returns `true` when `endpoint` is empty or resolves to a loopback host.
+///
+/// Reuses [`target_host`] and [`is_loopback_host`] (backed by `url::Url::parse`)
+/// so prefix tricks such as `http://localhost.evil.test`, `http://127.0.0.1.nip.io`,
+/// or `http://localhost@evil.test` are rejected.
+pub(crate) fn is_loopback_endpoint(endpoint: &str) -> bool {
+    if endpoint.trim().is_empty() {
+        return true;
+    }
+    target_host(endpoint).is_some_and(|host| is_loopback_host(&host))
+}
+
 /// Test-only control over the process-wide state.
 ///
 /// The guards read [`global`] rather than taking a `State` parameter, so a test

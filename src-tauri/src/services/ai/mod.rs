@@ -11,6 +11,7 @@ pub mod mcp_client;
 pub mod providers;
 
 use crate::services::cancellation::CancellationToken;
+use crate::services::secret_redactor::{self, RedactionProfile, RedactionReport};
 use async_trait::async_trait;
 use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
@@ -981,14 +982,7 @@ impl AiService {
     pub fn is_local_provider(&self, provider_type: AiProviderType) -> bool {
         match provider_type {
             AiProviderType::Ollama | AiProviderType::LmStudio => {
-                let ep = self.endpoint_for(provider_type).to_ascii_lowercase();
-                ep.is_empty()
-                    || ep.starts_with("http://localhost")
-                    || ep.starts_with("http://127.0.0.1")
-                    || ep.starts_with("http://[::1]")
-                    || ep.starts_with("https://localhost")
-                    || ep.starts_with("https://127.0.0.1")
-                    || ep.starts_with("https://[::1]")
+                crate::services::security::is_loopback_endpoint(&self.endpoint_for(provider_type))
             }
             AiProviderType::OpenAi
             | AiProviderType::Anthropic
@@ -996,6 +990,49 @@ impl AiService {
             | AiProviderType::GoogleGemini
             | AiProviderType::Deepseek
             | AiProviderType::Zai => false,
+        }
+    }
+
+    fn apply_secret_guard_pair(
+        &self,
+        is_local: bool,
+        system: &str,
+        user: &str,
+    ) -> SecretGuardDecision {
+        if is_local || self.config.secret_guard_mode == AiSecretGuardMode::Off {
+            return SecretGuardDecision::Proceed {
+                system: system.to_string(),
+                user: user.to_string(),
+                redacted_count: 0,
+            };
+        }
+
+        let (redacted_system, redacted_user, report) =
+            secret_redactor::scan_and_redact_pair(system, user, RedactionProfile::CodeDiff);
+
+        match self.config.secret_guard_mode {
+            AiSecretGuardMode::Off => unreachable!("handled above"),
+            AiSecretGuardMode::Redact => SecretGuardDecision::Proceed {
+                system: redacted_system,
+                user: redacted_user,
+                redacted_count: report.count,
+            },
+            AiSecretGuardMode::Block => {
+                if report.is_clean() {
+                    SecretGuardDecision::Proceed {
+                        system: system.to_string(),
+                        user: user.to_string(),
+                        redacted_count: 0,
+                    }
+                } else {
+                    SecretGuardDecision::Blocked {
+                        error: format_secret_guard_block_error(&report),
+                        redacted_system,
+                        redacted_user,
+                        redacted_count: report.count,
+                    }
+                }
+            }
         }
     }
 
@@ -1557,16 +1594,6 @@ impl AiService {
         let provider_type = resolved.provider_type;
         let model_override = resolved.model;
 
-        // Truncate diff if too long
-        let truncated_diff = if diff.len() > MAX_DIFF_BYTES {
-            format!(
-                "{}...\n[Diff truncated for length]",
-                truncate_at_char_boundary(&diff, MAX_DIFF_BYTES)
-            )
-        } else {
-            diff
-        };
-
         let custom_prompt = self
             .config
             .commit_prompt
@@ -1578,12 +1605,53 @@ impl AiService {
             .clone()
             .unwrap_or_else(|| provider_type.default_model().to_string());
         let is_local = self.is_local_provider(provider_type);
-        let (full_prompt, result) = if let Some(custom) = custom_prompt {
-            let user_prompt = format!("{custom}\n\nDiff:\n{truncated_diff}");
+        let (full_prompt, redacted_secrets_count, result) = if let Some(custom) = custom_prompt {
+            const CUSTOM_SYSTEM_PROMPT: &str =
+                "You are a helpful assistant that generates concise git commit messages.";
+            // Apply DLP BEFORE truncating so multi-line secrets (e.g. PEM blocks)
+            // are redacted in full and never sliced open at MAX_DIFF_BYTES.
+            let raw_user_prompt = format!("{custom}\n\nDiff:\n{diff}");
+            let (sent_system, redacted_user, redacted_count) = match self.apply_secret_guard_pair(
+                is_local,
+                CUSTOM_SYSTEM_PROMPT,
+                &raw_user_prompt,
+            ) {
+                SecretGuardDecision::Proceed {
+                    system,
+                    user,
+                    redacted_count,
+                } => (system, user, redacted_count),
+                SecretGuardDecision::Blocked {
+                    error,
+                    redacted_user,
+                    redacted_count,
+                    ..
+                } => {
+                    let prompt = truncate_diff_for_prompt(redacted_user);
+                    let prompt_bytes = prompt.len();
+                    self.record_ledger_entry(NewAiLedgerEntry {
+                        feature: "commit_message".to_string(),
+                        task_tier: AiTaskTier::FastText,
+                        provider_type,
+                        model: model_name,
+                        is_local,
+                        prompt_bytes,
+                        response_bytes: 0,
+                        duration_ms: 0,
+                        success: false,
+                        error_message: Some(error.clone()),
+                        prompt,
+                        response: None,
+                        redacted_secrets_count: redacted_count,
+                    });
+                    return Err(error);
+                }
+            };
+            let user_prompt = truncate_diff_for_prompt(redacted_user);
             let start = std::time::Instant::now();
             let raw_result = provider
                 .generate_text_with_options(
-                    "You are a helpful assistant that generates concise git commit messages.",
+                    &sent_system,
                     &user_prompt,
                     AiRequestOptions {
                         model: model_override.as_deref(),
@@ -1597,9 +1665,47 @@ impl AiService {
                 .and_then(|text| parse_commit_message_text(&text));
             (
                 user_prompt,
+                redacted_count,
                 (raw_result, start.elapsed().as_millis() as u64),
             )
         } else {
+            // Apply DLP BEFORE truncating so multi-line secrets (e.g. PEM blocks)
+            // are redacted in full and never sliced open at MAX_DIFF_BYTES.
+            let (diff_to_send, redacted_count) =
+                match self.apply_secret_guard_pair(is_local, "", &diff) {
+                    SecretGuardDecision::Proceed {
+                        user,
+                        redacted_count,
+                        ..
+                    } => (user, redacted_count),
+                    SecretGuardDecision::Blocked {
+                        error,
+                        redacted_user,
+                        redacted_count,
+                        ..
+                    } => {
+                        let truncated_redacted = truncate_diff_for_prompt(redacted_user);
+                        let full_prompt = format!("{COMMIT_MESSAGE_PROMPT}{truncated_redacted}");
+                        let prompt_bytes = full_prompt.len();
+                        self.record_ledger_entry(NewAiLedgerEntry {
+                            feature: "commit_message".to_string(),
+                            task_tier: AiTaskTier::FastText,
+                            provider_type,
+                            model: model_name,
+                            is_local,
+                            prompt_bytes,
+                            response_bytes: 0,
+                            duration_ms: 0,
+                            success: false,
+                            error_message: Some(error.clone()),
+                            prompt: full_prompt,
+                            response: None,
+                            redacted_secrets_count: redacted_count,
+                        });
+                        return Err(error);
+                    }
+                };
+            let truncated_diff = truncate_diff_for_prompt(diff_to_send);
             let full_prompt = format!("{COMMIT_MESSAGE_PROMPT}{truncated_diff}");
             let start = std::time::Instant::now();
             let msg_result = provider
@@ -1616,6 +1722,7 @@ impl AiService {
                 .await;
             (
                 full_prompt,
+                redacted_count,
                 (msg_result, start.elapsed().as_millis() as u64),
             )
         };
@@ -1645,7 +1752,7 @@ impl AiService {
                     error_message: None,
                     prompt: full_prompt,
                     response: Some(response_text),
-                    redacted_secrets_count: 0,
+                    redacted_secrets_count,
                 });
             }
             Err(err) => {
@@ -1662,7 +1769,7 @@ impl AiService {
                     error_message: Some(err.clone()),
                     prompt: full_prompt,
                     response: None,
-                    redacted_secrets_count: 0,
+                    redacted_secrets_count,
                 });
             }
         }
@@ -1710,18 +1817,47 @@ impl AiService {
             .clone()
             .unwrap_or_else(|| provider_type.default_model().to_string());
         let is_local = self.is_local_provider(provider_type);
-        let prompt_bytes = system_prompt.len() + user_prompt.len();
-        let full_prompt = if system_prompt.is_empty() {
-            user_prompt.to_string()
-        } else {
-            format!("=== System Prompt ===\n{system_prompt}\n\n=== User Prompt ===\n{user_prompt}")
-        };
+        let (sent_system, sent_user, redacted_secrets_count) =
+            match self.apply_secret_guard_pair(is_local, system_prompt, user_prompt) {
+                SecretGuardDecision::Proceed {
+                    system,
+                    user,
+                    redacted_count,
+                } => (system, user, redacted_count),
+                SecretGuardDecision::Blocked {
+                    error,
+                    redacted_system,
+                    redacted_user,
+                    redacted_count,
+                } => {
+                    let prompt_bytes = redacted_system.len() + redacted_user.len();
+                    let full_prompt = format_ledger_prompt(&redacted_system, &redacted_user);
+                    self.record_ledger_entry(NewAiLedgerEntry {
+                        feature: feature.to_string(),
+                        task_tier: tier,
+                        provider_type,
+                        model: model_name,
+                        is_local,
+                        prompt_bytes,
+                        response_bytes: 0,
+                        duration_ms: 0,
+                        success: false,
+                        error_message: Some(error.clone()),
+                        prompt: full_prompt,
+                        response: None,
+                        redacted_secrets_count: redacted_count,
+                    });
+                    return Err(error);
+                }
+            };
+        let prompt_bytes = sent_system.len() + sent_user.len();
+        let full_prompt = format_ledger_prompt(&sent_system, &sent_user);
         let start = std::time::Instant::now();
 
         let result = provider
             .generate_text_with_options(
-                system_prompt,
-                user_prompt,
+                &sent_system,
+                &sent_user,
                 AiRequestOptions {
                     model: model_override.as_deref(),
                     reasoning_effort: resolved.reasoning_effort,
@@ -1748,7 +1884,7 @@ impl AiService {
                     error_message: None,
                     prompt: full_prompt,
                     response: Some(response.clone()),
-                    redacted_secrets_count: 0,
+                    redacted_secrets_count,
                 });
             }
             Err(err) => {
@@ -1765,7 +1901,7 @@ impl AiService {
                     error_message: Some(err.clone()),
                     prompt: full_prompt,
                     response: None,
-                    redacted_secrets_count: 0,
+                    redacted_secrets_count,
                 });
             }
         }
@@ -1797,20 +1933,49 @@ impl AiService {
             .clone()
             .unwrap_or_else(|| provider_type.default_model().to_string());
         let is_local = self.is_local_provider(provider_type);
-        let prompt_bytes = system_prompt.len() + user_prompt.len();
-        let full_prompt = if system_prompt.is_empty() {
-            user_prompt.to_string()
-        } else {
-            format!("=== System Prompt ===\n{system_prompt}\n\n=== User Prompt ===\n{user_prompt}")
-        };
+        let (sent_system, sent_user, redacted_secrets_count) =
+            match self.apply_secret_guard_pair(is_local, system_prompt, user_prompt) {
+                SecretGuardDecision::Proceed {
+                    system,
+                    user,
+                    redacted_count,
+                } => (system, user, redacted_count),
+                SecretGuardDecision::Blocked {
+                    error,
+                    redacted_system,
+                    redacted_user,
+                    redacted_count,
+                } => {
+                    let prompt_bytes = redacted_system.len() + redacted_user.len();
+                    let full_prompt = format_ledger_prompt(&redacted_system, &redacted_user);
+                    self.record_ledger_entry(NewAiLedgerEntry {
+                        feature: feature.to_string(),
+                        task_tier: tier,
+                        provider_type,
+                        model: model_name,
+                        is_local,
+                        prompt_bytes,
+                        response_bytes: 0,
+                        duration_ms: 0,
+                        success: false,
+                        error_message: Some(error.clone()),
+                        prompt: full_prompt,
+                        response: None,
+                        redacted_secrets_count: redacted_count,
+                    });
+                    return Err(error);
+                }
+            };
+        let prompt_bytes = sent_system.len() + sent_user.len();
+        let full_prompt = format_ledger_prompt(&sent_system, &sent_user);
         let start = std::time::Instant::now();
 
         let (inner_tx, mut inner_rx) = mpsc::channel::<String>(128);
         let provider_cancel = cancel_token.clone();
 
         let provider_fut = provider.generate_text_stream_with_options(
-            system_prompt,
-            user_prompt,
+            &sent_system,
+            &sent_user,
             AiRequestOptions {
                 model: model_override.as_deref(),
                 reasoning_effort: resolved.reasoning_effort,
@@ -1854,7 +2019,7 @@ impl AiService {
                     error_message: None,
                     prompt: full_prompt,
                     response: Some(final_text.clone()),
-                    redacted_secrets_count: 0,
+                    redacted_secrets_count,
                 });
                 Ok(final_text)
             }
@@ -1883,7 +2048,7 @@ impl AiService {
                     error_message: Some(error_message.clone()),
                     prompt: full_prompt,
                     response: partial_response,
-                    redacted_secrets_count: 0,
+                    redacted_secrets_count,
                 });
                 Err(error_message)
             }
@@ -1958,6 +2123,47 @@ pub type AiState = Arc<RwLock<AiService>>;
 /// real repositories — could land the cut mid-character and kill the command
 /// task outright, leaving "Generate commit message" and "Vibe Check" dead for
 /// that user whenever their diff was large.
+enum SecretGuardDecision {
+    Proceed {
+        system: String,
+        user: String,
+        redacted_count: usize,
+    },
+    Blocked {
+        error: String,
+        redacted_system: String,
+        redacted_user: String,
+        redacted_count: usize,
+    },
+}
+
+fn format_secret_guard_block_error(report: &RedactionReport) -> String {
+    format!(
+        "Blocked cloud AI request: {} potential secret(s) detected ({}). Switch to a local provider, remove the secrets, or change secret_guard_mode.",
+        report.count,
+        report.summary_by_kind()
+    )
+}
+
+fn format_ledger_prompt(system_prompt: &str, user_prompt: &str) -> String {
+    if system_prompt.is_empty() {
+        user_prompt.to_string()
+    } else {
+        format!("=== System Prompt ===\n{system_prompt}\n\n=== User Prompt ===\n{user_prompt}")
+    }
+}
+
+fn truncate_diff_for_prompt(diff: String) -> String {
+    if diff.len() > MAX_DIFF_BYTES {
+        format!(
+            "{}...\n[Diff truncated for length]",
+            truncate_at_char_boundary(&diff, MAX_DIFF_BYTES)
+        )
+    } else {
+        diff
+    }
+}
+
 pub(crate) fn truncate_at_char_boundary(s: &str, max_bytes: usize) -> &str {
     if s.len() <= max_bytes {
         return s;
@@ -2566,6 +2772,427 @@ rl.on('line', (line) => {
 
         service.clear_ledger();
         assert!(service.get_ledger().is_empty());
+    }
+
+    #[derive(Default)]
+    struct CapturedPrompts {
+        commit_diffs: Vec<String>,
+        text_calls: Vec<(String, String)>,
+        stream_calls: Vec<(String, String)>,
+    }
+
+    impl CapturedPrompts {
+        fn total_calls(&self) -> usize {
+            self.commit_diffs.len() + self.text_calls.len() + self.stream_calls.len()
+        }
+    }
+
+    struct CaptureProvider {
+        provider_type: AiProviderType,
+        captured: Arc<std::sync::Mutex<CapturedPrompts>>,
+    }
+
+    impl CaptureProvider {
+        fn new(provider_type: AiProviderType) -> (Self, Arc<std::sync::Mutex<CapturedPrompts>>) {
+            let captured = Arc::new(std::sync::Mutex::new(CapturedPrompts::default()));
+            (
+                Self {
+                    provider_type,
+                    captured: Arc::clone(&captured),
+                },
+                captured,
+            )
+        }
+    }
+
+    #[async_trait]
+    impl AiProvider for CaptureProvider {
+        fn provider_type(&self) -> AiProviderType {
+            self.provider_type
+        }
+
+        fn name(&self) -> &str {
+            "capture"
+        }
+
+        async fn is_available(&self) -> bool {
+            true
+        }
+
+        async fn list_models(&self) -> Result<Vec<String>, String> {
+            Ok(vec![])
+        }
+
+        async fn generate_commit_message(
+            &self,
+            diff: &str,
+            _model: Option<&str>,
+        ) -> Result<GeneratedCommitMessage, String> {
+            self.captured
+                .lock()
+                .unwrap()
+                .commit_diffs
+                .push(diff.to_string());
+            Ok(GeneratedCommitMessage {
+                summary: "feat: captured".to_string(),
+                body: None,
+            })
+        }
+
+        async fn generate_text(
+            &self,
+            system_prompt: &str,
+            user_prompt: &str,
+            _model: Option<&str>,
+            _max_tokens: Option<u32>,
+        ) -> Result<String, String> {
+            self.captured
+                .lock()
+                .unwrap()
+                .text_calls
+                .push((system_prompt.to_string(), user_prompt.to_string()));
+            Ok("captured text".to_string())
+        }
+
+        async fn generate_text_stream_with_options(
+            &self,
+            system_prompt: &str,
+            user_prompt: &str,
+            _options: AiRequestOptions<'_>,
+            chunk_tx: mpsc::Sender<String>,
+            _cancel_token: CancellationToken,
+        ) -> Result<String, String> {
+            self.captured
+                .lock()
+                .unwrap()
+                .stream_calls
+                .push((system_prompt.to_string(), user_prompt.to_string()));
+            let _ = chunk_tx.send("captured stream".to_string()).await;
+            Ok("captured stream".to_string())
+        }
+    }
+
+    #[tokio::test]
+    async fn dlp_cloud_default_redact_covers_all_egress_points() {
+        let _policy = no_policy();
+        let dir = tempfile::tempdir().unwrap();
+        let mut service = test_service(&dir);
+        assert_eq!(service.config.secret_guard_mode, AiSecretGuardMode::Redact);
+        let (provider, captured) = CaptureProvider::new(AiProviderType::Anthropic);
+        service
+            .set_active_provider(AiProviderType::Anthropic)
+            .unwrap();
+        service
+            .providers
+            .insert(AiProviderType::Anthropic, Arc::new(provider));
+
+        let gh_token = "ghp_0123456789abcdefghij";
+        let aws_key = "AKIAIOSFODNN7EXAMPLE";
+
+        // 1. commit_message without custom prompt
+        service
+            .generate_commit_message(format!("diff --git a/a b/a\n+const t = \"{gh_token}\";\n"))
+            .await
+            .unwrap();
+
+        // 2. commit_message with custom prompt
+        service
+            .set_commit_prompt(Some(format!("Always follow spec {aws_key}")))
+            .unwrap();
+        service
+            .generate_commit_message(format!("diff --git a/b b/b\n+const t = \"{gh_token}\";\n"))
+            .await
+            .unwrap();
+
+        // 3. generate_text_for_feature_in_dir
+        service
+            .generate_text_for_feature_in_dir(
+                "explain_diff",
+                AiTaskTier::CodeReview,
+                &format!("sys {aws_key}"),
+                &format!("user {gh_token}"),
+                Some(128),
+                None,
+            )
+            .await
+            .unwrap();
+
+        // 4. generate_text_stream_for_feature_in_dir
+        let (tx, mut rx) = mpsc::channel(8);
+        service
+            .generate_text_stream_for_feature_in_dir(
+                "chat_stream",
+                AiTaskTier::CodeReview,
+                &format!("sys {aws_key}"),
+                &format!("user {gh_token}"),
+                Some(128),
+                None,
+                tx,
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        let _ = rx.try_recv();
+
+        let cap = captured.lock().unwrap();
+        assert_eq!(cap.commit_diffs.len(), 1);
+        assert!(!cap.commit_diffs[0].contains(gh_token));
+        assert!(cap.commit_diffs[0].contains("[REDACTED:GITHUB_TOKEN#1]"));
+
+        assert_eq!(cap.text_calls.len(), 2);
+        // Custom commit prompt call (2 findings: AWS key in custom prompt, GH token in diff)
+        assert!(!cap.text_calls[0].1.contains(aws_key));
+        assert!(!cap.text_calls[0].1.contains(gh_token));
+        assert!(cap.text_calls[0].1.contains("[REDACTED:AWS_KEY#1]"));
+        assert!(cap.text_calls[0].1.contains("[REDACTED:GITHUB_TOKEN#2]"));
+        // generate_text_for_feature_in_dir (continuous numbering across system & user)
+        assert!(!cap.text_calls[1].0.contains(aws_key));
+        assert!(!cap.text_calls[1].1.contains(gh_token));
+        assert!(cap.text_calls[1].0.contains("[REDACTED:AWS_KEY#1]"));
+        assert!(cap.text_calls[1].1.contains("[REDACTED:GITHUB_TOKEN#2]"));
+
+        assert_eq!(cap.stream_calls.len(), 1);
+        assert!(!cap.stream_calls[0].0.contains(aws_key));
+        assert!(!cap.stream_calls[0].1.contains(gh_token));
+        assert!(cap.stream_calls[0].0.contains("[REDACTED:AWS_KEY#1]"));
+        assert!(cap.stream_calls[0].1.contains("[REDACTED:GITHUB_TOKEN#2]"));
+        drop(cap);
+
+        let entries = service.get_ledger();
+        assert_eq!(entries.len(), 4);
+        for entry in &entries {
+            assert!(!entry.prompt_text.contains(gh_token));
+            assert!(!entry.prompt_text.contains(aws_key));
+        }
+        let summary = service.get_privacy_summary();
+        assert_eq!(summary.redacted_secrets_count, 7);
+    }
+
+    #[tokio::test]
+    async fn dlp_redacts_pem_before_max_diff_bytes_truncation() {
+        let _policy = no_policy();
+        let dir = tempfile::tempdir().unwrap();
+        let mut service = test_service(&dir);
+        let (provider, captured) = CaptureProvider::new(AiProviderType::Anthropic);
+        service
+            .set_active_provider(AiProviderType::Anthropic)
+            .unwrap();
+        service
+            .providers
+            .insert(AiProviderType::Anthropic, Arc::new(provider));
+
+        let body_line = "MIIEowIBAAKCAQEA0123456789abcdefghijklmnopqrstuvwxyz+/==";
+        let repeated_body =
+            format!("+{body_line}\n").repeat((MAX_DIFF_BYTES / body_line.len()) + 5);
+        assert!(repeated_body.len() > MAX_DIFF_BYTES);
+
+        // Full PEM exceeding MAX_DIFF_BYTES
+        let full_pem_diff = format!(
+            "diff --git a/key.pem b/key.pem\n+-----BEGIN RSA PRIVATE KEY-----\n{repeated_body}+-----END RSA PRIVATE KEY-----\n"
+        );
+        service
+            .generate_commit_message(full_pem_diff)
+            .await
+            .unwrap();
+
+        // Truncated PEM without END marker
+        let truncated_pem_diff = format!(
+            "diff --git a/key2.pem b/key2.pem\n+-----BEGIN RSA PRIVATE KEY-----\n{repeated_body}"
+        );
+        service
+            .generate_commit_message(truncated_pem_diff)
+            .await
+            .unwrap();
+
+        let cap = captured.lock().unwrap();
+        assert_eq!(cap.commit_diffs.len(), 2);
+        for sent in &cap.commit_diffs {
+            assert!(!sent.contains(body_line), "PEM body leaked to provider");
+            assert!(sent.contains("[REDACTED:PRIVATE_KEY#1]"));
+        }
+        drop(cap);
+
+        for entry in service.get_ledger() {
+            assert!(!entry.prompt_text.contains(body_line));
+            assert_eq!(entry.redacted_secrets_count, 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn dlp_cloud_block_aborts_before_provider_call_and_redacts_ledger() {
+        let _policy = no_policy();
+        let dir = tempfile::tempdir().unwrap();
+        let mut service = test_service(&dir);
+        service.config.secret_guard_mode = AiSecretGuardMode::Block;
+        let (provider, captured) = CaptureProvider::new(AiProviderType::Anthropic);
+        service
+            .set_active_provider(AiProviderType::Anthropic)
+            .unwrap();
+        service
+            .providers
+            .insert(AiProviderType::Anthropic, Arc::new(provider));
+
+        let secret = "ghp_0123456789abcdefghij";
+
+        let err_commit = service
+            .generate_commit_message(format!("diff --git a/a b/a\n+const t = \"{secret}\";\n"))
+            .await
+            .unwrap_err();
+        assert!(err_commit.contains("1 potential secret(s) detected"));
+        assert!(err_commit.contains("GITHUB_TOKEN=1"));
+        assert!(!err_commit.contains(secret));
+
+        let err_text = service
+            .generate_text_for_feature_in_dir(
+                "vibe_check",
+                AiTaskTier::CodeReview,
+                "sys",
+                &format!("token = \"{secret}\""),
+                None,
+                None,
+            )
+            .await
+            .unwrap_err();
+        assert!(err_text.contains("GITHUB_TOKEN=1"));
+        assert!(!err_text.contains(secret));
+
+        let (tx, _rx) = mpsc::channel(8);
+        let err_stream = service
+            .generate_text_stream_for_feature_in_dir(
+                "chat_stream",
+                AiTaskTier::CodeReview,
+                "sys",
+                &format!("token = \"{secret}\""),
+                None,
+                None,
+                tx,
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap_err();
+        assert!(err_stream.contains("GITHUB_TOKEN=1"));
+        assert!(!err_stream.contains(secret));
+
+        assert_eq!(captured.lock().unwrap().total_calls(), 0);
+
+        let entries = service.get_ledger();
+        assert_eq!(entries.len(), 3);
+        for entry in &entries {
+            assert!(!entry.success);
+            assert!(!entry.prompt_text.contains(secret));
+            assert_eq!(entry.redacted_secrets_count, 1);
+        }
+        assert_eq!(service.get_privacy_summary().redacted_secrets_count, 3);
+    }
+
+    #[tokio::test]
+    async fn dlp_off_and_local_provider_bypass_redaction() {
+        let _policy = no_policy();
+        let secret = "ghp_0123456789abcdefghij";
+
+        // Cloud with secret_guard_mode == Off
+        let dir_off = tempfile::tempdir().unwrap();
+        let mut svc_off = test_service(&dir_off);
+        svc_off.config.secret_guard_mode = AiSecretGuardMode::Off;
+        let (cloud_provider, cloud_cap) = CaptureProvider::new(AiProviderType::Anthropic);
+        svc_off
+            .set_active_provider(AiProviderType::Anthropic)
+            .unwrap();
+        svc_off
+            .providers
+            .insert(AiProviderType::Anthropic, Arc::new(cloud_provider));
+        svc_off
+            .generate_text_for_feature_in_dir(
+                "explain_diff",
+                AiTaskTier::CodeReview,
+                "sys",
+                &format!("+const t = \"{secret}\";"),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(cloud_cap.lock().unwrap().text_calls[0].1.contains(secret));
+        assert_eq!(svc_off.get_privacy_summary().redacted_secrets_count, 0);
+
+        // Local Ollama with default Redact
+        let dir_local = tempfile::tempdir().unwrap();
+        let mut svc_local = test_service(&dir_local);
+        svc_local.config.secret_guard_mode = AiSecretGuardMode::Redact;
+        svc_local
+            .config
+            .providers
+            .entry(AiProviderType::Ollama)
+            .or_default()
+            .endpoint = Some("http://localhost:11434".to_string());
+        let (local_provider, local_cap) = CaptureProvider::new(AiProviderType::Ollama);
+        svc_local
+            .set_active_provider(AiProviderType::Ollama)
+            .unwrap();
+        svc_local
+            .providers
+            .insert(AiProviderType::Ollama, Arc::new(local_provider));
+        svc_local
+            .generate_text_for_feature_in_dir(
+                "explain_diff",
+                AiTaskTier::CodeReview,
+                "sys",
+                &format!("+const t = \"{secret}\";"),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(local_cap.lock().unwrap().text_calls[0].1.contains(secret));
+        assert_eq!(svc_local.get_privacy_summary().redacted_secrets_count, 0);
+        // Ledger still redacts stored prompt text even on bypass.
+        assert!(!svc_local.get_ledger()[0].prompt_text.contains(secret));
+    }
+
+    #[tokio::test]
+    async fn dlp_rejects_loopback_host_bypass_endpoints() {
+        let _policy = no_policy();
+        let secret = "ghp_0123456789abcdefghij";
+
+        for (provider_type, endpoint) in [
+            (AiProviderType::Ollama, "http://localhost.evil.test:11434"),
+            (AiProviderType::Ollama, "http://127.0.0.1.nip.io:11434"),
+            (AiProviderType::LmStudio, "http://localhost@evil.test/v1"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut service = test_service(&dir);
+            service
+                .config
+                .providers
+                .entry(provider_type)
+                .or_default()
+                .endpoint = Some(endpoint.to_string());
+            assert!(
+                !service.is_local_provider(provider_type),
+                "{endpoint} must not be treated as loopback"
+            );
+
+            let (provider, captured) = CaptureProvider::new(provider_type);
+            service.set_active_provider(provider_type).unwrap();
+            service.providers.insert(provider_type, Arc::new(provider));
+
+            service
+                .generate_text_for_feature_in_dir(
+                    "explain_diff",
+                    AiTaskTier::CodeReview,
+                    "sys",
+                    &format!("+const t = \"{secret}\";"),
+                    None,
+                    None,
+                )
+                .await
+                .unwrap();
+
+            let sent = &captured.lock().unwrap().text_calls[0].1;
+            assert!(!sent.contains(secret), "{endpoint} bypassed DLP");
+            assert!(sent.contains("[REDACTED:GITHUB_TOKEN#1]"));
+            assert_eq!(service.get_privacy_summary().redacted_secrets_count, 1);
+        }
     }
 
     #[tokio::test]
