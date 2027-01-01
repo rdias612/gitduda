@@ -197,6 +197,16 @@ pub struct AiTaskRoute {
     pub context_tier: Option<String>,
 }
 
+/// Policy applied to secrets detected in prompts sent to non-local AI providers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AiSecretGuardMode {
+    #[default]
+    Redact,
+    Block,
+    Off,
+}
+
 /// Complete AI configuration
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -216,6 +226,10 @@ pub struct AiConfig {
     /// Optional user-defined instructions appended when generating commit messages
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit_prompt: Option<String>,
+
+    /// DLP policy applied to prompts sent to non-local AI providers.
+    #[serde(default)]
+    pub secret_guard_mode: AiSecretGuardMode,
 
     /// Provider-specific keyring read failures. This is runtime state only;
     /// non-secret AI settings remain usable when one provider's key is unreadable.
@@ -368,6 +382,37 @@ pub(crate) mod tests {
         let config = AiConfig::load(temp_dir.path()).unwrap();
         assert!(config.active_provider.is_none());
         assert!(config.task_routes.is_empty());
+        assert_eq!(config.secret_guard_mode, AiSecretGuardMode::Redact);
+    }
+
+    #[test]
+    fn test_secret_guard_mode_default_and_round_trip() {
+        let temp_dir = TempDir::new().unwrap();
+        let config_dir = temp_dir.path();
+
+        // Legacy ai_config.json without secretGuardMode defaults to Redact
+        std::fs::write(
+            config_dir.join(CONFIG_FILE),
+            r#"{"activeProvider":"ollama"}"#,
+        )
+        .unwrap();
+        let legacy = AiConfig::load(config_dir).unwrap();
+        assert_eq!(legacy.secret_guard_mode, AiSecretGuardMode::Redact);
+
+        for (mode, expected_json) in [
+            (AiSecretGuardMode::Redact, "\"redact\""),
+            (AiSecretGuardMode::Block, "\"block\""),
+            (AiSecretGuardMode::Off, "\"off\""),
+        ] {
+            assert_eq!(serde_json::to_string(&mode).unwrap(), expected_json);
+            let config = AiConfig {
+                secret_guard_mode: mode,
+                ..Default::default()
+            };
+            config.save(config_dir).unwrap();
+            let loaded = AiConfig::load(config_dir).unwrap();
+            assert_eq!(loaded.secret_guard_mode, mode);
+        }
     }
 
     #[test]

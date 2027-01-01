@@ -651,6 +651,7 @@ export class GnAiRoutingLedger extends LitElement {
     cloudCalls: 0,
     totalEstimatedTokens: 0,
     localPercentage: 100,
+    redactedSecretsCount: 0,
   }
   @state() private expandedEntryIds: Set<number> = new Set()
   @state() private entryTabs: Record<number, 'prompt' | 'response'> = {}
@@ -939,6 +940,7 @@ export class GnAiRoutingLedger extends LitElement {
         cloudCalls: 0,
         totalEstimatedTokens: 0,
         localPercentage: 100,
+        redactedSecretsCount: 0,
       }
       this.notifyUpdated('ledger')
     }

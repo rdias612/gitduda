@@ -40,6 +40,8 @@ pub struct AiLedgerEntry {
     pub prompt_preview: String,
     pub prompt_text: String,
     pub response_text: Option<String>,
+    #[serde(default)]
+    pub redacted_secrets_count: usize,
 }
 
 /// Aggregated privacy and activity statistics across the ledger.
@@ -51,6 +53,8 @@ pub struct AiPrivacySummary {
     pub cloud_calls: usize,
     pub total_estimated_tokens: usize,
     pub local_percentage: f64,
+    #[serde(default)]
+    pub redacted_secrets_count: usize,
 }
 
 /// Input parameters for recording a ledger entry.
@@ -68,6 +72,7 @@ pub struct NewAiLedgerEntry {
     pub error_message: Option<String>,
     pub prompt: String,
     pub response: Option<String>,
+    pub redacted_secrets_count: usize,
 }
 
 /// Bounded ring buffer tracking AI operations.
@@ -126,6 +131,7 @@ impl AiLedger {
             prompt_preview,
             prompt_text,
             response_text,
+            redacted_secrets_count: input.redacted_secrets_count,
         };
 
         if self.entries.len() >= MAX_LEDGER_ENTRIES {
@@ -152,6 +158,7 @@ impl AiLedger {
         let local_calls = self.entries.iter().filter(|e| e.is_local).count();
         let cloud_calls = total_calls.saturating_sub(local_calls);
         let total_estimated_tokens = self.entries.iter().map(|e| e.estimated_tokens).sum();
+        let redacted_secrets_count = self.entries.iter().map(|e| e.redacted_secrets_count).sum();
         let local_percentage = if total_calls == 0 {
             100.0
         } else {
@@ -164,6 +171,7 @@ impl AiLedger {
             cloud_calls,
             total_estimated_tokens,
             local_percentage,
+            redacted_secrets_count,
         }
     }
 }
@@ -236,6 +244,7 @@ mod tests {
                 error_message: None,
                 prompt: format!("diff {i}"),
                 response: Some("ok".to_string()),
+                redacted_secrets_count: usize::from(!is_local),
             });
         }
 
@@ -250,11 +259,13 @@ mod tests {
         assert_eq!(summary.local_calls, MAX_LEDGER_ENTRIES / 2);
         assert_eq!(summary.cloud_calls, MAX_LEDGER_ENTRIES / 2);
         assert_eq!(summary.total_estimated_tokens, MAX_LEDGER_ENTRIES * 125);
+        assert_eq!(summary.redacted_secrets_count, MAX_LEDGER_ENTRIES / 2);
         assert!((summary.local_percentage - 50.0).abs() < f64::EPSILON);
 
         ledger.clear();
         assert!(ledger.list().is_empty());
         assert_eq!(ledger.summary().total_calls, 0);
+        assert_eq!(ledger.summary().redacted_secrets_count, 0);
     }
 
     #[test]
@@ -273,8 +284,11 @@ mod tests {
             error_message: None,
             prompt: format!("{} Bearer secret_abc_12345", "a".repeat(400)),
             response: Some("feat: add stuff with sk-proj-1234567890abcdef".to_string()),
+            redacted_secrets_count: 1,
         });
 
+        assert_eq!(entry.redacted_secrets_count, 1);
+        assert_eq!(ledger.summary().redacted_secrets_count, 1);
         assert!(entry.prompt_preview.ends_with('…'));
         assert!(entry.prompt_text.len() > entry.prompt_preview.len());
         assert!(entry
@@ -306,6 +320,7 @@ mod tests {
             error_message: None,
             prompt: long_prompt,
             response: Some(long_response),
+            redacted_secrets_count: 0,
         });
 
         assert_eq!(

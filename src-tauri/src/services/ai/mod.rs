@@ -21,7 +21,8 @@ use tokio::sync::{mpsc, RwLock};
 
 use config::{api_key_account_for, ConfigLoadError, KeyringSecretStore, SecretStore};
 pub use config::{
-    AiConfig, AiReasoningEffort, AiTaskRoute, AiTaskTier, ProviderSettings, ZaiBillingMode,
+    AiConfig, AiReasoningEffort, AiSecretGuardMode, AiTaskRoute, AiTaskTier, ProviderSettings,
+    ZaiBillingMode,
 };
 pub use ledger::{AiLedger, AiLedgerEntry, AiPrivacySummary, NewAiLedgerEntry};
 pub use providers::{
@@ -1644,6 +1645,7 @@ impl AiService {
                     error_message: None,
                     prompt: full_prompt,
                     response: Some(response_text),
+                    redacted_secrets_count: 0,
                 });
             }
             Err(err) => {
@@ -1660,6 +1662,7 @@ impl AiService {
                     error_message: Some(err.clone()),
                     prompt: full_prompt,
                     response: None,
+                    redacted_secrets_count: 0,
                 });
             }
         }
@@ -1745,6 +1748,7 @@ impl AiService {
                     error_message: None,
                     prompt: full_prompt,
                     response: Some(response.clone()),
+                    redacted_secrets_count: 0,
                 });
             }
             Err(err) => {
@@ -1761,6 +1765,7 @@ impl AiService {
                     error_message: Some(err.clone()),
                     prompt: full_prompt,
                     response: None,
+                    redacted_secrets_count: 0,
                 });
             }
         }
@@ -1849,6 +1854,7 @@ impl AiService {
                     error_message: None,
                     prompt: full_prompt,
                     response: Some(final_text.clone()),
+                    redacted_secrets_count: 0,
                 });
                 Ok(final_text)
             }
@@ -1877,6 +1883,7 @@ impl AiService {
                     error_message: Some(error_message.clone()),
                     prompt: full_prompt,
                     response: partial_response,
+                    redacted_secrets_count: 0,
                 });
                 Err(error_message)
             }

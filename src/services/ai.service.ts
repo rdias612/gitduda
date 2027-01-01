@@ -910,6 +910,7 @@ export interface AiLedgerEntry {
   promptPreview: string
   promptText?: string
   responseText?: string | null
+  redactedSecretsCount?: number
 }
 
 /**
@@ -921,6 +922,7 @@ export interface AiPrivacySummary {
   cloudCalls: number
   totalEstimatedTokens: number
   localPercentage: number
+  redactedSecretsCount: number
 }
 
 /**

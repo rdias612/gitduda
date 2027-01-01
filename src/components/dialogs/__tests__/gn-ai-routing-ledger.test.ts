@@ -72,6 +72,7 @@ describe('gn-ai-routing-ledger', () => {
         cloudCalls: 0,
         totalEstimatedTokens: 120,
         localPercentage: 100,
+        redactedSecretsCount: 0,
       },
     }
   })
@@ -259,6 +260,7 @@ describe('gn-ai-routing-ledger', () => {
       cloudCalls: 0,
       totalEstimatedTokens: 0,
       localPercentage: 100,
+      redactedSecretsCount: 0,
     })
 
     await waitUntil(() => el.shadowRoot?.querySelector('#privacy-guarantee-badge')?.textContent?.trim() === '100% Local', 'privacy badge did not transition from Loading... once routing data loaded')
@@ -465,6 +467,7 @@ describe('gn-ai-routing-ledger', () => {
       cloudCalls: 2,
       totalEstimatedTokens: 257,
       localPercentage: 0,
+      redactedSecretsCount: 0,
     }
 
     const el = await fixture<GnAiRoutingLedger>(html`<gn-ai-routing-ledger></gn-ai-routing-ledger>`)
@@ -749,6 +752,7 @@ describe('gn-ai-routing-ledger', () => {
       cloudCalls: 1,
       totalEstimatedTokens: 300,
       localPercentage: 67,
+      redactedSecretsCount: 0,
     }
 
     const el = await fixture<GnAiRoutingLedger>(html`<gn-ai-routing-ledger .viewMode=${'routing'}></gn-ai-routing-ledger>`)
