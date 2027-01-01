@@ -418,6 +418,7 @@ fn init_schema(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "
         PRAGMA journal_mode = WAL;
+        PRAGMA busy_timeout = 3000;
         PRAGMA synchronous = NORMAL;
         PRAGMA cache_size = -1024;
         PRAGMA mmap_size = 0;
@@ -993,6 +994,11 @@ pub struct CommitIndexStore {
     global_generation: u64,
     indexes_dir: Option<PathBuf>,
     io_gate: Arc<RwLock<()>>,
+    /// Per-path locks serializing index builds/refreshes for the same repo.
+    /// Builds for different repos still run concurrently. Entries live as
+    /// long as the store (like `generations`); removing one while a caller
+    /// waits on it would let a third caller start a parallel build.
+    build_locks: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
 }
 
 impl CommitIndexStore {
@@ -1009,6 +1015,17 @@ impl CommitIndexStore {
     /// Shared I/O gate coordinating readers/builders with destructive file deletions.
     pub fn io_gate(&self) -> Arc<RwLock<()>> {
         Arc::clone(&self.io_gate)
+    }
+
+    /// Lock serializing builds/refreshes for one path, created on demand.
+    /// Callers must NOT hold the store lock while awaiting this lock, so the
+    /// brief store write taken here is always released before the await.
+    pub fn build_lock_for(&mut self, path: &str) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(
+            self.build_locks
+                .entry(path.to_string())
+                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+        )
     }
 
     /// Current generation for a path (sum of global and per-path counters).
@@ -1105,6 +1122,24 @@ pub async fn get_or_build_index(
     let io_gate = store.read().await.io_gate();
     let io_guard = io_gate.read_owned().await;
 
+    let existing = {
+        let guard = store.read().await;
+        guard.get(repo_path).cloned()
+    };
+
+    if let Some(index) = existing {
+        return Ok((index, io_guard));
+    }
+
+    // Deduplicate concurrent builds for the same repo: only the first caller
+    // builds; the others wait on the per-path lock and then reuse its result
+    // instead of running a second full revwalk against the same database.
+    let build_lock = {
+        let mut guard = store.write().await;
+        guard.build_lock_for(repo_path)
+    };
+    let _build_guard = build_lock.lock().await;
+
     let (existing, start_generation, base_dir) = {
         let guard = store.read().await;
         (
@@ -1113,7 +1148,6 @@ pub async fn get_or_build_index(
             guard.indexes_dir(),
         )
     };
-
     if let Some(index) = existing {
         return Ok((index, io_guard));
     }
@@ -1946,5 +1980,54 @@ mod tests {
         let removed = deleter.await.unwrap().unwrap();
         assert!(removed);
         assert!(!db_path.exists());
+    }
+
+    #[test]
+    fn test_build_lock_for_is_per_path() {
+        let mut store = CommitIndexStore::default();
+        let a1 = store.build_lock_for("/repo/a");
+        let a2 = store.build_lock_for("/repo/a");
+        let b = store.build_lock_for("/repo/b");
+        assert!(Arc::ptr_eq(&a1, &a2), "same repo must share the build lock");
+        assert!(
+            !Arc::ptr_eq(&a1, &b),
+            "different repos must not share a lock"
+        );
+    }
+
+    /// Concurrent `get_or_build_index` calls for the same repo must all
+    /// succeed and converge on the single stored handle (one shared
+    /// connection), instead of each running its own full build.
+    #[tokio::test]
+    async fn test_get_or_build_index_deduplicates_concurrent_builds() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_commit("Feature", &[("feature.txt", "x")]);
+        let store: SharedCommitIndex = Arc::new(RwLock::new(CommitIndexStore::default()));
+
+        let mut handles = Vec::new();
+        for _ in 0..3 {
+            let store_clone = Arc::clone(&store);
+            let path = repo.path_str();
+            handles.push(tokio::spawn(async move {
+                get_or_build_index(&store_clone, &path).await
+            }));
+        }
+
+        let mut results = Vec::new();
+        for handle in handles {
+            let (index, _io_guard) = handle.await.unwrap().unwrap();
+            results.push(index);
+        }
+
+        for other in &results[1..] {
+            assert!(
+                Arc::ptr_eq(&results[0].conn, &other.conn),
+                "concurrent builds must converge on one stored index"
+            );
+        }
+        assert!(!results[0]
+            .search(Some("Feature"), None, None, None, None)
+            .unwrap()
+            .is_empty());
     }
 }

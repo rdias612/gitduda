@@ -16,14 +16,33 @@ async fn build_search_index_guarded(
     path: String,
     _io_guard: tokio::sync::OwnedRwLockReadGuard<()>,
 ) -> Result<usize> {
+    // Deduplicate concurrent builds for the same repo (UI command vs. MCP
+    // `get_or_build_index`): the per-path build lock serializes them, and a
+    // caller that waited for a build that was NOT already stored when it
+    // arrived reuses that build's result instead of rebuilding.
+    let pre_existing = index_state.read().await.get(&path).is_some();
+    let build_lock = {
+        let mut guard = index_state.write().await;
+        guard.build_lock_for(&path)
+    };
+    let _build_guard = build_lock.lock().await;
+
     // Capture the path's generation BEFORE the (slow) blocking build. If the
     // tab is closed or index data is deleted while we build, the generation is
     // bumped and our result is discarded on insert — so a build that started
     // before a close/delete can't clobber the index a later build creates.
-    let (start_generation, base_dir) = {
+    let (just_built, start_generation, base_dir) = {
         let guard = index_state.read().await;
-        (guard.generation(&path), guard.indexes_dir())
+        let existing = guard.get(&path).cloned();
+        (
+            (!pre_existing).then_some(existing).flatten(),
+            guard.generation(&path),
+            guard.indexes_dir(),
+        )
     };
+    if let Some(index) = just_built {
+        return Ok(index.len());
+    }
 
     let path_clone = path.clone();
     let index = tokio::task::spawn_blocking(move || {
@@ -101,16 +120,35 @@ pub async fn refresh_search_index(
     let io_gate = index_state.read().await.io_gate();
     let io_guard = io_gate.read_owned().await;
 
-    // Take this repo's index out for updating so the lock isn't held across
-    // the blocking revwalk; other repos' indexes stay available meanwhile.
-    // Capture the generation with it so a close or deletion during the walk
-    // discards the reinsert (same guard as build_search_index).
+    // Clone the handle instead of taking it out of the store: `CommitIndex`
+    // clones share the underlying connection, so searches keep being served
+    // (seeing each batch as it commits) while the refresh walks. Taking the
+    // index out made concurrent searches fail with "not built yet" and a
+    // concurrent `get_or_build_index` start a redundant full build.
+    // Capture the generation so a close or deletion during the walk discards
+    // the reinsert (same guard as build_search_index).
     let (existing, start_generation) = {
-        let mut guard = index_state.write().await;
-        (guard.take(&path), guard.generation(&path))
+        let guard = index_state.read().await;
+        (guard.get(&path).cloned(), guard.generation(&path))
     };
 
     if let Some(mut index) = existing {
+        // Serialize refreshes/builds for this repo so two concurrent refreshes
+        // don't both walk the same history; the second one re-reads the
+        // already-updated handle below.
+        let build_lock = {
+            let mut guard = index_state.write().await;
+            guard.build_lock_for(&path)
+        };
+        let _build_guard = build_lock.lock().await;
+        if index_state.read().await.generation(&path) != start_generation {
+            return Err(GitdudaError::OperationFailed(
+                "Search index refresh superseded by a newer generation".to_string(),
+            ));
+        }
+        if let Some(current) = index_state.read().await.get(&path).cloned() {
+            index = current;
+        }
         let path_clone = path.clone();
         let updated = tokio::task::spawn_blocking(move || {
             index.update_incremental(&path_clone)?;
