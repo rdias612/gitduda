@@ -7,10 +7,9 @@
 
 use super::config::AiTaskTier;
 use super::AiProviderType;
+use crate::services::secret_redactor::{scan_and_redact, RedactionProfile};
 use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
 use std::collections::VecDeque;
-use std::sync::LazyLock;
 
 /// Maximum number of AI activity entries retained in the ring buffer.
 pub const MAX_LEDGER_ENTRIES: usize = 50;
@@ -169,51 +168,15 @@ impl AiLedger {
     }
 }
 
-static LEDGER_REDACT_PATTERNS: LazyLock<Vec<(regex::Regex, &'static str)>> = LazyLock::new(|| {
-    vec![
-        (
-            regex::Regex::new(r"(?i)bearer\s+[A-Za-z0-9_\-\.=]{8,}").unwrap(),
-            "Bearer [REDACTED]",
-        ),
-        (
-            regex::Regex::new(r"sk-[A-Za-z0-9_\-]{12,}").unwrap(),
-            "[REDACTED_KEY]",
-        ),
-        (
-            regex::Regex::new(r"gh[pousr]_[A-Za-z0-9_]{12,}").unwrap(),
-            "[REDACTED_TOKEN]",
-        ),
-        (
-            regex::Regex::new(r"AIza[A-Za-z0-9_\-]{12,}").unwrap(),
-            "[REDACTED_KEY]",
-        ),
-        (
-            regex::Regex::new(r"AKIA[0-9A-Z]{16}").unwrap(),
-            "[REDACTED_AWS_KEY]",
-        ),
-    ]
-});
-
-/// Truncate text safely at `max_chars` and redact obvious bearer tokens or API keys.
+/// Redact secrets with the unified `CodeDiff` profile, then truncate safely at `max_chars`.
 pub fn redact_and_truncate(text: &str, max_chars: usize) -> String {
-    let trimmed = text.trim();
-    let mut chars = trimmed.chars();
+    let report = scan_and_redact(text.trim(), RedactionProfile::CodeDiff);
+    let mut chars = report.redacted.chars();
     let mut truncated: String = chars.by_ref().take(max_chars).collect();
     if chars.next().is_some() {
         truncated.push('…');
     }
-
-    let mut out = Cow::Borrowed(truncated.as_str());
-    for (re, replacement) in LEDGER_REDACT_PATTERNS.iter() {
-        if let Cow::Owned(replaced) = re.replace_all(&out, *replacement) {
-            out = Cow::Owned(replaced);
-        }
-    }
-
-    match out {
-        Cow::Borrowed(_) => truncated,
-        Cow::Owned(s) => s,
-    }
+    truncated
 }
 
 /// Truncate a prompt to ~300 characters and redact obvious bearer tokens or API keys.
@@ -229,11 +192,12 @@ mod tests {
     fn test_redact_prompt_preview_truncates_and_redacts_tokens() {
         let raw = "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9 and key sk-proj-1234567890abcdef and ghp_abcdefghijklmnopqrst";
         let preview = redact_prompt_preview(raw);
-        assert!(preview.contains("Bearer [REDACTED]"));
-        assert!(preview.contains("[REDACTED_KEY]"));
-        assert!(preview.contains("[REDACTED_TOKEN]"));
+        assert!(preview.contains("Bearer [REDACTED:BEARER_TOKEN#3]"));
+        assert!(preview.contains("[REDACTED:API_KEY#2]"));
+        assert!(preview.contains("[REDACTED:GITHUB_TOKEN#1]"));
         assert!(!preview.contains("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"));
         assert!(!preview.contains("sk-proj-1234567890abcdef"));
+        assert!(!preview.contains("ghp_abcdefghijklmnopqrst"));
     }
 
     #[test]
@@ -313,11 +277,13 @@ mod tests {
 
         assert!(entry.prompt_preview.ends_with('…'));
         assert!(entry.prompt_text.len() > entry.prompt_preview.len());
-        assert!(entry.prompt_text.contains("Bearer [REDACTED]"));
+        assert!(entry
+            .prompt_text
+            .contains("Bearer [REDACTED:BEARER_TOKEN#1]"));
         assert!(!entry.prompt_text.contains("secret_abc_12345"));
         assert_eq!(
             entry.response_text.as_deref(),
-            Some("feat: add stuff with [REDACTED_KEY]")
+            Some("feat: add stuff with [REDACTED:API_KEY#1]")
         );
     }
 

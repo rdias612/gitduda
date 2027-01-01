@@ -299,20 +299,6 @@ pub(crate) fn compute_branch_diff(
     Ok((diff_str, files_reviewed))
 }
 
-static RE_REVIEW_API_KEY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(
-        r#"(?i)(api[_-]?key|apikey|secret[_-]?key)\s*[:=]\s*['"][A-Za-z0-9_\-]{16,}['"]"#,
-    )
-    .unwrap()
-});
-
-static RE_REVIEW_AUTH_TOKEN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(
-        r#"(?i)(token|access[_-]?token|auth[_-]?token)\s*[:=]\s*['"][A-Za-z0-9_\-.]{20,}['"]"#,
-    )
-    .unwrap()
-});
-
 static RE_CONFLICT_MARKER: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| regex::Regex::new(r"^(?:<{7}|={7}|>{7})(?:\s|$)").unwrap());
 
@@ -329,42 +315,92 @@ static RE_HUNK_HEADER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::
     regex::Regex::new(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@").unwrap()
 });
 
-/// Fast local regex scanner for secrets, debug leftovers, and conflict markers in a unified diff.
-pub(crate) fn scan_diff_local(diff: &str) -> Vec<AiReviewFinding> {
-    let mut findings = Vec::new();
-
-    let secret_patterns: [(&regex::Regex, &str, &str, &str); 5] = [
-        (
-            &crate::commands::ai::RE_AWS_ACCESS_KEY,
+fn secret_kind_metadata(
+    kind: crate::services::secret_redactor::SecretKind,
+) -> (&'static str, &'static str, &'static str) {
+    use crate::services::secret_redactor::SecretKind;
+    match kind {
+        SecretKind::UrlCredentials => (
+            "Hardcoded URL Credentials",
+            "Credentials embedded in a URL were detected in added code.",
+            "Remove embedded credentials from the URL and supply them via environment variables or a credential helper.",
+        ),
+        SecretKind::AwsAccessKey => (
             "Hardcoded AWS Access Key",
             "Possible AWS Access Key ID detected in added code.",
             "Move the AWS key to environment variables or a secret manager and rotate the exposed key.",
         ),
-        (
-            &crate::commands::ai::RE_PRIVATE_KEY,
-            "Private Key in Diff",
-            "A PEM-encoded private key was added to the repository.",
-            "Remove the private key from version control, add the file to .gitignore, and revoke/rotate the key.",
+        SecretKind::GithubToken => (
+            "Hardcoded GitHub Token",
+            "Possible GitHub personal access token detected in added code.",
+            "Remove the token from version control, store it in a credential manager, and revoke/rotate it.",
         ),
-        (
-            &crate::commands::ai::RE_HARDCODED_PASSWORD,
-            "Hardcoded Password",
-            "Possible hardcoded password literal detected in added code.",
-            "Read the password from secure configuration or OS keyring instead of hardcoding it.",
+        SecretKind::GitlabToken => (
+            "Hardcoded GitLab Token",
+            "Possible GitLab personal access token detected in added code.",
+            "Remove the token from version control, store it in a credential manager, and revoke/rotate it.",
         ),
-        (
-            &RE_REVIEW_API_KEY,
+        SecretKind::SlackToken => (
+            "Hardcoded Slack Token",
+            "Possible Slack API token detected in added code.",
+            "Move the Slack token to environment variables or a secret manager and rotate the exposed token.",
+        ),
+        SecretKind::ApiKey => (
             "Hardcoded API Key",
             "Possible hardcoded API or secret key detected in added code.",
             "Store API keys in environment variables or secure credential storage.",
         ),
-        (
-            &RE_REVIEW_AUTH_TOKEN,
+        SecretKind::GoogleApiKey => (
+            "Hardcoded Google API Key",
+            "Possible Google API key detected in added code.",
+            "Move the API key to environment variables and restrict or rotate it in Google Cloud Console.",
+        ),
+        SecretKind::PrivateKey => (
+            "Private Key in Diff",
+            "A PEM-encoded private key was added to the repository.",
+            "Remove the private key from version control, add the file to .gitignore, and revoke/rotate the key.",
+        ),
+        SecretKind::Jwt => (
+            "Hardcoded JWT",
+            "Possible JSON Web Token detected in added code.",
+            "Remove the hardcoded JWT and obtain tokens dynamically at runtime.",
+        ),
+        SecretKind::BearerToken => (
+            "Hardcoded Bearer Token",
+            "Possible hardcoded bearer token detected in added code.",
+            "Retrieve bearer tokens dynamically or from secure credential storage.",
+        ),
+        SecretKind::HardcodedPassword => (
+            "Hardcoded Password",
+            "Possible hardcoded password literal detected in added code.",
+            "Read the password from secure configuration or OS keyring instead of hardcoding it.",
+        ),
+        SecretKind::NamedSecret => (
             "Hardcoded Auth Token",
             "Possible hardcoded authentication token detected in added code.",
             "Retrieve tokens dynamically or from the system keychain.",
         ),
-    ];
+    }
+}
+
+/// Fast local regex scanner for secrets, debug leftovers, and conflict markers in a unified diff.
+pub(crate) fn scan_diff_local(diff: &str) -> Vec<AiReviewFinding> {
+    let mut findings: Vec<AiReviewFinding> =
+        crate::services::secret_redactor::scan_diff_added_lines(diff)
+            .into_iter()
+            .map(|m| {
+                let (title, message, fix) = secret_kind_metadata(m.kind);
+                AiReviewFinding {
+                    file_path: m.file_path,
+                    line: m.line,
+                    severity: "critical".to_string(),
+                    category: "security".to_string(),
+                    title: title.to_string(),
+                    message: message.to_string(),
+                    suggested_fix: Some(fix.to_string()),
+                }
+            })
+            .collect();
 
     let debug_patterns: [(&regex::Regex, &str, &str, &str, &str, &str); 4] = [
         (
@@ -427,20 +463,6 @@ pub(crate) fn scan_diff_local(diff: &str) -> Vec<AiReviewFinding> {
             } else {
                 current_file.clone()
             };
-
-            for (re, title, message, fix) in &secret_patterns {
-                if re.is_match(added) {
-                    findings.push(AiReviewFinding {
-                        file_path: file_path.clone(),
-                        line: line_no,
-                        severity: "critical".to_string(),
-                        category: "security".to_string(),
-                        title: (*title).to_string(),
-                        message: (*message).to_string(),
-                        suggested_fix: Some((*fix).to_string()),
-                    });
-                }
-            }
 
             for (re, severity, category, title, message, fix) in &debug_patterns {
                 if re.is_match(added) {
@@ -1412,6 +1434,33 @@ index 1111111..2222222 100644
         assert_eq!(log.file_path, "src/auth.ts");
         assert_eq!(log.line, Some(13));
         assert_eq!(log.severity, "suggestion");
+    }
+
+    #[test]
+    fn test_scan_diff_local_detects_tokens_pem_jwt_and_skips_identifier_false_positive() {
+        let sample_diff = r#"diff --git a/src/secrets.ts b/src/secrets.ts
+index 1111111..2222222 100644
+--- a/src/secrets.ts
++++ b/src/secrets.ts
+@@ -1,1 +1,5 @@
++let password = load();
++const gh = "ghp_0123456789abcdefghij";
++-----BEGIN RSA PRIVATE KEY-----
++const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r";
+"#;
+
+        let findings = scan_diff_local(sample_diff);
+        assert_eq!(findings.len(), 3, "unexpected findings: {findings:?}");
+        assert!(findings.iter().all(|f| f.file_path == "src/secrets.ts"));
+        assert!(findings.iter().all(|f| f.category == "security"));
+        assert!(findings.iter().all(|f| f.severity == "critical"));
+
+        assert_eq!(findings[0].line, Some(2));
+        assert_eq!(findings[0].title, "Hardcoded GitHub Token");
+        assert_eq!(findings[1].line, Some(3));
+        assert_eq!(findings[1].title, "Private Key in Diff");
+        assert_eq!(findings[2].line, Some(4));
+        assert_eq!(findings[2].title, "Hardcoded JWT");
     }
 
     #[test]

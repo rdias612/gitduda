@@ -84,7 +84,7 @@ use std::io;
 use std::ops::{Deref, DerefMut};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
-use std::sync::{LazyLock, OnceLock};
+use std::sync::OnceLock;
 use std::time::Instant;
 
 /// One executed `git` invocation, as the Output panel shows it.
@@ -303,76 +303,10 @@ fn format_command_line(program: &str, args: &[String]) -> String {
     parts.join(" ")
 }
 
-/// Patterns for the secrets that can reach a command line or a command's
-/// output, compiled once.
-///
-/// Redaction is a SAFETY NET, not the primary defence: the app's own tokens
-/// reach git through the environment and never as arguments, and env is never
-/// logged. But a user's own remote URL can carry `user:token@host`, and git
-/// echoes remote URLs in its progress and error messages, so everything on its
-/// way to the panel is scrubbed.
-static SECRET_PATTERNS: LazyLock<Vec<(regex::Regex, &'static str)>> = LazyLock::new(|| {
-    vec![
-        // Credentials embedded in a URL: https://user:token@host,
-        // ssh://user@host. The userinfo goes; the host stays so the
-        // line still says which remote it was.
-        (
-            regex::Regex::new(r"(?i)\b([a-z][a-z0-9+.\-]*://)[^/\s@]+@").unwrap(),
-            "${1}***@",
-        ),
-        // Provider tokens, by their documented prefixes.
-        (
-            regex::Regex::new(r"\bgh[pousr]_[A-Za-z0-9]{16,}").unwrap(),
-            "***",
-        ),
-        (
-            regex::Regex::new(r"\bgithub_pat_[A-Za-z0-9_]{20,}").unwrap(),
-            "***",
-        ),
-        (
-            regex::Regex::new(r"\bglpat-[A-Za-z0-9_\-]{16,}").unwrap(),
-            "***",
-        ),
-        (
-            regex::Regex::new(r"\bxox[abprs]-[A-Za-z0-9\-]{10,}").unwrap(),
-            "***",
-        ),
-        (regex::Regex::new(r"\bsk-[A-Za-z0-9_\-]{16,}").unwrap(), "***"),
-        (regex::Regex::new(r"\bAKIA[0-9A-Z]{16}\b").unwrap(), "***"),
-        // JSON Web Tokens (three base64url segments).
-        (
-            regex::Regex::new(
-                r"\bey[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}",
-            )
-            .unwrap(),
-            "***",
-        ),
-        // `Bearer <token>` — matched BEFORE the named-secret rule
-        // below, which would otherwise consume the word `Bearer` as
-        // `Authorization`'s value and leave the token itself standing.
-        (
-            regex::Regex::new(r"(?i)\bbearer\s+[A-Za-z0-9._\-+/=]{6,}").unwrap(),
-            "Bearer ***",
-        ),
-        // Anything explicitly NAMED as a secret, whatever its shape.
-        (
-            regex::Regex::new(
-                r"(?i)\b(password|passwd|token|access[_\-]?token|api[_\-]?key|secret|authorization)([=:]\s*|\s+)\S+",
-            )
-            .unwrap(),
-            "${1}=***",
-        ),
-    ]
-});
-
+/// Delegate CLI log redaction to the unified [`crate::services::secret_redactor`]
+/// service while preserving zero-allocation borrowing on clean inputs.
 fn redact_secrets_cow<'a>(text: &'a str) -> Cow<'a, str> {
-    let mut out = Cow::Borrowed(text);
-    for (pattern, replacement) in SECRET_PATTERNS.iter() {
-        if let Cow::Owned(replaced) = pattern.replace_all(&out, *replacement) {
-            out = Cow::Owned(replaced);
-        }
-    }
-    out
+    crate::services::secret_redactor::redact_cli_log_cow(text)
 }
 
 /// Replace anything that looks like a credential with `***`.
