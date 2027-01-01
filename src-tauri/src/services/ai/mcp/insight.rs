@@ -190,7 +190,7 @@ pub async fn call(
             let store = ctx.search_index().ok_or_else(|| {
                 "Commit search index is not available in this Gitduda session".to_string()
             })?;
-            let index = get_or_build_index(&store, repo_path)
+            let (index, _io_guard) = get_or_build_index(&store, repo_path)
                 .await
                 .map_err(|e| format!("Commit search failed: {e}"))?;
             let results = tokio::task::spawn_blocking(move || {
@@ -199,6 +199,7 @@ pub async fn call(
             .await
             .map_err(|e| e.to_string())?
             .map_err(|e| format!("Commit search failed: {e}"))?;
+            drop(_io_guard);
             serde_json::to_value(results).map_err(|e| e.to_string())
         }
         "explain_commit" => {

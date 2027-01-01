@@ -394,7 +394,7 @@ impl CommitIndex {
 }
 
 /// Compute `<base_dir>/<sha256(canonical_repo_path)>.db`.
-fn db_path_for_repo(base_dir: &Path, repo_path: &str) -> PathBuf {
+pub(crate) fn db_path_for_repo(base_dir: &Path, repo_path: &str) -> PathBuf {
     let canonical = std::fs::canonicalize(repo_path).unwrap_or_else(|_| PathBuf::from(repo_path));
     let canonical_str = canonical.to_string_lossy();
 
@@ -860,18 +860,139 @@ fn search_fts_with_fallback(
     }
 }
 
-/// Commit index store: the per-path indexes, a per-path generation counter,
-/// and the optional base directory where persistent SQLite index files live.
+/// Summary of persisted SQLite FTS5 search index files on disk.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchIndexStorageInfo {
+    pub index_count: usize,
+    pub total_bytes: u64,
+    pub current_repo_indexed: bool,
+    pub current_repo_bytes: u64,
+}
+
+fn sidecar_path(db_path: &Path, suffix: &str) -> PathBuf {
+    let mut os = db_path.as_os_str().to_os_string();
+    os.push(suffix);
+    PathBuf::from(os)
+}
+
+fn is_sqlite_index_file(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    name.ends_with(".db") || name.ends_with(".db-wal") || name.ends_with(".db-shm")
+}
+
+fn remove_file_if_exists(path: &Path) -> Result<bool> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// Remove `<db>`, `<db>-wal`, and `<db>-shm` if present. Returns `true` if at
+/// least one file was deleted.
+pub fn remove_db_files(db_path: &Path) -> Result<bool> {
+    let mut removed_any = false;
+    for candidate in [
+        db_path.to_path_buf(),
+        sidecar_path(db_path, "-wal"),
+        sidecar_path(db_path, "-shm"),
+    ] {
+        if remove_file_if_exists(&candidate)? {
+            removed_any = true;
+        }
+    }
+    Ok(removed_any)
+}
+
+/// Remove all `.db`, `.db-wal`, and `.db-shm` files inside `base_dir`, leaving
+/// any unrelated files untouched. Returns the number of `.db` files deleted.
+pub fn clear_all_db_files(base_dir: &Path) -> Result<usize> {
+    let entries = match std::fs::read_dir(base_dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(err) => return Err(err.into()),
+    };
+
+    let mut removed_db_count = 0usize;
+    for entry in entries {
+        let entry = entry?;
+        let path = entry.path();
+        if !path.is_file() || !is_sqlite_index_file(&path) {
+            continue;
+        }
+        let is_main_db = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.ends_with(".db"));
+        if remove_file_if_exists(&path)? && is_main_db {
+            removed_db_count += 1;
+        }
+    }
+    Ok(removed_db_count)
+}
+
+/// Inspect disk usage of persisted SQLite FTS5 index files in `base_dir`.
+pub fn storage_info_in_dir(
+    base_dir: &Path,
+    current_repo_path: Option<&str>,
+) -> SearchIndexStorageInfo {
+    let mut info = SearchIndexStorageInfo::default();
+    let Ok(entries) = std::fs::read_dir(base_dir) else {
+        return info;
+    };
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() || !is_sqlite_index_file(&path) {
+            continue;
+        }
+        if let Ok(meta) = entry.metadata() {
+            info.total_bytes += meta.len();
+        }
+        if path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.ends_with(".db"))
+        {
+            info.index_count += 1;
+        }
+    }
+
+    if let Some(repo_path) = current_repo_path {
+        let db_path = db_path_for_repo(base_dir, repo_path);
+        for candidate in [
+            db_path.clone(),
+            sidecar_path(&db_path, "-wal"),
+            sidecar_path(&db_path, "-shm"),
+        ] {
+            if let Ok(meta) = std::fs::metadata(&candidate) {
+                if meta.is_file() {
+                    info.current_repo_indexed = true;
+                    info.current_repo_bytes += meta.len();
+                }
+            }
+        }
+    }
+
+    info
+}
+
+/// Commit index store: the per-path indexes, generation counters, the optional
+/// base directory where persistent SQLite index files live, and an `io_gate`
+/// that lets disk deletion wait for active SQLite connections to close (avoiding
+/// sharing violations on Windows and post-delete recreation races).
 ///
-/// The generation is bumped whenever a path is dropped, so a build or refresh
-/// that started before a drop can detect (on completion) that its result is
-/// stale and must not overwrite a fresher index inserted after the drop (e.g.
-/// by a rebuild for a reopened tab).
+/// Lock order: whenever both are acquired, lock `io_gate` BEFORE `CommitIndexStore`.
 #[derive(Default)]
 pub struct CommitIndexStore {
     indexes: HashMap<String, CommitIndex>,
     generations: HashMap<String, u64>,
+    global_generation: u64,
     indexes_dir: Option<PathBuf>,
+    io_gate: Arc<RwLock<()>>,
 }
 
 impl CommitIndexStore {
@@ -885,9 +1006,14 @@ impl CommitIndexStore {
         self.indexes_dir.clone()
     }
 
-    /// Current generation for a path (0 if never dropped).
+    /// Shared I/O gate coordinating readers/builders with destructive file deletions.
+    pub fn io_gate(&self) -> Arc<RwLock<()>> {
+        Arc::clone(&self.io_gate)
+    }
+
+    /// Current generation for a path (sum of global and per-path counters).
     pub fn generation(&self, path: &str) -> u64 {
-        self.generations.get(path).copied().unwrap_or(0)
+        self.global_generation + self.generations.get(path).copied().unwrap_or(0)
     }
 
     /// Insert an index for a path only if `expected_generation` still matches
@@ -917,10 +1043,51 @@ impl CommitIndexStore {
     }
 
     /// Drop a path's index and bump its generation so any in-flight build or
-    /// refresh for that path discards its result on completion.
+    /// refresh for that path discards its result on completion. Does NOT delete
+    /// the persistent SQLite files on disk (used when closing a tab).
     pub fn drop_index(&mut self, path: &str) {
         self.indexes.remove(path);
         *self.generations.entry(path.to_string()).or_insert(0) += 1;
+    }
+
+    /// Drop every in-memory index and bump the global generation so any
+    /// in-flight build or refresh (including first-time builds) discards its
+    /// result on completion. Does NOT delete files on disk.
+    pub fn drop_all_indexes(&mut self) {
+        self.indexes.clear();
+        self.global_generation += 1;
+    }
+
+    /// Drop a path's in-memory index, bump its generation, and permanently remove
+    /// its `.db`, `-wal`, and `-shm` files from disk if a base directory is set.
+    /// Callers with concurrent async tasks should hold `io_gate().write()` across
+    /// this call so no SQLite connection remains open on Windows.
+    pub fn remove_index_and_files(&mut self, path: &str) -> Result<bool> {
+        self.drop_index(path);
+        match self.indexes_dir.as_deref() {
+            Some(dir) => remove_db_files(&db_path_for_repo(dir, path)),
+            None => Ok(false),
+        }
+    }
+
+    /// Drop every in-memory index, bump the global generation, and permanently
+    /// remove all `.db`, `.db-wal`, and `.db-shm` files from the indexes directory.
+    /// Callers with concurrent async tasks should hold `io_gate().write()` across
+    /// this call so no SQLite connection remains open on Windows.
+    pub fn clear_all_indexes_and_files(&mut self) -> Result<usize> {
+        self.drop_all_indexes();
+        match self.indexes_dir.as_deref() {
+            Some(dir) => clear_all_db_files(dir),
+            None => Ok(0),
+        }
+    }
+
+    /// Compute storage usage for persisted SQLite FTS5 indexes on disk.
+    pub fn storage_info(&self, current_repo_path: Option<&str>) -> SearchIndexStorageInfo {
+        match self.indexes_dir.as_deref() {
+            Some(dir) => storage_info_in_dir(dir, current_repo_path),
+            None => SearchIndexStorageInfo::default(),
+        }
     }
 }
 
@@ -928,8 +1095,16 @@ impl CommitIndexStore {
 /// repository keeps its own independent index.
 pub type SharedCommitIndex = Arc<RwLock<CommitIndexStore>>;
 
-/// Return an existing index handle for `repo_path` or open/build it on demand.
-pub async fn get_or_build_index(store: &SharedCommitIndex, repo_path: &str) -> Result<CommitIndex> {
+/// Return an existing index handle for `repo_path` or open/build it on demand,
+/// holding an `io_gate` read guard so concurrent deletions wait for the caller
+/// to finish using and drop the SQLite connection.
+pub async fn get_or_build_index(
+    store: &SharedCommitIndex,
+    repo_path: &str,
+) -> Result<(CommitIndex, tokio::sync::OwnedRwLockReadGuard<()>)> {
+    let io_gate = store.read().await.io_gate();
+    let io_guard = io_gate.read_owned().await;
+
     let (existing, start_generation, base_dir) = {
         let guard = store.read().await;
         (
@@ -940,7 +1115,7 @@ pub async fn get_or_build_index(store: &SharedCommitIndex, repo_path: &str) -> R
     };
 
     if let Some(index) = existing {
-        return Ok(index);
+        return Ok((index, io_guard));
     }
 
     let path_owned = repo_path.to_string();
@@ -952,11 +1127,15 @@ pub async fn get_or_build_index(store: &SharedCommitIndex, repo_path: &str) -> R
 
     let mut guard = store.write().await;
     if let Some(already) = guard.get(repo_path) {
-        return Ok(already.clone());
+        let handle = already.clone();
+        drop(guard);
+        drop(built);
+        return Ok((handle, io_guard));
     }
     let handle = built.clone();
     let _ = guard.insert_if_current(repo_path.to_string(), built, start_generation);
-    Ok(handle)
+    drop(guard);
+    Ok((handle, io_guard))
 }
 
 #[cfg(test)]
@@ -1531,5 +1710,219 @@ mod tests {
             .search(Some("After reopen"), None, None, None, None)
             .unwrap();
         assert_eq!(after.len(), 1);
+    }
+
+    #[test]
+    fn test_remove_index_and_files_deletes_db_wal_shm_and_preserves_other_repos() {
+        let repo_a = TestRepo::with_initial_commit();
+        let repo_b = TestRepo::with_initial_commit();
+        repo_a.create_commit("Alpha commit", &[("a.txt", "a")]);
+        repo_b.create_commit("Beta commit", &[("b.txt", "b")]);
+
+        let temp_dir = tempfile::tempdir().unwrap();
+        let mut store = CommitIndexStore::default();
+        store.set_indexes_dir(temp_dir.path().to_path_buf());
+
+        let idx_a = CommitIndex::build_in_dir(&repo_a.path_str(), Some(temp_dir.path())).unwrap();
+        let idx_b = CommitIndex::build_in_dir(&repo_b.path_str(), Some(temp_dir.path())).unwrap();
+        let gen_a = store.generation(&repo_a.path_str());
+        let gen_b = store.generation(&repo_b.path_str());
+        assert!(store.insert_if_current(repo_a.path_str(), idx_a, gen_a));
+        assert!(store.insert_if_current(repo_b.path_str(), idx_b, gen_b));
+
+        let db_a = db_path_for_repo(temp_dir.path(), &repo_a.path_str());
+        let wal_a = sidecar_path(&db_a, "-wal");
+        let shm_a = sidecar_path(&db_a, "-shm");
+        let db_b = db_path_for_repo(temp_dir.path(), &repo_b.path_str());
+
+        // Ensure WAL/SHM sidecars exist before deletion (covers explicit cleanup
+        // even when SQLite leaves them around after a checkpoint).
+        std::fs::write(&wal_a, b"wal-bytes").unwrap();
+        std::fs::write(&shm_a, b"shm-bytes").unwrap();
+        assert!(db_a.exists() && wal_a.exists() && shm_a.exists());
+        assert!(db_b.exists());
+
+        let removed = store.remove_index_and_files(&repo_a.path_str()).unwrap();
+        assert!(removed);
+        assert!(!db_a.exists());
+        assert!(!wal_a.exists());
+        assert!(!shm_a.exists());
+        assert!(store.get(&repo_a.path_str()).is_none());
+        assert!(store.generation(&repo_a.path_str()) > gen_a);
+
+        // Unrelated repo stays untouched both in memory and on disk.
+        assert!(db_b.exists());
+        assert!(store.get(&repo_b.path_str()).is_some());
+        assert_eq!(store.generation(&repo_b.path_str()), gen_b);
+
+        // Deleting again when files do not exist is a safe no-op.
+        let removed_again = store.remove_index_and_files(&repo_a.path_str()).unwrap();
+        assert!(!removed_again);
+    }
+
+    #[test]
+    fn test_clear_all_indexes_and_files_invalidates_first_time_builds_and_keeps_unrelated_files() {
+        let repo_a = TestRepo::with_initial_commit();
+        let repo_b = TestRepo::with_initial_commit();
+        let temp_dir = tempfile::tempdir().unwrap();
+
+        let mut store = CommitIndexStore::default();
+        store.set_indexes_dir(temp_dir.path().to_path_buf());
+
+        let idx_a = CommitIndex::build_in_dir(&repo_a.path_str(), Some(temp_dir.path())).unwrap();
+        let gen_a = store.generation(&repo_a.path_str());
+        assert!(store.insert_if_current(repo_a.path_str(), idx_a, gen_a));
+
+        // Simulate a first-time build for repo_b that captured generation 0
+        // before clear_all ran (never inserted or dropped previously).
+        let gen_b_before = store.generation(&repo_b.path_str());
+        let in_flight_b =
+            CommitIndex::build_in_dir(&repo_b.path_str(), Some(temp_dir.path())).unwrap();
+
+        let db_a = db_path_for_repo(temp_dir.path(), &repo_a.path_str());
+        let db_b = db_path_for_repo(temp_dir.path(), &repo_b.path_str());
+        let wal_b = sidecar_path(&db_b, "-wal");
+        let shm_b = sidecar_path(&db_b, "-shm");
+        std::fs::write(&wal_b, b"wal").unwrap();
+        std::fs::write(&shm_b, b"shm").unwrap();
+
+        let unrelated = temp_dir.path().join("keep-me.txt");
+        std::fs::write(&unrelated, b"unrelated").unwrap();
+
+        let removed_count = store.clear_all_indexes_and_files().unwrap();
+        assert_eq!(removed_count, 2);
+        assert!(!db_a.exists());
+        assert!(!db_b.exists());
+        assert!(!wal_b.exists());
+        assert!(!shm_b.exists());
+        assert!(unrelated.exists());
+        assert!(store.get(&repo_a.path_str()).is_none());
+
+        // The in-flight first-time build must be rejected by global_generation.
+        assert!(store.generation(&repo_b.path_str()) > gen_b_before);
+        assert!(!store.insert_if_current(repo_b.path_str(), in_flight_b, gen_b_before));
+        assert!(store.get(&repo_b.path_str()).is_none());
+    }
+
+    #[test]
+    fn test_clear_all_and_storage_info_on_missing_directory() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let missing = temp_dir.path().join("does-not-exist");
+
+        assert_eq!(clear_all_db_files(&missing).unwrap(), 0);
+        let info = storage_info_in_dir(&missing, Some("/nonexistent/repo"));
+        assert_eq!(info, SearchIndexStorageInfo::default());
+    }
+
+    #[test]
+    fn test_rebuild_after_delete_and_storage_info() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_commit("Rebuilt commit", &[("src/rebuild.rs", "fn r() {}")]);
+        let temp_dir = tempfile::tempdir().unwrap();
+
+        let mut store = CommitIndexStore::default();
+        store.set_indexes_dir(temp_dir.path().to_path_buf());
+
+        let idx = CommitIndex::build_in_dir(&repo.path_str(), Some(temp_dir.path())).unwrap();
+        let gen0 = store.generation(&repo.path_str());
+        assert!(store.insert_if_current(repo.path_str(), idx, gen0));
+
+        let info_before = store.storage_info(Some(&repo.path_str()));
+        assert_eq!(info_before.index_count, 1);
+        assert!(info_before.total_bytes > 0);
+        assert!(info_before.current_repo_indexed);
+        assert!(info_before.current_repo_bytes > 0);
+
+        let info_other = store.storage_info(Some("/some/other/repo"));
+        assert_eq!(info_other.index_count, 1);
+        assert!(!info_other.current_repo_indexed);
+        assert_eq!(info_other.current_repo_bytes, 0);
+
+        assert!(store.remove_index_and_files(&repo.path_str()).unwrap());
+        let info_after_delete = store.storage_info(Some(&repo.path_str()));
+        assert_eq!(info_after_delete, SearchIndexStorageInfo::default());
+
+        // Rebuilding on demand after deletion restores full searchability.
+        let rebuilt = CommitIndex::build_in_dir(&repo.path_str(), Some(temp_dir.path())).unwrap();
+        let found = rebuilt
+            .search(Some("Rebuilt"), None, None, None, None)
+            .unwrap();
+        assert_eq!(found.len(), 1);
+        let gen1 = store.generation(&repo.path_str());
+        assert!(store.insert_if_current(repo.path_str(), rebuilt, gen1));
+        assert!(
+            store
+                .storage_info(Some(&repo.path_str()))
+                .current_repo_indexed
+        );
+    }
+
+    #[test]
+    fn test_drop_index_preserves_files_on_disk() {
+        let repo = TestRepo::with_initial_commit();
+        let temp_dir = tempfile::tempdir().unwrap();
+        let mut store = CommitIndexStore::default();
+        store.set_indexes_dir(temp_dir.path().to_path_buf());
+
+        let idx = CommitIndex::build_in_dir(&repo.path_str(), Some(temp_dir.path())).unwrap();
+        let gen0 = store.generation(&repo.path_str());
+        assert!(store.insert_if_current(repo.path_str(), idx, gen0));
+
+        let db_path = db_path_for_repo(temp_dir.path(), &repo.path_str());
+        assert!(db_path.exists());
+
+        store.drop_index(&repo.path_str());
+        assert!(store.get(&repo.path_str()).is_none());
+        assert!(
+            db_path.exists(),
+            "closing a tab (drop_index) must keep the persistent cache on disk"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_io_gate_serializes_delete_after_active_reader() {
+        let repo = TestRepo::with_initial_commit();
+        let temp_dir = tempfile::tempdir().unwrap();
+        let store: SharedCommitIndex = Arc::new(RwLock::new(CommitIndexStore::default()));
+        store
+            .write()
+            .await
+            .set_indexes_dir(temp_dir.path().to_path_buf());
+
+        let (handle, read_guard) = get_or_build_index(&store, &repo.path_str()).await.unwrap();
+        let db_path = db_path_for_repo(temp_dir.path(), &repo.path_str());
+        assert!(db_path.exists());
+
+        let store_clone = Arc::clone(&store);
+        let path_clone = repo.path_str();
+        let deleter = tokio::spawn(async move {
+            let io_gate = {
+                let mut guard = store_clone.write().await;
+                guard.drop_index(&path_clone);
+                guard.io_gate()
+            };
+            let _write_guard = io_gate.write().await;
+            let mut guard = store_clone.write().await;
+            guard.remove_index_and_files(&path_clone)
+        });
+
+        // Give the deleter task a chance to invalidate generation and block on io_gate.
+        tokio::task::yield_now().await;
+        assert!(
+            store.read().await.get(&repo.path_str()).is_none(),
+            "handle should already be dropped from store"
+        );
+        assert!(
+            db_path.exists(),
+            "files must not be deleted while an active reader holds io_gate"
+        );
+
+        // Release the handle before dropping the read guard (mirrors search_index / MCP).
+        drop(handle);
+        drop(read_guard);
+
+        let removed = deleter.await.unwrap().unwrap();
+        assert!(removed);
+        assert!(!db_path.exists());
     }
 }

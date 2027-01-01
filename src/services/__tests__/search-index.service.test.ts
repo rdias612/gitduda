@@ -10,9 +10,12 @@ const invokeCallArgs: Array<{ command: string; args: Record<string, unknown> }> 
 // interleave a drop() with an in-flight build
 let pendingBuildGate: Promise<void> | null = null
 let pendingRefreshGate: Promise<void> | null = null
+let pendingSearchGate: Promise<void> | null = null
 // When true, refresh_search_index rejects (simulating a genuine backend
 // failure — corrupt/locked repo mid-session)
 let refreshShouldFail = false
+let deleteShouldFail = false
+let clearAllShouldFail = false
 
 // Mock Tauri API before importing any modules that use it
 const mockInvoke = async (command: string, args?: Record<string, unknown>): Promise<unknown> => {
@@ -27,6 +30,7 @@ const mockInvoke = async (command: string, args?: Record<string, unknown>): Prom
       if (refreshShouldFail) return Promise.reject(new Error('corrupt repo'))
       return Promise.resolve(502)
     case 'search_index':
+      if (pendingSearchGate) await pendingSearchGate
       return Promise.resolve([
         {
           oid: 'abc1234567890',
@@ -40,6 +44,19 @@ const mockInvoke = async (command: string, args?: Record<string, unknown>): Prom
           score: -4.25,
         },
       ])
+    case 'delete_search_index_data':
+      if (deleteShouldFail) return Promise.reject(new Error('delete failed'))
+      return Promise.resolve(true)
+    case 'clear_all_search_indexes':
+      if (clearAllShouldFail) return Promise.reject(new Error('clear all failed'))
+      return Promise.resolve(2)
+    case 'get_search_index_storage_info':
+      return Promise.resolve({
+        indexCount: 2,
+        totalBytes: 4096,
+        currentRepoIndexed: true,
+        currentRepoBytes: 2048,
+      })
     default:
       return Promise.resolve(null)
   }
@@ -54,7 +71,10 @@ describe('SearchIndexService', () => {
     invokeCallArgs.length = 0
     pendingBuildGate = null
     pendingRefreshGate = null
+    pendingSearchGate = null
     refreshShouldFail = false
+    deleteShouldFail = false
+    clearAllShouldFail = false
     searchIndexService.invalidate()
   })
 
@@ -432,6 +452,128 @@ describe('SearchIndexService', () => {
     it('should return true for correct repo path', async () => {
       await searchIndexService.buildIndex('/path/to/repo')
       expect(searchIndexService.isReady('/path/to/repo')).to.be.true
+    })
+  })
+
+  describe('deleteIndexData and clearAllIndexData', () => {
+    it('deletes only the target repo index data, clears its readiness, and invalidates its cache', async () => {
+      await searchIndexService.buildIndex('/repo/one')
+      await searchIndexService.buildIndex('/repo/two')
+      await searchIndexService.search('/repo/one', { query: 'test' })
+      invokeCallArgs.length = 0
+
+      const result = await searchIndexService.deleteIndexData('/repo/one')
+      expect(result.success).to.be.true
+      expect(result.data).to.equal(true)
+
+      const deleteCall = invokeCallArgs.find(c => c.command === 'delete_search_index_data')
+      expect(deleteCall).to.exist
+      expect(deleteCall!.args.path).to.equal('/repo/one')
+      expect(searchIndexService.isReady('/repo/one')).to.be.false
+      expect(searchIndexService.isReady('/repo/two')).to.be.true
+
+      // Cache for /repo/one was invalidated (search returns null because not ready).
+      expect(await searchIndexService.search('/repo/one', { query: 'test' })).to.be.null
+    })
+
+    it('invalidates an in-flight build when deleteIndexData runs', async () => {
+      let releaseBuild!: () => void
+      pendingBuildGate = new Promise(resolve => {
+        releaseBuild = resolve
+      })
+
+      const building = searchIndexService.buildIndex('/repo/del-build')
+      await searchIndexService.deleteIndexData('/repo/del-build')
+      releaseBuild()
+      await building
+
+      expect(searchIndexService.isReady('/repo/del-build')).to.be.false
+    })
+
+    it('clears all indexes and invalidates in-flight first-time builds and refreshes', async () => {
+      await searchIndexService.buildIndex('/repo/existing')
+      let releaseBuild!: () => void
+      pendingBuildGate = new Promise(resolve => {
+        releaseBuild = resolve
+      })
+      let releaseRefresh!: () => void
+      pendingRefreshGate = new Promise(resolve => {
+        releaseRefresh = resolve
+      })
+
+      const firstTimeBuild = searchIndexService.buildIndex('/repo/brand-new')
+      const refreshing = searchIndexService.refresh('/repo/existing')
+      invokeCallArgs.length = 0
+
+      const result = await searchIndexService.clearAllIndexData()
+      expect(result.success).to.be.true
+      expect(result.data).to.equal(2)
+      expect(invokeCallArgs.find(c => c.command === 'clear_all_search_indexes')).to.exist
+      expect(searchIndexService.isReady()).to.be.false
+
+      releaseBuild()
+      releaseRefresh()
+      await Promise.all([firstTimeBuild, refreshing])
+
+      expect(searchIndexService.isReady('/repo/brand-new')).to.be.false
+      expect(searchIndexService.isReady('/repo/existing')).to.be.false
+    })
+
+    it('passes currentRepoPath when querying storage info', async () => {
+      const result = await searchIndexService.getStorageInfo('/repo/one')
+      expect(result.success).to.be.true
+      expect(result.data).to.deep.equal({
+        indexCount: 2,
+        totalBytes: 4096,
+        currentRepoIndexed: true,
+        currentRepoBytes: 2048,
+      })
+
+      const infoCall = invokeCallArgs.find(c => c.command === 'get_search_index_storage_info')
+      expect(infoCall).to.exist
+      expect(infoCall!.args.currentRepoPath).to.equal('/repo/one')
+    })
+
+    it('does not repopulate search cache when an in-flight search resolves after deleteIndexData', async () => {
+      await searchIndexService.buildIndex('/repo/del-search')
+      let releaseSearch!: () => void
+      pendingSearchGate = new Promise(resolve => {
+        releaseSearch = resolve
+      })
+
+      const inFlightSearch = searchIndexService.search('/repo/del-search', { query: 'stale' })
+      await searchIndexService.deleteIndexData('/repo/del-search')
+      releaseSearch()
+
+      expect(await inFlightSearch).to.be.null
+      expect(await searchIndexService.search('/repo/del-search', { query: 'stale' })).to.be.null
+    })
+
+    it('does not repopulate search cache when an in-flight search resolves after clearAllIndexData', async () => {
+      await searchIndexService.buildIndex('/repo/clear-search')
+      let releaseSearch!: () => void
+      pendingSearchGate = new Promise(resolve => {
+        releaseSearch = resolve
+      })
+
+      const inFlightSearch = searchIndexService.search('/repo/clear-search', { query: 'stale' })
+      await searchIndexService.clearAllIndexData()
+      releaseSearch()
+
+      expect(await inFlightSearch).to.be.null
+      expect(await searchIndexService.search('/repo/clear-search', { query: 'stale' })).to.be.null
+    })
+
+    it('propagates failure CommandResult from deleteIndexData and clearAllIndexData', async () => {
+      deleteShouldFail = true
+      const deleteResult = await searchIndexService.deleteIndexData('/repo/fail')
+      expect(deleteResult.success).to.be.false
+      expect(deleteResult.error?.message).to.equal('delete failed')
+
+      clearAllShouldFail = true
+      const clearResult = await searchIndexService.clearAllIndexData()
+      expect(clearResult.success).to.be.false
+      expect(clearResult.error?.message).to.equal('clear all failed')
     })
   })
 })

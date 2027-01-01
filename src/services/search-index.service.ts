@@ -5,6 +5,7 @@
  * same time, and searching one repo never returns another repo's commits.
  */
 
+import type { CommandResult } from '../types/api.types.ts'
 import { createCacheKey, invalidateRepositorySearchCache, searchResultCache } from './cache.service.ts'
 import { invokeCommand } from './tauri-api.ts'
 
@@ -28,6 +29,13 @@ export interface SearchOptions {
   limit?: number
 }
 
+export interface SearchIndexStorageInfo {
+  indexCount: number
+  totalBytes: number
+  currentRepoIndexed: boolean
+  currentRepoBytes: number
+}
+
 class SearchIndexService {
   private readyRepos = new Set<string>()
   // In-flight builds, keyed by path, storing the drop epoch and promise for
@@ -35,14 +43,20 @@ class SearchIndexService {
   // was dropped must not block a rebuild after the repo is reopened, while
   // callers in the SAME epoch await the in-flight build before searching.
   private buildingRepos = new Map<string, { epoch: number; token: symbol; promise: Promise<void> }>()
-  // Bumped by drop(); a build/refresh that finishes after its repo was
-  // dropped must not resurrect readiness (or leak the backend index) for a
-  // closed tab
+  // Bumped by drop()/deleteIndexData(); a build/refresh that finishes after its
+  // repo was dropped or deleted must not resurrect readiness for that tab.
   private dropEpochs = new Map<string, number>()
+  // Bumped by clearAllIndexData(); invalidates even first-time in-flight builds
+  // whose repo path has never been dropped individually.
+  private globalDropEpoch = 0
   // Paths with an in-flight refresh, to dedupe overlapping refreshes (the
   // backend takes the index out first, so a concurrent refresh would trigger
   // a redundant full rebuild)
   private refreshingRepos = new Set<string>()
+
+  private currentEpoch(repoPath: string): number {
+    return this.globalDropEpoch + (this.dropEpochs.get(repoPath) ?? 0)
+  }
 
   /**
    * Build the search index for a repository.
@@ -51,7 +65,7 @@ class SearchIndexService {
    * the SAME repository is deduplicated.
    */
   buildIndex(repoPath: string): Promise<void> {
-    const epoch = this.dropEpochs.get(repoPath) ?? 0
+    const epoch = this.currentEpoch(repoPath)
     // Dedupe only builds from the SAME epoch: a pre-drop build still in
     // flight must not block the rebuild for a reopened tab (it will discard
     // itself on completion via the epoch check below).
@@ -62,11 +76,11 @@ class SearchIndexService {
     const promise = (async () => {
       try {
         const result = await invokeCommand<number>('build_search_index', { path: repoPath })
-        if ((this.dropEpochs.get(repoPath) ?? 0) !== epoch) {
-          // The repo was closed while this build ran. The BACKEND guards its
-          // own insert by generation, so it already discarded this stale
-          // build (and a reopen build's fresh index is untouched) — nothing to
-          // clean up here; just don't mark this closed epoch as ready.
+        if (this.currentEpoch(repoPath) !== epoch) {
+          // The repo was closed or cleared while this build ran. The BACKEND
+          // guards its own insert by generation, so it already discarded this
+          // stale build (and a reopen build's fresh index is untouched) — just
+          // don't mark this closed/cleared epoch as ready.
           return
         }
         if (result.success) {
@@ -101,6 +115,7 @@ class SearchIndexService {
 
     if (!this.readyRepos.has(repoPath)) return null
 
+    const epoch = this.currentEpoch(repoPath)
     const result = await invokeCommand<IndexedCommit[]>('search_index', {
       path: repoPath,
       query: options.query || null,
@@ -109,6 +124,10 @@ class SearchIndexService {
       dateTo: options.dateTo || null,
       limit: options.limit || null,
     })
+
+    if (this.currentEpoch(repoPath) !== epoch) {
+      return null
+    }
 
     if (result.success && result.data) {
       searchResultCache.set(cacheKey, result.data)
@@ -128,14 +147,14 @@ class SearchIndexService {
     // (up to 100k-commit) rebuild running alongside the first.
     if (this.refreshingRepos.has(repoPath)) return
     this.refreshingRepos.add(repoPath)
-    const epoch = this.dropEpochs.get(repoPath) ?? 0
+    const epoch = this.currentEpoch(repoPath)
 
     try {
       const result = await invokeCommand<number>('refresh_search_index', { path: repoPath })
-      if ((this.dropEpochs.get(repoPath) ?? 0) !== epoch) {
-        // The repo was closed while the refresh ran. The backend guards its
-        // reinsert by generation (and discards the stale result), so there is
-        // nothing to clean up here.
+      if (this.currentEpoch(repoPath) !== epoch) {
+        // The repo was closed or cleared while the refresh ran. The backend
+        // guards its reinsert by generation (and discards the stale result),
+        // so there is nothing to clean up here.
         return
       }
       if (result.success) {
@@ -155,8 +174,8 @@ class SearchIndexService {
   }
 
   /**
-   * Drop a repo's index entirely (e.g., when its tab is closed) so the
-   * backend releases the memory.
+   * Drop a repo's index from memory (e.g., when its tab is closed).
+   * The persisted SQLite FTS5 cache on disk is intentionally preserved.
    */
   async drop(repoPath: string): Promise<void> {
     this.dropEpochs.set(repoPath, (this.dropEpochs.get(repoPath) ?? 0) + 1)
@@ -166,6 +185,37 @@ class SearchIndexService {
     if (!result.success) {
       console.warn('[SearchIndex] Failed to drop index:', result.error?.message)
     }
+  }
+
+  /**
+   * Drop a repo's in-memory index, invalidate in-flight builds/refreshes, and
+   * permanently delete its persisted SQLite FTS5 files (`.db`, `-wal`, `-shm`).
+   */
+  async deleteIndexData(repoPath: string): Promise<CommandResult<boolean>> {
+    this.dropEpochs.set(repoPath, (this.dropEpochs.get(repoPath) ?? 0) + 1)
+    this.readyRepos.delete(repoPath)
+    invalidateRepositorySearchCache(repoPath)
+    return invokeCommand<boolean>('delete_search_index_data', { path: repoPath })
+  }
+
+  /**
+   * Drop all in-memory indexes, invalidate every in-flight build/refresh, and
+   * permanently delete all persisted SQLite FTS5 files from disk.
+   */
+  async clearAllIndexData(): Promise<CommandResult<number>> {
+    this.globalDropEpoch += 1
+    this.readyRepos.clear()
+    searchResultCache.clear()
+    return invokeCommand<number>('clear_all_search_indexes')
+  }
+
+  /**
+   * Inspect disk usage of persisted SQLite FTS5 search indexes.
+   */
+  async getStorageInfo(currentRepoPath?: string | null): Promise<CommandResult<SearchIndexStorageInfo>> {
+    return invokeCommand<SearchIndexStorageInfo>('get_search_index_storage_info', {
+      currentRepoPath: currentRepoPath ?? null,
+    })
   }
 
   /**

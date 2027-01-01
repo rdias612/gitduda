@@ -1,5 +1,7 @@
 import { expect, fixture, html } from '@open-wc/testing'
+import '../gn-confirm-dialog.ts'
 import '../gn-settings-dialog.ts'
+import { repositoryStore } from '../../../stores/repository.store.ts'
 import { settingsStore } from '../../../stores/settings.store.ts'
 import type { GnSettingsDialog } from '../gn-settings-dialog.ts'
 
@@ -15,10 +17,42 @@ import type { GnSettingsDialog } from '../gn-settings-dialog.ts'
 
 type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 
-const mockInvoke: MockInvoke = async (command: string) => {
+const invokeCalls: Array<{ command: string; args?: unknown }> = []
+let confirmCalls = 0
+let confirmAnswer = false
+let pendingConfirmGate: Promise<void> | null = null
+let storageInfoResponse: unknown = {
+  indexCount: 2,
+  totalBytes: 2048,
+  currentRepoIndexed: true,
+  currentRepoBytes: 1024,
+}
+let storageInfoShouldFail = false
+
+const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
+  invokeCalls.push({ command, args })
   switch (command) {
     case 'plugin:notification|is_permission_granted':
       return false
+    case 'get_search_index_storage_info':
+      if (storageInfoShouldFail) return Promise.reject(new Error('storage inspect failed'))
+      return storageInfoResponse
+    case 'delete_search_index_data':
+      storageInfoResponse = {
+        indexCount: 1,
+        totalBytes: 1024,
+        currentRepoIndexed: false,
+        currentRepoBytes: 0,
+      }
+      return true
+    case 'clear_all_search_indexes':
+      storageInfoResponse = {
+        indexCount: 0,
+        totalBytes: 0,
+        currentRepoIndexed: false,
+        currentRepoBytes: 0,
+      }
+      return 2
     case 'get_ai_providers':
     case 'get_available_diff_tools':
     case 'get_graph_color_schemes':
@@ -58,14 +92,40 @@ function textEvent(value: string): Event {
 
 describe('gn-settings-dialog Security section', () => {
   let el: GnSettingsDialog
+  let confirmProto: { open: (...args: unknown[]) => Promise<boolean> }
+  let originalConfirmOpen: (...args: unknown[]) => Promise<boolean>
 
   beforeEach(async () => {
+    invokeCalls.length = 0
+    confirmCalls = 0
+    confirmAnswer = false
+    pendingConfirmGate = null
+    confirmProto = customElements.get('gn-confirm-dialog')!.prototype as {
+      open: (...args: unknown[]) => Promise<boolean>
+    }
+    originalConfirmOpen = confirmProto.open
+    confirmProto.open = async () => {
+      confirmCalls++
+      if (pendingConfirmGate) await pendingConfirmGate
+      return confirmAnswer
+    }
+    storageInfoShouldFail = false
+    storageInfoResponse = {
+      indexCount: 2,
+      totalBytes: 2048,
+      currentRepoIndexed: true,
+      currentRepoBytes: 1024,
+    }
+    repositoryStore.setState({ openRepositories: [], activeIndex: -1 })
     settingsStore.setState({ offlineMode: false, confirmNetworkOps: false, remoteAllowlist: [] })
     el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
     await el.updateComplete
   })
 
   afterEach(() => {
+    confirmProto.open = originalConfirmOpen
+    pendingConfirmGate = null
+    repositoryStore.setState({ openRepositories: [], activeIndex: -1 })
     settingsStore.setState({ offlineMode: false, confirmNetworkOps: false, remoteAllowlist: [] })
   })
 
@@ -200,5 +260,161 @@ describe('gn-settings-dialog Security section', () => {
     expect((reopened as any).offlineMode).to.equal(true)
     expect((reopened as any).confirmNetworkOps).to.equal(true)
     expect((reopened as any).remoteAllowlist).to.deep.equal(['example.com'])
+  })
+
+  it('shows persisted search index storage summary and disables current clear when no repo is open', async () => {
+    await (el as any).loadSearchIndexStorage()
+    await el.updateComplete
+
+    const summary = el.shadowRoot!.querySelector('#search-index-storage-summary')
+    expect(summary).to.exist
+    expect(summary!.textContent).to.contain('2 repositories')
+    expect(summary!.textContent).to.contain('2.0 KB')
+
+    const currentBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('#clear-current-search-index-btn')!
+    const allBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('#clear-all-search-indexes-btn')!
+    expect(currentBtn.disabled).to.be.true
+    expect(allBtn.disabled).to.be.false
+  })
+
+  it('does not delete search index data when confirmation is cancelled', async () => {
+    repositoryStore.getState().addRepository({
+      path: '/repo/alpha',
+      name: 'alpha',
+      isBare: false,
+      isUnborn: false,
+      headBranch: 'main',
+      headSha: 'abc1234',
+      state: 'clean',
+    } as any)
+    confirmAnswer = false
+    invokeCalls.length = 0
+
+    await (el as any).handleClearCurrentSearchIndex()
+    await (el as any).handleClearAllSearchIndexes()
+
+    expect(invokeCalls.find(c => c.command === 'delete_search_index_data')).to.be.undefined
+    expect(invokeCalls.find(c => c.command === 'clear_all_search_indexes')).to.be.undefined
+  })
+
+  it('deletes current repository search index and refreshes storage info when confirmed', async () => {
+    repositoryStore.getState().addRepository({
+      path: '/repo/alpha',
+      name: 'alpha',
+      isBare: false,
+      isUnborn: false,
+      headBranch: 'main',
+      headSha: 'abc1234',
+      state: 'clean',
+    } as any)
+    confirmAnswer = true
+    invokeCalls.length = 0
+
+    await (el as any).handleClearCurrentSearchIndex()
+    await el.updateComplete
+
+    const deleteCall = invokeCalls.find(c => c.command === 'delete_search_index_data')
+    expect(deleteCall).to.exist
+    expect(deleteCall!.args).to.deep.equal({ path: '/repo/alpha' })
+    expect((el as any).searchIndexStorage.indexCount).to.equal(1)
+    expect((el as any).searchIndexStorage.currentRepoIndexed).to.equal(false)
+  })
+
+  it('deletes all persisted search indexes and refreshes storage info when confirmed', async () => {
+    confirmAnswer = true
+    invokeCalls.length = 0
+
+    await (el as any).handleClearAllSearchIndexes()
+    await el.updateComplete
+
+    expect(invokeCalls.find(c => c.command === 'clear_all_search_indexes')).to.exist
+    expect((el as any).searchIndexStorage.indexCount).to.equal(0)
+
+    const allBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('#clear-all-search-indexes-btn')!
+    expect(allBtn.disabled).to.be.true
+  })
+
+  it('guards against double-clicking clear buttons before confirmation resolves', async () => {
+    let releaseConfirm!: () => void
+    pendingConfirmGate = new Promise(resolve => {
+      releaseConfirm = resolve
+    })
+    confirmAnswer = true
+    invokeCalls.length = 0
+
+    const first = (el as any).handleClearAllSearchIndexes()
+    const second = (el as any).handleClearAllSearchIndexes()
+    releaseConfirm()
+    await Promise.all([first, second])
+
+    expect(confirmCalls).to.equal(1)
+    expect(invokeCalls.filter(c => c.command === 'clear_all_search_indexes').length).to.equal(1)
+  })
+
+  it('guards against double-clicking clear current index button before confirmation resolves', async () => {
+    repositoryStore.getState().addRepository({
+      path: '/repo/alpha',
+      name: 'alpha',
+      isBare: false,
+      isUnborn: false,
+      headBranch: 'main',
+      headSha: 'abc1234',
+      state: 'clean',
+    } as any)
+    let releaseConfirm!: () => void
+    pendingConfirmGate = new Promise(resolve => {
+      releaseConfirm = resolve
+    })
+    confirmAnswer = true
+    invokeCalls.length = 0
+
+    const first = (el as any).handleClearCurrentSearchIndex()
+    const second = (el as any).handleClearCurrentSearchIndex()
+    releaseConfirm()
+    await Promise.all([first, second])
+
+    expect(confirmCalls).to.equal(1)
+    expect(invokeCalls.filter(c => c.command === 'delete_search_index_data').length).to.equal(1)
+  })
+
+  it('keeps both clear buttons usable when get_search_index_storage_info fails with an open repo', async () => {
+    storageInfoShouldFail = true
+    repositoryStore.getState().addRepository({
+      path: '/repo/alpha',
+      name: 'alpha',
+      isBare: false,
+      isUnborn: false,
+      headBranch: 'main',
+      headSha: 'abc1234',
+      state: 'clean',
+    } as any)
+
+    const reopened = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+    await (reopened as any).loadSearchIndexStorage()
+    await reopened.updateComplete
+
+    const currentBtn = reopened.shadowRoot!.querySelector<HTMLButtonElement>('#clear-current-search-index-btn')!
+    const allBtn = reopened.shadowRoot!.querySelector<HTMLButtonElement>('#clear-all-search-indexes-btn')!
+    expect(currentBtn.disabled).to.be.false
+    expect(allBtn.disabled).to.be.false
+  })
+
+  it('does not trigger build_search_index when clearing current or all search indexes', async () => {
+    repositoryStore.getState().addRepository({
+      path: '/repo/alpha',
+      name: 'alpha',
+      isBare: false,
+      isUnborn: false,
+      headBranch: 'main',
+      headSha: 'abc1234',
+      state: 'clean',
+    } as any)
+    confirmAnswer = true
+    invokeCalls.length = 0
+
+    await (el as any).handleClearCurrentSearchIndex()
+    await (el as any).handleClearAllSearchIndexes()
+
+    expect(invokeCalls.find(c => c.command === 'build_search_index')).to.be.undefined
   })
 })

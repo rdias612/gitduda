@@ -45,9 +45,11 @@ import * as gitService from '../../services/git.service.ts'
 import type { AvailableDiffTool, EditorInfo, MergeToolInfo } from '../../services/git.service.ts'
 import type { McpStatus } from '../../services/mcp.service.ts'
 import { showToast } from '../../services/notification.service.ts'
+import { searchIndexService, type SearchIndexStorageInfo } from '../../services/search-index.service.ts'
 import { emitSecuritySettings } from '../../services/security-sync.service.ts'
 import { repositoryStore } from '../../stores/repository.store.ts'
 import { avatarBlockedExplanation, GRAVATAR_HOST } from '../../utils/avatar-policy.ts'
+import { formatFileSize } from '../../utils/format.ts'
 import { isWindows } from '../../utils/platform.ts'
 import '../common/gn-toggle.ts'
 
@@ -1392,6 +1394,11 @@ export class GnSettingsDialog extends LitElement {
    * re-request while an earlier request is still in flight. */
   private aiProvidersLoadToken = 0
 
+  // Search index storage state
+  @state() private searchIndexStorage: SearchIndexStorageInfo | null = null
+  @state() private loadingSearchIndexStorage = false
+  @state() private clearingSearchIndex = false
+
   private settingsUnsubscribe: (() => void) | null = null
 
   connectedCallback(): void {
@@ -1416,6 +1423,7 @@ export class GnSettingsDialog extends LitElement {
     void this.loadAiProviders({ probe: false })
     this.loadExternalToolsConfig()
     this.loadMcpStatus()
+    void this.loadSearchIndexStorage()
   }
 
   disconnectedCallback(): void {
@@ -2593,6 +2601,84 @@ export class GnSettingsDialog extends LitElement {
     }
   }
 
+  private async loadSearchIndexStorage(): Promise<void> {
+    this.loadingSearchIndexStorage = true
+    try {
+      const repoPath = repositoryStore.getState().getActiveRepository()?.repository.path ?? null
+      const result = await searchIndexService.getStorageInfo(repoPath)
+      if (result.success && result.data) {
+        this.searchIndexStorage = result.data
+      }
+    } finally {
+      this.loadingSearchIndexStorage = false
+    }
+  }
+
+  private formatSearchIndexSummary(): string {
+    const info = this.searchIndexStorage
+    if (!info) return ''
+    if (info.indexCount === 0 && !info.currentRepoIndexed) {
+      return msg('Currently stored: no persisted indexes.')
+    }
+    const totalSize = formatFileSize(info.totalBytes)
+    const countLabel = info.indexCount === 1 ? msg('1 repository') : msg(str`${info.indexCount} repositories`)
+    if (info.currentRepoIndexed) {
+      const currentSize = formatFileSize(info.currentRepoBytes)
+      return msg(str`Currently stored: ${countLabel} (${totalSize} total; current repository: ${currentSize}).`)
+    }
+    return msg(str`Currently stored: ${countLabel} (${totalSize} total).`)
+  }
+
+  private async handleClearCurrentSearchIndex(): Promise<void> {
+    const repo = repositoryStore.getState().getActiveRepository()
+    if (!repo || this.clearingSearchIndex) return
+    // Claimed BEFORE the confirm (same reason as handleReset): showConfirm is
+    // an IPC round trip before the native dialog takes focus.
+    this.clearingSearchIndex = true
+    try {
+      const confirmed = await showConfirm(
+        msg('Clear Repository Search Index'),
+        msg(str`Permanently delete the local FTS5 search index files (.db, -wal, -shm) for "${repo.repository.name}"?\n\nThe index will be rebuilt on demand the next time you search or reopen this repository.`),
+        'warning',
+      )
+      if (!confirmed) return
+
+      const result = await searchIndexService.deleteIndexData(repo.repository.path)
+      if (result.success) {
+        showToast(result.data ? msg('Repository search index deleted from disk') : msg('No persisted search index found for this repository'), 'success')
+      } else {
+        showToast(result.error?.message ?? msg('Failed to delete repository search index'), 'error')
+      }
+      await this.loadSearchIndexStorage()
+    } finally {
+      this.clearingSearchIndex = false
+    }
+  }
+
+  private async handleClearAllSearchIndexes(): Promise<void> {
+    if (this.clearingSearchIndex) return
+    this.clearingSearchIndex = true
+    try {
+      const confirmed = await showConfirm(
+        msg('Clear All Search Indexes'),
+        msg('Permanently delete all local FTS5 search index files (.db, -wal, -shm) for every repository?\n\nIndexes will be rebuilt on demand the next time you search or reopen each repository.'),
+        'warning',
+      )
+      if (!confirmed) return
+
+      const result = await searchIndexService.clearAllIndexData()
+      if (result.success) {
+        const count = result.data ?? 0
+        showToast(count > 0 ? (count === 1 ? msg('Deleted 1 persisted search index') : msg(str`Deleted ${count} persisted search indexes`)) : msg('No persisted search indexes found'), 'success')
+      } else {
+        showToast(result.error?.message ?? msg('Failed to clear persisted search indexes'), 'error')
+      }
+      await this.loadSearchIndexStorage()
+    } finally {
+      this.clearingSearchIndex = false
+    }
+  }
+
   private async handleReset(): Promise<void> {
     // Claimed BEFORE the confirm, not after. showConfirm is an IPC round trip
     // that runs before the native dialog takes focus, and this button stays on
@@ -2707,6 +2793,9 @@ export class GnSettingsDialog extends LitElement {
     if (section === 'ai-features' && !this.aiProvidersProbedOnce) {
       this.aiProvidersProbedOnce = true
       void this.loadAiProviders({ probe: true })
+    }
+    if (section === 'security') {
+      void this.loadSearchIndexStorage()
     }
   }
 
@@ -3807,6 +3896,29 @@ export class GnSettingsDialog extends LitElement {
                 </div>
                 <input type="text" .value=${this.remoteAllowlist.join(', ')} @change=${this.handleRemoteAllowlistChange} placeholder="github.com, gitlab.com" style="width: 220px;" />
               </div>
+
+              ${(() => {
+                const activeRepo = repositoryStore.getState().getActiveRepository()
+                const storage = this.searchIndexStorage
+                const summary = this.loadingSearchIndexStorage && !storage ? msg('Inspecting local storage…') : this.formatSearchIndexSummary()
+                const currentDisabled = this.clearingSearchIndex || !activeRepo || (storage !== null && !storage.currentRepoIndexed && !searchIndexService.isReady(activeRepo.repository.path))
+                const allDisabled = this.clearingSearchIndex || (storage !== null && storage.indexCount === 0 && storage.totalBytes === 0 && !storage.currentRepoIndexed && !searchIndexService.isReady())
+                return html`
+                  <div class="setting-row">
+                    <div class="setting-label">
+                      <span class="setting-name">${msg('Search Index Data')}</span>
+                      <span class="setting-description">
+                        ${msg('Local SQLite FTS5 indexes store commit messages, author names and emails, and changed file paths on disk for fast search. Deleting them permanently removes the .db, -wal, and -shm files; indexes rebuild on demand when you search or reopen a repository.')}
+                        ${summary ? html`<br /><span id="search-index-storage-summary">${summary}</span>` : nothing}
+                      </span>
+                    </div>
+                    <div class="setting-controls">
+                      <button id="clear-current-search-index-btn" class="danger" @click=${this.handleClearCurrentSearchIndex} ?disabled=${currentDisabled}>${msg('Clear Current Index')}</button>
+                      <button id="clear-all-search-indexes-btn" class="danger" @click=${this.handleClearAllSearchIndexes} ?disabled=${allDisabled}>${msg('Clear All Indexes')}</button>
+                    </div>
+                  </div>
+                `
+              })()}
             `,
           )}
           ${this.renderSection(

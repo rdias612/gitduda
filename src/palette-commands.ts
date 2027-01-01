@@ -10,6 +10,7 @@ import { showConfirm, showPrompt } from './services/dialog.service.ts'
 import { createCheckpoint } from './services/git/checkpoints.ts'
 import { showToast } from './services/notification.service.ts'
 import { openRepositoryInEditor, openRepositoryInFileManager, openRepositoryInTerminal } from './services/open-location.service.ts'
+import { searchIndexService } from './services/search-index.service.ts'
 import { dialogs } from './stores/dialog.store.ts'
 import { repositoryStore, uiStore, type OpenRepository } from './stores/index.ts'
 import type { Commit, SyncRefKind } from './types/git.types.ts'
@@ -973,6 +974,52 @@ export function buildPaletteCommands(shell: PaletteCommandHost): PaletteCommand[
       action: shell.requiresRepository(() => {
         void openRepositoryInEditor(shell.activeRepository!.repository.path)
       }),
+    },
+    {
+      id: 'clear-search-index',
+      label: 'Search: Clear Current Repository Index',
+      category: 'action',
+      icon: 'trash',
+      action: shell.requiresRepository(() => {
+        const repoPath = shell.activeRepository!.repository.path
+        void (async () => {
+          const confirmed = await showConfirm(
+            'Clear Repository Search Index',
+            `Permanently delete the local FTS5 search index files (.db, -wal, -shm) for "${repoPath}"?\n\nThe index will be rebuilt on demand the next time you search or reopen this repository.`,
+            'warning',
+          )
+          if (!confirmed) return
+          const result = await searchIndexService.deleteIndexData(repoPath)
+          if (result.success) {
+            showToast(result.data ? 'Repository search index deleted from disk' : 'No persisted search index found for this repository', 'success')
+          } else {
+            showToast(result.error?.message ?? 'Failed to delete repository search index', 'error')
+          }
+        })()
+      }),
+    },
+    {
+      id: 'clear-all-search-indexes',
+      label: 'Search: Clear All Persisted Indexes',
+      category: 'action',
+      icon: 'trash',
+      action: () => {
+        void (async () => {
+          const confirmed = await showConfirm(
+            'Clear All Search Indexes',
+            'Permanently delete all local FTS5 search index files (.db, -wal, -shm) for every repository?\n\nIndexes will be rebuilt on demand the next time you search or reopen each repository.',
+            'warning',
+          )
+          if (!confirmed) return
+          const result = await searchIndexService.clearAllIndexData()
+          if (result.success) {
+            const count = result.data ?? 0
+            showToast(count > 0 ? `Deleted ${count} persisted search ${count === 1 ? 'index' : 'indexes'}` : 'No persisted search indexes found', 'success')
+          } else {
+            showToast(result.error?.message ?? 'Failed to clear persisted search indexes', 'error')
+          }
+        })()
+      },
     },
   ]
 

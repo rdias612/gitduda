@@ -1396,5 +1396,28 @@ ${1}`,
 'sfe3a08f53522f6a2': `Ningún repositorio abierto`,
 'sfe4b1b4fa274a3f2': `Abre un repositorio para configurar las herramientas de fusión y diferencias`,
 'sffd64dc5d9d8f635': str`${0} conflicto restante`,
+'sa5aa3a1e8d20bfa2': `Almacenado actualmente: no hay índices persistidos.`,
+'s95a0d3f753fcdebf': str`Almacenado actualmente: ${0} (${1} en total; repositorio actual: ${2}).`,
+'s65f2592fe54f0043': str`Almacenado actualmente: ${0} (${1} en total).`,
+'s8a541f2c03980e02': `Borrar índice de búsqueda del repositorio`,
+'s3e4350eed23891e8': str`¿Eliminar permanentemente los archivos locales del índice de búsqueda FTS5 (.db, -wal, -shm) de "${0}"?
+
+El índice se reconstruirá bajo demanda la próxima vez que busques o vuelvas a abrir este repositorio.`,
+'s59b60c7fce91151f': `Índice de búsqueda del repositorio eliminado del disco`,
+'sab80119e08e43baa': `No se encontró ningún índice de búsqueda persistido para este repositorio`,
+'s5c0c97283eef0da8': `No se pudo eliminar el índice de búsqueda del repositorio`,
+'s66b7bfd8e2e9d6f3': `Borrar todos los índices de búsqueda`,
+'sd41303b2a5de0815': `¿Eliminar permanentemente todos los archivos locales del índice de búsqueda FTS5 (.db, -wal, -shm) de todos los repositorios?
+
+Los índices se reconstruirán bajo demanda la próxima vez que busques o vuelvas a abrir cada repositorio.`,
+'s93dcc1cfde4edbe4': `Se eliminó 1 índice de búsqueda persistido`,
+'s2934c257dcc1a52f': str`Se eliminaron ${0} índices de búsqueda persistidos`,
+'s92c8fa6a9a9a5ac1': `No se encontraron índices de búsqueda persistidos`,
+'s264b0617254150cf': `No se pudieron borrar los índices de búsqueda persistidos`,
+'s368542f79ac1b32f': `Inspeccionando el almacenamiento local…`,
+'s12ce47f02d98687b': `Datos del índice de búsqueda`,
+'see684b353452641a': `Los índices locales SQLite FTS5 almacenan mensajes de commit, nombres y correos electrónicos de autores y rutas de archivos modificados en el disco para búsquedas rápidas. Eliminarlos borra permanentemente los archivos .db, -wal y -shm; los índices se reconstruyen bajo demanda cuando buscas o vuelves a abrir un repositorio.`,
+'sc9f41cce68b832d3': `Borrar índice actual`,
+'s5d97e6cbfea095c9': `Borrar todos los índices`,
     };
   

@@ -1396,5 +1396,28 @@ ${1}`,
 'sfe3a08f53522f6a2': `Aucun dépôt ouvert`,
 'sfe4b1b4fa274a3f2': `Ouvrez un dépôt pour configurer les outils de fusion et de comparaison`,
 'sffd64dc5d9d8f635': str`${0} conflit restant`,
+'sa5aa3a1e8d20bfa2': `Stocké actuellement : aucun index persistant.`,
+'s95a0d3f753fcdebf': str`Stocké actuellement : ${0} (${1} au total ; dépôt actuel : ${2}).`,
+'s65f2592fe54f0043': str`Stocké actuellement : ${0} (${1} au total).`,
+'s8a541f2c03980e02': `Effacer l'index de recherche du dépôt`,
+'s3e4350eed23891e8': str`Supprimer définitivement les fichiers locaux de l'index de recherche FTS5 (.db, -wal, -shm) pour « ${0} » ?
+
+L'index sera reconstruit à la demande lors de votre prochaine recherche ou réouverture de ce dépôt.`,
+'s59b60c7fce91151f': `Index de recherche du dépôt supprimé du disque`,
+'sab80119e08e43baa': `Aucun index de recherche persistant trouvé pour ce dépôt`,
+'s5c0c97283eef0da8': `Échec de la suppression de l'index de recherche du dépôt`,
+'s66b7bfd8e2e9d6f3': `Effacer tous les index de recherche`,
+'sd41303b2a5de0815': `Supprimer définitivement tous les fichiers locaux de l'index de recherche FTS5 (.db, -wal, -shm) pour tous les dépôts ?
+
+Les index seront reconstruits à la demande lors de votre prochaine recherche ou réouverture de chaque dépôt.`,
+'s93dcc1cfde4edbe4': `1 index de recherche persistant supprimé`,
+'s2934c257dcc1a52f': str`${0} index de recherche persistants supprimés`,
+'s92c8fa6a9a9a5ac1': `Aucun index de recherche persistant trouvé`,
+'s264b0617254150cf': `Échec de l'effacement des index de recherche persistants`,
+'s368542f79ac1b32f': `Inspection du stockage local…`,
+'s12ce47f02d98687b': `Données de l'index de recherche`,
+'see684b353452641a': `Les index locaux SQLite FTS5 stockent les messages de commit, les noms et e-mails des auteurs et les chemins des fichiers modifiés sur le disque pour une recherche rapide. Leur suppression efface définitivement les fichiers .db, -wal et -shm ; les index sont reconstruits à la demande lorsque vous recherchez ou rouvrez un dépôt.`,
+'sc9f41cce68b832d3': `Effacer l'index actuel`,
+'s5d97e6cbfea095c9': `Effacer tous les index`,
     };
   

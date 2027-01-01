@@ -1396,5 +1396,28 @@ ${1}`,
 'sfe3a08f53522f6a2': `Nenhum repositório aberto`,
 'sfe4b1b4fa274a3f2': `Abra um repositório para configurar as ferramentas de merge e diferenças`,
 'sffd64dc5d9d8f635': str`${0} conflito restante`,
+'sa5aa3a1e8d20bfa2': `Armazenado atualmente: nenhum índice persistido.`,
+'s95a0d3f753fcdebf': str`Armazenado atualmente: ${0} (${1} no total; repositório atual: ${2}).`,
+'s65f2592fe54f0043': str`Armazenado atualmente: ${0} (${1} no total).`,
+'s8a541f2c03980e02': `Limpar índice de busca do repositório`,
+'s3e4350eed23891e8': str`Excluir permanentemente os arquivos locais do índice de busca FTS5 (.db, -wal, -shm) para "${0}"?
+
+O índice será reconstruído sob demanda na próxima vez que você buscar ou reabrir este repositório.`,
+'s59b60c7fce91151f': `Índice de busca do repositório excluído do disco`,
+'sab80119e08e43baa': `Nenhum índice de busca persistido encontrado para este repositório`,
+'s5c0c97283eef0da8': `Falha ao excluir o índice de busca do repositório`,
+'s66b7bfd8e2e9d6f3': `Limpar todos os índices de busca`,
+'sd41303b2a5de0815': `Excluir permanentemente todos os arquivos locais do índice de busca FTS5 (.db, -wal, -shm) de todos os repositórios?
+
+Os índices serão reconstruídos sob demanda na próxima vez que você buscar ou reabrir cada repositório.`,
+'s93dcc1cfde4edbe4': `1 índice de busca persistido excluído`,
+'s2934c257dcc1a52f': str`${0} índices de busca persistidos excluídos`,
+'s92c8fa6a9a9a5ac1': `Nenhum índice de busca persistido encontrado`,
+'s264b0617254150cf': `Falha ao limpar os índices de busca persistidos`,
+'s368542f79ac1b32f': `Inspecionando armazenamento local…`,
+'s12ce47f02d98687b': `Dados do índice de busca`,
+'see684b353452641a': `Índices locais SQLite FTS5 armazenam mensagens de commit, nomes e e-mails de autores e caminhos de arquivos alterados no disco para busca rápida. Excluí-los remove permanentemente os arquivos .db, -wal e -shm; os índices são reconstruídos sob demanda quando você busca ou reabre um repositório.`,
+'sc9f41cce68b832d3': `Limpar índice atual`,
+'s5d97e6cbfea095c9': `Limpar todos os índices`,
     };
   

@@ -5203,6 +5203,90 @@ Esta ação não pode ser desfeita.</target>
   <source>Merge into current branch</source>
   <target>Fazer merge na branch atual</target>
 </trans-unit>
+<trans-unit id="sa5aa3a1e8d20bfa2">
+  <source>Currently stored: no persisted indexes.</source>
+  <target>Armazenado atualmente: nenhum índice persistido.</target>
+</trans-unit>
+<trans-unit id="s95a0d3f753fcdebf">
+  <source>Currently stored: <x id="0" equiv-text="${countLabel}"/> (<x id="1" equiv-text="${totalSize}"/> total; current repository: <x id="2" equiv-text="${currentSize}"/>).</source>
+  <target>Armazenado atualmente: <x id="0" equiv-text="${countLabel}"/> (<x id="1" equiv-text="${totalSize}"/> no total; repositório atual: <x id="2" equiv-text="${currentSize}"/>).</target>
+</trans-unit>
+<trans-unit id="s65f2592fe54f0043">
+  <source>Currently stored: <x id="0" equiv-text="${countLabel}"/> (<x id="1" equiv-text="${totalSize}"/> total).</source>
+  <target>Armazenado atualmente: <x id="0" equiv-text="${countLabel}"/> (<x id="1" equiv-text="${totalSize}"/> no total).</target>
+</trans-unit>
+<trans-unit id="s8a541f2c03980e02">
+  <source>Clear Repository Search Index</source>
+  <target>Limpar índice de busca do repositório</target>
+</trans-unit>
+<trans-unit id="s3e4350eed23891e8">
+  <source>Permanently delete the local FTS5 search index files (.db, -wal, -shm) for "<x id="0" equiv-text="${repo.repository.name}"/>"?
+
+The index will be rebuilt on demand the next time you search or reopen this repository.</source>
+  <target>Excluir permanentemente os arquivos locais do índice de busca FTS5 (.db, -wal, -shm) para "<x id="0" equiv-text="${repo.repository.name}"/>"?
+
+O índice será reconstruído sob demanda na próxima vez que você buscar ou reabrir este repositório.</target>
+</trans-unit>
+<trans-unit id="s59b60c7fce91151f">
+  <source>Repository search index deleted from disk</source>
+  <target>Índice de busca do repositório excluído do disco</target>
+</trans-unit>
+<trans-unit id="sab80119e08e43baa">
+  <source>No persisted search index found for this repository</source>
+  <target>Nenhum índice de busca persistido encontrado para este repositório</target>
+</trans-unit>
+<trans-unit id="s5c0c97283eef0da8">
+  <source>Failed to delete repository search index</source>
+  <target>Falha ao excluir o índice de busca do repositório</target>
+</trans-unit>
+<trans-unit id="s66b7bfd8e2e9d6f3">
+  <source>Clear All Search Indexes</source>
+  <target>Limpar todos os índices de busca</target>
+</trans-unit>
+<trans-unit id="sd41303b2a5de0815">
+  <source>Permanently delete all local FTS5 search index files (.db, -wal, -shm) for every repository?
+
+Indexes will be rebuilt on demand the next time you search or reopen each repository.</source>
+  <target>Excluir permanentemente todos os arquivos locais do índice de busca FTS5 (.db, -wal, -shm) de todos os repositórios?
+
+Os índices serão reconstruídos sob demanda na próxima vez que você buscar ou reabrir cada repositório.</target>
+</trans-unit>
+<trans-unit id="s93dcc1cfde4edbe4">
+  <source>Deleted 1 persisted search index</source>
+  <target>1 índice de busca persistido excluído</target>
+</trans-unit>
+<trans-unit id="s2934c257dcc1a52f">
+  <source>Deleted <x id="0" equiv-text="${count}"/> persisted search indexes</source>
+  <target><x id="0" equiv-text="${count}"/> índices de busca persistidos excluídos</target>
+</trans-unit>
+<trans-unit id="s92c8fa6a9a9a5ac1">
+  <source>No persisted search indexes found</source>
+  <target>Nenhum índice de busca persistido encontrado</target>
+</trans-unit>
+<trans-unit id="s264b0617254150cf">
+  <source>Failed to clear persisted search indexes</source>
+  <target>Falha ao limpar os índices de busca persistidos</target>
+</trans-unit>
+<trans-unit id="s368542f79ac1b32f">
+  <source>Inspecting local storage…</source>
+  <target>Inspecionando armazenamento local…</target>
+</trans-unit>
+<trans-unit id="s12ce47f02d98687b">
+  <source>Search Index Data</source>
+  <target>Dados do índice de busca</target>
+</trans-unit>
+<trans-unit id="see684b353452641a">
+  <source>Local SQLite FTS5 indexes store commit messages, author names and emails, and changed file paths on disk for fast search. Deleting them permanently removes the .db, -wal, and -shm files; indexes rebuild on demand when you search or reopen a repository.</source>
+  <target>Índices locais SQLite FTS5 armazenam mensagens de commit, nomes e e-mails de autores e caminhos de arquivos alterados no disco para busca rápida. Excluí-los remove permanentemente os arquivos .db, -wal e -shm; os índices são reconstruídos sob demanda quando você busca ou reabre um repositório.</target>
+</trans-unit>
+<trans-unit id="sc9f41cce68b832d3">
+  <source>Clear Current Index</source>
+  <target>Limpar índice atual</target>
+</trans-unit>
+<trans-unit id="s5d97e6cbfea095c9">
+  <source>Clear All Indexes</source>
+  <target>Limpar todos os índices</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

@@ -139,7 +139,18 @@ describe('output-log.service', () => {
       // operation, and none has a git line — so besides being noise in every
       // repository's panel, each was a stray claimant for the REAL invocation
       // of an operation the user actually ran.
-      for (const command of ['sync_app_menu', 'classify_repository_path', 'scan_for_repositories', 'cancel_repository_scan', 'refresh_search_index', 'build_search_index', 'drop_search_index']) {
+      for (const command of [
+        'sync_app_menu',
+        'classify_repository_path',
+        'scan_for_repositories',
+        'cancel_repository_scan',
+        'refresh_search_index',
+        'build_search_index',
+        'drop_search_index',
+        'delete_search_index_data',
+        'clear_all_search_indexes',
+        'get_search_index_storage_info',
+      ]) {
         expect(shouldLogToOutput(command), command).to.be.false
       }
     })

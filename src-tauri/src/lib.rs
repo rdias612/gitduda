@@ -947,6 +947,9 @@ pub fn run() {
             commands::search_index::search_index,
             commands::search_index::refresh_search_index,
             commands::search_index::drop_search_index,
+            commands::search_index::delete_search_index_data,
+            commands::search_index::clear_all_search_indexes,
+            commands::search_index::get_search_index_storage_info,
             // Sparse checkout
             commands::sparse_checkout::get_sparse_checkout_config,
             commands::sparse_checkout::enable_sparse_checkout,
