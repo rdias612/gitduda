@@ -27,7 +27,7 @@ const MAX_DIFF_FILES: usize = 100;
 /// Commits collected in memory and written per SQLite transaction while
 /// indexing, so peak memory stays flat regardless of repository size.
 #[cfg(not(test))]
-const INDEX_BATCH_SIZE: usize = 500;
+const INDEX_BATCH_SIZE: usize = 1_000;
 #[cfg(test)]
 const INDEX_BATCH_SIZE: usize = 3;
 
