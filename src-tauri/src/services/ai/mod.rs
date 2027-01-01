@@ -2137,9 +2137,12 @@ enum SecretGuardDecision {
     },
 }
 
+pub const SECRET_GUARD_BLOCKED_PREFIX: &str = "Blocked cloud AI request:";
+
 fn format_secret_guard_block_error(report: &RedactionReport) -> String {
     format!(
-        "Blocked cloud AI request: {} potential secret(s) detected ({}). Switch to a local provider, remove the secrets, or change secret_guard_mode.",
+        "{} {} potential secret(s) detected ({}). Switch to a local provider, remove the secrets, or change secret_guard_mode.",
+        SECRET_GUARD_BLOCKED_PREFIX,
         report.count,
         report.summary_by_kind()
     )

@@ -815,6 +815,7 @@ pub fn run() {
             commands::ai_staging::suggest_fixup_targets,
             commands::ai_review::review_branch_diff,
             commands::ai_review::review_branch_diff_stream,
+            commands::ai_review::review_working_tree_diff_stream,
             commands::ai_review::suggest_comment_resolution_patch,
             commands::ai_review::apply_comment_resolution_patch,
             commands::ai_review::explain_ci_failure,

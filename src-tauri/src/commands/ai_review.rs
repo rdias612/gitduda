@@ -15,8 +15,43 @@ use tauri::{command, AppHandle, Emitter, State};
 use crate::commands::path_utils::validate_path_within_repo;
 use crate::services::ai::{
     truncate_at_char_boundary, AiService, AiState, AI_CANCELLED_ERROR, MAX_DIFF_BYTES,
+    SECRET_GUARD_BLOCKED_PREFIX,
 };
-use crate::services::cancellation::CancellationRegistry;
+use crate::services::cancellation::{CancellationRegistry, CancellationToken};
+
+const MAX_REVIEW_DIFF_BYTES: usize = 512 * 1024;
+
+/// Scope selector for working-tree AI reviews.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WorkingTreeReviewScope {
+    All,
+    Staged,
+    Unstaged,
+}
+
+impl WorkingTreeReviewScope {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Staged => "staged",
+            Self::Unstaged => "unstaged",
+        }
+    }
+
+    pub(crate) fn parse(raw: Option<&str>) -> Result<Self, String> {
+        match raw.map(str::trim).filter(|s| !s.is_empty()) {
+            None => Ok(Self::All),
+            Some(s) if s.eq_ignore_ascii_case("all") => Ok(Self::All),
+            Some(s) if s.eq_ignore_ascii_case("staged") => Ok(Self::Staged),
+            Some(s) if s.eq_ignore_ascii_case("unstaged") => Ok(Self::Unstaged),
+            Some(other) => Err(format!(
+                "Invalid working tree review scope '{}'. Expected 'all', 'staged', or 'unstaged'.",
+                other
+            )),
+        }
+    }
+}
 
 /// A single finding from an AI branch or pull-request diff review (#623)
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -262,8 +297,13 @@ pub(crate) fn compute_branch_diff(
         )
         .map_err(|e| format!("Failed to compute branch diff: {}", e))?;
 
-    const MAX_REVIEW_DIFF_BYTES: usize = 512 * 1024;
     let files_reviewed = diff.deltas().len();
+    let diff_str = format_git_diff(&diff, MAX_REVIEW_DIFF_BYTES)?;
+
+    Ok((diff_str, files_reviewed))
+}
+
+fn format_git_diff(diff: &git2::Diff<'_>, max_bytes: usize) -> Result<String, String> {
     let mut diff_str = String::new();
     let mut stopped_early = false;
 
@@ -279,7 +319,7 @@ pub(crate) fn compute_branch_diff(
                 .len()
                 .saturating_add(prefix.len())
                 .saturating_add(content.len())
-                > MAX_REVIEW_DIFF_BYTES
+                > max_bytes
             {
                 stopped_early = true;
                 return false;
@@ -296,7 +336,92 @@ pub(crate) fn compute_branch_diff(
         Err(e) => return Err(format!("Failed to format diff: {}", e)),
     }
 
-    Ok((diff_str, files_reviewed))
+    Ok(diff_str)
+}
+
+fn record_diff_paths(diff: &git2::Diff<'_>, files: &mut HashSet<String>) {
+    for delta in diff.deltas() {
+        let path = delta.new_file().path().or_else(|| delta.old_file().path());
+        if let Some(p) = path {
+            files.insert(p.to_string_lossy().into_owned());
+        }
+    }
+}
+
+fn combine_working_tree_diffs(staged_diff: &str, unstaged_diff: &str) -> String {
+    let mut combined = String::new();
+    if !staged_diff.is_empty() {
+        combined.push_str(staged_diff);
+    }
+    if !unstaged_diff.is_empty() {
+        if !combined.is_empty() && !combined.ends_with('\n') {
+            combined.push('\n');
+        }
+        combined.push_str(unstaged_diff);
+    }
+    combined
+}
+
+/// Compute staged and unstaged working-tree diffs for the requested scope,
+/// supporting unborn HEAD repositories and untracked file contents.
+pub(crate) fn compute_working_tree_diff(
+    repo_path: &Path,
+    scope: WorkingTreeReviewScope,
+) -> Result<(String, String, usize), String> {
+    let repo = git2::Repository::open(repo_path)
+        .map_err(|e| format!("Failed to open repository: {}", e))?;
+    let index = repo
+        .index()
+        .map_err(|e| format!("Failed to read repository index: {}", e))?;
+    let head_tree = repo
+        .head()
+        .ok()
+        .and_then(|h| h.peel_to_commit().ok())
+        .and_then(|c| c.tree().ok());
+
+    let mut files = HashSet::new();
+    let mut staged_patch = String::new();
+    let mut unstaged_patch = String::new();
+
+    if matches!(
+        scope,
+        WorkingTreeReviewScope::All | WorkingTreeReviewScope::Staged
+    ) {
+        let mut staged_opts = git2::DiffOptions::new();
+        staged_opts.context_lines(3);
+        let staged_diff = repo
+            .diff_tree_to_index(head_tree.as_ref(), Some(&index), Some(&mut staged_opts))
+            .map_err(|e| format!("Failed to compute staged diff: {}", e))?;
+        record_diff_paths(&staged_diff, &mut files);
+        let budget = match scope {
+            WorkingTreeReviewScope::All => MAX_REVIEW_DIFF_BYTES / 2,
+            _ => MAX_REVIEW_DIFF_BYTES,
+        };
+        staged_patch = format_git_diff(&staged_diff, budget)?;
+    }
+
+    if matches!(
+        scope,
+        WorkingTreeReviewScope::All | WorkingTreeReviewScope::Unstaged
+    ) {
+        let mut unstaged_opts = git2::DiffOptions::new();
+        unstaged_opts
+            .context_lines(3)
+            .include_untracked(true)
+            .recurse_untracked_dirs(true)
+            .show_untracked_content(true);
+        let unstaged_diff = repo
+            .diff_index_to_workdir(Some(&index), Some(&mut unstaged_opts))
+            .map_err(|e| format!("Failed to compute unstaged diff: {}", e))?;
+        record_diff_paths(&unstaged_diff, &mut files);
+        let budget = match scope {
+            WorkingTreeReviewScope::All => MAX_REVIEW_DIFF_BYTES.saturating_sub(staged_patch.len()),
+            _ => MAX_REVIEW_DIFF_BYTES,
+        };
+        unstaged_patch = format_git_diff(&unstaged_diff, budget)?;
+    }
+
+    Ok((staged_patch, unstaged_patch, files.len()))
 }
 
 static RE_CONFLICT_MARKER: std::sync::LazyLock<regex::Regex> =
@@ -653,6 +778,66 @@ fn build_branch_review_prompt(
     )
 }
 
+fn format_prompt_diff_section(diff: &str, budget: usize) -> String {
+    let truncated = truncate_content(diff, budget);
+    if truncated.len() < diff.len() {
+        format!("{}\n[diff truncated]", truncated)
+    } else {
+        truncated.to_string()
+    }
+}
+
+fn build_working_tree_review_prompt(
+    scope: WorkingTreeReviewScope,
+    staged_diff: &str,
+    unstaged_diff: &str,
+    files_reviewed: usize,
+) -> String {
+    let has_staged = !staged_diff.trim().is_empty();
+    let has_unstaged = !unstaged_diff.trim().is_empty();
+
+    let (staged_budget, unstaged_budget) = match scope {
+        WorkingTreeReviewScope::Staged => (MAX_DIFF_BYTES, 0),
+        WorkingTreeReviewScope::Unstaged => (0, MAX_DIFF_BYTES),
+        WorkingTreeReviewScope::All => match (has_staged, has_unstaged) {
+            (true, true) => {
+                let half = MAX_DIFF_BYTES / 2;
+                if staged_diff.len() <= half {
+                    (half, MAX_DIFF_BYTES.saturating_sub(staged_diff.len()))
+                } else if unstaged_diff.len() <= half {
+                    (MAX_DIFF_BYTES.saturating_sub(unstaged_diff.len()), half)
+                } else {
+                    (half, MAX_DIFF_BYTES.saturating_sub(half))
+                }
+            }
+            (true, false) => (MAX_DIFF_BYTES, 0),
+            (false, true) => (0, MAX_DIFF_BYTES),
+            (false, false) => (0, 0),
+        },
+    };
+
+    let mut sections = Vec::new();
+    if has_staged && staged_budget > 0 {
+        sections.push(format!(
+            "Staged Diff:\n{}",
+            format_prompt_diff_section(staged_diff, staged_budget)
+        ));
+    }
+    if has_unstaged && unstaged_budget > 0 {
+        sections.push(format!(
+            "Unstaged Diff:\n{}",
+            format_prompt_diff_section(unstaged_diff, unstaged_budget)
+        ));
+    }
+
+    format!(
+        "Scope: {}\nFiles changed: {}\n\n{}",
+        scope.as_str(),
+        files_reviewed,
+        sections.join("\n\n")
+    )
+}
+
 fn finalize_branch_review_ai_result(
     ai_result: Result<String, String>,
     local_findings: Vec<AiReviewFinding>,
@@ -661,7 +846,7 @@ fn finalize_branch_review_ai_result(
     match ai_result {
         Ok(response) => parse_branch_review_response(&response, local_findings, files_reviewed),
         Err(ai_err) => {
-            if ai_err == AI_CANCELLED_ERROR {
+            if ai_err == AI_CANCELLED_ERROR || ai_err.starts_with(SECRET_GUARD_BLOCKED_PREFIX) {
                 return Err(ai_err);
             }
             if !local_findings.is_empty() {
@@ -733,6 +918,96 @@ pub async fn review_branch_diff(
     finalize_branch_review_ai_result(ai_result, local_findings, files_reviewed)
 }
 
+struct ReviewStreamRequest<'a> {
+    repo_path: &'a Path,
+    feature_name: &'a str,
+    diff_text: &'a str,
+    user_prompt: &'a str,
+    files_reviewed: usize,
+    empty_summary: &'a str,
+    operation_id: Option<String>,
+}
+
+async fn run_review_stream(
+    app_handle: AppHandle,
+    service: &AiService,
+    cancel: CancellationToken,
+    request: ReviewStreamRequest<'_>,
+) -> Result<AiBranchReviewResult, String> {
+    if cancel.is_cancelled() {
+        return Err(AI_CANCELLED_ERROR.to_string());
+    }
+
+    if request.diff_text.trim().is_empty() {
+        let _ = app_handle.emit(
+            "ai-review-token",
+            AiReviewTokenPayload {
+                operation_id: request.operation_id,
+                token: String::new(),
+                done: true,
+            },
+        );
+        return Ok(AiBranchReviewResult {
+            summary: request.empty_summary.to_string(),
+            risk_level: "low".to_string(),
+            findings: vec![],
+            files_reviewed: 0,
+        });
+    }
+
+    let local_findings = scan_diff_local(request.diff_text);
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(64);
+    let emit_app = app_handle.clone();
+    let emit_op_id = request.operation_id.clone();
+    let emit_handle = tokio::spawn(async move {
+        while let Some(chunk) = rx.recv().await {
+            let _ = emit_app.emit(
+                "ai-review-token",
+                AiReviewTokenPayload {
+                    operation_id: emit_op_id.clone(),
+                    token: chunk,
+                    done: false,
+                },
+            );
+        }
+    });
+
+    let stream_result = service
+        .generate_text_stream_for_feature_in_dir(
+            request.feature_name,
+            crate::services::ai::AiTaskTier::CodeReview,
+            BRANCH_REVIEW_PROMPT,
+            request.user_prompt,
+            Some(1500),
+            Some(request.repo_path),
+            tx,
+            cancel.clone(),
+        )
+        .await;
+
+    // Drain all forwarded chunks before emitting `done: true` or returning an error.
+    let _ = emit_handle.await;
+
+    if cancel.is_cancelled() {
+        return Err(AI_CANCELLED_ERROR.to_string());
+    }
+
+    let result =
+        finalize_branch_review_ai_result(stream_result, local_findings, request.files_reviewed)?;
+
+    let _ = app_handle.emit(
+        "ai-review-token",
+        AiReviewTokenPayload {
+            operation_id: request.operation_id,
+            token: String::new(),
+            done: true,
+        },
+    );
+
+    Ok(result)
+}
+
 /// Stream an AI branch or PR diff review, emitting `"ai-review-token"` events as
 /// tokens arrive and supporting cooperative cancellation via `CancellationRegistry`.
 #[command]
@@ -762,79 +1037,80 @@ pub async fn review_branch_diff_stream(
     .await
     .map_err(|e| e.to_string())?;
 
-    if cancel.is_cancelled() {
-        return Err(AI_CANCELLED_ERROR.to_string());
-    }
-
-    if diff_text.trim().is_empty() {
-        let _ = app_handle.emit(
-            "ai-review-token",
-            AiReviewTokenPayload {
-                operation_id,
-                token: String::new(),
-                done: true,
-            },
-        );
-        return Ok(AiBranchReviewResult {
-            summary: "No changes found between the specified refs.".to_string(),
-            risk_level: "low".to_string(),
-            findings: vec![],
-            files_reviewed: 0,
-        });
-    }
-
-    let local_findings = scan_diff_local(&diff_text);
     let user_prompt =
         build_branch_review_prompt(&base_ref, head_ref.as_deref(), &diff_text, files_reviewed);
 
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(64);
-    let emit_app = app_handle.clone();
-    let emit_op_id = operation_id.clone();
-    let emit_handle = tokio::spawn(async move {
-        while let Some(chunk) = rx.recv().await {
-            let _ = emit_app.emit(
-                "ai-review-token",
-                AiReviewTokenPayload {
-                    operation_id: emit_op_id.clone(),
-                    token: chunk,
-                    done: false,
-                },
-            );
-        }
-    });
-
-    let stream_result = service
-        .generate_text_stream_for_feature_in_dir(
-            "review_branch_diff",
-            crate::services::ai::AiTaskTier::CodeReview,
-            BRANCH_REVIEW_PROMPT,
-            &user_prompt,
-            Some(1500),
-            Some(Path::new(&path)),
-            tx,
-            cancel.clone(),
-        )
-        .await;
-
-    // Drain all forwarded chunks before emitting `done: true` or returning an error.
-    let _ = emit_handle.await;
-
-    if cancel.is_cancelled() {
-        return Err(AI_CANCELLED_ERROR.to_string());
-    }
-
-    let result = finalize_branch_review_ai_result(stream_result, local_findings, files_reviewed)?;
-
-    let _ = app_handle.emit(
-        "ai-review-token",
-        AiReviewTokenPayload {
+    run_review_stream(
+        app_handle,
+        &service,
+        cancel,
+        ReviewStreamRequest {
+            repo_path: Path::new(&path),
+            feature_name: "review_branch_diff",
+            diff_text: &diff_text,
+            user_prompt: &user_prompt,
+            files_reviewed,
+            empty_summary: "No changes found between the specified refs.",
             operation_id,
-            token: String::new(),
-            done: true,
         },
-    );
+    )
+    .await
+}
 
-    Ok(result)
+/// Stream an AI working-tree diff review (`all`, `staged`, or `unstaged`),
+/// emitting `"ai-review-token"` events and supporting cooperative cancellation.
+#[command]
+pub async fn review_working_tree_diff_stream(
+    app_handle: AppHandle,
+    state: State<'_, AiState>,
+    cancel_registry: State<'_, CancellationRegistry>,
+    path: String,
+    scope: Option<String>,
+    operation_id: Option<String>,
+) -> Result<AiBranchReviewResult, String> {
+    let review_scope = WorkingTreeReviewScope::parse(scope.as_deref())?;
+    let _guard = cancel_registry.guard(operation_id.clone());
+    let cancel = _guard.token();
+
+    let service = state.read().await;
+    guard_ai_request(&service)?;
+
+    let repo_path = path.clone();
+    let (staged_diff, unstaged_diff, files_reviewed) = crate::utils::blocking_git(move || {
+        compute_working_tree_diff(Path::new(&repo_path), review_scope)
+            .map_err(crate::error::GitdudaError::OperationFailed)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let combined_diff = combine_working_tree_diffs(&staged_diff, &unstaged_diff);
+    let user_prompt = build_working_tree_review_prompt(
+        review_scope,
+        &staged_diff,
+        &unstaged_diff,
+        files_reviewed,
+    );
+    let empty_summary = match review_scope {
+        WorkingTreeReviewScope::All => "No working tree changes found.",
+        WorkingTreeReviewScope::Staged => "No staged changes found.",
+        WorkingTreeReviewScope::Unstaged => "No unstaged changes found.",
+    };
+
+    run_review_stream(
+        app_handle,
+        &service,
+        cancel,
+        ReviewStreamRequest {
+            repo_path: Path::new(&path),
+            feature_name: "review_working_tree_diff",
+            diff_text: &combined_diff,
+            user_prompt: &user_prompt,
+            files_reviewed,
+            empty_summary,
+            operation_id,
+        },
+    )
+    .await
 }
 
 // ============================================================================
@@ -1600,7 +1876,7 @@ index 1111111..2222222 100644
     }
 
     #[test]
-    fn test_finalize_branch_review_propagates_cancellation_even_with_local_findings() {
+    fn test_finalize_branch_review_propagates_cancellation_and_dlp_block_with_local_findings() {
         let local = vec![AiReviewFinding {
             file_path: "src/config.ts".to_string(),
             line: Some(10),
@@ -1615,12 +1891,130 @@ index 1111111..2222222 100644
             finalize_branch_review_ai_result(Err(AI_CANCELLED_ERROR.to_string()), local.clone(), 1);
         assert_eq!(cancelled.unwrap_err(), AI_CANCELLED_ERROR);
 
+        let dlp_err = format!(
+            "{} 1 potential secret(s) detected (api_key: 1).",
+            SECRET_GUARD_BLOCKED_PREFIX
+        );
+        let blocked = finalize_branch_review_ai_result(Err(dlp_err.clone()), local.clone(), 1);
+        assert_eq!(blocked.unwrap_err(), dlp_err);
+
         let provider_err =
             finalize_branch_review_ai_result(Err("provider timeout".to_string()), local, 1)
                 .unwrap();
         assert_eq!(provider_err.findings.len(), 1);
         assert_eq!(provider_err.risk_level, "high");
         assert!(provider_err.summary.contains("provider timeout"));
+    }
+
+    #[test]
+    fn test_working_tree_review_scope_parse() {
+        assert_eq!(
+            WorkingTreeReviewScope::parse(None).unwrap(),
+            WorkingTreeReviewScope::All
+        );
+        assert_eq!(
+            WorkingTreeReviewScope::parse(Some("")).unwrap(),
+            WorkingTreeReviewScope::All
+        );
+        assert_eq!(
+            WorkingTreeReviewScope::parse(Some("  STAGED ")).unwrap(),
+            WorkingTreeReviewScope::Staged
+        );
+        assert_eq!(
+            WorkingTreeReviewScope::parse(Some("unstaged")).unwrap(),
+            WorkingTreeReviewScope::Unstaged
+        );
+        let err = WorkingTreeReviewScope::parse(Some("invalid")).unwrap_err();
+        assert!(err.contains("Invalid working tree review scope"));
+    }
+
+    #[test]
+    fn test_compute_working_tree_diff_scopes_and_clean_tree() {
+        let test_repo = TestRepo::with_initial_commit();
+        let (clean_staged, clean_unstaged, clean_count) =
+            compute_working_tree_diff(&test_repo.path, WorkingTreeReviewScope::All).unwrap();
+        assert!(clean_staged.is_empty());
+        assert!(clean_unstaged.is_empty());
+        assert_eq!(clean_count, 0);
+
+        // Stage a change to staged.ts
+        test_repo.create_file("staged.ts", "export const staged = 1;\n");
+        let repo = test_repo.repo();
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new("staged.ts")).unwrap();
+        index.write().unwrap();
+
+        // Also modify staged.ts in workdir (same path in both staged and unstaged)
+        // and add an untracked file.
+        test_repo.create_file("staged.ts", "export const staged = 2;\n");
+        test_repo.create_file("untracked.ts", "export const untracked = true;\n");
+
+        let (staged_only, unstaged_empty, staged_count) =
+            compute_working_tree_diff(&test_repo.path, WorkingTreeReviewScope::Staged).unwrap();
+        assert!(staged_only.contains("staged.ts"));
+        assert!(staged_only.contains("+export const staged = 1;"));
+        assert!(!staged_only.contains("untracked.ts"));
+        assert!(unstaged_empty.is_empty());
+        assert_eq!(staged_count, 1);
+
+        let (staged_empty, unstaged_only, unstaged_count) =
+            compute_working_tree_diff(&test_repo.path, WorkingTreeReviewScope::Unstaged).unwrap();
+        assert!(staged_empty.is_empty());
+        assert!(unstaged_only.contains("staged.ts"));
+        assert!(unstaged_only.contains("+export const staged = 2;"));
+        assert!(unstaged_only.contains("untracked.ts"));
+        assert!(unstaged_only.contains("+export const untracked = true;"));
+        assert_eq!(unstaged_count, 2);
+
+        let (all_staged, all_unstaged, all_count) =
+            compute_working_tree_diff(&test_repo.path, WorkingTreeReviewScope::All).unwrap();
+        assert!(all_staged.contains("staged.ts"));
+        assert!(all_unstaged.contains("untracked.ts"));
+        // staged.ts appears in both diffs, so distinct file count must be 2.
+        assert_eq!(all_count, 2);
+
+        let combined = combine_working_tree_diffs("diff a", "diff b");
+        assert_eq!(combined, "diff a\ndiff b");
+    }
+
+    #[test]
+    fn test_compute_working_tree_diff_unborn_head_includes_untracked() {
+        let test_repo = TestRepo::new();
+        test_repo.create_file("new_file.rs", "fn main() {}\n");
+
+        let (staged, unstaged, files_count) =
+            compute_working_tree_diff(&test_repo.path, WorkingTreeReviewScope::All).unwrap();
+        assert!(staged.is_empty());
+        assert!(unstaged.contains("new_file.rs"));
+        assert!(unstaged.contains("+fn main() {}"));
+        assert_eq!(files_count, 1);
+    }
+
+    #[test]
+    fn test_build_working_tree_review_prompt_preserves_unstaged_when_staged_exceeds_budget() {
+        let large_staged = format!(
+            "diff --git a/big.ts b/big.ts\n{}",
+            "+const line = 1234567890;\n".repeat(700)
+        );
+        assert!(large_staged.len() > MAX_DIFF_BYTES);
+        let small_unstaged =
+            "diff --git a/small.ts b/small.ts\n+export const keepMe = true;\n".to_string();
+
+        let prompt = build_working_tree_review_prompt(
+            WorkingTreeReviewScope::All,
+            &large_staged,
+            &small_unstaged,
+            2,
+        );
+
+        assert!(prompt.contains("Scope: all"));
+        assert!(prompt.contains("Files changed: 2"));
+        assert!(prompt.contains("Staged Diff:"));
+        assert!(prompt.contains("Unstaged Diff:"));
+        assert!(prompt.contains("[diff truncated]"));
+        assert!(prompt.contains("+export const keepMe = true;"));
+        assert!(!prompt.contains("Base ref:"));
+        assert!(!prompt.contains("Head ref:"));
     }
 
     #[test]
