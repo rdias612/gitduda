@@ -1286,15 +1286,6 @@ export class GnToolbar extends LitElement {
     )
   }
 
-  private handleOpenProfileManager(): void {
-    this.dispatchEvent(
-      new CustomEvent('open-profile-manager', {
-        bubbles: true,
-        composed: true,
-      }),
-    )
-  }
-
   private handleOpenWorkspaceManager(): void {
     this.dispatchEvent(
       new CustomEvent('open-workspace-manager', {

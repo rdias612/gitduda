@@ -302,12 +302,6 @@ export class GnInitDialog extends LitElement {
     return Boolean(this.path.trim() && !this.isInitializing)
   }
 
-  private get folderName(): string {
-    if (!this.path) return ''
-    const segments = this.path.split(/[/\\]/).filter(Boolean)
-    return segments[segments.length - 1] || ''
-  }
-
   render() {
     return html`
       <gn-modal modalTitle="Initialize Repository" @close=${this.handleModalClose}>

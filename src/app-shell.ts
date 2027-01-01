@@ -52,9 +52,7 @@ import './components/dashboard/gn-context-dashboard.ts'
 import { emit, type UnlistenFn } from '@tauri-apps/api/event'
 import type { GnAzureDevOpsDialog } from './components/dialogs/gn-azure-devops-dialog.ts'
 import type { GnBitbucketDialog } from './components/dialogs/gn-bitbucket-dialog.ts'
-import type { GnChangelogDialog } from './components/dialogs/gn-changelog-dialog.ts'
 import type { GnCherryPickDialog } from './components/dialogs/gn-cherry-pick-dialog.ts'
-import type { GnCleanDialog } from './components/dialogs/gn-clean-dialog.ts'
 import type { PaletteCommand } from './components/dialogs/gn-command-palette.ts'
 import type { GnCompareBranchesDialog } from './components/dialogs/gn-compare-branches-dialog.ts'
 import type { GnCreateBranchDialog } from './components/dialogs/gn-create-branch-dialog.ts'
@@ -66,8 +64,6 @@ import type { GnGitLabDialog } from './components/dialogs/gn-gitlab-dialog.ts'
 import type { GnInteractiveRebaseDialog } from './components/dialogs/gn-interactive-rebase-dialog.ts'
 import type { GnProfileManagerDialog } from './components/dialogs/gn-profile-manager-dialog.ts'
 import type { GnRebaseConfirmDialog, RebaseConfirmOptions } from './components/dialogs/gn-rebase-confirm-dialog.ts'
-import type { GnReflogDialog } from './components/dialogs/gn-reflog-dialog.ts'
-import type { GnRemoteDialog } from './components/dialogs/gn-remote-dialog.ts'
 import type { GnRepositoryHealthDialog } from './components/dialogs/gn-repository-health-dialog.ts'
 import type { SearchDialogMode } from './components/dialogs/gn-search-dialog.ts'
 import type { SettingsSection } from './components/dialogs/gn-settings-dialog.ts'
@@ -1384,13 +1380,9 @@ export class AppShell extends LitElement {
   @query('gn-export-import-dialog') exportImportDialog?: GnExportImportDialog
   @query('#app-rebase-dialog') private interactiveRebaseDialog?: GnInteractiveRebaseDialog
   @query('gn-profile-manager-dialog') private profileManagerDialog?: GnProfileManagerDialog
-  @query('gn-reflog-dialog') private reflogDialog?: GnReflogDialog
   @query('gn-describe-dialog') describeDialog?: GnDescribeDialog
   @query('gn-compare-branches-dialog') compareBranchesDialog?: GnCompareBranchesDialog
-  @query('gn-clean-dialog') private cleanDialog?: GnCleanDialog
-  @query('gn-remote-dialog') private remoteDialog?: GnRemoteDialog
   @query('gn-repository-health-dialog') private repositoryHealthDialog?: GnRepositoryHealthDialog
-  @query('gn-changelog-dialog') private changelogDialog?: GnChangelogDialog
   @query('gn-github-dialog') private githubDialog?: GnGitHubDialog
   @query('gn-gitlab-dialog') private gitlabDialog?: GnGitLabDialog
   @query('gn-bitbucket-dialog') private bitbucketDialog?: GnBitbucketDialog
@@ -1434,12 +1426,6 @@ export class AppShell extends LitElement {
    * exactly as it did when each dialog had its own `@state()` flag.
    */
   @state() private dialogVersion = 0
-  private get showJiraDialog(): boolean {
-    return dialogs.isOpen('jira')
-  }
-  private set showJiraDialog(value: boolean) {
-    dialogs.setOpen('jira', value)
-  }
   private unsubscribeDialogs?: () => void
   /**
    * Keys for destructive actions already running.
@@ -1554,20 +1540,6 @@ export class AppShell extends LitElement {
     }
   }
 
-  private async runExclusive(key: string, fn: () => Promise<void>): Promise<void> {
-    if (this.destructiveActionsInFlight.has(key)) {
-      // Audible for the same reason as runRefExclusive: every caller of this
-      // helper is a toast action button, whose affordance the click destroys.
-      this.warnRepositoryBusy()
-      return
-    }
-    this.destructiveActionsInFlight.add(key)
-    try {
-      await fn()
-    } finally {
-      this.destructiveActionsInFlight.delete(key)
-    }
-  }
   private lastOfflineMode = false
   private lastAutoFetchInterval = 0
   private lastRemoteAllowlistKey = ''

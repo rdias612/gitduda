@@ -679,13 +679,6 @@ export class GnInteractiveRebaseDialog extends LitElement {
   @query('gn-modal') private modal!: GnModal
 
   /**
-   * Check if there are any commits with fixup!/squash! prefixes
-   */
-  private get hasAutosquashCommits(): boolean {
-    return this.commits.some(c => c.summary.startsWith('fixup! ') || c.summary.startsWith('squash! '))
-  }
-
-  /**
    * Check if autosquash can be applied (fixup!/squash! commits still have action='pick')
    */
   private get canApplyAutosquash(): boolean {

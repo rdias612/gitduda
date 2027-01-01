@@ -5,7 +5,7 @@ import { CanvasRenderer, getThemeFromCSS } from '../../graph/canvas-renderer.ts'
 import { clampScrollLeft, graphLaneOriginX, isInsideGraphColumn, laneScreenX, MIN_VISIBLE_LANES, reconcileScrollLeft, type GraphColumnLayout } from '../../graph/graph-column.ts'
 import { computeGraphLayout, type GraphLayout, type LayoutNode } from '../../graph/graph-layout.service.ts'
 import { appendLanes, type GraphCommit } from '../../graph/lane-assignment.ts'
-import { ScrollStateManager, VirtualScrollManager, type GraphPullRequest, type RenderData, type Viewport } from '../../graph/virtual-scroll.ts'
+import { ScrollStateManager, VirtualScrollManager, type GraphPullRequest, type Viewport } from '../../graph/virtual-scroll.ts'
 import { checkGitHubConnection, detectGitHubRepo, getBranches, getBranchHistory, getCommitHistory, getCommitsSignatures, getCommitsStats, getCommitTotal, getRefsByCommit, listPullRequests, searchCommits } from '../../services/git.service.ts'
 import { searchIndexService } from '../../services/search-index.service.ts'
 import { clampRecentBranchCount, DEFAULT_RECENT_BRANCH_COUNT, settingsStore } from '../../stores/settings.store.ts'
@@ -859,7 +859,6 @@ export class GnGraphCanvas extends LitElement {
   private statsDebounceTimer: ReturnType<typeof setTimeout> | null = null
   // Periodic repaint so relative timestamps ("2m", "5h") don't go stale
   private relativeTimeTimer: ReturnType<typeof setInterval> | null = null
-  private lastLoadedRepoPath: string | null = null // Track the last repo that completed loading
   private inFlightLoadPath: string | null = null // Repo whose loadCommits is currently in flight
   // Coalesces graph-commits-changed dispatches to one per microtask
   private loadedCommitsNotifyQueued = false
@@ -877,7 +876,6 @@ export class GnGraphCanvas extends LitElement {
   private settingsUnsubscribe: (() => void) | null = null
   private mediaQuery: MediaQueryList | null = null
   private animationFrame = 0
-  private lastRenderData: RenderData | null = null
   private sortedNodesByRow: LayoutNode[] = []
 
   // Stats/signatures accumulated per commit OID. Fetched lazily for the
@@ -1391,7 +1389,6 @@ export class GnGraphCanvas extends LitElement {
     this.realCommits.clear()
     this.layout = null
     this.sortedNodesByRow = []
-    this.lastRenderData = null
     this.refsByCommit = {}
     this.pullRequestsByCommit = {}
     this.commitStatsMap.clear()
@@ -3972,7 +3969,6 @@ export class GnGraphCanvas extends LitElement {
     const viewport = this.getViewport()
     const renderData = this.virtualScroll.getRenderData(viewport)
 
-    this.lastRenderData = renderData
     this.renderMinimap()
 
     // Refresh the screen-reader mirror only when the visible window changed

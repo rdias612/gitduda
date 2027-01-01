@@ -571,14 +571,6 @@ export class GnSshDialog extends LitElement {
   private loadGeneration = 0
   private copyTimer: number | null = null
 
-  private get error(): string | null {
-    return this.globalError ?? this.tabErrors[this.activeTab] ?? null
-  }
-
-  private set error(value: string | null) {
-    this.globalError = value
-  }
-
   async connectedCallback(): Promise<void> {
     super.connectedCallback()
 

@@ -329,7 +329,6 @@ pub fn validate_issuer_url(issuer_url: &str) -> Result<(), String> {
     }
 
     // Helper closures kept inline to avoid leaking std imports.
-    #[allow(clippy::let_and_return)]
     fn is_blocked_ip(ip: &IpAddr) -> bool {
         match ip {
             IpAddr::V4(v4) => is_blocked_ipv4(v4),

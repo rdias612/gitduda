@@ -321,7 +321,7 @@ describe('gn-ssh-dialog', () => {
       generatePassphrase: string
       testHost: string
       copiedKey: string | null
-      error: string | null
+      globalError: string | null
       handleClose: () => void
     }
 
@@ -330,7 +330,7 @@ describe('gn-ssh-dialog', () => {
     internal.generatePassphrase = 'super-secret-passphrase'
     internal.testHost = 'git@custom.host'
     internal.copiedKey = 'id_ed25519'
-    internal.error = 'Previous error'
+    internal.globalError = 'Previous error'
 
     internal.handleClose()
 
@@ -339,7 +339,7 @@ describe('gn-ssh-dialog', () => {
     expect(internal.generatePassphrase).to.equal('')
     expect(internal.testHost).to.equal('')
     expect(internal.copiedKey).to.be.null
-    expect(internal.error).to.be.null
+    expect(internal.globalError).to.be.null
   })
 
   it('shows a success toast when an SSH key is deleted', async () => {

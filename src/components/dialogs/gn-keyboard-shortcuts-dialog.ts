@@ -7,7 +7,7 @@
 import { css, html, LitElement } from 'lit'
 import { customElement, property, state } from 'lit/decorators.js'
 import { showConfirm } from '../../services/dialog.service.ts'
-import { keyboardService, type Shortcut, type ShortcutBinding } from '../../services/keyboard.service.ts'
+import { keyboardService, type ShortcutBinding } from '../../services/keyboard.service.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
 import { isTopOverlay, pushOverlay, removeOverlay } from '../../utils/overlay-stack.ts'
 import '../common/gn-toggle.ts'
@@ -487,63 +487,6 @@ export class GnKeyboardShortcutsDialog extends LitElement {
         composed: true,
       }),
     )
-  }
-
-  private formatKeyCombo(shortcut: Shortcut): string[] {
-    const isMac = navigator.platform.toLowerCase().includes('mac')
-    const keys: string[] = []
-
-    if (shortcut.ctrl || shortcut.meta) {
-      keys.push(isMac ? '⌘' : 'Ctrl')
-    }
-    if (shortcut.shift) keys.push(isMac ? '⇧' : 'Shift')
-    if (shortcut.alt) keys.push(isMac ? '⌥' : 'Alt')
-
-    // Format special keys (initialize with uppercase key as fallback)
-    let keyDisplay: string = shortcut.key.toUpperCase()
-    switch (shortcut.key.toLowerCase()) {
-      case 'arrowup':
-        keyDisplay = '↑'
-        break
-      case 'arrowdown':
-        keyDisplay = '↓'
-        break
-      case 'arrowleft':
-        keyDisplay = '←'
-        break
-      case 'arrowright':
-        keyDisplay = '→'
-        break
-      case 'enter':
-        keyDisplay = '↵'
-        break
-      case 'escape':
-        keyDisplay = 'Esc'
-        break
-      case ' ':
-        keyDisplay = 'Space'
-        break
-    }
-    keys.push(keyDisplay)
-
-    return keys
-  }
-
-  private renderShortcut(shortcut: Shortcut) {
-    const keys = this.formatKeyCombo(shortcut)
-    return html`
-      <div class="shortcut-row">
-        <span class="shortcut-description">${shortcut.description}</span>
-        <div class="shortcut-keys">
-          ${keys.map(
-            (key, i) => html`
-              <span class="key">${key}</span>
-              ${i < keys.length - 1 ? html`<span class="key-separator"></span>` : ''}
-            `,
-          )}
-        </div>
-      </div>
-    `
   }
 
   private renderEditableShortcut(item: { id: string; binding: ShortcutBinding; defaultBinding: ShortcutBinding; description: string; category: string; isCustomized: boolean }) {
