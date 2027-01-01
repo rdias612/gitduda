@@ -13,7 +13,11 @@ Bearer header for an HTTP client.
 
 Both stdio launchers read `GITDUDA_MCP_TOKEN` and `GITDUDA_MCP_URL`
 independently. Each variable overrides its counterpart in `~/.gitduda/mcp.json`,
-which Gitduda writes with the server's master token when the server starts.
+which Gitduda writes atomically (`0600` inside a `0700` directory on Unix) with
+the server's master token while the server is enabled and removes when stopped
+or disabled. The master token itself is persisted in the OS keyring
+(`gitduda-integrations`), falling back to `mcp_config.json` with `0600`
+permissions on Unix only when no keyring is available.
 The default endpoint is `http://127.0.0.1:3001/mcp`. Use
 `npx -y @gitduda/mcp-server --check` to check the installed runtime and version.
 

@@ -21,8 +21,56 @@ use super::insight::{self, McpContext};
 use super::local_config;
 use super::tools;
 use super::write::{self, Decision, WriteGate};
+use crate::services::ai::config::SecretStore;
 
 const MCP_CONFIG_FILE: &str = "mcp_config.json";
+
+/// Keyring account under `gitduda-integrations` storing the MCP server's master token.
+pub(crate) const MCP_MASTER_TOKEN_KEYRING_ACCOUNT: &str = "mcp_master_token";
+
+/// [`SecretStore`] backed by the OS keyring under the `gitduda-integrations` service.
+pub struct IntegrationsKeyringStore;
+
+impl SecretStore for IntegrationsKeyringStore {
+    fn get(&self, account: &str) -> Result<Option<String>, String> {
+        crate::commands::credentials::read_keyring_token(
+            crate::commands::credentials::INTEGRATION_SERVICE,
+            account,
+        )
+        .map_err(|e| e.to_string())
+    }
+
+    fn set(&self, account: &str, secret: &str) -> Result<(), String> {
+        crate::commands::credentials::write_keyring_token(
+            crate::commands::credentials::INTEGRATION_SERVICE,
+            account,
+            secret,
+        )
+        .map_err(|e| e.to_string())
+    }
+
+    fn delete(&self, account: &str) -> Result<(), String> {
+        crate::commands::credentials::remove_keyring_token(
+            crate::commands::credentials::INTEGRATION_SERVICE,
+            account,
+        )
+        .map_err(|e| e.to_string())
+    }
+}
+
+/// On-disk representation of `mcp_config.json`. Keeps `authToken` separate from
+/// the IPC [`McpConfig`] DTO so `get_mcp_config` still returns the token to the
+/// Settings UI while the file on disk omits it whenever the OS keyring is available.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PersistedMcpConfig {
+    enabled: bool,
+    port: u16,
+    #[serde(default)]
+    allowed_origins: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    auth_token: Option<String>,
+}
 
 /// Number of characters in a generated bearer token
 const AUTH_TOKEN_LEN: usize = 43;
@@ -167,7 +215,9 @@ pub struct McpConfig {
     #[serde(default)]
     pub allowed_origins: Vec<String>,
     /// Bearer token every request must present. Generated on first start and
-    /// persisted with the rest of the configuration; never sent to any remote.
+    /// stored in the OS keyring (`gitduda-integrations`), falling back to
+    /// `mcp_config.json` with `0o600` permissions on Unix when no keyring is
+    /// available; never sent to any remote.
     #[serde(default)]
     pub auth_token: String,
 }
@@ -195,20 +245,39 @@ impl McpConfig {
         let contents = std::fs::read_to_string(&config_path)
             .map_err(|e| format!("Failed to read MCP config: {}", e))?;
 
-        serde_json::from_str(&contents).map_err(|e| format!("Failed to parse MCP config: {}", e))
+        let persisted: PersistedMcpConfig = serde_json::from_str(&contents)
+            .map_err(|e| format!("Failed to parse MCP config: {}", e))?;
+
+        Ok(Self {
+            enabled: persisted.enabled,
+            port: persisted.port,
+            allowed_origins: persisted.allowed_origins,
+            auth_token: persisted.auth_token.unwrap_or_default(),
+        })
     }
 
-    /// Save configuration to disk
+    /// Save configuration to disk atomically with owner-only (`0o600`)
+    /// permissions on Unix.
     pub fn save(&self, config_dir: &Path) -> Result<(), String> {
-        std::fs::create_dir_all(config_dir)
-            .map_err(|e| format!("Failed to create config dir: {}", e))?;
+        self.save_persisted(config_dir, !self.auth_token.is_empty())
+    }
 
+    /// Save configuration to disk, optionally embedding `authToken` (used only
+    /// as a `0o600` fallback when the OS keyring is unavailable).
+    fn save_persisted(&self, config_dir: &Path, include_token: bool) -> Result<(), String> {
         let config_path = config_dir.join(MCP_CONFIG_FILE);
+        let persisted = PersistedMcpConfig {
+            enabled: self.enabled,
+            port: self.port,
+            allowed_origins: self.allowed_origins.clone(),
+            auth_token: (include_token && !self.auth_token.is_empty())
+                .then(|| self.auth_token.clone()),
+        };
 
-        let contents = serde_json::to_string_pretty(self)
+        let contents = serde_json::to_string_pretty(&persisted)
             .map_err(|e| format!("Failed to serialize MCP config: {}", e))?;
 
-        std::fs::write(&config_path, contents)
+        local_config::write_private_file(&config_path, contents.as_bytes())
             .map_err(|e| format!("Failed to write MCP config: {}", e))
     }
 }
@@ -466,6 +535,14 @@ pub struct McpServer {
     config: McpConfig,
     /// Directory the MCP configuration is persisted in
     config_dir: PathBuf,
+    /// Secret store holding the master token (`gitduda-integrations` keyring in production)
+    secret_store: Arc<dyn SecretStore>,
+    /// True only when the OS keyring was unavailable and `authToken` had to be
+    /// kept in `mcp_config.json` (with `0o600` permissions on Unix).
+    token_in_file: bool,
+    /// True when reading from the OS keyring returned an error at startup, so we
+    /// avoid overwriting a potentially valid secret in a temporarily locked keyring.
+    keyring_read_failed: bool,
     running: Arc<AtomicBool>,
     shutdown_tx: Option<tokio::sync::oneshot::Sender<()>>,
     /// Paths of repositories currently open in Gitduda
@@ -501,35 +578,120 @@ pub fn create_mcp_state(config_dir: PathBuf) -> McpState {
 impl McpServer {
     /// Create a new MCP server, restoring the configuration saved on disk
     pub fn new(config_dir: PathBuf) -> Self {
-        let mut config = McpConfig::load(&config_dir).unwrap_or_default();
+        #[cfg(not(test))]
+        let secret_store: Arc<dyn SecretStore> = Arc::new(IntegrationsKeyringStore);
+        #[cfg(test)]
+        let secret_store: Arc<dyn SecretStore> = Arc::new(tests::MemorySecretStore::default());
+        Self::new_with_store(config_dir, secret_store)
+    }
 
-        // First start — or an upgrade from a version that had no
-        // authentication — gets a token generated and persisted here, so the
-        // server is never reachable without one.
-        let needs_token = config.auth_token.is_empty();
-        if needs_token {
-            config.auth_token = generate_auth_token();
+    /// Create a new MCP server backed by an explicit [`SecretStore`].
+    ///
+    /// Hardens existing `mcp_config.json` permissions to `0o600` on Unix and
+    /// migrates any legacy plaintext `authToken` into `secret_store` without
+    /// invalidating existing clients. If the keyring is unavailable, falls back
+    /// to keeping `authToken` in `mcp_config.json` with `0o600` permissions.
+    pub(crate) fn new_with_store(config_dir: PathBuf, secret_store: Arc<dyn SecretStore>) -> Self {
+        #[cfg(not(test))]
+        let local_config_path = local_config::default_path();
+        #[cfg(test)]
+        let local_config_path = None;
+        Self::new_with_store_and_local_config(config_dir, secret_store, local_config_path)
+    }
+
+    fn new_with_store_and_local_config(
+        config_dir: PathBuf,
+        secret_store: Arc<dyn SecretStore>,
+        local_config_path: Option<PathBuf>,
+    ) -> Self {
+        let config_path = config_dir.join(MCP_CONFIG_FILE);
+        if let Err(e) = local_config::ensure_private_permissions(&config_path) {
+            tracing::warn!(
+                "Failed to tighten permissions on {}: {}",
+                config_path.display(),
+                e
+            );
+        }
+
+        let mut config = McpConfig::load(&config_dir).unwrap_or_default();
+        let mut token_in_file = false;
+        let mut keyring_read_failed = false;
+        let mut should_persist = false;
+
+        if !config.auth_token.is_empty() {
+            // Legacy plaintext token in mcp_config.json: migrate to keyring
+            // without changing the token so existing clients keep working.
+            match secret_store.set(MCP_MASTER_TOKEN_KEYRING_ACCOUNT, &config.auth_token) {
+                Ok(()) => {
+                    token_in_file = false;
+                    should_persist = true;
+                    tracing::info!("Migrated MCP master token to OS keyring");
+                }
+                Err(e) => {
+                    token_in_file = true;
+                    tracing::warn!(
+                        "Failed to migrate MCP master token to OS keyring (keeping it in \
+                         mcp_config.json with 0600 permissions): {}",
+                        e
+                    );
+                }
+            }
+        } else {
+            match secret_store.get(MCP_MASTER_TOKEN_KEYRING_ACCOUNT) {
+                Ok(Some(token)) if !token.is_empty() => {
+                    config.auth_token = token;
+                }
+                Ok(_) => {
+                    // First start — or an upgrade from a version that had no
+                    // authentication — gets a token generated and persisted here,
+                    // so the server is never reachable without one.
+                    let token = generate_auth_token();
+                    match secret_store.set(MCP_MASTER_TOKEN_KEYRING_ACCOUNT, &token) {
+                        Ok(()) => {
+                            token_in_file = false;
+                        }
+                        Err(e) => {
+                            token_in_file = true;
+                            tracing::warn!(
+                                "Failed to store MCP master token in OS keyring; falling back \
+                                 to mcp_config.json with 0600 permissions: {}",
+                                e
+                            );
+                        }
+                    }
+                    config.auth_token = token;
+                    should_persist = true;
+                }
+                Err(e) => {
+                    // Leave auth_token empty and do not overwrite the keyring entry.
+                    keyring_read_failed = true;
+                    tracing::warn!("Failed to read MCP master token from OS keyring: {}", e);
+                }
+            }
         }
 
         let server = Self {
-            #[cfg(not(test))]
-            local_config_path: local_config::default_path(),
-            #[cfg(test)]
-            local_config_path: None,
+            local_config_path,
             auth: Arc::new(StdRwLock::new(AuthSettings::from_config(&config))),
             write_gate: Arc::new(WriteGate::load(&config_dir)),
             context: Arc::new(McpContext::default()),
             clients: Arc::new(ClientRegistry::load(&config_dir)),
             config,
             config_dir,
+            secret_store,
+            token_in_file,
+            keyring_read_failed,
             running: Arc::new(AtomicBool::new(false)),
             shutdown_tx: None,
             open_repos: Arc::new(RwLock::new(Vec::new())),
             last_error: None,
         };
 
-        if needs_token {
+        if should_persist {
             server.persist_config();
+        }
+        if !server.config.enabled || server.config.auth_token.is_empty() {
+            server.sync_local_config();
         }
 
         server
@@ -542,13 +704,15 @@ impl McpServer {
     }
 
     fn sync_local_config(&self) {
-        let Some(path) = self
-            .local_config_path
-            .as_ref()
-            .filter(|_| self.config.enabled)
-        else {
+        let Some(path) = self.local_config_path.as_ref() else {
             return;
         };
+        if !self.config.enabled || self.config.auth_token.is_empty() {
+            if let Err(e) = local_config::remove_local_config(path) {
+                tracing::warn!("Failed to remove local MCP bridge configuration: {}", e);
+            }
+            return;
+        }
         if local_config::write_local_config(path, self.config.port, &self.config.auth_token)
             .is_err()
         {
@@ -558,7 +722,10 @@ impl McpServer {
 
     /// Persist the current configuration, logging (but not failing on) write errors
     fn persist_config(&self) {
-        if let Err(e) = self.config.save(&self.config_dir) {
+        if let Err(e) = self
+            .config
+            .save_persisted(&self.config_dir, self.token_in_file)
+        {
             tracing::warn!("Failed to persist MCP config: {}", e);
         }
     }
@@ -572,12 +739,52 @@ impl McpServer {
         *auth = AuthSettings::from_config(&self.config);
     }
 
+    /// Restore the OS keyring entry to match the current in-memory state after
+    /// `save_persisted` fails following a successful keyring write.
+    fn rollback_secret_store(&self) {
+        let result = if !self.config.auth_token.is_empty() && !self.token_in_file {
+            self.secret_store
+                .set(MCP_MASTER_TOKEN_KEYRING_ACCOUNT, &self.config.auth_token)
+        } else {
+            self.secret_store.delete(MCP_MASTER_TOKEN_KEYRING_ACCOUNT)
+        };
+        if let Err(e) = result {
+            tracing::warn!(
+                "Failed to roll back MCP master token in OS keyring after config save failure: {}",
+                e
+            );
+        }
+    }
+
     /// Replace the bearer token with a freshly generated one and persist it.
     /// Existing clients stop working until they are given the new token.
     pub fn regenerate_auth_token(&mut self) -> Result<String, String> {
         let token = generate_auth_token();
-        self.config.auth_token = token.clone();
-        self.config.save(&self.config_dir)?;
+        let token_in_file = match self
+            .secret_store
+            .set(MCP_MASTER_TOKEN_KEYRING_ACCOUNT, &token)
+        {
+            Ok(()) => false,
+            Err(e) => {
+                tracing::warn!(
+                    "Failed to store regenerated MCP master token in OS keyring; falling back \
+                     to mcp_config.json with 0600 permissions: {}",
+                    e
+                );
+                true
+            }
+        };
+        let mut next_config = self.config.clone();
+        next_config.auth_token = token.clone();
+        if let Err(e) = next_config.save_persisted(&self.config_dir, token_in_file) {
+            if !token_in_file {
+                self.rollback_secret_store();
+            }
+            return Err(e);
+        }
+        self.token_in_file = token_in_file;
+        self.keyring_read_failed = false;
+        self.config = next_config;
         self.sync_auth();
         self.sync_local_config();
         tracing::info!("MCP access token regenerated");
@@ -658,6 +865,7 @@ impl McpServer {
         self.last_error = None;
         self.config.enabled = false;
         self.persist_config();
+        self.sync_local_config();
 
         tracing::info!("MCP server stopped");
         Ok(())
@@ -704,17 +912,49 @@ impl McpServer {
     /// it, so a caller that round-trips the config (or a stale one that predates
     /// authentication) cannot blank it and reopen the server to anyone.
     pub fn set_config(&mut self, config: McpConfig) -> Result<(), String> {
-        let token = if self.config.auth_token.is_empty() {
-            generate_auth_token()
-        } else {
+        let mut token_in_file = self.token_in_file;
+        let mut wrote_to_keyring = false;
+        let token = if !self.config.auth_token.is_empty() {
             self.config.auth_token.clone()
+        } else if self.keyring_read_failed {
+            tracing::warn!(
+                "Keeping MCP master token unset because reading from the OS keyring failed"
+            );
+            String::new()
+        } else {
+            let generated = generate_auth_token();
+            token_in_file = match self
+                .secret_store
+                .set(MCP_MASTER_TOKEN_KEYRING_ACCOUNT, &generated)
+            {
+                Ok(()) => {
+                    wrote_to_keyring = true;
+                    false
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        "Failed to store MCP master token in OS keyring; falling back to \
+                         mcp_config.json with 0600 permissions: {}",
+                        e
+                    );
+                    true
+                }
+            };
+            generated
         };
 
-        self.config = McpConfig {
+        let next_config = McpConfig {
             auth_token: token,
             ..config
         };
-        self.config.save(&self.config_dir)?;
+        if let Err(e) = next_config.save_persisted(&self.config_dir, token_in_file) {
+            if wrote_to_keyring {
+                self.rollback_secret_store();
+            }
+            return Err(e);
+        }
+        self.token_in_file = token_in_file;
+        self.config = next_config;
         self.sync_auth();
         self.sync_local_config();
         Ok(())
@@ -1292,6 +1532,69 @@ fn parse_content_length(request: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    pub(super) struct MemorySecretStore {
+        entries: Mutex<HashMap<String, String>>,
+        fail_get: bool,
+        fail_set: bool,
+    }
+
+    impl MemorySecretStore {
+        fn failing_set() -> Self {
+            Self {
+                entries: Mutex::new(HashMap::new()),
+                fail_get: false,
+                fail_set: true,
+            }
+        }
+
+        fn failing_get() -> Self {
+            Self {
+                entries: Mutex::new(HashMap::new()),
+                fail_get: true,
+                fail_set: false,
+            }
+        }
+
+        fn read(&self, account: &str) -> Option<String> {
+            self.entries
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(account)
+                .cloned()
+        }
+    }
+
+    impl SecretStore for MemorySecretStore {
+        fn get(&self, account: &str) -> Result<Option<String>, String> {
+            if self.fail_get {
+                return Err("keyring unavailable".to_string());
+            }
+            Ok(self.read(account))
+        }
+
+        fn set(&self, account: &str, secret: &str) -> Result<(), String> {
+            if self.fail_set {
+                return Err("keyring unavailable".to_string());
+            }
+            self.entries
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(account.to_string(), secret.to_string());
+            Ok(())
+        }
+
+        fn delete(&self, account: &str) -> Result<(), String> {
+            self.entries
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(account);
+            Ok(())
+        }
+    }
 
     #[tokio::test]
     async fn local_config_tracks_start_rotation_and_port_changes() {
@@ -1316,7 +1619,25 @@ mod tests {
             .unwrap()
             .url
             .ends_with(":4123/mcp"));
+        server
+            .set_config(McpConfig {
+                enabled: false,
+                ..server.config.clone()
+            })
+            .unwrap();
+        assert!(
+            !path.exists(),
+            "disabling MCP via set_config should remove local mcp.json"
+        );
+        server
+            .set_config(McpConfig {
+                enabled: true,
+                ..server.config.clone()
+            })
+            .unwrap();
+        assert!(path.exists());
         server.stop().await.unwrap();
+        assert!(!path.exists(), "stopping MCP should remove local mcp.json");
     }
     use tempfile::TempDir;
 
@@ -1965,17 +2286,26 @@ mod tests {
     #[test]
     fn test_new_generates_a_token_on_first_start() {
         let dir = TempDir::new().expect("Failed to create temp dir");
-        let server = McpServer::new(dir.path().to_path_buf());
+        let store = Arc::new(MemorySecretStore::default());
+        let server = McpServer::new_with_store(dir.path().to_path_buf(), store.clone());
 
         let token = server.get_config().auth_token.clone();
         assert_eq!(token.len(), AUTH_TOKEN_LEN);
         assert!(token.chars().all(|c| c.is_ascii_alphanumeric()));
 
-        // ...and it is persisted, so the same token survives a restart
-        let saved = McpConfig::load(dir.path()).expect("Failed to load config");
-        assert_eq!(saved.auth_token, token);
+        // Stored in the keyring, never written to mcp_config.json
+        assert_eq!(
+            store.read(MCP_MASTER_TOKEN_KEYRING_ACCOUNT).as_deref(),
+            Some(token.as_str())
+        );
+        let raw = std::fs::read_to_string(dir.path().join(MCP_CONFIG_FILE))
+            .expect("Failed to read mcp_config.json");
+        assert!(
+            !raw.contains("authToken") && !raw.contains(&token),
+            "mcp_config.json must not contain the master token when keyring succeeds: {raw}"
+        );
 
-        let restarted = McpServer::new(dir.path().to_path_buf());
+        let restarted = McpServer::new_with_store(dir.path().to_path_buf(), store);
         assert_eq!(restarted.get_config().auth_token, token);
     }
 
@@ -1983,22 +2313,181 @@ mod tests {
     fn test_upgrade_from_a_config_without_a_token_generates_one() {
         // A config written by a version that had no authentication at all
         let dir = TempDir::new().expect("Failed to create temp dir");
+        let store = Arc::new(MemorySecretStore::default());
         std::fs::write(
             dir.path().join(MCP_CONFIG_FILE),
             r#"{"enabled":true,"port":4321,"allowedOrigins":[]}"#,
         )
         .expect("Failed to write legacy config");
 
-        let server = McpServer::new(dir.path().to_path_buf());
+        let server = McpServer::new_with_store(dir.path().to_path_buf(), store.clone());
         assert_eq!(server.get_config().port, 4321, "existing settings are kept");
         assert!(server.get_config().enabled);
-        assert!(
-            !server.get_config().auth_token.is_empty(),
-            "an upgrading user must get a token"
+        let token = server.get_config().auth_token.clone();
+        assert!(!token.is_empty(), "an upgrading user must get a token");
+        assert_eq!(
+            store.read(MCP_MASTER_TOKEN_KEYRING_ACCOUNT).as_deref(),
+            Some(token.as_str())
+        );
+        let saved = McpConfig::load(dir.path()).expect("Failed to load config");
+        assert!(saved.auth_token.is_empty());
+    }
+
+    #[test]
+    fn test_migrates_legacy_plaintext_token_to_keyring_and_scrubs_file() {
+        let dir = TempDir::new().expect("Failed to create temp dir");
+        let store = Arc::new(MemorySecretStore::default());
+        let config_path = dir.path().join(MCP_CONFIG_FILE);
+        std::fs::write(
+            &config_path,
+            r#"{"enabled":true,"port":4321,"allowedOrigins":["http://localhost:5173"],"authToken":"legacy-secret-token"}"#,
+        )
+        .expect("Failed to write legacy config");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&config_path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+
+        let server = McpServer::new_with_store(dir.path().to_path_buf(), store.clone());
+        assert_eq!(server.get_config().auth_token, "legacy-secret-token");
+        assert_eq!(server.get_config().port, 4321);
+        assert!(server.get_config().enabled);
+        assert_eq!(
+            server.get_config().allowed_origins,
+            vec!["http://localhost:5173"]
+        );
+        assert_eq!(
+            store.read(MCP_MASTER_TOKEN_KEYRING_ACCOUNT).as_deref(),
+            Some("legacy-secret-token")
         );
 
+        let raw = std::fs::read_to_string(&config_path).expect("Failed to read migrated config");
+        assert!(!raw.contains("authToken"));
+        assert!(!raw.contains("legacy-secret-token"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&config_path)
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
+        }
+    }
+
+    #[test]
+    fn test_migration_failure_keeps_legacy_token_with_0600_permissions() {
+        let dir = TempDir::new().expect("Failed to create temp dir");
+        let store = Arc::new(MemorySecretStore::failing_set());
+        let config_path = dir.path().join(MCP_CONFIG_FILE);
+        std::fs::write(
+            &config_path,
+            r#"{"enabled":true,"port":4321,"allowedOrigins":[],"authToken":"legacy-keep-me"}"#,
+        )
+        .expect("Failed to write legacy config");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&config_path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+
+        let server = McpServer::new_with_store(dir.path().to_path_buf(), store);
+        assert_eq!(server.get_config().auth_token, "legacy-keep-me");
+        assert!(server.token_in_file);
+
         let saved = McpConfig::load(dir.path()).expect("Failed to load config");
-        assert_eq!(saved.auth_token, server.get_config().auth_token);
+        assert_eq!(saved.auth_token, "legacy-keep-me");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&config_path)
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
+        }
+    }
+
+    #[test]
+    fn test_keyring_write_failure_falls_back_to_private_config_file() {
+        let dir = TempDir::new().expect("Failed to create temp dir");
+        let store = Arc::new(MemorySecretStore::failing_set());
+        let mut server = McpServer::new_with_store(dir.path().to_path_buf(), store.clone());
+        let token = server.get_config().auth_token.clone();
+        assert!(!token.is_empty());
+        assert!(server.token_in_file);
+        assert_eq!(McpConfig::load(dir.path()).unwrap().auth_token, token);
+
+        let rotated = server
+            .regenerate_auth_token()
+            .expect("rotation should fall back to 0600 file when keyring is unavailable");
+        assert_ne!(rotated, token);
+        assert_eq!(McpConfig::load(dir.path()).unwrap().auth_token, rotated);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(dir.path().join(MCP_CONFIG_FILE))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
+        }
+    }
+
+    #[test]
+    fn test_keyring_read_failure_does_not_overwrite_secret() {
+        let dir = TempDir::new().expect("Failed to create temp dir");
+        let store = Arc::new(MemorySecretStore::failing_get());
+        let mut server = McpServer::new_with_store(dir.path().to_path_buf(), store.clone());
+        assert!(server.get_config().auth_token.is_empty());
+        assert!(server.keyring_read_failed);
+        assert!(store.read(MCP_MASTER_TOKEN_KEYRING_ACCOUNT).is_none());
+
+        server
+            .set_config(McpConfig {
+                enabled: false,
+                port: 4321,
+                allowed_origins: Vec::new(),
+                auth_token: String::new(),
+            })
+            .expect("set_config should succeed");
+        assert!(server.get_config().auth_token.is_empty());
+        assert!(store.read(MCP_MASTER_TOKEN_KEYRING_ACCOUNT).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_mcp_config_save_enforces_0600_on_unix() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new().expect("Failed to create temp dir");
+        let config_path = dir.path().join(MCP_CONFIG_FILE);
+        McpConfig {
+            enabled: true,
+            port: 3001,
+            allowed_origins: Vec::new(),
+            auth_token: "token".to_string(),
+        }
+        .save(dir.path())
+        .expect("save should succeed");
+        assert_eq!(
+            std::fs::metadata(&config_path)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
     }
 
     #[test]
@@ -2009,7 +2498,8 @@ mod tests {
     #[test]
     fn test_set_config_never_clears_the_token() {
         let dir = TempDir::new().expect("Failed to create temp dir");
-        let mut server = McpServer::new(dir.path().to_path_buf());
+        let store = Arc::new(MemorySecretStore::default());
+        let mut server = McpServer::new_with_store(dir.path().to_path_buf(), store.clone());
         let token = server.get_config().auth_token.clone();
 
         // The frontend saves the config without echoing the secret back
@@ -2025,8 +2515,12 @@ mod tests {
         assert_eq!(server.get_config().auth_token, token);
         assert_eq!(server.get_config().port, 4321);
 
+        assert_eq!(
+            store.read(MCP_MASTER_TOKEN_KEYRING_ACCOUNT).as_deref(),
+            Some(token.as_str())
+        );
         let saved = McpConfig::load(dir.path()).expect("Failed to load config");
-        assert_eq!(saved.auth_token, token);
+        assert!(saved.auth_token.is_empty());
     }
 
     #[test]
@@ -2068,7 +2562,8 @@ mod tests {
     #[test]
     fn test_regenerate_auth_token_replaces_and_persists() {
         let dir = TempDir::new().expect("Failed to create temp dir");
-        let mut server = McpServer::new(dir.path().to_path_buf());
+        let store = Arc::new(MemorySecretStore::default());
+        let mut server = McpServer::new_with_store(dir.path().to_path_buf(), store.clone());
         let original = server.get_config().auth_token.clone();
 
         let new_token = server
@@ -2078,13 +2573,133 @@ mod tests {
         assert_ne!(new_token, original);
         assert_eq!(server.get_config().auth_token, new_token);
         assert_eq!(
-            McpConfig::load(dir.path())
-                .expect("Failed to load config")
-                .auth_token,
-            new_token
+            store.read(MCP_MASTER_TOKEN_KEYRING_ACCOUNT).as_deref(),
+            Some(new_token.as_str())
         );
+        assert!(McpConfig::load(dir.path())
+            .expect("Failed to load config")
+            .auth_token
+            .is_empty());
         // The running request path sees the new token immediately
         assert_eq!(server.auth.read().expect("auth lock").token, new_token);
+    }
+
+    #[test]
+    fn test_regenerate_auth_token_rolls_back_keyring_when_save_fails() {
+        let dir = TempDir::new().expect("Failed to create temp dir");
+        let store = Arc::new(MemorySecretStore::default());
+        let mut server = McpServer::new_with_store(dir.path().to_path_buf(), store.clone());
+        let original = server.get_config().auth_token.clone();
+
+        // Replace mcp_config.json with a directory so temp.persist(path) fails
+        // reliably even when running as root.
+        let config_path = dir.path().join(MCP_CONFIG_FILE);
+        std::fs::remove_file(&config_path).expect("Failed to remove config file");
+        std::fs::create_dir(&config_path).expect("Failed to replace config file with directory");
+
+        assert!(server.regenerate_auth_token().is_err());
+        assert_eq!(
+            store.read(MCP_MASTER_TOKEN_KEYRING_ACCOUNT).as_deref(),
+            Some(original.as_str())
+        );
+        assert_eq!(server.get_config().auth_token, original);
+        assert_eq!(server.auth.read().expect("auth lock").token, original);
+    }
+
+    #[test]
+    fn test_regenerate_auth_token_deletes_keyring_entry_when_previous_token_was_in_file() {
+        let dir = TempDir::new().expect("Failed to create temp dir");
+        let failing_store = Arc::new(MemorySecretStore::failing_set());
+        let mut server = McpServer::new_with_store(dir.path().to_path_buf(), failing_store);
+        let original = server.get_config().auth_token.clone();
+        assert!(server.token_in_file);
+
+        // Simulate the keyring becoming writable before save_persisted fails.
+        let store = Arc::new(MemorySecretStore::default());
+        server.secret_store = store.clone();
+        let config_path = dir.path().join(MCP_CONFIG_FILE);
+        std::fs::remove_file(&config_path).expect("Failed to remove config file");
+        std::fs::create_dir(&config_path).expect("Failed to replace config file with directory");
+
+        assert!(server.regenerate_auth_token().is_err());
+        assert!(store.read(MCP_MASTER_TOKEN_KEYRING_ACCOUNT).is_none());
+        assert!(server.token_in_file);
+        assert_eq!(server.get_config().auth_token, original);
+        assert_eq!(server.auth.read().expect("auth lock").token, original);
+    }
+
+    #[test]
+    fn test_set_config_deletes_new_keyring_token_when_save_fails() {
+        let dir = TempDir::new().expect("Failed to create temp dir");
+        let failing_store = Arc::new(MemorySecretStore::failing_get());
+        let mut server = McpServer::new_with_store(dir.path().to_path_buf(), failing_store);
+        assert!(server.get_config().auth_token.is_empty());
+
+        // Clear keyring_read_failed and provide a writable store so set_config
+        // generates a token and writes it before save_persisted fails.
+        let store = Arc::new(MemorySecretStore::default());
+        server.keyring_read_failed = false;
+        server.secret_store = store.clone();
+        let config_path = dir.path().join(MCP_CONFIG_FILE);
+        std::fs::create_dir(&config_path).expect("Failed to replace config file with directory");
+
+        let res = server.set_config(McpConfig {
+            enabled: false,
+            port: 4321,
+            allowed_origins: Vec::new(),
+            auth_token: String::new(),
+        });
+        assert!(res.is_err());
+        assert!(store.read(MCP_MASTER_TOKEN_KEYRING_ACCOUNT).is_none());
+        assert!(server.get_config().auth_token.is_empty());
+        assert!(server.auth.read().expect("auth lock").token.is_empty());
+    }
+
+    #[test]
+    fn test_startup_removes_stale_local_config_when_disabled_or_missing_token() {
+        // Case 1: disabled on startup
+        let dir = TempDir::new().expect("Failed to create temp dir");
+        let local_path = dir.path().join("bridge/mcp.json");
+        local_config::write_local_config(&local_path, 3001, "stale-token")
+            .expect("Failed to write stale local config");
+        assert!(local_path.exists());
+
+        let store = Arc::new(MemorySecretStore::default());
+        let server = McpServer::new_with_store_and_local_config(
+            dir.path().to_path_buf(),
+            store,
+            Some(local_path.clone()),
+        );
+        assert!(!server.get_config().enabled);
+        assert!(
+            !local_path.exists(),
+            "stale local mcp.json must be removed on startup when disabled"
+        );
+
+        // Case 2: enabled in config, but keyring read fails so auth_token is empty
+        let dir2 = TempDir::new().expect("Failed to create temp dir");
+        std::fs::write(
+            dir2.path().join(MCP_CONFIG_FILE),
+            r#"{"enabled":true,"port":3001,"allowedOrigins":[]}"#,
+        )
+        .expect("Failed to write config");
+        let local_path2 = dir2.path().join("bridge/mcp.json");
+        local_config::write_local_config(&local_path2, 3001, "stale-token")
+            .expect("Failed to write stale local config");
+        assert!(local_path2.exists());
+
+        let failing_store = Arc::new(MemorySecretStore::failing_get());
+        let server2 = McpServer::new_with_store_and_local_config(
+            dir2.path().to_path_buf(),
+            failing_store,
+            Some(local_path2.clone()),
+        );
+        assert!(server2.get_config().enabled);
+        assert!(server2.get_config().auth_token.is_empty());
+        assert!(
+            !local_path2.exists(),
+            "stale local mcp.json must be removed on startup when auth_token is empty"
+        );
     }
 
     // =====================================================
