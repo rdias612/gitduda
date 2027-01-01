@@ -219,6 +219,7 @@ export interface ActionResult {
   stdout: string
   stderr: string
   success: boolean
+  truncated?: boolean
 }
 
 /**

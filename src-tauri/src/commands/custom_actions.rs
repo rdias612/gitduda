@@ -2,10 +2,14 @@
 //! Allow users to define and run custom scripts/commands from the UI
 
 use std::path::Path;
-use std::process::Command;
+use std::time::Duration;
 use tauri::command;
 
 use crate::error::{GitdudaError, Result};
+use crate::utils::{blocking_git, run_bounded_command, DEFAULT_MAX_OUTPUT_BYTES};
+
+/// Default timeout for user-defined custom actions.
+const CUSTOM_ACTION_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// A user-defined custom action
 #[derive(Debug, serde::Serialize, serde::Deserialize, Clone)]
@@ -30,6 +34,8 @@ pub struct ActionResult {
     pub stdout: String,
     pub stderr: String,
     pub success: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub truncated: Option<bool>,
 }
 
 /// Path to the custom actions config file within the repo
@@ -217,19 +223,28 @@ pub async fn delete_custom_action(path: String, action_id: String) -> Result<Vec
 /// - Variable substitution (`$REPO`, `$BRANCH`) is limited to known tokens.
 #[command]
 pub async fn run_custom_action(path: String, action_id: String) -> Result<ActionResult> {
-    let repo_path = Path::new(&path);
-    if git2::Repository::open(repo_path).is_err() {
-        return Err(GitdudaError::RepositoryNotFound(path));
-    }
+    let path_for_git = path.clone();
+    let action_id_for_git = action_id.clone();
+    let (action, branch) = blocking_git(move || {
+        let repo_path = Path::new(&path_for_git);
+        if git2::Repository::open(repo_path).is_err() {
+            return Err(GitdudaError::RepositoryNotFound(path_for_git));
+        }
 
-    let actions = read_actions(repo_path)?;
-    let action = actions
-        .iter()
-        .find(|a| a.id == action_id)
-        .ok_or_else(|| GitdudaError::OperationFailed(format!("Action not found: {}", action_id)))?
-        .clone();
+        let actions = read_actions(repo_path)?;
+        let action = actions
+            .iter()
+            .find(|a| a.id == action_id_for_git)
+            .ok_or_else(|| {
+                GitdudaError::OperationFailed(format!("Action not found: {}", action_id_for_git))
+            })?
+            .clone();
 
-    let branch = get_current_branch(repo_path);
+        let branch = get_current_branch(repo_path);
+        Ok((action, branch))
+    })
+    .await?;
+
     // Command and arguments are passed to `sh -c` / `cmd /C`, so substituted
     // values must be shell-quoted to prevent injection via branch names like
     // `` `;rm -rf ~;# ``. On Windows, values with `cmd.exe` metacharacters
@@ -258,43 +273,37 @@ pub async fn run_custom_action(path: String, action_id: String) -> Result<Action
     );
 
     // Build the command
-    let output = if cfg!(target_os = "windows") {
-        let mut full_command = command_str.clone();
-        if !arguments_str.is_empty() {
-            full_command.push(' ');
-            full_command.push_str(&arguments_str);
-        }
-        Command::new("cmd")
-            .args(["/C", &full_command])
-            .current_dir(&working_dir)
-            .output()
-    } else {
-        let mut full_command = command_str.clone();
-        if !arguments_str.is_empty() {
-            full_command.push(' ');
-            full_command.push_str(&arguments_str);
-        }
-        Command::new("sh")
-            .args(["-c", &full_command])
-            .current_dir(&working_dir)
-            .output()
-    };
-
-    match output {
-        Ok(output) => {
-            let exit_code = output.status.code().unwrap_or(-1);
-            Ok(ActionResult {
-                exit_code,
-                stdout: String::from_utf8_lossy(&output.stdout).to_string(),
-                stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-                success: output.status.success(),
-            })
-        }
-        Err(e) => Err(GitdudaError::OperationFailed(format!(
-            "Failed to execute command: {}",
-            e
-        ))),
+    let mut full_command = command_str.clone();
+    if !arguments_str.is_empty() {
+        full_command.push(' ');
+        full_command.push_str(&arguments_str);
     }
+
+    let mut cmd = if cfg!(target_os = "windows") {
+        let mut c = tokio::process::Command::new("cmd");
+        c.args(["/C", &full_command]);
+        c
+    } else {
+        let mut c = tokio::process::Command::new("sh");
+        c.args(["-c", &full_command]);
+        c
+    };
+    cmd.current_dir(&working_dir);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(0x08000000);
+
+    let output =
+        run_bounded_command(cmd, CUSTOM_ACTION_TIMEOUT, DEFAULT_MAX_OUTPUT_BYTES, None).await?;
+
+    let exit_code = output.status.code().unwrap_or(-1);
+    let truncated = output.truncated().then_some(true);
+    Ok(ActionResult {
+        exit_code,
+        stdout: String::from_utf8_lossy(&output.stdout).to_string(),
+        stderr: String::from_utf8_lossy(&output.stderr).to_string(),
+        success: output.status.success(),
+        truncated,
+    })
 }
 
 #[cfg(test)]
@@ -568,6 +577,7 @@ mod tests {
             stdout: "output".to_string(),
             stderr: "".to_string(),
             success: true,
+            truncated: None,
         };
 
         let json = serde_json::to_string(&result).unwrap();
@@ -576,6 +586,17 @@ mod tests {
         assert!(json.contains("stdout"));
         assert!(json.contains("stderr"));
         assert!(json.contains("success"));
+        assert!(!json.contains("truncated"));
+
+        let truncated_result = ActionResult {
+            exit_code: 0,
+            stdout: "output".to_string(),
+            stderr: "".to_string(),
+            success: true,
+            truncated: Some(true),
+        };
+        let json_truncated = serde_json::to_string(&truncated_result).unwrap();
+        assert!(json_truncated.contains("\"truncated\":true"));
     }
 
     #[tokio::test]

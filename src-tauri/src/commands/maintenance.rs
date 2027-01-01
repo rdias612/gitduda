@@ -6,10 +6,20 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
 use tauri::command;
 
 use crate::error::{GitdudaError, Result};
-use crate::utils::{apply_token_credential_helper, create_command};
+use crate::utils::{
+    apply_token_credential_helper, blocking_git, create_command, run_bounded_git_command,
+    DEFAULT_MAX_OUTPUT_BYTES,
+};
+
+/// Timeout for heavy repository maintenance commands (`gc`, `fsck`, `prune`).
+const MAINTENANCE_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// Timeout for lighter maintenance commands (`remote prune`, `count-objects`).
+const QUICK_MAINTENANCE_TIMEOUT: Duration = Duration::from_secs(60);
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Structs from HEAD (feature branch)
@@ -216,29 +226,63 @@ pub async fn prune_remote_tracking_branches(
     remotes: Vec<String>,
     tokens: Option<HashMap<String, String>>,
 ) -> Result<PruneResult> {
-    let repo_path = Path::new(&path);
+    let path_for_git = path.clone();
+    let remotes_for_git = remotes;
+    let remote_urls: Vec<(String, Option<String>)> = blocking_git(move || {
+        let repo_path = Path::new(&path_for_git);
 
-    // Verify the repository exists
-    if !repo_path.join(".git").exists() && !repo_path.join("HEAD").exists() {
-        return Err(GitdudaError::RepositoryNotFound(path));
-    }
+        // Verify the repository exists
+        if !repo_path.join(".git").exists() && !repo_path.join("HEAD").exists() {
+            return Err(GitdudaError::RepositoryNotFound(path_for_git));
+        }
 
-    // Every remote in the gesture is checked before any of them is contacted,
-    // so a disallowed one refuses the whole prune rather than pruning half.
-    for remote_name in &remotes {
-        crate::services::security::guard_remote(&path, Some(remote_name))?;
-    }
+        // Every remote in the gesture is checked before any of them is contacted,
+        // so a disallowed one refuses the whole prune rather than pruning half.
+        for remote_name in &remotes_for_git {
+            crate::services::security::guard_remote(&path_for_git, Some(remote_name))?;
+        }
+
+        if remotes_for_git.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let repo = git2::Repository::open(&path_for_git)?;
+        let urls = remotes_for_git
+            .into_iter()
+            .map(|name| {
+                let url = remote_url(&repo, &name);
+                (name, url)
+            })
+            .collect();
+        Ok(urls)
+    })
+    .await?;
 
     let mut all_pruned_branches = Vec::new();
 
-    for remote_name in remotes {
-        let remote_url = remote_url(&git2::Repository::open(&path)?, &remote_name);
+    for (remote_name, remote_url) in remote_urls {
         let token = token_for(&tokens, &remote_name);
 
         // First, do a dry-run to see what would be pruned
-        let dry_run_output = prune_command(&path, &remote_name, remote_url.as_deref(), token, true)
-            .output()
-            .map_err(|e| GitdudaError::OperationFailed(format!("Failed to prune remote: {}", e)))?;
+        let dry_run_cmd = prune_command(&path, &remote_name, remote_url.as_deref(), token, true);
+        let dry_run_output = run_bounded_git_command(
+            dry_run_cmd,
+            QUICK_MAINTENANCE_TIMEOUT,
+            DEFAULT_MAX_OUTPUT_BYTES,
+            None,
+        )
+        .await
+        .map_err(|e| match e {
+            GitdudaError::OperationTimeout(_) | GitdudaError::OperationCancelled => e,
+            other => GitdudaError::OperationFailed(format!("Failed to prune remote: {}", other)),
+        })?;
+
+        if dry_run_output.truncated() {
+            tracing::warn!(
+                remote = %remote_name,
+                "git remote prune --dry-run output was truncated"
+            );
+        }
 
         // Parse dry-run output to get branch names
         let dry_run_text = String::from_utf8_lossy(&dry_run_output.stdout);
@@ -262,9 +306,25 @@ pub async fn prune_remote_tracking_branches(
         }
 
         // Actually perform the prune
-        let output = prune_command(&path, &remote_name, remote_url.as_deref(), token, false)
-            .output()
-            .map_err(|e| GitdudaError::OperationFailed(format!("Failed to prune remote: {}", e)))?;
+        let prune_cmd = prune_command(&path, &remote_name, remote_url.as_deref(), token, false);
+        let output = run_bounded_git_command(
+            prune_cmd,
+            QUICK_MAINTENANCE_TIMEOUT,
+            DEFAULT_MAX_OUTPUT_BYTES,
+            None,
+        )
+        .await
+        .map_err(|e| match e {
+            GitdudaError::OperationTimeout(_) | GitdudaError::OperationCancelled => e,
+            other => GitdudaError::OperationFailed(format!("Failed to prune remote: {}", other)),
+        })?;
+
+        if output.truncated() {
+            tracing::warn!(
+                remote = %remote_name,
+                "git remote prune output was truncated"
+            );
+        }
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
@@ -335,18 +395,23 @@ pub async fn run_gc(
     prune: Option<String>,
     auto: Option<bool>,
 ) -> Result<MaintenanceResult> {
-    let repo_path = Path::new(&path);
+    let path_for_git = path.clone();
+    blocking_git(move || {
+        let repo_path = Path::new(&path_for_git);
 
-    if !repo_path.exists() {
-        return Err(GitdudaError::RepositoryNotFound(path));
-    }
+        if !repo_path.exists() {
+            return Err(GitdudaError::RepositoryNotFound(path_for_git));
+        }
 
-    // Verify it's a git repository
-    git2::Repository::open(repo_path)?;
+        // Verify it's a git repository
+        git2::Repository::open(repo_path)?;
+        Ok(())
+    })
+    .await?;
 
     // Build the git gc command
     let mut cmd = create_command("git");
-    cmd.current_dir(repo_path);
+    cmd.current_dir(&path);
     cmd.arg("gc");
 
     // Add options
@@ -366,19 +431,26 @@ pub async fn run_gc(
     }
 
     // Run the command
-    let output = cmd
-        .output()
-        .map_err(|e| GitdudaError::Custom(format!("Failed to run git gc: {}", e)))?;
+    let output = run_bounded_git_command(cmd, MAINTENANCE_TIMEOUT, DEFAULT_MAX_OUTPUT_BYTES, None)
+        .await
+        .map_err(|e| match e {
+            GitdudaError::OperationTimeout(_) | GitdudaError::OperationCancelled => e,
+            other => GitdudaError::Custom(format!("Failed to run git gc: {}", other)),
+        })?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
 
     if output.status.success() {
-        let message = if stdout.is_empty() && stderr.is_empty() {
+        let mut message = if stdout.is_empty() && stderr.is_empty() {
             "Garbage collection completed successfully".to_string()
         } else {
             format!("{}{}", stdout, stderr).trim().to_string()
         };
+
+        if output.truncated() {
+            message.push_str("\n[output truncated]");
+        }
 
         Ok(MaintenanceResult {
             success: true,
@@ -397,18 +469,23 @@ pub async fn run_gc(
 /// This verifies the connectivity and validity of objects in the repository.
 #[command]
 pub async fn run_fsck(path: String, full: Option<bool>) -> Result<MaintenanceResult> {
-    let repo_path = Path::new(&path);
+    let path_for_git = path.clone();
+    blocking_git(move || {
+        let repo_path = Path::new(&path_for_git);
 
-    if !repo_path.exists() {
-        return Err(GitdudaError::RepositoryNotFound(path));
-    }
+        if !repo_path.exists() {
+            return Err(GitdudaError::RepositoryNotFound(path_for_git));
+        }
 
-    // Verify it's a git repository
-    git2::Repository::open(repo_path)?;
+        // Verify it's a git repository
+        git2::Repository::open(repo_path)?;
+        Ok(())
+    })
+    .await?;
 
     // Build the git fsck command
     let mut cmd = create_command("git");
-    cmd.current_dir(repo_path);
+    cmd.current_dir(&path);
     cmd.arg("fsck");
 
     if full.unwrap_or(false) {
@@ -416,9 +493,12 @@ pub async fn run_fsck(path: String, full: Option<bool>) -> Result<MaintenanceRes
     }
 
     // Run the command
-    let output = cmd
-        .output()
-        .map_err(|e| GitdudaError::Custom(format!("Failed to run git fsck: {}", e)))?;
+    let output = run_bounded_git_command(cmd, MAINTENANCE_TIMEOUT, DEFAULT_MAX_OUTPUT_BYTES, None)
+        .await
+        .map_err(|e| match e {
+            GitdudaError::OperationTimeout(_) | GitdudaError::OperationCancelled => e,
+            other => GitdudaError::Custom(format!("Failed to run git fsck: {}", other)),
+        })?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -427,11 +507,15 @@ pub async fn run_fsck(path: String, full: Option<bool>) -> Result<MaintenanceRes
     let combined_output = format!("{}{}", stdout, stderr).trim().to_string();
 
     if output.status.success() {
-        let message = if combined_output.is_empty() {
+        let mut message = if combined_output.is_empty() {
             "Repository is healthy - no issues found".to_string()
         } else {
             combined_output
         };
+
+        if output.truncated() {
+            message.push_str("\n[output truncated]");
+        }
 
         Ok(MaintenanceResult {
             success: true,
@@ -448,18 +532,23 @@ pub async fn run_fsck(path: String, full: Option<bool>) -> Result<MaintenanceRes
 /// Prune unreachable objects from the repository
 #[command]
 pub async fn run_prune(path: String, dry_run: Option<bool>) -> Result<MaintenanceResult> {
-    let repo_path = Path::new(&path);
+    let path_for_git = path.clone();
+    blocking_git(move || {
+        let repo_path = Path::new(&path_for_git);
 
-    if !repo_path.exists() {
-        return Err(GitdudaError::RepositoryNotFound(path));
-    }
+        if !repo_path.exists() {
+            return Err(GitdudaError::RepositoryNotFound(path_for_git));
+        }
 
-    // Verify it's a git repository
-    git2::Repository::open(repo_path)?;
+        // Verify it's a git repository
+        git2::Repository::open(repo_path)?;
+        Ok(())
+    })
+    .await?;
 
     // Build the git prune command
     let mut cmd = create_command("git");
-    cmd.current_dir(repo_path);
+    cmd.current_dir(&path);
     cmd.arg("prune");
 
     if dry_run.unwrap_or(false) {
@@ -467,19 +556,26 @@ pub async fn run_prune(path: String, dry_run: Option<bool>) -> Result<Maintenanc
     }
 
     // Run the command
-    let output = cmd
-        .output()
-        .map_err(|e| GitdudaError::Custom(format!("Failed to run git prune: {}", e)))?;
+    let output = run_bounded_git_command(cmd, MAINTENANCE_TIMEOUT, DEFAULT_MAX_OUTPUT_BYTES, None)
+        .await
+        .map_err(|e| match e {
+            GitdudaError::OperationTimeout(_) | GitdudaError::OperationCancelled => e,
+            other => GitdudaError::Custom(format!("Failed to run git prune: {}", other)),
+        })?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
 
     if output.status.success() {
-        let message = if stdout.is_empty() && stderr.is_empty() {
+        let mut message = if stdout.is_empty() && stderr.is_empty() {
             "Prune completed - no unreachable objects found".to_string()
         } else {
             format!("{}{}", stdout, stderr).trim().to_string()
         };
+
+        if output.truncated() {
+            message.push_str("\n[output truncated]");
+        }
 
         Ok(MaintenanceResult {
             success: true,
@@ -493,23 +589,38 @@ pub async fn run_prune(path: String, dry_run: Option<bool>) -> Result<Maintenanc
 /// Get repository statistics (object counts, size)
 #[command]
 pub async fn get_repository_stats(path: String) -> Result<RepositoryStats> {
-    let repo_path = Path::new(&path);
+    let path_for_git = path.clone();
+    let git_dir = blocking_git(move || {
+        let repo_path = Path::new(&path_for_git);
 
-    if !repo_path.exists() {
-        return Err(GitdudaError::RepositoryNotFound(path));
-    }
+        if !repo_path.exists() {
+            return Err(GitdudaError::RepositoryNotFound(path_for_git));
+        }
 
-    // Verify it's a git repository
-    let repo = git2::Repository::open(repo_path)?;
-    let git_dir = repo.path();
+        // Verify it's a git repository
+        let repo = git2::Repository::open(repo_path)?;
+        Ok(repo.path().to_path_buf())
+    })
+    .await?;
 
     // Try git count-objects first (more accurate)
     let mut cmd = create_command("git");
-    cmd.current_dir(repo_path);
+    cmd.current_dir(&path);
     cmd.args(["count-objects", "-v"]);
 
-    if let Ok(output) = cmd.output() {
+    if let Ok(output) = run_bounded_git_command(
+        cmd,
+        QUICK_MAINTENANCE_TIMEOUT,
+        DEFAULT_MAX_OUTPUT_BYTES,
+        None,
+    )
+    .await
+    {
         if output.status.success() {
+            if output.truncated() {
+                tracing::warn!("git count-objects -v output was truncated");
+            }
+
             let stdout = String::from_utf8_lossy(&output.stdout);
             let mut loose_count = 0usize;
             let mut total_count = 0usize;
@@ -545,36 +656,39 @@ pub async fn get_repository_stats(path: String) -> Result<RepositoryStats> {
     }
 
     // Fallback: manually count loose objects if git command fails
-    let objects_dir = git_dir.join("objects");
-    let mut loose_count = 0usize;
-    let mut loose_size: u64 = 0;
+    blocking_git(move || {
+        let objects_dir = git_dir.join("objects");
+        let mut loose_count = 0usize;
+        let mut loose_size: u64 = 0;
 
-    if objects_dir.exists() {
-        for entry in fs::read_dir(&objects_dir).into_iter().flatten().flatten() {
-            let name = entry.file_name();
-            let name_str = name.to_string_lossy();
+        if objects_dir.exists() {
+            for entry in fs::read_dir(&objects_dir).into_iter().flatten().flatten() {
+                let name = entry.file_name();
+                let name_str = name.to_string_lossy();
 
-            // Check if it's a 2-character hex directory (loose object directory)
-            if name_str.len() == 2 && name_str.chars().all(|c| c.is_ascii_hexdigit()) {
-                if let Ok(subdir) = fs::read_dir(entry.path()) {
-                    for obj_entry in subdir.flatten() {
-                        if let Ok(metadata) = obj_entry.metadata() {
-                            if metadata.is_file() {
-                                loose_count += 1;
-                                loose_size += metadata.len();
+                // Check if it's a 2-character hex directory (loose object directory)
+                if name_str.len() == 2 && name_str.chars().all(|c| c.is_ascii_hexdigit()) {
+                    if let Ok(subdir) = fs::read_dir(entry.path()) {
+                        for obj_entry in subdir.flatten() {
+                            if let Ok(metadata) = obj_entry.metadata() {
+                                if metadata.is_file() {
+                                    loose_count += 1;
+                                    loose_size += metadata.len();
+                                }
                             }
                         }
                     }
                 }
             }
         }
-    }
 
-    Ok(RepositoryStats {
-        count: loose_count,
-        loose: loose_count,
-        size_kb: (loose_size / 1024) as usize,
+        Ok(RepositoryStats {
+            count: loose_count,
+            loose: loose_count,
+            size_kb: (loose_size / 1024) as usize,
+        })
     })
+    .await
 }
 
 /// Get pack file information
