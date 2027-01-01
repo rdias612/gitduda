@@ -2,8 +2,10 @@
 //! View, generate, and test SSH keys for Git authentication
 
 use std::fs;
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use tauri::command;
+use zeroize::Zeroizing;
 
 use crate::commands::path_utils::validate_path_within_repo;
 use crate::error::{GitdudaError, Result};
@@ -265,6 +267,371 @@ fn resolve_ssh_key_paths(ssh_dir: &Path, key_name: &str) -> Result<(PathBuf, Pat
     }
 }
 
+/// Supported SSH key algorithms for in-process key generation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SupportedSshKeyType {
+    Ed25519,
+    Rsa,
+    Ecdsa,
+}
+
+impl SupportedSshKeyType {
+    fn parse(raw: &str) -> Result<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "ed25519" => Ok(Self::Ed25519),
+            "rsa" => Ok(Self::Rsa),
+            "ecdsa" => Ok(Self::Ecdsa),
+            other => Err(GitdudaError::OperationFailed(format!(
+                "Unsupported SSH key type '{}': expected ed25519, rsa, or ecdsa",
+                other
+            ))),
+        }
+    }
+
+    fn default_suffix(self) -> &'static str {
+        match self {
+            Self::Ed25519 => "ed25519",
+            Self::Rsa => "rsa",
+            Self::Ecdsa => "ecdsa",
+        }
+    }
+}
+
+/// RSA modulus bit length for newly generated RSA keys.
+const RSA_KEY_BITS: usize = 4096;
+
+/// Ensure the `.ssh` directory exists with owner-only permissions (`0o700`) on Unix.
+fn ensure_ssh_dir(ssh_dir: &Path) -> Result<()> {
+    if ssh_dir.exists() {
+        return Ok(());
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(ssh_dir)
+            .map_err(|e| {
+                GitdudaError::OperationFailed(format!("Failed to create .ssh directory: {}", e))
+            })?;
+        fs::set_permissions(ssh_dir, fs::Permissions::from_mode(0o700)).map_err(|e| {
+            GitdudaError::OperationFailed(format!(
+                "Failed to set .ssh directory permissions: {}",
+                e
+            ))
+        })?;
+    }
+
+    #[cfg(not(unix))]
+    fs::create_dir_all(ssh_dir).map_err(|e| {
+        GitdudaError::OperationFailed(format!("Failed to create .ssh directory: {}", e))
+    })?;
+
+    Ok(())
+}
+
+/// Extract the current user's SID from `whoami /user /fo csv /nh` output.
+#[cfg(any(windows, test))]
+fn parse_windows_user_sid(output: &str) -> Option<String> {
+    let line = output.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let candidate = line.rsplit(',').next()?.trim().trim_matches('"');
+    let rest = candidate.strip_prefix("S-1-")?;
+    let parts: Vec<&str> = rest.split('-').collect();
+    if parts.len() >= 2
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()))
+    {
+        Some(candidate.to_string())
+    } else {
+        None
+    }
+}
+
+/// Restrict a newly created private key file's NTFS DACL to SYSTEM, Administrators,
+/// and the current user using universal SIDs (locale-independent) without inheritance.
+#[cfg(windows)]
+fn restrict_private_key_acl_windows(path: &Path) -> Result<()> {
+    let whoami_output = create_command("whoami")
+        .args(["/user", "/fo", "csv", "/nh"])
+        .output()
+        .map_err(|e| {
+            GitdudaError::OperationFailed(format!("Failed to resolve current user SID: {}", e))
+        })?;
+    if !whoami_output.status.success() {
+        let stderr = String::from_utf8_lossy(&whoami_output.stderr);
+        return Err(GitdudaError::OperationFailed(format!(
+            "Failed to resolve current user SID: {}",
+            stderr.trim()
+        )));
+    }
+    let stdout = String::from_utf8_lossy(&whoami_output.stdout);
+    let user_sid = parse_windows_user_sid(&stdout).ok_or_else(|| {
+        GitdudaError::OperationFailed(
+            "Failed to parse current user SID from whoami output".to_string(),
+        )
+    })?;
+    let user_grant = format!("*{}:F", user_sid);
+
+    let output = create_command("icacls")
+        .arg(path)
+        .args([
+            "/inheritance:r",
+            "/grant:r",
+            "*S-1-5-18:F",
+            "*S-1-5-32-544:F",
+            &user_grant,
+        ])
+        .output()
+        .map_err(|e| {
+            GitdudaError::OperationFailed(format!(
+                "Failed to restrict SSH private key ACL with icacls: {}",
+                e
+            ))
+        })?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let detail = if stderr.trim().is_empty() {
+            stdout.trim()
+        } else {
+            stderr.trim()
+        };
+        return Err(GitdudaError::OperationFailed(format!(
+            "Failed to restrict SSH private key ACL: {}",
+            detail
+        )));
+    }
+
+    Ok(())
+}
+
+/// Write a private key atomically with `create_new(true)` and strict owner-only permissions.
+/// Cleans up the file on any write, sync, or permission error.
+fn write_private_key_file(path: &Path, contents: &[u8]) -> Result<()> {
+    #[cfg(unix)]
+    let mut file = {
+        use std::os::unix::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+            .map_err(|e| {
+                GitdudaError::OperationFailed(format!(
+                    "Failed to create private key {}: {}",
+                    path.display(),
+                    e
+                ))
+            })?
+    };
+
+    #[cfg(not(unix))]
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| {
+            GitdudaError::OperationFailed(format!(
+                "Failed to create private key {}: {}",
+                path.display(),
+                e
+            ))
+        })?;
+
+    let write_result = (|| -> Result<()> {
+        #[cfg(windows)]
+        {
+            restrict_private_key_acl_windows(path)?;
+        }
+
+        file.write_all(contents).map_err(|e| {
+            GitdudaError::OperationFailed(format!(
+                "Failed to write private key {}: {}",
+                path.display(),
+                e
+            ))
+        })?;
+        file.sync_all().map_err(|e| {
+            GitdudaError::OperationFailed(format!(
+                "Failed to sync private key {}: {}",
+                path.display(),
+                e
+            ))
+        })?;
+        drop(file);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(|e| {
+                GitdudaError::OperationFailed(format!(
+                    "Failed to set private key permissions on {}: {}",
+                    path.display(),
+                    e
+                ))
+            })?;
+        }
+
+        Ok(())
+    })();
+
+    if write_result.is_err() {
+        let _ = fs::remove_file(path);
+    }
+
+    write_result
+}
+
+/// Write a public key file with `create_new(true)` so existing keys are never overwritten.
+fn write_public_key_file(path: &Path, contents: &[u8]) -> Result<()> {
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| {
+            GitdudaError::OperationFailed(format!(
+                "Failed to create public key {}: {}",
+                path.display(),
+                e
+            ))
+        })?;
+
+    let write_result = (|| -> Result<()> {
+        file.write_all(contents).map_err(|e| {
+            GitdudaError::OperationFailed(format!(
+                "Failed to write public key {}: {}",
+                path.display(),
+                e
+            ))
+        })?;
+        file.sync_all().map_err(|e| {
+            GitdudaError::OperationFailed(format!(
+                "Failed to sync public key {}: {}",
+                path.display(),
+                e
+            ))
+        })?;
+        drop(file);
+        Ok(())
+    })();
+
+    if write_result.is_err() {
+        let _ = fs::remove_file(path);
+    }
+
+    write_result
+}
+
+/// Generate an OpenSSH-formatted key pair directly in `ssh_dir` without spawning `ssh-keygen`,
+/// ensuring passphrases are never passed through process `argv`.
+fn generate_ssh_key_in_dir(
+    ssh_dir: &Path,
+    key_type: &str,
+    email: Option<String>,
+    filename: Option<String>,
+    passphrase: Option<Zeroizing<String>>,
+) -> Result<SshKey> {
+    use ssh_key::{
+        getrandom::SysRng,
+        private::{KeypairData, RsaKeypair},
+        rand_core::UnwrapErr,
+        Algorithm, EcdsaCurve, HashAlg, LineEnding, PrivateKey,
+    };
+
+    let parsed_type = SupportedSshKeyType::parse(key_type)?;
+
+    // Determine and validate filename before creating directories or generating key material
+    let key_name = filename
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("id_{}", parsed_type.default_suffix()));
+    validate_ssh_key_name(&key_name)?;
+
+    ensure_ssh_dir(ssh_dir)?;
+
+    let (key_path, public_path) = resolve_ssh_key_paths(ssh_dir, &key_name)?;
+
+    // Fast-fail before expensive key generation (especially RSA-4096).
+    // Final creation still uses `create_new(true)` to prevent TOCTOU overwrites.
+    if key_path.exists() {
+        return Err(GitdudaError::OperationFailed(format!(
+            "Key already exists: {}",
+            key_path.display()
+        )));
+    }
+    if public_path.exists() {
+        return Err(GitdudaError::OperationFailed(format!(
+            "Public key already exists: {}",
+            public_path.display()
+        )));
+    }
+
+    let comment = resolve_key_comment(email);
+    let comment_str = comment.as_deref().unwrap_or("");
+
+    let mut rng = UnwrapErr(SysRng);
+    let mut private_key = match parsed_type {
+        SupportedSshKeyType::Ed25519 => PrivateKey::random(&mut rng, Algorithm::Ed25519),
+        SupportedSshKeyType::Ecdsa => PrivateKey::random(
+            &mut rng,
+            Algorithm::Ecdsa {
+                curve: EcdsaCurve::NistP256,
+            },
+        ),
+        SupportedSshKeyType::Rsa => RsaKeypair::random(&mut rng, RSA_KEY_BITS)
+            .and_then(|kp| PrivateKey::new(KeypairData::from(kp), comment_str)),
+    }
+    .map_err(|e| GitdudaError::OperationFailed(format!("Failed to generate SSH key: {}", e)))?;
+
+    private_key.set_comment(comment_str);
+
+    // Derive public key metadata BEFORE encrypting: OpenSSH encrypted private keys
+    // move the comment inside the encrypted payload and strip it from the outer header.
+    let public_key = private_key.public_key();
+    let algorithm_name = public_key.algorithm().as_str().to_string();
+    let fingerprint = Some(public_key.fingerprint(HashAlg::Sha256).to_string());
+    let public_content = format!(
+        "{}\n",
+        public_key.to_openssh().map_err(|e| {
+            GitdudaError::OperationFailed(format!("Failed to encode SSH public key: {}", e))
+        })?
+    );
+
+    if let Some(pass) = passphrase.as_ref().filter(|p| !p.is_empty()) {
+        private_key = private_key
+            .encrypt(&mut SysRng, pass.as_str())
+            .map_err(|e| {
+                GitdudaError::OperationFailed(format!("Failed to encrypt SSH private key: {}", e))
+            })?;
+    }
+
+    let private_pem = private_key.to_openssh(LineEnding::LF).map_err(|e| {
+        GitdudaError::OperationFailed(format!("Failed to encode SSH private key: {}", e))
+    })?;
+
+    write_private_key_file(&key_path, private_pem.as_bytes())?;
+    if let Err(err) = write_public_key_file(&public_path, public_content.as_bytes()) {
+        let _ = fs::remove_file(&key_path);
+        return Err(err);
+    }
+
+    Ok(SshKey {
+        name: key_name,
+        path: key_path.to_string_lossy().to_string(),
+        public_path: public_path.to_string_lossy().to_string(),
+        key_type: algorithm_name,
+        fingerprint,
+        comment,
+        public_key: Some(public_content),
+    })
+}
+
 /// Generate a new SSH key
 #[command]
 pub async fn generate_ssh_key(
@@ -274,82 +641,13 @@ pub async fn generate_ssh_key(
     passphrase: Option<String>,
 ) -> Result<SshKey> {
     let ssh_dir = get_ssh_dir();
+    let passphrase = passphrase.map(Zeroizing::new);
 
-    // Determine filename
-    let key_name = filename
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .unwrap_or_else(|| format!("id_{}", key_type.to_lowercase()));
-    validate_ssh_key_name(&key_name)?;
-
-    // Create .ssh directory if it doesn't exist
-    if !ssh_dir.exists() {
-        fs::create_dir_all(&ssh_dir).map_err(|e| {
-            GitdudaError::OperationFailed(format!("Failed to create .ssh directory: {}", e))
-        })?;
-    }
-
-    let (key_path, public_path) = resolve_ssh_key_paths(&ssh_dir, &key_name)?;
-
-    // Check if key already exists
-    if key_path.exists() {
-        return Err(GitdudaError::OperationFailed(format!(
-            "Key already exists: {}",
-            key_path.display()
-        )));
-    }
-
-    let comment = resolve_key_comment(email);
-    let comment_arg = comment.as_deref().unwrap_or("");
-
-    // Build ssh-keygen command
-    let mut cmd = create_command("ssh-keygen");
-    cmd.args([
-        "-t",
-        &key_type.to_lowercase(),
-        "-C",
-        comment_arg,
-        "-f",
-        &key_path.to_string_lossy(),
-    ]);
-
-    // Add passphrase (empty string for no passphrase)
-    let pass = passphrase.unwrap_or_default();
-    cmd.args(["-N", &pass]);
-
-    // For ed25519, we don't need to specify key size
-    // For RSA, use 4096 bits
-    if key_type.to_lowercase() == "rsa" {
-        cmd.args(["-b", "4096"]);
-    }
-
-    let output = cmd
-        .output()
-        .map_err(|e| GitdudaError::OperationFailed(format!("Failed to run ssh-keygen: {}", e)))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(GitdudaError::OperationFailed(format!(
-            "ssh-keygen failed: {}",
-            stderr
-        )));
-    }
-
-    // Read the generated key info
-    let public_content = fs::read_to_string(&public_path).ok();
-    let fingerprint = get_key_fingerprint(&public_path.to_string_lossy());
-
-    Ok(SshKey {
-        name: key_name,
-        path: key_path.to_string_lossy().to_string(),
-        public_path: public_path.to_string_lossy().to_string(),
-        key_type: format!("ssh-{}", key_type.to_lowercase()),
-        fingerprint,
-        comment,
-        public_key: public_content,
+    tokio::task::spawn_blocking(move || {
+        generate_ssh_key_in_dir(&ssh_dir, &key_type, email, filename, passphrase)
     })
+    .await
+    .map_err(|e| GitdudaError::OperationFailed(format!("SSH key generation task failed: {}", e)))?
 }
 
 /// Where to point `ssh -T`, and the success banner to expect from it.
@@ -1729,5 +2027,367 @@ mod tests {
             "expected symlink escape on public key to be rejected, got {:?}",
             public_res
         );
+    }
+
+    // ── In-process SSH key generation tests (issue #136) ────────────────────
+
+    fn assert_generated_key_roundtrip(
+        key: &SshKey,
+        expected_alg: &str,
+        expected_comment: Option<&str>,
+        expected_passphrase: Option<&str>,
+    ) -> ssh_key::PrivateKey {
+        use ssh_key::{HashAlg, PrivateKey, PublicKey};
+
+        let priv_path = Path::new(&key.path);
+        let pub_path = Path::new(&key.public_path);
+        assert!(priv_path.exists(), "private key file must exist");
+        assert!(pub_path.exists(), "public key file must exist");
+        assert_eq!(key.key_type, expected_alg);
+        assert_eq!(key.comment.as_deref(), expected_comment);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(priv_path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(
+                mode,
+                0o600,
+                "private key {} must have mode 0600, got {:03o}",
+                priv_path.display(),
+                mode
+            );
+        }
+
+        #[cfg(windows)]
+        {
+            let acl_out = create_command("icacls")
+                .arg(priv_path)
+                .output()
+                .expect("run icacls");
+            assert!(acl_out.status.success(), "icacls failed: {:?}", acl_out);
+            let acl_text = String::from_utf8_lossy(&acl_out.stdout);
+            assert!(
+                !acl_text.contains("(I)"),
+                "private key ACL must not contain inherited entries: {}",
+                acl_text
+            );
+        }
+
+        let pub_text = fs::read_to_string(pub_path).expect("read public key");
+        assert!(
+            pub_text.ends_with('\n'),
+            "public key file should end with newline"
+        );
+        assert_eq!(key.public_key.as_deref(), Some(pub_text.as_str()));
+
+        let parsed_pub = PublicKey::from_openssh(pub_text.trim()).expect("parse generated .pub");
+        assert_eq!(parsed_pub.algorithm().as_str(), expected_alg);
+        assert_eq!(
+            parsed_pub.comment().as_str_lossy(),
+            expected_comment.unwrap_or("")
+        );
+
+        let expected_fp = parsed_pub.fingerprint(HashAlg::Sha256).to_string();
+        assert_eq!(key.fingerprint.as_deref(), Some(expected_fp.as_str()));
+
+        let priv_text = fs::read_to_string(priv_path).expect("read private key");
+        let parsed_priv = PrivateKey::from_openssh(&priv_text).expect("parse generated private");
+
+        let decrypted = match expected_passphrase {
+            Some(pass) => {
+                assert!(
+                    parsed_priv.is_encrypted(),
+                    "key generated with passphrase must be encrypted"
+                );
+                assert!(
+                    parsed_priv.decrypt("definitely-wrong-pass").is_err(),
+                    "decrypting with wrong passphrase must fail"
+                );
+                parsed_priv
+                    .decrypt(pass)
+                    .expect("decrypt with correct passphrase")
+            }
+            None => {
+                assert!(
+                    !parsed_priv.is_encrypted(),
+                    "key generated without passphrase must not be encrypted"
+                );
+                parsed_priv
+            }
+        };
+
+        assert_eq!(
+            decrypted.public_key().to_openssh().expect("encode pub"),
+            parsed_pub.to_openssh().expect("encode parsed pub"),
+            "decrypted private key must match written public key"
+        );
+        assert_eq!(
+            decrypted.comment().as_str_lossy(),
+            expected_comment.unwrap_or(""),
+            "private key comment must match requested comment"
+        );
+
+        decrypted
+    }
+
+    #[test]
+    fn test_parse_windows_user_sid() {
+        assert_eq!(
+            parse_windows_user_sid(
+                "\"DESKTOP-ABC\\alice\",\"S-1-5-21-1234567890-1234567890-1234567890-1001\"\r\n"
+            )
+            .as_deref(),
+            Some("S-1-5-21-1234567890-1234567890-1234567890-1001")
+        );
+        assert_eq!(
+            parse_windows_user_sid("\"AzureAD\\Alice\",\"S-1-12-1-999-888-777-666\"\n").as_deref(),
+            Some("S-1-12-1-999-888-777-666")
+        );
+        assert_eq!(parse_windows_user_sid("\"alice\",\"not-a-sid\""), None);
+        assert_eq!(parse_windows_user_sid("\"alice\",\"S-1-\""), None);
+        assert_eq!(parse_windows_user_sid("\"alice\",\"S-1-5\""), None);
+        assert_eq!(parse_windows_user_sid("\"alice\",\"S-1-5-S\""), None);
+        assert_eq!(parse_windows_user_sid("\"alice\",\"S-1--5\""), None);
+        assert_eq!(parse_windows_user_sid(""), None);
+    }
+
+    #[test]
+    fn test_generate_ssh_key_in_dir_rejects_unsupported_type() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let ssh_dir = temp_dir.path().join(".ssh");
+
+        let res = generate_ssh_key_in_dir(&ssh_dir, "dsa", None, None, None);
+        assert!(
+            matches!(res, Err(GitdudaError::OperationFailed(ref msg)) if msg.contains("Unsupported SSH key type")),
+            "expected unsupported type error, got {:?}",
+            res
+        );
+        assert!(
+            !ssh_dir.exists(),
+            ".ssh directory must not be created when key type is invalid"
+        );
+    }
+
+    #[test]
+    fn test_generate_ssh_key_in_dir_ed25519_with_and_without_passphrase() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let ssh_dir = temp_dir.path().join(".ssh");
+
+        let key_plain = generate_ssh_key_in_dir(
+            &ssh_dir,
+            "ed25519",
+            Some("  alice@example.com  ".to_string()),
+            Some("id_ed25519_plain".to_string()),
+            None,
+        )
+        .expect("generate unencrypted ed25519");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let dir_mode = fs::metadata(&ssh_dir).unwrap().permissions().mode() & 0o777;
+            assert_eq!(
+                dir_mode, 0o700,
+                "newly created .ssh dir must have mode 0700, got {:03o}",
+                dir_mode
+            );
+        }
+
+        assert_generated_key_roundtrip(&key_plain, "ssh-ed25519", Some("alice@example.com"), None);
+
+        // Empty string passphrase behaves as unencrypted
+        let key_empty_pass = generate_ssh_key_in_dir(
+            &ssh_dir,
+            "ED25519",
+            None,
+            Some("id_ed25519_empty_pass".to_string()),
+            Some(Zeroizing::new(String::new())),
+        )
+        .expect("generate ed25519 with empty passphrase");
+        assert_generated_key_roundtrip(&key_empty_pass, "ssh-ed25519", None, None);
+
+        // Passphrase with spaces and Unicode
+        let pass = "s3nha com espaços — 🔒!";
+        let key_enc = generate_ssh_key_in_dir(
+            &ssh_dir,
+            "ed25519",
+            Some("bob@example.com".to_string()),
+            Some("id_ed25519_enc".to_string()),
+            Some(Zeroizing::new(pass.to_string())),
+        )
+        .expect("generate encrypted ed25519");
+        assert_generated_key_roundtrip(
+            &key_enc,
+            "ssh-ed25519",
+            Some("bob@example.com"),
+            Some(pass),
+        );
+    }
+
+    #[test]
+    fn test_generate_ssh_key_in_dir_ecdsa_with_and_without_passphrase() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let ssh_dir = temp_dir.path().join(".ssh");
+
+        let key_plain = generate_ssh_key_in_dir(
+            &ssh_dir,
+            "ecdsa",
+            Some("ecdsa@example.com".to_string()),
+            None,
+            None,
+        )
+        .expect("generate unencrypted ecdsa");
+        assert_eq!(key_plain.name, "id_ecdsa");
+        assert_generated_key_roundtrip(
+            &key_plain,
+            "ecdsa-sha2-nistp256",
+            Some("ecdsa@example.com"),
+            None,
+        );
+
+        let pass = "ecdsa-secret-pass";
+        let key_enc = generate_ssh_key_in_dir(
+            &ssh_dir,
+            "ECDSA",
+            Some("ecdsa-enc@example.com".to_string()),
+            Some("id_ecdsa_enc".to_string()),
+            Some(Zeroizing::new(pass.to_string())),
+        )
+        .expect("generate encrypted ecdsa");
+        assert_generated_key_roundtrip(
+            &key_enc,
+            "ecdsa-sha2-nistp256",
+            Some("ecdsa-enc@example.com"),
+            Some(pass),
+        );
+    }
+
+    #[test]
+    fn test_generate_ssh_key_in_dir_rsa_4096_with_and_without_passphrase() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let ssh_dir = temp_dir.path().join(".ssh");
+
+        let key_plain = generate_ssh_key_in_dir(
+            &ssh_dir,
+            "rsa",
+            Some("rsa@example.com".to_string()),
+            None,
+            None,
+        )
+        .expect("generate unencrypted rsa-4096");
+        assert_eq!(key_plain.name, "id_rsa");
+        let decrypted_plain =
+            assert_generated_key_roundtrip(&key_plain, "ssh-rsa", Some("rsa@example.com"), None);
+        let rsa_plain = decrypted_plain.key_data().rsa().expect("rsa key data");
+        assert_eq!(
+            rsa_plain.public().key_size() as usize,
+            RSA_KEY_BITS,
+            "RSA key must be 4096 bits"
+        );
+
+        let pass = "rsa-secret-passphrase";
+        let key_enc = generate_ssh_key_in_dir(
+            &ssh_dir,
+            "rsa",
+            Some("rsa-enc@example.com".to_string()),
+            Some("id_rsa_enc".to_string()),
+            Some(Zeroizing::new(pass.to_string())),
+        )
+        .expect("generate encrypted rsa-4096");
+        let decrypted_enc = assert_generated_key_roundtrip(
+            &key_enc,
+            "ssh-rsa",
+            Some("rsa-enc@example.com"),
+            Some(pass),
+        );
+        let rsa_enc = decrypted_enc.key_data().rsa().expect("rsa enc key data");
+        assert_eq!(rsa_enc.public().key_size() as usize, RSA_KEY_BITS);
+    }
+
+    #[test]
+    fn test_generate_ssh_key_in_dir_refuses_to_overwrite_existing_files() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let ssh_dir = temp_dir.path().join(".ssh");
+        fs::create_dir_all(&ssh_dir).expect("create ssh dir");
+
+        let existing_priv = ssh_dir.join("id_existing");
+        fs::write(&existing_priv, "ORIGINAL_PRIV").expect("write existing priv");
+        let res_priv = generate_ssh_key_in_dir(
+            &ssh_dir,
+            "ed25519",
+            None,
+            Some("id_existing".to_string()),
+            None,
+        );
+        assert!(res_priv.is_err(), "must not overwrite existing private key");
+        assert_eq!(fs::read_to_string(&existing_priv).unwrap(), "ORIGINAL_PRIV");
+
+        let existing_pub = ssh_dir.join("id_only_pub.pub");
+        fs::write(&existing_pub, "ORIGINAL_PUB").expect("write existing pub");
+        let res_pub = generate_ssh_key_in_dir(
+            &ssh_dir,
+            "ed25519",
+            None,
+            Some("id_only_pub".to_string()),
+            None,
+        );
+        assert!(res_pub.is_err(), "must not overwrite existing public key");
+        assert_eq!(fs::read_to_string(&existing_pub).unwrap(), "ORIGINAL_PUB");
+        assert!(
+            !ssh_dir.join("id_only_pub").exists(),
+            "private key must not be left behind if public key already exists"
+        );
+    }
+
+    #[test]
+    fn test_generate_ssh_key_in_dir_openssh_interop() {
+        if create_command("ssh-keygen").arg("-l").output().is_err() {
+            return;
+        }
+
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let ssh_dir = temp_dir.path().join(".ssh");
+
+        let key = generate_ssh_key_in_dir(
+            &ssh_dir,
+            "ed25519",
+            Some("interop@example.com".to_string()),
+            Some("id_interop".to_string()),
+            None,
+        )
+        .expect("generate ed25519 for interop");
+
+        let fp_out = create_command("ssh-keygen")
+            .args(["-l", "-f", &key.public_path])
+            .output()
+            .expect("run ssh-keygen -l");
+        assert!(
+            fp_out.status.success(),
+            "ssh-keygen -l failed: {}",
+            String::from_utf8_lossy(&fp_out.stderr)
+        );
+        let fp_stdout = String::from_utf8_lossy(&fp_out.stdout);
+        let openssh_fp = fp_stdout.split_whitespace().nth(1).unwrap_or("");
+        assert_eq!(
+            key.fingerprint.as_deref(),
+            Some(openssh_fp),
+            "in-process fingerprint must match ssh-keygen -l"
+        );
+
+        let pub_from_priv = create_command("ssh-keygen")
+            .args(["-y", "-f", &key.path])
+            .output()
+            .expect("run ssh-keygen -y");
+        assert!(
+            pub_from_priv.status.success(),
+            "ssh-keygen -y failed: {}",
+            String::from_utf8_lossy(&pub_from_priv.stderr)
+        );
+        let derived = String::from_utf8_lossy(&pub_from_priv.stdout);
+        let written_pub = fs::read_to_string(&key.public_path).unwrap();
+        let derived_fields: Vec<&str> = derived.split_whitespace().collect();
+        let written_fields: Vec<&str> = written_pub.split_whitespace().collect();
+        assert_eq!(derived_fields.get(..2), written_fields.get(..2));
     }
 }
