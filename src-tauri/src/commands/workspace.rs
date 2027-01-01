@@ -5,10 +5,13 @@ use std::fs;
 use std::io::{BufReader, Read};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 
 use chrono::Utc;
+use futures_util::future::join_all;
 use git2::Repository;
 use tauri::command;
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::commands::search::{find_match_position, read_grep_records};
@@ -392,84 +395,99 @@ pub async fn update_workspace_last_opened(workspace_id: String) -> Result<()> {
 pub async fn validate_workspace_repositories(
     workspace_id: String,
 ) -> Result<Vec<WorkspaceRepoStatus>> {
-    crate::utils::blocking_git(move || validate_workspace_repositories_sync(&workspace_id)).await
+    let repositories = crate::utils::blocking_git(move || {
+        let config = load_workspaces_config()?;
+        let workspace = config
+            .workspaces
+            .iter()
+            .find(|w| w.id == workspace_id)
+            .ok_or_else(|| GitdudaError::OperationFailed("Workspace not found".to_string()))?;
+
+        Ok(workspace.repositories.clone())
+    })
+    .await?;
+
+    let concurrency = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .min(6);
+    let semaphore = Arc::new(Semaphore::new(concurrency));
+
+    let tasks = repositories.into_iter().map(|repo_entry| {
+        let semaphore = Arc::clone(&semaphore);
+        async move {
+            let _permit = semaphore.acquire_owned().await.map_err(|e| {
+                GitdudaError::OperationFailed(format!(
+                    "Workspace validation semaphore closed: {}",
+                    e
+                ))
+            })?;
+            crate::utils::blocking_git(move || Ok(validate_single_repository_sync(&repo_entry)))
+                .await
+        }
+    });
+
+    join_all(tasks).await.into_iter().collect()
 }
 
-fn validate_workspace_repositories_sync(workspace_id: &str) -> Result<Vec<WorkspaceRepoStatus>> {
-    let config = load_workspaces_config()?;
+fn validate_single_repository_sync(repo_entry: &WorkspaceRepository) -> WorkspaceRepoStatus {
+    let repo_path = Path::new(&repo_entry.path);
+    let exists = repo_path.exists();
 
-    let workspace = config
-        .workspaces
-        .iter()
-        .find(|w| w.id == workspace_id)
-        .ok_or_else(|| GitdudaError::OperationFailed("Workspace not found".to_string()))?;
-
-    let mut statuses = Vec::new();
-
-    for repo_entry in &workspace.repositories {
-        let repo_path = Path::new(&repo_entry.path);
-        let exists = repo_path.exists();
-
-        if !exists {
-            statuses.push(WorkspaceRepoStatus {
-                path: repo_entry.path.clone(),
-                name: repo_entry.name.clone(),
-                exists: false,
-                is_valid_repo: false,
-                changed_files_count: 0,
-                current_branch: None,
-                is_detached: false,
-                ahead: 0,
-                behind: 0,
-            });
-            continue;
-        }
-
-        match Repository::open(repo_path) {
-            Ok(repo) => {
-                let (current_branch, is_detached) = head_branch(&repo);
-
-                let changed_files_count = repo
-                    .statuses(Some(
-                        git2::StatusOptions::new()
-                            .include_untracked(true)
-                            .recurse_untracked_dirs(false),
-                    ))
-                    .map(|statuses| statuses.len())
-                    .unwrap_or(0);
-
-                // Compute ahead/behind relative to upstream
-                let (ahead, behind) = compute_ahead_behind(&repo);
-
-                statuses.push(WorkspaceRepoStatus {
-                    path: repo_entry.path.clone(),
-                    name: repo_entry.name.clone(),
-                    exists: true,
-                    is_valid_repo: true,
-                    changed_files_count,
-                    current_branch,
-                    is_detached,
-                    ahead,
-                    behind,
-                });
-            }
-            Err(_) => {
-                statuses.push(WorkspaceRepoStatus {
-                    path: repo_entry.path.clone(),
-                    name: repo_entry.name.clone(),
-                    exists: true,
-                    is_valid_repo: false,
-                    changed_files_count: 0,
-                    current_branch: None,
-                    is_detached: false,
-                    ahead: 0,
-                    behind: 0,
-                });
-            }
-        }
+    if !exists {
+        return WorkspaceRepoStatus {
+            path: repo_entry.path.clone(),
+            name: repo_entry.name.clone(),
+            exists: false,
+            is_valid_repo: false,
+            changed_files_count: 0,
+            current_branch: None,
+            is_detached: false,
+            ahead: 0,
+            behind: 0,
+        };
     }
 
-    Ok(statuses)
+    match Repository::open(repo_path) {
+        Ok(repo) => {
+            let (current_branch, is_detached) = head_branch(&repo);
+
+            let changed_files_count = repo
+                .statuses(Some(
+                    git2::StatusOptions::new()
+                        .include_untracked(true)
+                        .recurse_untracked_dirs(false),
+                ))
+                .map(|statuses| statuses.len())
+                .unwrap_or(0);
+
+            // Compute ahead/behind relative to upstream
+            let (ahead, behind) = compute_ahead_behind(&repo);
+
+            WorkspaceRepoStatus {
+                path: repo_entry.path.clone(),
+                name: repo_entry.name.clone(),
+                exists: true,
+                is_valid_repo: true,
+                changed_files_count,
+                current_branch,
+                is_detached,
+                ahead,
+                behind,
+            }
+        }
+        Err(_) => WorkspaceRepoStatus {
+            path: repo_entry.path.clone(),
+            name: repo_entry.name.clone(),
+            exists: true,
+            is_valid_repo: false,
+            changed_files_count: 0,
+            current_branch: None,
+            is_detached: false,
+            ahead: 0,
+            behind: 0,
+        },
+    }
 }
 
 /// Search across all repositories in a workspace using git grep
