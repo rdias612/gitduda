@@ -26,15 +26,28 @@ pub fn push_visible_refs(
     repo: &git2::Repository,
     revwalk: &mut git2::Revwalk<'_>,
 ) -> Result<(), git2::Error> {
+    for (_name, oid) in visible_ref_tips(repo)? {
+        revwalk.push(oid)?;
+    }
+    Ok(())
+}
+
+/// Every user-visible ref paired with the commit it peels to. Refs that do
+/// not peel to a commit (e.g. a tag of a tree) are skipped, as in
+/// `push_visible_refs`.
+pub fn visible_ref_tips(repo: &git2::Repository) -> Result<Vec<(String, git2::Oid)>, git2::Error> {
+    let mut tips = Vec::new();
     for reference in repo.references()?.flatten() {
         if reference.name().is_ok_and(is_internal_ref) {
             continue;
         }
-        if let Ok(commit) = reference.peel_to_commit() {
-            revwalk.push(commit.id())?;
+        if let (Ok(name), Ok(commit)) = (reference.name(), reference.peel_to_commit()) {
+            if !name.is_empty() {
+                tips.push((name.to_string(), commit.id()));
+            }
         }
     }
-    Ok(())
+    Ok(tips)
 }
 
 #[cfg(test)]

@@ -33,7 +33,7 @@ const INDEX_BATCH_SIZE: usize = 3;
 
 /// Bumped whenever the on-disk layout changes; older databases are migrated in
 /// `init_schema`.
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 /// An indexed commit for fast search.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -286,16 +286,41 @@ impl CommitIndex {
         let repo = git2::Repository::open(repo_path)?;
         let mut revwalk = repo.revwalk()?;
 
-        crate::utils::push_visible_refs(&repo, &mut revwalk)?;
+        let tips = crate::utils::visible_ref_tips(&repo)?;
+        for (_name, oid) in &tips {
+            revwalk.push(*oid)?;
+        }
+
+        // Incremental frontier: hide the ancestors of every ref tip recorded
+        // by the last complete walk. Hiding the union (not per-ref pairings)
+        // stays correct across force-push, rebase, and branch renames —
+        // rewritten commits are not ancestors of the old tips, so they are
+        // still walked and indexed. Falls back to a full walk when no
+        // frontier was recorded or a recorded OID no longer exists.
+        let prev_refs = {
+            let conn = self.lock_conn()?;
+            load_indexed_refs(&conn)?
+        };
+        if let Some(hide_oids) = incremental_hide_oids(existing_count, &prev_refs, &repo) {
+            for oid in hide_oids {
+                revwalk.hide(oid)?;
+            }
+        }
         revwalk.set_sorting(git2::Sort::TIME)?;
 
         let mut batch = Vec::with_capacity(INDEX_BATCH_SIZE);
         let mut inserted = 0usize;
+        let mut walked = 0usize;
+        let mut saw_walk_error = false;
 
         for oid_result in revwalk.take(MAX_INDEXED_COMMITS) {
+            walked += 1;
             let oid = match oid_result {
                 Ok(o) => o,
-                Err(_) => continue,
+                Err(_) => {
+                    saw_walk_error = true;
+                    continue;
+                }
             };
 
             if existing_oids.contains(&oid) {
@@ -340,13 +365,37 @@ impl CommitIndex {
             inserted += self.insert_batch(&batch)?;
         }
 
+        // Only a complete walk may advance the recorded frontier: a walk
+        // truncated by MAX_INDEXED_COMMITS or marred by errors could hide
+        // commits that were never indexed. The frontier is synced after the
+        // batches commit, so a crash before this point simply re-walks.
+        let total = existing_count + inserted;
+        if walked < MAX_INDEXED_COMMITS && !saw_walk_error && total <= MAX_INDEXED_COMMITS {
+            self.sync_indexed_refs(&tips)?;
+        }
+
         if inserted == 0 {
             return Ok(0);
         }
 
-        self.trim_to_limit(existing_count + inserted)?;
+        self.trim_to_limit(total)?;
         self.release_memory();
         Ok(inserted)
+    }
+
+    /// Replace the recorded ref frontier with the tips seen by a complete walk.
+    fn sync_indexed_refs(&self, tips: &[(String, git2::Oid)]) -> Result<()> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM indexed_refs", [])?;
+        for (name, oid) in tips {
+            tx.execute(
+                "INSERT INTO indexed_refs (ref_name, oid) VALUES (?1, ?2)",
+                params![name, oid.to_string()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Write one batch in its own transaction and return how many rows were
@@ -495,12 +544,22 @@ fn init_schema(conn: &Connection) -> Result<()> {
 
         CREATE INDEX IF NOT EXISTS idx_commits_meta_author_date
             ON commits_meta (author_date DESC);
+
+        CREATE TABLE IF NOT EXISTS indexed_refs (
+            ref_name TEXT PRIMARY KEY,
+            oid TEXT NOT NULL
+        );
         ",
     )?;
 
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if version < SCHEMA_VERSION {
+    if version < 2 {
         migrate_to_external_content_fts(conn)?;
+    }
+    if version < SCHEMA_VERSION {
+        // v3 adds only `indexed_refs` (created above); an empty table makes
+        // the next walk a full one that then records the ref frontier.
+        conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
     }
     Ok(())
 }
@@ -537,7 +596,7 @@ fn migrate_to_external_content_fts(conn: &Connection) -> Result<()> {
             ",
         )?;
     }
-    tx.execute_batch(&format!(
+    tx.execute_batch(
         "
         CREATE VIRTUAL TABLE commits_fts USING fts5(
             summary,
@@ -567,11 +626,52 @@ fn migrate_to_external_content_fts(conn: &Connection) -> Result<()> {
 
         INSERT INTO commits_fts (commits_fts) VALUES ('rebuild');
 
-        PRAGMA user_version = {SCHEMA_VERSION};
-        "
-    ))?;
+        PRAGMA user_version = 2;
+        ",
+    )?;
     tx.commit()?;
     Ok(())
+}
+
+/// Ref frontier recorded by the last complete walk (`indexed_refs` table).
+fn load_indexed_refs(conn: &Connection) -> Result<HashMap<String, String>> {
+    let mut stmt = conn.prepare("SELECT ref_name, oid FROM indexed_refs")?;
+    let rows = stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut refs = HashMap::new();
+    for row in rows {
+        let (name, oid) = row?;
+        refs.insert(name, oid);
+    }
+    Ok(refs)
+}
+
+/// OIDs to hide from the revwalk for an incremental pass, or `None` for a
+/// full walk. Applicable only when a previous complete walk recorded a
+/// frontier, the index is below the commit cap (a capped index may be
+/// missing ancestors of the frontier), and every recorded OID still exists
+/// in the object database (it may have been pruned after a force-push).
+fn incremental_hide_oids(
+    existing_count: usize,
+    prev_refs: &HashMap<String, String>,
+    repo: &git2::Repository,
+) -> Option<Vec<git2::Oid>> {
+    if prev_refs.is_empty() || existing_count >= MAX_INDEXED_COMMITS {
+        return None;
+    }
+    let mut hide = Vec::with_capacity(prev_refs.len());
+    let mut seen = HashSet::new();
+    for oid_str in prev_refs.values() {
+        let oid = git2::Oid::from_str(oid_str).ok()?;
+        if repo.find_commit(oid).is_err() {
+            return None;
+        }
+        if seen.insert(oid) {
+            hide.push(oid);
+        }
+    }
+    Some(hide)
 }
 
 fn load_existing_oids(conn: &Connection) -> Result<HashSet<git2::Oid>> {
@@ -2225,5 +2325,174 @@ mod tests {
         assert!(!is_corrupt_db_error(&GitdudaError::OperationFailed(
             "boom".to_string()
         )));
+    }
+
+    /// After a build, `indexed_refs` must record the current ref tips so the
+    /// next refresh can walk incrementally.
+    #[test]
+    fn test_build_records_indexed_refs_frontier() {
+        let repo = TestRepo::with_initial_commit();
+        let head = repo.repo().head().unwrap().peel_to_commit().unwrap().id();
+        let index = CommitIndex::build(&repo.path_str()).unwrap();
+        let conn = index.lock_conn().unwrap();
+        let refs = load_indexed_refs(&conn).unwrap();
+        assert!(!refs.is_empty(), "build must record the ref frontier");
+        assert!(
+            refs.values().any(|oid| *oid == head.to_string()),
+            "frontier must contain the current HEAD tip"
+        );
+    }
+
+    #[test]
+    fn test_incremental_hide_oids_requires_frontier_below_cap_and_existing_oids() {
+        let repo = TestRepo::with_initial_commit();
+        let git_repo = repo.repo();
+        let head = git_repo
+            .head()
+            .unwrap()
+            .peel_to_commit()
+            .unwrap()
+            .id()
+            .to_string();
+
+        let mut prev: HashMap<String, String> = HashMap::new();
+        assert!(
+            incremental_hide_oids(0, &prev, &git_repo).is_none(),
+            "no recorded frontier means a full walk"
+        );
+
+        prev.insert("refs/heads/main".to_string(), head.clone());
+        assert!(
+            incremental_hide_oids(1, &prev, &git_repo).is_some(),
+            "recorded frontier below the cap applies"
+        );
+        assert!(
+            incremental_hide_oids(MAX_INDEXED_COMMITS, &prev, &git_repo).is_none(),
+            "an index at the cap may be missing frontier ancestors"
+        );
+
+        prev.insert(
+            "refs/heads/gone".to_string(),
+            "0000000000000000000000000000000000000000".to_string(),
+        );
+        assert!(
+            incremental_hide_oids(1, &prev, &git_repo).is_none(),
+            "a frontier OID pruned from the ODB forces a full walk"
+        );
+    }
+
+    /// A rewritten tip (rebase/force-push) is not an ancestor of the recorded
+    /// frontier, so the incremental walk must still find and index it.
+    #[test]
+    fn test_update_incremental_indexes_rewritten_tip() {
+        let test_repo = TestRepo::with_initial_commit();
+        let initial = test_repo
+            .repo()
+            .head()
+            .unwrap()
+            .peel_to_commit()
+            .unwrap()
+            .id();
+        test_repo.create_commit("Second", &[("a.txt", "a")]);
+
+        let mut index = CommitIndex::build(&test_repo.path_str()).unwrap();
+
+        let git_repo = test_repo.repo();
+        let initial_commit = git_repo.find_commit(initial).unwrap();
+        let tree = initial_commit.tree().unwrap();
+        let sig = git_repo.signature().unwrap();
+        let rewritten = git_repo
+            .commit(
+                Some("refs/heads/rewritten"),
+                &sig,
+                &sig,
+                "Rewritten second",
+                &tree,
+                &[&initial_commit],
+            )
+            .unwrap();
+
+        let added = index.update_incremental(&test_repo.path_str()).unwrap();
+        assert!(added >= 1, "rewritten commit must be reported as added");
+        assert!(
+            index.contains_oid(&rewritten.to_string()),
+            "rewritten tip must be indexed by the incremental walk"
+        );
+    }
+
+    /// Deleting a recorded branch and later recreating it under the same name
+    /// must not break or skip indexing.
+    #[test]
+    fn test_update_incremental_handles_deleted_and_recreated_branch() {
+        let test_repo = TestRepo::with_initial_commit();
+        let head = test_repo
+            .repo()
+            .head()
+            .unwrap()
+            .peel_to_commit()
+            .unwrap()
+            .id();
+        test_repo
+            .repo()
+            .reference("refs/heads/feature", head, true, "test")
+            .unwrap();
+
+        let mut index = CommitIndex::build(&test_repo.path_str()).unwrap();
+        index.update_incremental(&test_repo.path_str()).unwrap();
+
+        let git_repo = test_repo.repo();
+        let mut feature_ref = git_repo.find_reference("refs/heads/feature").unwrap();
+        feature_ref.delete().unwrap();
+
+        let new_commit = test_repo.create_commit("After delete", &[("b.txt", "b")]);
+        index.update_incremental(&test_repo.path_str()).unwrap();
+        assert!(index.contains_oid(&new_commit.to_string()));
+
+        test_repo
+            .repo()
+            .reference("refs/heads/feature", new_commit, true, "recreated")
+            .unwrap();
+        let recreated = commit_at(&test_repo, "On recreated feature", "c.txt", 1_900_000_000);
+        test_repo
+            .repo()
+            .reference("refs/heads/feature", recreated, true, "test")
+            .unwrap();
+
+        index.update_incremental(&test_repo.path_str()).unwrap();
+        assert!(
+            index.contains_oid(&recreated.to_string()),
+            "commit on a recreated branch must be indexed"
+        );
+    }
+
+    /// A recorded frontier OID that no longer exists in the ODB (pruned after
+    /// a force-push) must fall back to a full walk instead of failing.
+    #[test]
+    fn test_update_incremental_falls_back_when_frontier_oid_missing() {
+        let test_repo = TestRepo::with_initial_commit();
+        let mut index = CommitIndex::build(&test_repo.path_str()).unwrap();
+
+        {
+            let conn = index.lock_conn().unwrap();
+            conn.execute(
+                "UPDATE indexed_refs SET oid = '0000000000000000000000000000000000000000'",
+                [],
+            )
+            .unwrap();
+        }
+
+        let new_commit = test_repo.create_commit("Fallback commit", &[("f.txt", "f")]);
+        index.update_incremental(&test_repo.path_str()).unwrap();
+        assert!(
+            index.contains_oid(&new_commit.to_string()),
+            "full-walk fallback must index new commits"
+        );
+
+        let conn = index.lock_conn().unwrap();
+        let refs = load_indexed_refs(&conn).unwrap();
+        assert!(
+            refs.values().any(|oid| *oid == new_commit.to_string()),
+            "fallback walk must re-record a valid frontier"
+        );
     }
 }

@@ -16,7 +16,7 @@ pub use command::{
     GitCommand, GitCommandLog,
 };
 pub use editor_command::{copy_file_editor_command, todo_action_editor_command, TODO_FORMAT_ARGS};
-pub use internal_refs::{is_internal_ref, push_visible_refs};
+pub use internal_refs::{is_internal_ref, push_visible_refs, visible_ref_tips};
 
 /// Maximum file/blob size returned to the UI as text content (2 MiB).
 ///
