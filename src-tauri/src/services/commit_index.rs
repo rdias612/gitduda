@@ -1712,6 +1712,17 @@ mod tests {
         assert_eq!(after.len(), 1);
     }
 
+    /// Create an empty SQLite sidecar without truncating it. The store keeps
+    /// the index connection open, and Windows refuses to truncate a
+    /// memory-mapped `-shm` (ERROR_USER_MAPPED_FILE) while SQLite holds it.
+    fn touch_sidecar(path: &std::path::Path) {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .unwrap();
+    }
+
     #[test]
     fn test_remove_index_and_files_deletes_db_wal_shm_and_preserves_other_repos() {
         let repo_a = TestRepo::with_initial_commit();
@@ -1736,9 +1747,11 @@ mod tests {
         let db_b = db_path_for_repo(temp_dir.path(), &repo_b.path_str());
 
         // Ensure WAL/SHM sidecars exist before deletion (covers explicit cleanup
-        // even when SQLite leaves them around after a checkpoint).
+        // even when SQLite leaves them around after a checkpoint). The -shm is
+        // memory-mapped by the open index connection, so it must be created
+        // without truncating — Windows refuses to truncate a mapped file.
         std::fs::write(&wal_a, b"wal-bytes").unwrap();
-        std::fs::write(&shm_a, b"shm-bytes").unwrap();
+        touch_sidecar(&shm_a);
         assert!(db_a.exists() && wal_a.exists() && shm_a.exists());
         assert!(db_b.exists());
 
@@ -1784,10 +1797,25 @@ mod tests {
         let wal_b = sidecar_path(&db_b, "-wal");
         let shm_b = sidecar_path(&db_b, "-shm");
         std::fs::write(&wal_b, b"wal").unwrap();
-        std::fs::write(&shm_b, b"shm").unwrap();
+        // The -shm is memory-mapped by the open index connection, so it must
+        // be created without truncating — Windows refuses to truncate a
+        // mapped file.
+        touch_sidecar(&shm_b);
 
         let unrelated = temp_dir.path().join("keep-me.txt");
         std::fs::write(&unrelated, b"unrelated").unwrap();
+
+        // Windows cannot delete the -shm of a connection that is still open
+        // (ERROR_USER_MAPPED_FILE), and the in-flight build deliberately holds
+        // one. Settle the in-flight rejection BEFORE deleting files: bump the
+        // generations (the same bump clear_all applies), prove the stale
+        // first-time insert is discarded — which drops the build and closes
+        // its connection — and only then delete the files from disk.
+        store.drop_all_indexes();
+        assert!(store.generation(&repo_b.path_str()) > gen_b_before);
+        assert!(!store.insert_if_current(repo_b.path_str(), in_flight_b, gen_b_before));
+        assert!(store.get(&repo_b.path_str()).is_none());
+        assert!(store.get(&repo_a.path_str()).is_none());
 
         let removed_count = store.clear_all_indexes_and_files().unwrap();
         assert_eq!(removed_count, 2);
@@ -1796,12 +1824,6 @@ mod tests {
         assert!(!wal_b.exists());
         assert!(!shm_b.exists());
         assert!(unrelated.exists());
-        assert!(store.get(&repo_a.path_str()).is_none());
-
-        // The in-flight first-time build must be rejected by global_generation.
-        assert!(store.generation(&repo_b.path_str()) > gen_b_before);
-        assert!(!store.insert_if_current(repo_b.path_str(), in_flight_b, gen_b_before));
-        assert!(store.get(&repo_b.path_str()).is_none());
     }
 
     #[test]
