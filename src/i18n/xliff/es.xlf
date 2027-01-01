@@ -5287,6 +5287,34 @@ Los índices se reconstruirán bajo demanda la próxima vez que busques o vuelva
   <source>Clear All Indexes</source>
   <target>Borrar todos los índices</target>
 </trans-unit>
+<trans-unit id="sbe01dab85240ffd6">
+  <source>Failed to run AI branch review</source>
+  <target>Error al ejecutar la revisión de rama con IA</target>
+</trans-unit>
+<trans-unit id="s30957739ab90e733">
+  <source>Failed to open file in editor</source>
+  <target>Error al abrir el archivo en el editor</target>
+</trans-unit>
+<trans-unit id="s21d1abd69df76c57">
+  <source>Failed to generate fix patch with AI</source>
+  <target>Error al generar el parche de corrección con IA</target>
+</trans-unit>
+<trans-unit id="sad5a4fe86cba74e9">
+  <source>Applied suggested patch to working tree</source>
+  <target>Parche sugerido aplicado al árbol de trabajo</target>
+</trans-unit>
+<trans-unit id="sbbe6790164954095">
+  <source>Failed to apply patch to working tree</source>
+  <target>Error al aplicar el parche al árbol de trabajo</target>
+</trans-unit>
+<trans-unit id="scfddc0fc51e7f0d0">
+  <source>Run AI review on this comparison</source>
+  <target>Ejecutar revisión de IA en esta comparación</target>
+</trans-unit>
+<trans-unit id="s8c678100b4409219">
+  <source>AI Review</source>
+  <target>Revisión de IA</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

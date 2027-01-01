@@ -1,5 +1,7 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html, oneEvent } from '@open-wc/testing'
+import type { AiBranchReviewResult, CommentResolutionPatch } from '../../../services/ai-review.service.ts'
+import { uiStore } from '../../../stores/ui.store.ts'
 import type { Branch } from '../../../types/git.types.ts'
 import type { CompareOpenOptions, GnCompareBranchesDialog } from '../gn-compare-branches-dialog.ts'
 import '../gn-compare-branches-dialog.ts'
@@ -19,13 +21,47 @@ type MockInvoke = (command: string, args?: unknown) => Promise<unknown>
 let cbId = 0
 let mockInvoke: MockInvoke = () => Promise.resolve(null)
 const invoked: { command: string; args?: unknown }[] = []
+const callbacks = new Map<number, (event: { event: string; id: number; payload: unknown }) => void>()
+const eventListeners = new Map<string, Set<number>>()
+
+function emitTauriEvent(event: string, payload: unknown): void {
+  const ids = eventListeners.get(event)
+  if (!ids) return
+  for (const id of ids) {
+    callbacks.get(id)?.({ event, id, payload })
+  }
+}
 
 ;(globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {
   invoke: (command: string, args?: unknown) => {
     invoked.push({ command, args })
+    if (command === 'plugin:event|listen') {
+      const { event, handler } = args as { event: string; handler: number }
+      let set = eventListeners.get(event)
+      if (!set) {
+        set = new Set()
+        eventListeners.set(event, set)
+      }
+      set.add(handler)
+      return Promise.resolve(handler)
+    }
+    if (command === 'plugin:event|unlisten') {
+      const { event, eventId } = args as { event: string; eventId: number }
+      eventListeners.get(event)?.delete(eventId)
+      return Promise.resolve(null)
+    }
     return mockInvoke(command, args)
   },
-  transformCallback: () => cbId++,
+  transformCallback: (callback: (event: { event: string; id: number; payload: unknown }) => void) => {
+    const id = ++cbId
+    callbacks.set(id, callback)
+    return id
+  },
+}
+;(globalThis as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+  unregisterListener: (event: string, eventId: number) => {
+    eventListeners.get(event)?.delete(eventId)
+  },
 }
 
 function branch(name: string, isHead = false): Branch {
@@ -302,11 +338,64 @@ describe('gn-compare-branches-dialog', () => {
     expect(el.pinnedRepositoryPathIfOpen, 'the dialog closed').to.be.null
   })
 
-  it('never claims work is in flight, so the tab-close sweep can dismiss it', async () => {
+  it('reports operationInFlight only while applying a patch, not while idle or streaming review', async () => {
+    let resolveReview!: (value: AiBranchReviewResult) => void
+    let resolveApply!: () => void
+    mockInvoke = (command: string) => {
+      if (command === 'get_branches') return Promise.resolve(BRANCHES)
+      if (command === 'compare_branches') return Promise.resolve(COMPARISON)
+      if (command === 'review_branch_diff_stream') {
+        return new Promise<AiBranchReviewResult>(resolve => {
+          resolveReview = resolve
+        })
+      }
+      if (command === 'create_checkpoint') return Promise.resolve({ id: 'cp-1', refName: 'refs/checkpoints/cp-1', label: 'Before AI review patch', timestamp: 1700000000 })
+      if (command === 'apply_comment_resolution_patch') {
+        return new Promise<void>(resolve => {
+          resolveApply = resolve
+        })
+      }
+      return Promise.resolve(null)
+    }
+
     const el = await makeDialog()
     expect(el.operationInFlight).to.be.false
     await openAndSettle(el, 'feature')
     expect(el.pinnedRepositoryPathIfOpen).to.equal('/test/repo')
+    expect(el.operationInFlight).to.be.false
+
+    ;(el.renderRoot.querySelector('.btn-primary') as HTMLButtonElement).click()
+    await settle(el)
+
+    // Start streaming AI review: operationInFlight must stay false.
+    const reviewBtn = el.renderRoot.querySelector('[data-testid="review-comparison-btn"]') as HTMLButtonElement
+    reviewBtn.click()
+    await settle(el)
+    expect(el.operationInFlight, 'streaming AI review is cancelable and must not block sweep').to.be.false
+
+    resolveReview({
+      summary: 'Looks good',
+      riskLevel: 'low',
+      filesReviewed: 2,
+      findings: [],
+    })
+    await settle(el)
+    expect(el.operationInFlight).to.be.false
+
+    // Start applying a patch: operationInFlight must become true until settled.
+    const panel = el.renderRoot.querySelector('gn-ai-review-panel')!
+    panel.dispatchEvent(
+      new CustomEvent<{ patch: CommentResolutionPatch }>('apply-patch', {
+        detail: { patch: { filePath: 'src/a.ts', explanation: 'Fix', unifiedDiff: '--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-a\n+b\n', canApplyCleanly: true } },
+        bubbles: true,
+        composed: true,
+      }),
+    )
+    await settle(el)
+    expect(el.operationInFlight, 'applying patch mutates disk and must block sweep').to.be.true
+
+    resolveApply()
+    await settle(el)
     expect(el.operationInFlight).to.be.false
   })
 
@@ -677,6 +766,298 @@ describe('gn-compare-branches-dialog', () => {
       expect(openPrBtn.textContent?.trim()).to.equal('Open PR: main → feature')
       expect(mergeBtn.textContent?.trim()).to.equal('Merge: main → feature')
       expect(rebaseBtn.textContent?.trim()).to.equal('Rebase: feature onto main')
+    })
+  })
+
+  describe('AI review panel integration', () => {
+    const SAMPLE_REVIEW: AiBranchReviewResult = {
+      summary: 'One bug spotted',
+      riskLevel: 'medium',
+      filesReviewed: 2,
+      findings: [
+        {
+          filePath: 'src/a.ts',
+          line: 12,
+          severity: 'warning',
+          category: 'bug',
+          title: 'Null dereference',
+          message: 'Check value before reading property',
+          suggestedFix: 'if (!value) return null',
+        },
+      ],
+    }
+
+    const SAMPLE_PATCH: CommentResolutionPatch = {
+      filePath: 'src/a.ts',
+      explanation: 'Guard against null value',
+      unifiedDiff: '--- a/src/a.ts\n+++ b/src/a.ts\n@@ -12,1 +12,2 @@\n+if (!value) return null\n return value.name\n',
+      canApplyCleanly: true,
+    }
+
+    function clearToasts(): void {
+      for (const toast of [...uiStore.getState().toasts]) {
+        uiStore.getState().removeToast(toast.id)
+      }
+    }
+
+    beforeEach(() => {
+      clearToasts()
+    })
+
+    it('shows AI Review button for non-identical comparisons and hides it when identical', async () => {
+      const el = await makeDialog()
+      await openAndSettle(el, 'feature')
+      ;(el.renderRoot.querySelector('.btn-primary') as HTMLButtonElement).click()
+      await settle(el)
+
+      expect(el.renderRoot.querySelector('[data-testid="review-comparison-btn"]')).to.exist
+      expect(el.renderRoot.querySelector('gn-ai-review-panel')).to.exist
+
+      installMock({ compare_branches: IDENTICAL })
+      ;(el.renderRoot.querySelector('.btn-primary') as HTMLButtonElement).click()
+      await settle(el)
+
+      expect(el.renderRoot.querySelector('[data-testid="review-comparison-btn"]')).to.not.exist
+      expect(el.renderRoot.querySelector('gn-ai-review-panel')).to.not.exist
+    })
+
+    it('streams tokens matching operationId, ignores foreign streams, and cancels via cancel_operation', async () => {
+      let resolveStream!: (value: AiBranchReviewResult) => void
+      let capturedOpId = ''
+      mockInvoke = (command: string, args?: unknown) => {
+        if (command === 'get_branches') return Promise.resolve(BRANCHES)
+        if (command === 'compare_branches') return Promise.resolve(COMPARISON)
+        if (command === 'review_branch_diff_stream') {
+          capturedOpId = (args as { operationId: string }).operationId
+          return new Promise<AiBranchReviewResult>(resolve => {
+            resolveStream = resolve
+          })
+        }
+        if (command === 'cancel_operation') return Promise.resolve(true)
+        return Promise.resolve(null)
+      }
+
+      const el = await makeDialog()
+      await openAndSettle(el, 'feature')
+      ;(el.renderRoot.querySelector('.btn-primary') as HTMLButtonElement).click()
+      await settle(el)
+
+      ;(el.renderRoot.querySelector('[data-testid="review-comparison-btn"]') as HTMLButtonElement).click()
+      await settle(el)
+
+      expect(capturedOpId).to.be.a('string').and.not.be.empty
+      emitTauriEvent('ai-review-token', { operationId: 'other-dialog-op', token: 'WRONG', done: false })
+      emitTauriEvent('ai-review-token', { operationId: capturedOpId, token: 'Reviewing ', done: false })
+      emitTauriEvent('ai-review-token', { operationId: capturedOpId, token: 'diff...', done: false })
+      await el.updateComplete
+
+      const panel = el.renderRoot.querySelector('gn-ai-review-panel')!
+      expect(panel.reviewStreamBuffer).to.equal('Reviewing diff...')
+
+      // Cancel active review
+      panel.dispatchEvent(new CustomEvent('stop-review', { bubbles: true, composed: true }))
+      await settle(el)
+
+      const cancelCall = invoked.find(c => c.command === 'cancel_operation')
+      expect(cancelCall).to.exist
+      expect((cancelCall!.args as { operationId: string }).operationId).to.equal(capturedOpId)
+      expect(panel.reviewCancelled).to.be.true
+      expect(panel.reviewLoading).to.be.false
+
+      // Late resolution must not overwrite cancelled state
+      resolveStream(SAMPLE_REVIEW)
+      await settle(el)
+      expect(panel.reviewResult).to.be.null
+      expect(panel.reviewCancelled).to.be.true
+    })
+
+    it('opens file at line using pinnedRepoPath and surfaces editor failure or notice', async () => {
+      installMock({
+        open_in_configured_editor: { success: false, message: 'No editor configured', notConfigured: true },
+      })
+      const el = await makeDialog()
+      await openAndSettle(el, 'feature')
+      ;(el.renderRoot.querySelector('.btn-primary') as HTMLButtonElement).click()
+      await settle(el)
+
+      // Change live repositoryPath to verify pinnedRepoPath is used.
+      el.repositoryPath = '/other/repo'
+      await el.updateComplete
+
+      const panel = el.renderRoot.querySelector('gn-ai-review-panel')!
+      panel.dispatchEvent(
+        new CustomEvent('open-at-line', {
+          detail: { filePath: 'src/a.ts', line: 12 },
+          bubbles: true,
+          composed: true,
+        }),
+      )
+      await settle(el)
+
+      const openCall = invoked.find(c => c.command === 'open_in_configured_editor')
+      expect(openCall).to.exist
+      expect(openCall!.args).to.deep.equal({ path: '/test/repo', filePath: 'src/a.ts', line: 12 })
+      expect(uiStore.getState().toasts.some(t => t.message === 'No editor configured')).to.be.true
+
+      // Notice on success
+      clearToasts()
+      installMock({
+        open_in_configured_editor: { success: true, message: '', notice: 'Opened via fallback editor' },
+      })
+      panel.dispatchEvent(
+        new CustomEvent('open-at-line', {
+          detail: { filePath: 'src/a.ts', line: null },
+          bubbles: true,
+          composed: true,
+        }),
+      )
+      await settle(el)
+
+      expect(uiStore.getState().toasts.some(t => t.type === 'info' && t.message === 'Opened via fallback editor')).to.be.true
+    })
+
+    it('generates a finding fix using pinnedRepoPath and applies patch after checkpoint with repoPath refresh', async () => {
+      const order: string[] = []
+      mockInvoke = (command: string) => {
+        if (command === 'get_branches') return Promise.resolve(BRANCHES)
+        if (command === 'compare_branches') return Promise.resolve(COMPARISON)
+        if (command === 'suggest_comment_resolution_patch') return Promise.resolve(SAMPLE_PATCH)
+        if (command === 'create_checkpoint') {
+          order.push('create_checkpoint')
+          return Promise.resolve({ id: 'cp-1', refName: 'refs/checkpoints/cp-1', label: 'Before AI review patch', timestamp: 1700000000 })
+        }
+        if (command === 'apply_comment_resolution_patch') {
+          order.push('apply_comment_resolution_patch')
+          return Promise.resolve(null)
+        }
+        return Promise.resolve(null)
+      }
+
+      const el = await makeDialog()
+      await openAndSettle(el, 'feature')
+      ;(el.renderRoot.querySelector('.btn-primary') as HTMLButtonElement).click()
+      await settle(el)
+
+      el.repositoryPath = '/other/repo'
+      await el.updateComplete
+
+      const panel = el.renderRoot.querySelector('gn-ai-review-panel')!
+      panel.dispatchEvent(
+        new CustomEvent('generate-finding-fix', {
+          detail: { finding: SAMPLE_REVIEW.findings[0], index: 0 },
+          bubbles: true,
+          composed: true,
+        }),
+      )
+      await settle(el)
+
+      const suggestCall = invoked.find(c => c.command === 'suggest_comment_resolution_patch')
+      expect(suggestCall).to.exist
+      expect((suggestCall!.args as { path: string }).path).to.equal('/test/repo')
+      expect((suggestCall!.args as { filePath: string }).filePath).to.equal('src/a.ts')
+      expect((suggestCall!.args as { line: number }).line).to.equal(12)
+      expect((suggestCall!.args as { commentBody: string }).commentBody).to.include('Null dereference')
+      expect((suggestCall!.args as { commentBody: string }).commentBody).to.include('if (!value) return null')
+      expect(panel.patchPreview).to.deep.equal(SAMPLE_PATCH)
+
+      let refreshDetail: unknown = null
+      const onRefresh = (e: Event) => {
+        refreshDetail = (e as CustomEvent).detail
+      }
+      window.addEventListener('repository-refresh', onRefresh)
+      try {
+        panel.dispatchEvent(
+          new CustomEvent('apply-patch', {
+            detail: { patch: SAMPLE_PATCH },
+            bubbles: true,
+            composed: true,
+          }),
+        )
+        await settle(el)
+      } finally {
+        window.removeEventListener('repository-refresh', onRefresh)
+      }
+
+      expect(order).to.deep.equal(['create_checkpoint', 'apply_comment_resolution_patch'])
+      expect(refreshDetail).to.deep.equal({ repoPath: '/test/repo' })
+      expect(panel.patchPreview).to.be.null
+      expect(uiStore.getState().toasts.some(t => t.type === 'success')).to.be.true
+    })
+
+    it('resets and cancels AI review on re-entry open(), handleCompare(), ref change, swap, and close()', async () => {
+      const startReview = async (el: GnCompareBranchesDialog) => {
+        ;(el.renderRoot.querySelector('[data-testid="review-comparison-btn"]') as HTMLButtonElement).click()
+        await settle(el)
+      }
+
+      let reviewCount = 0
+      mockInvoke = (command: string) => {
+        if (command === 'get_branches') return Promise.resolve(BRANCHES)
+        if (command === 'compare_branches') return Promise.resolve(COMPARISON)
+        if (command === 'review_branch_diff_stream') {
+          reviewCount++
+          return new Promise<AiBranchReviewResult>(() => {
+            // keep pending so cancellation is triggered
+          })
+        }
+        if (command === 'cancel_operation') return Promise.resolve(true)
+        return Promise.resolve(null)
+      }
+
+      const el = await makeDialog()
+      await openAndSettle(el, 'feature')
+      ;(el.renderRoot.querySelector('.btn-primary') as HTMLButtonElement).click()
+      await settle(el)
+
+      // 1. open() re-entry with new target
+      await startReview(el)
+      let cancelsBefore = invoked.filter(c => c.command === 'cancel_operation').length
+      el.open({ compareRef: 'origin/feature' })
+      await settle(el)
+      expect(invoked.filter(c => c.command === 'cancel_operation').length).to.equal(cancelsBefore + 1)
+
+      // Re-run compare
+      ;(el.renderRoot.querySelector('.btn-primary') as HTMLButtonElement).click()
+      await settle(el)
+
+      // 2. handleCompare()
+      await startReview(el)
+      cancelsBefore = invoked.filter(c => c.command === 'cancel_operation').length
+      ;(el.renderRoot.querySelector('.btn-primary') as HTMLButtonElement).click()
+      await settle(el)
+      expect(invoked.filter(c => c.command === 'cancel_operation').length).to.equal(cancelsBefore + 1)
+
+      // 3. handleSwap()
+      await startReview(el)
+      cancelsBefore = invoked.filter(c => c.command === 'cancel_operation').length
+      ;(el.renderRoot.querySelector('.swap-btn') as HTMLButtonElement).click()
+      await settle(el)
+      expect(invoked.filter(c => c.command === 'cancel_operation').length).to.equal(cancelsBefore + 1)
+
+      // Re-run compare
+      ;(el.renderRoot.querySelector('.btn-primary') as HTMLButtonElement).click()
+      await settle(el)
+
+      // 4. handleBaseChange()
+      await startReview(el)
+      cancelsBefore = invoked.filter(c => c.command === 'cancel_operation').length
+      const baseSelect = el.renderRoot.querySelector('#base-ref-select') as HTMLSelectElement
+      baseSelect.value = 'feature'
+      baseSelect.dispatchEvent(new Event('change'))
+      await settle(el)
+      expect(invoked.filter(c => c.command === 'cancel_operation').length).to.equal(cancelsBefore + 1)
+
+      // Re-run compare
+      ;(el.renderRoot.querySelector('.btn-primary') as HTMLButtonElement).click()
+      await settle(el)
+
+      // 5. close()
+      await startReview(el)
+      cancelsBefore = invoked.filter(c => c.command === 'cancel_operation').length
+      el.close()
+      await settle(el)
+      expect(invoked.filter(c => c.command === 'cancel_operation').length).to.equal(cancelsBefore + 1)
+      expect(reviewCount).to.equal(5)
     })
   })
 })

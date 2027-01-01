@@ -14,11 +14,18 @@
 import { localized, msg, str } from '@lit/localize'
 import { css, html, LitElement, nothing } from 'lit'
 import { customElement, property, query, state } from 'lit/decorators.js'
+import { TauriListenerController } from '../../controllers/tauri-listener.controller.ts'
+import * as aiReviewService from '../../services/ai-review.service.ts'
+import type { AiBranchReviewResult, AiReviewFinding, AiReviewTokenEvent, CommentResolutionPatch } from '../../services/ai-review.service.ts'
 import * as gitService from '../../services/git.service.ts'
 import type { BranchComparison, ChangedFile, CompareCommit } from '../../services/git.service.ts'
+import { showToast } from '../../services/notification.service.ts'
+import { handleOpenEditorFailure } from '../../services/open-location.service.ts'
+import { invokeCommand } from '../../services/tauri-api.ts'
 import { buttonStyles, sharedStyles } from '../../styles/shared-styles.ts'
 import type { Branch } from '../../types/git.types.ts'
 import { containsDeepActiveElement } from '../../utils/focus.ts'
+import './gn-ai-review-panel.ts'
 import type { GnModal } from './gn-modal.ts'
 import './gn-modal.ts'
 import '../panels/gn-ai-explain-drawer.ts'
@@ -167,8 +174,15 @@ export class GnCompareBranchesDialog extends LitElement {
         background: var(--color-bg-tertiary);
       }
 
-      .explain-compare-btn {
+      .summary-actions {
         margin-left: auto;
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--spacing-xs);
+      }
+
+      .explain-compare-btn {
         display: inline-flex;
         align-items: center;
         gap: 6px;
@@ -183,10 +197,15 @@ export class GnCompareBranchesDialog extends LitElement {
         transition: all var(--transition-fast);
       }
 
-      .explain-compare-btn:hover {
+      .explain-compare-btn:hover:not(:disabled) {
         background: var(--color-primary);
         color: white;
         border-color: var(--color-primary);
+      }
+
+      .explain-compare-btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
       }
 
       .explain-compare-btn svg {
@@ -340,6 +359,7 @@ export class GnCompareBranchesDialog extends LitElement {
    * cannot retarget the comparison at another repository. */
   @property({ type: String }) repositoryPath = ''
 
+  private readonly tauriListeners = new TauriListenerController(this)
   private pinnedRepoPath = ''
 
   /**
@@ -350,6 +370,10 @@ export class GnCompareBranchesDialog extends LitElement {
    */
   private openGeneration = 0
   private isOpen = false
+  private activeReviewOpId: string | null = null
+  private reviewGeneration = 0
+  private patchGeneration = 0
+  private reviewOpCounter = 0
 
   @state() private branches: Branch[] = []
   /** Non-branch refs the caller asked to compare (commit oids from the graph). */
@@ -361,23 +385,29 @@ export class GnCompareBranchesDialog extends LitElement {
   @state() private error = ''
   @state() private comparison: BranchComparison | null = null
   @state() private showAiExplain = false
+  @state() private reviewResult: AiBranchReviewResult | null = null
+  @state() private reviewLoading = false
+  @state() private reviewStreamBuffer = ''
+  @state() private reviewCancelled = false
+  @state() private reviewError: string | null = null
+  @state() private patchPreview: CommentResolutionPatch | null = null
+  @state() private patchLoading = false
+  @state() private generatingFixIndex: number | null = null
+  @state() private applyingPatch = false
 
   @query('gn-modal') private modal!: GnModal
   @query('#compare-ref-select') private compareSelect?: HTMLSelectElement
 
   /**
-   * Always false, and deliberately so.
+   * True only while an AI patch is being applied to disk.
    *
    * The sweep reads this to decide whether closing a dialog would strand a
-   * running operation behind a "cancelled" toast — and it mirrors the flag the
-   * dialog's own dismissal guard refuses on. This dialog only ever reads, so
-   * it refuses no dismissal and a close mid-request strands nothing: the
-   * in-flight comparison resolves into a dialog nobody is looking at. Claiming
-   * work is running would make the sweep leave a dead dialog on screen and say
-   * the comparison "cannot be stopped".
+   * running mutation. Read-only branch comparison and AI review streaming are
+   * cancelable via `cancel_operation` and deliberately do NOT block dismissal;
+   * only `applyingPatch` mutates the working tree and must not be stranded.
    */
   public get operationInFlight(): boolean {
-    return false
+    return this.applyingPatch
   }
 
   /** The pinned repo while open, else null — lets the host close this dialog
@@ -405,6 +435,7 @@ export class GnCompareBranchesDialog extends LitElement {
         if (opts.compareRef) this.compareRef = opts.compareRef
         this.resolveBaseCollision()
         this.comparison = null
+        this.resetAiReview()
         this.error = ''
       }
       this.compareSelect?.focus()
@@ -438,6 +469,7 @@ export class GnCompareBranchesDialog extends LitElement {
   public close(): void {
     this.isOpen = false
     this.openGeneration++
+    this.resetAiReview()
     if (this.modal) this.modal.open = false
   }
 
@@ -465,6 +497,214 @@ export class GnCompareBranchesDialog extends LitElement {
     this.error = ''
     this.comparison = null
     this.showAiExplain = false
+    this.resetAiReview()
+  }
+
+  private isAiReviewCancelledError(error: { code?: string; message?: string } | null | undefined): boolean {
+    if (!error) return false
+    if (gitService.isOperationCancelled(error)) return true
+    return Boolean(error.message?.toLowerCase().includes('cancelled by user'))
+  }
+
+  private cancelActiveAiReviewOperation(): void {
+    const opId = this.activeReviewOpId
+    this.activeReviewOpId = null
+    if (!opId) return
+    void invokeCommand<boolean>('cancel_operation', { operationId: opId }).catch((err: unknown) => {
+      console.debug('[gn-compare-branches-dialog] cancel_operation failed', err)
+    })
+  }
+
+  private resetAiReview(): void {
+    this.reviewGeneration++
+    this.patchGeneration++
+    this.cancelActiveAiReviewOperation()
+    this.reviewResult = null
+    this.reviewLoading = false
+    this.reviewStreamBuffer = ''
+    this.reviewCancelled = false
+    this.reviewError = null
+    this.patchPreview = null
+    this.patchLoading = false
+    this.generatingFixIndex = null
+  }
+
+  private async ensureAiReviewStreamListener(): Promise<void> {
+    await this.tauriListeners.listen<AiReviewTokenEvent>(
+      'ai-review-token',
+      payload => {
+        if (!payload || !this.activeReviewOpId) return
+        if (!payload.operationId || payload.operationId !== this.activeReviewOpId) return
+        if (!payload.done && payload.token) {
+          this.reviewStreamBuffer += payload.token
+        }
+      },
+      { requireTauriBridge: true },
+    )
+  }
+
+  private handleStopReview(): void {
+    if (!this.reviewLoading && !this.activeReviewOpId) return
+    this.reviewCancelled = true
+    this.reviewGeneration++
+    this.reviewLoading = false
+    this.cancelActiveAiReviewOperation()
+  }
+
+  private handleDismissReview(): void {
+    this.reviewGeneration++
+    this.cancelActiveAiReviewOperation()
+    this.reviewResult = null
+    this.reviewLoading = false
+    this.reviewStreamBuffer = ''
+    this.reviewCancelled = false
+    this.reviewError = null
+  }
+
+  private handleDismissPatch(): void {
+    this.patchGeneration++
+    this.patchPreview = null
+    this.patchLoading = false
+    this.generatingFixIndex = null
+  }
+
+  private async handleAiReview(): Promise<void> {
+    const targetRepoPath = this.pinnedRepoPath
+    if (!targetRepoPath || !this.comparison || this.reviewLoading) return
+
+    const { baseRef, compareRef } = this.comparison
+    const gen = ++this.reviewGeneration
+    const operationId = `compare-review-${Date.now()}-${++this.reviewOpCounter}`
+    this.cancelActiveAiReviewOperation()
+    this.activeReviewOpId = operationId
+    this.reviewLoading = true
+    this.reviewError = null
+    this.reviewCancelled = false
+    this.reviewStreamBuffer = ''
+
+    await this.ensureAiReviewStreamListener()
+    if (!this.isOpen || this.pinnedRepoPath !== targetRepoPath || this.reviewGeneration !== gen) return
+
+    try {
+      const result = await aiReviewService.reviewBranchDiffStream(targetRepoPath, baseRef, compareRef, operationId)
+      if (!this.isOpen || this.pinnedRepoPath !== targetRepoPath || this.reviewGeneration !== gen) return
+
+      if (result.success && result.data) {
+        this.reviewResult = result.data
+        this.reviewCancelled = false
+      } else if (this.reviewCancelled || this.isAiReviewCancelledError(result.error)) {
+        this.reviewCancelled = true
+      } else {
+        const message = result.error?.message ?? msg('Failed to run AI branch review')
+        this.reviewError = message
+        if (!gitService.isNetworkGateRefusal(result.error)) {
+          showToast(message, 'error')
+        }
+      }
+    } catch (err) {
+      if (!this.isOpen || this.pinnedRepoPath !== targetRepoPath || this.reviewGeneration !== gen) return
+      const message = err instanceof Error ? err.message : msg('Failed to run AI branch review')
+      if (this.reviewCancelled || message.toLowerCase().includes('cancelled by user')) {
+        this.reviewCancelled = true
+      } else {
+        this.reviewError = message
+        showToast(message, 'error')
+      }
+    } finally {
+      if (this.activeReviewOpId === operationId) {
+        this.activeReviewOpId = null
+      }
+      if (this.reviewGeneration === gen) {
+        this.reviewLoading = false
+      }
+    }
+  }
+
+  private async handleOpenAtLine(e: CustomEvent<{ filePath: string; line: number | null }>): Promise<void> {
+    const targetRepoPath = this.pinnedRepoPath
+    const { filePath, line } = e.detail
+    if (!targetRepoPath || !filePath) return
+    const result = await gitService.openInConfiguredEditor(targetRepoPath, filePath, line ?? undefined)
+    if (!result.success || !result.data?.success) {
+      handleOpenEditorFailure(result, msg('Failed to open file in editor'))
+    } else if (result.data.notice) {
+      showToast(result.data.notice, 'info')
+    }
+  }
+
+  private async handleGenerateFindingFix(e: CustomEvent<{ finding: AiReviewFinding; index: number }>): Promise<void> {
+    const targetRepoPath = this.pinnedRepoPath
+    if (!targetRepoPath || this.patchLoading) return
+
+    const { finding, index } = e.detail
+    const gen = ++this.patchGeneration
+    this.patchLoading = true
+    this.generatingFixIndex = index
+    this.reviewError = null
+
+    const parts = [finding.title, finding.message]
+    if (finding.suggestedFix) {
+      parts.push(`Suggested fix:\n${finding.suggestedFix}`)
+    }
+    const prompt = parts.filter(Boolean).join('\n\n')
+
+    try {
+      const result = await aiReviewService.suggestCommentResolutionPatch(targetRepoPath, finding.filePath, finding.line, prompt)
+      if (!this.isOpen || this.pinnedRepoPath !== targetRepoPath || this.patchGeneration !== gen) return
+      if (result.success && result.data) {
+        this.patchPreview = result.data
+      } else {
+        const message = result.error?.message ?? msg('Failed to generate fix patch with AI')
+        this.reviewError = message
+        if (!gitService.isNetworkGateRefusal(result.error)) {
+          showToast(message, 'error')
+        }
+      }
+    } catch (err) {
+      if (!this.isOpen || this.pinnedRepoPath !== targetRepoPath || this.patchGeneration !== gen) return
+      const message = err instanceof Error ? err.message : msg('Failed to generate fix patch with AI')
+      this.reviewError = message
+      showToast(message, 'error')
+    } finally {
+      if (this.patchGeneration === gen) {
+        this.patchLoading = false
+        this.generatingFixIndex = null
+      }
+    }
+  }
+
+  private async handleApplyPatch(e: CustomEvent<{ patch: CommentResolutionPatch }>): Promise<void> {
+    const targetRepoPath = this.pinnedRepoPath
+    if (!targetRepoPath || this.applyingPatch) return
+
+    const { patch } = e.detail
+    const gen = this.patchGeneration
+    this.applyingPatch = true
+
+    try {
+      const result = await aiReviewService.applyPatchWithCheckpoint(targetRepoPath, patch.unifiedDiff, patch.filePath ? `Before AI review patch: ${patch.filePath}` : 'Before AI review patch')
+      if (result.success) {
+        showToast(msg('Applied suggested patch to working tree'), 'success')
+        if (this.patchGeneration === gen) {
+          this.patchPreview = null
+        }
+        window.dispatchEvent(new CustomEvent('repository-refresh', { detail: { repoPath: targetRepoPath } }))
+      } else {
+        const message = result.error?.message ?? msg('Failed to apply patch to working tree')
+        if (this.patchGeneration === gen) {
+          this.reviewError = message
+        }
+        showToast(message, 'error')
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : msg('Failed to apply patch to working tree')
+      if (this.patchGeneration === gen) {
+        this.reviewError = message
+      }
+      showToast(message, 'error')
+    } finally {
+      this.applyingPatch = false
+    }
   }
 
   /**
@@ -558,6 +798,7 @@ export class GnCompareBranchesDialog extends LitElement {
     // selections reads as a comparison of refs that were never compared.
     this.comparison = null
     this.showAiExplain = false
+    this.resetAiReview()
     this.error = ''
   }
 
@@ -565,6 +806,7 @@ export class GnCompareBranchesDialog extends LitElement {
     this.compareRef = (e.target as HTMLSelectElement).value
     this.comparison = null
     this.showAiExplain = false
+    this.resetAiReview()
     this.error = ''
   }
 
@@ -575,6 +817,7 @@ export class GnCompareBranchesDialog extends LitElement {
     this.compareRef = base
     this.comparison = null
     this.showAiExplain = false
+    this.resetAiReview()
     this.error = ''
   }
 
@@ -604,6 +847,7 @@ export class GnCompareBranchesDialog extends LitElement {
     this.comparing = true
     this.error = ''
     this.comparison = null
+    this.resetAiReview()
 
     try {
       const result = await gitService.compareBranches(repoPath, this.baseRef, this.compareRef, {
@@ -790,20 +1034,29 @@ export class GnCompareBranchesDialog extends LitElement {
         ${
           !identical
             ? html`
-                <button
-                  class="explain-compare-btn"
-                  type="button"
-                  data-testid="explain-comparison-btn"
-                  title=${msg('Explain comparison with AI')}
-                  @click=${() => {
-                    this.showAiExplain = !this.showAiExplain
-                  }}
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                    <path d="M12 3l1.9 5.8a2 2 0 001.3 1.3L21 12l-5.8 1.9a2 2 0 00-1.3 1.3L12 21l-1.9-5.8a2 2 0 00-1.3-1.3L3 12l5.8-1.9a2 2 0 001.3-1.3L12 3z"></path>
-                  </svg>
-                  ${this.showAiExplain ? msg('Hide Explanation') : msg('Explain Comparison')}
-                </button>
+                <div class="summary-actions">
+                  <button class="explain-compare-btn" type="button" data-testid="review-comparison-btn" title=${msg('Run AI review on this comparison')} ?disabled=${this.reviewLoading} @click=${() => void this.handleAiReview()}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <circle cx="11" cy="11" r="8"></circle>
+                      <path d="M21 21l-4.35-4.35"></path>
+                    </svg>
+                    ${msg('AI Review')}
+                  </button>
+                  <button
+                    class="explain-compare-btn"
+                    type="button"
+                    data-testid="explain-comparison-btn"
+                    title=${msg('Explain comparison with AI')}
+                    @click=${() => {
+                      this.showAiExplain = !this.showAiExplain
+                    }}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <path d="M12 3l1.9 5.8a2 2 0 001.3 1.3L21 12l-5.8 1.9a2 2 0 00-1.3 1.3L12 21l-1.9-5.8a2 2 0 00-1.3-1.3L3 12l5.8-1.9a2 2 0 001.3-1.3L12 3z"></path>
+                    </svg>
+                    ${this.showAiExplain ? msg('Hide Explanation') : msg('Explain Comparison')}
+                  </button>
+                </div>
               `
             : nothing
         }
@@ -812,6 +1065,25 @@ export class GnCompareBranchesDialog extends LitElement {
       ${
         !identical
           ? html`
+              <gn-ai-review-panel
+                .reviewResult=${this.reviewResult}
+                .reviewLoading=${this.reviewLoading}
+                .reviewStreamBuffer=${this.reviewStreamBuffer}
+                .reviewCancelled=${this.reviewCancelled}
+                .patchPreview=${this.patchPreview}
+                .patchLoading=${this.patchLoading}
+                .applyingPatch=${this.applyingPatch}
+                .generatingFixIndex=${this.generatingFixIndex}
+                .error=${this.reviewError}
+                .canLocalActions=${true}
+                @stop-review=${this.handleStopReview}
+                @retry-review=${() => void this.handleAiReview()}
+                @dismiss-review=${this.handleDismissReview}
+                @dismiss-patch=${this.handleDismissPatch}
+                @open-at-line=${(e: CustomEvent<{ filePath: string; line: number | null }>) => void this.handleOpenAtLine(e)}
+                @generate-finding-fix=${(e: CustomEvent<{ finding: AiReviewFinding; index: number }>) => void this.handleGenerateFindingFix(e)}
+                @apply-patch=${(e: CustomEvent<{ patch: CommentResolutionPatch }>) => void this.handleApplyPatch(e)}
+              ></gn-ai-review-panel>
               <gn-ai-explain-drawer
                 .repositoryPath=${this.pinnedRepoPath}
                 .targetType=${'branch_compare'}
