@@ -18,6 +18,7 @@ pub mod oauth;
 pub mod provider_http;
 pub mod pty;
 pub mod remote_ops;
+pub mod secret_redactor;
 pub mod security;
 pub mod ssh_config;
 pub mod system_cli_accounts;
