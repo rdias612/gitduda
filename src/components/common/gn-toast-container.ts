@@ -234,7 +234,6 @@ export class GnToastContainer extends LitElement {
   }
 
   private handleClose(id: string): void {
-    // Clear the auto-dismiss timer
     const timeoutId = this.timeouts.get(id)
     if (timeoutId) {
       window.clearTimeout(timeoutId)

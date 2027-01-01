@@ -2913,8 +2913,9 @@ export class AppShell extends LitElement {
           callback: () => this.openIntegrationDialog(suggestion.provider),
         })
       }
-    } catch {
-      // Silently fail - this is a nice-to-have feature
+    } catch (err) {
+      // Nice-to-have feature: keep the failure out of the UI, only trace it.
+      log.debug('Repository integration detection failed', err)
     }
   }
 

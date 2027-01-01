@@ -514,7 +514,8 @@ export async function inspectRegisteredRepositoriesAuth(openRepoPaths: string[] 
         try {
           const hasToken = await AccountCredentials.hasToken(account.integrationType, account.id)
           return hasToken ? account.id : null
-        } catch {
+        } catch (err) {
+          log.debug(`Token check failed for account ${account.id}`, err)
           return null
         }
       }),

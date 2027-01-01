@@ -1174,7 +1174,6 @@ export class GnGraphCanvas extends LitElement {
   }
 
   private initializeSystems(): void {
-    // Initialize virtual scroll manager
     this.virtualScroll = new VirtualScrollManager({
       rowHeight: this.ROW_HEIGHT,
       laneWidth: this.LANE_WIDTH,
@@ -1183,7 +1182,6 @@ export class GnGraphCanvas extends LitElement {
       overscanRows: 15,
     })
 
-    // Initialize renderer with theme from CSS variables
     this.renderer = new CanvasRenderer(
       this.canvasEl,
       {
@@ -1265,7 +1263,6 @@ export class GnGraphCanvas extends LitElement {
     this.mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
     this.mediaQuery.addEventListener('change', this.handleThemeChange)
 
-    // Initialize scroll state
     this.scrollState = new ScrollStateManager((scrollTop, scrollLeft) => {
       this.onScroll(scrollTop, scrollLeft)
     })
@@ -1876,7 +1873,6 @@ export class GnGraphCanvas extends LitElement {
     }
 
     try {
-      // Check if GitHub is connected
       const connectionResult = await checkGitHubConnection()
       if (!connectionResult.success || !connectionResult.data?.connected) {
         return // Not connected, skip PR loading
@@ -1953,12 +1949,11 @@ export class GnGraphCanvas extends LitElement {
 
       this.pullRequestsByCommit = prsByCommit
 
-      // Update virtual scroll and re-render
       this.virtualScroll?.setPullRequests(this.pullRequestsByCommit)
       this.renderer?.markDirty()
       this.scheduleRender()
-    } catch {
-      // Failed to load pull requests, continue without them
+    } catch (err) {
+      log.debug('Failed to load pull requests, continuing without them', err)
     }
   }
 

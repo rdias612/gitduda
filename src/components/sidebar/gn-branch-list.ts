@@ -2438,7 +2438,6 @@ export class GnBranchList extends LitElement {
     // HEAD branch is never stale
     if (branch.isHead) return false
 
-    // Check if lastCommitTimestamp exists
     if (!branch.lastCommitTimestamp) return false
 
     const nowSeconds = Date.now() / 1000

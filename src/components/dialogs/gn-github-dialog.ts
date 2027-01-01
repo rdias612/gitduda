@@ -729,7 +729,6 @@ export class GnGitHubDialog extends GnProviderDialogBase<DetectedGitHubRepo, Git
       }
     })
 
-    // Listen for OAuth complete events
     window.addEventListener('oauth-complete', this.boundOAuthComplete)
 
     this.setupUnifiedProfileSubscription()

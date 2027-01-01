@@ -268,11 +268,9 @@ export class GnInitDialog extends LitElement {
       })
 
       if (result.success && result.data) {
-        // Add the repository to the store
         const store = repositoryStore.getState()
         store.addRepository(result.data)
 
-        // Close dialog
         this.close()
       } else {
         this.error = result.error?.message ?? 'Failed to initialize repository'
