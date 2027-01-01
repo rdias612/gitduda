@@ -2,12 +2,16 @@
 
 pub mod app_paths;
 mod blocking;
+pub mod bounded_cmd;
 pub mod cli_safety;
 mod command;
 mod editor_command;
 pub mod internal_refs;
 
 pub use blocking::blocking_git;
+pub use bounded_cmd::{
+    run_bounded_command, run_bounded_git_command, BoundedCommandOutput, DEFAULT_MAX_OUTPUT_BYTES,
+};
 pub use cli_safety::reject_flag_like;
 #[cfg(test)]
 pub(crate) use command::test_sink;

@@ -557,6 +557,78 @@ impl GitCommand {
     pub fn report_run(&self, started: Instant, output: &Output) {
         self.report_output(started, output);
     }
+
+    /// Convert this `GitCommand` into an async [`tokio::process::Command`],
+    /// preserving `env_clear()`, Windows `CREATE_NO_WINDOW`, envs, cwd, and
+    /// arguments.
+    ///
+    /// Returns the redacted `(command, repo_path)` metadata captured before
+    /// conversion so callers can still report the finished run to `LOG_SINK`
+    /// via [`report_bounded_run`] or [`report_bounded_error`].
+    pub(crate) fn into_tokio_command(
+        self,
+    ) -> (Option<(String, Option<String>)>, tokio::process::Command) {
+        let log_meta = self.loggable_command_line();
+        (log_meta, tokio::process::Command::from(self.inner))
+    }
+}
+
+/// Report the completed output of an async bounded git command to `LOG_SINK`
+/// using the metadata captured by [`GitCommand::into_tokio_command`].
+pub(crate) fn report_bounded_run(
+    log_meta: Option<(String, Option<String>)>,
+    started: Instant,
+    stdout: &[u8],
+    stderr: &[u8],
+    success: bool,
+) {
+    let Some(sink) = LOG_SINK.get() else {
+        return;
+    };
+    let Some((command, repo_path)) = log_meta else {
+        return;
+    };
+    // stderr first: git puts progress and the failure reason there,
+    // which is what a user opening the panel is looking for.
+    // Slice raw bytes BEFORE UTF-8 decoding so megabyte outputs never
+    // allocate full strings.
+    let stderr = bounded_utf8_lossy(stderr);
+    let stdout = bounded_utf8_lossy(stdout);
+    let combined: Cow<'_, str> = match (stderr.trim().is_empty(), stdout.trim().is_empty()) {
+        (true, true) => Cow::Borrowed(""),
+        (true, false) => stdout,
+        (false, true) => stderr,
+        (false, false) => Cow::Owned(format!("{}\n{}", stderr.trim_end(), stdout)),
+    };
+    sink(GitCommandLog {
+        command,
+        output: format_log_output(&combined),
+        success,
+        duration_ms: started.elapsed().as_millis() as u64,
+        repo_path,
+    });
+}
+
+/// Report a spawn/IO error of an async bounded git command to `LOG_SINK` using
+/// the metadata captured by [`GitCommand::into_tokio_command`].
+pub(crate) fn report_bounded_error(
+    log_meta: Option<(String, Option<String>)>,
+    started: Instant,
+    error: &str,
+) {
+    let Some(sink) = LOG_SINK.get() else {
+        return;
+    };
+    let Some((command, repo_path)) = log_meta else {
+        return;
+    };
+    sink(GitCommandLog {
+        command,
+        output: format_log_output(error),
+        success: false,
+        duration_ms: started.elapsed().as_millis() as u64,
+        repo_path,
+    });
 }
 
 impl Deref for GitCommand {
