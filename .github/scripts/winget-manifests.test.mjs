@@ -197,6 +197,10 @@ test("renderManifests produces the three winget manifests with no placeholders l
   assert.equal(topLevel(locale, "PackageLocale"), "en-US");
   assert.equal(topLevel(locale, "Moniker"), "gitduda");
   assert.equal(
+    topLevel(locale, "PrivacyUrl"),
+    "https://gitduda.dev.br/privacy",
+  );
+  assert.equal(
     topLevel(locale, "ReleaseNotesUrl"),
     "https://github.com/rdias612/gitduda/releases/tag/v0.9.0",
   );

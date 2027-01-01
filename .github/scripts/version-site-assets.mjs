@@ -14,7 +14,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -47,24 +47,33 @@ export function versionAssets(html, hashFor) {
 }
 
 /**
- * Versions `index.html` inside `siteDir` in place, hashing files from its
- * `assets/` directory. A reference to a file that does not exist is an error:
- * shipping a dangling asset URL is exactly what this step exists to prevent.
+ * Versions every top-level HTML page inside `siteDir` in place, hashing files
+ * from its `assets/` directory. A reference to a file that does not exist is
+ * an error: shipping a dangling asset URL is exactly what this step exists to
+ * prevent.
  */
 export function versionSite(siteDir, { log = console.log } = {}) {
-  const page = join(siteDir, "index.html");
-  const { html, files } = versionAssets(readFileSync(page, "utf8"), (file) => {
-    try {
-      return hashFile(join(siteDir, "assets", file));
-    } catch (error) {
-      throw new Error(
-        `index.html references assets/${file}, which does not exist (${error.code})`,
-      );
-    }
-  });
-  writeFileSync(page, html);
-  for (const file of files) log(`versioned assets/${file}`);
-  return files;
+  const pages = readdirSync(siteDir)
+    .filter((name) => name.endsWith(".html"))
+    .sort();
+  const allFiles = new Set();
+  for (const name of pages) {
+    const page = join(siteDir, name);
+    const { html, files } = versionAssets(readFileSync(page, "utf8"), (file) => {
+      try {
+        return hashFile(join(siteDir, "assets", file));
+      } catch (error) {
+        throw new Error(
+          `${name} references assets/${file}, which does not exist (${error.code})`,
+        );
+      }
+    });
+    writeFileSync(page, html);
+    for (const file of files) allFiles.add(file);
+  }
+  const sorted = [...allFiles].sort();
+  for (const file of sorted) log(`versioned assets/${file}`);
+  return sorted;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

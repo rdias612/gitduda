@@ -145,6 +145,12 @@ test("the real site versions cleanly and every referenced asset exists", () => {
     html,
     /og:image" content="https:\/\/gitduda\.dev\.br\/assets\/main-window\.webp\?v=[0-9a-f]{8}"/,
   );
+  const privacyHtml = readFileSync(join(dir, "privacy.html"), "utf8");
+  assert.doesNotMatch(
+    privacyHtml,
+    /assets\/[A-Za-z0-9_.-]+\.(?:webp|png|svg|ico)["'\s)]/,
+    "an asset reference in privacy.html was left unversioned",
+  );
 });
 
 test("the CLI versions a directory and reports a missing asset with exit code 1", () => {

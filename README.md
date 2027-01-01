@@ -14,7 +14,7 @@ Native desktop speed. Zero telemetry. No accounts or subscriptions.
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey)](https://github.com/rdias612/gitduda/releases)
 
-[Website](https://gitduda.dev.br) · [Releases](https://github.com/rdias612/gitduda/releases) · [Why Gitduda](#why-gitduda) · [MCP Server](#mcp-server) · [Installation](#installation) · [Build & Dev](#build--development)
+[Website](https://gitduda.dev.br) · [Privacy Policy](https://gitduda.dev.br/privacy) · [Releases](https://github.com/rdias612/gitduda/releases) · [Why Gitduda](#why-gitduda) · [MCP Server](#mcp-server) · [Installation](#installation) · [Build & Dev](#build--development)
 
 </div>
 
@@ -48,6 +48,7 @@ Native desktop speed. Zero telemetry. No accounts or subscriptions.
 - **Zero telemetry by design** — No accounts, no subscriptions, built-in **Offline Mode**, **OS keyring** credential storage, explicit update confirmations, and opt-in avatars.
 - **Fail-closed push & network safety** — **Pre-push secret scanning**, configurable **Remote Allowlist**, and strict anti-MITM SSH verification.
 - **Safe AI coding workflows** — Automatic **Checkpoints** before and after agent turns plus an **Agent Sessions** panel to inspect or roll back changes.
+- **Full transparency** — See the [Privacy Policy](PRIVACY.md) ([gitduda.dev.br/privacy](https://gitduda.dev.br/privacy)) for exact details on local storage, credentials, external recipients, retention/deletion, and Offline Mode boundaries.
 
 ### Pluggable AI, MCP Server & Forges
 
