@@ -64,10 +64,6 @@ export function isDialogLoaded(id: DialogId): boolean {
   return loadedIds.has(id)
 }
 
-export function markDialogLoaded(id: DialogId): void {
-  loadedIds.add(id)
-}
-
 export function ensureDialogLoaded(id: DialogId): Promise<void> {
   if (isDialogLoaded(id)) return Promise.resolve()
   const existing = inFlight.get(id)

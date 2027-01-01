@@ -3,7 +3,7 @@
  * Handles native system notifications and in-app toast fallback
  */
 
-import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification'
+import { isPermissionGranted, sendNotification } from '@tauri-apps/plugin-notification'
 import { uiStore, type ToastAction } from '../stores/ui.store.ts'
 
 export type NotificationType = 'info' | 'success' | 'warning' | 'error'
@@ -24,18 +24,6 @@ export interface NotificationOptions {
 export async function checkPermission(): Promise<boolean> {
   try {
     return await isPermissionGranted()
-  } catch {
-    return false
-  }
-}
-
-/**
- * Request permission to send notifications
- */
-export async function requestNotificationPermission(): Promise<boolean> {
-  try {
-    const permission = await requestPermission()
-    return permission === 'granted'
   } catch {
     return false
   }

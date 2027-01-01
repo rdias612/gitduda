@@ -79,11 +79,6 @@ export function registerIssueTrackerProvider(provider: IssueTrackerProvider) {
   invalidateIssueTrackerCache()
 }
 
-export function unregisterIssueTrackerProvider(id: string) {
-  providers.delete(id)
-  invalidateIssueTrackerCache()
-}
-
 export function clearIssueTrackerProviders() {
   providers.clear()
   invalidateIssueTrackerCache()

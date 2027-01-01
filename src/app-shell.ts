@@ -77,7 +77,7 @@ import { getGitHubWorkflowPushSuggestion, showErrorWithSuggestion } from './serv
 import { startGitCommandLogging, stopGitCommandLogging } from './services/git-output.service.ts'
 import * as gitService from './services/git.service.ts'
 import { notifyWarning, showToast } from './services/notification.service.ts'
-import { initOAuthListener } from './services/oauth.service.ts'
+import { cleanupOAuthListener, initOAuthListener } from './services/oauth.service.ts'
 import { handleOpenEditorFailure, openRepositoryInEditor } from './services/open-location.service.ts'
 import { detectPullRequestProvider, type PullRequestProviderId } from './services/pull-request.service.ts'
 import { checkPushGuardrail } from './services/push-guardrail.service.ts'
@@ -2706,6 +2706,7 @@ export class AppShell extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback()
     stopGitCommandLogging()
+    cleanupOAuthListener()
     this.unsubscribeRefOps?.()
     this.unsubscribeRefOps = undefined
     this.unsubscribeDialogs?.()

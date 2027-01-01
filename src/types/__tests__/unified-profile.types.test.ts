@@ -8,12 +8,7 @@ import {
   createEmptyUnifiedProfile,
   filterAccountsByType,
   generateId,
-  getAccountCount,
-  getAccountCountByType,
   getAccountDisplayLabel,
-  // Deprecated v2 functions (for migration)
-  getAccountsByType,
-  getDefaultAccountForType,
   getGlobalAccountCountByType,
   INTEGRATION_TYPE_NAMES,
   matchesUrlPattern,
@@ -23,10 +18,7 @@ import {
   UNIFIED_PROFILES_CONFIG_VERSION,
   type IntegrationAccount,
   type IntegrationType,
-  type ProfileIntegrationAccount,
   type UnifiedProfile,
-  // Deprecated types for v2 migration tests
-  type UnifiedProfileV2,
 } from '../unified-profile.types.ts'
 
 describe('unified-profile.types', () => {
@@ -569,115 +561,6 @@ describe('unified-profile.types', () => {
 
       // Should not throw, just return the name
       expect(getAccountDisplayLabel(account)).to.equal('GitLab')
-    })
-  })
-
-  // ============================================================================
-  // Deprecated v2 functions (kept for migration support)
-  // ============================================================================
-
-  describe('Deprecated v2 functions (for migration)', () => {
-    // Helper to create mock v2 profile
-    function createMockV2Profile(accounts: ProfileIntegrationAccount[] = []): UnifiedProfileV2 {
-      return {
-        id: 'test-profile',
-        name: 'Test Profile',
-        gitName: 'Test User',
-        gitEmail: 'test@example.com',
-        signingKey: null,
-        urlPatterns: [],
-        isDefault: false,
-        color: PROFILE_COLORS[0],
-        integrationAccounts: accounts,
-      }
-    }
-
-    function createMockV2Account(
-      id: string,
-      type: 'github' | 'gitlab' | 'azure-devops',
-      options: {
-        name?: string
-        isDefault?: boolean
-        instanceUrl?: string
-        organization?: string
-      } = {},
-    ): ProfileIntegrationAccount {
-      const config =
-        type === 'github' ? { type: 'github' as const } : type === 'gitlab' ? { type: 'gitlab' as const, instanceUrl: options.instanceUrl ?? 'https://gitlab.com' } : { type: 'azure-devops' as const, organization: options.organization ?? '' }
-
-      return {
-        id,
-        name: options.name ?? `Account ${id}`,
-        integrationType: type,
-        config,
-        color: null,
-        cachedUser: null,
-        isDefaultForType: options.isDefault ?? false,
-      }
-    }
-
-    describe('getAccountsByType (deprecated)', () => {
-      it('returns accounts of specified type from v2 profile', () => {
-        const github1 = createMockV2Account('g1', 'github')
-        const github2 = createMockV2Account('g2', 'github')
-        const gitlab = createMockV2Account('gl1', 'gitlab')
-        const profile = createMockV2Profile([github1, github2, gitlab])
-
-        const githubAccounts = getAccountsByType(profile, 'github')
-
-        expect(githubAccounts).to.have.lengthOf(2)
-        expect(githubAccounts.every(a => a.integrationType === 'github')).to.be.true
-      })
-    })
-
-    describe('getDefaultAccountForType (deprecated)', () => {
-      it('returns default account for type from v2 profile', () => {
-        const github1 = createMockV2Account('g1', 'github', { isDefault: false })
-        const github2 = createMockV2Account('g2', 'github', { isDefault: true })
-        const profile = createMockV2Profile([github1, github2])
-
-        const defaultAccount = getDefaultAccountForType(profile, 'github')
-
-        expect(defaultAccount?.id).to.equal('g2')
-      })
-
-      it('falls back to first account when no default', () => {
-        const github1 = createMockV2Account('g1', 'github')
-        const github2 = createMockV2Account('g2', 'github')
-        const profile = createMockV2Profile([github1, github2])
-
-        const defaultAccount = getDefaultAccountForType(profile, 'github')
-
-        expect(defaultAccount?.id).to.equal('g1')
-      })
-    })
-
-    describe('getAccountCountByType (deprecated)', () => {
-      it('counts accounts by type from v2 profile', () => {
-        const accounts = [createMockV2Account('g1', 'github'), createMockV2Account('g2', 'github'), createMockV2Account('gl1', 'gitlab'), createMockV2Account('az1', 'azure-devops')]
-        const profile = createMockV2Profile(accounts)
-
-        const counts = getAccountCountByType(profile)
-
-        expect(counts.github).to.equal(2)
-        expect(counts.gitlab).to.equal(1)
-        expect(counts['azure-devops']).to.equal(1)
-      })
-    })
-
-    describe('getAccountCount (deprecated)', () => {
-      it('returns total account count from v2 profile', () => {
-        const accounts = [createMockV2Account('g1', 'github'), createMockV2Account('gl1', 'gitlab'), createMockV2Account('az1', 'azure-devops')]
-        const profile = createMockV2Profile(accounts)
-
-        expect(getAccountCount(profile)).to.equal(3)
-      })
-
-      it('returns 0 for empty v2 profile', () => {
-        const profile = createMockV2Profile([])
-
-        expect(getAccountCount(profile)).to.equal(0)
-      })
     })
   })
 })

@@ -269,13 +269,6 @@ export async function initHighlighter(): Promise<Highlighter> {
 }
 
 /**
- * Get the highlighter instance (returns null if not initialized)
- */
-export function getHighlighter(): Highlighter | null {
-  return highlighterInstance
-}
-
-/**
  * Detect language from file path
  */
 export function detectLanguage(filePath: string): BundledLanguage | null {
@@ -322,14 +315,6 @@ async function ensureLanguageLoaded(lang: BundledLanguage): Promise<boolean> {
     console.warn(`Failed to load language: ${lang}`, e)
     return false
   }
-}
-
-/**
- * Token from Shiki with color information
- */
-export interface HighlightToken {
-  content: string
-  color: string
 }
 
 /**
@@ -556,115 +541,6 @@ export function highlightLineToHtmlSync(line: string, language: BundledLanguage 
   } catch (e) {
     console.warn('Failed to highlight line:', e)
     return escapeHtml(line)
-  }
-}
-
-/**
- * Highlight a single line of code and return tokens
- */
-export async function highlightLine(line: string, language: BundledLanguage | null): Promise<HighlightToken[]> {
-  if (!language) {
-    return [{ content: line, color: 'inherit' }]
-  }
-
-  try {
-    const loaded = await ensureLanguageLoaded(language)
-    if (!loaded) {
-      return [{ content: line, color: 'inherit' }]
-    }
-
-    const highlighter = await initHighlighter()
-    const result = highlighter.codeToTokens(line, {
-      lang: language,
-      theme: getCurrentTheme(),
-    })
-
-    // Flatten tokens from all lines (should be just one line)
-    const tokens: HighlightToken[] = []
-    for (const tokenLine of result.tokens) {
-      for (const token of tokenLine) {
-        tokens.push({
-          content: token.content,
-          color: token.color || 'inherit',
-        })
-      }
-    }
-
-    return tokens
-  } catch (e) {
-    console.warn(`Failed to highlight line:`, e)
-    return [{ content: line, color: 'inherit' }]
-  }
-}
-
-/**
- * Highlight multiple lines of code (more efficient for full files)
- */
-export async function highlightCode(code: string, language: BundledLanguage | null): Promise<HighlightToken[][]> {
-  if (!language) {
-    return code.split('\n').map(line => [{ content: line, color: 'inherit' }])
-  }
-
-  try {
-    const loaded = await ensureLanguageLoaded(language)
-    if (!loaded) {
-      return code.split('\n').map(line => [{ content: line, color: 'inherit' }])
-    }
-
-    const highlighter = await initHighlighter()
-    const result = highlighter.codeToTokens(code, {
-      lang: language,
-      theme: getCurrentTheme(),
-    })
-
-    return result.tokens.map(tokenLine =>
-      tokenLine.map(token => ({
-        content: token.content,
-        color: token.color || 'inherit',
-      })),
-    )
-  } catch (e) {
-    console.warn(`Failed to highlight code:`, e)
-    return code.split('\n').map(line => [{ content: line, color: 'inherit' }])
-  }
-}
-
-/**
- * Synchronous highlight using cached highlighter (for use in render methods)
- * Falls back to plain text if highlighter not ready
- */
-export function highlightLineSync(line: string, language: BundledLanguage | null): HighlightToken[] {
-  if (!language || !highlighterInstance) {
-    return [{ content: line, color: 'inherit' }]
-  }
-
-  try {
-    // Check if language is loaded
-    const loadedLangs = highlighterInstance.getLoadedLanguages()
-    if (!loadedLangs.includes(language)) {
-      // Trigger async load for next time
-      ensureLanguageLoaded(language)
-      return [{ content: line, color: 'inherit' }]
-    }
-
-    const result = highlighterInstance.codeToTokens(line, {
-      lang: language,
-      theme: getCurrentTheme(),
-    })
-
-    const tokens: HighlightToken[] = []
-    for (const tokenLine of result.tokens) {
-      for (const token of tokenLine) {
-        tokens.push({
-          content: token.content,
-          color: token.color || 'inherit',
-        })
-      }
-    }
-
-    return tokens
-  } catch {
-    return [{ content: line, color: 'inherit' }]
   }
 }
 
