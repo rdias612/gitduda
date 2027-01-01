@@ -16,6 +16,11 @@ use crate::error::{GitdudaError, Result};
 /// incremental refresh so one cannot outgrow the other.
 const MAX_INDEXED_COMMITS: usize = 100_000;
 
+/// Maximum number of repository indexes kept resident in memory. Evicting an
+/// index only drops its in-memory handle — the persistent SQLite files stay
+/// on disk, so an evicted repo reopens from the cache on next use.
+const MAX_RESIDENT_INDEXES: usize = 8;
+
 /// Maximum number of changed file paths indexed per commit.
 const MAX_DIFF_FILES: usize = 100;
 
@@ -74,11 +79,33 @@ pub struct CommitIndex {
 
 impl CommitIndex {
     /// Open or create a persistent SQLite FTS5 index for `repo_path` inside `base_dir`.
+    /// A database file that reports `SQLITE_CORRUPT`/`SQLITE_NOTADB` (garbage
+    /// bytes, truncated file, foreign format) is deleted together with its
+    /// WAL sidecars and rebuilt once from the repository — the index is a
+    /// cache, so losing it costs one rewalk, not data.
     pub fn open_persistent(repo_path: &str, base_dir: &Path) -> Result<Self> {
         std::fs::create_dir_all(base_dir)?;
         let db_path = db_path_for_repo(base_dir, repo_path);
-        let conn = Connection::open(&db_path)?;
-        init_schema(&conn)?;
+        let conn = match open_and_init(&db_path) {
+            Ok(conn) => conn,
+            Err(err) if is_corrupt_db_error(&err) => {
+                tracing::warn!(
+                    "Commit index for {repo_path} is corrupt; deleting and rebuilding: {err}"
+                );
+                // The failed connection was dropped inside `open_and_init`,
+                // so no handle blocks the removal (relevant on Windows).
+                if let Err(remove_err) = remove_db_files(&db_path) {
+                    tracing::warn!(
+                        "Failed to remove corrupt commit index {}: {}",
+                        db_path.display(),
+                        remove_err
+                    );
+                    return Err(err);
+                }
+                open_and_init(&db_path)?
+            }
+            Err(err) => return Err(err),
+        };
 
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
@@ -229,6 +256,15 @@ impl CommitIndex {
         let count: i64 =
             conn.query_row("SELECT COUNT(*) FROM commits_meta", [], |row| row.get(0))?;
         Ok(usize::try_from(count).unwrap_or(0))
+    }
+
+    /// Cheap schema probe used to detect a handle whose database turned
+    /// corrupt after opening: preparing a query against `commits_meta`
+    /// reads the schema without scanning rows, so empty indexes pass.
+    fn probe(&self) -> Result<()> {
+        let conn = self.lock_conn()?;
+        conn.prepare("SELECT 1 FROM commits_meta LIMIT 1")?;
+        Ok(())
     }
 
     fn lock_conn(&self) -> Result<MutexGuard<'_, Connection>> {
@@ -391,6 +427,24 @@ impl CommitIndex {
         )
         .is_ok()
     }
+}
+
+/// Open the on-disk index file and initialize its schema. Any connection
+/// opened here is dropped by the caller on error, before it may delete files.
+fn open_and_init(db_path: &Path) -> Result<Connection> {
+    let conn = Connection::open(db_path)?;
+    init_schema(&conn)?;
+    Ok(conn)
+}
+
+/// True when the error is `SQLITE_CORRUPT` (11) or `SQLITE_NOTADB` (26) —
+/// extended codes share these primary codes in their low byte.
+pub(crate) fn is_corrupt_db_error(err: &GitdudaError) -> bool {
+    matches!(
+        err,
+        GitdudaError::Database(rusqlite::Error::SqliteFailure(ffi, _))
+            if matches!(ffi.extended_code & 0xFF, 11 | 26)
+    )
 }
 
 /// Compute `<base_dir>/<sha256(canonical_repo_path)>.db`.
@@ -999,6 +1053,10 @@ pub struct CommitIndexStore {
     /// long as the store (like `generations`); removing one while a caller
     /// waits on it would let a third caller start a parallel build.
     build_locks: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
+    /// Monotonic counter + per-path recency stamps for LRU eviction. Behind a
+    /// `Mutex` so `get()` (called under the store read lock) can stamp access
+    /// without requiring a store write lock on every search.
+    last_access: Mutex<(u64, HashMap<String, u64>)>,
 }
 
 impl CommitIndexStore {
@@ -1045,18 +1103,61 @@ impl CommitIndexStore {
         if self.generation(&path) != expected_generation {
             return false;
         }
-        self.indexes.insert(path, index);
+        self.touch(&path);
+        self.indexes.insert(path.clone(), index);
+        self.evict_lru_except(&path);
         true
+    }
+
+    /// Stamp `path` as most recently used (best effort if the lock is poisoned).
+    fn touch(&self, path: &str) {
+        if let Ok(mut acc) = self.last_access.lock() {
+            acc.0 += 1;
+            let stamp = acc.0;
+            acc.1.insert(path.to_string(), stamp);
+        }
+    }
+
+    /// Drop least-recently-used resident indexes until within
+    /// `MAX_RESIDENT_INDEXES`, never evicting `keep`. Eviction does not bump
+    /// the victim's generation and does not touch files on disk: in-flight
+    /// clones keep their connection alive, and the repo reopens from its
+    /// persistent cache on next use.
+    fn evict_lru_except(&mut self, keep: &str) {
+        while self.indexes.len() > MAX_RESIDENT_INDEXES {
+            let victim = {
+                let Ok(acc) = self.last_access.lock() else {
+                    return;
+                };
+                self.indexes
+                    .keys()
+                    .filter(|key| key.as_str() != keep)
+                    .min_by_key(|key| acc.1.get(*key).copied().unwrap_or(0))
+                    .cloned()
+            };
+            let Some(victim) = victim else { return };
+            self.indexes.remove(&victim);
+            if let Ok(mut acc) = self.last_access.lock() {
+                acc.1.remove(&victim);
+            }
+        }
     }
 
     /// Take a path's index out for updating (used by incremental refresh).
     pub fn take(&mut self, path: &str) -> Option<CommitIndex> {
+        if let Ok(mut acc) = self.last_access.lock() {
+            acc.1.remove(path);
+        }
         self.indexes.remove(path)
     }
 
-    /// Look up a path's index (for searching).
+    /// Look up a path's index (for searching). Stamps recency for LRU.
     pub fn get(&self, path: &str) -> Option<&CommitIndex> {
-        self.indexes.get(path)
+        let index = self.indexes.get(path);
+        if index.is_some() {
+            self.touch(path);
+        }
+        index
     }
 
     /// Drop a path's index and bump its generation so any in-flight build or
@@ -1064,6 +1165,9 @@ impl CommitIndexStore {
     /// the persistent SQLite files on disk (used when closing a tab).
     pub fn drop_index(&mut self, path: &str) {
         self.indexes.remove(path);
+        if let Ok(mut acc) = self.last_access.lock() {
+            acc.1.remove(path);
+        }
         *self.generations.entry(path.to_string()).or_insert(0) += 1;
     }
 
@@ -1072,6 +1176,9 @@ impl CommitIndexStore {
     /// result on completion. Does NOT delete files on disk.
     pub fn drop_all_indexes(&mut self) {
         self.indexes.clear();
+        if let Ok(mut acc) = self.last_access.lock() {
+            acc.1.clear();
+        }
         self.global_generation += 1;
     }
 
@@ -1128,7 +1235,17 @@ pub async fn get_or_build_index(
     };
 
     if let Some(index) = existing {
-        return Ok((index, io_guard));
+        match index.probe() {
+            Ok(()) => return Ok((index, io_guard)),
+            Err(err) if is_corrupt_db_error(&err) => {
+                // Evict the corrupt handle and fall through to the build
+                // path below, where `open_persistent` deletes and rebuilds
+                // the database file.
+                tracing::warn!("Stored commit index for {repo_path} is corrupt: {err}");
+                store.write().await.drop_index(repo_path);
+            }
+            Err(err) => return Err(err),
+        }
     }
 
     // Deduplicate concurrent builds for the same repo: only the first caller
@@ -2029,5 +2146,84 @@ mod tests {
             .search(Some("Feature"), None, None, None, None)
             .unwrap()
             .is_empty());
+    }
+
+    /// Inserting beyond `MAX_RESIDENT_INDEXES` evicts the least recently used
+    /// index, and a `get()` protects its entry from eviction.
+    #[test]
+    fn test_store_evicts_lru_beyond_max_resident() {
+        let repo = TestRepo::with_initial_commit();
+        let idx = CommitIndex::build(&repo.path_str()).unwrap();
+        let mut store = CommitIndexStore::default();
+
+        for i in 0..=MAX_RESIDENT_INDEXES {
+            let path = format!("/repo/{i}");
+            let gen = store.generation(&path);
+            assert!(store.insert_if_current(path, idx.clone(), gen));
+        }
+        assert_eq!(store.indexes.len(), MAX_RESIDENT_INDEXES);
+        assert!(
+            store.get("/repo/0").is_none(),
+            "oldest entry must be evicted"
+        );
+        assert!(store
+            .get(&format!("/repo/{MAX_RESIDENT_INDEXES}"))
+            .is_some());
+
+        // Touching /repo/1 makes /repo/2 the least recently used.
+        assert!(store.get("/repo/1").is_some());
+        let gen = store.generation("/repo/new");
+        assert!(store.insert_if_current("/repo/new".to_string(), idx, gen));
+        assert_eq!(store.indexes.len(), MAX_RESIDENT_INDEXES);
+        assert!(
+            store.get("/repo/1").is_some(),
+            "recently used entry must survive"
+        );
+        assert!(
+            store.get("/repo/2").is_none(),
+            "new LRU entry must be evicted"
+        );
+    }
+
+    /// A garbage database file is detected on open, deleted, and rebuilt.
+    #[test]
+    fn test_build_recovers_from_corrupt_db_file() {
+        let repo = TestRepo::with_initial_commit();
+        repo.create_commit("Recoverable feature", &[("r.txt", "r")]);
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = db_path_for_repo(temp_dir.path(), &repo.path_str());
+        std::fs::write(&db_path, b"this is not a sqlite database").unwrap();
+
+        let index = CommitIndex::build_in_dir(&repo.path_str(), Some(temp_dir.path())).unwrap();
+
+        let results = index
+            .search(Some("Recoverable"), None, None, None, None)
+            .unwrap();
+        assert!(
+            !results.is_empty(),
+            "rebuilt index must contain the repo's commits"
+        );
+    }
+
+    #[test]
+    fn test_is_corrupt_db_error_classifies_sqlite_codes() {
+        let corrupt = GitdudaError::Database(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(11),
+            None,
+        ));
+        let notadb = GitdudaError::Database(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(26),
+            None,
+        ));
+        let busy = GitdudaError::Database(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(5),
+            None,
+        ));
+        assert!(is_corrupt_db_error(&corrupt));
+        assert!(is_corrupt_db_error(&notadb));
+        assert!(!is_corrupt_db_error(&busy));
+        assert!(!is_corrupt_db_error(&GitdudaError::OperationFailed(
+            "boom".to_string()
+        )));
     }
 }

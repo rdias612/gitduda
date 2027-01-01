@@ -7,8 +7,8 @@ use tauri::command;
 
 use crate::error::{GitdudaError, Result};
 use crate::services::commit_index::{
-    clear_all_db_files, db_path_for_repo, remove_db_files, storage_info_in_dir, CommitIndex,
-    IndexedCommit, SearchIndexStorageInfo, SharedCommitIndex,
+    clear_all_db_files, db_path_for_repo, get_or_build_index, is_corrupt_db_error, remove_db_files,
+    storage_info_in_dir, CommitIndex, IndexedCommit, SearchIndexStorageInfo, SharedCommitIndex,
 };
 
 async fn build_search_index_guarded(
@@ -89,16 +89,27 @@ pub async fn search_index(
     limit: Option<usize>,
 ) -> Result<Vec<IndexedCommit>> {
     let io_gate = index_state.read().await.io_gate();
-    let _io_guard = io_gate.read_owned().await;
+    let io_guard = io_gate.read_owned().await;
 
-    let index = {
+    // A missing index here means it was evicted from the resident LRU cache
+    // (files on disk are preserved) or dropped — reopen it transparently via
+    // `get_or_build_index`, which acquires its own io_gate guard. The held
+    // guard must be dropped first: acquiring a second read guard while a
+    // delete waits for the write guard could deadlock the fair RwLock.
+    let existing = {
         let guard = index_state.read().await;
-        guard.get(&path).cloned().ok_or_else(|| {
-            GitdudaError::OperationFailed("Search index not built yet".to_string())
-        })?
+        guard.get(&path).cloned()
+    };
+    let (index, _fallback_guard) = match existing {
+        Some(index) => (index, None),
+        None => {
+            drop(io_guard);
+            let (index, guard) = get_or_build_index(index_state.inner(), &path).await?;
+            (index, Some(guard))
+        }
     };
 
-    tokio::task::spawn_blocking(move || {
+    let search_result = tokio::task::spawn_blocking(move || {
         index.search(
             query.as_deref(),
             author.as_deref(),
@@ -108,7 +119,17 @@ pub async fn search_index(
         )
     })
     .await
-    .map_err(|e| GitdudaError::Custom(format!("Index search failed: {}", e)))?
+    .map_err(|e| GitdudaError::Custom(format!("Index search failed: {}", e)))?;
+
+    match search_result {
+        Err(err) if is_corrupt_db_error(&err) => {
+            // Expel the corrupt handle so the next access rebuilds the
+            // database (see `open_persistent`) instead of failing forever.
+            index_state.write().await.drop_index(&path);
+            Err(err)
+        }
+        result => result,
+    }
 }
 
 /// Refresh the search index of a repository incrementally
