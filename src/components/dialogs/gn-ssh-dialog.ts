@@ -10,7 +10,7 @@ import * as oauthService from '../../services/oauth.service.ts'
 import * as unifiedProfileService from '../../services/unified-profile.service.ts'
 import { getAccountsByType, unifiedProfileStore } from '../../stores/unified-profile.store.ts'
 import { animationStyles, sharedStyles } from '../../styles/shared-styles.ts'
-import type { OAuthFlowSource, OAuthFlowState, OAuthTokenResponse } from '../../types/oauth.types.ts'
+import type { OAuthCompleteEventDetail, OAuthFlowState } from '../../types/oauth.types.ts'
 import type { IntegrationAccount } from '../../types/unified-profile.types.ts'
 import { extractAgentFingerprints, matchKeyInGitHub } from '../../utils/ssh-key-matching.ts'
 import './gn-modal.ts'
@@ -592,13 +592,13 @@ export class GnSshDialog extends LitElement {
         this.addGitHubError = state.error ?? msg('GitHub sign-in failed')
       }
     })
-    window.addEventListener('oauth-complete', this.boundSshOAuthComplete as unknown as EventListener)
+    window.addEventListener('oauth-complete', this.boundSshOAuthComplete)
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback()
     this.oauthUnsubscribe?.()
-    window.removeEventListener('oauth-complete', this.boundSshOAuthComplete as unknown as EventListener)
+    window.removeEventListener('oauth-complete', this.boundSshOAuthComplete)
     if (this.copyTimer !== null) {
       window.clearTimeout(this.copyTimer)
       this.copyTimer = null
@@ -1097,7 +1097,7 @@ export class GnSshDialog extends LitElement {
     this.addGitHubError = null
   }
 
-  private async handleSshOAuthComplete(event: CustomEvent<{ provider: string; tokens: OAuthTokenResponse; source?: OAuthFlowSource }>): Promise<void> {
+  private async handleSshOAuthComplete(event: CustomEvent<OAuthCompleteEventDetail>): Promise<void> {
     // Completions of flows started by another surface are not ours.
     if (event.detail.source !== 'ssh-dialog' || event.detail.provider !== 'github') return
     const target = this.sshReauthTarget

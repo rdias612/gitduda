@@ -60,6 +60,20 @@ export interface OAuthFlowState {
   source?: OAuthFlowSource
 }
 
+/** Payload of the global `oauth-complete` window event dispatched by the OAuth service. */
+export interface OAuthCompleteEventDetail {
+  provider: OAuthProvider
+  tokens: OAuthTokenResponse
+  instanceUrl?: string
+  source?: OAuthFlowSource
+}
+
+declare global {
+  interface WindowEventMap {
+    'oauth-complete': CustomEvent<OAuthCompleteEventDetail>
+  }
+}
+
 /** Pending OAuth authentication (the PKCE verifier lives server-side, keyed by `state`) */
 export interface PendingOAuth {
   provider: OAuthProvider

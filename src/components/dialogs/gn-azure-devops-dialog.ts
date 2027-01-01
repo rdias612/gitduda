@@ -15,7 +15,7 @@ import { invokeCommand } from '../../services/tauri-api.ts'
 import * as unifiedProfileService from '../../services/unified-profile.service.ts'
 import { getAccountsByType, getActiveProfilePreferredAccount, selectDefaultGlobalAccount, unifiedProfileStore } from '../../stores/unified-profile.store.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
-import type { OAuthTokenResponse } from '../../types/oauth.types.ts'
+import type { OAuthCompleteEventDetail, OAuthTokenResponse } from '../../types/oauth.types.ts'
 import type { IntegrationAccount } from '../../types/unified-profile.types.ts'
 import { handleExternalLink, loggers } from '../../utils/index.ts'
 import { GnProviderDialogBase, providerDialogBaseStyles, type PrReviewComment } from './gn-provider-dialog-base.ts'
@@ -508,7 +508,7 @@ export class GnAzureDevOpsDialog extends GnProviderDialogBase<DetectedAdoRepo, A
   /** True from the moment "Sign in with Microsoft" is clicked until the flow settles. */
   @state() private oauthPending = false
   /** `oauth-complete` window listener for the interactive loopback flow. */
-  private oauthCompleteHandler?: EventListener
+  private oauthCompleteHandler?: (e: CustomEvent<OAuthCompleteEventDetail>) => void
   /** Unsubscribe handle for the OAuth state-change subscription (error surfacing). */
   private oauthStateUnsubscribe?: () => void
   /**
@@ -552,11 +552,11 @@ export class GnAzureDevOpsDialog extends GnProviderDialogBase<DetectedAdoRepo, A
     // Interactive Entra sign-in (auth-code + loopback) completes asynchronously
     // via a global `oauth-complete` window event dispatched by the OAuth service.
     // Route the azure one into org resolution + finalize.
-    this.oauthCompleteHandler = ((e: CustomEvent<{ provider: string; tokens: OAuthTokenResponse; instanceUrl?: string }>) => {
+    this.oauthCompleteHandler = (e: CustomEvent<OAuthCompleteEventDetail>) => {
       if (e.detail.provider === 'azure') {
         void this.handleOAuthComplete(e.detail.tokens)
       }
-    }) as unknown as EventListener
+    }
     window.addEventListener('oauth-complete', this.oauthCompleteHandler)
 
     // Surface a failed/denied sign-in so the pending spinner clears with feedback.

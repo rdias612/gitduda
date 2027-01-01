@@ -17,7 +17,7 @@ import { invokeCommand } from '../../services/tauri-api.ts'
 import * as unifiedProfileService from '../../services/unified-profile.service.ts'
 import { getAccountsByType, getActiveProfilePreferredAccount, selectDefaultGlobalAccount, unifiedProfileStore } from '../../stores/unified-profile.store.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
-import type { OAuthFlowSource, OAuthFlowState, OAuthTokenResponse } from '../../types/oauth.types.ts'
+import type { OAuthCompleteEventDetail, OAuthFlowState } from '../../types/oauth.types.ts'
 import type { IntegrationAccount } from '../../types/unified-profile.types.ts'
 import { handleExternalLink, loggers } from '../../utils/index.ts'
 import { GnProviderDialogBase, providerDialogBaseStyles, type PrReviewComment } from './gn-provider-dialog-base.ts'
@@ -730,7 +730,7 @@ export class GnGitHubDialog extends GnProviderDialogBase<DetectedGitHubRepo, Git
     })
 
     // Listen for OAuth complete events
-    window.addEventListener('oauth-complete', this.boundOAuthComplete as unknown as EventListener)
+    window.addEventListener('oauth-complete', this.boundOAuthComplete)
 
     this.setupUnifiedProfileSubscription()
 
@@ -742,7 +742,7 @@ export class GnGitHubDialog extends GnProviderDialogBase<DetectedGitHubRepo, Git
   override disconnectedCallback(): void {
     super.disconnectedCallback()
     this.oauthUnsubscribe?.()
-    window.removeEventListener('oauth-complete', this.boundOAuthComplete as unknown as EventListener)
+    window.removeEventListener('oauth-complete', this.boundOAuthComplete)
   }
 
   protected override onBeforeOpen(): void {
@@ -1349,7 +1349,7 @@ export class GnGitHubDialog extends GnProviderDialogBase<DetectedGitHubRepo, Git
     this.oauthPermissionRequest = undefined
   }
 
-  private async handleOAuthComplete(event: CustomEvent<{ provider: string; tokens: OAuthTokenResponse; source?: OAuthFlowSource }>): Promise<void> {
+  private async handleOAuthComplete(event: CustomEvent<OAuthCompleteEventDetail>): Promise<void> {
     // Completions of flows started by another surface (e.g. the SSH dialog) are not ours.
     if (event.detail.source && event.detail.source !== 'github-dialog') return
     const { provider, tokens } = event.detail

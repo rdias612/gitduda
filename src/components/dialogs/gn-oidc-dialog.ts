@@ -19,7 +19,7 @@ import type { OidcDiscovery, OidcUserInfo } from '../../services/oauth.service.t
 import * as unifiedProfileService from '../../services/unified-profile.service.ts'
 import { getAccountById, getAccountsByType, getActiveProfilePreferredAccount, selectDefaultGlobalAccount, unifiedProfileStore } from '../../stores/unified-profile.store.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
-import type { OAuthFlowState, OAuthTokenResponse } from '../../types/oauth.types.ts'
+import type { OAuthCompleteEventDetail, OAuthFlowState } from '../../types/oauth.types.ts'
 import type { IntegrationAccount } from '../../types/unified-profile.types.ts'
 import './gn-modal.ts'
 import './gn-account-selector.ts'
@@ -301,7 +301,7 @@ export class GnOidcDialog extends LitElement {
       }
     })
 
-    window.addEventListener('oauth-complete', this.boundOAuthComplete as unknown as EventListener)
+    window.addEventListener('oauth-complete', this.boundOAuthComplete)
 
     let lastActiveProfileId = unifiedProfileStore.getState().activeProfile?.id ?? null
     this.unsubscribeStore = unifiedProfileStore.subscribe(state => {
@@ -334,7 +334,7 @@ export class GnOidcDialog extends LitElement {
     super.disconnectedCallback()
     this.unsubscribeStore?.()
     this.oauthStateUnsubscribe?.()
-    window.removeEventListener('oauth-complete', this.boundOAuthComplete as unknown as EventListener)
+    window.removeEventListener('oauth-complete', this.boundOAuthComplete)
   }
 
   async updated(changedProperties: Map<string, unknown>): Promise<void> {
@@ -487,7 +487,7 @@ export class GnOidcDialog extends LitElement {
     this.clearOAuthTarget()
   }
 
-  private async handleOAuthComplete(event: CustomEvent<{ provider: string; tokens: OAuthTokenResponse; instanceUrl?: string }>): Promise<void> {
+  private async handleOAuthComplete(event: CustomEvent<OAuthCompleteEventDetail>): Promise<void> {
     const { provider, tokens, instanceUrl } = event.detail
     if (provider !== 'oidc') return
 

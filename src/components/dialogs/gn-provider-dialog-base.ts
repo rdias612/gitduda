@@ -749,7 +749,7 @@ export abstract class GnProviderDialogBase<TDetectedRepo, TConnectionStatus exte
     }
   }
 
-  protected async runDeleteIntegrationOperation<TAccount extends { id: string; name: string }>(options: {
+  protected async runDeleteIntegrationOperation<TAccount extends IntegrationAccount>(options: {
     account: TAccount | undefined
     providerLabel: string
     deleteCredentials: (account: TAccount) => Promise<void>
@@ -788,7 +788,7 @@ export abstract class GnProviderDialogBase<TDetectedRepo, TConnectionStatus exte
       if (generation !== this.loadGeneration) return
 
       const remainingAccounts = options.getRemainingAccounts()
-      this.accounts = remainingAccounts as unknown as IntegrationAccount[]
+      this.accounts = remainingAccounts
       const nextAccountId = remainingAccounts[0]?.id ?? null
       this.hasManualAccountSelection = false
       this.selectedAccountId = nextAccountId

@@ -16,7 +16,7 @@ import { invokeCommand } from '../../services/tauri-api.ts'
 import * as unifiedProfileService from '../../services/unified-profile.service.ts'
 import { getAccountById, getAccountsByType, getActiveProfilePreferredAccount, selectDefaultGlobalAccount, unifiedProfileStore } from '../../stores/unified-profile.store.ts'
 import { sharedStyles } from '../../styles/shared-styles.ts'
-import type { OAuthFlowState, OAuthTokenResponse } from '../../types/oauth.types.ts'
+import type { OAuthCompleteEventDetail, OAuthFlowState, OAuthTokenResponse } from '../../types/oauth.types.ts'
 import type { IntegrationAccount } from '../../types/unified-profile.types.ts'
 import { handleExternalLink, loggers } from '../../utils/index.ts'
 import { GnProviderDialogBase, providerDialogBaseStyles, type PrReviewComment } from './gn-provider-dialog-base.ts'
@@ -527,7 +527,7 @@ export class GnGitLabDialog extends GnProviderDialogBase<DetectedGitLabRepo, Git
   @state() private authMethod: 'oauth' | 'pat' = 'oauth'
   @state() private oauthState: OAuthFlowState = { status: 'idle' }
 
-  private oauthCompleteHandler?: EventListener
+  private oauthCompleteHandler?: (e: CustomEvent<OAuthCompleteEventDetail>) => void
   private oauthStateUnsubscribe?: () => void
   // The account/instance the in-flight OAuth flow targets, pinned when the flow
   // STARTS. The browser round-trip is async, so `selectedAccountId` may point at
@@ -554,11 +554,11 @@ export class GnGitLabDialog extends GnProviderDialogBase<DetectedGitLabRepo, Git
     super.connectedCallback()
 
     // Set up OAuth event listeners
-    this.oauthCompleteHandler = ((e: CustomEvent<{ provider: string; tokens: OAuthTokenResponse; instanceUrl?: string }>) => {
+    this.oauthCompleteHandler = (e: CustomEvent<OAuthCompleteEventDetail>) => {
       if (e.detail.provider === 'gitlab') {
         this.handleOAuthComplete(e.detail.tokens, e.detail.instanceUrl)
       }
-    }) as unknown as EventListener
+    }
     window.addEventListener('oauth-complete', this.oauthCompleteHandler)
 
     this.oauthStateUnsubscribe = oauthService.onOAuthStateChange(state => {
