@@ -60,6 +60,7 @@ const PROVIDER_COMMANDS = new Set([
   'explain_conflict',
   'explain_conflict_stream',
   'review_branch_diff_stream',
+  'review_working_tree_diff_stream',
   'find_reflog_entry',
   'test_ai_provider',
   'is_ai_available',

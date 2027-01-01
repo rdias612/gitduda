@@ -12,7 +12,17 @@ import { customElement } from 'lit/decorators.js'
 import type { GnAiReviewPanel } from '../gn-ai-review-panel.ts'
 import { GnProviderDialogBase, providerDialogBaseStyles, type PrReviewComment } from '../gn-provider-dialog-base.ts'
 import '../gn-ai-review-panel.ts'
-import { explainCiFailure, reviewBranchDiff, reviewBranchDiffStream, suggestCommentResolutionPatch, type AiBranchReviewResult, type CiFailureExplanation, type CommentResolutionPatch } from '../../../services/ai-review.service.ts'
+import {
+  applyPatchWithCheckpoint,
+  explainCiFailure,
+  reviewBranchDiff,
+  reviewBranchDiffStream,
+  reviewWorkingTreeDiffStream,
+  suggestCommentResolutionPatch,
+  type AiBranchReviewResult,
+  type CiFailureExplanation,
+  type CommentResolutionPatch,
+} from '../../../services/ai-review.service.ts'
 import { settingsStore } from '../../../stores/settings.store.ts'
 import type { CommandResult } from '../../../types/api.types.ts'
 
@@ -539,6 +549,10 @@ describe('AI Review & CI Diagnostics (Issues #623, #624, #626)', () => {
       expect(reviewStreamRes.success).to.be.false
       expect(reviewStreamRes.error?.code).to.equal('BLOCKED')
 
+      const workingTreeStreamRes = await reviewWorkingTreeDiffStream('/tmp/repo', 'staged', 'op-2')
+      expect(workingTreeStreamRes.success).to.be.false
+      expect(workingTreeStreamRes.error?.code).to.equal('BLOCKED')
+
       const patchRes = await suggestCommentResolutionPatch('/tmp/repo', 'src/a.ts', 1, 'Fix this')
       expect(patchRes.success).to.be.false
       expect(patchRes.error?.code).to.equal('BLOCKED')
@@ -546,6 +560,118 @@ describe('AI Review & CI Diagnostics (Issues #623, #624, #626)', () => {
       const ciRes = await explainCiFailure('test', 'failed log', '/tmp/repo')
       expect(ciRes.success).to.be.false
       expect(ciRes.error?.code).to.equal('BLOCKED')
+    })
+
+    it('blocks reviewWorkingTreeDiffStream when provider endpoint is not in remoteAllowlist', async () => {
+      settingsStore.setState({ offlineMode: false, remoteAllowlist: ['allowed.example.com'] })
+      invokeResponder = command => {
+        if (command === 'get_active_ai_provider') return 'open_ai'
+        if (command === 'get_ai_providers') {
+          return [
+            {
+              providerType: 'open_ai',
+              name: 'OpenAI',
+              available: true,
+              requiresApiKey: true,
+              hasApiKey: true,
+              endpoint: 'https://api.openai.com/v1',
+              models: ['gpt-4o'],
+              selectedModel: 'gpt-4o',
+            },
+          ]
+        }
+        return null
+      }
+
+      const res = await reviewWorkingTreeDiffStream('/tmp/repo', 'unstaged', 'op-allow')
+      expect(res.success).to.be.false
+      expect(res.error?.code).to.equal('BLOCKED')
+      expect(res.error?.message).to.include('allowlist')
+      expect(invokeCalls.find(c => c.command === 'review_working_tree_diff_stream')).to.be.undefined
+    })
+
+    it('invokes review_working_tree_diff_stream with scope and operationId', async () => {
+      const mockResult: AiBranchReviewResult = {
+        summary: 'Working tree looks clean.',
+        riskLevel: 'low',
+        filesReviewed: 2,
+        findings: [],
+      }
+      invokeResponder = command => {
+        if (command === 'review_working_tree_diff_stream') return mockResult
+        return null
+      }
+
+      const defaultRes = await reviewWorkingTreeDiffStream('/tmp/repo')
+      expect(defaultRes.success).to.be.true
+      expect(defaultRes.data).to.deep.equal(mockResult)
+
+      const explicitRes = await reviewWorkingTreeDiffStream('/tmp/repo', 'staged', 'op-wt-1')
+      expect(explicitRes.success).to.be.true
+
+      const calls = invokeCalls.filter(c => c.command === 'review_working_tree_diff_stream')
+      expect(calls.length).to.equal(2)
+      expect(calls[0].args).to.deep.equal({
+        path: '/tmp/repo',
+        scope: 'all',
+        operationId: null,
+      })
+      expect(calls[1].args).to.deep.equal({
+        path: '/tmp/repo',
+        scope: 'staged',
+        operationId: 'op-wt-1',
+      })
+    })
+  })
+
+  describe('applyPatchWithCheckpoint', () => {
+    const sampleDiff = '--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,1 +1,1 @@\n-const a = 1\n+const a = 2\n'
+
+    it('creates a checkpoint before calling apply_comment_resolution_patch', async () => {
+      invokeResponder = command => {
+        if (command === 'create_checkpoint') {
+          return {
+            id: 'cp-1',
+            oid: 'abc123',
+            label: 'Before AI review patch',
+            sessionId: null,
+            headOid: 'def456',
+            branch: 'main',
+            createdAt: 1700000000,
+            filesChanged: 1,
+          }
+        }
+        if (command === 'apply_comment_resolution_patch') return null
+        return null
+      }
+
+      const defaultRes = await applyPatchWithCheckpoint('/tmp/repo', sampleDiff)
+      expect(defaultRes.success).to.be.true
+
+      expect(invokeCalls.map(c => c.command)).to.deep.equal(['create_checkpoint', 'apply_comment_resolution_patch'])
+      expect(invokeCalls[0].args?.label).to.equal('Before AI review patch')
+      expect(invokeCalls[0].args?.path).to.equal('/tmp/repo')
+      expect(invokeCalls[1].args).to.deep.equal({ path: '/tmp/repo', unifiedDiff: sampleDiff })
+
+      invokeCalls.length = 0
+      const labeledRes = await applyPatchWithCheckpoint('/tmp/repo', sampleDiff, 'Custom pre-patch checkpoint')
+      expect(labeledRes.success).to.be.true
+      expect(invokeCalls[0].args?.label).to.equal('Custom pre-patch checkpoint')
+    })
+
+    it('aborts without applying patch when create_checkpoint fails', async () => {
+      invokeResponder = command => {
+        if (command === 'create_checkpoint') {
+          throw { code: 'DISK_FULL', message: 'No space left on device' }
+        }
+        return null
+      }
+
+      const res = await applyPatchWithCheckpoint('/tmp/repo', sampleDiff)
+      expect(res.success).to.be.false
+      expect(res.error?.code).to.equal('DISK_FULL')
+      expect(res.error?.message).to.equal('No space left on device')
+      expect(invokeCalls.find(c => c.command === 'apply_comment_resolution_patch')).to.be.undefined
     })
   })
 })

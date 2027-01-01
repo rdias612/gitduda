@@ -13,11 +13,13 @@
 import type { CommandResult } from '../types/api.types.ts'
 import { getActiveAiProvider, getAiProviders, getProviderDisplayName, isLocalAiProvider, PROVIDER_DEFAULT_ENDPOINTS, type AiProviderType } from './ai.service.ts'
 import { checkOutboundHostAllowed, isNetworkPolicyActive } from './git.service.ts'
+import { createCheckpoint } from './git/checkpoints.ts'
 import { invokeCommand } from './tauri-api.ts'
 
 export type AiReviewSeverity = 'critical' | 'warning' | 'suggestion'
 export type AiReviewCategory = 'bug' | 'security' | 'performance' | 'maintainability'
 export type AiReviewRiskLevel = 'low' | 'medium' | 'high'
+export type WorkingTreeReviewScope = 'all' | 'staged' | 'unstaged'
 
 export interface AiReviewFinding {
   filePath: string
@@ -147,6 +149,20 @@ export async function reviewBranchDiffStream(path: string, baseRef: string, head
 }
 
 /**
+ * Stream an AI + local secret/debug review across working-tree changes (`all`, `staged`, or `unstaged`),
+ * emitting `ai-review-token` events and resolving with the final `AiBranchReviewResult`.
+ */
+export async function reviewWorkingTreeDiffStream(path: string, scope: WorkingTreeReviewScope = 'all', operationId?: string): Promise<CommandResult<AiBranchReviewResult>> {
+  const blocked = await checkAiNetworkAllowed<AiBranchReviewResult>()
+  if (blocked) return blocked
+  return invokeCommand<AiBranchReviewResult>('review_working_tree_diff_stream', {
+    path,
+    scope,
+    operationId: operationId ?? null,
+  })
+}
+
+/**
  * Generate a suggested unified diff patch to resolve a PR/MR review comment (#624).
  */
 export async function suggestCommentResolutionPatch(path: string, filePath: string, line: number | null | undefined, commentBody: string): Promise<CommandResult<CommentResolutionPatch>> {
@@ -169,6 +185,24 @@ export async function applyCommentResolutionPatch(path: string, unifiedDiff: str
     path,
     unifiedDiff,
   })
+}
+
+/**
+ * Create a mandatory safety checkpoint before applying a suggested patch to the working tree.
+ * Aborts without touching the working tree if checkpoint creation fails.
+ */
+export async function applyPatchWithCheckpoint(path: string, unifiedDiff: string, label?: string): Promise<CommandResult<void>> {
+  const checkpoint = await createCheckpoint(path, label ?? 'Before AI review patch')
+  if (!checkpoint.success) {
+    return {
+      success: false,
+      error: checkpoint.error ?? {
+        code: 'CHECKPOINT_FAILED',
+        message: 'Failed to create safety checkpoint before applying patch',
+      },
+    }
+  }
+  return applyCommentResolutionPatch(path, unifiedDiff)
 }
 
 /**

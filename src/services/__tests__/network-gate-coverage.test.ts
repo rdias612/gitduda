@@ -271,6 +271,7 @@ const NETWORK_COMMANDS = new Set([
   'suggest_stash_message',
   'review_branch_diff',
   'review_branch_diff_stream',
+  'review_working_tree_diff_stream',
   'suggest_comment_resolution_patch',
   'explain_ci_failure',
   // oauth.service: the token endpoint (github.com, gitlab, Entra, bitbucket)
