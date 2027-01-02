@@ -166,3 +166,44 @@ test("build.yml and publish-packages.yml normalize latest.json", () => {
   assert.match(publishWorkflow, /node \.github\/scripts\/normalize-latest-json\.mjs/);
 });
 
+test("build.yml builds macOS on release and validates DMG and updater artifacts", () => {
+  const buildWorkflow = readFileSync(
+    fileURLToPath(new URL("../workflows/build.yml", import.meta.url)),
+    "utf8",
+  );
+
+  assert.match(
+    buildWorkflow,
+    /\(inputs\.release \|\| inputs\.build_macos\) && .*aarch64-apple-darwin/,
+  );
+  assert.match(
+    buildWorkflow,
+    /runner\.os == 'macOS' && steps\.signing\.outputs\.macos_sign != 'true' && ' --no-sign'/,
+  );
+  assert.match(
+    buildWorkflow,
+    /APPLE_CERTIFICATE is set without APPLE_CERTIFICATE_PASSWORD/,
+  );
+  assert.match(
+    buildWorkflow,
+    /releaseBody: 'See the assets below to download and install this version\.'/,
+  );
+
+  const finalizeIdx = buildWorkflow.indexOf("finalize-release:");
+  assert.notEqual(finalizeIdx, -1, "finalize-release job should exist");
+  const finalizeJob = buildWorkflow.slice(finalizeIdx);
+
+  const dmgCheckIdx = finalizeJob.indexOf("Gitduda_${version}_aarch64.dmg");
+  const darwinUrlIdx = finalizeJob.indexOf('.platforms["darwin-aarch64"].url');
+  const darwinSigIdx = finalizeJob.indexOf('.platforms["darwin-aarch64"].signature');
+  const uploadIdx = finalizeJob.indexOf('gh release upload "$tag" latest.json --clobber');
+
+  assert.notEqual(dmgCheckIdx, -1, "finalize-release should validate macOS DMG asset");
+  assert.notEqual(darwinUrlIdx, -1, "finalize-release should validate darwin-aarch64 url");
+  assert.notEqual(darwinSigIdx, -1, "finalize-release should validate darwin-aarch64 signature");
+  assert.notEqual(uploadIdx, -1, "finalize-release should upload normalized latest.json");
+  assert.ok(dmgCheckIdx < uploadIdx, "DMG validation must run before uploading latest.json");
+  assert.ok(darwinUrlIdx < uploadIdx, "darwin-aarch64 url validation must run before upload");
+  assert.ok(darwinSigIdx < uploadIdx, "darwin-aarch64 signature validation must run before upload");
+});
+

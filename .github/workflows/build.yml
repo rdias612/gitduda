@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       build_macos:
-        description: 'Build macOS (Apple Silicon) bundle'
+        description: 'Build macOS (Apple Silicon) bundle for non-release test builds (always enabled on release)'
         type: boolean
         default: false
 
@@ -76,7 +76,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.build_macos && '[{"platform":"macos-latest","target":"aarch64-apple-darwin","name":"macOS-ARM64","bundles":"dmg"},{"platform":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","name":"Linux-x64","bundles":"deb,appimage,rpm"},{"platform":"windows-latest","target":"x86_64-pc-windows-msvc","name":"Windows-x64","bundles":"msi,nsis"}]' || '[{"platform":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","name":"Linux-x64","bundles":"deb,appimage,rpm"},{"platform":"windows-latest","target":"x86_64-pc-windows-msvc","name":"Windows-x64","bundles":"msi,nsis"}]') }}
+        include: ${{ fromJSON((inputs.release || inputs.build_macos) && '[{"platform":"macos-latest","target":"aarch64-apple-darwin","name":"macOS-ARM64","bundles":"dmg"},{"platform":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","name":"Linux-x64","bundles":"deb,appimage,rpm"},{"platform":"windows-latest","target":"x86_64-pc-windows-msvc","name":"Windows-x64","bundles":"msi,nsis"}]' || '[{"platform":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","name":"Linux-x64","bundles":"deb,appimage,rpm"},{"platform":"windows-latest","target":"x86_64-pc-windows-msvc","name":"Windows-x64","bundles":"msi,nsis"}]') }}
 
     runs-on: ${{ matrix.platform }}
     env:
@@ -157,6 +157,10 @@ jobs:
               } >> "$GITHUB_ENV"
             fi
           done
+          if [ "${{ runner.os }}" = "macOS" ] && [ -n "$_APPLE_CERTIFICATE" ] && [ -z "$_APPLE_CERTIFICATE_PASSWORD" ]; then
+            echo "::error::APPLE_CERTIFICATE is set without APPLE_CERTIFICATE_PASSWORD"
+            exit 1
+          fi
           if [ -n "$_APPLE_CERTIFICATE" ]; then
             echo "macos_sign=true" >> "$GITHUB_OUTPUT"
           else
@@ -255,9 +259,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          tag="v$(jq -r .version src-tauri/tauri.conf.json)"
+          version="$(jq -r .version src-tauri/tauri.conf.json)"
+          tag="v${version}"
           gh api "repos/${{ github.repository }}/releases?per_page=20" \
             | jq -e --arg tag "$tag" 'map(select(.tag_name == $tag)) | first' > release.json
+          dmg_asset="Gitduda_${version}_aarch64.dmg"
+          if ! jq -e --arg name "$dmg_asset" '.assets[] | select(.name == $name)' release.json >/dev/null; then
+            echo "::error::Missing expected macOS DMG asset ${dmg_asset} in release ${tag}"
+            exit 1
+          fi
           if ! jq -e '.assets[] | select(.name == "latest.json")' release.json >/dev/null; then
             echo "::notice::No latest.json asset in $tag (updater disabled); skipping normalization."
             exit 0
@@ -267,6 +277,12 @@ jobs:
             --latest latest.json \
             --release release.json \
             --repo "${{ github.repository }}")
+          if ! jq -e --arg prefix "https://github.com/${{ github.repository }}/releases/download/${tag}/" \
+            '(.platforms["darwin-aarch64"].url // "" | startswith($prefix)) and ((.platforms["darwin-aarch64"].signature // "") | length > 0)' \
+            latest.json >/dev/null; then
+            echo "::error::latest.json is missing a valid darwin-aarch64 updater url or signature for ${tag}"
+            exit 1
+          fi
           if [ "$status" = "updated" ]; then
             gh release upload "$tag" latest.json --clobber
           fi
