@@ -180,7 +180,7 @@ test.describe('Workspace Manager - Open Workspace button', () => {
     await expect(toolbar.locator('.tab-name')).toHaveText(['bus-jam', 'sudoku', 'gate_runner'])
     // sudoku is shared between the workspaces AND was active: it stays active
     await expect(toolbar.locator('.tab.active')).toHaveAttribute('title', '/work/sudoku')
-    await expect(toolbar.locator('.tab.active')).toHaveAttribute('aria-selected', 'true')
+    await expect(toolbar.locator('.tab.active .tab-main')).toHaveAttribute('aria-current', 'page')
     await expect(page.locator('gn-toolbar .tab-list-btn')).toHaveText('Jogos Mobile')
     await waitForCommand(page, 'update_workspace_last_opened')
   })

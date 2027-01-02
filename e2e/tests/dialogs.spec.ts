@@ -50,7 +50,23 @@ test.describe('Settings Dialog', () => {
     const appearance = sidebar.getByRole('tab', { name: 'Appearance' })
     const graph = sidebar.getByRole('tab', { name: 'Graph' })
 
-    await expect(sidebar.getByRole('tab')).toHaveText(['Appearance', 'Graph', 'Profiles & Accounts', 'Git Defaults', 'Diff', 'External Tools', 'Network & Sync', 'Agent Guardrails', 'Security', 'Behavior', 'AI Features', 'MCP Server'])
+    await expect(sidebar.getByRole('tab')).toHaveText([
+      'Appearance',
+      'Graph',
+      'Profiles & Accounts',
+      'Git Defaults',
+      'Diff',
+      'External Tools',
+      'Network & Sync',
+      'Agent Guardrails',
+      'Security',
+      'Behavior',
+      'AI Providers',
+      'Routing & Tasks',
+      'Prompts',
+      'Logs',
+      'MCP Server',
+    ])
     await expect(appearance).toHaveAttribute('aria-selected', 'true')
     await expect(panels).toHaveCount(1)
     await expect(dialogs.settings.themeSelect).toBeVisible()

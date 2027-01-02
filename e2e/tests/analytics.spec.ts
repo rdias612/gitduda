@@ -34,7 +34,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('loads Activity on demand with the annotated chart, top files, and inventory', async ({ page }) => {
-  const tab = page.getByRole('tab', { name: 'Activity', exact: true })
+  const tab = page.getByRole('tab', { name: /^Activity\b/ })
   const panel = page.locator('gn-analytics-panel')
   await expect(tab).toBeVisible()
   await expect(tab).toHaveAttribute('aria-selected', 'false')
@@ -63,7 +63,7 @@ test('uses the selected preset and applies a valid custom date range', async ({ 
   const panel = page.locator('gn-analytics-panel')
   const from = panel.getByLabel('From', { exact: true })
   const to = panel.getByLabel('To', { exact: true })
-  await page.getByRole('tab', { name: 'Activity', exact: true }).click()
+  await page.getByRole('tab', { name: /^Activity\b/ }).click()
   await expect(panel.locator('.stat-value').first()).toHaveText('24')
   await expect(from).toBeHidden()
 
@@ -90,7 +90,7 @@ test('uses the selected preset and applies a valid custom date range', async ({ 
 })
 
 test('filters the visible graph by the applied period without closing Activity', async ({ page }) => {
-  const tab = page.getByRole('tab', { name: 'Activity', exact: true })
+  const tab = page.getByRole('tab', { name: /^Activity\b/ })
   const panel = page.locator('gn-analytics-panel')
   await injectCommandMock(page, { search_commits: [defaultMockData.commits[0]] })
   await tab.click()
@@ -118,7 +118,7 @@ test('opens the selected file in file history', async ({ page }) => {
   await injectCommandMock(page, {
     get_file_history: [{ commit: defaultMockData.commits[0], pathAtCommit: filePath }],
   })
-  await page.getByRole('tab', { name: 'Activity', exact: true }).click()
+  await page.getByRole('tab', { name: /^Activity\b/ }).click()
   await page
     .locator('gn-analytics-panel')
     .getByRole('button', { name: `History of ${filePath}`, exact: true })
@@ -136,7 +136,7 @@ test('opens the selected file in file history', async ({ page }) => {
 test('retries a failed request and allows a manual refresh', async ({ page }) => {
   const panel = page.locator('gn-analytics-panel')
   await injectCommandError(page, 'get_repository_activity', 'Statistics unavailable')
-  await page.getByRole('tab', { name: 'Activity', exact: true }).click()
+  await page.getByRole('tab', { name: /^Activity\b/ }).click()
   await expect(panel).toContainText('Statistics unavailable')
 
   await injectCommandMock(page, { get_repository_activity: activity })
@@ -152,7 +152,7 @@ test('scrolls inside Activity at the minimum window size without moving the grap
   await page.setViewportSize({ width: 800, height: 600 })
   const graph = page.locator('gn-graph-canvas')
   const panel = page.locator('gn-analytics-panel')
-  await page.getByRole('tab', { name: 'Activity', exact: true }).click()
+  await page.getByRole('tab', { name: /^Activity\b/ }).click()
   await expect(panel.locator('.stat-value').first()).toHaveText('24')
 
   const content = panel.locator('.content')

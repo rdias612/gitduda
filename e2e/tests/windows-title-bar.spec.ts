@@ -117,7 +117,7 @@ test('keeps branch, Git actions and on-demand search reachable at minimum width'
   const toolbar = page.locator('gn-toolbar')
   await expect(toolbar.getByRole('combobox', { name: 'Current branch' })).toBeVisible()
   await expect(toolbar.getByRole('button', { name: /Fetch/ })).toBeVisible()
-  await expect(toolbar.getByRole('tab').first()).toBeInViewport()
+  await expect(toolbar.locator('.tab .tab-main').first()).toBeInViewport()
   await expect(toolbar.locator('gn-search-bar')).toHaveCount(0)
   await toolbar.getByRole('button', { name: 'Search commits' }).click()
   await expect(toolbar.locator('gn-search-bar')).toBeVisible()
