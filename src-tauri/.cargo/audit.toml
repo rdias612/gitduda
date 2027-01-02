@@ -1,23 +1,2 @@
 [advisories]
-ignore = [
-    # Transitive via tauri-plugin-updater 2.14.0 on Windows (zip 4.6.1);
-    # upstream has not released a zip 9.x bump yet.
-    # All four advisories affect ZipArchive::extract / ZipStreamReader::extract
-    # symlink and Unix permission handling. Gitduda does not depend on zip directly,
-    # and updater bundles are signature-verified.
-    "RUSTSEC-2026-0367",
-    "RUSTSEC-2026-0368",
-    "RUSTSEC-2026-0369",
-    # Same zip version and paths: ZipArchive::extract aborts on a symlink
-    # entry with a large declared size. Same reasoning as above — extract() is
-    # never reached. Remove all once tauri-plugin-updater moves to zip >= 9.0.5.
-    "RUSTSEC-2026-0429",
-    "RUSTSEC-2026-0545",
-    "RUSTSEC-2026-0546",
-    "RUSTSEC-2026-0547",
-    "RUSTSEC-2026-0548",
-    # Transitive via tauri-plugin-notification 2.8.1 (notify-rust 4.18.2) and
-    # tauri-plugin-single-instance 2.5.5 on Linux (zbus 5.x); upstream Tauri
-    # plugins have not migrated to zbus >= 6.9.0 yet.
-    "RUSTSEC-2026-0724",
-]
+ignore = []
