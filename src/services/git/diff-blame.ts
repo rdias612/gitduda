@@ -166,11 +166,7 @@ export async function getImageVersions(repoPath: string, filePath: string, stage
 /**
  * Get metadata comparison for a binary file diff (sizes, hashes, detected types, LFS pointers)
  */
-export async function getBinaryDiffInfo(
-  repoPath: string,
-  filePath: string,
-  options?: { oldFilePath?: string | null; staged?: boolean; commitOid?: string },
-): Promise<CommandResult<BinaryDiffInfo>> {
+export async function getBinaryDiffInfo(repoPath: string, filePath: string, options?: { oldFilePath?: string | null; staged?: boolean; commitOid?: string }): Promise<CommandResult<BinaryDiffInfo>> {
   return invokeCommand<BinaryDiffInfo>('get_binary_diff_info', {
     path: repoPath,
     filePath,
@@ -183,11 +179,7 @@ export async function getBinaryDiffInfo(
 /**
  * Get bounded on-demand hex preview slices for a binary file diff
  */
-export async function getBinaryHexPreview(
-  repoPath: string,
-  filePath: string,
-  options?: { oldFilePath?: string | null; staged?: boolean; commitOid?: string; maxBytes?: number },
-): Promise<CommandResult<BinaryHexPreview>> {
+export async function getBinaryHexPreview(repoPath: string, filePath: string, options?: { oldFilePath?: string | null; staged?: boolean; commitOid?: string; maxBytes?: number }): Promise<CommandResult<BinaryHexPreview>> {
   return invokeCommand<BinaryHexPreview>('get_binary_hex_preview', {
     path: repoPath,
     filePath,

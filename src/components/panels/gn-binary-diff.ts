@@ -424,12 +424,7 @@ export class GnBinaryDiff extends LitElement {
   }
 
   updated(changedProperties: Map<string, unknown>): void {
-    const contextChanged =
-      changedProperties.has('repositoryPath') ||
-      changedProperties.has('filePath') ||
-      changedProperties.has('oldFilePath') ||
-      changedProperties.has('staged') ||
-      changedProperties.has('commitOid')
+    const contextChanged = changedProperties.has('repositoryPath') || changedProperties.has('filePath') || changedProperties.has('oldFilePath') || changedProperties.has('staged') || changedProperties.has('commitOid')
 
     if (contextChanged) {
       this.resetHexState()
@@ -600,10 +595,7 @@ export class GnBinaryDiff extends LitElement {
     return html`
       <div class="lfs-banner">
         <strong>Git LFS pointer detected</strong>
-        <div class="lfs-details">
-          ${oldPtr ? this.renderLfsEntry('Old object', oldPtr) : nothing}
-          ${newPtr ? this.renderLfsEntry('New object', newPtr) : nothing}
-        </div>
+        <div class="lfs-details">${oldPtr ? this.renderLfsEntry('Old object', oldPtr) : nothing} ${newPtr ? this.renderLfsEntry('New object', newPtr) : nothing}</div>
       </div>
     `
   }
@@ -627,10 +619,7 @@ export class GnBinaryDiff extends LitElement {
   private renderTruncationNotice(sideLabel: string, slice: BinaryHexSlice) {
     if (!slice.truncated) return nothing
     return html`
-      <div class="hex-notice info">
-        ${sideLabel} version truncated: showing first ${formatFileSize(slice.shownBytes)} of ${formatFileSize(slice.totalSize)}
-        (${slice.shownBytes.toLocaleString()} / ${slice.totalSize.toLocaleString()} bytes).
-      </div>
+      <div class="hex-notice info">${sideLabel} version truncated: showing first ${formatFileSize(slice.shownBytes)} of ${formatFileSize(slice.totalSize)} (${slice.shownBytes.toLocaleString()} / ${slice.totalSize.toLocaleString()} bytes).</div>
     `
   }
 
@@ -656,76 +645,57 @@ export class GnBinaryDiff extends LitElement {
     if (!this.hexPreview) return nothing
 
     const { oldSlice, newSlice } = this.hexPreview
-    const hasNotices =
-      !this.hexCompareSides ||
-      (oldSlice != null && (oldSlice.dataBase64 === null || oldSlice.truncated)) ||
-      (newSlice != null && (newSlice.dataBase64 === null || newSlice.truncated))
+    const hasNotices = !this.hexCompareSides || (oldSlice != null && (oldSlice.dataBase64 === null || oldSlice.truncated)) || (newSlice != null && (newSlice.dataBase64 === null || newSlice.truncated))
 
     return html`
       <div class="hex-panel">
-        ${hasNotices
-          ? html`
-              <div class="hex-notices">
-                ${oldSlice ? this.renderUnavailableReason('Old', oldSlice) : nothing}
-                ${newSlice ? this.renderUnavailableReason('New', newSlice) : nothing}
-                ${!this.hexCompareSides
-                  ? html`<div class="hex-notice warning">Byte difference highlighting is disabled because one side is unavailable.</div>`
-                  : nothing}
-                ${oldSlice ? this.renderTruncationNotice('Old', oldSlice) : nothing}
-                ${newSlice ? this.renderTruncationNotice('New', newSlice) : nothing}
-              </div>
-            `
-          : nothing}
-        ${this.hexRows.length > 0
-          ? html`
-              <div class="hex-scroll">
-                <table class="hex-table">
-                  <thead>
-                    <tr>
-                      <th>Offset</th>
-                      <th>Old (Hex)</th>
-                      <th>ASCII</th>
-                      <th>New (Hex)</th>
-                      <th>ASCII</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${this.hexRows.map(
-                      row => html`
-                        <tr class="hex-row ${row.hasDiff ? 'row-diff' : ''}">
-                          <td class="hex-offset">${row.offset}</td>
-                          <td>
-                            <span class="hex-bytes">
-                              ${row.oldCells.map(
-                                cell => html`
-                                  <span class="hex-byte old ${cell.changed ? 'changed' : ''} ${cell.hex === null ? 'empty' : ''}">
-                                    ${cell.hex ?? '--'}
-                                  </span>
-                                `,
-                              )}
-                            </span>
-                          </td>
-                          <td class="hex-ascii">${row.oldAscii}</td>
-                          <td>
-                            <span class="hex-bytes">
-                              ${row.newCells.map(
-                                cell => html`
-                                  <span class="hex-byte new ${cell.changed ? 'changed' : ''} ${cell.hex === null ? 'empty' : ''}">
-                                    ${cell.hex ?? '--'}
-                                  </span>
-                                `,
-                              )}
-                            </span>
-                          </td>
-                          <td class="hex-ascii">${row.newAscii}</td>
-                        </tr>
-                      `,
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            `
-          : html`<div class="hex-empty">No byte preview available to display.</div>`}
+        ${
+          hasNotices
+            ? html`
+                <div class="hex-notices">
+                  ${oldSlice ? this.renderUnavailableReason('Old', oldSlice) : nothing} ${newSlice ? this.renderUnavailableReason('New', newSlice) : nothing}
+                  ${!this.hexCompareSides ? html`<div class="hex-notice warning">Byte difference highlighting is disabled because one side is unavailable.</div>` : nothing} ${oldSlice ? this.renderTruncationNotice('Old', oldSlice) : nothing}
+                  ${newSlice ? this.renderTruncationNotice('New', newSlice) : nothing}
+                </div>
+              `
+            : nothing
+        }
+        ${
+          this.hexRows.length > 0
+            ? html`
+                <div class="hex-scroll">
+                  <table class="hex-table">
+                    <thead>
+                      <tr>
+                        <th>Offset</th>
+                        <th>Old (Hex)</th>
+                        <th>ASCII</th>
+                        <th>New (Hex)</th>
+                        <th>ASCII</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${this.hexRows.map(
+                        row => html`
+                          <tr class="hex-row ${row.hasDiff ? 'row-diff' : ''}">
+                            <td class="hex-offset">${row.offset}</td>
+                            <td>
+                              <span class="hex-bytes"> ${row.oldCells.map(cell => html` <span class="hex-byte old ${cell.changed ? 'changed' : ''} ${cell.hex === null ? 'empty' : ''}"> ${cell.hex ?? '--'} </span> `)} </span>
+                            </td>
+                            <td class="hex-ascii">${row.oldAscii}</td>
+                            <td>
+                              <span class="hex-bytes"> ${row.newCells.map(cell => html` <span class="hex-byte new ${cell.changed ? 'changed' : ''} ${cell.hex === null ? 'empty' : ''}"> ${cell.hex ?? '--'} </span> `)} </span>
+                            </td>
+                            <td class="hex-ascii">${row.newAscii}</td>
+                          </tr>
+                        `,
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              `
+            : html`<div class="hex-empty">No byte preview available to display.</div>`
+        }
       </div>
     `
   }
@@ -737,9 +707,7 @@ export class GnBinaryDiff extends LitElement {
       <div class="header">
         <div class="file-info">
           <span class="file-status ${this.status}">${this.status}</span>
-          <span class="file-path" title=${this.filePath}>
-            ${showRename ? html`${this.oldFilePath}<span class="arrow">→</span>${this.filePath}` : this.filePath}
-          </span>
+          <span class="file-path" title=${this.filePath}> ${showRename ? html`${this.oldFilePath}<span class="arrow">→</span>${this.filePath}` : this.filePath} </span>
         </div>
       </div>
 
@@ -750,53 +718,46 @@ export class GnBinaryDiff extends LitElement {
             <span class="card-subtitle">Cannot display inline text diff</span>
           </div>
 
-          ${this.loading
-            ? html`<div class="status-message">Loading binary metadata...</div>`
-            : this.info
-              ? html`
-                  <div class="meta-grid">
-                    <div class="meta-item">
-                      <span class="meta-label">Detected type</span>
-                      <span class="meta-value">${this.renderDetectedType(this.info.oldMeta, this.info.newMeta)}</span>
+          ${
+            this.loading
+              ? html`<div class="status-message">Loading binary metadata...</div>`
+              : this.info
+                ? html`
+                    <div class="meta-grid">
+                      <div class="meta-item">
+                        <span class="meta-label">Detected type</span>
+                        <span class="meta-value">${this.renderDetectedType(this.info.oldMeta, this.info.newMeta)}</span>
+                      </div>
+                      <div class="meta-item">
+                        <span class="meta-label">Size</span>
+                        <span class="meta-value">${this.renderSizeValue(this.info)}</span>
+                      </div>
+                      <div class="meta-item">
+                        <span class="meta-label">Git OID</span>
+                        <span class="meta-value">
+                          ${this.renderOid(this.info.oldMeta?.oid)}
+                          <span class="arrow">→</span>
+                          ${this.renderOid(this.info.newMeta?.oid)}
+                        </span>
+                      </div>
                     </div>
-                    <div class="meta-item">
-                      <span class="meta-label">Size</span>
-                      <span class="meta-value">${this.renderSizeValue(this.info)}</span>
-                    </div>
-                    <div class="meta-item">
-                      <span class="meta-label">Git OID</span>
-                      <span class="meta-value">
-                        ${this.renderOid(this.info.oldMeta?.oid)}
-                        <span class="arrow">→</span>
-                        ${this.renderOid(this.info.newMeta?.oid)}
-                      </span>
-                    </div>
-                  </div>
-                  ${this.renderLfsBanner(this.info)}
-                `
-              : this.infoError
-                ? html`<div class="status-message error">${this.infoError}</div>`
-                : nothing}
+                    ${this.renderLfsBanner(this.info)}
+                  `
+                : this.infoError
+                  ? html`<div class="status-message error">${this.infoError}</div>`
+                  : nothing
+          }
 
           <div class="actions">
             <div>
-              ${this.hasDiffTool
-                ? html`
-                    <button
-                      type="button"
-                      class="action-btn"
-                      ?disabled=${this.launchingDiffTool}
-                      @click=${this.handleOpenDiffTool}
-                    >
-                      ${this.launchingDiffTool ? 'Opening diff tool...' : 'Open in external diff tool'}
-                    </button>
-                  `
-                : html`<span class="difftool-hint">Configure an external diff tool (git config diff.tool) to compare binary files visually.</span>`}
+              ${
+                this.hasDiffTool
+                  ? html` <button type="button" class="action-btn" ?disabled=${this.launchingDiffTool} @click=${this.handleOpenDiffTool}>${this.launchingDiffTool ? 'Opening diff tool...' : 'Open in external diff tool'}</button> `
+                  : html`<span class="difftool-hint">Configure an external diff tool (git config diff.tool) to compare binary files visually.</span>`
+              }
             </div>
             <div class="action-buttons">
-              <button type="button" class="action-btn primary" @click=${this.handleToggleHex}>
-                ${this.hexOpen ? 'Hide Hex' : 'Inspect in Hex'}
-              </button>
+              <button type="button" class="action-btn primary" @click=${this.handleToggleHex}>${this.hexOpen ? 'Hide Hex' : 'Inspect in Hex'}</button>
             </div>
           </div>
         </div>
