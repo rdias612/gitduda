@@ -923,6 +923,7 @@ pub fn run() {
             commands::pty::pty_kill,
             commands::pty::pty_list,
             commands::agent_sessions::list_agent_sessions,
+            commands::agent_hooks::list_agent_hooks_status,
             commands::agent_hooks::get_agent_hooks_status,
             commands::agent_hooks::install_agent_hooks,
             commands::agent_hooks::uninstall_agent_hooks,

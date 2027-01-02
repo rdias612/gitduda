@@ -1,24 +1,17 @@
-//! Agent hooks bridge (roadmap 4.1, issue #608).
+//! Multi-agent hooks bridge (issue #85, roadmap 4.1).
 //!
-//! Installs Claude Code hooks into a repository so every agent turn is
-//! bracketed by working-tree checkpoints (see `commands::checkpoint`) and every
-//! commit the agent makes is attributed to its session.
+//! Manages hook installation, status, uninstallation and manual snippets for
+//! multiple coding agents using the native `gitduda agent-hook` subcommand:
 //!
-//! - `UserPromptSubmit` runs the managed script with `before`, `Stop` with
-//!   `after`. Both hooks are matcher-free turn boundaries; `PostToolUse` on
-//!   Edit/Write would miss files changed by shell commands.
-//! - The script lives in the repository's git dir, so it is never committed,
-//!   and talks to git directly — checkpoints are taken even while Gitduda is
-//!   closed.
-//! - It can never block the agent: every path exits 0 and prints nothing
-//!   (stdout from a UserPromptSubmit hook would be injected into the prompt).
-//! - Hooks go into `.claude/settings.local.json` (personal, not shared). Other
-//!   hooks in that file are preserved, and the file is git-ignored through
-//!   `.git/info/exclude` when nothing already ignores it.
-//! - The script is installed once, then runs without Gitduda. So that a fix to
-//!   it reaches existing installs, opening the repository (or the Checkpoints
-//!   dialog) replaces a script that is byte-for-byte a previous release —
-//!   never one the user has edited, and never one that is not installed.
+//! - **Claude Code** (`.claude/settings.local.json`: `UserPromptSubmit` / `Stop`)
+//! - **Gemini CLI** (`.gemini/settings.json`: `BeforeAgent` / `AfterAgent`)
+//! - **Cursor Agent** (`.cursor/hooks.json`: `beforeSubmitPrompt` / `stop`)
+//! - **Copilot CLI** (`.github/hooks/gitduda-agent.json`: `userPromptSubmitted` / `sessionEnd`)
+//!
+//! Existing user settings and third-party hooks are always preserved, and each
+//! hook settings file is added to `.git/info/exclude` when not already ignored.
+//! Legacy Claude Code installations using `.git/gitduda/agent-checkpoint.sh`
+//! remain recognized and are transparently migrated or cleaned up.
 
 use std::path::{Path, PathBuf};
 
@@ -30,15 +23,27 @@ use tauri::command;
 
 use crate::error::{GitdudaError, Result};
 
-/// Name of the managed script; also the marker identifying our hook entries.
+/// Name of the legacy managed shell script; kept for backwards compatibility
+/// with existing Claude Code installations.
 const SCRIPT_NAME: &str = "agent-checkpoint.sh";
 const SCRIPT_DIR: &str = "gitduda";
-const SETTINGS_REL: &str = ".claude/settings.local.json";
+const HOOKS_INSTALLED_MARKER: &str = "hooks-installed";
+
 /// Notes ref holding agent attribution. `git notes` only writes under
 /// refs/notes/, so it lives in refs/notes/gitduda/, which
 /// `utils::internal_refs` hides from the graph and the notes-ref picker.
 pub const AGENT_NOTES_REF: &str = "refs/notes/gitduda/agents";
-const HOOK_EVENTS: [(&str, &str); 2] = [("UserPromptSubmit", "before"), ("Stop", "after")];
+
+const CLAUDE_SETTINGS_REL: &str = ".claude/settings.local.json";
+const GEMINI_SETTINGS_REL: &str = ".gemini/settings.json";
+const CURSOR_SETTINGS_REL: &str = ".cursor/hooks.json";
+const COPILOT_SETTINGS_REL: &str = ".github/hooks/gitduda-agent.json";
+
+const CLAUDE_EVENTS: [(&str, &str); 2] = [("UserPromptSubmit", "before"), ("Stop", "after")];
+const GEMINI_EVENTS: [(&str, &str); 2] = [("BeforeAgent", "before"), ("AfterAgent", "after")];
+const CURSOR_EVENTS: [(&str, &str); 2] = [("beforeSubmitPrompt", "before"), ("stop", "after")];
+const COPILOT_EVENTS: [(&str, &str); 2] =
+    [("userPromptSubmitted", "before"), ("sessionEnd", "after")];
 
 const SCRIPT: &str = r#"#!/bin/sh
 # Managed by Gitduda: takes a working-tree checkpoint around each agent turn
@@ -150,16 +155,29 @@ fi
 exit 0
 "#;
 
-/// Installation state of the hooks bridge for one repository.
+/// Installation state of the hooks bridge for one repository (legacy/single-agent view).
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentHooksStatus {
-    /// Both hooks are registered and the script exists.
+    /// Both hooks are registered (and for legacy installs, the script exists).
     pub installed: bool,
-    /// Some but not all pieces are present (e.g. the script was deleted).
+    /// Some but not all pieces are present.
     pub partial: bool,
     pub settings_path: String,
     pub script_path: String,
+}
+
+/// Installation state and manual configuration snippet for a specific agent adapter.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentHookAdapterStatus {
+    pub agent_id: String,
+    pub agent_name: String,
+    pub installed: bool,
+    pub partial: bool,
+    pub supports_auto_install: bool,
+    pub settings_path: String,
+    pub snippet: String,
 }
 
 /// Which agent session wrote a commit.
@@ -168,6 +186,49 @@ pub struct AgentHooksStatus {
 pub struct AgentAttribution {
     pub agent: String,
     pub session_id: Option<String>,
+}
+
+/// Pluggable adapter managing hook configuration for a single coding agent.
+pub trait AgentHookAdapter: Send + Sync {
+    fn id(&self) -> &'static str;
+    fn display_name(&self) -> &'static str;
+    fn settings_rel_path(&self) -> &'static str;
+    fn supports_auto_install(&self) -> bool;
+    fn status(&self, repo: &Repository) -> Result<AgentHookAdapterStatus>;
+    fn install(&self, repo: &Repository, exe: &Path) -> Result<AgentHookAdapterStatus>;
+    fn uninstall(&self, repo: &Repository) -> Result<AgentHookAdapterStatus>;
+    fn snippet(&self, exe: &Path) -> String;
+}
+
+struct ClaudeCodeAdapter;
+struct GeminiCliAdapter;
+struct CursorAgentAdapter;
+struct CopilotCliAdapter;
+
+static CLAUDE_CODE_ADAPTER: ClaudeCodeAdapter = ClaudeCodeAdapter;
+static GEMINI_CLI_ADAPTER: GeminiCliAdapter = GeminiCliAdapter;
+static CURSOR_AGENT_ADAPTER: CursorAgentAdapter = CursorAgentAdapter;
+static COPILOT_CLI_ADAPTER: CopilotCliAdapter = CopilotCliAdapter;
+
+fn all_adapters() -> [&'static dyn AgentHookAdapter; 4] {
+    [
+        &CLAUDE_CODE_ADAPTER,
+        &GEMINI_CLI_ADAPTER,
+        &CURSOR_AGENT_ADAPTER,
+        &COPILOT_CLI_ADAPTER,
+    ]
+}
+
+fn find_adapter(agent: Option<&str>) -> Result<&'static dyn AgentHookAdapter> {
+    match agent.unwrap_or("claude-code") {
+        "claude-code" => Ok(&CLAUDE_CODE_ADAPTER),
+        "gemini-cli" => Ok(&GEMINI_CLI_ADAPTER),
+        "cursor-agent" => Ok(&CURSOR_AGENT_ADAPTER),
+        "copilot-cli" => Ok(&COPILOT_CLI_ADAPTER),
+        other => Err(GitdudaError::OperationFailed(format!(
+            "Unknown agent hook adapter: {other}"
+        ))),
+    }
 }
 
 fn open(path: &str) -> Result<Repository> {
@@ -182,6 +243,66 @@ fn workdir(repo: &Repository) -> Result<PathBuf> {
 
 fn script_path(repo: &Repository) -> PathBuf {
     repo.path().join(SCRIPT_DIR).join(SCRIPT_NAME)
+}
+
+fn hooks_installed_marker_path(repo: &Repository) -> PathBuf {
+    repo.path().join(SCRIPT_DIR).join(HOOKS_INSTALLED_MARKER)
+}
+
+fn resolve_cli_exe() -> Result<PathBuf> {
+    std::env::current_exe().map_err(|e| {
+        GitdudaError::OperationFailed(format!("Failed to resolve executable path: {e}"))
+    })
+}
+
+fn resolve_cli_exe_or_default() -> PathBuf {
+    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("gitduda"))
+}
+
+fn quote_arg(value: &str) -> String {
+    format!("\"{}\"", value.replace('"', "\\\""))
+}
+
+fn native_hook_command(exe: &Path, phase: &str, agent_name: &str) -> String {
+    format!(
+        "{} agent-hook {phase} --agent {}",
+        quote_arg(&exe.to_string_lossy()),
+        quote_arg(agent_name)
+    )
+}
+
+fn is_native_command(cmd: &str) -> bool {
+    cmd.contains("agent-hook ") && cmd.contains("--agent")
+}
+
+fn is_legacy_command(cmd: &str) -> bool {
+    cmd.contains(&format!("{SCRIPT_DIR}/{SCRIPT_NAME}"))
+}
+
+fn handler_command(handler: &Value) -> Option<&str> {
+    handler.get("command").and_then(Value::as_str)
+}
+
+fn is_grouped_handler_ours(handler: &Value, include_legacy: bool) -> bool {
+    handler_command(handler)
+        .is_some_and(|c| is_native_command(c) || (include_legacy && is_legacy_command(c)))
+}
+
+fn is_grouped_handler_legacy(handler: &Value) -> bool {
+    handler_command(handler).is_some_and(is_legacy_command)
+}
+
+fn is_flat_handler_ours(handler: &Value) -> bool {
+    handler_command(handler).is_some_and(is_native_command)
+}
+
+fn is_copilot_handler_ours(handler: &Value) -> bool {
+    ["bash", "powershell", "command"].iter().any(|key| {
+        handler
+            .get(*key)
+            .and_then(Value::as_str)
+            .is_some_and(is_native_command)
+    })
 }
 
 /// SHA-256 of every script a previous Gitduda release installed. A script on
@@ -239,7 +360,7 @@ fn upgrade_script_if_known(repo: &Repository, known: &[&str]) -> Result<bool> {
     Ok(true)
 }
 
-/// Bring an installed, unedited managed script up to the current version.
+/// Bring an installed, unedited legacy managed script up to the current version.
 /// Returns whether it was rewritten.
 pub fn upgrade_managed_script(repo: &Repository) -> Result<bool> {
     upgrade_script_if_known(repo, PREVIOUS_SCRIPT_SHA256)
@@ -250,29 +371,6 @@ pub fn upgrade_managed_script_quietly(repo: &Repository) {
     if let Err(e) = upgrade_managed_script(repo) {
         tracing::warn!("Could not update the Gitduda agent hook script: {}", e);
     }
-}
-
-fn settings_path(repo: &Repository) -> Result<PathBuf> {
-    Ok(workdir(repo)?.join(SETTINGS_REL))
-}
-
-/// POSIX single-quote a path for the hook command line. Backslashes become
-/// forward slashes: Claude Code runs hooks through a POSIX shell everywhere,
-/// including Git Bash on Windows.
-fn shell_quote(path: &Path) -> String {
-    let s = path.to_string_lossy().replace('\\', "/");
-    format!("'{}'", s.replace('\'', r"'\''"))
-}
-
-fn hook_command(script: &Path, phase: &str) -> String {
-    format!("sh {} {phase}", shell_quote(script))
-}
-
-fn is_ours(handler: &Value) -> bool {
-    handler
-        .get("command")
-        .and_then(Value::as_str)
-        .is_some_and(|c| c.contains(&format!("{SCRIPT_DIR}/{SCRIPT_NAME}")))
 }
 
 fn read_settings(path: &Path) -> Result<Map<String, Value>> {
@@ -299,8 +397,53 @@ fn write_settings(path: &Path, settings: &Map<String, Value>) -> Result<()> {
     Ok(())
 }
 
-/// Whether `event` has one of our handlers registered.
-fn event_has_ours(settings: &Map<String, Value>, event: &str) -> bool {
+/// Keep a repository-local hook settings file out of commits when nothing
+/// already ignores it.
+fn ensure_path_ignored(repo: &Repository, rel_path: &str, comment: &str) -> Result<()> {
+    if repo.is_path_ignored(Path::new(rel_path)).unwrap_or(false) {
+        return Ok(());
+    }
+    let exclude = repo.commondir().join("info").join("exclude");
+    if let Some(parent) = exclude.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let entry = format!("/{rel_path}");
+    let mut text = std::fs::read_to_string(&exclude).unwrap_or_default();
+    if text.lines().any(|line| line.trim() == entry) {
+        return Ok(());
+    }
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(&format!("# Added by Gitduda: {comment}\n"));
+    text.push_str(&format!("{entry}\n"));
+    std::fs::write(&exclude, text)?;
+    Ok(())
+}
+
+/// Keep `<gitdir>/gitduda/hooks-installed` in sync with whether at least one
+/// adapter is installed in this repository.
+fn sync_hooks_installed_marker(repo: &Repository) -> Result<()> {
+    let any_installed = all_adapters()
+        .iter()
+        .any(|adapter| adapter.status(repo).map(|s| s.installed).unwrap_or(false));
+    let marker = hooks_installed_marker_path(repo);
+    if any_installed {
+        if let Some(parent) = marker.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&marker, "1\n")?;
+    } else if marker.exists() {
+        std::fs::remove_file(&marker)?;
+    }
+    Ok(())
+}
+
+fn grouped_event_matches(
+    settings: &Map<String, Value>,
+    event: &str,
+    predicate: impl Fn(&Value) -> bool,
+) -> bool {
     settings
         .get("hooks")
         .and_then(|h| h.get(event))
@@ -309,61 +452,32 @@ fn event_has_ours(settings: &Map<String, Value>, event: &str) -> bool {
             groups.iter().any(|g| {
                 g.get("hooks")
                     .and_then(Value::as_array)
-                    .is_some_and(|hs| hs.iter().any(is_ours))
+                    .is_some_and(|hs| hs.iter().any(&predicate))
             })
         })
 }
 
-pub fn status_in(repo: &Repository) -> Result<AgentHooksStatus> {
-    let settings_file = settings_path(repo)?;
-    let script = script_path(repo);
-    let settings = read_settings(&settings_file).unwrap_or_default();
-    let registered = HOOK_EVENTS
-        .iter()
-        .filter(|(event, _)| event_has_ours(&settings, event))
-        .count();
-    let script_exists = script.is_file();
-    let installed = registered == HOOK_EVENTS.len() && script_exists;
-    let partial = !installed && (registered > 0 || script_exists);
-    Ok(AgentHooksStatus {
-        installed,
-        partial,
-        settings_path: settings_file.to_string_lossy().into_owned(),
-        script_path: script.to_string_lossy().into_owned(),
-    })
+fn flat_event_matches(
+    settings: &Map<String, Value>,
+    event: &str,
+    predicate: impl Fn(&Value) -> bool,
+) -> bool {
+    settings
+        .get("hooks")
+        .and_then(|h| h.get(event))
+        .and_then(Value::as_array)
+        .is_some_and(|entries| entries.iter().any(predicate))
 }
 
-/// Keep `.claude/settings.local.json` out of commits when nothing already
-/// ignores it (Claude Code only does this itself for files it created).
-fn ensure_settings_ignored(repo: &Repository) -> Result<()> {
-    if repo
-        .is_path_ignored(Path::new(SETTINGS_REL))
-        .unwrap_or(false)
-    {
-        return Ok(());
-    }
-    let exclude = repo.commondir().join("info").join("exclude");
-    if let Some(parent) = exclude.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let mut text = std::fs::read_to_string(&exclude).unwrap_or_default();
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
-    }
-    text.push_str("# Added by Gitduda: personal Claude Code settings (agent hooks)\n");
-    text.push_str("/.claude/settings.local.json\n");
-    std::fs::write(&exclude, text)?;
-    Ok(())
-}
-
-pub fn install_in(repo: &Repository) -> Result<AgentHooksStatus> {
-    let settings_file = settings_path(repo)?;
-    // Parse before writing anything: never clobber a file we cannot read.
-    let mut settings = read_settings(&settings_file)?;
-
-    let script = script_path(repo);
-    write_script(&script)?;
-
+fn install_grouped_hooks(
+    settings_file: &Path,
+    events: &[(&str, &str)],
+    exe: &Path,
+    agent_name: &str,
+    timeout: u64,
+    include_legacy: bool,
+) -> Result<()> {
+    let mut settings = read_settings(settings_file)?;
     let hooks = settings
         .entry("hooks")
         .or_insert_with(|| Value::Object(Map::new()));
@@ -373,7 +487,7 @@ pub fn install_in(repo: &Repository) -> Result<AgentHooksStatus> {
             settings_file.display()
         )));
     };
-    for (event, phase) in HOOK_EVENTS {
+    for &(event, phase) in events {
         let groups = hooks
             .entry(event)
             .or_insert_with(|| Value::Array(Vec::new()));
@@ -383,10 +497,9 @@ pub fn install_in(repo: &Repository) -> Result<AgentHooksStatus> {
                 settings_file.display()
             )));
         };
-        // Drop a stale entry (e.g. the repo moved) before adding the current one.
         for group in groups.iter_mut() {
             if let Some(Value::Array(handlers)) = group.get_mut("hooks") {
-                handlers.retain(|h| !is_ours(h));
+                handlers.retain(|h| !is_grouped_handler_ours(h, include_legacy));
             }
         }
         groups.retain(|g| {
@@ -397,55 +510,536 @@ pub fn install_in(repo: &Repository) -> Result<AgentHooksStatus> {
         groups.push(json!({
             "hooks": [{
                 "type": "command",
-                "command": hook_command(&script, phase),
-                "timeout": 30
+                "command": native_hook_command(exe, phase, agent_name),
+                "timeout": timeout
             }]
         }));
     }
+    write_settings(settings_file, &settings)
+}
 
-    write_settings(&settings_file, &settings)?;
-    ensure_settings_ignored(repo)?;
-    status_in(repo)
+fn uninstall_grouped_hooks(
+    settings_file: &Path,
+    events: &[(&str, &str)],
+    include_legacy: bool,
+) -> Result<()> {
+    if !settings_file.exists() {
+        return Ok(());
+    }
+    let mut settings = read_settings(settings_file)?;
+    let mut changed = false;
+    if let Some(Value::Object(hooks)) = settings.get_mut("hooks") {
+        for &(event, _) in events {
+            if let Some(Value::Array(groups)) = hooks.get_mut(event) {
+                for group in groups.iter_mut() {
+                    if let Some(Value::Array(handlers)) = group.get_mut("hooks") {
+                        let before = handlers.len();
+                        handlers.retain(|h| !is_grouped_handler_ours(h, include_legacy));
+                        changed |= handlers.len() != before;
+                    }
+                }
+                groups.retain(|g| {
+                    g.get("hooks")
+                        .and_then(Value::as_array)
+                        .is_none_or(|hs| !hs.is_empty())
+                });
+                if groups.is_empty() {
+                    hooks.remove(event);
+                }
+            }
+        }
+        if hooks.is_empty() {
+            settings.remove("hooks");
+        }
+    }
+    if changed {
+        write_settings(settings_file, &settings)?;
+    }
+    Ok(())
+}
+
+fn install_flat_hooks(
+    settings_file: &Path,
+    events: &[(&str, &str)],
+    is_ours: impl Fn(&Value) -> bool,
+    build_entry: impl Fn(&str) -> Value,
+) -> Result<()> {
+    let mut settings = read_settings(settings_file)?;
+    settings.entry("version").or_insert_with(|| json!(1));
+    let hooks = settings
+        .entry("hooks")
+        .or_insert_with(|| Value::Object(Map::new()));
+    let Value::Object(hooks) = hooks else {
+        return Err(GitdudaError::OperationFailed(format!(
+            "\"hooks\" in {} is not an object",
+            settings_file.display()
+        )));
+    };
+    for &(event, phase) in events {
+        let entries = hooks
+            .entry(event)
+            .or_insert_with(|| Value::Array(Vec::new()));
+        let Value::Array(entries) = entries else {
+            return Err(GitdudaError::OperationFailed(format!(
+                "\"hooks.{event}\" in {} is not a list",
+                settings_file.display()
+            )));
+        };
+        entries.retain(|h| !is_ours(h));
+        entries.push(build_entry(phase));
+    }
+    write_settings(settings_file, &settings)
+}
+
+fn uninstall_flat_hooks(
+    settings_file: &Path,
+    events: &[(&str, &str)],
+    is_ours: impl Fn(&Value) -> bool,
+) -> Result<()> {
+    if !settings_file.exists() {
+        return Ok(());
+    }
+    let mut settings = read_settings(settings_file)?;
+    let mut changed = false;
+    if let Some(Value::Object(hooks)) = settings.get_mut("hooks") {
+        for &(event, _) in events {
+            if let Some(Value::Array(entries)) = hooks.get_mut(event) {
+                let before = entries.len();
+                entries.retain(|h| !is_ours(h));
+                changed |= entries.len() != before;
+                if entries.is_empty() {
+                    hooks.remove(event);
+                }
+            }
+        }
+        if hooks.is_empty() {
+            settings.remove("hooks");
+        }
+    }
+    if changed {
+        write_settings(settings_file, &settings)?;
+    }
+    Ok(())
+}
+
+fn build_adapter_status(
+    adapter: &dyn AgentHookAdapter,
+    settings_file: &Path,
+    installed: bool,
+    partial: bool,
+    exe: &Path,
+) -> AgentHookAdapterStatus {
+    AgentHookAdapterStatus {
+        agent_id: adapter.id().to_string(),
+        agent_name: adapter.display_name().to_string(),
+        installed,
+        partial,
+        supports_auto_install: adapter.supports_auto_install(),
+        settings_path: settings_file.to_string_lossy().into_owned(),
+        snippet: adapter.snippet(exe),
+    }
+}
+
+impl AgentHookAdapter for ClaudeCodeAdapter {
+    fn id(&self) -> &'static str {
+        "claude-code"
+    }
+
+    fn display_name(&self) -> &'static str {
+        "Claude Code"
+    }
+
+    fn settings_rel_path(&self) -> &'static str {
+        CLAUDE_SETTINGS_REL
+    }
+
+    fn supports_auto_install(&self) -> bool {
+        true
+    }
+
+    fn status(&self, repo: &Repository) -> Result<AgentHookAdapterStatus> {
+        let settings_file = workdir(repo)?.join(self.settings_rel_path());
+        let settings = read_settings(&settings_file).unwrap_or_default();
+        let script_exists = script_path(repo).is_file();
+
+        let registered = CLAUDE_EVENTS
+            .iter()
+            .filter(|(event, _)| {
+                grouped_event_matches(&settings, event, |h| is_grouped_handler_ours(h, true))
+            })
+            .count();
+        let has_legacy = CLAUDE_EVENTS
+            .iter()
+            .any(|(event, _)| grouped_event_matches(&settings, event, is_grouped_handler_legacy));
+
+        let installed = if has_legacy {
+            registered == CLAUDE_EVENTS.len() && script_exists
+        } else {
+            registered == CLAUDE_EVENTS.len()
+        };
+        let partial = !installed && (registered > 0 || script_exists);
+        let exe = resolve_cli_exe_or_default();
+        Ok(build_adapter_status(
+            self,
+            &settings_file,
+            installed,
+            partial,
+            &exe,
+        ))
+    }
+
+    fn install(&self, repo: &Repository, exe: &Path) -> Result<AgentHookAdapterStatus> {
+        let settings_file = workdir(repo)?.join(self.settings_rel_path());
+        install_grouped_hooks(
+            &settings_file,
+            &CLAUDE_EVENTS,
+            exe,
+            self.display_name(),
+            30,
+            true,
+        )?;
+        let legacy_script = script_path(repo);
+        if legacy_script.exists() {
+            std::fs::remove_file(&legacy_script)?;
+        }
+        ensure_path_ignored(
+            repo,
+            self.settings_rel_path(),
+            "personal Claude Code settings (agent hooks)",
+        )?;
+        sync_hooks_installed_marker(repo)?;
+        let mut status = self.status(repo)?;
+        status.snippet = self.snippet(exe);
+        Ok(status)
+    }
+
+    fn uninstall(&self, repo: &Repository) -> Result<AgentHookAdapterStatus> {
+        let settings_file = workdir(repo)?.join(self.settings_rel_path());
+        uninstall_grouped_hooks(&settings_file, &CLAUDE_EVENTS, true)?;
+        let legacy_script = script_path(repo);
+        if legacy_script.exists() {
+            std::fs::remove_file(&legacy_script)?;
+        }
+        sync_hooks_installed_marker(repo)?;
+        self.status(repo)
+    }
+
+    fn snippet(&self, exe: &Path) -> String {
+        let value = json!({
+            "hooks": {
+                "UserPromptSubmit": [{
+                    "hooks": [{
+                        "type": "command",
+                        "command": native_hook_command(exe, "before", self.display_name()),
+                        "timeout": 30
+                    }]
+                }],
+                "Stop": [{
+                    "hooks": [{
+                        "type": "command",
+                        "command": native_hook_command(exe, "after", self.display_name()),
+                        "timeout": 30
+                    }]
+                }]
+            }
+        });
+        serde_json::to_string_pretty(&value).unwrap_or_default()
+    }
+}
+
+impl AgentHookAdapter for GeminiCliAdapter {
+    fn id(&self) -> &'static str {
+        "gemini-cli"
+    }
+
+    fn display_name(&self) -> &'static str {
+        "Gemini CLI"
+    }
+
+    fn settings_rel_path(&self) -> &'static str {
+        GEMINI_SETTINGS_REL
+    }
+
+    fn supports_auto_install(&self) -> bool {
+        true
+    }
+
+    fn status(&self, repo: &Repository) -> Result<AgentHookAdapterStatus> {
+        let settings_file = workdir(repo)?.join(self.settings_rel_path());
+        let settings = read_settings(&settings_file).unwrap_or_default();
+        let registered = GEMINI_EVENTS
+            .iter()
+            .filter(|(event, _)| {
+                grouped_event_matches(&settings, event, |h| is_grouped_handler_ours(h, false))
+            })
+            .count();
+        let installed = registered == GEMINI_EVENTS.len();
+        let partial = !installed && registered > 0;
+        let exe = resolve_cli_exe_or_default();
+        Ok(build_adapter_status(
+            self,
+            &settings_file,
+            installed,
+            partial,
+            &exe,
+        ))
+    }
+
+    fn install(&self, repo: &Repository, exe: &Path) -> Result<AgentHookAdapterStatus> {
+        let settings_file = workdir(repo)?.join(self.settings_rel_path());
+        install_grouped_hooks(
+            &settings_file,
+            &GEMINI_EVENTS,
+            exe,
+            self.display_name(),
+            30_000,
+            false,
+        )?;
+        ensure_path_ignored(
+            repo,
+            self.settings_rel_path(),
+            "personal Gemini CLI settings (agent hooks)",
+        )?;
+        sync_hooks_installed_marker(repo)?;
+        let mut status = self.status(repo)?;
+        status.snippet = self.snippet(exe);
+        Ok(status)
+    }
+
+    fn uninstall(&self, repo: &Repository) -> Result<AgentHookAdapterStatus> {
+        let settings_file = workdir(repo)?.join(self.settings_rel_path());
+        uninstall_grouped_hooks(&settings_file, &GEMINI_EVENTS, false)?;
+        sync_hooks_installed_marker(repo)?;
+        self.status(repo)
+    }
+
+    fn snippet(&self, exe: &Path) -> String {
+        let value = json!({
+            "hooks": {
+                "BeforeAgent": [{
+                    "hooks": [{
+                        "type": "command",
+                        "command": native_hook_command(exe, "before", self.display_name()),
+                        "timeout": 30_000
+                    }]
+                }],
+                "AfterAgent": [{
+                    "hooks": [{
+                        "type": "command",
+                        "command": native_hook_command(exe, "after", self.display_name()),
+                        "timeout": 30_000
+                    }]
+                }]
+            }
+        });
+        serde_json::to_string_pretty(&value).unwrap_or_default()
+    }
+}
+
+impl AgentHookAdapter for CursorAgentAdapter {
+    fn id(&self) -> &'static str {
+        "cursor-agent"
+    }
+
+    fn display_name(&self) -> &'static str {
+        "Cursor Agent"
+    }
+
+    fn settings_rel_path(&self) -> &'static str {
+        CURSOR_SETTINGS_REL
+    }
+
+    fn supports_auto_install(&self) -> bool {
+        true
+    }
+
+    fn status(&self, repo: &Repository) -> Result<AgentHookAdapterStatus> {
+        let settings_file = workdir(repo)?.join(self.settings_rel_path());
+        let settings = read_settings(&settings_file).unwrap_or_default();
+        let registered = CURSOR_EVENTS
+            .iter()
+            .filter(|(event, _)| flat_event_matches(&settings, event, is_flat_handler_ours))
+            .count();
+        let installed = registered == CURSOR_EVENTS.len();
+        let partial = !installed && registered > 0;
+        let exe = resolve_cli_exe_or_default();
+        Ok(build_adapter_status(
+            self,
+            &settings_file,
+            installed,
+            partial,
+            &exe,
+        ))
+    }
+
+    fn install(&self, repo: &Repository, exe: &Path) -> Result<AgentHookAdapterStatus> {
+        let settings_file = workdir(repo)?.join(self.settings_rel_path());
+        let agent_name = self.display_name();
+        install_flat_hooks(
+            &settings_file,
+            &CURSOR_EVENTS,
+            is_flat_handler_ours,
+            |phase| {
+                json!({
+                    "command": native_hook_command(exe, phase, agent_name)
+                })
+            },
+        )?;
+        ensure_path_ignored(
+            repo,
+            self.settings_rel_path(),
+            "personal Cursor Agent hooks",
+        )?;
+        sync_hooks_installed_marker(repo)?;
+        let mut status = self.status(repo)?;
+        status.snippet = self.snippet(exe);
+        Ok(status)
+    }
+
+    fn uninstall(&self, repo: &Repository) -> Result<AgentHookAdapterStatus> {
+        let settings_file = workdir(repo)?.join(self.settings_rel_path());
+        uninstall_flat_hooks(&settings_file, &CURSOR_EVENTS, is_flat_handler_ours)?;
+        sync_hooks_installed_marker(repo)?;
+        self.status(repo)
+    }
+
+    fn snippet(&self, exe: &Path) -> String {
+        let value = json!({
+            "version": 1,
+            "hooks": {
+                "beforeSubmitPrompt": [{
+                    "command": native_hook_command(exe, "before", self.display_name())
+                }],
+                "stop": [{
+                    "command": native_hook_command(exe, "after", self.display_name())
+                }]
+            }
+        });
+        serde_json::to_string_pretty(&value).unwrap_or_default()
+    }
+}
+
+impl AgentHookAdapter for CopilotCliAdapter {
+    fn id(&self) -> &'static str {
+        "copilot-cli"
+    }
+
+    fn display_name(&self) -> &'static str {
+        "Copilot CLI"
+    }
+
+    fn settings_rel_path(&self) -> &'static str {
+        COPILOT_SETTINGS_REL
+    }
+
+    fn supports_auto_install(&self) -> bool {
+        true
+    }
+
+    fn status(&self, repo: &Repository) -> Result<AgentHookAdapterStatus> {
+        let settings_file = workdir(repo)?.join(self.settings_rel_path());
+        let settings = read_settings(&settings_file).unwrap_or_default();
+        let registered = COPILOT_EVENTS
+            .iter()
+            .filter(|(event, _)| flat_event_matches(&settings, event, is_copilot_handler_ours))
+            .count();
+        let installed = registered == COPILOT_EVENTS.len();
+        let partial = !installed && registered > 0;
+        let exe = resolve_cli_exe_or_default();
+        Ok(build_adapter_status(
+            self,
+            &settings_file,
+            installed,
+            partial,
+            &exe,
+        ))
+    }
+
+    fn install(&self, repo: &Repository, exe: &Path) -> Result<AgentHookAdapterStatus> {
+        let settings_file = workdir(repo)?.join(self.settings_rel_path());
+        let agent_name = self.display_name();
+        install_flat_hooks(
+            &settings_file,
+            &COPILOT_EVENTS,
+            is_copilot_handler_ours,
+            |phase| {
+                let cmd = native_hook_command(exe, phase, agent_name);
+                json!({
+                    "type": "command",
+                    "bash": cmd,
+                    "powershell": format!("& {cmd}"),
+                    "timeoutSec": 30
+                })
+            },
+        )?;
+        ensure_path_ignored(repo, self.settings_rel_path(), "personal Copilot CLI hooks")?;
+        sync_hooks_installed_marker(repo)?;
+        let mut status = self.status(repo)?;
+        status.snippet = self.snippet(exe);
+        Ok(status)
+    }
+
+    fn uninstall(&self, repo: &Repository) -> Result<AgentHookAdapterStatus> {
+        let settings_file = workdir(repo)?.join(self.settings_rel_path());
+        uninstall_flat_hooks(&settings_file, &COPILOT_EVENTS, is_copilot_handler_ours)?;
+        sync_hooks_installed_marker(repo)?;
+        self.status(repo)
+    }
+
+    fn snippet(&self, exe: &Path) -> String {
+        let before = native_hook_command(exe, "before", self.display_name());
+        let after = native_hook_command(exe, "after", self.display_name());
+        let value = json!({
+            "version": 1,
+            "hooks": {
+                "userPromptSubmitted": [{
+                    "type": "command",
+                    "bash": before,
+                    "powershell": format!("& {before}"),
+                    "timeoutSec": 30
+                }],
+                "sessionEnd": [{
+                    "type": "command",
+                    "bash": after,
+                    "powershell": format!("& {after}"),
+                    "timeoutSec": 30
+                }]
+            }
+        });
+        serde_json::to_string_pretty(&value).unwrap_or_default()
+    }
+}
+
+fn to_legacy_status(repo: &Repository, status: AgentHookAdapterStatus) -> AgentHooksStatus {
+    AgentHooksStatus {
+        installed: status.installed,
+        partial: status.partial,
+        settings_path: status.settings_path,
+        script_path: script_path(repo).to_string_lossy().into_owned(),
+    }
+}
+
+pub fn list_adapter_statuses_in(repo: &Repository) -> Result<Vec<AgentHookAdapterStatus>> {
+    all_adapters()
+        .iter()
+        .map(|adapter| adapter.status(repo))
+        .collect()
+}
+
+pub fn status_in(repo: &Repository) -> Result<AgentHooksStatus> {
+    let status = CLAUDE_CODE_ADAPTER.status(repo)?;
+    Ok(to_legacy_status(repo, status))
+}
+
+pub fn install_in(repo: &Repository) -> Result<AgentHooksStatus> {
+    let exe = resolve_cli_exe()?;
+    let status = CLAUDE_CODE_ADAPTER.install(repo, &exe)?;
+    Ok(to_legacy_status(repo, status))
 }
 
 pub fn uninstall_in(repo: &Repository) -> Result<AgentHooksStatus> {
-    let settings_file = settings_path(repo)?;
-    if settings_file.exists() {
-        let mut settings = read_settings(&settings_file)?;
-        let mut changed = false;
-        if let Some(Value::Object(hooks)) = settings.get_mut("hooks") {
-            for (event, _) in HOOK_EVENTS {
-                if let Some(Value::Array(groups)) = hooks.get_mut(event) {
-                    for group in groups.iter_mut() {
-                        if let Some(Value::Array(handlers)) = group.get_mut("hooks") {
-                            let before = handlers.len();
-                            handlers.retain(|h| !is_ours(h));
-                            changed |= handlers.len() != before;
-                        }
-                    }
-                    groups.retain(|g| {
-                        g.get("hooks")
-                            .and_then(Value::as_array)
-                            .is_none_or(|hs| !hs.is_empty())
-                    });
-                    if groups.is_empty() {
-                        hooks.remove(event);
-                    }
-                }
-            }
-            if hooks.is_empty() {
-                settings.remove("hooks");
-            }
-        }
-        if changed {
-            write_settings(&settings_file, &settings)?;
-        }
-    }
-    let script = script_path(repo);
-    if script.exists() {
-        std::fs::remove_file(&script)?;
-    }
-    status_in(repo)
+    let status = CLAUDE_CODE_ADAPTER.uninstall(repo)?;
+    Ok(to_legacy_status(repo, status))
 }
 
 pub fn attribution_in(repo: &Repository, oid: &str) -> Result<Option<AgentAttribution>> {
@@ -471,23 +1065,56 @@ pub fn attribution_in(repo: &Repository, oid: &str) -> Result<Option<AgentAttrib
 }
 
 #[command]
-pub async fn get_agent_hooks_status(path: String) -> Result<AgentHooksStatus> {
+pub async fn list_agent_hooks_status(path: String) -> Result<Vec<AgentHookAdapterStatus>> {
     crate::utils::blocking_git(move || {
         let repo = open(&path)?;
         upgrade_managed_script_quietly(&repo);
-        status_in(&repo)
+        list_adapter_statuses_in(&repo)
     })
     .await
 }
 
 #[command]
-pub async fn install_agent_hooks(path: String) -> Result<AgentHooksStatus> {
-    crate::utils::blocking_git(move || install_in(&open(&path)?)).await
+pub async fn get_agent_hooks_status(
+    path: String,
+    agent: Option<String>,
+) -> Result<AgentHooksStatus> {
+    crate::utils::blocking_git(move || {
+        let repo = open(&path)?;
+        let adapter = find_adapter(agent.as_deref())?;
+        if adapter.id() == "claude-code" {
+            upgrade_managed_script_quietly(&repo);
+        }
+        let status = adapter.status(&repo)?;
+        Ok(to_legacy_status(&repo, status))
+    })
+    .await
 }
 
 #[command]
-pub async fn uninstall_agent_hooks(path: String) -> Result<AgentHooksStatus> {
-    crate::utils::blocking_git(move || uninstall_in(&open(&path)?)).await
+pub async fn install_agent_hooks(path: String, agent: Option<String>) -> Result<AgentHooksStatus> {
+    crate::utils::blocking_git(move || {
+        let repo = open(&path)?;
+        let adapter = find_adapter(agent.as_deref())?;
+        let exe = resolve_cli_exe()?;
+        let status = adapter.install(&repo, &exe)?;
+        Ok(to_legacy_status(&repo, status))
+    })
+    .await
+}
+
+#[command]
+pub async fn uninstall_agent_hooks(
+    path: String,
+    agent: Option<String>,
+) -> Result<AgentHooksStatus> {
+    crate::utils::blocking_git(move || {
+        let repo = open(&path)?;
+        let adapter = find_adapter(agent.as_deref())?;
+        let status = adapter.uninstall(&repo)?;
+        Ok(to_legacy_status(&repo, status))
+    })
+    .await
 }
 
 #[command]
@@ -497,150 +1124,60 @@ pub async fn get_agent_attribution(path: String, oid: String) -> Result<Option<A
 
 #[command]
 pub fn get_cli_executable_path() -> Result<String> {
-    let exe = std::env::current_exe().map_err(|e| {
-        GitdudaError::OperationFailed(format!("Failed to resolve executable path: {e}"))
-    })?;
+    let exe = resolve_cli_exe()?;
     Ok(exe.to_string_lossy().into_owned())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::checkpoint::list_checkpoints_in;
     use crate::test_utils::TestRepo;
     use std::fs;
-    use std::io::Write as _;
-    use std::process::{Command, Stdio};
 
-    fn settings(t: &TestRepo) -> Value {
-        serde_json::from_str(&fs::read_to_string(t.path.join(SETTINGS_REL)).unwrap()).unwrap()
+    fn read_json(t: &TestRepo, rel: &str) -> Value {
+        serde_json::from_str(&fs::read_to_string(t.path.join(rel)).unwrap()).unwrap()
     }
 
-    /// Run the installed hook the way Claude Code does.
-    fn run_hook(t: &TestRepo, phase: &str, session: &str) -> std::process::Output {
-        let script = script_path(&t.repo());
-        let mut child = Command::new("sh")
-            .arg(&script)
-            .arg(phase)
-            .env("CLAUDE_PROJECT_DIR", &t.path)
-            // Isolate from the machine's git config, like utils::command does.
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("HOME", t.path.join(".no-home"))
-            .current_dir("/")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("run hook");
-        let payload = format!(
-            r#"{{"session_id":"{session}","cwd":"{}","hook_event_name":"x","prompt":"do \"things\""}}"#,
-            t.path.display()
-        );
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(payload.as_bytes())
-            .unwrap();
-        child.wait_with_output().unwrap()
+    fn fake_exe() -> PathBuf {
+        PathBuf::from("/opt/gitduda/gitduda")
     }
 
     #[test]
-    fn install_registers_both_hooks_and_is_idempotent() {
+    fn all_four_adapters_install_idempotently_and_ignore_settings() {
         let t = TestRepo::with_initial_commit();
         let repo = t.repo();
-        let status = install_in(&repo).unwrap();
-        assert!(status.installed);
-        assert!(!status.partial);
-        install_in(&repo).unwrap();
+        let exe = fake_exe();
 
-        let s = settings(&t);
-        for (event, phase) in HOOK_EVENTS {
-            let groups = s["hooks"][event].as_array().unwrap();
-            assert_eq!(groups.len(), 1, "{event} must not be duplicated");
-            let cmd = groups[0]["hooks"][0]["command"].as_str().unwrap();
-            assert!(
-                cmd.starts_with("sh '") && cmd.ends_with(&format!(" {phase}")),
-                "{cmd}"
+        for adapter in all_adapters() {
+            let before = adapter.status(&repo).unwrap();
+            assert!(!before.installed, "{}", adapter.id());
+            assert!(!before.partial, "{}", adapter.id());
+            assert!(before.supports_auto_install, "{}", adapter.id());
+            assert!(!before.snippet.is_empty(), "{}", adapter.id());
+
+            let installed = adapter.install(&repo, &exe).unwrap();
+            assert!(installed.installed, "{}", adapter.id());
+            assert!(!installed.partial, "{}", adapter.id());
+            assert!(hooks_installed_marker_path(&repo).is_file());
+
+            // Idempotent re-install does not duplicate hooks or exclude entries.
+            let again = adapter.install(&repo, &exe).unwrap();
+            assert!(again.installed, "{}", adapter.id());
+            assert!(repo
+                .is_path_ignored(Path::new(adapter.settings_rel_path()))
+                .unwrap());
+
+            let exclude = fs::read_to_string(repo.path().join("info/exclude")).unwrap();
+            let entry = format!("/{}", adapter.settings_rel_path());
+            assert_eq!(
+                exclude.matches(&entry).count(),
+                1,
+                "{} exclude duplicated",
+                adapter.id()
             );
         }
-        let script = script_path(&repo);
-        assert!(
-            script.starts_with(repo.path()),
-            "script must live in the git dir"
-        );
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            fs::metadata(&script).unwrap().permissions().mode() & 0o111,
-            0o111
-        );
-    }
 
-    #[test]
-    fn install_preserves_existing_settings_and_hooks() {
-        let t = TestRepo::with_initial_commit();
-        fs::create_dir_all(t.path.join(".claude")).unwrap();
-        fs::write(
-            t.path.join(SETTINGS_REL),
-            r#"{"permissions":{"allow":["Bash(npm test)"]},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"notify-send done"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"guard.sh"}]}]}}"#,
-        )
-        .unwrap();
-
-        install_in(&t.repo()).unwrap();
-        let s = settings(&t);
-        assert_eq!(s["permissions"]["allow"][0], "Bash(npm test)");
-        assert_eq!(
-            s["hooks"]["PreToolUse"][0]["hooks"][0]["command"],
-            "guard.sh"
-        );
-        let stop = s["hooks"]["Stop"].as_array().unwrap();
-        assert_eq!(stop.len(), 2);
-        assert_eq!(stop[0]["hooks"][0]["command"], "notify-send done");
-
-        let status = uninstall_in(&t.repo()).unwrap();
-        assert!(!status.installed && !status.partial);
-        let s = settings(&t);
-        assert_eq!(s["hooks"]["Stop"].as_array().unwrap().len(), 1);
-        assert_eq!(
-            s["hooks"]["Stop"][0]["hooks"][0]["command"],
-            "notify-send done"
-        );
-        assert!(s["hooks"].get("UserPromptSubmit").is_none());
-        assert_eq!(s["permissions"]["allow"][0], "Bash(npm test)");
-        assert!(!script_path(&t.repo()).exists());
-    }
-
-    #[test]
-    fn uninstall_leaves_an_empty_object_not_a_deleted_file() {
-        let t = TestRepo::with_initial_commit();
-        install_in(&t.repo()).unwrap();
-        uninstall_in(&t.repo()).unwrap();
-        assert_eq!(settings(&t), json!({}));
-    }
-
-    #[test]
-    fn install_refuses_to_overwrite_invalid_settings() {
-        let t = TestRepo::with_initial_commit();
-        fs::create_dir_all(t.path.join(".claude")).unwrap();
-        fs::write(t.path.join(SETTINGS_REL), "{ not json").unwrap();
-        let err = install_in(&t.repo()).unwrap_err().to_string();
-        assert!(err.contains("not a valid JSON object"), "{err}");
-        assert_eq!(
-            fs::read_to_string(t.path.join(SETTINGS_REL)).unwrap(),
-            "{ not json"
-        );
-    }
-
-    #[test]
-    fn install_git_ignores_the_settings_file_once() {
-        let t = TestRepo::with_initial_commit();
-        install_in(&t.repo()).unwrap();
-        install_in(&t.repo()).unwrap();
-        let repo = t.repo();
-        assert!(repo.is_path_ignored(Path::new(SETTINGS_REL)).unwrap());
-        let exclude = fs::read_to_string(repo.path().join("info/exclude")).unwrap();
-        assert_eq!(exclude.matches("/.claude/settings.local.json").count(), 1);
-        // Nothing new shows up as untracked.
+        // Verify no hook file leaks into untracked git status.
         let mut opts = git2::StatusOptions::new();
         opts.include_untracked(true).recurse_untracked_dirs(true);
         let statuses = repo.statuses(Some(&mut opts)).unwrap();
@@ -648,160 +1185,313 @@ mod tests {
             .iter()
             .map(|s| s.path().unwrap_or("").to_string())
             .collect();
-        assert!(paths.iter().all(|p| !p.starts_with(".claude")), "{paths:?}");
+        assert!(paths.is_empty(), "unexpected untracked files: {paths:?}");
+
+        // Verify Claude and Gemini have single group per event, Cursor and Copilot single entry.
+        let claude = read_json(&t, CLAUDE_SETTINGS_REL);
+        for (event, phase) in CLAUDE_EVENTS {
+            let groups = claude["hooks"][event].as_array().unwrap();
+            assert_eq!(groups.len(), 1);
+            let cmd = groups[0]["hooks"][0]["command"].as_str().unwrap();
+            assert!(cmd.contains(&format!("agent-hook {phase} --agent \"Claude Code\"")));
+        }
+
+        let gemini = read_json(&t, GEMINI_SETTINGS_REL);
+        for (event, phase) in GEMINI_EVENTS {
+            let groups = gemini["hooks"][event].as_array().unwrap();
+            assert_eq!(groups.len(), 1);
+            let cmd = groups[0]["hooks"][0]["command"].as_str().unwrap();
+            assert!(cmd.contains(&format!("agent-hook {phase} --agent \"Gemini CLI\"")));
+        }
+
+        let cursor = read_json(&t, CURSOR_SETTINGS_REL);
+        assert_eq!(cursor["version"], 1);
+        for (event, phase) in CURSOR_EVENTS {
+            let entries = cursor["hooks"][event].as_array().unwrap();
+            assert_eq!(entries.len(), 1);
+            let cmd = entries[0]["command"].as_str().unwrap();
+            assert!(cmd.contains(&format!("agent-hook {phase} --agent \"Cursor Agent\"")));
+        }
+
+        let copilot = read_json(&t, COPILOT_SETTINGS_REL);
+        assert_eq!(copilot["version"], 1);
+        for (event, phase) in COPILOT_EVENTS {
+            let entries = copilot["hooks"][event].as_array().unwrap();
+            assert_eq!(entries.len(), 1);
+            let bash = entries[0]["bash"].as_str().unwrap();
+            let ps = entries[0]["powershell"].as_str().unwrap();
+            assert!(bash.contains(&format!("agent-hook {phase} --agent \"Copilot CLI\"")));
+            assert!(ps.starts_with("& "));
+            assert!(ps.contains(&format!("agent-hook {phase} --agent \"Copilot CLI\"")));
+        }
     }
 
     #[test]
-    fn status_reports_partial_installs() {
+    fn adapters_preserve_third_party_settings_and_hooks_on_install_and_uninstall() {
         let t = TestRepo::with_initial_commit();
-        assert!(!status_in(&t.repo()).unwrap().partial);
-        install_in(&t.repo()).unwrap();
-        fs::remove_file(script_path(&t.repo())).unwrap();
-        let status = status_in(&t.repo()).unwrap();
+        let repo = t.repo();
+        let exe = fake_exe();
+
+        // Claude Code
+        fs::create_dir_all(t.path.join(".claude")).unwrap();
+        fs::write(
+            t.path.join(CLAUDE_SETTINGS_REL),
+            r#"{"permissions":{"allow":["Bash(npm test)"]},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"notify-send done"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"guard.sh"}]}]}}"#,
+        )
+        .unwrap();
+        CLAUDE_CODE_ADAPTER.install(&repo, &exe).unwrap();
+        let s = read_json(&t, CLAUDE_SETTINGS_REL);
+        assert_eq!(s["permissions"]["allow"][0], "Bash(npm test)");
+        assert_eq!(
+            s["hooks"]["PreToolUse"][0]["hooks"][0]["command"],
+            "guard.sh"
+        );
+        assert_eq!(s["hooks"]["Stop"].as_array().unwrap().len(), 2);
+
+        let after = CLAUDE_CODE_ADAPTER.uninstall(&repo).unwrap();
+        assert!(!after.installed && !after.partial);
+        let s = read_json(&t, CLAUDE_SETTINGS_REL);
+        assert_eq!(s["hooks"]["Stop"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            s["hooks"]["Stop"][0]["hooks"][0]["command"],
+            "notify-send done"
+        );
+        assert!(s["hooks"].get("UserPromptSubmit").is_none());
+        assert_eq!(s["permissions"]["allow"][0], "Bash(npm test)");
+
+        // Gemini CLI
+        fs::create_dir_all(t.path.join(".gemini")).unwrap();
+        fs::write(
+            t.path.join(GEMINI_SETTINGS_REL),
+            r#"{"theme":"dark","hooks":{"AfterAgent":[{"hooks":[{"type":"command","command":"echo custom"}]}]}}"#,
+        )
+        .unwrap();
+        GEMINI_CLI_ADAPTER.install(&repo, &exe).unwrap();
+        let s = read_json(&t, GEMINI_SETTINGS_REL);
+        assert_eq!(s["theme"], "dark");
+        assert_eq!(s["hooks"]["AfterAgent"].as_array().unwrap().len(), 2);
+        GEMINI_CLI_ADAPTER.uninstall(&repo).unwrap();
+        let s = read_json(&t, GEMINI_SETTINGS_REL);
+        assert_eq!(s["theme"], "dark");
+        assert_eq!(s["hooks"]["AfterAgent"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            s["hooks"]["AfterAgent"][0]["hooks"][0]["command"],
+            "echo custom"
+        );
+        assert!(s["hooks"].get("BeforeAgent").is_none());
+
+        // Cursor Agent
+        fs::create_dir_all(t.path.join(".cursor")).unwrap();
+        fs::write(
+            t.path.join(CURSOR_SETTINGS_REL),
+            r#"{"version":1,"hooks":{"stop":[{"command":"echo cursor-done"}]}}"#,
+        )
+        .unwrap();
+        CURSOR_AGENT_ADAPTER.install(&repo, &exe).unwrap();
+        let s = read_json(&t, CURSOR_SETTINGS_REL);
+        assert_eq!(s["hooks"]["stop"].as_array().unwrap().len(), 2);
+        CURSOR_AGENT_ADAPTER.uninstall(&repo).unwrap();
+        let s = read_json(&t, CURSOR_SETTINGS_REL);
+        assert_eq!(s["hooks"]["stop"].as_array().unwrap().len(), 1);
+        assert_eq!(s["hooks"]["stop"][0]["command"], "echo cursor-done");
+        assert!(s["hooks"].get("beforeSubmitPrompt").is_none());
+
+        // Copilot CLI
+        fs::create_dir_all(t.path.join(".github/hooks")).unwrap();
+        fs::write(
+            t.path.join(COPILOT_SETTINGS_REL),
+            r#"{"version":1,"hooks":{"sessionEnd":[{"type":"command","bash":"echo copilot-done"}]}}"#,
+        )
+        .unwrap();
+        COPILOT_CLI_ADAPTER.install(&repo, &exe).unwrap();
+        let s = read_json(&t, COPILOT_SETTINGS_REL);
+        assert_eq!(s["hooks"]["sessionEnd"].as_array().unwrap().len(), 2);
+        COPILOT_CLI_ADAPTER.uninstall(&repo).unwrap();
+        let s = read_json(&t, COPILOT_SETTINGS_REL);
+        assert_eq!(s["hooks"]["sessionEnd"].as_array().unwrap().len(), 1);
+        assert_eq!(s["hooks"]["sessionEnd"][0]["bash"], "echo copilot-done");
+        assert!(s["hooks"].get("userPromptSubmitted").is_none());
+    }
+
+    #[test]
+    fn hooks_installed_marker_stays_until_last_adapter_is_uninstalled() {
+        let t = TestRepo::with_initial_commit();
+        let repo = t.repo();
+        let exe = fake_exe();
+        let marker = hooks_installed_marker_path(&repo);
+
+        assert!(!marker.exists());
+        CLAUDE_CODE_ADAPTER.install(&repo, &exe).unwrap();
+        assert!(marker.is_file());
+
+        GEMINI_CLI_ADAPTER.install(&repo, &exe).unwrap();
+        assert!(marker.is_file());
+
+        CLAUDE_CODE_ADAPTER.uninstall(&repo).unwrap();
+        assert!(
+            marker.is_file(),
+            "marker must remain while Gemini CLI is still installed"
+        );
+
+        GEMINI_CLI_ADAPTER.uninstall(&repo).unwrap();
+        assert!(
+            !marker.exists(),
+            "marker must be removed once no adapter is installed"
+        );
+    }
+
+    #[test]
+    fn claude_adapter_migrates_and_cleans_legacy_shell_script_hooks() {
+        let t = TestRepo::with_initial_commit();
+        let repo = t.repo();
+        let exe = fake_exe();
+
+        // Simulate a legacy installation using agent-checkpoint.sh.
+        let legacy_script = script_path(&repo);
+        write_script(&legacy_script).unwrap();
+        fs::create_dir_all(t.path.join(".claude")).unwrap();
+        fs::write(
+            t.path.join(CLAUDE_SETTINGS_REL),
+            json!({
+                "hooks": {
+                    "UserPromptSubmit": [{
+                        "hooks": [{
+                            "type": "command",
+                            "command": "sh '/repo/.git/gitduda/agent-checkpoint.sh' before",
+                            "timeout": 30
+                        }]
+                    }],
+                    "Stop": [{
+                        "hooks": [{
+                            "type": "command",
+                            "command": "sh '/repo/.git/gitduda/agent-checkpoint.sh' after",
+                            "timeout": 30
+                        }]
+                    }]
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let legacy_status = status_in(&repo).unwrap();
+        assert!(legacy_status.installed);
+        assert!(!legacy_status.partial);
+
+        // Removing the script makes a legacy install partial.
+        fs::remove_file(&legacy_script).unwrap();
+        let partial_status = status_in(&repo).unwrap();
+        assert!(!partial_status.installed);
+        assert!(partial_status.partial);
+
+        // Re-installing replaces legacy entries with native agent-hook entries.
+        write_script(&legacy_script).unwrap();
+        let migrated = CLAUDE_CODE_ADAPTER.install(&repo, &exe).unwrap();
+        assert!(migrated.installed);
+        assert!(!migrated.partial);
+        assert!(!legacy_script.exists());
+        assert!(hooks_installed_marker_path(&repo).is_file());
+
+        let s = read_json(&t, CLAUDE_SETTINGS_REL);
+        for (event, phase) in CLAUDE_EVENTS {
+            let groups = s["hooks"][event].as_array().unwrap();
+            assert_eq!(groups.len(), 1);
+            let cmd = groups[0]["hooks"][0]["command"].as_str().unwrap();
+            assert!(!cmd.contains("agent-checkpoint.sh"));
+            assert!(cmd.contains(&format!("agent-hook {phase} --agent \"Claude Code\"")));
+        }
+    }
+
+    #[test]
+    fn install_refuses_to_overwrite_invalid_settings() {
+        let t = TestRepo::with_initial_commit();
+        let repo = t.repo();
+        let exe = fake_exe();
+
+        fs::create_dir_all(t.path.join(".claude")).unwrap();
+        fs::write(t.path.join(CLAUDE_SETTINGS_REL), "{ not json").unwrap();
+        let err = CLAUDE_CODE_ADAPTER
+            .install(&repo, &exe)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("not a valid JSON object"), "{err}");
+        assert_eq!(
+            fs::read_to_string(t.path.join(CLAUDE_SETTINGS_REL)).unwrap(),
+            "{ not json"
+        );
+    }
+
+    #[test]
+    fn status_reports_partial_when_only_one_event_is_present() {
+        let t = TestRepo::with_initial_commit();
+        let repo = t.repo();
+        let exe = fake_exe();
+
+        fs::create_dir_all(t.path.join(".cursor")).unwrap();
+        fs::write(
+            t.path.join(CURSOR_SETTINGS_REL),
+            json!({
+                "version": 1,
+                "hooks": {
+                    "beforeSubmitPrompt": [{
+                        "command": native_hook_command(&exe, "before", "Cursor Agent")
+                    }]
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let status = CURSOR_AGENT_ADAPTER.status(&repo).unwrap();
         assert!(!status.installed);
         assert!(status.partial);
     }
 
     #[test]
-    fn hook_checkpoints_each_turn_and_attributes_agent_commits() {
+    fn list_adapter_statuses_returns_all_four_in_order() {
         let t = TestRepo::with_initial_commit();
-        install_in(&t.repo()).unwrap();
-        let human_head = t.head_oid();
-
-        // Turn 1: agent edits and commits one file, leaves another uncommitted.
-        let out = run_hook(&t, "before", "sess-abc");
-        assert!(out.status.success());
-        assert!(
-            out.stdout.is_empty(),
-            "a UserPromptSubmit hook must print nothing"
-        );
-        fs::write(t.path.join("README.md"), "agent was here").unwrap();
-        let agent_commit = t.create_commit("agent: tweak", &[("agent.txt", "a")]);
-        fs::write(t.path.join("wip.txt"), "uncommitted").unwrap();
-        let out = run_hook(&t, "after", "sess-abc");
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        assert!(out.stdout.is_empty());
-
-        let repo = t.repo();
-        let checkpoints = list_checkpoints_in(&repo).unwrap();
-        assert_eq!(checkpoints.len(), 2, "{checkpoints:?}");
-        let after = &checkpoints[0];
-        assert_eq!(after.label, "After agent turn");
-        assert_eq!(after.session_id.as_deref(), Some("sess-abc"));
-        assert_eq!(after.branch.as_deref(), Some("main"));
-        assert_eq!(after.head_oid, Some(agent_commit.to_string()));
-        assert_eq!(checkpoints[1].label, "Before agent turn");
-        assert_eq!(checkpoints[1].head_oid, Some(human_head.to_string()));
-
-        // The agent's commit is attributed; the human's is not.
-        let attr = attribution_in(&repo, &agent_commit.to_string())
-            .unwrap()
-            .unwrap();
-        assert_eq!(attr.agent, "Claude Code");
-        assert_eq!(attr.session_id.as_deref(), Some("sess-abc"));
+        let statuses = list_adapter_statuses_in(&t.repo()).unwrap();
+        let ids: Vec<&str> = statuses.iter().map(|s| s.agent_id.as_str()).collect();
         assert_eq!(
-            attribution_in(&repo, &human_head.to_string()).unwrap(),
-            None
-        );
-
-        // The real index was never touched: wip.txt is still untracked.
-        let st = repo.status_file(Path::new("wip.txt")).unwrap();
-        assert!(st.contains(git2::Status::WT_NEW));
-
-        // A turn that changes nothing adds no checkpoints.
-        run_hook(&t, "before", "sess-abc");
-        run_hook(&t, "after", "sess-abc");
-        assert_eq!(list_checkpoints_in(&repo).unwrap().len(), 2);
-    }
-
-    #[test]
-    fn hook_checkpoints_keep_what_was_staged() {
-        use crate::commands::checkpoint::restore_checkpoint_in;
-        let t = TestRepo::with_initial_commit();
-        install_in(&t.repo()).unwrap();
-        // Partially staged: the staged version exists nowhere but the index.
-        t.create_file("README.md", "staged");
-        t.stage_file("README.md");
-        t.create_file("README.md", "worktree");
-        let index_before = fs::read(t.path.join(".git/index")).unwrap();
-
-        let out = run_hook(&t, "before", "sess-idx");
-        assert!(out.status.success());
-        assert_eq!(
-            fs::read(t.path.join(".git/index")).unwrap(),
-            index_before,
-            "the real index must be untouched"
-        );
-        let repo = t.repo();
-        assert_eq!(list_checkpoints_in(&repo).unwrap().len(), 1);
-
-        // The agent unstages without touching the working tree: only the
-        // staged state changed, and that alone is worth a checkpoint.
-        let head_tree = repo.head().unwrap().peel_to_tree().unwrap();
-        let mut index = repo.index().unwrap();
-        index.read_tree(&head_tree).unwrap();
-        index.write().unwrap();
-        run_hook(&t, "after", "sess-idx");
-        let checkpoints = list_checkpoints_in(&repo).unwrap();
-        assert_eq!(checkpoints.len(), 2, "{checkpoints:?}");
-        assert_eq!(checkpoints[0].files_changed, 1);
-
-        restore_checkpoint_in(&repo, &checkpoints[1].id).unwrap();
-        let mut index = repo.index().unwrap();
-        index.read(true).unwrap();
-        let entry = index.get_path(Path::new("README.md"), 0).unwrap();
-        let blob = repo.find_blob(entry.id).unwrap();
-        assert_eq!(blob.content(), b"staged");
-        assert_eq!(
-            fs::read_to_string(t.path.join("README.md")).unwrap(),
-            "worktree"
+            ids,
+            vec!["claude-code", "gemini-cli", "cursor-agent", "copilot-cli"]
         );
     }
 
     #[test]
-    fn hook_never_fails_outside_a_repository() {
-        let t = TestRepo::with_initial_commit();
-        install_in(&t.repo()).unwrap();
-        let script = script_path(&t.repo());
-        let dir = tempfile::TempDir::new().unwrap();
-        let out = Command::new("sh")
-            .arg(&script)
-            .arg("before")
-            .env("CLAUDE_PROJECT_DIR", dir.path())
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
-        assert!(out.status.success());
-        assert!(out.stdout.is_empty());
-    }
-
-    #[test]
-    fn shell_quote_handles_spaces_quotes_and_backslashes() {
-        assert_eq!(shell_quote(Path::new("/a b/c")), "'/a b/c'");
-        assert_eq!(shell_quote(Path::new("/it's")), r"'/it'\''s'");
-        assert_eq!(shell_quote(Path::new(r"C:\repo\x")), "'C:/repo/x'");
-    }
-
-    #[test]
-    fn attribution_serializes_camel_case() {
-        let json = serde_json::to_string(&AgentAttribution {
+    fn structs_serialize_camel_case() {
+        let attr_json = serde_json::to_string(&AgentAttribution {
             agent: "Claude Code".into(),
             session_id: Some("s".into()),
         })
         .unwrap();
-        assert!(json.contains("sessionId"));
-        let json = serde_json::to_string(&AgentHooksStatus {
+        assert!(attr_json.contains("sessionId"));
+
+        let legacy_json = serde_json::to_string(&AgentHooksStatus {
             installed: true,
             partial: false,
             settings_path: "a".into(),
             script_path: "b".into(),
         })
         .unwrap();
-        assert!(json.contains("settingsPath") && json.contains("scriptPath"));
+        assert!(legacy_json.contains("settingsPath") && legacy_json.contains("scriptPath"));
+
+        let adapter_json = serde_json::to_string(&AgentHookAdapterStatus {
+            agent_id: "claude-code".into(),
+            agent_name: "Claude Code".into(),
+            installed: true,
+            partial: false,
+            supports_auto_install: true,
+            settings_path: "a".into(),
+            snippet: "{}".into(),
+        })
+        .unwrap();
+        assert!(
+            adapter_json.contains("agentId")
+                && adapter_json.contains("agentName")
+                && adapter_json.contains("supportsAutoInstall")
+                && adapter_json.contains("settingsPath")
+        );
     }
 
     #[test]
@@ -816,8 +1506,8 @@ mod tests {
         assert!(!upgrade_script_if_known(&repo, &[&known]).unwrap());
         assert!(!script.exists());
 
-        install_in(&repo).unwrap();
-        // A previous release's script is replaced, staying executable.
+        // A previous release's script is replaced, staying executable on Unix.
+        write_script(&script).unwrap();
         fs::write(&script, legacy).unwrap();
         assert!(upgrade_script_if_known(&repo, &[&known]).unwrap());
         assert_eq!(fs::read_to_string(&script).unwrap(), SCRIPT);
