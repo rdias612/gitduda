@@ -29,6 +29,7 @@ import type { DiffWhitespaceMode, TerminalShell } from '../../types/api.types.ts
 import '../mcp/gn-mcp-write-settings.ts'
 import '../mcp/gn-mcp-clients.ts'
 import '../mcp/gn-mcp-external-servers.ts'
+import './gn-ai-prompts-panel.ts'
 import './gn-ai-routing-ledger.ts'
 import {
   getEffortPresetsForProvider,
@@ -1095,51 +1096,6 @@ export class GnSettingsDialog extends LitElement {
         flex-shrink: 0;
       }
 
-      .ai-prompt-card {
-        display: flex;
-        flex-direction: column;
-        gap: var(--spacing-sm);
-        padding: var(--spacing-md);
-        border: 1px solid var(--color-border);
-        border-radius: var(--radius-md);
-        background: var(--color-bg-secondary);
-      }
-
-      .ai-prompt-header {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: var(--spacing-sm);
-        flex-wrap: wrap;
-      }
-
-      .ai-prompt-counter {
-        font-size: var(--font-size-xs);
-        color: var(--color-text-secondary);
-        font-variant-numeric: tabular-nums;
-        white-space: nowrap;
-      }
-
-      .ai-prompt-card textarea {
-        width: 100%;
-        box-sizing: border-box;
-        font-family: inherit;
-        resize: vertical;
-        min-height: 96px;
-        background: var(--color-bg-primary);
-        color: var(--color-text-primary);
-        border: 1px solid var(--color-border);
-        border-radius: var(--radius-sm);
-      }
-
-      .ai-prompt-actions {
-        display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        gap: var(--spacing-sm);
-        flex-wrap: wrap;
-      }
-
       @media (forced-colors: active) {
         .ai-status-badge,
         .ai-provider-pill,
@@ -1220,14 +1176,6 @@ export class GnSettingsDialog extends LitElement {
         .ai-card-footer-actions {
           justify-content: flex-end;
         }
-
-        .ai-prompt-actions {
-          justify-content: stretch;
-        }
-
-        .ai-prompt-actions button {
-          flex: 1 1 auto;
-        }
       }
     `,
   ]
@@ -1286,16 +1234,12 @@ export class GnSettingsDialog extends LitElement {
   @state() private apiKeyInputs: Record<string, string> = {}
   @state() private modelInputs: Record<string, string> = {}
   @state() private copilotExecutableInput = ''
-  @state() private commitPromptInput = ''
-  @state() private defaultCommitPrompt = ''
-  @state() private commitPromptIsCustom = false
   @state() private probingAiProviders = false
   @state() private expandedProviderId: AiProviderType | null = null
   @state() private revealedApiKeys: Record<string, boolean> = {}
   @state() private customModelModes: Record<string, boolean> = {}
   private aiProvidersProbedOnce = false
   private activeProviderLoaded = false
-  private commitPromptLoaded = false
   private aiAccordionInitialized = false
 
   // MCP settings
@@ -1459,11 +1403,9 @@ export class GnSettingsDialog extends LitElement {
 
     try {
       const shouldFetchActive = !probe || !this.activeProviderLoaded
-      const shouldFetchCommitPrompt = !this.commitPromptLoaded
-      const [providersResult, activeResult, commitPromptResult] = await Promise.all([
+      const [providersResult, activeResult] = await Promise.all([
         aiService.getAiProviders({ probe }),
         shouldFetchActive ? aiService.getActiveAiProvider() : Promise.resolve(null),
-        shouldFetchCommitPrompt ? aiService.getAiCommitPrompt() : Promise.resolve(null),
       ])
 
       // A later load was started while this one was in flight — a second security
@@ -1497,13 +1439,6 @@ export class GnSettingsDialog extends LitElement {
       if (!this.aiAccordionInitialized && this.expandedProviderId === null && this.aiProviders.length > 0) {
         this.expandedProviderId = this.activeProvider ?? this.aiProviders[0]?.providerType ?? null
         this.aiAccordionInitialized = true
-      }
-
-      if (commitPromptResult?.success && commitPromptResult.data) {
-        this.commitPromptInput = commitPromptResult.data.prompt
-        this.defaultCommitPrompt = commitPromptResult.data.defaultPrompt
-        this.commitPromptIsCustom = commitPromptResult.data.isCustom
-        this.commitPromptLoaded = true
       }
     } finally {
       if (probe && token === this.aiProvidersLoadToken) {
@@ -1615,37 +1550,6 @@ export class GnSettingsDialog extends LitElement {
       window.dispatchEvent(new CustomEvent('ai-settings-changed'))
     } else {
       this.aiError = result.error?.message ?? msg('Failed to save executable path')
-    }
-  }
-
-  private async handleSaveCommitPrompt(): Promise<void> {
-    this.aiError = null
-    const trimmed = this.commitPromptInput.trim()
-    const isDefault = !trimmed || trimmed === this.defaultCommitPrompt.trim()
-    const result = await aiService.setAiCommitPrompt(isDefault ? null : trimmed)
-    if (result.success) {
-      if (isDefault) {
-        this.commitPromptInput = this.defaultCommitPrompt
-        this.commitPromptIsCustom = false
-      } else {
-        this.commitPromptInput = trimmed
-        this.commitPromptIsCustom = true
-      }
-      window.dispatchEvent(new CustomEvent('ai-settings-changed'))
-    } else {
-      this.aiError = result.error?.message ?? msg('Failed to save commit message prompt')
-    }
-  }
-
-  private async handleResetCommitPrompt(): Promise<void> {
-    this.aiError = null
-    const result = await aiService.setAiCommitPrompt(null)
-    if (result.success) {
-      this.commitPromptInput = this.defaultCommitPrompt
-      this.commitPromptIsCustom = false
-      window.dispatchEvent(new CustomEvent('ai-settings-changed'))
-    } else {
-      this.aiError = result.error?.message ?? msg('Failed to reset commit message prompt')
     }
   }
 
@@ -2891,33 +2795,6 @@ export class GnSettingsDialog extends LitElement {
     `
   }
 
-  private renderCommitPromptCard(): TemplateResult {
-    return html`
-      <div class="ai-prompt-card" id="ai-commit-prompt-card">
-        <div class="ai-prompt-header">
-          <div class="setting-label">
-            <span class="setting-name">${msg('Commit Message Prompt')}</span>
-            <span class="setting-description">${msg('Instructions sent to the AI when generating commit messages. Edit to customize format, detail level, or style.')}</span>
-          </div>
-          <span class="ai-prompt-counter">${msg(str`${this.commitPromptInput.length} chars`)}</span>
-        </div>
-        <textarea
-          id="ai-commit-prompt-input"
-          rows="7"
-          aria-label=${msg('Commit Message Prompt')}
-          .value=${this.commitPromptInput}
-          @input=${(e: Event) => {
-            this.commitPromptInput = (e.target as HTMLTextAreaElement).value
-          }}
-        ></textarea>
-        <div class="ai-prompt-actions">
-          <button id="ai-commit-prompt-reset" type="button" @click=${this.handleResetCommitPrompt} ?disabled=${!this.commitPromptIsCustom && this.commitPromptInput.trim() === this.defaultCommitPrompt.trim()}>${msg('Reset to Default')}</button>
-          <button id="ai-commit-prompt-save" type="button" @click=${this.handleSaveCommitPrompt}>${msg('Save')}</button>
-        </div>
-      </div>
-    `
-  }
-
   private renderProviderGlyph(providerType: AiProviderType): TemplateResult {
     let pathContent: TemplateResult
     switch (providerType) {
@@ -3918,7 +3795,7 @@ export class GnSettingsDialog extends LitElement {
           )}
           ${this.renderSection('ai-providers', html`${this.renderAiHeaderCard()} ${this.renderProvidersSubpanel()}`)}
           ${this.renderSection('ai-routing', html`<gn-ai-routing-ledger .viewMode=${'routing'} .providers=${this.aiProviders} .activeProvider=${this.activeProvider} .managedByParent=${true}></gn-ai-routing-ledger>`)}
-          ${this.renderSection('ai-prompts', html`${this.renderCommitPromptCard()}`)}
+          ${this.renderSection('ai-prompts', html`<gn-ai-prompts-panel .active=${this.activeSection === 'ai-prompts'}></gn-ai-prompts-panel>`)}
           ${this.renderSection('ai-logs', html`<gn-ai-routing-ledger .viewMode=${'ledger'} .providers=${this.aiProviders} .activeProvider=${this.activeProvider} .managedByParent=${true}></gn-ai-routing-ledger>`)}
           ${this.renderSection(
             'mcp-server',

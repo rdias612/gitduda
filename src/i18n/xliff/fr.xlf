@@ -1599,22 +1599,6 @@
   <source>Default (Copilot CLI)</source>
   <target>Par défaut (Copilot CLI)</target>
 </trans-unit>
-<trans-unit id="sc0fb83f170efd19e">
-  <source>Failed to save commit message prompt</source>
-  <target>Échec de l’enregistrement du prompt de message de commit</target>
-</trans-unit>
-<trans-unit id="sbc1134a69fb68e8a">
-  <source>Failed to reset commit message prompt</source>
-  <target>Échec de la réinitialisation du prompt de message de commit</target>
-</trans-unit>
-<trans-unit id="s06793113911675d7">
-  <source>Commit Message Prompt</source>
-  <target>Prompt du message de commit</target>
-</trans-unit>
-<trans-unit id="s211c780dbd157945">
-  <source>Instructions sent to the AI when generating commit messages. Edit to customize format, detail level, or style.</source>
-  <target>Instructions envoyées à l’IA lors de la génération des messages de commit. Modifiez-les pour personnaliser le format, le niveau de détail ou le style.</target>
-</trans-unit>
 <trans-unit id="sf786171004dde79c">
   <source>Reset to Default</source>
   <target>Rétablir par défaut</target>
@@ -2769,8 +2753,8 @@ La suppression de cette clé effacera automatiquement ces références de clé S
   <target>Fournisseur d’IA par défaut</target>
 </trans-unit>
 <trans-unit id="s0a390ee78ea18ef8">
-  <source><x id="0" equiv-text="${this.commitPromptInput.length}"/> chars</source>
-  <target><x id="0" equiv-text="${this.commitPromptInput.length}"/> caractères</target>
+  <source><x id="0" equiv-text="${draft.length}"/> chars</source>
+  <target><x id="0" equiv-text="${draft.length}"/> caractères</target>
 </trans-unit>
 <trans-unit id="sa749756e20a9b1af">
   <source>Blocked (Allowlist)</source>
@@ -5312,6 +5296,250 @@ Les index seront reconstruits à la demande lors de votre prochaine recherche ou
 <trans-unit id="s4f1ad6b48a5df506">
   <source>Logs</source>
   <target>Journaux</target>
+</trans-unit>
+<trans-unit id="sb40eab99cfaa6170">
+  <source>Failed to load AI prompts</source>
+  <target>Échec du chargement des prompts IA</target>
+</trans-unit>
+<trans-unit id="s27925473381a53c2">
+  <source>Commits &amp; Staging</source>
+  <target>Commits et indexation</target>
+</trans-unit>
+<trans-unit id="sc6089a782e2f1078">
+  <source>Review, PR &amp; Release</source>
+  <target>Revue, PR et publication</target>
+</trans-unit>
+<trans-unit id="se380b7bc77ade771">
+  <source>Conflicts, Diagnostics &amp; Explain</source>
+  <target>Conflits, diagnostic et explication</target>
+</trans-unit>
+<trans-unit id="s3e178098bb55daf3">
+  <source>Commit message</source>
+  <target>Message de commit</target>
+</trans-unit>
+<trans-unit id="s13199c61e3b67245">
+  <source>Stash message</source>
+  <target>Message de stash</target>
+</trans-unit>
+<trans-unit id="sf1f4f9fdc25fc19c">
+  <source>Branch name</source>
+  <target>Nom de branche</target>
+</trans-unit>
+<trans-unit id="sb6aad197aef3ab0c">
+  <source>Commit split</source>
+  <target>Découpage de commit</target>
+</trans-unit>
+<trans-unit id="s11cf1da83384743e">
+  <source>Commit composer</source>
+  <target>Compositeur de commits</target>
+</trans-unit>
+<trans-unit id="sdcfb2510f37e8f31">
+  <source>Hunk split</source>
+  <target>Découpage de hunks</target>
+</trans-unit>
+<trans-unit id="sbceb1b60ea051322">
+  <source>Fixup target</source>
+  <target>Cible de fixup</target>
+</trans-unit>
+<trans-unit id="sb4a59ef06d0f3f10">
+  <source>Pre-commit check</source>
+  <target>Vérification pré-commit</target>
+</trans-unit>
+<trans-unit id="s1a0d07f06580219a">
+  <source>Branch / PR review</source>
+  <target>Revue de branche / PR</target>
+</trans-unit>
+<trans-unit id="s3aed6c2060a2559a">
+  <source>Review comment patch</source>
+  <target>Correctif pour commentaire de revue</target>
+</trans-unit>
+<trans-unit id="s3f3762cb1cbea609">
+  <source>PR description</source>
+  <target>Description de PR</target>
+</trans-unit>
+<trans-unit id="s6c3daaac4eed12f9">
+  <source>Changelog</source>
+  <target>Journal des modifications</target>
+</trans-unit>
+<trans-unit id="scf925e7d5e684577">
+  <source>Conflict resolution</source>
+  <target>Résolution de conflit</target>
+</trans-unit>
+<trans-unit id="s48d2df71a8bf6698">
+  <source>Conflict explanation</source>
+  <target>Explication de conflit</target>
+</trans-unit>
+<trans-unit id="se236560c9414cf4a">
+  <source>CI failure diagnosis</source>
+  <target>Diagnostic d'échec CI</target>
+</trans-unit>
+<trans-unit id="sa1163c1063e0d809">
+  <source>Reflog match</source>
+  <target>Correspondance reflog</target>
+</trans-unit>
+<trans-unit id="sb7bb4f850e166c5d">
+  <source>Explain git target</source>
+  <target>Expliquer une cible Git</target>
+</trans-unit>
+<trans-unit id="s2a0e034778516c4d">
+  <source>MCP explain commit</source>
+  <target>Explication de commit MCP</target>
+</trans-unit>
+<trans-unit id="s9ed175dfcb4c5502">
+  <source>Instructions for generating commit messages from staged diffs.</source>
+  <target>Instructions pour générer des messages de commit à partir des diffs indexés.</target>
+</trans-unit>
+<trans-unit id="sadee5d794eb1c17b">
+  <source>Instructions for summarizing working tree changes into a stash label.</source>
+  <target>Instructions pour résumer les modifications de l'arbre de travail en un libellé de stash.</target>
+</trans-unit>
+<trans-unit id="s3aae206eaf7cb4a6">
+  <source>Guidelines for suggesting conventional branch names from changes.</source>
+  <target>Recommandations pour suggérer des noms de branche conventionnels à partir des modifications.</target>
+</trans-unit>
+<trans-unit id="s0896d7112c51650e">
+  <source>Criteria for detecting tangled staged diffs that should be split.</source>
+  <target>Critères pour détecter les diffs indexés mêlés qui devraient être découpés.</target>
+</trans-unit>
+<trans-unit id="sd4aeeca136dbbd61">
+  <source>Guidance for regrouping changes into an ordered series of commits.</source>
+  <target>Recommandations pour regrouper les modifications en une série ordonnée de commits.</target>
+</trans-unit>
+<trans-unit id="s8ee03b7333bcaccc">
+  <source>Rules for clustering diff hunks into atomic commits.</source>
+  <target>Règles pour regrouper les hunks de diff en commits atomiques.</target>
+</trans-unit>
+<trans-unit id="s81d9a7f36fe573f1">
+  <source>Instructions for matching uncommitted changes to a fixup commit.</source>
+  <target>Instructions pour associer des modifications non commitées à un commit de fixup.</target>
+</trans-unit>
+<trans-unit id="s4bcd412c7098ff35">
+  <source>Checks performed on staged diffs before committing.</source>
+  <target>Vérifications effectuées sur les diffs indexés avant de commiter.</target>
+</trans-unit>
+<trans-unit id="s65ba7e5ecae1830d">
+  <source>Code review focus for branch and working tree diffs.</source>
+  <target>Points d'attention de la revue de code pour les diffs de branche et d'arbre de travail.</target>
+</trans-unit>
+<trans-unit id="s4974225282ea4d31">
+  <source>Guidelines for turning review comments into suggested patches.</source>
+  <target>Recommandations pour transformer les commentaires de revue en correctifs suggérés.</target>
+</trans-unit>
+<trans-unit id="s6ff426520792ce81">
+  <source>Structure and tone rules for generating PR titles and bodies.</source>
+  <target>Règles de structure et de ton pour générer les titres et descriptions de PR.</target>
+</trans-unit>
+<trans-unit id="s82ae2d72b6b0ffe2">
+  <source>Formatting and tone rules for generating Markdown release notes.</source>
+  <target>Règles de mise en forme et de ton pour générer des notes de version en Markdown.</target>
+</trans-unit>
+<trans-unit id="sf1d77ef0ec65a55b">
+  <source>Guidance for merging conflicting ours/theirs code sections.</source>
+  <target>Recommandations pour fusionner les sections de code en conflit entre notre version et la leur.</target>
+</trans-unit>
+<trans-unit id="s6422deede19e2393">
+  <source>Style rules for explaining why a merge conflict occurred.</source>
+  <target>Règles de style pour expliquer la cause d'un conflit de fusion.</target>
+</trans-unit>
+<trans-unit id="s9543ef7bb06590a7">
+  <source>Instructions for diagnosing failing CI checks and suggesting fixes.</source>
+  <target>Instructions pour diagnostiquer les échecs de vérifications CI et proposer des correctifs.</target>
+</trans-unit>
+<trans-unit id="se3292317413742cb">
+  <source>Rules for mapping natural language recovery queries to reflog entries.</source>
+  <target>Règles pour associer les requêtes de récupération en langage naturel aux entrées du reflog.</target>
+</trans-unit>
+<trans-unit id="s5252ed5ae1c47618">
+  <source>Guidance for explaining commits, branches, stashes, and diffs (JSON and streaming Markdown).</source>
+  <target>Recommandations pour expliquer les commits, branches, stashes et diffs (JSON et Markdown en streaming).</target>
+</trans-unit>
+<trans-unit id="s1ff5249928f5ea33">
+  <source>Instructions used by the built-in MCP commit explanation tool.</source>
+  <target>Instructions utilisées par l'outil intégré d'explication de commit MCP.</target>
+</trans-unit>
+<trans-unit id="s7585473ffc4f63d4">
+  <source>Failed to save prompt</source>
+  <target>Échec de l'enregistrement du prompt</target>
+</trans-unit>
+<trans-unit id="s844a76d1843ceb3c">
+  <source>Reset to default</source>
+  <target>Réinitialiser par défaut</target>
+</trans-unit>
+<trans-unit id="sba5e594158560248">
+  <source>Failed to reset prompt</source>
+  <target>Échec de la réinitialisation du prompt</target>
+</trans-unit>
+<trans-unit id="s77bc03367bff6595">
+  <source>All prompts reset to defaults.</source>
+  <target>Tous les prompts ont été réinitialisés aux valeurs par défaut.</target>
+</trans-unit>
+<trans-unit id="s0453e5091a25ca41">
+  <source>Failed to reset prompts</source>
+  <target>Échec de la réinitialisation des prompts</target>
+</trans-unit>
+<trans-unit id="s0c46c1e699a6e659">
+  <source>Unsaved</source>
+  <target>Non enregistré</target>
+</trans-unit>
+<trans-unit id="sfb505bddfce265fc">
+  <source>Structured output format is enforced automatically by Gitduda.</source>
+  <target>Le format de sortie structuré est appliqué automatiquement par Gitduda.</target>
+</trans-unit>
+<trans-unit id="s974702425a1f7e97">
+  <source>View protected output contract</source>
+  <target>Afficher le contrat de sortie protégé</target>
+</trans-unit>
+<trans-unit id="s933414dccd5e2e52">
+  <source>Resetting...</source>
+  <target>Réinitialisation...</target>
+</trans-unit>
+<trans-unit id="s7bc8c659e3dec3fc">
+  <source>Prompt Templates</source>
+  <target>Modèles de prompt</target>
+</trans-unit>
+<trans-unit id="sc3084d5fd02fb613">
+  <source>1 custom prompt</source>
+  <target>1 prompt personnalisé</target>
+</trans-unit>
+<trans-unit id="s1956b510eb74559f">
+  <source><x id="0" equiv-text="${customCount}"/> custom prompts</source>
+  <target><x id="0" equiv-text="${customCount}"/> prompts personnalisés</target>
+</trans-unit>
+<trans-unit id="s8294591ca9b94873">
+  <source>Customize the system instructions used across Gitduda AI features. Protected output formats are appended automatically.</source>
+  <target>Personnalisez les instructions système utilisées dans les fonctionnalités IA de Gitduda. Les formats de sortie protégés sont ajoutés automatiquement.</target>
+</trans-unit>
+<trans-unit id="se52ca130cec24ee8">
+  <source>Confirm reset</source>
+  <target>Confirmer la réinitialisation</target>
+</trans-unit>
+<trans-unit id="s60d49bfe5a24a973">
+  <source>Reset all</source>
+  <target>Tout réinitialiser</target>
+</trans-unit>
+<trans-unit id="s9673cd87b7668cce">
+  <source>Search prompts</source>
+  <target>Rechercher des prompts</target>
+</trans-unit>
+<trans-unit id="sfd032280af001748">
+  <source>Search prompts by name, description, key, or category...</source>
+  <target>Rechercher des prompts par nom, description, clé ou catégorie...</target>
+</trans-unit>
+<trans-unit id="s4b170a0ed99a2e6e">
+  <source>Loading prompts...</source>
+  <target>Chargement des prompts...</target>
+</trans-unit>
+<trans-unit id="se45deced51214f7c">
+  <source>No prompts found for '<x id="0" equiv-text="${this.searchQuery.trim()}"/>'</source>
+  <target>Aucun prompt trouvé pour « <x id="0" equiv-text="${this.searchQuery.trim()}"/> »</target>
+</trans-unit>
+<trans-unit id="scc31991434765c40">
+  <source>No prompts available.</source>
+  <target>Aucun prompt disponible.</target>
+</trans-unit>
+<trans-unit id="s22759aae8f547d20">
+  <source>Clear filter</source>
+  <target>Effacer le filtre</target>
 </trans-unit>
 </body>
 </file>

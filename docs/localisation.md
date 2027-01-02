@@ -16,6 +16,7 @@ call site is here, and nothing else in `src/` has one.
 
 - `src/app-shell.ts` — repository view tabs and headings, the Settings and About modal titles, the update confirmation dialog, and the terminal panel resize handle's accessible labels.
 - `src/components/dialogs/gn-about-dialog.ts` — application description, version label, and update check status and action.
+- `src/components/dialogs/gn-ai-prompts-panel.ts` — the configurable AI prompts panel: category headings, all 18 prompt labels and descriptions, search and filter states, protected output contract notice, draft/custom badges, feedback messages, and individual/global reset controls.
 - `src/components/dialogs/gn-checkout-dirty-dialog.ts` — uncommitted changes decision prompt, remember-choice checkbox, and action buttons when switching branches.
 - `src/components/dialogs/gn-checkpoints-dialog.ts` — the checkpoints dialog: title and intro, the Claude Code automatic-checkpoint switch, the name field, the checkpoint list with ages and file counts, file-status tooltips, restore and delete confirmations, empty and loading states, and toast messages.
 - `src/components/dialogs/gn-create-branch-dialog.ts` — the create-branch form: title, field labels, the AI name-suggestion button and its hint, validation and failure messages, and the action buttons.
