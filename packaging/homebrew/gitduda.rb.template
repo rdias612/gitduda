@@ -27,4 +27,13 @@ cask "gitduda" do
     "~/Library/Saved Application State/io.github.rdias612.gitduda.savedState",
     "~/Library/WebKit/io.github.rdias612.gitduda",
   ]
+
+  caveats <<~EOS
+    If this release is not Apple-notarized and macOS Gatekeeper blocks the first launch,
+    reinstall with:
+      brew install --cask --no-quarantine rdias612/gitduda/gitduda
+
+    Or remove the quarantine attribute from the installed app:
+      xattr -cr /Applications/Gitduda.app
+  EOS
 end
