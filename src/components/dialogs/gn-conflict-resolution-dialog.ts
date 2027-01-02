@@ -960,7 +960,7 @@ export class GnConflictResolutionDialog extends LitElement {
   }
 
   private handleOpenAiSettings(): void {
-    dialogStore.getState().open('settings', { focusSection: 'ai-features' })
+    dialogStore.getState().open('settings', { focusSection: 'ai-providers' })
   }
 
   private handleStopAiBatch(): void {

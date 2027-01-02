@@ -66,7 +66,7 @@ import type { GnProfileManagerDialog } from './components/dialogs/gn-profile-man
 import type { GnRebaseConfirmDialog, RebaseConfirmOptions } from './components/dialogs/gn-rebase-confirm-dialog.ts'
 import type { GnRepositoryHealthDialog } from './components/dialogs/gn-repository-health-dialog.ts'
 import type { SearchDialogMode } from './components/dialogs/gn-search-dialog.ts'
-import type { SettingsSection } from './components/dialogs/gn-settings-dialog.ts'
+import type { SettingsFocusSection } from './components/dialogs/gn-settings-dialog.ts'
 import type { ImportToProfilesDetail } from './components/dialogs/gn-system-accounts-dialog.ts'
 import { type CommitSelectedEvent, type GnGraphCanvas, type HistoryScope, type RefreshSource } from './components/graph/gn-graph-canvas.ts'
 import type { SearchFilter } from './components/toolbar/gn-search-bar.ts'
@@ -4395,7 +4395,7 @@ export class AppShell extends LitElement {
   }
 
   private handleOpenSettings = (e?: Event): void => {
-    const section = (e as CustomEvent<{ section?: SettingsSection }> | undefined)?.detail?.section
+    const section = (e as CustomEvent<{ section?: SettingsFocusSection }> | undefined)?.detail?.section
     dialogs.open('settings', section ? { focusSection: section } : undefined)
   }
 

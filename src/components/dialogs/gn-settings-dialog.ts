@@ -64,20 +64,20 @@ const settingsSectionTitles = {
   'agent-guardrails': () => msg('Agent Guardrails'),
   security: () => msg('Security'),
   behavior: () => msg('Behavior'),
-  'ai-features': () => msg('AI Features'),
+  'ai-providers': () => msg('AI Providers'),
+  'ai-routing': () => msg('Routing & Tasks'),
+  'ai-prompts': () => msg('Prompts'),
+  'ai-logs': () => msg('Logs'),
   'mcp-server': () => msg('MCP Server'),
 }
 
 export type SettingsSection = keyof typeof settingsSectionTitles
+export type SettingsFocusSection = SettingsSection | 'ai-features'
 const settingsSections = Object.keys(settingsSectionTitles) as SettingsSection[]
+const aiSettingsSections = new Set<SettingsSection>(['ai-providers', 'ai-routing', 'ai-prompts', 'ai-logs'])
 
-type AiSubTab = 'providers' | 'routing' | 'prompt'
-const aiSubTabs: readonly AiSubTab[] = ['providers', 'routing', 'prompt']
-
-const aiSubTabLabels: Record<AiSubTab, () => string> = {
-  providers: () => msg('Providers'),
-  routing: () => msg('Routing & Tasks'),
-  prompt: () => msg('Prompt & Logs'),
+function normalizeSettingsSection(section: SettingsFocusSection): SettingsSection {
+  return section === 'ai-features' ? 'ai-providers' : section
 }
 
 /**
@@ -233,6 +233,27 @@ export class GnSettingsDialog extends LitElement {
         border-inline-start-color: var(--color-primary);
         background: var(--color-bg-selected);
         font-weight: var(--font-weight-semibold);
+      }
+
+      .settings-nav-group-label {
+        padding: 10px clamp(6px, 1.2vw, 12px) 2px;
+        font-size: var(--font-size-xs);
+        font-weight: var(--font-weight-semibold);
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--color-text-muted);
+        user-select: none;
+      }
+
+      .settings-tab-nested {
+        padding-inline-start: clamp(14px, 2vw, 22px);
+        margin-inline-start: 4px;
+        border-inline-start: 2px solid var(--color-border);
+      }
+
+      .settings-tab-nested[aria-selected='true'] {
+        border-inline-start-width: 3px;
+        border-inline-start-color: var(--color-primary);
       }
 
       @media (forced-colors: active) {
@@ -656,57 +677,6 @@ export class GnSettingsDialog extends LitElement {
         border-radius: var(--radius-full);
         background: currentColor;
         flex-shrink: 0;
-      }
-
-      .ai-subtabs {
-        display: inline-flex;
-        align-items: stretch;
-        gap: var(--spacing-xs);
-        padding: var(--spacing-xs);
-        border: 1px solid var(--color-border);
-        border-radius: var(--radius-md);
-        background: var(--color-bg-tertiary);
-        align-self: flex-start;
-        max-width: 100%;
-        overflow-x: auto;
-      }
-
-      .ai-subtab {
-        padding: 6px 12px;
-        border: 1px solid transparent;
-        border-radius: var(--radius-sm);
-        background: transparent;
-        color: var(--color-text-secondary);
-        font-size: var(--font-size-sm);
-        font-weight: var(--font-weight-medium);
-        white-space: nowrap;
-        transition:
-          background var(--transition-fast),
-          color var(--transition-fast),
-          border-color var(--transition-fast);
-      }
-
-      .ai-subtab:hover {
-        background: var(--color-bg-hover);
-        color: var(--color-text-primary);
-      }
-
-      .ai-subtab[aria-selected='true'] {
-        background: var(--color-bg-primary);
-        color: var(--color-text-primary);
-        border-color: var(--color-border);
-        font-weight: var(--font-weight-semibold);
-        box-shadow: var(--shadow-sm);
-      }
-
-      .ai-subpanel {
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-      }
-
-      .ai-subpanel[hidden] {
-        display: none;
       }
 
       .ai-provider-groups {
@@ -1177,12 +1147,6 @@ export class GnSettingsDialog extends LitElement {
           border-color: CanvasText;
         }
 
-        .ai-subtab[aria-selected='true'] {
-          border-color: Highlight;
-          background: Highlight;
-          color: HighlightText;
-        }
-
         .ai-provider-card[data-open='true'] {
           outline: 1px solid Highlight;
         }
@@ -1230,17 +1194,6 @@ export class GnSettingsDialog extends LitElement {
         .ai-header-controls select {
           flex: 1 1 auto;
           min-width: 0;
-        }
-
-        .ai-subtabs {
-          display: flex;
-          width: 100%;
-        }
-
-        .ai-subtab {
-          flex: 1 1 0;
-          text-align: center;
-          padding: 6px var(--spacing-sm);
         }
 
         .ai-group-hint {
@@ -1337,7 +1290,6 @@ export class GnSettingsDialog extends LitElement {
   @state() private defaultCommitPrompt = ''
   @state() private commitPromptIsCustom = false
   @state() private probingAiProviders = false
-  @state() private aiSubTab: AiSubTab = 'providers'
   @state() private expandedProviderId: AiProviderType | null = null
   @state() private revealedApiKeys: Record<string, boolean> = {}
   @state() private customModelModes: Record<string, boolean> = {}
@@ -1367,7 +1319,7 @@ export class GnSettingsDialog extends LitElement {
    */
   @state() private mcpAllowedOrigins: string[] = []
 
-  @property({ type: String }) focusSection: SettingsSection | null = null
+  @property({ type: String }) focusSection: SettingsFocusSection | null = null
 
   // External tools settings
   @state() private availableEditors: EditorInfo[] = []
@@ -1404,8 +1356,9 @@ export class GnSettingsDialog extends LitElement {
   connectedCallback(): void {
     super.connectedCallback()
     if (this.focusSection) {
-      this.activeSection = this.focusSection
-      this.pendingEditorFocus = this.focusSection === 'external-tools'
+      const normalized = normalizeSettingsSection(this.focusSection)
+      this.activeSection = normalized
+      this.pendingEditorFocus = normalized === 'external-tools'
     }
     this.loadSettings()
     // The graph colour scheme can change underneath an open dialog when the OS
@@ -1420,7 +1373,11 @@ export class GnSettingsDialog extends LitElement {
       this.showMinimap = state.showMinimap
       this.recentBranchCount = clampRecentBranchCount(state.recentBranchCount)
     })
-    void this.loadAiProviders({ probe: false })
+    const shouldProbe = this.shouldProbeAiProviders(this.activeSection)
+    if (shouldProbe) {
+      this.aiProvidersProbedOnce = true
+    }
+    void this.loadAiProviders({ probe: shouldProbe })
     this.loadExternalToolsConfig()
     this.loadMcpStatus()
     void this.loadSearchIndexStorage()
@@ -1434,9 +1391,11 @@ export class GnSettingsDialog extends LitElement {
 
   protected willUpdate(changedProperties: PropertyValues): void {
     if (changedProperties.has('focusSection')) {
-      this.pendingEditorFocus = this.focusSection === 'external-tools'
-      if (this.focusSection) {
-        this.activeSection = this.focusSection
+      const normalized = this.focusSection ? normalizeSettingsSection(this.focusSection) : null
+      this.pendingEditorFocus = normalized === 'external-tools'
+      if (normalized) {
+        this.activeSection = normalized
+        this.maybeProbeAiProviders(normalized)
       }
     }
   }
@@ -2787,13 +2746,21 @@ export class GnSettingsDialog extends LitElement {
     `
   }
 
-  private selectSection(section: SettingsSection): void {
-    this.pendingEditorFocus = false
-    this.activeSection = section
-    if (section === 'ai-features' && !this.aiProvidersProbedOnce) {
+  private shouldProbeAiProviders(section: SettingsSection): boolean {
+    return section === 'ai-providers' || section === 'ai-routing'
+  }
+
+  private maybeProbeAiProviders(section: SettingsSection): void {
+    if (this.shouldProbeAiProviders(section) && !this.aiProvidersProbedOnce) {
       this.aiProvidersProbedOnce = true
       void this.loadAiProviders({ probe: true })
     }
+  }
+
+  private selectSection(section: SettingsSection): void {
+    this.pendingEditorFocus = false
+    this.activeSection = section
+    this.maybeProbeAiProviders(section)
     if (section === 'security') {
       void this.loadSearchIndexStorage()
     }
@@ -2835,34 +2802,6 @@ export class GnSettingsDialog extends LitElement {
         ${content}
       </section>
     `
-  }
-
-  private handleAiSubTabKeyDown(event: KeyboardEvent): void {
-    const current = aiSubTabs.indexOf(this.aiSubTab)
-    const last = aiSubTabs.length - 1
-    let next: number
-
-    switch (event.key) {
-      case 'ArrowLeft':
-        next = current === 0 ? last : current - 1
-        break
-      case 'ArrowRight':
-        next = current === last ? 0 : current + 1
-        break
-      case 'Home':
-        next = 0
-        break
-      case 'End':
-        next = last
-        break
-      default:
-        return
-    }
-
-    event.preventDefault()
-    const subTab = aiSubTabs[next]
-    this.aiSubTab = subTab
-    this.renderRoot.querySelector<HTMLButtonElement>(`#ai-subtab-${subTab}`)?.focus()
   }
 
   private renderAiHeaderCard(): TemplateResult {
@@ -2949,31 +2888,6 @@ export class GnSettingsDialog extends LitElement {
             `
           : nothing
       }
-    `
-  }
-
-  private renderAiSubTabs(): TemplateResult {
-    return html`
-      <div class="ai-subtabs" role="tablist" aria-label=${msg('AI Features sections')} @keydown=${this.handleAiSubTabKeyDown}>
-        ${aiSubTabs.map(
-          subTab => html`
-            <button
-              class="ai-subtab"
-              type="button"
-              role="tab"
-              id=${`ai-subtab-${subTab}`}
-              aria-controls=${`ai-subpanel-${subTab}`}
-              aria-selected=${this.aiSubTab === subTab ? 'true' : 'false'}
-              tabindex=${this.aiSubTab === subTab ? 0 : -1}
-              @click=${() => {
-                this.aiSubTab = subTab
-              }}
-            >
-              ${aiSubTabLabels[subTab]()}
-            </button>
-          `,
-        )}
-      </div>
     `
   }
 
@@ -3533,8 +3447,9 @@ export class GnSettingsDialog extends LitElement {
         <div class="settings-sidebar" role="tablist" aria-label=${msg('Settings')} aria-orientation="vertical" @keydown=${this.handleSectionKeyDown}>
           ${settingsSections.map(
             section => html`
+              ${section === 'ai-providers' ? html`<div class="settings-nav-group-label" aria-hidden="true">${msg('AI')}</div>` : nothing}
               <button
-                class="settings-tab"
+                class="settings-tab ${aiSettingsSections.has(section) ? 'settings-tab-nested' : ''}"
                 type="button"
                 role="tab"
                 id=${`${section}-tab`}
@@ -4001,23 +3916,10 @@ export class GnSettingsDialog extends LitElement {
               ${this.renderToggleRow(msg('Native Notifications'), msg('Show system notifications for background events'), this.showNativeNotifications, 'showNativeNotifications')}
             `,
           )}
-          ${this.renderSection(
-            'ai-features',
-            html`
-              ${this.renderAiHeaderCard()} ${this.renderAiSubTabs()}
-
-              <div class="ai-subpanel" id="ai-subpanel-providers" role="tabpanel" aria-labelledby="ai-subtab-providers" ?hidden=${this.aiSubTab !== 'providers'}>${this.renderProvidersSubpanel()}</div>
-
-              <div class="ai-subpanel" id="ai-subpanel-routing" role="tabpanel" aria-labelledby="ai-subtab-routing" ?hidden=${this.aiSubTab !== 'routing'}>
-                <gn-ai-routing-ledger .viewMode=${'routing'} .providers=${this.aiProviders} .activeProvider=${this.activeProvider} .managedByParent=${true}></gn-ai-routing-ledger>
-              </div>
-
-              <div class="ai-subpanel" id="ai-subpanel-prompt" role="tabpanel" aria-labelledby="ai-subtab-prompt" ?hidden=${this.aiSubTab !== 'prompt'}>
-                ${this.renderCommitPromptCard()}
-                <gn-ai-routing-ledger .viewMode=${'ledger'} .providers=${this.aiProviders} .activeProvider=${this.activeProvider} .managedByParent=${true}></gn-ai-routing-ledger>
-              </div>
-            `,
-          )}
+          ${this.renderSection('ai-providers', html`${this.renderAiHeaderCard()} ${this.renderProvidersSubpanel()}`)}
+          ${this.renderSection('ai-routing', html`<gn-ai-routing-ledger .viewMode=${'routing'} .providers=${this.aiProviders} .activeProvider=${this.activeProvider} .managedByParent=${true}></gn-ai-routing-ledger>`)}
+          ${this.renderSection('ai-prompts', html`${this.renderCommitPromptCard()}`)}
+          ${this.renderSection('ai-logs', html`<gn-ai-routing-ledger .viewMode=${'ledger'} .providers=${this.aiProviders} .activeProvider=${this.activeProvider} .managedByParent=${true}></gn-ai-routing-ledger>`)}
           ${this.renderSection(
             'mcp-server',
             html`

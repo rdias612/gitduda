@@ -508,6 +508,69 @@ export async function setAiCommitPrompt(prompt: string | null): Promise<CommandR
 }
 
 /**
+ * Stable identifiers for all configurable AI system prompts.
+ */
+export type AiPromptKey =
+  | 'commit_message'
+  | 'stash_message'
+  | 'branch_name'
+  | 'commit_split'
+  | 'recompose'
+  | 'hunk_split'
+  | 'fixup_target'
+  | 'vibe_check'
+  | 'branch_review'
+  | 'comment_resolution'
+  | 'pr_description'
+  | 'changelog'
+  | 'conflict_resolution'
+  | 'conflict_explain'
+  | 'ci_failure_explain'
+  | 'reflog_match'
+  | 'explain'
+  | 'mcp_explain_commit'
+
+/**
+ * Logical category grouping for configurable AI prompts in Settings.
+ */
+export type AiPromptCategory = 'commits_staging' | 'review_pr_release' | 'conflicts_diagnostics_explain'
+
+/**
+ * Configurable AI prompt entry returned by the backend.
+ */
+export interface AiPromptInfo {
+  key: AiPromptKey
+  category: AiPromptCategory
+  label: string
+  description: string
+  prompt: string
+  defaultPrompt: string
+  isCustom: boolean
+  protectedOutputContract: string | null
+}
+
+/**
+ * Get all configurable AI prompts with their current and default instructions.
+ */
+export async function getAiPrompts(): Promise<CommandResult<AiPromptInfo[]>> {
+  return invokeCommand<AiPromptInfo[]>('get_ai_prompts')
+}
+
+/**
+ * Set or reset custom instructions for a single configurable AI prompt.
+ */
+export async function setAiPrompt(key: AiPromptKey, prompt: string | null): Promise<CommandResult<void>> {
+  return invokeCommand<void>('set_ai_prompt', { key, prompt })
+}
+
+/**
+ * Reset all configurable AI prompts back to their defaults.
+ */
+export async function resetAllAiPrompts(): Promise<CommandResult<void>> {
+  return invokeCommand<void>('reset_all_ai_prompts')
+}
+
+/**
  * Test if a provider is available
  *
  * Gated on the provider *named here*, not the active one: "Test" on the OpenAI

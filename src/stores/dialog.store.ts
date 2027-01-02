@@ -1,7 +1,7 @@
 import { createStore } from 'zustand/vanilla'
 import type { GitflowFinishContext } from '../components/dialogs/gn-conflict-resolution-dialog.ts'
 import type { SearchDialogMode } from '../components/dialogs/gn-search-dialog.ts'
-import type { SettingsSection } from '../components/dialogs/gn-settings-dialog.ts'
+import type { SettingsFocusSection } from '../components/dialogs/gn-settings-dialog.ts'
 import type { IntegrationType } from '../types/integration-accounts.types.ts'
 
 /**
@@ -164,7 +164,7 @@ export interface ProfileManagerContext {
 }
 
 export interface SettingsDialogContext {
-  focusSection?: SettingsSection
+  focusSection?: SettingsFocusSection
 }
 
 export interface SshDialogContext {
