@@ -314,7 +314,7 @@ fn event_has_ours(settings: &Map<String, Value>, event: &str) -> bool {
         })
 }
 
-fn status_in(repo: &Repository) -> Result<AgentHooksStatus> {
+pub fn status_in(repo: &Repository) -> Result<AgentHooksStatus> {
     let settings_file = settings_path(repo)?;
     let script = script_path(repo);
     let settings = read_settings(&settings_file).unwrap_or_default();
