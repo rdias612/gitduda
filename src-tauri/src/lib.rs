@@ -509,6 +509,8 @@ pub fn run() {
             commands::diff::get_commits_stats,
             commands::diff::get_file_blame,
             commands::diff::get_image_versions,
+            commands::diff::get_binary_diff_info,
+            commands::diff::get_binary_hex_preview,
             commands::diff::get_diff_file_content,
             commands::refs::get_refs_by_commit,
             commands::describe::describe,

@@ -9,7 +9,10 @@ use tauri::command;
 use super::path_utils::validate_path_within_repo;
 use crate::error::{GitdudaError, Result};
 use crate::models::diff::{get_image_type, is_image_file};
-use crate::models::{DiffFile, DiffHunk, DiffLine, DiffLineOrigin, FileStatus};
+use crate::models::{
+    BinaryDiffInfo, BinaryFileMeta, BinaryHexPreview, BinaryHexSlice, DiffFile, DiffHunk, DiffLine,
+    DiffLineOrigin, FileStatus, LfsPointerInfo,
+};
 
 /// Default byte budget for a single `parse_diff` invocation (16 MiB).
 const DEFAULT_MAX_DIFF_BYTES: usize = 16 * 1024 * 1024;
@@ -1290,6 +1293,12 @@ pub struct BlameResult {
 const MAX_BLAME_BYTES: usize = 5 * 1024 * 1024;
 /// Maximum image size allowed for base64 encoding in image diff (10 MiB).
 const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
+/// Maximum number of bytes returned per side in an on-demand binary hex preview (64 KiB).
+const MAX_HEX_PREVIEW_BYTES: usize = 64 * 1024;
+/// Maximum ODB blob size allowed when loading blob bytes for binary probing or hex preview (10 MiB).
+const MAX_HEX_BLOB_BYTES: usize = 10 * 1024 * 1024;
+/// Prefix size read when probing magic bytes or parsing Git LFS pointers.
+const BINARY_PROBE_BYTES: usize = 1024;
 /// Maximum file size allowed when loading entire file content for diff expansion (2 MiB).
 const MAX_ENTIRE_FILE_BYTES: usize = 2 * 1024 * 1024;
 /// Maximum line count allowed when loading entire file content for diff expansion.
@@ -1581,6 +1590,442 @@ fn get_oid_base64(repo: &git2::Repository, oid: git2::Oid) -> Option<String> {
 fn get_blob_base64(repo: &git2::Repository, tree: &git2::Tree, file_path: &str) -> Option<String> {
     let entry = tree.get_path(Path::new(file_path)).ok()?;
     get_oid_base64(repo, entry.id())
+}
+
+enum BinaryTarget {
+    Odb(git2::Oid),
+    Worktree(PathBuf),
+}
+
+fn normalize_repo_relative_path(file_path: &str) -> String {
+    file_path.replace('\\', "/")
+}
+
+/// Parse a Git LFS v1 pointer payload.
+/// Rejects payloads larger than `BINARY_PROBE_BYTES` or missing valid `oid sha256:` / `size`.
+fn parse_lfs_pointer(bytes: &[u8]) -> Option<LfsPointerInfo> {
+    if bytes.is_empty() || bytes.len() > BINARY_PROBE_BYTES {
+        return None;
+    }
+    let text = std::str::from_utf8(bytes).ok()?;
+    let mut lines = text.lines();
+    if lines.next()? != "version https://git-lfs.github.com/spec/v1" {
+        return None;
+    }
+
+    let mut oid: Option<String> = None;
+    let mut size: Option<u64> = None;
+
+    for line in lines {
+        if let Some(rest) = line.strip_prefix("oid sha256:") {
+            let hash = rest.trim();
+            if hash.is_empty() || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            oid = Some(hash.to_string());
+        } else if let Some(rest) = line.strip_prefix("size ") {
+            size = Some(rest.trim().parse::<u64>().ok()?);
+        }
+    }
+
+    Some(LfsPointerInfo {
+        oid: oid?,
+        size: size?,
+    })
+}
+
+/// Detect common binary formats and Unicode BOM encodings from a leading byte slice.
+fn detect_binary_format(bytes: &[u8]) -> Option<String> {
+    let label = if bytes.starts_with(b"\x7fELF") {
+        "ELF executable"
+    } else if bytes.starts_with(b"MZ") {
+        "PE/COFF executable"
+    } else if bytes.starts_with(&[0xFE, 0xED, 0xFA, 0xCE])
+        || bytes.starts_with(&[0xCE, 0xFA, 0xED, 0xFE])
+        || bytes.starts_with(&[0xFE, 0xED, 0xFA, 0xCF])
+        || bytes.starts_with(&[0xCF, 0xFA, 0xED, 0xFE])
+        || bytes.starts_with(&[0xCA, 0xFE, 0xBA, 0xBE])
+    {
+        "Mach-O binary"
+    } else if bytes.starts_with(b"%PDF-") {
+        "PDF document"
+    } else if bytes.starts_with(b"PK\x03\x04")
+        || bytes.starts_with(b"PK\x05\x06")
+        || bytes.starts_with(b"PK\x07\x08")
+    {
+        "ZIP archive"
+    } else if bytes.starts_with(b"SQLite format 3\0") {
+        "SQLite database"
+    } else if bytes.starts_with(b"\0asm") {
+        "WebAssembly module"
+    } else if bytes.starts_with(&[0x1F, 0x8B]) {
+        "GZIP archive"
+    } else if bytes.starts_with(&[0xFF, 0xFE, 0x00, 0x00]) {
+        // Must precede UTF-16 LE check because the first 2 bytes overlap.
+        "UTF-32 LE text"
+    } else if bytes.starts_with(&[0x00, 0x00, 0xFE, 0xFF]) {
+        "UTF-32 BE text"
+    } else if bytes.starts_with(&[0xFF, 0xFE]) {
+        "UTF-16 LE text"
+    } else if bytes.starts_with(&[0xFE, 0xFF]) {
+        "UTF-16 BE text"
+    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        "PNG image"
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        "JPEG image"
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        "GIF image"
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "WebP image"
+    } else if bytes.starts_with(&[0x00, 0x00, 0x01, 0x00]) {
+        "ICO image"
+    } else {
+        return None;
+    };
+
+    Some(label.to_string())
+}
+
+fn resolve_binary_targets(
+    repo: &git2::Repository,
+    repo_root: &Path,
+    new_path: &str,
+    old_path: &str,
+    staged: bool,
+    commit_oid: Option<&str>,
+) -> Result<(Option<BinaryTarget>, Option<BinaryTarget>)> {
+    if let Some(oid_str) = commit_oid {
+        let commit = repo.find_commit(git2::Oid::from_str(oid_str)?)?;
+        let old_target = commit.parent(0).ok().and_then(|parent| {
+            parent
+                .tree()
+                .ok()?
+                .get_path(Path::new(old_path))
+                .ok()
+                .map(|entry| BinaryTarget::Odb(entry.id()))
+        });
+        let new_target = commit
+            .tree()?
+            .get_path(Path::new(new_path))
+            .ok()
+            .map(|entry| BinaryTarget::Odb(entry.id()));
+        Ok((old_target, new_target))
+    } else if staged {
+        let old_target = repo.head().ok().and_then(|head| {
+            head.peel_to_tree()
+                .ok()?
+                .get_path(Path::new(old_path))
+                .ok()
+                .map(|entry| BinaryTarget::Odb(entry.id()))
+        });
+        let new_target = repo.index().ok().and_then(|index| {
+            index
+                .get_path(Path::new(new_path), 0)
+                .map(|entry| BinaryTarget::Odb(entry.id))
+        });
+        Ok((old_target, new_target))
+    } else {
+        let old_target = repo.index().ok().and_then(|index| {
+            index
+                .get_path(Path::new(old_path), 0)
+                .map(|entry| BinaryTarget::Odb(entry.id))
+        });
+        let full_path = validate_path_within_repo(repo_root, new_path)?;
+        Ok((old_target, Some(BinaryTarget::Worktree(full_path))))
+    }
+}
+
+fn read_odb_meta(repo: &git2::Repository, oid: git2::Oid) -> Result<BinaryFileMeta> {
+    let size = blob_size_via_odb(repo, oid)? as u64;
+    if size > MAX_HEX_BLOB_BYTES as u64 {
+        return Ok(BinaryFileMeta {
+            size,
+            oid: Some(oid.to_string()),
+            detected_type: None,
+            lfs_pointer: None,
+        });
+    }
+
+    let blob = repo.find_blob(oid)?;
+    let content = blob.content();
+    let probe = &content[..content.len().min(BINARY_PROBE_BYTES)];
+    let lfs_pointer = if size <= BINARY_PROBE_BYTES as u64 {
+        parse_lfs_pointer(content)
+    } else {
+        None
+    };
+    let detected_type = if lfs_pointer.is_some() {
+        Some("Git LFS pointer".to_string())
+    } else {
+        detect_binary_format(probe)
+    };
+
+    Ok(BinaryFileMeta {
+        size,
+        oid: Some(oid.to_string()),
+        detected_type,
+        lfs_pointer,
+    })
+}
+
+fn read_worktree_meta(full_path: &Path) -> Result<Option<BinaryFileMeta>> {
+    let metadata = match std::fs::metadata(full_path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    if !metadata.is_file() {
+        return Ok(None);
+    }
+    let size = metadata.len();
+
+    let file = match std::fs::File::open(full_path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let mut probe = Vec::with_capacity(BINARY_PROBE_BYTES.min(size as usize));
+    file.take(BINARY_PROBE_BYTES as u64)
+        .read_to_end(&mut probe)?;
+
+    let lfs_pointer = if size <= BINARY_PROBE_BYTES as u64 {
+        parse_lfs_pointer(&probe)
+    } else {
+        None
+    };
+    let detected_type = if lfs_pointer.is_some() {
+        Some("Git LFS pointer".to_string())
+    } else {
+        detect_binary_format(&probe)
+    };
+
+    let oid = if size <= MAX_HEX_BLOB_BYTES as u64 {
+        match git2::Oid::hash_file(git2::ObjectType::Blob, full_path) {
+            Ok(oid) => Some(oid.to_string()),
+            Err(e) if e.code() == git2::ErrorCode::NotFound => return Ok(None),
+            Err(e) => return Err(e.into()),
+        }
+    } else {
+        None
+    };
+
+    Ok(Some(BinaryFileMeta {
+        size,
+        oid,
+        detected_type,
+        lfs_pointer,
+    }))
+}
+
+fn read_odb_hex_slice(
+    repo: &git2::Repository,
+    oid: git2::Oid,
+    limit: usize,
+) -> Result<BinaryHexSlice> {
+    let total_size = blob_size_via_odb(repo, oid)? as u64;
+    if total_size > MAX_HEX_BLOB_BYTES as u64 {
+        return Ok(BinaryHexSlice {
+            data_base64: None,
+            total_size,
+            shown_bytes: 0,
+            truncated: false,
+            unavailable_reason: Some("too_large".to_string()),
+        });
+    }
+
+    let blob = repo.find_blob(oid)?;
+    let content = blob.content();
+    if total_size <= BINARY_PROBE_BYTES as u64 && parse_lfs_pointer(content).is_some() {
+        return Ok(BinaryHexSlice {
+            data_base64: None,
+            total_size,
+            shown_bytes: 0,
+            truncated: false,
+            unavailable_reason: Some("lfs_pointer".to_string()),
+        });
+    }
+
+    let shown_bytes = content.len().min(limit);
+    let truncated = content.len() > shown_bytes;
+    Ok(BinaryHexSlice {
+        data_base64: Some(STANDARD.encode(&content[..shown_bytes])),
+        total_size,
+        shown_bytes,
+        truncated,
+        unavailable_reason: None,
+    })
+}
+
+fn read_worktree_hex_slice(full_path: &Path, limit: usize) -> Result<Option<BinaryHexSlice>> {
+    let metadata = match std::fs::metadata(full_path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    if !metadata.is_file() {
+        return Ok(None);
+    }
+    let total_size = metadata.len();
+
+    let file = match std::fs::File::open(full_path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+
+    // For small files (<= BINARY_PROBE_BYTES), read up to the full file so LFS pointer
+    // detection works accurately even when `limit` is smaller than the pointer payload.
+    let read_limit = if total_size <= BINARY_PROBE_BYTES as u64 {
+        limit.max(total_size as usize)
+    } else {
+        limit
+    };
+    let mut buf = Vec::with_capacity(read_limit.min(total_size as usize));
+    file.take(read_limit as u64).read_to_end(&mut buf)?;
+
+    if total_size <= BINARY_PROBE_BYTES as u64 && parse_lfs_pointer(&buf).is_some() {
+        return Ok(Some(BinaryHexSlice {
+            data_base64: None,
+            total_size,
+            shown_bytes: 0,
+            truncated: false,
+            unavailable_reason: Some("lfs_pointer".to_string()),
+        }));
+    }
+
+    let shown_bytes = buf.len().min(limit);
+    let truncated = total_size > shown_bytes as u64;
+    Ok(Some(BinaryHexSlice {
+        data_base64: Some(STANDARD.encode(&buf[..shown_bytes])),
+        total_size,
+        shown_bytes,
+        truncated,
+        unavailable_reason: None,
+    }))
+}
+
+/// Get metadata (size, OID, detected binary format, Git LFS pointer info) for old and new
+/// versions of a binary file without inflating ODB blobs larger than `MAX_HEX_BLOB_BYTES`.
+#[command]
+pub async fn get_binary_diff_info(
+    path: String,
+    file_path: String,
+    old_file_path: Option<String>,
+    staged: Option<bool>,
+    commit_oid: Option<String>,
+) -> Result<BinaryDiffInfo> {
+    crate::utils::blocking_git(move || {
+        let repo_root = Path::new(&path);
+        let repo = git2::Repository::open(repo_root)?;
+        let is_staged = staged.unwrap_or(false);
+
+        let normalized_file_path = normalize_repo_relative_path(&file_path);
+        let normalized_old_path = old_file_path.as_deref().map(normalize_repo_relative_path);
+        let effective_old_path = normalized_old_path
+            .as_deref()
+            .unwrap_or(&normalized_file_path);
+
+        let (old_target, new_target) = resolve_binary_targets(
+            &repo,
+            repo_root,
+            &normalized_file_path,
+            effective_old_path,
+            is_staged,
+            commit_oid.as_deref(),
+        )?;
+
+        let old_meta = match old_target {
+            Some(BinaryTarget::Odb(oid)) => Some(read_odb_meta(&repo, oid)?),
+            Some(BinaryTarget::Worktree(full_path)) => read_worktree_meta(&full_path)?,
+            None => None,
+        };
+        let new_meta = match new_target {
+            Some(BinaryTarget::Odb(oid)) => Some(read_odb_meta(&repo, oid)?),
+            Some(BinaryTarget::Worktree(full_path)) => read_worktree_meta(&full_path)?,
+            None => None,
+        };
+
+        let size_delta = match (&old_meta, &new_meta) {
+            (Some(old), Some(new)) => i64::try_from(new.size)
+                .ok()
+                .zip(i64::try_from(old.size).ok())
+                .and_then(|(n, o)| n.checked_sub(o)),
+            (None, Some(new)) => i64::try_from(new.size).ok(),
+            (Some(old), None) => i64::try_from(old.size).ok().map(|s| -s),
+            (None, None) => None,
+        };
+
+        Ok(BinaryDiffInfo {
+            path: normalized_file_path,
+            old_meta,
+            new_meta,
+            size_delta,
+        })
+    })
+    .await
+}
+
+/// Get an on-demand bounded hex preview (up to `MAX_HEX_PREVIEW_BYTES` per side) for old and new
+/// versions of a binary file.
+#[command]
+pub async fn get_binary_hex_preview(
+    path: String,
+    file_path: String,
+    old_file_path: Option<String>,
+    staged: Option<bool>,
+    commit_oid: Option<String>,
+    max_bytes: Option<usize>,
+) -> Result<BinaryHexPreview> {
+    crate::utils::blocking_git(move || {
+        let repo_root = Path::new(&path);
+        let repo = git2::Repository::open(repo_root)?;
+        let is_staged = staged.unwrap_or(false);
+        let effective_max_bytes = max_bytes
+            .unwrap_or(MAX_HEX_PREVIEW_BYTES)
+            .clamp(1, MAX_HEX_PREVIEW_BYTES);
+
+        let normalized_file_path = normalize_repo_relative_path(&file_path);
+        let normalized_old_path = old_file_path.as_deref().map(normalize_repo_relative_path);
+        let effective_old_path = normalized_old_path
+            .as_deref()
+            .unwrap_or(&normalized_file_path);
+
+        let (old_target, new_target) = resolve_binary_targets(
+            &repo,
+            repo_root,
+            &normalized_file_path,
+            effective_old_path,
+            is_staged,
+            commit_oid.as_deref(),
+        )?;
+
+        let old_slice = match old_target {
+            Some(BinaryTarget::Odb(oid)) => {
+                Some(read_odb_hex_slice(&repo, oid, effective_max_bytes)?)
+            }
+            Some(BinaryTarget::Worktree(full_path)) => {
+                read_worktree_hex_slice(&full_path, effective_max_bytes)?
+            }
+            None => None,
+        };
+        let new_slice = match new_target {
+            Some(BinaryTarget::Odb(oid)) => {
+                Some(read_odb_hex_slice(&repo, oid, effective_max_bytes)?)
+            }
+            Some(BinaryTarget::Worktree(full_path)) => {
+                read_worktree_hex_slice(&full_path, effective_max_bytes)?
+            }
+            None => None,
+        };
+
+        Ok(BinaryHexPreview {
+            path: normalized_file_path,
+            max_bytes: effective_max_bytes,
+            old_slice,
+            new_slice,
+        })
+    })
+    .await
 }
 
 /// Get full textual content of a file as lines according to the diff source
@@ -3953,5 +4398,390 @@ mod tests {
         .unwrap();
         assert!(versions.old_data.is_none());
         assert!(versions.new_data.is_none());
+    }
+
+    #[test]
+    fn test_detect_binary_format_magic_bytes() {
+        assert_eq!(
+            detect_binary_format(b"\x7fELF\x02\x01\x01\x00"),
+            Some("ELF executable".to_string())
+        );
+        assert_eq!(
+            detect_binary_format(b"MZ\x90\x00"),
+            Some("PE/COFF executable".to_string())
+        );
+        assert_eq!(
+            detect_binary_format(&[0xCF, 0xFA, 0xED, 0xFE, 0x07, 0x00]),
+            Some("Mach-O binary".to_string())
+        );
+        assert_eq!(
+            detect_binary_format(b"%PDF-1.7\n"),
+            Some("PDF document".to_string())
+        );
+        assert_eq!(
+            detect_binary_format(b"PK\x03\x04\x14\x00"),
+            Some("ZIP archive".to_string())
+        );
+        assert_eq!(
+            detect_binary_format(b"SQLite format 3\0\x10\x00"),
+            Some("SQLite database".to_string())
+        );
+        assert_eq!(
+            detect_binary_format(b"\0asm\x01\x00\x00\x00"),
+            Some("WebAssembly module".to_string())
+        );
+        assert_eq!(
+            detect_binary_format(&[0x1F, 0x8B, 0x08, 0x00]),
+            Some("GZIP archive".to_string())
+        );
+        assert_eq!(
+            detect_binary_format(&[0xFF, 0xFE, 0x00, 0x00, b'a']),
+            Some("UTF-32 LE text".to_string())
+        );
+        assert_eq!(
+            detect_binary_format(&[0x00, 0x00, 0xFE, 0xFF, b'a']),
+            Some("UTF-32 BE text".to_string())
+        );
+        assert_eq!(
+            detect_binary_format(&[0xFF, 0xFE, b'a', 0x00]),
+            Some("UTF-16 LE text".to_string())
+        );
+        assert_eq!(
+            detect_binary_format(&[0xFE, 0xFF, 0x00, b'a']),
+            Some("UTF-16 BE text".to_string())
+        );
+        assert_eq!(detect_binary_format(&[0x01, 0x02, 0x03, 0x04]), None);
+    }
+
+    #[test]
+    fn test_parse_lfs_pointer_cases() {
+        let valid = b"version https://git-lfs.github.com/spec/v1\noid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393\nsize 12345\n";
+        assert_eq!(
+            parse_lfs_pointer(valid),
+            Some(LfsPointerInfo {
+                oid: "4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393".to_string(),
+                size: 12345,
+            })
+        );
+
+        let missing_size = b"version https://git-lfs.github.com/spec/v1\noid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393\n";
+        assert_eq!(parse_lfs_pointer(missing_size), None);
+
+        let wrong_version = b"version https://example.com/spec/v1\noid sha256:abcd\nsize 10\n";
+        assert_eq!(parse_lfs_pointer(wrong_version), None);
+
+        let bad_hex = b"version https://git-lfs.github.com/spec/v1\noid sha256:zzzz\nsize 10\n";
+        assert_eq!(parse_lfs_pointer(bad_hex), None);
+
+        let mut oversized = valid.to_vec();
+        oversized.resize(BINARY_PROBE_BYTES + 1, b'\n');
+        assert_eq!(parse_lfs_pointer(&oversized), None);
+    }
+
+    fn commit_binary_files(repo: &TestRepo, message: &str, files: &[(&str, &[u8])]) -> git2::Oid {
+        let git_repo = repo.repo();
+        let mut index = git_repo.index().unwrap();
+        for (rel_path, content) in files {
+            let full_path = repo.path.join(rel_path);
+            if let Some(parent) = full_path.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            std::fs::write(&full_path, content).unwrap();
+            index.add_path(Path::new(rel_path)).unwrap();
+        }
+        index.write().unwrap();
+        let tree_id = index.write_tree().unwrap();
+        let tree = git_repo.find_tree(tree_id).unwrap();
+        let parent = git_repo.head().unwrap().peel_to_commit().unwrap();
+        let sig = git_repo.signature().unwrap();
+        git_repo
+            .commit(Some("HEAD"), &sig, &sig, message, &tree, &[&parent])
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_get_binary_diff_info_unstaged_staged_commit_and_backslashes() {
+        let repo = TestRepo::with_initial_commit();
+        let mut v1 = b"SQLite format 3\0".to_vec();
+        v1.extend_from_slice(&[1, 2, 3, 4]);
+        let _c1 = commit_binary_files(&repo, "add db", &[("dir/data.db", &v1)]);
+
+        // Unstaged modification with larger size and backslash path
+        let mut v2 = b"SQLite format 3\0".to_vec();
+        v2.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+        std::fs::write(repo.path.join("dir/data.db"), &v2).unwrap();
+
+        let unstaged = get_binary_diff_info(
+            repo.path_str(),
+            "dir\\data.db".to_string(),
+            None,
+            Some(false),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(unstaged.path, "dir/data.db");
+        assert_eq!(unstaged.old_meta.as_ref().unwrap().size, v1.len() as u64);
+        assert_eq!(unstaged.new_meta.as_ref().unwrap().size, v2.len() as u64);
+        assert_eq!(unstaged.size_delta, Some(6));
+        assert_eq!(
+            unstaged.new_meta.as_ref().unwrap().detected_type.as_deref(),
+            Some("SQLite database")
+        );
+
+        // Stage the change and verify staged diff (HEAD vs index)
+        let git_repo = repo.repo();
+        let mut index = git_repo.index().unwrap();
+        index.add_path(Path::new("dir/data.db")).unwrap();
+        index.write().unwrap();
+
+        let staged = get_binary_diff_info(
+            repo.path_str(),
+            "dir/data.db".to_string(),
+            None,
+            Some(true),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(staged.old_meta.as_ref().unwrap().size, v1.len() as u64);
+        assert_eq!(staged.new_meta.as_ref().unwrap().size, v2.len() as u64);
+        assert_eq!(staged.size_delta, Some(6));
+
+        // Commit the staged change and verify commit diff
+        let tree_id = index.write_tree().unwrap();
+        let tree = git_repo.find_tree(tree_id).unwrap();
+        let parent = git_repo.head().unwrap().peel_to_commit().unwrap();
+        let sig = git_repo.signature().unwrap();
+        let c2 = git_repo
+            .commit(Some("HEAD"), &sig, &sig, "update db", &tree, &[&parent])
+            .unwrap();
+
+        let committed = get_binary_diff_info(
+            repo.path_str(),
+            "dir/data.db".to_string(),
+            None,
+            None,
+            Some(c2.to_string()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(committed.old_meta.as_ref().unwrap().size, v1.len() as u64);
+        assert_eq!(committed.new_meta.as_ref().unwrap().size, v2.len() as u64);
+        assert_eq!(committed.size_delta, Some(6));
+    }
+
+    #[tokio::test]
+    async fn test_get_binary_diff_info_rename_and_lfs_pointer() {
+        let repo = TestRepo::with_initial_commit();
+        let old_bytes = b"%PDF-1.4\nold content";
+        commit_binary_files(&repo, "add old pdf", &[("old.pdf", old_bytes)]);
+
+        // Rename old.pdf -> new.pdf with new content
+        let new_bytes = b"%PDF-1.7\nnew longer content";
+        std::fs::remove_file(repo.path.join("old.pdf")).unwrap();
+        std::fs::write(repo.path.join("new.pdf"), new_bytes).unwrap();
+        let git_repo = repo.repo();
+        let mut index = git_repo.index().unwrap();
+        index.remove_path(Path::new("old.pdf")).unwrap();
+        index.add_path(Path::new("new.pdf")).unwrap();
+        index.write().unwrap();
+        let tree_id = index.write_tree().unwrap();
+        let tree = git_repo.find_tree(tree_id).unwrap();
+        let parent = git_repo.head().unwrap().peel_to_commit().unwrap();
+        let sig = git_repo.signature().unwrap();
+        let rename_commit = git_repo
+            .commit(Some("HEAD"), &sig, &sig, "rename pdf", &tree, &[&parent])
+            .unwrap();
+
+        let renamed = get_binary_diff_info(
+            repo.path_str(),
+            "new.pdf".to_string(),
+            Some("old.pdf".to_string()),
+            None,
+            Some(rename_commit.to_string()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            renamed.old_meta.as_ref().unwrap().size,
+            old_bytes.len() as u64
+        );
+        assert_eq!(
+            renamed.new_meta.as_ref().unwrap().size,
+            new_bytes.len() as u64
+        );
+        assert_eq!(
+            renamed.old_meta.as_ref().unwrap().detected_type.as_deref(),
+            Some("PDF document")
+        );
+        assert_eq!(
+            renamed.size_delta,
+            Some((new_bytes.len() as i64) - (old_bytes.len() as i64))
+        );
+
+        // Git LFS pointer commit
+        let lfs_payload = b"version https://git-lfs.github.com/spec/v1\noid sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\nsize 987654\n";
+        let lfs_commit = commit_binary_files(&repo, "add lfs", &[("asset.bin", lfs_payload)]);
+        let lfs_info = get_binary_diff_info(
+            repo.path_str(),
+            "asset.bin".to_string(),
+            None,
+            None,
+            Some(lfs_commit.to_string()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            lfs_info.new_meta.as_ref().unwrap().lfs_pointer,
+            Some(LfsPointerInfo {
+                oid: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".to_string(),
+                size: 987654,
+            })
+        );
+        assert_eq!(
+            lfs_info.new_meta.as_ref().unwrap().detected_type.as_deref(),
+            Some("Git LFS pointer")
+        );
+
+        // Hex preview on LFS pointer returns lfs_pointer even when max_bytes < pointer len
+        let lfs_preview = get_binary_hex_preview(
+            repo.path_str(),
+            "asset.bin".to_string(),
+            None,
+            None,
+            Some(lfs_commit.to_string()),
+            Some(16),
+        )
+        .await
+        .unwrap();
+        let new_slice = lfs_preview.new_slice.unwrap();
+        assert!(new_slice.data_base64.is_none());
+        assert_eq!(new_slice.unavailable_reason.as_deref(), Some("lfs_pointer"));
+    }
+
+    #[tokio::test]
+    async fn test_get_binary_diff_info_and_preview_deleted_dir_and_missing() {
+        let repo = TestRepo::with_initial_commit();
+        let bytes = b"\x7fELF\x02\x01\x01\x00";
+        commit_binary_files(&repo, "add elf", &[("app.bin", bytes)]);
+
+        // Deleted in worktree (unstaged)
+        std::fs::remove_file(repo.path.join("app.bin")).unwrap();
+        let deleted_info = get_binary_diff_info(
+            repo.path_str(),
+            "app.bin".to_string(),
+            None,
+            Some(false),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            deleted_info.old_meta.as_ref().unwrap().size,
+            bytes.len() as u64
+        );
+        assert!(deleted_info.new_meta.is_none());
+        assert_eq!(deleted_info.size_delta, Some(-(bytes.len() as i64)));
+
+        let deleted_preview = get_binary_hex_preview(
+            repo.path_str(),
+            "app.bin".to_string(),
+            None,
+            Some(false),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(deleted_preview.old_slice.is_some());
+        assert!(deleted_preview.new_slice.is_none());
+
+        // Directory path and missing path in worktree return Ok with new_meta/new_slice None
+        std::fs::create_dir_all(repo.path.join("subdir")).unwrap();
+        let dir_info = get_binary_diff_info(
+            repo.path_str(),
+            "subdir".to_string(),
+            None,
+            Some(false),
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(dir_info.old_meta.is_none());
+        assert!(dir_info.new_meta.is_none());
+
+        let missing_preview = get_binary_hex_preview(
+            repo.path_str(),
+            "missing.bin".to_string(),
+            None,
+            Some(false),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(missing_preview.old_slice.is_none());
+        assert!(missing_preview.new_slice.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_get_binary_hex_preview_truncation_and_oversized_blob() {
+        let repo = TestRepo::with_initial_commit();
+        let big_size = MAX_HEX_BLOB_BYTES + 1;
+        let big = vec![0xABu8; big_size];
+        let commit_oid = commit_binary_files(&repo, "huge bin", &[("huge.bin", &big)]);
+
+        // Metadata still returns exact ODB size & OID without inflating the blob
+        let info = get_binary_diff_info(
+            repo.path_str(),
+            "huge.bin".to_string(),
+            None,
+            None,
+            Some(commit_oid.to_string()),
+        )
+        .await
+        .unwrap();
+        let new_meta = info.new_meta.unwrap();
+        assert_eq!(new_meta.size, big_size as u64);
+        assert!(new_meta.oid.is_some());
+        assert!(new_meta.detected_type.is_none());
+
+        // Hex preview on oversized ODB blob returns too_large
+        let odb_preview = get_binary_hex_preview(
+            repo.path_str(),
+            "huge.bin".to_string(),
+            None,
+            None,
+            Some(commit_oid.to_string()),
+            None,
+        )
+        .await
+        .unwrap();
+        let odb_slice = odb_preview.new_slice.unwrap();
+        assert!(odb_slice.data_base64.is_none());
+        assert_eq!(odb_slice.total_size, big_size as u64);
+        assert_eq!(odb_slice.unavailable_reason.as_deref(), Some("too_large"));
+
+        // Worktree file > MAX_HEX_BLOB_BYTES still previews only the leading cap bytes
+        let worktree_preview = get_binary_hex_preview(
+            repo.path_str(),
+            "huge.bin".to_string(),
+            None,
+            Some(false),
+            None,
+            Some(MAX_HEX_PREVIEW_BYTES * 2),
+        )
+        .await
+        .unwrap();
+        assert_eq!(worktree_preview.max_bytes, MAX_HEX_PREVIEW_BYTES);
+        let wt_slice = worktree_preview.new_slice.unwrap();
+        assert!(wt_slice.truncated);
+        assert_eq!(wt_slice.shown_bytes, MAX_HEX_PREVIEW_BYTES);
+        assert_eq!(wt_slice.total_size, big_size as u64);
+        assert!(wt_slice.unavailable_reason.is_none());
+        let decoded = STANDARD.decode(wt_slice.data_base64.unwrap()).unwrap();
+        assert_eq!(decoded.len(), MAX_HEX_PREVIEW_BYTES);
+        assert!(decoded.iter().all(|&b| b == 0xAB));
     }
 }

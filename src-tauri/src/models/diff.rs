@@ -129,6 +129,56 @@ impl From<char> for DiffLineOrigin {
     }
 }
 
+/// Parsed Git LFS pointer metadata
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsPointerInfo {
+    /// SHA-256 hex digest (without the `sha256:` prefix)
+    pub oid: String,
+    pub size: u64,
+}
+
+/// Metadata for one version (old or new) of a binary file
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BinaryFileMeta {
+    pub size: u64,
+    pub oid: Option<String>,
+    pub detected_type: Option<String>,
+    pub lfs_pointer: Option<LfsPointerInfo>,
+}
+
+/// Metadata comparison for a binary file diff
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BinaryDiffInfo {
+    pub path: String,
+    pub old_meta: Option<BinaryFileMeta>,
+    pub new_meta: Option<BinaryFileMeta>,
+    pub size_delta: Option<i64>,
+}
+
+/// Bounded hex preview slice for one side of a binary diff
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BinaryHexSlice {
+    pub data_base64: Option<String>,
+    pub total_size: u64,
+    pub shown_bytes: usize,
+    pub truncated: bool,
+    pub unavailable_reason: Option<String>,
+}
+
+/// On-demand bounded hex preview for a binary file diff
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BinaryHexPreview {
+    pub path: String,
+    pub max_bytes: usize,
+    pub old_slice: Option<BinaryHexSlice>,
+    pub new_slice: Option<BinaryHexSlice>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
