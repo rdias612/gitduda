@@ -9,6 +9,7 @@ The bridge reads the local endpoint and token from `~/.gitduda/mcp.json`. Overri
 | Flag | Description |
 | :--- | :--- |
 | `--check` | Print package version, OS platform, and Node.js runtime |
+| `--doctor` | Run local diagnostics (config, loopback URL, MCP handshake, and active capabilities) |
 | `-v`, `--version` | Print package version |
 | `-h`, `--help` | Print CLI usage |
 
