@@ -347,6 +347,22 @@ export class GnToolbar extends LitElement {
         box-shadow: inset 0 -2px 0 var(--color-accent, var(--color-primary));
       }
 
+      .tab-main {
+        --gn-focus-ring-offset: -2px;
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-xs);
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        padding: 0;
+        border: none;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+
       .tab-name {
         flex: 1;
         min-width: 0;
@@ -411,14 +427,20 @@ export class GnToolbar extends LitElement {
         justify-content: center;
         width: 16px;
         height: 16px;
+        padding: 0;
+        border: none;
         border-radius: var(--radius-sm);
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
         opacity: 0.5;
         transition: opacity var(--transition-fast);
         margin-left: auto;
         flex-shrink: 0;
       }
 
-      .tab:hover .tab-close {
+      .tab:hover .tab-close,
+      .tab:focus-within .tab-close {
         opacity: 1;
       }
 
@@ -700,6 +722,7 @@ export class GnToolbar extends LitElement {
   @query('.branch-select select') private branchSelect!: HTMLSelectElement | null
   @query('.tab-list-btn') private tabListButton!: HTMLButtonElement | null
   @query('.tab-list-menu') private tabListMenu!: HTMLElement | null
+  @query('.tab-context-menu') private tabContextMenuEl!: HTMLElement | null
 
   @state() private showSearch = false
   @state() private canScrollLeft = false
@@ -716,6 +739,7 @@ export class GnToolbar extends LitElement {
   private unsubscribeWorkspaces?: () => void
   private _resizeObserver?: ResizeObserver
   private focusSearchOnUpdate = false
+  private tabContextMenuOrigin: HTMLElement | null = null
 
   connectedCallback(): void {
     super.connectedCallback()
@@ -830,12 +854,50 @@ export class GnToolbar extends LitElement {
     e.preventDefault()
     e.stopPropagation()
     this.dismissTabList()
+    this.tabContextMenuOrigin = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>('.tab-main') ?? null
     this.tabContextMenu = { x: e.clientX, y: e.clientY, index }
+    void this.updateComplete.then(() => {
+      const firstItem = this.tabContextMenuEl?.querySelector<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)')
+      firstItem?.focus()
+    })
+  }
+
+  private closeTabContextMenu(restoreFocus = false): void {
+    const origin = this.tabContextMenuOrigin
+    this.tabContextMenu = null
+    this.tabContextMenuOrigin = null
+    if (restoreFocus && origin?.isConnected) {
+      origin.focus()
+    }
+  }
+
+  private handleTabContextMenuKeydown(e: KeyboardEvent): void {
+    const items = Array.from(this.tabContextMenuEl?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') ?? [])
+    if (items.length === 0) return
+
+    const active = (this.shadowRoot?.activeElement ?? null) as HTMLButtonElement | null
+    const currentIndex = active ? items.indexOf(active) : -1
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      const nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % items.length
+      items[nextIndex].focus()
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      const prevIndex = currentIndex <= 0 ? items.length - 1 : currentIndex - 1
+      items[prevIndex].focus()
+    } else if (e.key === 'Home') {
+      e.preventDefault()
+      items[0].focus()
+    } else if (e.key === 'End') {
+      e.preventDefault()
+      items[items.length - 1].focus()
+    }
   }
 
   private handleCloseOtherTabs(index: number): void {
     const keep = repositoryStore.getState().openRepositories[index]?.repository.path
-    this.tabContextMenu = null
+    this.closeTabContextMenu()
     if (!keep) return
     const others = repositoryStore
       .getState()
@@ -847,7 +909,7 @@ export class GnToolbar extends LitElement {
   }
 
   private handleCloseTabsToRight(index: number): void {
-    this.tabContextMenu = null
+    this.closeTabContextMenu()
     const toClose = repositoryStore
       .getState()
       .openRepositories.slice(index + 1)
@@ -858,7 +920,7 @@ export class GnToolbar extends LitElement {
   }
 
   private handleCloseAllTabs(): void {
-    this.tabContextMenu = null
+    this.closeTabContextMenu()
     const toClose = repositoryStore.getState().openRepositories.map(r => r.repository.path)
     for (const path of toClose) {
       repositoryStore.getState().removeRepository(path)
@@ -867,7 +929,7 @@ export class GnToolbar extends LitElement {
 
   private async handleCopyTabPath(index: number): Promise<void> {
     const path = repositoryStore.getState().openRepositories[index]?.repository.path
-    this.tabContextMenu = null
+    this.closeTabContextMenu()
     if (!path) return
     try {
       await navigator.clipboard.writeText(path)
@@ -886,21 +948,21 @@ export class GnToolbar extends LitElement {
    */
   private async handleOpenTabInTerminal(index: number): Promise<void> {
     const path = repositoryStore.getState().openRepositories[index]?.repository.path
-    this.tabContextMenu = null
+    this.closeTabContextMenu()
     if (!path) return
     await openRepositoryInTerminal(path)
   }
 
   private async handleRevealTabInFileManager(index: number): Promise<void> {
     const path = repositoryStore.getState().openRepositories[index]?.repository.path
-    this.tabContextMenu = null
+    this.closeTabContextMenu()
     if (!path) return
     await openRepositoryInFileManager(path)
   }
 
   private async handleOpenTabInEditor(index: number): Promise<void> {
     const path = repositoryStore.getState().openRepositories[index]?.repository.path
-    this.tabContextMenu = null
+    this.closeTabContextMenu()
     if (!path) return
     await openRepositoryInEditor(path)
   }
@@ -910,7 +972,7 @@ export class GnToolbar extends LitElement {
       this.closeTabList()
       return
     }
-    this.tabContextMenu = null
+    this.closeTabContextMenu()
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
     this.tabListAnchor = { x: rect.left, y: rect.bottom + 4 }
     await this.updateComplete
@@ -993,14 +1055,6 @@ export class GnToolbar extends LitElement {
     // Split on both separators — Windows paths use backslashes
     const parts = repo.repository.path.split(/[\\/]/).filter(Boolean)
     return parts.length >= 2 ? parts[parts.length - 2] : null
-  }
-
-  private handleTabCloseKeydown(e: KeyboardEvent, path: string): void {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault()
-      e.stopPropagation()
-      repositoryStore.getState().removeRepository(path)
-    }
   }
 
   private get activeRepo(): OpenRepository | undefined {
@@ -1086,7 +1140,7 @@ export class GnToolbar extends LitElement {
     const repo = this.activeRepo
     const path = repo?.repository.path
     const shortcut = this.remoteShortcut(op)
-    const name = { fetch: 'Fetch', pull: 'Pull', push: 'Push' }[op]
+    const name = { fetch: msg('Fetch'), pull: msg('Pull'), push: msg('Push') }[op]
 
     if (!repo) {
       return { disabled: true, idle: false, count: 0, label: msg(str`${name} — open a repository first`) }
@@ -1327,7 +1381,7 @@ export class GnToolbar extends LitElement {
     if (e.key === 'Escape') {
       e.stopPropagation()
       if (this.tabListAnchor) this.closeTabList()
-      this.tabContextMenu = null
+      if (this.tabContextMenu) this.closeTabContextMenu(true)
     }
   }
 
@@ -1597,13 +1651,13 @@ export class GnToolbar extends LitElement {
     const isLast = index === this.openRepositories.length - 1
     const isOnly = this.openRepositories.length === 1
     return html`
-      <div class="menu-backdrop" @click=${() => (this.tabContextMenu = null)}></div>
-      <div class="tab-context-menu" role="menu" aria-label=${msg(str`Tab actions for ${repo.repository.name}`)} style="top: ${y}px; left: ${x}px;">
+      <div class="menu-backdrop" @click=${() => this.closeTabContextMenu()}></div>
+      <div class="tab-context-menu" role="menu" aria-label=${msg(str`Tab actions for ${repo.repository.name}`)} style="top: ${y}px; left: ${x}px;" @keydown=${this.handleTabContextMenuKeydown}>
         <button
           class="context-menu-item"
           role="menuitem"
           @click=${() => {
-            this.tabContextMenu = null
+            this.closeTabContextMenu()
             repositoryStore.getState().removeRepository(repo.repository.path)
           }}
         >
@@ -1725,40 +1779,41 @@ export class GnToolbar extends LitElement {
             <polyline points="15 18 9 12 15 6"></polyline>
           </svg>
         </button>
-        <div class="tabs" role="tablist" @scroll=${this.handleTabsScroll}>
+        <div class="tabs" role="navigation" aria-label=${msg('Open repositories')} @scroll=${this.handleTabsScroll}>
           ${
             this.openRepositories.length === 0
               ? html`<span class="no-repos">${msg('No repositories open')}</span>`
               : this.openRepositories.map(
                   (repo, index) => html`
-                    <button
+                    <div
                       class="tab ${index === this.activeIndex ? 'active' : ''}"
-                      role="tab"
-                      aria-selected=${index === this.activeIndex}
-                      aria-label="${repo.repository.name}"
                       title="${repo.repository.path}"
-                      @click=${() => this.handleTabClick(index)}
                       @mousedown=${this.handleTabMouseDown}
                       @auxclick=${(e: MouseEvent) => this.handleTabAuxClick(e, repo.repository.path)}
                       @contextmenu=${(e: MouseEvent) => this.handleTabContextMenu(e, index)}
                     >
-                      ${this.renderProviderIcon(repo)}
-                      <span class="tab-name">${repo.repository.name}</span>
-                      ${this.getTabHint(repo) ? html`<span class="tab-hint">${this.getTabHint(repo)}</span>` : nothing} ${this.renderTabBadges(repo)}
-                      <span
+                      <button
+                        type="button"
+                        class="tab-main"
+                        aria-current=${index === this.activeIndex ? 'page' : nothing}
+                        @click=${() => this.handleTabClick(index)}
+                      >
+                        ${this.renderProviderIcon(repo)}
+                        <span class="tab-name">${repo.repository.name}</span>
+                        ${this.getTabHint(repo) ? html`<span class="tab-hint">${this.getTabHint(repo)}</span>` : nothing} ${this.renderTabBadges(repo)}
+                      </button>
+                      <button
+                        type="button"
                         class="tab-close"
-                        role="button"
-                        tabindex="0"
                         aria-label=${msg(str`Close ${repo.repository.name} tab`)}
                         @click=${(e: Event) => this.handleTabClose(e, repo.repository.path)}
-                        @keydown=${(e: KeyboardEvent) => this.handleTabCloseKeydown(e, repo.repository.path)}
                       >
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                           <line x1="18" y1="6" x2="6" y2="18"></line>
                           <line x1="6" y1="6" x2="18" y2="18"></line>
                         </svg>
-                      </span>
-                    </button>
+                      </button>
+                    </div>
                   `,
                 )
           }

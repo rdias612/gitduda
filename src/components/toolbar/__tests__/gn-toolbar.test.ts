@@ -192,16 +192,16 @@ describe('gn-toolbar repository tabs', () => {
       expect(hints[2]).to.equal(null, 'unique names need no hint')
     })
 
-    it('marks the active tab with class, aria-selected and an accent', async () => {
+    it('marks the active tab with class, aria-current and an accent', async () => {
       repositoryStore.getState().addRepository(mockRepo('/repo/one', 'one'))
       repositoryStore.getState().addRepository(mockRepo('/repo/two', 'two'))
       const el = await createToolbar()
 
       const [first, second] = tabs(el)
       expect(second.classList.contains('active')).to.be.true
-      expect(second.getAttribute('aria-selected')).to.equal('true')
+      expect(second.querySelector('.tab-main')?.getAttribute('aria-current')).to.equal('page')
       expect(first.classList.contains('active')).to.be.false
-      expect(first.getAttribute('aria-selected')).to.equal('false')
+      expect(first.querySelector('.tab-main')?.getAttribute('aria-current')).to.equal(null)
     })
   })
 

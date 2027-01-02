@@ -74,7 +74,7 @@ test.describe('Repository Tabs - multiple repos', () => {
 
     await expect(page.locator('gn-toolbar .tab.active')).toHaveCount(1)
     await expect(page.locator('gn-toolbar .tab.active')).toHaveAttribute('title', '/tmp/test-repo')
-    await expect(page.locator('gn-toolbar .tab').first()).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('gn-toolbar .tab .tab-main').first()).toHaveAttribute('aria-current', 'page')
   })
 
   test('the all-repositories dropdown lists every repo and switches tabs', async ({ page }) => {

@@ -6962,7 +6962,7 @@ export class AppShell extends LitElement {
               tabindex=${selected ? 0 : -1}
               @click=${() => this.setRepositoryView(view)}
             >
-              ${label} ${badge} <kbd aria-hidden="true">${shortcut}</kbd>
+              ${label} ${badge} <kbd>${shortcut}</kbd>
             </button>
           `
         })}
