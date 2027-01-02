@@ -14,6 +14,7 @@ import type { DiffFile, DiffHunk, DiffLine, StatusEntry } from '../../types/git.
 import { positionContextMenu } from '../../utils/context-menu-position.ts'
 import { buildFullFileSegments, computeInlineWhitespaceDiff, findWhitespaceOnlyPairs, isWhitespaceOnlyChange, type FullFileGapLine, type InlineDiffSegment } from '../../utils/diff-utils.ts'
 import { isRefOpRunning, RefLockController, releaseRefOp, tryAcquireRefOpOrWarn } from '../../utils/ref-lock.ts'
+import './gn-binary-diff.ts'
 import './gn-image-diff.ts'
 import { DIFF_LINE_HEIGHT, DiffVirtualScrollManager, type VisibleRange } from './diff-virtual-scroll.ts'
 
@@ -626,15 +627,6 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
         height: 48px;
         margin-bottom: var(--spacing-sm);
         opacity: 0.5;
-      }
-
-      .binary-notice {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        height: 100%;
-        color: var(--color-text-muted);
-        font-style: italic;
       }
 
       .partial-staging-info {
@@ -1358,7 +1350,7 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
   private async handleOpenDiffTool(): Promise<void> {
     if (!this.repositoryPath) return
 
-    const filePath = this.commitFile?.filePath ?? this.file?.path
+    const filePath = this.diff?.path || this.commitFile?.filePath || this.file?.path
     if (!filePath) return
 
     this.launchingDiffTool = true
@@ -3781,7 +3773,23 @@ export class GnDiffView extends CodeRenderMixin(LitElement) {
     }
 
     if (this.diff.isBinary && !this.diff.isImage) {
-      return html`<div class="binary-notice">Binary file - cannot display diff</div>`
+      const filePath = this.diff.path || (this.commitFile?.filePath ?? this.file?.path ?? '')
+      const oldFilePath = this.diff.status === 'renamed' || this.diff.status === 'copied' ? this.diff.oldPath : null
+      const staged = this.file?.isStaged ?? false
+      const commitOid = this.commitFile?.commitOid
+      return html`
+        <gn-binary-diff
+          .repositoryPath=${this.repositoryPath}
+          .filePath=${filePath}
+          .oldFilePath=${oldFilePath}
+          .status=${this.diff.status}
+          .staged=${staged}
+          .commitOid=${commitOid}
+          .hasDiffTool=${this.hasDiffTool}
+          .launchingDiffTool=${this.launchingDiffTool}
+          @open-diff-tool=${this.handleOpenDiffTool}
+        ></gn-binary-diff>
+      `
     }
 
     // Render image diff component for image files

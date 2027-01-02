@@ -1,6 +1,6 @@
 // ── Imports (after Tauri mock) ─────────────────────────────────────────────
 import { expect, fixture, html, waitUntil } from '@open-wc/testing'
-import type { DiffFile, DiffHunk, DiffLine, StatusEntry } from '../../../types/git.types.ts'
+import type { BinaryDiffInfo, DiffFile, DiffHunk, DiffLine, StatusEntry } from '../../../types/git.types.ts'
 import type { GnDiffView } from '../gn-diff-view.ts'
 // Import the actual component — registers <gn-diff-view> custom element
 import '../gn-diff-view.ts'
@@ -200,6 +200,7 @@ function setupDefaultMocks(
     diff?: DiffFile
     fileContent?: string
     diffToolConfig?: { tool: string | null }
+    binaryDiffInfo?: BinaryDiffInfo
     readFails?: { code?: string; message: string }
   } = {},
 ): void {
@@ -217,6 +218,15 @@ function setupDefaultMocks(
         return undefined
       case 'get_diff_tool':
         return opts.diffToolConfig ?? { tool: null }
+      case 'get_binary_diff_info':
+        return (
+          opts.binaryDiffInfo ?? {
+            path: diff.path,
+            oldMeta: null,
+            newMeta: { size: 0, oid: null, detectedType: null, lfsPointer: null },
+            sizeDelta: 0,
+          }
+        )
       default:
         return null
     }
@@ -1768,22 +1778,21 @@ describe('gn-diff-view', () => {
 
   // ── Binary files ──────────────────────────────────────────────────────
   describe('file type detection', () => {
-    it('shows binary notice for binary non-image files', async () => {
+    it('shows binary diff component for binary non-image files', async () => {
       const diff = makeDiffFile({ isBinary: true, isImage: false })
       setupDefaultMocks({ diff })
       const el = await renderDiffView()
 
-      const binaryNotice = el.shadowRoot!.querySelector('.binary-notice')
-      expect(binaryNotice).to.not.be.null
-      expect(binaryNotice!.textContent).to.include('Binary file')
+      const binaryDiff = el.shadowRoot!.querySelector('gn-binary-diff')
+      expect(binaryDiff).to.not.be.null
     })
 
-    it('does not show binary notice for text files', async () => {
+    it('does not show binary diff component for text files', async () => {
       setupDefaultMocks()
       const el = await renderDiffView()
 
-      const binaryNotice = el.shadowRoot!.querySelector('.binary-notice')
-      expect(binaryNotice).to.be.null
+      const binaryDiff = el.shadowRoot!.querySelector('gn-binary-diff')
+      expect(binaryDiff).to.be.null
     })
 
     it('does not show Edit button for binary files', async () => {
