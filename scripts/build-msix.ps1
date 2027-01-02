@@ -15,10 +15,10 @@ function Find-WindowsSdkTool {
 
     $kitsRoot = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
     if (Test-Path $kitsRoot) {
-        $candidates = Get-ChildItem -Path $kitsRoot -Filter $ToolName -Recurse -ErrorAction SilentlyContinue |
+        $candidates = @(Get-ChildItem -Path $kitsRoot -Filter $ToolName -Recurse -ErrorAction SilentlyContinue |
             Where-Object { $_.Directory.Name -eq "x64" } |
-            Sort-Object { $_.Directory.Parent.Name } -Descending
-        if ($candidates -and $candidates.Count -gt 0) {
+            Sort-Object { $_.Directory.Parent.Name } -Descending)
+        if ($candidates.Count -gt 0) {
             return $candidates[0].FullName
         }
     }
@@ -67,11 +67,11 @@ $version4Part = "$version.0"
 
 Push-Location $repoRoot
 try {
-    $tauriArgs = @("run", "tauri", "--", "build", "--no-bundle")
+    $tauriArgs = @("run", "tauri:build", "--", "--no-bundle")
     if (-not [string]::IsNullOrWhiteSpace($Target)) {
         $tauriArgs += @("--target", $Target)
     }
-    $tauriArgs += @("--", "--features", "msix-store")
+    $tauriArgs += @("--features", "msix-store")
 
     Write-Host "Building Gitduda (msix-store)..."
     & npm @tauriArgs
