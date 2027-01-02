@@ -12,6 +12,8 @@
 
 export const TASK_PROMPT_ENV = 'GITDUDA_TASK_PROMPT'
 
+export type AgentHookMode = 'native-hooks' | 'wrapper'
+
 export interface AgentCli {
   id: string
   label: string
@@ -20,6 +22,14 @@ export interface AgentCli {
   /** Arguments placed before the prompt to start an interactive session with it. */
   promptArgs: string[]
   install: string
+  /** Whether the agent has native hook support or relies on CLI hook chaining. */
+  hookMode: AgentHookMode
+}
+
+export interface AgentHookWrapperOptions {
+  exePath: string
+  sessionId: string
+  repoPath: string
 }
 
 /** Agents that accept an initial prompt and stay interactive. */
@@ -30,6 +40,7 @@ export const AGENT_CLIS: readonly AgentCli[] = [
     bin: 'claude',
     promptArgs: [],
     install: 'npm install -g @anthropic-ai/claude-code',
+    hookMode: 'native-hooks',
   },
   {
     id: 'codex',
@@ -37,6 +48,7 @@ export const AGENT_CLIS: readonly AgentCli[] = [
     bin: 'codex',
     promptArgs: [],
     install: 'npm install -g @openai/codex',
+    hookMode: 'wrapper',
   },
   {
     id: 'gemini',
@@ -44,6 +56,7 @@ export const AGENT_CLIS: readonly AgentCli[] = [
     bin: 'gemini',
     promptArgs: ['-i'],
     install: 'npm install -g @google/gemini-cli',
+    hookMode: 'native-hooks',
   },
   {
     id: 'copilot',
@@ -51,6 +64,23 @@ export const AGENT_CLIS: readonly AgentCli[] = [
     bin: 'copilot',
     promptArgs: ['-i'],
     install: 'npm install -g @github/copilot',
+    hookMode: 'native-hooks',
+  },
+  {
+    id: 'aider',
+    label: 'Aider',
+    bin: 'aider',
+    promptArgs: ['--message'],
+    install: 'pip install aider-chat',
+    hookMode: 'wrapper',
+  },
+  {
+    id: 'opencode',
+    label: 'opencode',
+    bin: 'opencode',
+    promptArgs: [],
+    install: 'npm install -g opencode-ai',
+    hookMode: 'wrapper',
   },
 ]
 
@@ -76,9 +106,31 @@ function promptReference(kind: ShellKind): string {
   }
 }
 
+function quoteShellArg(value: string, kind: ShellKind): string {
+  switch (kind) {
+    case 'powershell':
+      return `"${value.replace(/([`"$])/g, '`$1')}"`
+    case 'cmd':
+      return `"${value.replace(/"/g, '\\"')}"`
+    default:
+      return `"${value.replace(/([\\"$`])/g, '\\$1')}"`
+  }
+}
+
+function agentHookCommand(phase: 'before' | 'after', agent: AgentCli, kind: ShellKind, wrapper: AgentHookWrapperOptions): string {
+  const exe = quoteShellArg(wrapper.exePath, kind)
+  const args = ['agent-hook', phase, '--agent', quoteShellArg(agent.label, kind), '--session', quoteShellArg(wrapper.sessionId, kind), '--repo', quoteShellArg(wrapper.repoPath, kind)].join(' ')
+  return kind === 'powershell' ? `& ${exe} ${args}` : `${exe} ${args}`
+}
+
 /** The line typed into the shell to start `agent` on the task. */
-export function agentCommandLine(agent: AgentCli, kind: ShellKind): string {
-  return [agent.bin, ...agent.promptArgs, promptReference(kind)].join(' ')
+export function agentCommandLine(agent: AgentCli, kind: ShellKind, wrapper?: AgentHookWrapperOptions): string {
+  const baseCmd = [agent.bin, ...agent.promptArgs, promptReference(kind)].join(' ')
+  if (agent.hookMode !== 'wrapper' || !wrapper || !wrapper.exePath.trim()) {
+    return baseCmd
+  }
+  const sep = kind === 'cmd' ? ' & ' : ' ; '
+  return [agentHookCommand('before', agent, kind, wrapper), baseCmd, agentHookCommand('after', agent, kind, wrapper)].join(sep)
 }
 
 /** The prompt handed to the agent. */

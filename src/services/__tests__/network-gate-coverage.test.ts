@@ -304,13 +304,17 @@ const LOCAL_COMMANDS = new Set([
   'create_checkpoint',
   'list_checkpoints',
   'get_checkpoint_files',
+  'diff_checkpoints',
   'restore_checkpoint',
+  'restore_checkpoint_file',
   'delete_checkpoint',
-  // Agent hooks bridge: writes .claude/settings.local.json and a git-dir script.
+  // Agent hooks bridge: manages local agent hook configs and resolves the local CLI executable.
+  'list_agent_hooks_status',
   'get_agent_hooks_status',
   'install_agent_hooks',
   'uninstall_agent_hooks',
   'get_agent_attribution',
+  'get_cli_executable_path',
   // The MCP server Gitduda hosts on loopback, and the list of external MCP
   // servers (saving one stores a token in the keyring; nothing is contacted).
   'start_mcp_server',

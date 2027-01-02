@@ -9,7 +9,7 @@
 
 import { css, html, nothing } from 'lit'
 import { customElement, state } from 'lit/decorators.js'
-import { AGENT_CLIS, agentCommandLine, branchNameProblem, buildTaskPrompt, defaultWorktreePath, shellKind, suggestBranchName, TASK_PROMPT_ENV } from '../../services/agent-task.service.ts'
+import { AGENT_CLIS, agentCommandLine, branchNameProblem, buildTaskPrompt, defaultWorktreePath, shellKind, suggestBranchName, TASK_PROMPT_ENV, type AgentHookWrapperOptions } from '../../services/agent-task.service.ts'
 import * as gitService from '../../services/git.service.ts'
 import { showToast } from '../../services/notification.service.ts'
 import { createTerminalSession, writeToTerminal } from '../../services/terminal.service.ts'
@@ -202,7 +202,19 @@ export class GnStartAgentDialog extends GnRepoScopedDialogBase {
         this.close()
         return
       }
-      const typed = await writeToTerminal(session, `${agentCommandLine(agent, shellKind(session.program))}\r`)
+      let wrapper: AgentHookWrapperOptions | undefined
+      if (agent.hookMode === 'wrapper') {
+        const exeResult = await gitService.getCliExecutablePath()
+        if (exeResult.success && exeResult.data) {
+          const sessionId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID().replace(/-/g, '').slice(0, 12) : Math.random().toString(36).slice(2, 14)
+          wrapper = {
+            exePath: exeResult.data,
+            sessionId,
+            repoPath: worktreePath,
+          }
+        }
+      }
+      const typed = await writeToTerminal(session, `${agentCommandLine(agent, shellKind(session.program), wrapper)}\r`)
       if (!typed) {
         showToast(`Worktree "${branch}" is ready, but ${agent.label} could not be started in the terminal`, 'error')
       } else {

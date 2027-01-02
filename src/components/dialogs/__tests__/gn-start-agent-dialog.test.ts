@@ -16,6 +16,8 @@ let cbId = 0
 let worktreeError: string | null = null
 let spawnError: string | null = null
 let shellProgram = '/bin/zsh'
+let cliExecutablePath: string | null = '/opt/gitduda/gitduda'
+let cliExecutableError: string | null = null
 
 const mockInvoke: MockInvoke = async (command, args) => {
   switch (command) {
@@ -27,6 +29,9 @@ const mockInvoke: MockInvoke = async (command, args) => {
       const o = (args as { options: { cwd: string } }).options
       return { id: 1, cwd: o.cwd, program: shellProgram, pid: 1, cols: 80, rows: 24, startedAt: 0 }
     }
+    case 'get_cli_executable_path':
+      if (cliExecutableError) throw new Error(cliExecutableError)
+      return cliExecutablePath
     case 'plugin:notification|is_permission_granted':
       return false
     default:
@@ -70,6 +75,8 @@ describe('gn-start-agent-dialog', () => {
     worktreeError = null
     spawnError = null
     shellProgram = '/bin/zsh'
+    cliExecutablePath = '/opt/gitduda/gitduda'
+    cliExecutableError = null
     uiStore.setState({ toasts: [] })
     dialogs.close('terminalPanel')
     repositoryStore.setState({
@@ -150,7 +157,40 @@ describe('gn-start-agent-dialog', () => {
     await type(el, '.task-input', 'Task')
     $(el, '.start-btn').click()
     await waitUntil(() => calls('pty_write').length > 0)
+    expect(calls('get_cli_executable_path')).to.have.length(0)
     expect((calls('pty_write')[0].args as { data: string }).data).to.equal('gemini -i "%GITDUDA_TASK_PROMPT%"\r')
+  })
+
+  it('chains agent-hook before and after for wrapper agents using the resolved CLI executable', async () => {
+    shellProgram = 'C:\\Windows\\System32\\cmd.exe'
+    cliExecutablePath = 'C:\\Program Files\\Gitduda\\gitduda.exe'
+    const el = await render()
+    const select = $<HTMLSelectElement>(el, '.agent-select')
+    select.value = 'codex'
+    select.dispatchEvent(new Event('change'))
+    await type(el, '.task-input', 'Refactor parser')
+    $(el, '.start-btn').click()
+    await waitUntil(() => calls('pty_write').length > 0)
+
+    expect(calls('get_cli_executable_path')).to.have.length(1)
+    const written = (calls('pty_write')[0].args as { data: string }).data
+    expect(written).to.match(
+      /^"C:\\Program Files\\Gitduda\\gitduda\.exe" agent-hook before --agent "Codex CLI" --session "[A-Za-z0-9_-]+" --repo "\/home\/u\/code\/app\.worktrees\/refactor-parser" & codex "%GITDUDA_TASK_PROMPT%" & "C:\\Program Files\\Gitduda\\gitduda\.exe" agent-hook after --agent "Codex CLI" --session "[A-Za-z0-9_-]+" --repo "\/home\/u\/code\/app\.worktrees\/refactor-parser"\r$/,
+    )
+  })
+
+  it('falls back to direct execution for wrapper agents if get_cli_executable_path fails', async () => {
+    cliExecutableError = 'executable unavailable'
+    const el = await render()
+    const select = $<HTMLSelectElement>(el, '.agent-select')
+    select.value = 'aider'
+    select.dispatchEvent(new Event('change'))
+    await type(el, '.task-input', 'Fix tests')
+    $(el, '.start-btn').click()
+    await waitUntil(() => calls('pty_write').length > 0)
+
+    expect(calls('get_cli_executable_path')).to.have.length(1)
+    expect((calls('pty_write')[0].args as { data: string }).data).to.equal('aider --message "$GITDUDA_TASK_PROMPT"\r')
   })
 
   it('keeps the dialog open with the reason when the worktree cannot be created', async () => {

@@ -2,9 +2,22 @@ import { expect } from '@open-wc/testing'
 import { AGENT_CLIS, agentCommandLine, branchNameProblem, buildTaskPrompt, defaultWorktreePath, shellKind, slugify, suggestBranchName } from '../agent-task.service.ts'
 
 const claude = AGENT_CLIS.find(a => a.id === 'claude')!
+const codex = AGENT_CLIS.find(a => a.id === 'codex')!
 const gemini = AGENT_CLIS.find(a => a.id === 'gemini')!
+const copilot = AGENT_CLIS.find(a => a.id === 'copilot')!
+const aider = AGENT_CLIS.find(a => a.id === 'aider')!
+const opencode = AGENT_CLIS.find(a => a.id === 'opencode')!
 
 describe('agent-task.service', () => {
+  it('classifies native-hooks and wrapper agents', () => {
+    expect(claude.hookMode).to.equal('native-hooks')
+    expect(gemini.hookMode).to.equal('native-hooks')
+    expect(copilot.hookMode).to.equal('native-hooks')
+    expect(codex.hookMode).to.equal('wrapper')
+    expect(aider.hookMode).to.equal('wrapper')
+    expect(opencode.hookMode).to.equal('wrapper')
+  })
+
   it('detects the shell kind from the program path', () => {
     expect(shellKind('/bin/zsh')).to.equal('posix')
     expect(shellKind('/usr/bin/fish')).to.equal('posix')
@@ -19,6 +32,34 @@ describe('agent-task.service', () => {
     expect(agentCommandLine(claude, 'cmd')).to.equal('claude "%GITDUDA_TASK_PROMPT%"')
     expect(agentCommandLine(claude, 'powershell')).to.equal('claude $env:GITDUDA_TASK_PROMPT')
     expect(agentCommandLine(gemini, 'posix')).to.equal('gemini -i "$GITDUDA_TASK_PROMPT"')
+  })
+
+  it('keeps native-hooks agents direct even when wrapper options are passed', () => {
+    const wrapper = { exePath: '/opt/gitduda/gitduda', sessionId: 'sess123', repoPath: '/tmp/worktree' }
+    expect(agentCommandLine(claude, 'posix', wrapper)).to.equal('claude "$GITDUDA_TASK_PROMPT"')
+    expect(agentCommandLine(gemini, 'cmd', wrapper)).to.equal('gemini -i "%GITDUDA_TASK_PROMPT%"')
+    expect(agentCommandLine(copilot, 'powershell', wrapper)).to.equal('copilot -i $env:GITDUDA_TASK_PROMPT')
+  })
+
+  it('chains agent-hook before and after for wrapper agents across posix, cmd and powershell', () => {
+    const posixWrapper = { exePath: '/opt/gitduda/gitduda', sessionId: 'sess123', repoPath: '/tmp/my repo' }
+    expect(agentCommandLine(codex, 'posix', posixWrapper)).to.equal(
+      '"/opt/gitduda/gitduda" agent-hook before --agent "Codex CLI" --session "sess123" --repo "/tmp/my repo" ; codex "$GITDUDA_TASK_PROMPT" ; "/opt/gitduda/gitduda" agent-hook after --agent "Codex CLI" --session "sess123" --repo "/tmp/my repo"',
+    )
+
+    const winWrapper = { exePath: 'C:\\Program Files\\Gitduda\\gitduda.exe', sessionId: 'sess456', repoPath: 'C:\\code\\app.worktrees\\fix' }
+    expect(agentCommandLine(aider, 'cmd', winWrapper)).to.equal(
+      '"C:\\Program Files\\Gitduda\\gitduda.exe" agent-hook before --agent "Aider" --session "sess456" --repo "C:\\code\\app.worktrees\\fix" & aider --message "%GITDUDA_TASK_PROMPT%" & "C:\\Program Files\\Gitduda\\gitduda.exe" agent-hook after --agent "Aider" --session "sess456" --repo "C:\\code\\app.worktrees\\fix"',
+    )
+
+    expect(agentCommandLine(opencode, 'powershell', winWrapper)).to.equal(
+      '& "C:\\Program Files\\Gitduda\\gitduda.exe" agent-hook before --agent "opencode" --session "sess456" --repo "C:\\code\\app.worktrees\\fix" ; opencode $env:GITDUDA_TASK_PROMPT ; & "C:\\Program Files\\Gitduda\\gitduda.exe" agent-hook after --agent "opencode" --session "sess456" --repo "C:\\code\\app.worktrees\\fix"',
+    )
+  })
+
+  it('falls back to direct execution for wrapper agents when wrapper options are omitted', () => {
+    expect(agentCommandLine(codex, 'posix')).to.equal('codex "$GITDUDA_TASK_PROMPT"')
+    expect(agentCommandLine(aider, 'posix', { exePath: '   ', sessionId: 's', repoPath: '/tmp/r' })).to.equal('aider --message "$GITDUDA_TASK_PROMPT"')
   })
 
   it('puts the issue at the top of the prompt', () => {
