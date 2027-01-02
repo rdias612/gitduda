@@ -239,17 +239,17 @@ describe('gn-file-status', () => {
       const el = await renderFileStatus()
 
       const sections = el.shadowRoot!.querySelectorAll('.section')
-      const stagedHeader = sections[0].querySelector('.section-header')!
-      const chevron = stagedHeader.querySelector('.chevron')!
+      const stagedToggle = sections[0].querySelector('.section-toggle')!
+      const chevron = stagedToggle.querySelector('.chevron')!
 
       // Initially expanded
       expect(chevron.classList.contains('expanded')).to.be.true
 
       // Click to collapse
-      stagedHeader.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      stagedToggle.dispatchEvent(new MouseEvent('click', { bubbles: true }))
       await el.updateComplete
 
-      const chevronAfter = sections[0].querySelector('.section-header .chevron')!
+      const chevronAfter = sections[0].querySelector('.section-toggle .chevron')!
       expect(chevronAfter.classList.contains('expanded')).to.be.false
     })
 
@@ -257,18 +257,18 @@ describe('gn-file-status', () => {
       const el = await renderFileStatus()
 
       const sections = el.shadowRoot!.querySelectorAll('.section')
-      const stagedHeader = sections[0].querySelector('.section-header')!
+      const stagedToggle = sections[0].querySelector('.section-toggle')!
 
       // Click once to collapse
-      stagedHeader.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      stagedToggle.dispatchEvent(new MouseEvent('click', { bubbles: true }))
       await el.updateComplete
 
       // Click again to expand
-      const headerAgain = el.shadowRoot!.querySelectorAll('.section')[0].querySelector('.section-header')!
-      headerAgain.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      const toggleAgain = el.shadowRoot!.querySelectorAll('.section')[0].querySelector('.section-toggle')!
+      toggleAgain.dispatchEvent(new MouseEvent('click', { bubbles: true }))
       await el.updateComplete
 
-      const chevronAfter = el.shadowRoot!.querySelectorAll('.section')[0].querySelector('.section-header .chevron')!
+      const chevronAfter = el.shadowRoot!.querySelectorAll('.section')[0].querySelector('.section-toggle .chevron')!
       expect(chevronAfter.classList.contains('expanded')).to.be.true
     })
   })
@@ -1266,8 +1266,8 @@ describe('gn-file-status', () => {
       expect(unstagedCount.textContent!.trim()).to.equal('1 of 4')
 
       // Header labels stay truthful for assistive tech too
-      const unstagedHeader = sections[1].querySelector('.section-header')!
-      expect(unstagedHeader.getAttribute('aria-label')).to.equal('Unstaged changes, 1 of 4 files match the filter')
+      const unstagedToggle = sections[1].querySelector('.section-toggle')!
+      expect(unstagedToggle.getAttribute('aria-label')).to.equal('Unstaged changes, 1 of 4 files match the filter')
     })
 
     it('restores the plain totals once the filter is cleared', async () => {
@@ -1877,7 +1877,7 @@ describe('gn-file-status', () => {
       clearHistory()
 
       const unstagedSection = el.shadowRoot!.querySelectorAll('.section')[1]
-      const sectionHeader = unstagedSection.querySelector('.section-header')!
+      const sectionToggle = unstagedSection.querySelector('.section-toggle')!
       const stageAllBtn = getChangesStageAll(el)
       stageAllBtn.focus()
 
@@ -1894,7 +1894,7 @@ describe('gn-file-status', () => {
       await new Promise(r => setTimeout(r, 100))
       await el.updateComplete
       expect(findCommands('stage_files')).to.have.length(1)
-      expect(sectionHeader.getAttribute('aria-expanded')).to.equal('true')
+      expect(sectionToggle.getAttribute('aria-expanded')).to.equal('true')
 
       clearHistory()
       const spaceEvent = new KeyboardEvent('keydown', {
@@ -1910,7 +1910,7 @@ describe('gn-file-status', () => {
       await new Promise(r => setTimeout(r, 100))
       await el.updateComplete
       expect(findCommands('stage_files')).to.have.length(1)
-      expect(sectionHeader.getAttribute('aria-expanded')).to.equal('true')
+      expect(sectionToggle.getAttribute('aria-expanded')).to.equal('true')
     })
 
     it('disables the button when there are only staged files', async () => {
@@ -2012,7 +2012,7 @@ describe('gn-file-status', () => {
       clearHistory()
 
       const stagedSection = el.shadowRoot!.querySelectorAll('.section')[0]
-      const sectionHeader = stagedSection.querySelector('.section-header')!
+      const sectionToggle = stagedSection.querySelector('.section-toggle')!
       const unstageAllBtn = getStagedUnstageAll(el)
       unstageAllBtn.focus()
 
@@ -2029,7 +2029,7 @@ describe('gn-file-status', () => {
       await new Promise(r => setTimeout(r, 100))
       await el.updateComplete
       expect(findCommands('unstage_files')).to.have.length(1)
-      expect(sectionHeader.getAttribute('aria-expanded')).to.equal('true')
+      expect(sectionToggle.getAttribute('aria-expanded')).to.equal('true')
 
       clearHistory()
       const spaceEvent = new KeyboardEvent('keydown', {
@@ -2045,7 +2045,7 @@ describe('gn-file-status', () => {
       await new Promise(r => setTimeout(r, 100))
       await el.updateComplete
       expect(findCommands('unstage_files')).to.have.length(1)
-      expect(sectionHeader.getAttribute('aria-expanded')).to.equal('true')
+      expect(sectionToggle.getAttribute('aria-expanded')).to.equal('true')
     })
 
     it('disables the button when there are only unstaged files', async () => {

@@ -2456,7 +2456,7 @@ export class GnCommitPanel extends LitElement {
         this.templates.length > 0
           ? html`
               <div class="template-row">
-                <select class="template-select" .value=${this.selectedTemplateId} @change=${this.handleTemplateChange}>
+                <select class="template-select" aria-label=${msg('Commit message template')} .value=${this.selectedTemplateId} @change=${this.handleTemplateChange}>
                   <option value="">Select template...</option>
                   ${this.templates.map(t => html` <option value=${t.id}>${t.name}</option> `)}
                 </select>
@@ -2578,7 +2578,7 @@ export class GnCommitPanel extends LitElement {
         this.conventionalMode
           ? html`
               <div class="conventional-row">
-                <select class="type-select" .value=${this.selectedType} @change=${this.handleTypeChange}>
+                <select class="type-select" aria-label=${msg('Conventional commit type')} .value=${this.selectedType} @change=${this.handleTypeChange}>
                   ${this.conventionalTypes.map(t => html` <option value=${t.typeName} title=${t.description}>${t.emoji ? `${t.emoji} ` : ''}${t.typeName}</option> `)}
                 </select>
                 <input type="text" class="scope-input" placeholder="scope (optional)" aria-label=${msg('Conventional commit scope')} .value=${this.scope} @input=${this.handleScopeInput} />

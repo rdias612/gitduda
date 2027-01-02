@@ -974,7 +974,7 @@ test.describe('Diff - UI Outcome Verification', () => {
     await stageHunkBtn.click()
 
     // After staging, the staged section should show the file
-    const stagedHeader = page.locator('gn-file-status .section-header[aria-label^="Staged changes,"]')
+    const stagedHeader = page.locator('gn-file-status .section-toggle[aria-label^="Staged changes,"]')
     await expect(stagedHeader).toBeVisible({ timeout: 5000 })
   })
 

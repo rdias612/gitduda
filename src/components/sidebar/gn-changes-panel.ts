@@ -219,7 +219,9 @@ export class GnChangesPanel extends LitElement {
       <div slot="header-controls" class="height-presets" role="group" aria-label=${msg('Commit panel height')}>
         ${heights.map(
           ({ height, label, text }) => html`
-            <button type="button" class="height-preset" aria-label=${label} aria-pressed=${(this.commitPanelHeight ?? COMMIT_HEIGHTS.standard) === height} title=${label} @click=${() => this.setCommitPanelHeight(height)}>${text}</button>
+            <button type="button" class="height-preset" aria-pressed=${(this.commitPanelHeight ?? COMMIT_HEIGHTS.standard) === height} title=${label} @click=${() => this.setCommitPanelHeight(height)}>
+              <span aria-hidden="true">${text}</span><span class="visually-hidden">${label}</span>
+            </button>
           `,
         )}
       </div>
@@ -228,6 +230,11 @@ export class GnChangesPanel extends LitElement {
 
   render() {
     if (!this.repositoryPath) return nothing
+
+    const valueNow = Math.max(COMMIT_HEIGHTS.compact, this.commitPanelHeight ?? COMMIT_HEIGHTS.standard)
+    const panelHeight = this.shadowRoot?.querySelector('.changes-panel')?.clientHeight ?? 0
+    const available = panelHeight > 0 ? panelHeight - FILE_STATUS_MIN_HEIGHT - COMMIT_HANDLE_HEIGHT : COMMIT_HEIGHTS.expanded
+    const valueMax = Math.max(COMMIT_HEIGHTS.expanded, valueNow, available)
 
     return html`
       <div class="changes-panel ${this.isResizingCommitPanel ? 'resizing' : ''}">
@@ -240,6 +247,9 @@ export class GnChangesPanel extends LitElement {
           aria-orientation="horizontal"
           aria-label=${msg('Resize commit panel')}
           aria-controls="commit-panel-container"
+          aria-valuemin=${COMMIT_HEIGHTS.compact}
+          aria-valuemax=${valueMax}
+          aria-valuenow=${valueNow}
           tabindex="0"
           data-keyboard-nav
           title=${msg('Drag to resize the commit panel (double-click to reset)')}

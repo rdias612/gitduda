@@ -87,13 +87,11 @@ export class GnFileStatus extends LitElement {
       /* Full-bleed row inside a scrolling list: draw the shared keyboard
          focus ring inside the row so the scroll container cannot clip it. */
       .section-header {
-        --gn-focus-ring-offset: -2px;
         display: flex;
         align-items: center;
         gap: 6px;
         padding: 5px 8px;
         background: var(--color-bg-tertiary);
-        cursor: pointer;
         -webkit-user-select: none;
         user-select: none;
         font-size: var(--font-size-xs);
@@ -102,6 +100,22 @@ export class GnFileStatus extends LitElement {
 
       .section-header:hover {
         background: var(--color-bg-hover);
+      }
+
+      .section-toggle {
+        --gn-focus-ring-offset: -2px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex: 1;
+        min-width: 0;
+        padding: 0;
+        border: none;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
       }
 
       .chevron {
@@ -2507,14 +2521,14 @@ export class GnFileStatus extends LitElement {
           ${
             staged
               ? html`
-                  <button class="file-action" title="Unstage directory" aria-label="Unstage directory ${path}" @click=${(e: Event) => this.handleUnstageDirectory(path, e)}>
+                  <button class="file-action" title="Unstage directory" aria-label=${msg(str`Unstage directory ${path}`)} @click=${(e: Event) => this.handleUnstageDirectory(path, e)}>
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <line x1="5" y1="12" x2="19" y2="12"></line>
                     </svg>
                   </button>
                 `
               : html`
-                  <button class="file-action" title="Stage directory" aria-label="Stage directory ${path}" @click=${(e: Event) => this.handleStageDirectory(path, e)}>
+                  <button class="file-action" title="Stage directory" aria-label=${msg(str`Stage directory ${path}`)} @click=${(e: Event) => this.handleStageDirectory(path, e)}>
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <line x1="12" y1="5" x2="12" y2="19"></line>
                       <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -2523,7 +2537,7 @@ export class GnFileStatus extends LitElement {
                   <button
                     class="file-action"
                     title="Discard directory changes"
-                    aria-label="Discard changes for directory ${path}"
+                    aria-label=${msg(str`Discard changes for directory ${path}`)}
                     ?disabled=${this.discarding || isRefOpRunning(this.repositoryPath)}
                     @click=${(e: Event) => this.handleDiscardDirectory(path, e)}
                   >
@@ -2896,28 +2910,22 @@ export class GnFileStatus extends LitElement {
 
       <!-- Staged changes -->
       <div class="section" ?hidden=${noMatches}>
-        <div
-          class="section-header"
-          role="button"
-          tabindex="0"
-          aria-expanded=${this.stagedExpanded}
-          aria-label=${filtering ? `Staged changes, ${staged.length} of ${this.stagedFiles.length} files match the filter` : `Staged changes, ${this.stagedFiles.length} files`}
-          @click=${() => (this.stagedExpanded = !this.stagedExpanded)}
-          @keydown=${(e: KeyboardEvent) => {
-            if (e.target !== e.currentTarget) return
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault()
-              this.stagedExpanded = !this.stagedExpanded
-            }
-          }}
-        >
-          <svg class="chevron ${this.stagedExpanded ? 'expanded' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polyline points="9 18 15 12 9 6"></polyline>
-          </svg>
-          <span class="section-title">${msg('Staged Changes')}</span>
-          <span class="section-count" title=${filtering ? `${staged.length} of ${this.stagedFiles.length} staged files match the filter` : `${this.stagedFiles.length} staged files`}
-            >${filtering ? `${staged.length} of ${this.stagedFiles.length}` : this.stagedFiles.length}</span
+        <div class="section-header">
+          <button
+            type="button"
+            class="section-toggle"
+            aria-expanded=${this.stagedExpanded}
+            aria-label=${filtering ? `Staged changes, ${staged.length} of ${this.stagedFiles.length} files match the filter` : `Staged changes, ${this.stagedFiles.length} files`}
+            @click=${() => (this.stagedExpanded = !this.stagedExpanded)}
           >
+            <svg class="chevron ${this.stagedExpanded ? 'expanded' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+            <span class="section-title">${msg('Staged Changes')}</span>
+            <span class="section-count" title=${filtering ? `${staged.length} of ${this.stagedFiles.length} staged files match the filter` : `${this.stagedFiles.length} staged files`}
+              >${filtering ? `${staged.length} of ${this.stagedFiles.length}` : this.stagedFiles.length}</span
+            >
+          </button>
           ${this.renderHeaderActionButton({
             verb: 'Unstage',
             count: staged.length,
@@ -2931,28 +2939,22 @@ export class GnFileStatus extends LitElement {
 
       <!-- Unstaged changes -->
       <div class="section" ?hidden=${noMatches}>
-        <div
-          class="section-header"
-          role="button"
-          tabindex="0"
-          aria-expanded=${this.unstagedExpanded}
-          aria-label=${filtering ? `Unstaged changes, ${unstaged.length} of ${this.unstagedFiles.length} files match the filter` : `Unstaged changes, ${this.unstagedFiles.length} files`}
-          @click=${() => (this.unstagedExpanded = !this.unstagedExpanded)}
-          @keydown=${(e: KeyboardEvent) => {
-            if (e.target !== e.currentTarget) return
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault()
-              this.unstagedExpanded = !this.unstagedExpanded
-            }
-          }}
-        >
-          <svg class="chevron ${this.unstagedExpanded ? 'expanded' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polyline points="9 18 15 12 9 6"></polyline>
-          </svg>
-          <span class="section-title">${msg('Unstaged Changes')}</span>
-          <span class="section-count" title=${filtering ? `${unstaged.length} of ${this.unstagedFiles.length} changed files match the filter` : `${this.unstagedFiles.length} changed files`}
-            >${filtering ? `${unstaged.length} of ${this.unstagedFiles.length}` : this.unstagedFiles.length}</span
+        <div class="section-header">
+          <button
+            type="button"
+            class="section-toggle"
+            aria-expanded=${this.unstagedExpanded}
+            aria-label=${filtering ? `Unstaged changes, ${unstaged.length} of ${this.unstagedFiles.length} files match the filter` : `Unstaged changes, ${this.unstagedFiles.length} files`}
+            @click=${() => (this.unstagedExpanded = !this.unstagedExpanded)}
           >
+            <svg class="chevron ${this.unstagedExpanded ? 'expanded' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+            <span class="section-title">${msg('Unstaged Changes')}</span>
+            <span class="section-count" title=${filtering ? `${unstaged.length} of ${this.unstagedFiles.length} changed files match the filter` : `${this.unstagedFiles.length} changed files`}
+              >${filtering ? `${unstaged.length} of ${this.unstagedFiles.length}` : this.unstagedFiles.length}</span
+            >
+          </button>
           ${this.renderHeaderActionButton({
             verb: 'Stage',
             count: unstaged.length,

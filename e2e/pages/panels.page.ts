@@ -376,10 +376,10 @@ export class RightPanelPage {
    */
   async getStagedCount(): Promise<number> {
     // The staged section has a .section-count showing the number of staged files
-    // The section structure is: .section-header > .section-title "Staged" + .section-count "N"
+    // The section structure is: .section-header > .section-toggle > .section-title "Staged" + .section-count "N"
     await this.waitForFileStatusSettled()
     try {
-      const stagedSection = this.fileStatus.locator('.section-header[aria-label^="Staged changes,"]')
+      const stagedSection = this.fileStatus.locator('.section-toggle[aria-label^="Staged changes,"]')
       const isVisible = await stagedSection.isVisible({ timeout: 1000 })
       if (!isVisible) return 0
 
@@ -399,7 +399,7 @@ export class RightPanelPage {
     // When there are no files, the section might not exist
     await this.waitForFileStatusSettled()
     try {
-      const changesSection = this.fileStatus.locator('.section-header[aria-label^="Unstaged changes,"]')
+      const changesSection = this.fileStatus.locator('.section-toggle[aria-label^="Unstaged changes,"]')
       const isVisible = await changesSection.isVisible({ timeout: 1000 })
       if (!isVisible) return 0
 

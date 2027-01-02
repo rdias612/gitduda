@@ -899,7 +899,7 @@ test.describe('Changes filter', () => {
     await expect(rightPanel.getUnstagedFile('newfile.ts')).toHaveCount(0)
 
     // The count stays honest about the real total
-    const changesCount = page.locator('gn-file-status .section-header[aria-label^="Unstaged changes,"] .section-count')
+    const changesCount = page.locator('gn-file-status .section-toggle[aria-label^="Unstaged changes,"] .section-count')
     await expect(changesCount).toHaveText('2 of 4')
 
     await page.locator('gn-file-status .filter-clear').click()
