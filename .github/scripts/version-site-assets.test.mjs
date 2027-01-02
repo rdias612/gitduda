@@ -145,6 +145,10 @@ test("the real site versions cleanly and every referenced asset exists", () => {
     html,
     /og:image" content="https:\/\/gitduda\.dev\.br\/assets\/main-window\.webp\?v=[0-9a-f]{8}"/,
   );
+  assert.match(html, /data-os-tab="macos"/);
+  assert.match(html, /data-os="macos"/);
+  assert.match(html, /macos:\s*\/Mac\/i/);
+  assert.match(html, /\/_aarch64\\\.dmg\$\//);
   const privacyHtml = readFileSync(join(dir, "privacy.html"), "utf8");
   assert.doesNotMatch(
     privacyHtml,

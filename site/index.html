@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Gitduda is a lightweight Git client for Windows and Linux, with a Rust core, virtualized commit graph, SSH key and transport management, local full-text search (SQLite FTS5), pluggable AI, and MCP integration." data-pt-attribute="content" data-pt="Gitduda é um cliente Git leve para Windows e Linux, com núcleo em Rust, grafo virtualizado, gestão de chaves SSH e transporte, busca full-text local (SQLite FTS5), IA plugável e integração MCP.">
+  <meta name="description" content="Gitduda is a lightweight Git client for macOS, Windows, and Linux, with a Rust core, virtualized commit graph, SSH key and transport management, local full-text search (SQLite FTS5), pluggable AI, and MCP integration." data-pt-attribute="content" data-pt="Gitduda é um cliente Git leve para macOS, Windows e Linux, com núcleo em Rust, grafo virtualizado, gestão de chaves SSH e transporte, busca full-text local (SQLite FTS5), IA plugável e integração MCP.">
   <meta name="theme-color" content="#0f1117">
   <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-64.png">
   <link rel="apple-touch-icon" href="assets/icon-256.png">
@@ -11,7 +11,7 @@
   <meta property="og:type" content="website">
   <meta property="og:locale" content="en_US" data-pt-attribute="content" data-pt="pt_BR">
   <meta property="og:title" content="Gitduda — Lightweight Git client with a Rust core" data-pt-attribute="content" data-pt="Gitduda — Cliente Git leve, com núcleo em Rust">
-  <meta property="og:description" content="Open-source Git client for Windows and Linux, with a virtualized commit graph, SSH key management, local full-text search, pluggable AI, and MCP." data-pt-attribute="content" data-pt="Cliente Git de código aberto para Windows e Linux, com grafo virtualizado, gestão de chaves SSH, busca full-text local, IA plugável e MCP.">
+  <meta property="og:description" content="Open-source Git client for macOS, Windows, and Linux, with a virtualized commit graph, SSH key management, local full-text search, pluggable AI, and MCP." data-pt-attribute="content" data-pt="Cliente Git de código aberto para macOS, Windows e Linux, com grafo virtualizado, gestão de chaves SSH, busca full-text local, IA plugável e MCP.">
   <meta property="og:url" content="https://gitduda.dev.br/">
   <meta property="og:image" content="https://gitduda.dev.br/assets/main-window.webp">
   <meta name="twitter:card" content="summary_large_image">
@@ -1340,7 +1340,7 @@
         <div class="hero-copy">
           <p class="hero-kicker" data-i18n="Rust + libgit2 · Tauri 2.0 + Lit 3 · Licença MIT · Zero telemetria">Rust + libgit2 · Tauri 2.0 + Lit 3 · MIT License · Zero telemetry</p>
           <h1 id="title" data-i18n="Cliente Git desktop rápido, com núcleo em Rust.">Fast desktop Git client with a Rust core.</h1>
-          <p class="hero-sub" data-i18n="Grafo virtualizado, gestão de chaves SSH e transporte, edição por hunk e linha, busca full-text local com SQLite FTS5 + BM25, 8 provedores de IA e servidor MCP nativo — para Windows e Linux.">Virtualized commit graph, SSH key and transport management, hunk and line staging, local full-text search with SQLite FTS5 + BM25, 8 pluggable AI providers, and a built-in MCP server — for Windows and Linux.</p>
+          <p class="hero-sub" data-i18n="Grafo virtualizado, gestão de chaves SSH e transporte, edição por hunk e linha, busca full-text local com SQLite FTS5 + BM25, 8 provedores de IA e servidor MCP nativo — para macOS, Windows e Linux.">Virtualized commit graph, SSH key and transport management, hunk and line staging, local full-text search with SQLite FTS5 + BM25, 8 pluggable AI providers, and a built-in MCP server — for macOS, Windows, and Linux.</p>
         </div>
 
         <div class="hero-install" data-copy-feedback>
@@ -1349,7 +1349,7 @@
               <svg aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3"/>
               </svg>
-              <span data-i18n="Baixar para Windows / Linux">Download for Windows / Linux</span>
+              <span data-i18n="Baixar para macOS / Windows / Linux">Download for macOS / Windows / Linux</span>
             </a>
             <button type="button" data-copy-source="hero-winget" class="copy-cmd-btn copy-trigger">
               <code class="mono-accent select-all" id="hero-winget">winget install rdias612.Gitduda</code>
@@ -1647,6 +1647,7 @@
 
         <div class="os-tabs" role="tablist" aria-label="Operating system" data-pt-attribute="aria-label" data-i18n="Sistema operacional">
           <button type="button" id="os-tab-windows" role="tab" aria-selected="true" aria-controls="os-panel-windows" data-os-tab="windows" class="os-tab">Windows</button>
+          <button type="button" id="os-tab-macos" role="tab" aria-selected="false" tabindex="-1" aria-controls="os-panel-macos" data-os-tab="macos" class="os-tab">macOS</button>
           <button type="button" id="os-tab-linux" role="tab" aria-selected="false" tabindex="-1" aria-controls="os-panel-linux" data-os-tab="linux" class="os-tab">Linux</button>
         </div>
       </div>
@@ -1667,6 +1668,24 @@
               <code id="install-scoop" class="cmd-text select-all">scoop install https://raw.githubusercontent.com/rdias612/gitduda/main/packaging/scoop/gitduda.json</code>
               <button type="button" data-copy-source="install-scoop" class="cmd-copy-btn copy-trigger" data-i18n="Copiar comando Scoop" data-pt-attribute="aria-label" aria-label="Copy Scoop command"><span data-i18n="Copiar">Copy</span></button>
             </div>
+          </div>
+        </div>
+
+        <div id="os-panel-macos" role="tabpanel" tabindex="0" aria-labelledby="os-tab-macos" data-os="macos" class="os-panel" hidden>
+          <div class="download-assets">
+            <a href="https://github.com/rdias612/gitduda/releases" target="_blank" rel="noopener" class="download-asset-link" data-i18n="Consultar releases no GitHub ↗">View releases on GitHub ↗</a>
+            <span class="platform-req" data-i18n="macOS 11+ (Apple Silicon)">macOS 11+ (Apple Silicon)</span>
+          </div>
+
+          <div class="pkg-grid">
+            <div class="cmd-box">
+              <code id="install-brew" class="cmd-text mono-accent select-all">brew install --cask rdias612/gitduda/gitduda</code>
+              <button type="button" data-copy-source="install-brew" class="cmd-copy-btn copy-trigger" data-i18n="Copiar comando Homebrew" data-pt-attribute="aria-label" aria-label="Copy Homebrew command"><span data-i18n="Copiar">Copy</span></button>
+            </div>
+          </div>
+
+          <div class="linux-note">
+            <span><span data-i18n="Se o macOS Gatekeeper bloquear a primeira abertura, execute">If macOS Gatekeeper blocks the first launch, run</span> <code class="mono-accent select-all">xattr -cr /Applications/Gitduda.app</code> <span data-i18n="ou permita o app em Ajustes do Sistema → Privacidade e Segurança.">or allow the app in System Settings → Privacy &amp; Security.</span></span>
           </div>
         </div>
 
@@ -1868,7 +1887,7 @@
     const osTabs = Array.from(document.querySelectorAll('[data-os-tab]'));
     const platform = navigator.userAgentData?.platform || navigator.platform;
     const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    const platformNames = { windows: /Win/i, linux: /Linux|X11/i };
+    const platformNames = { windows: /Win/i, macos: /Mac/i, linux: /Linux|X11/i };
     const detectedOs = mobile ? undefined : osTabs.find((tab) => platformNames[tab.dataset.osTab].test(platform));
     selectTab(osTabs, detectedOs ?? osTabs[0]);
 
@@ -2250,6 +2269,7 @@
     // Asset names follow the release workflow (see docs/packaging.md).
     const groups = {
       windows: [[/_x64_en-US\.msi$/, 'MSI installer', 'Instalador MSI'], [/_x64-setup\.exe$/, 'EXE installer', 'Instalador EXE']],
+      macos: [[/_aarch64\.dmg$/, 'macOS Apple Silicon (.dmg)', 'macOS Apple Silicon (.dmg)']],
       linux: [[/_amd64\.deb$/, 'Debian / Ubuntu (.deb)'], [/_amd64\.AppImage$/, 'AppImage'], [/\.x86_64\.rpm$/, 'Fedora / RHEL (.rpm)']],
     };
     const installerLinks = [];
