@@ -12,7 +12,7 @@ Native desktop speed. Zero telemetry. No accounts or subscriptions.
 [![CI](https://github.com/rdias612/gitduda/actions/workflows/ci.yml/badge.svg)](https://github.com/rdias612/gitduda/actions/workflows/ci.yml)
 [![GitHub release](https://img.shields.io/github/v/release/rdias612/gitduda)](https://github.com/rdias612/gitduda/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey)](https://github.com/rdias612/gitduda/releases)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](https://github.com/rdias612/gitduda/releases)
 
 [Website](https://gitduda.dev.br) · [Privacy Policy](https://gitduda.dev.br/privacy) · [Releases](https://github.com/rdias612/gitduda/releases) · [Why Gitduda](#why-gitduda) · [MCP Server](#mcp-server) · [Installation](#installation) · [Build & Dev](#build--development)
 
@@ -122,7 +122,7 @@ See [docs/mcp-server.md](docs/mcp-server.md) for the complete 36-tool catalog, p
 | :--- | :--- | :--- | :--- |
 | **Windows** | Windows 10+ (x64) | `.msi`, `.exe` | `winget` / Scoop |
 | **Linux** | x64, GTK 3.24+ | `.deb`, `.AppImage`, `.rpm` | Direct download |
-| **macOS** | Apple Silicon / Intel | Source build only | Build from source |
+| **macOS** | macOS 11+ (Apple Silicon) | `.dmg` | Homebrew (`brew install --cask rdias612/gitduda/gitduda`) |
 
 ### Windows
 
@@ -145,8 +145,18 @@ Download the latest `.deb`, `.AppImage`, or `.rpm` package from [GitHub Releases
 
 ### macOS
 
+```bash
+# Install via Homebrew (Apple Silicon)
+brew install --cask rdias612/gitduda/gitduda
+
+# Or install without the Gatekeeper quarantine attribute (if the release is not Apple-notarized)
+brew install --cask --no-quarantine rdias612/gitduda/gitduda
+```
+
+Prefer a standalone installer? Download the latest `Gitduda_<version>_aarch64.dmg` directly from [GitHub Releases](https://github.com/rdias612/gitduda/releases) and drag `Gitduda.app` to `/Applications`.
+
 > [!NOTE]
-> **macOS Support:** Prebuilt macOS releases are not currently published. You can build and run Gitduda from source using Xcode Command Line Tools (`xcode-select --install`) — see [Build & Development](#build--development) below.
+> **macOS Gatekeeper & Intel Macs:** If a release is built without Apple notarization and macOS Gatekeeper blocks the first launch, run `xattr -cr /Applications/Gitduda.app` or allow the app under **System Settings → Privacy & Security → Open Anyway**. Prebuilt macOS binaries target Apple Silicon (`aarch64-apple-darwin`); Intel Macs can still build from source — see [Build & Development](#build--development) below.
 
 ### First Launch in 3 Steps
 
@@ -178,7 +188,7 @@ Gitduda builds on **Node.js 24+**, **Rust 1.95+**, and **Git 2.20+** with Tauri 
     libglib2.0-dev \
     libdbus-1-dev
   ```
-- **macOS** *(source builds only)*:
+- **macOS**:
   ```bash
   xcode-select --install
   ```

@@ -107,7 +107,7 @@ One-time setup:
    (fine-grained with Contents read/write, or classic with `repo`) and add it
    as the `HOMEBREW_TAP_TOKEN` repository secret in the Gitduda repository.
 
-Users install with `brew install --cask rdias612/gitduda/gitduda`.
+Users install with `brew install --cask rdias612/gitduda/gitduda` (or add `--no-quarantine` if the release is not Apple-notarized; the rendered cask includes a `caveats` block documenting `xattr -cr /Applications/Gitduda.app`).
 
 ## Scoop
 
@@ -144,7 +144,27 @@ npm run release:prepare -- patch   # or minor / major (interactive prompt if omi
 
 This checks for clean version files, runs `npm run test:contract`, updates and stages all version metadata, verifies `scripts/version-sync.test.mjs`, prints the diff, and optionally creates the version commit.
 
-When dispatching the release build, also check the **Build macOS (Apple Silicon) bundle** input (`build_macos`). It defaults to `false` — macOS bundles are opt-in since the Apple build was disabled — but the DMG is still required: the `publish-packages.yml` preflight job fails the whole run ("missing asset") without `Gitduda_<version>_aarch64.dmg`, and the Homebrew cask needs it, so a release dispatched without `build_macos` publishes no DMG and cannot push to the package managers.
+When dispatching [`build.yml`](../.github/workflows/build.yml) with `release=true`, the matrix always includes `aarch64-apple-darwin` (building `Gitduda_<version>_aarch64.dmg` plus the Tauri updater artifacts), and `finalize-release` verifies both the DMG asset and `platforms["darwin-aarch64"]` (`url` and `signature`) in `latest.json` before uploading. The `build_macos` input defaults to `false` and applies only to non-release test builds (`release=false`).
+
+### macOS signing, Gatekeeper, and smoke test
+
+[`build.yml`](../.github/workflows/build.yml) supports optional Apple codesigning and notarization via repository secrets:
+
+- `APPLE_CERTIFICATE` (base64-encoded `.p12` Developer ID certificate)
+- `APPLE_CERTIFICATE_PASSWORD` (required whenever `APPLE_CERTIFICATE` is set; the workflow fails fast if missing)
+- `APPLE_SIGNING_IDENTITY`
+- `APPLE_ID`
+- `APPLE_PASSWORD` (app-specific password)
+- `APPLE_TEAM_ID`
+
+When `APPLE_CERTIFICATE` is not configured, the macOS release job passes `--no-sign` to Tauri. In Tauri v2, `--no-sign` skips only Apple codesigning and notarization while still generating and signing the auto-updater bundle (`.app.tar.gz` + `.sig`) with `TAURI_SIGNING_PRIVATE_KEY`. Users installing an unnotarized build bypass Gatekeeper with `brew install --cask --no-quarantine rdias612/gitduda/gitduda`, `xattr -cr /Applications/Gitduda.app`, or **System Settings → Privacy & Security → Open Anyway**.
+
+**macOS release smoke test checklist (Apple Silicon):**
+
+1. Download and mount `Gitduda_<version>_aarch64.dmg` from the draft release, then drag `Gitduda.app` to `/Applications` (or install via Homebrew).
+2. Open `/Applications/Gitduda.app` — if unnotarized and blocked by Gatekeeper, run `xattr -cr /Applications/Gitduda.app` (or approve it in **System Settings → Privacy & Security → Open Anyway**) and relaunch.
+3. Verify the app launches cleanly and opens a local Git repository.
+4. Confirm the in-app updater check completes cleanly against the release `latest.json` (`platforms["darwin-aarch64"]`).
 
 ## Assets must not change after publishing
 

@@ -420,7 +420,7 @@ npm run test:e2e
 
 GitHub Actions workflows in `.github/workflows/`:
 - `ci.yml`: Lint, type check, contract/unit/E2E/backend checks on every push/PR
-- `build.yml`: Build releases for Windows/Linux (plus optional macOS via `build_macos` input) and MSIX Store packages when MSIX variables are configured
+- `build.yml`: Build releases for Windows, Linux, and macOS Apple Silicon (`build_macos` opts into macOS on manual non-release test builds) and MSIX Store packages when MSIX variables are configured
 - `publish-packages.yml`, `pages.yml`, `security-audit.yml`, `dependabot-auto-merge.yml`: Package registry sync, website deployment, security audits, and dependency updates
 
 All required workflows must pass before merging.
