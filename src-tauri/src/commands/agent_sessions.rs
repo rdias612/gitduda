@@ -149,7 +149,7 @@ fn state_for(worktree: &WorktreeInfo) -> AgentState {
         .unwrap_or(false);
     if turn_running {
         AgentState::Working
-    } else if dir.join("agent-checkpoint.sh").is_file() {
+    } else if dir.join("agent-checkpoint.sh").is_file() || dir.join("hooks-installed").is_file() {
         AgentState::Waiting
     } else {
         AgentState::Running
@@ -505,6 +505,23 @@ mod tests {
         std::fs::write(w.git_dir.join("gitduda/agent-checkpoint.sh"), "#!/bin/sh").unwrap();
         assert_eq!(state_for(&w), AgentState::Waiting);
         std::fs::write(w.git_dir.join("gitduda/turn-abc"), "deadbeef").unwrap();
+        assert_eq!(state_for(&w), AgentState::Working);
+    }
+
+    #[test]
+    fn state_recognizes_native_hooks_installed_marker() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let w = WorktreeInfo {
+            path: dir.path().to_path_buf(),
+            git_dir: dir.path().join(".git"),
+            branch: None,
+            is_main: true,
+        };
+        assert_eq!(state_for(&w), AgentState::Running);
+        std::fs::create_dir_all(w.git_dir.join("gitduda")).unwrap();
+        std::fs::write(w.git_dir.join("gitduda/hooks-installed"), "").unwrap();
+        assert_eq!(state_for(&w), AgentState::Waiting);
+        std::fs::write(w.git_dir.join("gitduda/turn-native"), "deadbeef").unwrap();
         assert_eq!(state_for(&w), AgentState::Working);
     }
 

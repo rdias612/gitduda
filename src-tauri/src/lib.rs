@@ -34,6 +34,11 @@ pub fn run_mcp_stdio_bridge() -> i32 {
     services::ai::mcp::stdio::run_from_env()
 }
 
+/// `gitduda agent-hook` / `gitduda agent-run`: headless native agent CLI.
+pub fn run_agent_cli(args: &[String]) -> Option<i32> {
+    services::agent_cli::run_agent_cli(args)
+}
+
 pub fn run() {
     // Set up panic hook FIRST to capture crash information before abort
     // This runs even with panic="abort" in release builds
@@ -922,6 +927,7 @@ pub fn run() {
             commands::agent_hooks::install_agent_hooks,
             commands::agent_hooks::uninstall_agent_hooks,
             commands::agent_hooks::get_agent_attribution,
+            commands::agent_hooks::get_cli_executable_path,
             commands::checkpoint::create_checkpoint,
             commands::checkpoint::list_checkpoints,
             commands::checkpoint::get_checkpoint_files,

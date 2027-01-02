@@ -37,6 +37,8 @@ pub struct Checkpoint {
     pub label: String,
     /// Agent session that created it, when taken on an agent's behalf.
     pub session_id: Option<String>,
+    /// Agent name that created it, when taken on an agent's behalf.
+    pub agent: Option<String>,
     /// HEAD commit when the checkpoint was taken (`None` on an unborn branch).
     pub head_oid: Option<String>,
     /// Branch checked out when the checkpoint was taken.
@@ -121,11 +123,11 @@ fn snapshot_tree(repo: &Repository) -> Result<Oid> {
     Ok(result?)
 }
 
-/// Snapshot the index (what is staged) as a commit on top of HEAD, so a
-/// restore can put it back. `None` when there is nothing staged beyond HEAD,
-/// or the index cannot be written as a tree (unresolved conflicts) — a
-/// checkpoint must still be taken mid-merge, it just carries no index.
-fn snapshot_index(repo: &Repository, head: Option<&git2::Commit<'_>>) -> Result<Option<Oid>> {
+/// Snapshot the index (what is staged) as a tree OID without creating a commit.
+/// `None` when there is nothing staged beyond HEAD, or the index cannot be
+/// written as a tree (unresolved conflicts) — a checkpoint must still be taken
+/// mid-merge, it just carries no index.
+fn snapshot_index_tree(repo: &Repository, head: Option<&git2::Commit<'_>>) -> Result<Option<Oid>> {
     let mut index = repo.index()?;
     index.read(false)?;
     if index.has_conflicts() {
@@ -139,17 +141,62 @@ fn snapshot_index(repo: &Repository, head: Option<&git2::Commit<'_>>) -> Result<
     if head_tree == Some(tree_oid) || empty_unborn {
         return Ok(None);
     }
+    Ok(Some(tree_oid))
+}
+
+/// Commit a previously snapshotted index tree on top of HEAD so a restore can
+/// put it back.
+fn commit_index_tree(
+    repo: &Repository,
+    head: Option<&git2::Commit<'_>>,
+    tree_oid: Oid,
+) -> Result<Oid> {
     let sig = signature(repo)?;
     let tree = repo.find_tree(tree_oid)?;
     let parents: Vec<&git2::Commit<'_>> = head.into_iter().collect();
-    Ok(Some(repo.commit(
+    Ok(repo.commit(
         None,
         &sig,
         &sig,
         "gitduda checkpoint index",
         &tree,
         &parents,
-    )?))
+    )?)
+}
+
+/// Return `(tree_oid, index_tree_oid)` of the most recent checkpoint, if any.
+fn latest_checkpoint_state(repo: &Repository) -> Result<Option<(Oid, Option<Oid>)>> {
+    let mut latest: Option<(i64, String, Oid, Option<Oid>)> = None;
+    for reference in repo
+        .references_glob(&format!("{CHECKPOINT_REF_PREFIX}*"))?
+        .flatten()
+    {
+        let Ok(name) = reference.name() else {
+            continue;
+        };
+        let id = name.trim_start_matches(CHECKPOINT_REF_PREFIX).to_string();
+        if validate_id(&id).is_err() {
+            continue;
+        }
+        let Ok(commit) = reference.peel_to_commit() else {
+            continue;
+        };
+        let created_at = commit.time().seconds();
+        let is_newer = match &latest {
+            None => true,
+            Some((prev_ts, prev_id, _, _)) => {
+                created_at > *prev_ts || (created_at == *prev_ts && id > *prev_id)
+            }
+        };
+        if is_newer {
+            let index_tree = trailer(commit.message().unwrap_or(""), INDEX_TRAILER)
+                .and_then(|s| Oid::from_str(s).ok())
+                .and_then(|oid| repo.find_commit(oid).ok())
+                .map(|c| c.tree_id());
+            latest = Some((created_at, id, commit.tree_id(), index_tree));
+        }
+    }
+    Ok(latest.map(|(_, _, tree_oid, index_tree)| (tree_oid, index_tree)))
 }
 
 fn changed_files(repo: &Repository, commit: &git2::Commit<'_>) -> Result<Vec<CheckpointFile>> {
@@ -199,6 +246,7 @@ fn checkpoint_from_commit(
         oid: commit.id().to_string(),
         label,
         session_id: trailer(message, "Session").map(str::to_string),
+        agent: trailer(message, "Agent").map(str::to_string),
         head_oid: trailer(message, "Head").map(str::to_string),
         branch: trailer(message, "Branch").map(str::to_string),
         created_at: commit.time().seconds(),
@@ -229,12 +277,15 @@ fn new_id(repo: &Repository) -> String {
     id
 }
 
-/// Take a checkpoint of `repo`'s working tree.
-pub fn create_checkpoint_in(
+/// Take a checkpoint of `repo`'s working tree with optional agent metadata
+/// and deduplication against the most recent checkpoint.
+pub fn create_checkpoint_with_options(
     repo: &Repository,
     label: Option<&str>,
     session_id: Option<&str>,
-) -> Result<Checkpoint> {
+    agent: Option<&str>,
+    skip_if_unchanged: bool,
+) -> Result<Option<Checkpoint>> {
     if let Some(session) = session_id {
         validate_id(session)
             .map_err(|_| GitdudaError::OperationFailed(format!("Invalid session id: {session}")))?;
@@ -242,10 +293,19 @@ pub fn create_checkpoint_in(
     let head_commit = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
     // Before snapshot_tree, which stages everything into the shared in-memory
     // index (and reloads it from disk afterwards).
-    let index_commit = snapshot_index(repo, head_commit.as_ref())?
+    let index_tree_oid = snapshot_index_tree(repo, head_commit.as_ref())?;
+    let tree_oid = snapshot_tree(repo)?;
+
+    if skip_if_unchanged && latest_checkpoint_state(repo)? == Some((tree_oid, index_tree_oid)) {
+        return Ok(None);
+    }
+
+    let index_commit = index_tree_oid
+        .map(|oid| commit_index_tree(repo, head_commit.as_ref(), oid))
+        .transpose()?
         .map(|oid| repo.find_commit(oid))
         .transpose()?;
-    let tree = repo.find_tree(snapshot_tree(repo)?)?;
+    let tree = repo.find_tree(tree_oid)?;
     let branch = repo
         .head()
         .ok()
@@ -258,9 +318,16 @@ pub fn create_checkpoint_in(
         .unwrap_or_else(|| "Checkpoint".to_string());
     let label: String = label.chars().take(MAX_LABEL_LEN).collect();
 
+    let agent = agent
+        .map(|a| a.lines().next().unwrap_or("").trim().to_string())
+        .filter(|a| !a.is_empty());
+
     let mut message = format!("{label}\n\n");
     if let Some(session) = session_id {
         message.push_str(&format!("Session: {session}\n"));
+    }
+    if let Some(agent_name) = &agent {
+        message.push_str(&format!("Agent: {agent_name}\n"));
     }
     if let Some(head) = &head_commit {
         message.push_str(&format!("Head: {}\n", head.id()));
@@ -281,7 +348,17 @@ pub fn create_checkpoint_in(
     let id = new_id(repo);
     repo.reference(&ref_name(&id), oid, false, "gitduda: checkpoint")?;
     let commit = repo.find_commit(oid)?;
-    checkpoint_from_commit(repo, &id, &commit)
+    Ok(Some(checkpoint_from_commit(repo, &id, &commit)?))
+}
+
+/// Take a checkpoint of `repo`'s working tree.
+pub fn create_checkpoint_in(
+    repo: &Repository,
+    label: Option<&str>,
+    session_id: Option<&str>,
+) -> Result<Checkpoint> {
+    create_checkpoint_with_options(repo, label, session_id, None, false)?
+        .ok_or_else(|| GitdudaError::OperationFailed("Failed to create checkpoint".to_string()))
 }
 
 /// All checkpoints, newest first.
@@ -757,13 +834,14 @@ mod tests {
             oid: "abc".into(),
             label: "l".into(),
             session_id: Some("s".into()),
+            agent: Some("Claude Code".into()),
             head_oid: None,
             branch: None,
             created_at: 1,
             files_changed: 2,
         };
         let json = serde_json::to_string(&cp).unwrap();
-        for key in ["sessionId", "headOid", "createdAt", "filesChanged"] {
+        for key in ["sessionId", "agent", "headOid", "createdAt", "filesChanged"] {
             assert!(json.contains(key), "{json}");
         }
     }

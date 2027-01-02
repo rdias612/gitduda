@@ -3,6 +3,7 @@
 //! This module contains services that provide higher-level abstractions
 //! over the raw git operations.
 
+pub mod agent_cli;
 pub mod ai;
 pub mod autofetch_service;
 pub mod cancellation;

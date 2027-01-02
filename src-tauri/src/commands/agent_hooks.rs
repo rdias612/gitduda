@@ -495,6 +495,14 @@ pub async fn get_agent_attribution(path: String, oid: String) -> Result<Option<A
     crate::utils::blocking_git(move || attribution_in(&open(&path)?, &oid)).await
 }
 
+#[command]
+pub fn get_cli_executable_path() -> Result<String> {
+    let exe = std::env::current_exe().map_err(|e| {
+        GitdudaError::OperationFailed(format!("Failed to resolve executable path: {e}"))
+    })?;
+    Ok(exe.to_string_lossy().into_owned())
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
