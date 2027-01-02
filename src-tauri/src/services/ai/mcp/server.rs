@@ -19,6 +19,8 @@ use tokio::sync::RwLock;
 use super::clients::ClientRegistry;
 use super::insight::{self, McpContext};
 use super::local_config;
+use super::prompts;
+use super::resources;
 use super::tools;
 use super::write::{self, Decision, WriteGate};
 use crate::services::ai::config::SecretStore;
@@ -1229,6 +1231,10 @@ impl McpServer {
             "initialize" => Self::handle_initialize(request),
             "tools/list" => Self::handle_tools_list(request, gate.enabled()),
             "tools/call" => Self::handle_tools_call(request, open_repos, gate, context).await,
+            "resources/list" => Self::handle_resources_list(request, open_repos),
+            "resources/read" => Self::handle_resources_read(request, open_repos).await,
+            "prompts/list" => Self::handle_prompts_list(request),
+            "prompts/get" => Self::handle_prompts_get(request, open_repos),
             _ => JsonRpcResponse::error(
                 request.id.clone(),
                 -32601,
@@ -1252,7 +1258,9 @@ impl McpServer {
         let result = serde_json::json!({
             "protocolVersion": version,
             "capabilities": {
-                "tools": {}
+                "tools": {},
+                "resources": {},
+                "prompts": {}
             },
             "serverInfo": {
                 "name": "gitduda",
@@ -1260,6 +1268,82 @@ impl McpServer {
             }
         });
         JsonRpcResponse::success(request.id.clone(), result)
+    }
+
+    /// Handle the `resources/list` method
+    fn handle_resources_list(request: &JsonRpcRequest, open_repos: &[String]) -> JsonRpcResponse {
+        let list = resources::list_resources(open_repos);
+        JsonRpcResponse::success(request.id.clone(), serde_json::json!({ "resources": list }))
+    }
+
+    /// Handle the `resources/read` method
+    async fn handle_resources_read(
+        request: &JsonRpcRequest,
+        open_repos: &[String],
+    ) -> JsonRpcResponse {
+        let Some(uri) = request
+            .params
+            .as_ref()
+            .and_then(|p| p.get("uri"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+        else {
+            return JsonRpcResponse::error(
+                request.id.clone(),
+                resources::ERR_INVALID_PARAMS,
+                "Missing or invalid 'uri' parameter".to_string(),
+            );
+        };
+
+        match resources::read_resource(uri, open_repos).await {
+            Ok(contents) => JsonRpcResponse::success(
+                request.id.clone(),
+                serde_json::json!({ "contents": contents }),
+            ),
+            Err(err) => JsonRpcResponse::error(request.id.clone(), err.code, err.message),
+        }
+    }
+
+    /// Handle the `prompts/list` method
+    fn handle_prompts_list(request: &JsonRpcRequest) -> JsonRpcResponse {
+        let list = prompts::list_prompts();
+        JsonRpcResponse::success(request.id.clone(), serde_json::json!({ "prompts": list }))
+    }
+
+    /// Handle the `prompts/get` method
+    fn handle_prompts_get(request: &JsonRpcRequest, open_repos: &[String]) -> JsonRpcResponse {
+        let Some(params) = request.params.as_ref() else {
+            return JsonRpcResponse::error(
+                request.id.clone(),
+                resources::ERR_INVALID_PARAMS,
+                "Missing params for prompts/get".to_string(),
+            );
+        };
+        let Some(name) = params
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+        else {
+            return JsonRpcResponse::error(
+                request.id.clone(),
+                resources::ERR_INVALID_PARAMS,
+                "Missing or invalid 'name' parameter".to_string(),
+            );
+        };
+
+        match prompts::get_prompt(name, params.get("arguments"), open_repos) {
+            Ok(result) => match serde_json::to_value(result) {
+                Ok(val) => JsonRpcResponse::success(request.id.clone(), val),
+                Err(e) => JsonRpcResponse::error(
+                    request.id.clone(),
+                    resources::ERR_INTERNAL,
+                    format!("Failed to serialize prompt result: {e}"),
+                ),
+            },
+            Err((code, message)) => JsonRpcResponse::error(request.id.clone(), code, message),
+        }
     }
 
     /// Handle the `tools/list` method
@@ -1792,6 +1876,9 @@ mod tests {
         let result = response.result.unwrap();
         // No version requested: answer with the newest one supported.
         assert_eq!(result["protocolVersion"], SUPPORTED_PROTOCOL_VERSIONS[0]);
+        assert!(result["capabilities"]["tools"].is_object());
+        assert!(result["capabilities"]["resources"].is_object());
+        assert!(result["capabilities"]["prompts"].is_object());
         assert_eq!(result["serverInfo"]["name"], "gitduda");
         assert_eq!(result["serverInfo"]["version"], env!("CARGO_PKG_VERSION"));
     }
@@ -3681,5 +3768,260 @@ mod tests {
         );
         assert!(is_error);
         assert!(text.starts_with("Error [TOOL_NOT_FOUND]:"), "{text}");
+    }
+
+    // =====================================================
+    // Resources and Prompts JSON-RPC routing
+    // =====================================================
+
+    #[tokio::test]
+    async fn test_handle_resources_list_and_read_routing() {
+        let repo = crate::test_utils::TestRepo::with_initial_commit();
+        let other = crate::test_utils::TestRepo::with_initial_commit();
+        let gate = WriteGate::in_memory(Default::default(), Duration::from_secs(1));
+        let ctx = McpContext::default();
+
+        // Empty open_repos -> empty resources list
+        let list_empty =
+            McpServer::handle_rpc_request(&rpc("resources/list", None), &[], &gate, &ctx).await;
+        assert_eq!(
+            list_empty.result.unwrap()["resources"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+
+        // One open repo -> 3 URIs
+        let open = vec![repo.path_str()];
+        let list_open =
+            McpServer::handle_rpc_request(&rpc("resources/list", None), &open, &gate, &ctx).await;
+        let items = list_open.result.unwrap()["resources"]
+            .as_array()
+            .unwrap()
+            .clone();
+        assert_eq!(items.len(), 3);
+
+        // Reading each advertised resource returns application/json content
+        for item in &items {
+            let uri = item["uri"].as_str().unwrap();
+            let read_req = rpc("resources/read", Some(serde_json::json!({ "uri": uri })));
+            let read_resp = McpServer::handle_rpc_request(&read_req, &open, &gate, &ctx).await;
+            assert!(
+                read_resp.error.is_none(),
+                "unexpected error for {uri}: {:?}",
+                read_resp.error
+            );
+            let contents = read_resp.result.unwrap()["contents"]
+                .as_array()
+                .unwrap()
+                .clone();
+            assert_eq!(contents.len(), 1);
+            assert_eq!(contents[0]["uri"], uri);
+            assert_eq!(contents[0]["mimeType"], "application/json");
+            let parsed: Value =
+                serde_json::from_str(contents[0]["text"].as_str().unwrap()).unwrap();
+            assert!(parsed.is_object());
+        }
+
+        // Repo not open -> -32002
+        let other_id = resources::repo_id_for_path(&other.path_str());
+        let closed_req = rpc(
+            "resources/read",
+            Some(serde_json::json!({ "uri": format!("gitduda://repo/{other_id}/checkpoints") })),
+        );
+        let closed_resp = McpServer::handle_rpc_request(&closed_req, &open, &gate, &ctx).await;
+        assert_eq!(
+            closed_resp.error.unwrap().code,
+            resources::ERR_RESOURCE_NOT_FOUND
+        );
+
+        // Missing or invalid uri -> -32602
+        for bad_params in [
+            None,
+            Some(serde_json::json!({})),
+            Some(serde_json::json!({ "uri": "" })),
+            Some(serde_json::json!({ "uri": "https://example.com/nope" })),
+        ] {
+            let resp = McpServer::handle_rpc_request(
+                &rpc("resources/read", bad_params),
+                &open,
+                &gate,
+                &ctx,
+            )
+            .await;
+            assert_eq!(resp.error.unwrap().code, resources::ERR_INVALID_PARAMS);
+        }
+    }
+
+    #[tokio::test]
+    async fn test_handle_prompts_list_and_get_routing() {
+        let repo = crate::test_utils::TestRepo::with_initial_commit();
+        let other = crate::test_utils::TestRepo::with_initial_commit();
+        let gate = WriteGate::in_memory(Default::default(), Duration::from_secs(1));
+        let ctx = McpContext::default();
+        let open = vec![repo.path_str()];
+
+        // prompts/list returns the 3 standard prompts
+        let list_resp =
+            McpServer::handle_rpc_request(&rpc("prompts/list", None), &open, &gate, &ctx).await;
+        let names: Vec<String> = list_resp.result.unwrap()["prompts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["name"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            names,
+            vec!["pre-push-review", "triage-conflicts", "audit-agent-turn"]
+        );
+
+        // prompts/get succeeds for open repo
+        let get_req = rpc(
+            "prompts/get",
+            Some(serde_json::json!({
+                "name": "audit-agent-turn",
+                "arguments": { "repo_path": repo.path_str() }
+            })),
+        );
+        let get_resp = McpServer::handle_rpc_request(&get_req, &open, &gate, &ctx).await;
+        assert!(get_resp.error.is_none(), "{:?}", get_resp.error);
+        let result = get_resp.result.unwrap();
+        let messages = result["messages"].as_array().unwrap();
+        assert!(!messages.is_empty());
+        assert_eq!(messages[0]["role"], "user");
+        assert_eq!(messages[0]["content"]["type"], "text");
+
+        // Unknown prompt / missing params / missing name / missing required repo_path -> -32602
+        for bad_params in [
+            None,
+            Some(serde_json::json!({})),
+            Some(serde_json::json!({ "name": "" })),
+            Some(serde_json::json!({
+                "name": "unknown-prompt",
+                "arguments": { "repo_path": repo.path_str() }
+            })),
+            Some(serde_json::json!({
+                "name": "pre-push-review",
+                "arguments": {}
+            })),
+        ] {
+            let resp =
+                McpServer::handle_rpc_request(&rpc("prompts/get", bad_params), &open, &gate, &ctx)
+                    .await;
+            assert_eq!(resp.error.unwrap().code, resources::ERR_INVALID_PARAMS);
+        }
+
+        // Repo not open or empty open_repos -> -32002
+        let closed_req = rpc(
+            "prompts/get",
+            Some(serde_json::json!({
+                "name": "pre-push-review",
+                "arguments": { "repo_path": other.path_str() }
+            })),
+        );
+        let closed_resp = McpServer::handle_rpc_request(&closed_req, &open, &gate, &ctx).await;
+        assert_eq!(
+            closed_resp.error.unwrap().code,
+            resources::ERR_RESOURCE_NOT_FOUND
+        );
+
+        let empty_resp = McpServer::handle_rpc_request(&get_req, &[], &gate, &ctx).await;
+        assert_eq!(
+            empty_resp.error.unwrap().code,
+            resources::ERR_RESOURCE_NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn test_http_roundtrip_initialize_resources_and_prompts() {
+        let _policy = crate::services::security::test_support::no_policy();
+        let dir = TempDir::new().expect("Failed to create temp dir");
+        let repo = crate::test_utils::TestRepo::with_initial_commit();
+        let (mut server, port, token) = started_server(&dir, Vec::new()).await;
+        server.update_open_repos(vec![repo.path_str()]).await;
+        let headers = vec![format!("Authorization: Bearer {token}")];
+
+        let parse_body = |raw: &str| -> Value {
+            assert!(raw.starts_with("HTTP/1.1 200"), "unexpected HTTP: {raw}");
+            let (_, body) = raw.split_once("\r\n\r\n").expect("HTTP body separator");
+            serde_json::from_str(body).expect("valid JSON-RPC body")
+        };
+
+        // initialize advertises tools, resources and prompts
+        let init_raw = send_raw(
+            port,
+            &rpc_post(
+                r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#,
+                &headers,
+            ),
+        )
+        .await;
+        let init_json = parse_body(&init_raw);
+        assert!(init_json["result"]["capabilities"]["tools"].is_object());
+        assert!(init_json["result"]["capabilities"]["resources"].is_object());
+        assert!(init_json["result"]["capabilities"]["prompts"].is_object());
+
+        // resources/list + resources/read over HTTP
+        let list_raw = send_raw(
+            port,
+            &rpc_post(
+                r#"{"jsonrpc":"2.0","id":2,"method":"resources/list"}"#,
+                &headers,
+            ),
+        )
+        .await;
+        let list_json = parse_body(&list_raw);
+        let first_uri = list_json["result"]["resources"][0]["uri"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let read_body = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "resources/read",
+            "params": { "uri": first_uri }
+        })
+        .to_string();
+        let read_json = parse_body(&send_raw(port, &rpc_post(&read_body, &headers)).await);
+        assert_eq!(
+            read_json["result"]["contents"][0]["mimeType"],
+            "application/json"
+        );
+
+        // prompts/list + prompts/get over HTTP
+        let prompts_json = parse_body(
+            &send_raw(
+                port,
+                &rpc_post(
+                    r#"{"jsonrpc":"2.0","id":4,"method":"prompts/list"}"#,
+                    &headers,
+                ),
+            )
+            .await,
+        );
+        assert_eq!(
+            prompts_json["result"]["prompts"].as_array().unwrap().len(),
+            3
+        );
+
+        let get_body = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "prompts/get",
+            "params": {
+                "name": "pre-push-review",
+                "arguments": { "repo_path": repo.path_str() }
+            }
+        })
+        .to_string();
+        let get_json = parse_body(&send_raw(port, &rpc_post(&get_body, &headers)).await);
+        assert!(!get_json["result"]["messages"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+
+        let _ = server.stop().await;
     }
 }

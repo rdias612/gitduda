@@ -19,10 +19,22 @@ or disabled. The master token itself is persisted in the OS keyring
 (`gitduda-integrations`), falling back to `mcp_config.json` with `0600`
 permissions on Unix only when no keyring is available.
 The default endpoint is `http://127.0.0.1:3001/mcp`. Use
-`npx -y @gitduda/mcp-server --check` to check the installed runtime and version.
+`npx -y @gitduda/mcp-server --check` to check the installed runtime and version,
+or `npx -y @gitduda/mcp-server --doctor` to run a local diagnostic of config,
+loopback URL, `initialize` handshake, and active capabilities.
 
 Both transports serve the **same catalog**: stdio is a bridge to the HTTP
-server, so `tools/list` is identical on both.
+server, so `tools/list`, `resources/list`, and `prompts/list` are identical on
+both.
+
+In addition to tools, the server announces and serves:
+
+- **Resources** (`resources/list`, `resources/read`, read-only `application/json`):
+  composite per-repository URIs `gitduda://repo/<id>/checkpoints`,
+  `gitduda://repo/<id>/agents`, and `gitduda://repo/<id>/working-diff` for each
+  open repository.
+- **Prompts** (`prompts/list`, `prompts/get`): standardized workflows
+  `pre-push-review`, `triage-conflicts`, and `audit-agent-turn`.
 
 ## Permissions
 
@@ -37,9 +49,11 @@ answered through `mcp-consent-resolved`; an applied write is reported through
 `mcp-write-applied`. A saved policy (`tool` + `repo_path` + `branch_pattern`
 with a glob) authorizes the tool without asking again.
 
-Every `repo_path` is validated: it must be absolute, exist, be a git
-repository, and be on the open-repository list (or any valid repository while
-none is open, during initial setup).
+Every `repo_path` is validated: it must be absolute, exist, and be a git
+repository. Legacy Read/Insight tools fall back to allowing any valid repository
+while `open_repos` is empty (during initial setup), whereas `resources/*`,
+`prompts/*`, and Write tools always require a match in a non-empty
+open-repository list.
 
 ## Catalog
 
