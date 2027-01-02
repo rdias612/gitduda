@@ -1,0 +1,7 @@
+{
+  "src-tauri/src/commands/credentials.rs": 4,
+  "src-tauri/src/commands/difftool.rs": 1,
+  "src-tauri/src/commands/merge_tool.rs": 1,
+  "src-tauri/src/commands/remote.rs": 2,
+  "src-tauri/src/commands/ssh.rs": 4
+}
