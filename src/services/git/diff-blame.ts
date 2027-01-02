@@ -1,5 +1,5 @@
 import type { CommandResult, DiffWhitespaceMode, GetDiffCommand, GetDiffWithOptionsCommand } from '../../types/api.types.ts'
-import type { BlameResult, CommitFileEntry, CommitStats, DiffFile, FileHistoryEntry, ImageVersions, RefsByCommit } from '../../types/git.types.ts'
+import type { BinaryDiffInfo, BinaryHexPreview, BlameResult, CommitFileEntry, CommitStats, DiffFile, FileHistoryEntry, ImageVersions, RefsByCommit } from '../../types/git.types.ts'
 import { commitStatsCache, createCacheKey } from '../cache.service.ts'
 import { invokeCommand } from '../tauri-api.ts'
 
@@ -160,6 +160,41 @@ export async function getImageVersions(repoPath: string, filePath: string, stage
     filePath,
     staged,
     commitOid,
+  })
+}
+
+/**
+ * Get metadata comparison for a binary file diff (sizes, hashes, detected types, LFS pointers)
+ */
+export async function getBinaryDiffInfo(
+  repoPath: string,
+  filePath: string,
+  options?: { oldFilePath?: string | null; staged?: boolean; commitOid?: string },
+): Promise<CommandResult<BinaryDiffInfo>> {
+  return invokeCommand<BinaryDiffInfo>('get_binary_diff_info', {
+    path: repoPath,
+    filePath,
+    oldFilePath: options?.oldFilePath ?? undefined,
+    staged: options?.staged,
+    commitOid: options?.commitOid,
+  })
+}
+
+/**
+ * Get bounded on-demand hex preview slices for a binary file diff
+ */
+export async function getBinaryHexPreview(
+  repoPath: string,
+  filePath: string,
+  options?: { oldFilePath?: string | null; staged?: boolean; commitOid?: string; maxBytes?: number },
+): Promise<CommandResult<BinaryHexPreview>> {
+  return invokeCommand<BinaryHexPreview>('get_binary_hex_preview', {
+    path: repoPath,
+    filePath,
+    oldFilePath: options?.oldFilePath ?? undefined,
+    staged: options?.staged,
+    commitOid: options?.commitOid,
+    maxBytes: options?.maxBytes,
   })
 }
 

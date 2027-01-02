@@ -151,6 +151,8 @@ describe('git service domain modules', () => {
       'getCommitsStats',
       'getFileBlame',
       'getImageVersions',
+      'getBinaryDiffInfo',
+      'getBinaryHexPreview',
       'getFileHistory',
       'getRefsByCommit',
       'getShortlog',

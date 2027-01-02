@@ -524,6 +524,8 @@ const LOCAL_COMMANDS = new Set([
   'get_available_merge_tools',
   'get_avatar_url',
   'get_avatar_urls',
+  'get_binary_diff_info',
+  'get_binary_hex_preview',
   'get_bisect_status',
   'get_blob_content',
   'get_bookmarks',

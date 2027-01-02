@@ -294,6 +294,40 @@ export interface ImageVersions {
   imageType: string | null
 }
 
+export interface LfsPointerInfo {
+  oid: string
+  size: number
+}
+
+export interface BinaryFileMeta {
+  size: number
+  oid: string | null
+  detectedType: string | null
+  lfsPointer: LfsPointerInfo | null
+}
+
+export interface BinaryDiffInfo {
+  path: string
+  oldMeta: BinaryFileMeta | null
+  newMeta: BinaryFileMeta | null
+  sizeDelta: number | null
+}
+
+export interface BinaryHexSlice {
+  dataBase64: string | null
+  totalSize: number
+  shownBytes: number
+  truncated: boolean
+  unavailableReason: string | null
+}
+
+export interface BinaryHexPreview {
+  path: string
+  maxBytes: number
+  oldSlice: BinaryHexSlice | null
+  newSlice: BinaryHexSlice | null
+}
+
 export interface DiffHunk {
   header: string
   oldStart: number
