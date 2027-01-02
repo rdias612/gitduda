@@ -7443,6 +7443,26 @@ export class AppShell extends LitElement {
             ></gn-welcome>`
       }
       ${
+        dialogs.isOpen('conflict') && isDialogLoaded('conflict') && this.conflictDialogConfig
+          ? html`
+              <gn-conflict-resolution-dialog
+                open
+                repositoryPath=${this.conflictDialogConfig.repoPath}
+                operationType=${this.conflictDialogConfig.operationType}
+                .initialFilePath=${this.conflictDialogConfig.initialFilePath}
+                .stashSourceCertain=${this.conflictDialogConfig.stashSourceCertain}
+                .stashIndex=${this.conflictDialogConfig.stashIndex}
+                .stashOid=${this.conflictDialogConfig.stashOid}
+                .dropStashOnComplete=${this.conflictDialogConfig.dropStashOnComplete}
+                .squashMerge=${this.conflictDialogConfig.squashMerge}
+                .gitflowFinish=${this.conflictDialogConfig.gitflowFinish}
+                @operation-completed=${this.handleConflictResolved}
+                @operation-aborted=${this.handleConflictAborted}
+              ></gn-conflict-resolution-dialog>
+            `
+          : ''
+      }
+      ${
         dialogs.isOpen('settings') && isDialogLoaded('settings')
           ? html`
               <gn-modal class="settings-modal" open modalTitle=${msg('Settings')} @close=${this.handleCloseSettings}>
@@ -7472,26 +7492,6 @@ export class AppShell extends LitElement {
               </gn-modal>
             `
           : nothing
-      }
-      ${
-        dialogs.isOpen('conflict') && isDialogLoaded('conflict') && this.conflictDialogConfig
-          ? html`
-              <gn-conflict-resolution-dialog
-                open
-                repositoryPath=${this.conflictDialogConfig.repoPath}
-                operationType=${this.conflictDialogConfig.operationType}
-                .initialFilePath=${this.conflictDialogConfig.initialFilePath}
-                .stashSourceCertain=${this.conflictDialogConfig.stashSourceCertain}
-                .stashIndex=${this.conflictDialogConfig.stashIndex}
-                .stashOid=${this.conflictDialogConfig.stashOid}
-                .dropStashOnComplete=${this.conflictDialogConfig.dropStashOnComplete}
-                .squashMerge=${this.conflictDialogConfig.squashMerge}
-                .gitflowFinish=${this.conflictDialogConfig.gitflowFinish}
-                @operation-completed=${this.handleConflictResolved}
-                @operation-aborted=${this.handleConflictAborted}
-              ></gn-conflict-resolution-dialog>
-            `
-          : ''
       }
       ${
         this.contextMenu.visible && this.contextMenu.commit

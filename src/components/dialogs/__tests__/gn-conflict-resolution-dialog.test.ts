@@ -3201,7 +3201,9 @@ describe('gn-conflict-resolution-dialog', () => {
       expect(internal.selectedIndex).to.equal(1)
       expect(invokeHistory.some(h => h.command === 'commit_merge')).to.be.false
 
-      const errorToast = uiStore.getState().toasts.find(t => t.type === 'error' && t.message.includes('src/b.ts') && t.message.includes('boom on b'))
+      const errorToasts = uiStore.getState().toasts.filter(t => t.type === 'error')
+      expect(errorToasts, 'only one contextualized error toast shown').to.have.lengthOf(1)
+      const errorToast = errorToasts.find(t => t.message.includes('src/b.ts') && t.message.includes('boom on b'))
       expect(errorToast, 'error toast shown for 2nd file').to.exist
     })
 
@@ -3260,6 +3262,53 @@ describe('gn-conflict-resolution-dialog', () => {
       expect((el.shadowRoot!.querySelector('gn-merge-editor') as unknown as { batchLocked: boolean }).batchLocked).to.be.false
       // Complete remains disabled only because conflicts are still unresolved (batch lock released).
       expect(completeBtn().disabled).to.be.true
+    })
+
+    it('cancels an active AI batch when repositoryPath changes, releases the lock, and prevents subsequent files from resolving', async () => {
+      aiAvailable = true
+      aiUnavailable = null
+      const conflicts: ConflictFile[] = [makeConflict('src/a.ts'), makeConflict('src/b.ts')]
+      let calls = 0
+      let resolveInFlight!: (value: unknown) => void
+      streamHandler = () => {
+        calls++
+        return new Promise(resolve => {
+          resolveInFlight = resolve
+        })
+      }
+
+      const el = await openDialog(conflicts)
+      const internal = el as unknown as {
+        aiBatchResolving: boolean
+        resolvedFiles: Set<string>
+        isBatchLocked: boolean
+      }
+
+      const resolveAllBtn = el.shadowRoot!.querySelector('[data-testid="ai-resolve-all-files-btn"]') as HTMLButtonElement
+      invokeHistory.length = 0
+      resolveAllBtn.click()
+
+      await waitFor(() => internal.aiBatchResolving && calls === 1)
+      await el.updateComplete
+      expect(internal.isBatchLocked).to.be.true
+
+      el.repositoryPath = '/test/other-repo'
+      await el.updateComplete
+      // cancelAiBatch() runs in updated() and schedules a follow-up render to propagate batchLocked=false
+      await el.updateComplete
+
+      expect(internal.aiBatchResolving).to.be.false
+      expect(internal.isBatchLocked).to.be.false
+      expect((el.shadowRoot!.querySelector('gn-merge-editor') as unknown as { batchLocked: boolean }).batchLocked).to.be.false
+
+      // Settle the in-flight request after repo switch; it must not stage or advance to the next file.
+      resolveInFlight({ resolvedContent: 'ai-a', explanation: 'late' })
+      await new Promise(r => setTimeout(r, 50))
+      await el.updateComplete
+
+      expect(calls).to.equal(1)
+      expect(internal.resolvedFiles.size).to.equal(0)
+      expect(invokeHistory.some(h => h.command === 'resolve_conflict')).to.be.false
     })
   })
 })

@@ -68,7 +68,7 @@ export class GnConflictResolutionDialog extends LitElement {
         left: 0;
         right: 0;
         bottom: 0;
-        z-index: 1000;
+        z-index: var(--z-modal, 200);
       }
 
       .backdrop {
@@ -533,6 +533,10 @@ export class GnConflictResolutionDialog extends LitElement {
     removeOverlay(this)
     document.removeEventListener('keydown', this.handleKeyDown)
     window.removeEventListener('ai-settings-changed', this.boundHandleAiSettingsChanged)
+    this.cancelAiBatch()
+  }
+
+  private cancelAiBatch(): void {
     if (this.aiBatchResolving) {
       this.handleStopAiBatch()
     }
@@ -588,15 +592,12 @@ export class GnConflictResolutionDialog extends LitElement {
 
     // When open changes to false via prop, cancel any active or pending AI batch
     if (changedProperties.has('open') && !this.open) {
-      if (this.aiBatchResolving) {
-        this.handleStopAiBatch()
-      }
-      this.aiBatchCancelled = true
-      this.aiBatchEpoch++
-      this.aiBatchResolving = false
-      this.aiBatchStopping = false
-      this.aiBatchCurrent = 0
-      this.aiBatchTotal = 0
+      this.cancelAiBatch()
+    }
+
+    // When repositoryPath changes while a batch is active, cancel the batch
+    if (changedProperties.has('repositoryPath') && this.aiBatchResolving) {
+      this.cancelAiBatch()
     }
 
     // When open changes to true, load conflicts
@@ -682,15 +683,7 @@ export class GnConflictResolutionDialog extends LitElement {
   }
 
   private close(): void {
-    if (this.aiBatchResolving) {
-      this.handleStopAiBatch()
-    }
-    this.aiBatchCancelled = true
-    this.aiBatchEpoch++
-    this.aiBatchResolving = false
-    this.aiBatchStopping = false
-    this.aiBatchCurrent = 0
-    this.aiBatchTotal = 0
+    this.cancelAiBatch()
     this.open = false
     this.conflicts = []
     this.resolvedFiles = new Set()
@@ -1149,7 +1142,7 @@ export class GnConflictResolutionDialog extends LitElement {
   }
 
   private async handleAbortConfirm(): Promise<void> {
-    if (!this.repositoryPath || this.aborting || this.continuing || this.skipping || this.launchingExternalTool !== null || this.editorToolActive || this.editorResolveDepth > 0) {
+    if (!this.repositoryPath || this.aborting || this.continuing || this.skipping || this.launchingExternalTool !== null || this.editorToolActive || this.editorResolveDepth > 0 || this.isBatchLocked) {
       return
     }
 

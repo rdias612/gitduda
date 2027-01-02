@@ -1946,7 +1946,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     return outcome.status === 'resolved'
   }
 
-  private async suggestSegmentWithOutcome(id: number, allowBatchLock = false): Promise<{ status: 'resolved' | 'failed' | 'cancelled'; reason?: string }> {
+  private async suggestSegmentWithOutcome(id: number, allowBatchLock = false, suppressErrorToast = false): Promise<{ status: 'resolved' | 'failed' | 'cancelled'; reason?: string }> {
     const blocked = allowBatchLock ? this.actionsBlockedExcludingBatch : this.actionsBlocked
     if (!this.conflictFile || this.suggestingSegment !== null || blocked) {
       return { status: 'failed', reason: msg('Editor is busy or no conflict file is loaded') }
@@ -2010,7 +2010,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         // unresolved, which is safe.
         if (this.markerEchoPattern().test(result.data.resolvedContent)) {
           const reason = msg('AI suggestion contained conflict markers — block left unresolved')
-          showToast(reason, 'error')
+          if (!suppressErrorToast) showToast(reason, 'error')
           return { status: 'failed', reason }
         }
         this.userTouched = true
@@ -2039,7 +2039,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
       }
 
       const reason = result.error?.message ?? msg('AI suggestion failed')
-      showToast(reason, 'error')
+      if (!suppressErrorToast) showToast(reason, 'error')
       return { status: 'failed', reason }
     } catch (err) {
       if (suggestToken !== this.aiSuggestToken) return { status: 'cancelled' }
@@ -2049,7 +2049,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         return { status: 'cancelled' }
       }
       const reason = msg('Failed to get AI suggestion')
-      showToast(reason, 'error')
+      if (!suppressErrorToast) showToast(reason, 'error')
       return { status: 'failed', reason }
     } finally {
       if (this.activeAiOperationId === operationId) {
@@ -2110,7 +2110,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
         const segment = this.segments.find(s => s.id === id)
         if (!segment || segment.type !== 'conflict') continue
 
-        const outcome = await this.suggestSegmentWithOutcome(id, true)
+        const outcome = await this.suggestSegmentWithOutcome(id, true, true)
         if (outcome.status === 'cancelled' || this.loadEpoch !== epoch || this.cancelled || token !== this.aiResolveAllToken) {
           if (modifiedByRun && this.loadEpoch === epoch) {
             await this.reloadFromDisk()
@@ -2170,7 +2170,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
       return { status: 'failed', reason: msg('Editor is busy with another operation') }
     }
 
-    const committed = await this.commitResolvedFile(file, this.buildResolvedContent())
+    const committed = await this.commitResolvedFile(file, this.buildResolvedContent(), true)
     if (!committed) {
       if (this.loadEpoch === epoch) {
         await this.reloadFromDisk()
@@ -2216,7 +2216,7 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
     return this.segments.some(s => s.type === 'resolved' && s.origin !== 'manual' && s.lines.some(l => echo.test(l) && !this.lineIsBlobContent(l)))
   }
 
-  private async commitResolvedFile(file: ConflictFile, content: string): Promise<boolean> {
+  private async commitResolvedFile(file: ConflictFile, content: string, suppressErrorToast = false): Promise<boolean> {
     if (!this.repositoryPath) return false
     const token = ++this.resolveToken
     this.resolving = true
@@ -2245,14 +2245,18 @@ export class GnMergeEditor extends CodeRenderMixin(LitElement) {
       }
 
       console.error('Failed to resolve conflict:', result.error)
-      showToast(msg(str`Failed to mark file as resolved: ${result.error?.message ?? msg('Unknown error')}`), 'error')
+      if (!suppressErrorToast) {
+        showToast(msg(str`Failed to mark file as resolved: ${result.error?.message ?? msg('Unknown error')}`), 'error')
+      }
       return false
     } catch (err) {
       // invokeCommand is designed not to throw, but a silent failure here
       // would strand the user with no feedback — same catch as the
       // external-tool sibling.
       console.error('Failed to resolve conflict:', err)
-      showToast(msg('Failed to mark file as resolved'), 'error')
+      if (!suppressErrorToast) {
+        showToast(msg('Failed to mark file as resolved'), 'error')
+      }
       return false
     } finally {
       // Only the call that owns the flag may clear it — a file switch resets
