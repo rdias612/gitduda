@@ -1663,12 +1663,7 @@ impl AiService {
         let provider_type = resolved.provider_type;
         let model_override = resolved.model;
 
-        let custom_prompt = self
-            .config
-            .commit_prompt
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
+        let custom_prompt = self.get_custom_prompt(AiPromptKey::CommitMessage);
 
         let model_name = model_override
             .clone()

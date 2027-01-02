@@ -5,14 +5,12 @@
 use crate::error::{GitdudaError, Result};
 use crate::services::ai::mcp_client::{self, SharedExternalServers};
 use crate::services::ai::{
-    AiCommitPromptInfo, AiLedgerEntry, AiPrivacySummary, AiProviderInfo, AiProviderType,
-    AiReasoningEffort, AiService, AiState, AiTaskRoute, AiTaskTier, AiUnavailable, AnalysisFinding,
-    CommitSplitSuggestion, ConflictExplanation, ConflictResolutionSuggestion, FindingCategory,
-    GeneratedChangelog, GeneratedCommitMessage, GeneratedPrDescription, ReflogMatch, RiskLevel,
-    Severity, StagedAnalysis, ZaiBillingMode, AI_CANCELLED_ERROR, CHANGELOG_PROMPT,
-    COMMIT_SPLIT_PROMPT, CONFLICT_EXPLAIN_PROMPT, CONFLICT_RESOLUTION_PROMPT, MAX_CHANGELOG_BYTES,
-    MAX_CONFLICT_CONTEXT_BYTES, MAX_DIFF_BYTES, PR_DESCRIPTION_PROMPT, RECOMPOSE_PROMPT,
-    REFLOG_MATCH_PROMPT, VIBE_CHECK_PROMPT,
+    AiCommitPromptInfo, AiLedgerEntry, AiPrivacySummary, AiPromptInfo, AiPromptKey, AiProviderInfo,
+    AiProviderType, AiReasoningEffort, AiService, AiState, AiTaskRoute, AiTaskTier, AiUnavailable,
+    AnalysisFinding, CommitSplitSuggestion, ConflictExplanation, ConflictResolutionSuggestion,
+    FindingCategory, GeneratedChangelog, GeneratedCommitMessage, GeneratedPrDescription,
+    ReflogMatch, RiskLevel, Severity, StagedAnalysis, ZaiBillingMode, AI_CANCELLED_ERROR,
+    MAX_CHANGELOG_BYTES, MAX_CONFLICT_CONTEXT_BYTES, MAX_DIFF_BYTES,
 };
 use crate::services::cancellation::CancellationRegistry;
 use serde::{Deserialize, Serialize};
@@ -27,6 +25,23 @@ pub struct AiConflictTokenPayload {
     pub operation_id: Option<String>,
     pub token: String,
     pub done: bool,
+}
+
+/// Replace the final occurrence of `placeholder` so dynamic values are always
+/// interpolated inside the protected output contract appended at the end of a
+/// resolved system prompt without altering custom user instructions.
+fn replace_last_placeholder(template: &str, placeholder: &str, value: &str) -> String {
+    match template.rfind(placeholder) {
+        Some(idx) => {
+            let mut result =
+                String::with_capacity(template.len() - placeholder.len() + value.len());
+            result.push_str(&template[..idx]);
+            result.push_str(value);
+            result.push_str(&template[idx + placeholder.len()..]);
+            result
+        }
+        None => template.to_string(),
+    }
 }
 
 fn map_ai_stream_error(err: String) -> GitdudaError {
@@ -272,6 +287,35 @@ pub async fn set_ai_commit_prompt(state: State<'_, AiState>, prompt: Option<Stri
         .map_err(GitdudaError::OperationFailed)
 }
 
+/// Get all configurable AI prompts with their current and default instructions.
+#[command]
+pub async fn get_ai_prompts(state: State<'_, AiState>) -> Result<Vec<AiPromptInfo>> {
+    let service = state.read().await;
+    Ok(service.get_prompts_info())
+}
+
+/// Set or clear custom instructions for a single configurable AI prompt.
+#[command]
+pub async fn set_ai_prompt(
+    state: State<'_, AiState>,
+    key: AiPromptKey,
+    prompt: Option<String>,
+) -> Result<()> {
+    let mut service = state.write().await;
+    service
+        .set_prompt(key, prompt)
+        .map_err(GitdudaError::OperationFailed)
+}
+
+/// Reset all configurable AI prompts back to their defaults.
+#[command]
+pub async fn reset_all_ai_prompts(state: State<'_, AiState>) -> Result<()> {
+    let mut service = state.write().await;
+    service
+        .reset_all_prompts()
+        .map_err(GitdudaError::OperationFailed)
+}
+
 /// Set or clear the optional Copilot CLI executable path.
 #[command]
 pub async fn set_ai_executable_path(
@@ -446,11 +490,12 @@ pub async fn suggest_conflict_resolution(
         context_after.as_deref(),
     );
 
+    let system_prompt = service.resolve_prompt(AiPromptKey::ConflictResolution);
     let response = service
         .generate_text_for_feature(
             "conflict_resolution",
             AiTaskTier::ReasoningMerge,
-            CONFLICT_RESOLUTION_PROMPT,
+            &system_prompt,
             &user_prompt,
             None,
         )
@@ -508,11 +553,12 @@ pub async fn suggest_conflict_resolution_stream(
         }
     });
 
+    let system_prompt = service.resolve_prompt(AiPromptKey::ConflictResolution);
     let stream_result = service
         .generate_text_stream_for_feature_in_dir(
             "conflict_resolution",
             AiTaskTier::ReasoningMerge,
-            CONFLICT_RESOLUTION_PROMPT,
+            &system_prompt,
             &user_prompt,
             None,
             None,
@@ -566,11 +612,12 @@ pub async fn generate_changelog(
 
     let service = state.read().await;
     guard_ai_request(&service)?;
+    let system_prompt = service.resolve_prompt(AiPromptKey::Changelog);
     let response = service
         .generate_text_for_feature(
             "changelog",
             AiTaskTier::FastText,
-            CHANGELOG_PROMPT,
+            &system_prompt,
             truncated,
             Some(2000),
         )
@@ -608,11 +655,12 @@ pub async fn explain_conflict(
 
     let service = state.read().await;
     guard_ai_request(&service)?;
+    let system_prompt = service.resolve_prompt(AiPromptKey::ConflictExplain);
     let response = service
         .generate_text_for_feature(
             "conflict_explain",
             AiTaskTier::CodeReview,
-            CONFLICT_EXPLAIN_PROMPT,
+            &system_prompt,
             &user_prompt,
             Some(500),
         )
@@ -669,11 +717,12 @@ pub async fn explain_conflict_stream(
         }
     });
 
+    let system_prompt = service.resolve_prompt(AiPromptKey::ConflictExplain);
     let stream_result = service
         .generate_text_stream_for_feature_in_dir(
             "conflict_explain",
             AiTaskTier::CodeReview,
-            CONFLICT_EXPLAIN_PROMPT,
+            &system_prompt,
             &user_prompt,
             Some(500),
             None,
@@ -731,10 +780,13 @@ pub async fn find_reflog_entry(
         return Err(GitdudaError::OperationFailed("Reflog is empty".to_string()));
     }
 
-    let system_prompt = REFLOG_MATCH_PROMPT.replace("{query}", &query);
-
     let service = state.read().await;
     guard_ai_request(&service)?;
+    let system_prompt = replace_last_placeholder(
+        &service.resolve_prompt(AiPromptKey::ReflogMatch),
+        "{query}",
+        &query,
+    );
     let response = service
         .generate_text_for_feature(
             "reflog_match",
@@ -850,25 +902,28 @@ pub async fn analyze_staged_changes(
     // when nothing had reviewed them.
     let ai_error = match blocked {
         Some(reason) => Some(reason),
-        None => match service
-            .generate_text_for_feature(
-                "vibe_check",
-                AiTaskTier::CodeReview,
-                VIBE_CHECK_PROMPT,
-                truncated,
-                Some(1000),
-            )
-            .await
-        {
-            Ok(response) => match parse_vibe_check_response(&response) {
-                Ok(ai_analysis) => {
-                    findings.extend(ai_analysis.findings);
-                    None
-                }
-                Err(e) => Some(format!("could not read the model's response: {}", e)),
-            },
-            Err(e) => Some(e.to_string()),
-        },
+        None => {
+            let system_prompt = service.resolve_prompt(AiPromptKey::VibeCheck);
+            match service
+                .generate_text_for_feature(
+                    "vibe_check",
+                    AiTaskTier::CodeReview,
+                    &system_prompt,
+                    truncated,
+                    Some(1000),
+                )
+                .await
+            {
+                Ok(response) => match parse_vibe_check_response(&response) {
+                    Ok(ai_analysis) => {
+                        findings.extend(ai_analysis.findings);
+                        None
+                    }
+                    Err(e) => Some(format!("could not read the model's response: {}", e)),
+                },
+                Err(e) => Some(e.to_string()),
+            }
+        }
     };
     let ai_analysis_ran = ai_error.is_none();
 
@@ -950,11 +1005,14 @@ pub async fn generate_pr_description(
     };
     let truncated = truncate_content(&user_prompt, MAX_CHANGELOG_BYTES);
 
-    // Replace {title} placeholder in prompt
-    let system_prompt = PR_DESCRIPTION_PROMPT.replace("{title}", &title);
-
     let service = state.read().await;
     guard_ai_request(&service)?;
+    // Replace {title} placeholder in the protected output contract
+    let system_prompt = replace_last_placeholder(
+        &service.resolve_prompt(AiPromptKey::PrDescription),
+        "{title}",
+        &title,
+    );
     let response = service
         .generate_text_for_feature(
             "pr_description",
@@ -1024,11 +1082,12 @@ pub async fn suggest_commit_splits(
 
     let service = state.read().await;
     guard_ai_request(&service)?;
+    let system_prompt = service.resolve_prompt(AiPromptKey::CommitSplit);
     let response = service
         .generate_text_for_feature(
             "commit_split",
             AiTaskTier::CodeReview,
-            COMMIT_SPLIT_PROMPT,
+            &system_prompt,
             truncated,
             Some(1500),
         )
@@ -1054,11 +1113,12 @@ pub async fn suggest_recompose(
     let truncated = truncate_content(&text, MAX_DIFF_BYTES);
     let service = state.read().await;
     guard_ai_request(&service)?;
+    let system_prompt = service.resolve_prompt(AiPromptKey::Recompose);
     let response = service
         .generate_text_for_feature(
             "recompose",
             AiTaskTier::ReasoningMerge,
-            RECOMPOSE_PROMPT,
+            &system_prompt,
             truncated,
             Some(2000),
         )

@@ -19,7 +19,7 @@ use std::sync::RwLock as StdRwLock;
 use serde_json::{json, Value};
 
 use super::tools::{McpTool, ToolAnnotations};
-use crate::services::ai::AiState;
+use crate::services::ai::{AiPromptKey, AiState};
 use crate::services::commit_index::{get_or_build_index, SharedCommitIndex};
 
 pub const INSIGHT_TOOLS: [&str; 5] = [
@@ -62,11 +62,6 @@ impl McpContext {
             .clone()
     }
 }
-
-const EXPLAIN_SYSTEM_PROMPT: &str = "You explain git commits to developers. Given a commit's \
-metadata and diff, explain in plain language what changed and why it likely changed. Start \
-with a one-sentence summary, then a short list of the notable changes. Mention risks or \
-follow-ups only if the diff clearly suggests them. Do not invent details not in the diff.";
 
 const MAX_EXPLAIN_DIFF_CHARS: usize = 12_000;
 
@@ -216,8 +211,9 @@ pub async fn call(
             if let Some(endpoint) = service.active_provider_endpoint() {
                 crate::services::security::guard_endpoint(&endpoint).map_err(err_string)?;
             }
+            let system_prompt = service.resolve_prompt(AiPromptKey::McpExplainCommit);
             let explanation = service
-                .generate_text(EXPLAIN_SYSTEM_PROMPT, &prompt, Some(600))
+                .generate_text(&system_prompt, &prompt, Some(600))
                 .await
                 .map_err(|e| format!("No AI provider could explain the commit: {e}"))?;
             Ok(json!({ "summary": summary, "explanation": explanation.trim() }))

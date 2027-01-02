@@ -965,7 +965,10 @@ pub(crate) mod tests {
 
         let loaded = AiConfig::load_with(dir.path(), &store).unwrap();
         assert_eq!(
-            loaded.prompts.get(&AiPromptKey::CommitMessage).map(String::as_str),
+            loaded
+                .prompts
+                .get(&AiPromptKey::CommitMessage)
+                .map(String::as_str),
             Some("Always mention ticket ID")
         );
         assert_eq!(
@@ -983,11 +986,17 @@ pub(crate) mod tests {
 
         let loaded = AiConfig::load_with(dir.path(), &store).unwrap();
         assert_eq!(
-            loaded.prompts.get(&AiPromptKey::CommitMessage).map(String::as_str),
+            loaded
+                .prompts
+                .get(&AiPromptKey::CommitMessage)
+                .map(String::as_str),
             Some("New prompt")
         );
         assert_eq!(
-            loaded.prompts.get(&AiPromptKey::Changelog).map(String::as_str),
+            loaded
+                .prompts
+                .get(&AiPromptKey::Changelog)
+                .map(String::as_str),
             Some("Short notes")
         );
     }

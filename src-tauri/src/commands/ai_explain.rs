@@ -5,7 +5,7 @@
 //! suggestions grounded in working tree diffs and repository conventions.
 
 use crate::services::ai::{
-    truncate_at_char_boundary, AiProviderType, AiService, AiState, AI_CANCELLED_ERROR,
+    truncate_at_char_boundary, AiPromptKey, AiProviderType, AiService, AiState, AI_CANCELLED_ERROR,
     MAX_DIFF_BYTES,
 };
 use crate::services::cancellation::CancellationRegistry;
@@ -72,70 +72,6 @@ struct RawBranchNameSuggestion {
     #[serde(default)]
     rationale: String,
 }
-
-const EXPLAIN_SYSTEM_PROMPT: &str = r#"You are a senior software engineer explaining git changes clearly and concisely.
-Analyze the provided git target metadata, changed files, and diff context.
-
-Return ONLY a valid JSON object (no markdown code fences) with this exact schema:
-{
-  "title": "short headline summarizing the change (under 70 chars)",
-  "intent": "1-2 sentences explaining WHY this change was made and the problem it solves",
-  "summary": "2-3 sentences explaining WHAT changed at a high level",
-  "keyChanges": ["concise bullet point for each notable technical change"],
-  "risks": ["potential side effects, edge cases, migration concerns, or 'None identified — low-risk change'"]
-}
-
-Rules:
-- Focus on architectural intent and semantic behavior rather than repeating line-by-line diffs
-- Keep `keyChanges` to 2-6 crisp, high-signal bullets
-- Keep `risks` realistic and grounded in the diff (1-4 bullets)"#;
-
-const EXPLAIN_STREAM_SYSTEM_PROMPT: &str = r#"You are a senior software engineer explaining git changes clearly and concisely.
-Analyze the provided git target metadata, changed files, and diff context.
-
-Return ONLY structured Markdown (no outer code fences) using this exact section structure:
-# <Short headline summarizing the change (under 70 chars)>
-
-## Intent
-1-2 sentences explaining WHY this change was made and the problem it solves.
-
-## Summary
-2-3 sentences explaining WHAT changed at a high level.
-
-## Key Changes
-- Concise bullet point for each notable technical change
-
-## Potential Risks
-- Potential side effects, edge cases, migration concerns, or "None identified — low-risk change"
-
-Rules:
-- Focus on architectural intent and semantic behavior rather than repeating line-by-line diffs
-- Keep `## Key Changes` to 2-6 crisp, high-signal bullets
-- Keep `## Potential Risks` realistic and grounded in the diff (1-4 bullets)
-- Start immediately with `# ` on the first line"#;
-
-const BRANCH_NAME_SYSTEM_PROMPT: &str = r#"You are a git workflow assistant that suggests clean, conventional git branch names from working tree diffs.
-
-Return ONLY a valid JSON object (no markdown code fences) with this exact schema:
-{
-  "name": "feat/short-kebab-slug",
-  "alternatives": ["fix/alternative-slug", "refactor/another-option"],
-  "rationale": "One concise sentence explaining why this branch name fits the changes."
-}
-
-Rules:
-- Always prefix with a conventional category such as `feat/`, `fix/`, `refactor/`, `docs/`, `test/`, or `chore/`
-- Use lowercase ASCII letters, digits, and single hyphens inside the slug (e.g. `feat/ai-explain-drawer`)
-- Keep the total branch name under 45 characters
-- Provide 2-3 distinct, meaningful alternatives"#;
-
-const STASH_MESSAGE_SYSTEM_PROMPT: &str = r#"Generate a single concise, descriptive git stash message for the following working tree changes.
-
-Rules:
-- Format: `WIP on <branch>: <concise summary of changes>` (or `<concise summary of changes>` if no branch is given)
-- Keep under 72 characters
-- Use imperative mood ("validate OAuth state parameter", not "validated")
-- Return ONLY the single-line stash message with no quotes or markdown fences"#;
 
 /// Check security policy for the active provider before making an AI request.
 fn guard_ai_request(service: &AiService) -> Result<(), String> {
@@ -204,11 +140,12 @@ pub async fn explain_git_target(
     let provider_used = provider_type.display_name().to_string();
     let is_local = service.is_local_provider(provider_type);
 
+    let system_prompt = service.resolve_explain_prompt(false);
     let response = service
         .generate_text_for_feature_in_dir(
             "explain_git_target",
             crate::services::ai::AiTaskTier::CodeReview,
-            EXPLAIN_SYSTEM_PROMPT,
+            &system_prompt,
             &prompt_context,
             Some(1200),
             Some(std::path::Path::new(&path)),
@@ -283,11 +220,12 @@ pub async fn explain_git_target_stream(
         }
     });
 
+    let system_prompt = service.resolve_explain_prompt(true);
     let stream_result = service
         .generate_text_stream_for_feature_in_dir(
             "explain_git_target",
             crate::services::ai::AiTaskTier::CodeReview,
-            EXPLAIN_STREAM_SYSTEM_PROMPT,
+            &system_prompt,
             &prompt_context,
             Some(1200),
             Some(std::path::Path::new(&path)),
@@ -342,11 +280,12 @@ pub async fn suggest_branch_name(
     let service = state.read().await;
     guard_ai_request(&service)?;
 
+    let system_prompt = service.resolve_prompt(AiPromptKey::BranchName);
     let response = service
         .generate_text_for_feature_in_dir(
             "suggest_branch_name",
             crate::services::ai::AiTaskTier::FastText,
-            BRANCH_NAME_SYSTEM_PROMPT,
+            &system_prompt,
             &user_prompt,
             Some(400),
             Some(std::path::Path::new(&path)),
@@ -377,11 +316,12 @@ pub async fn suggest_stash_message(
     let service = state.read().await;
     guard_ai_request(&service)?;
 
+    let system_prompt = service.resolve_prompt(AiPromptKey::StashMessage);
     let response = service
         .generate_text_for_feature_in_dir(
             "suggest_stash_message",
             crate::services::ai::AiTaskTier::FastText,
-            STASH_MESSAGE_SYSTEM_PROMPT,
+            &system_prompt,
             &user_prompt,
             Some(150),
             Some(std::path::Path::new(&path)),

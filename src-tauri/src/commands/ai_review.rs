@@ -14,7 +14,7 @@ use tauri::{command, AppHandle, Emitter, State};
 
 use crate::commands::path_utils::validate_path_within_repo;
 use crate::services::ai::{
-    truncate_at_char_boundary, AiService, AiState, AI_CANCELLED_ERROR, MAX_DIFF_BYTES,
+    truncate_at_char_boundary, AiPromptKey, AiService, AiState, AI_CANCELLED_ERROR, MAX_DIFF_BYTES,
     SECRET_GUARD_BLOCKED_PREFIX,
 };
 use crate::services::cancellation::{CancellationRegistry, CancellationToken};
@@ -109,71 +109,6 @@ pub struct CiFailureExplanation {
     pub suggested_fix: String,
     pub relevant_files: Vec<String>,
 }
-
-/// System prompt for AI branch / PR review
-pub const BRANCH_REVIEW_PROMPT: &str = r#"You are a senior staff code reviewer analyzing a git branch diff.
-Identify concrete bugs, security vulnerabilities, performance regressions, and maintainability issues.
-
-Return ONLY a JSON object (no markdown fences) with this exact structure:
-{
-  "summary": "concise 1-2 sentence overview of the branch changes and overall quality",
-  "riskLevel": "low|medium|high",
-  "findings": [
-    {
-      "filePath": "path/to/file.ext",
-      "line": 42,
-      "severity": "critical|warning|suggestion",
-      "category": "bug|security|performance|maintainability",
-      "title": "short 3-7 word title",
-      "message": "clear explanation of the issue and why it matters",
-      "suggestedFix": "optional concrete code snippet or instruction to fix"
-    }
-  ]
-}
-
-Rules:
-- Focus on high-signal issues; avoid nitpicking formatting
-- severity MUST be one of: "critical", "warning", "suggestion"
-- category MUST be one of: "bug", "security", "performance", "maintainability"
-- riskLevel MUST be one of: "low", "medium", "high"
-- If no issues are found, return an empty findings array with riskLevel "low"
-"#;
-
-/// System prompt for turning a PR review comment into a suggested patch
-pub const COMMENT_RESOLUTION_PROMPT: &str = r#"You are an expert software engineer resolving a code review comment on a pull request.
-You will be given the target file path, line number, reviewer comment, and the file content around that line.
-
-Return ONLY a JSON object (no markdown fences) with this exact structure:
-{
-  "explanation": "1-2 sentence explanation of how the change addresses the reviewer's comment",
-  "unifiedDiff": "valid unified diff (with --- a/path, +++ b/path, and @@ ... @@ hunks) OR leave empty if providing updatedSnippet",
-  "originalSnippet": "exact contiguous lines from the file to replace (optional fallback)",
-  "updatedSnippet": "replacement lines for originalSnippet (optional fallback)"
-}
-
-Rules:
-- Preserve existing indentation and code style
-- Only change the lines necessary to address the review comment
-- Prefer providing both a valid unifiedDiff and originalSnippet/updatedSnippet so the patch can be verified cleanly
-"#;
-
-/// System prompt for explaining a CI failure
-pub const CI_FAILURE_EXPLAIN_PROMPT: &str = r#"You are a CI/CD and build diagnostics specialist.
-Given a failing CI check name, its log output or failure summary, and optional recent commit diff context, identify the root cause and provide a concrete fix.
-
-Return ONLY a JSON object (no markdown fences) with this exact structure:
-{
-  "checkName": "name of the check",
-  "rootCause": "concise explanation of why the CI check failed",
-  "failingStep": "name of the failing job/step/command or null",
-  "suggestedFix": "actionable steps or code changes to fix the failure",
-  "relevantFiles": ["path/to/file1", "path/to/file2"]
-}
-
-Rules:
-- Be specific and actionable
-- Extract any file paths implicated by stack traces, compiler errors, test failures, or recent commit changes into relevantFiles
-"#;
 
 /// Refuse an AI request when the active provider's endpoint is blocked by security policy.
 fn guard_ai_request(service: &AiService) -> Result<(), String> {
@@ -905,11 +840,12 @@ pub async fn review_branch_diff(
     let user_prompt =
         build_branch_review_prompt(&base_ref, head_ref.as_deref(), &diff_text, files_reviewed);
 
+    let system_prompt = service.resolve_prompt(AiPromptKey::BranchReview);
     let ai_result = service
         .generate_text_for_feature(
             "review_branch_diff",
             crate::services::ai::AiTaskTier::CodeReview,
-            BRANCH_REVIEW_PROMPT,
+            &system_prompt,
             &user_prompt,
             Some(1500),
         )
@@ -973,11 +909,12 @@ async fn run_review_stream(
         }
     });
 
+    let system_prompt = service.resolve_prompt(AiPromptKey::BranchReview);
     let stream_result = service
         .generate_text_stream_for_feature_in_dir(
             request.feature_name,
             crate::services::ai::AiTaskTier::CodeReview,
-            BRANCH_REVIEW_PROMPT,
+            &system_prompt,
             request.user_prompt,
             Some(1500),
             Some(request.repo_path),
@@ -1385,11 +1322,12 @@ pub async fn suggest_comment_resolution_patch(
         truncate_content(&raw_window, MAX_DIFF_BYTES / 2),
     );
 
+    let system_prompt = service.resolve_prompt(AiPromptKey::CommentResolution);
     let ai_response = service
         .generate_text_for_feature(
             "suggest_comment_resolution_patch",
             crate::services::ai::AiTaskTier::CodeReview,
-            COMMENT_RESOLUTION_PROMPT,
+            &system_prompt,
             &user_prompt,
             Some(1500),
         )
@@ -1654,11 +1592,12 @@ pub async fn explain_ci_failure(
         ));
     }
 
+    let system_prompt = service.resolve_prompt(AiPromptKey::CiFailureExplain);
     let response = service
         .generate_text_for_feature(
             "explain_ci_failure",
             crate::services::ai::AiTaskTier::CodeReview,
-            CI_FAILURE_EXPLAIN_PROMPT,
+            &system_prompt,
             &user_prompt,
             Some(1000),
         )

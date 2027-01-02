@@ -333,7 +333,8 @@ pub const EXPLAIN_STREAM_OUTPUT_CONTRACT: &str = r#"Return ONLY structured Markd
 
 Start immediately with `# ` on the first line."#;
 
-const MCP_EXPLAIN_COMMIT_DEFAULT_INSTRUCTIONS: &str = "You explain git commits to developers. Given a commit's \
+const MCP_EXPLAIN_COMMIT_DEFAULT_INSTRUCTIONS: &str =
+    "You explain git commits to developers. Given a commit's \
 metadata and diff, explain in plain language what changed and why it likely changed. Start \
 with a one-sentence summary, then a short list of the notable changes. Mention risks or \
 follow-ups only if the diff clearly suggests them. Do not invent details not in the diff.";

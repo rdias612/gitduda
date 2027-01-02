@@ -17,7 +17,9 @@ use serde::{Deserialize, Serialize};
 use tauri::{command, State};
 
 use super::path_utils::literal_git_pathspec;
-use crate::services::ai::{truncate_at_char_boundary, AiService, AiState, MAX_DIFF_BYTES};
+use crate::services::ai::{
+    truncate_at_char_boundary, AiPromptKey, AiService, AiState, MAX_DIFF_BYTES,
+};
 use crate::utils::create_command;
 
 /// Reference to a specific diff hunk within a file.
@@ -68,45 +70,6 @@ struct ExtractedHunk {
     snippet: String,
     from_staged: bool,
 }
-
-const HUNK_SPLIT_SYSTEM_PROMPT: &str = r#"You are a git staging assistant that groups diff hunks into logical, atomic commits.
-You will receive a numbered list of diff hunks across modified files. Note that different hunks within the SAME file may belong to different logical commits (for example, a bug fix and an unrelated refactor in the same file).
-
-Return ONLY a JSON array (no markdown fences) with this structure:
-[
-  {
-    "commitMessage": "type(scope): concise imperative summary",
-    "description": "Brief explanation of why these hunks belong together",
-    "hunks": [
-      { "filePath": "path/to/file", "hunkIndex": 0 }
-    ]
-  }
-]
-
-Rules:
-- Every input hunk must appear in exactly one group
-- Use conventional commit format (feat:, fix:, refactor:, test:, docs:, chore:) for commitMessage
-- Keep commitMessage under 72 characters
-- Split hunks from the same file into separate groups when they address distinct concerns
-"#;
-
-const FIXUP_TARGET_SYSTEM_PROMPT: &str = r#"You are a git history assistant helping identify the best recent commit to target with `git commit --fixup`.
-You will receive a summary of the current uncommitted changes and a list of candidate recent commits with their deterministic line-overlap scores.
-
-Return ONLY a JSON array (no markdown fences) with this structure:
-[
-  {
-    "commitOid": "full_commit_oid",
-    "confidence": 0.92,
-    "rationale": "Concise explanation of why the current changes belong as a fixup to this commit"
-  }
-]
-
-Rules:
-- Preserve only the provided commitOid values
-- Confidence must be a float between 0.0 and 1.0
-- Keep each rationale to one concise sentence
-"#;
 
 /// Enforce the outbound network security gate for the active AI provider.
 fn guard_ai_request(service: &AiService) -> Result<(), String> {
@@ -597,11 +560,12 @@ pub async fn suggest_hunk_splits(
     let service = state.read().await;
 
     if guard_ai_request(&service).is_ok() && service.has_available_provider().await {
+        let system_prompt = service.resolve_prompt(AiPromptKey::HunkSplit);
         if let Ok(response) = service
             .generate_text_for_feature(
                 "suggest_hunk_splits",
                 crate::services::ai::AiTaskTier::ReasoningMerge,
-                HUNK_SPLIT_SYSTEM_PROMPT,
+                &system_prompt,
                 truncated_prompt,
                 Some(1500),
             )
@@ -1225,11 +1189,12 @@ pub async fn suggest_fixup_targets(
             ));
         }
 
+        let system_prompt = service.resolve_prompt(AiPromptKey::FixupTarget);
         if let Ok(response) = service
             .generate_text_for_feature(
                 "suggest_fixup_targets",
                 crate::services::ai::AiTaskTier::ReasoningMerge,
-                FIXUP_TARGET_SYSTEM_PROMPT,
+                &system_prompt,
                 &user_prompt,
                 Some(800),
             )
