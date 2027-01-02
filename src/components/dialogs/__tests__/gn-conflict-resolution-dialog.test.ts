@@ -3090,7 +3090,7 @@ describe('gn-conflict-resolution-dialog', () => {
       streamHandler = async () => ({ resolvedContent: 'ai-merged', explanation: 'merged by ai' })
     })
 
-    it('keeps Resolve All with AI visible and disabled without a provider, and Configure AI opens settings on ai-features', async () => {
+    it('keeps Resolve All with AI visible and disabled without a provider, and Configure AI opens settings on ai-providers', async () => {
       const el = await openDialog()
 
       const resolveAllBtn = el.shadowRoot!.querySelector('[data-testid="ai-resolve-all-files-btn"]') as HTMLButtonElement | null
@@ -3102,7 +3102,7 @@ describe('gn-conflict-resolution-dialog', () => {
       configureBtn!.click()
 
       expect(dialogStore.getState().isOpen('settings')).to.be.true
-      expect(dialogStore.getState().context('settings')).to.deep.equal({ focusSection: 'ai-features' })
+      expect(dialogStore.getState().context('settings')).to.deep.equal({ focusSection: 'ai-providers' })
     })
 
     it('re-enables Resolve All with AI when ai-settings-changed fires after configuring a provider', async () => {

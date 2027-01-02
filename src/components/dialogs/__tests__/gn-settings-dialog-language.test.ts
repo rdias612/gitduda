@@ -216,8 +216,8 @@ describe('gn-settings-dialog language setting', () => {
      * be a word French borrows unchanged — if a row lands here because nobody
      * translated it, that is the bug this test exists to catch.
      */
-    // `Port` is a word French borrows unchanged.
-    const SAME_IN_FRENCH = new Set(['Port'])
+    // `Port` and `Prompts` are words French borrows unchanged.
+    const SAME_IN_FRENCH = new Set(['Port', 'Prompts'])
 
     await provokeAiError()
     const english = visibleText()

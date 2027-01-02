@@ -1403,10 +1403,7 @@ export class GnSettingsDialog extends LitElement {
 
     try {
       const shouldFetchActive = !probe || !this.activeProviderLoaded
-      const [providersResult, activeResult] = await Promise.all([
-        aiService.getAiProviders({ probe }),
-        shouldFetchActive ? aiService.getActiveAiProvider() : Promise.resolve(null),
-      ])
+      const [providersResult, activeResult] = await Promise.all([aiService.getAiProviders({ probe }), shouldFetchActive ? aiService.getActiveAiProvider() : Promise.resolve(null)])
 
       // A later load was started while this one was in flight — a second security
       // change, or the Refresh button — so that one's answer is the current one

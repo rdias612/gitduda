@@ -8,7 +8,7 @@
 import { expect, fixture, html, waitUntil } from '@open-wc/testing'
 // Import AFTER setting up the mock
 import '../gn-settings-dialog.ts'
-import type { AiProviderInfo } from '../../../services/ai.service.ts'
+import type { AiPromptInfo, AiProviderInfo } from '../../../services/ai.service.ts'
 import { settingsStore } from '../../../stores/settings.store.ts'
 import { providerStatusLabel, type GnSettingsDialog } from '../gn-settings-dialog.ts'
 
@@ -27,11 +27,18 @@ let testProviderError: string | null = null
  */
 let aiProvidersResult: unknown[] = []
 let activeAiProviderResult: unknown = null
-let commitPromptResult: { prompt: string; defaultPrompt: string; isCustom: boolean } = {
-  prompt: 'Default commit prompt',
-  defaultPrompt: 'Default commit prompt',
-  isCustom: false,
-}
+let aiPromptsResult: AiPromptInfo[] = [
+  {
+    key: 'commit_message',
+    category: 'commits_staging',
+    label: 'Commit message',
+    description: 'Instructions for generating commit messages from staged diffs.',
+    prompt: 'Default commit prompt',
+    defaultPrompt: 'Default commit prompt',
+    isCustom: false,
+    protectedOutputContract: null,
+  },
+]
 let getAiProvidersHandler: ((args?: { probe?: boolean }) => Promise<unknown> | unknown) | null = null
 let invokedCalls: Array<{ command: string; args?: unknown }> = []
 
@@ -59,8 +66,16 @@ const mockInvoke: MockInvoke = async (command: string, args?: unknown) => {
       return null
     case 'set_ai_executable_path':
       return null
-    case 'get_ai_commit_prompt':
-      return commitPromptResult
+    case 'get_ai_prompts':
+      return aiPromptsResult
+    case 'set_ai_prompt':
+      return null
+    case 'reset_all_ai_prompts':
+      return null
+    case 'get_ai_commit_prompt': {
+      const commitPrompt = aiPromptsResult.find(p => p.key === 'commit_message')
+      return commitPrompt ? { prompt: commitPrompt.prompt, defaultPrompt: commitPrompt.defaultPrompt, isCustom: commitPrompt.isCustom } : { prompt: 'Default commit prompt', defaultPrompt: 'Default commit prompt', isCustom: false }
+    }
     case 'set_ai_commit_prompt':
       return null
     case 'get_app_version':
@@ -118,7 +133,7 @@ function makeCopilot(overrides: Partial<AiProviderInfo> = {}): AiProviderInfo {
 }
 
 function findAiProviderCard(el: GnSettingsDialog, providerType: string): Element | null {
-  return el.shadowRoot?.querySelector(`#ai-subpanel-providers [data-provider="${providerType}"]`) ?? null
+  return el.shadowRoot?.querySelector(`#ai-providers-section [data-provider="${providerType}"]`) ?? null
 }
 
 describe('gn-settings-dialog AI events', () => {
@@ -583,11 +598,18 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
     invokedCalls = []
     aiProvidersResult = []
     activeAiProviderResult = null
-    commitPromptResult = {
-      prompt: 'Default commit prompt',
-      defaultPrompt: 'Default commit prompt',
-      isCustom: false,
-    }
+    aiPromptsResult = [
+      {
+        key: 'commit_message',
+        category: 'commits_staging',
+        label: 'Commit message',
+        description: 'Instructions for generating commit messages from staged diffs.',
+        prompt: 'Default commit prompt',
+        defaultPrompt: 'Default commit prompt',
+        isCustom: false,
+        protectedOutputContract: null,
+      },
+    ]
     getAiProvidersHandler = null
     testProviderResult = null
     testProviderError = null
@@ -596,11 +618,18 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
   afterEach(() => {
     aiProvidersResult = []
     activeAiProviderResult = null
-    commitPromptResult = {
-      prompt: 'Default commit prompt',
-      defaultPrompt: 'Default commit prompt',
-      isCustom: false,
-    }
+    aiPromptsResult = [
+      {
+        key: 'commit_message',
+        category: 'commits_staging',
+        label: 'Commit message',
+        description: 'Instructions for generating commit messages from staged diffs.',
+        prompt: 'Default commit prompt',
+        defaultPrompt: 'Default commit prompt',
+        isCustom: false,
+        protectedOutputContract: null,
+      },
+    ]
     getAiProvidersHandler = null
     invokedCalls = []
     settingsStore.getState().setOfflineMode(originalOffline)
@@ -619,7 +648,7 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
     ]
 
     const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
-    await waitUntil(() => el.shadowRoot?.querySelector('#ai-features-section input[type="password"]') !== null, 'API key inputs did not render immediately from snapshot')
+    await waitUntil(() => el.shadowRoot?.querySelector('#ai-providers-section input[type="password"]') !== null, 'API key inputs did not render immediately from snapshot')
     const ledgers = Array.from(el.shadowRoot?.querySelectorAll('gn-ai-routing-ledger') ?? []) as Array<HTMLElement & { updateComplete: Promise<unknown> }>
     expect(ledgers.length).to.be.greaterThan(0)
     await Promise.all(ledgers.map(ledger => ledger.updateComplete))
@@ -631,14 +660,14 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
     const getActiveCalls = invokedCalls.filter(c => c.command === 'get_active_ai_provider')
     expect(getActiveCalls).to.have.length(1)
 
-    const apiKeyInputs = el.shadowRoot!.querySelectorAll('#ai-features-section input[type="password"]')
+    const apiKeyInputs = el.shadowRoot!.querySelectorAll('#ai-providers-section input[type="password"]')
     expect(apiKeyInputs.length).to.equal(2)
-    const copilotInput = el.shadowRoot!.querySelector<HTMLInputElement>('#ai-features-section input[placeholder="copilot (PATH)"]')
+    const copilotInput = el.shadowRoot!.querySelector<HTMLInputElement>('#ai-providers-section input[placeholder="copilot (PATH)"]')
     expect(copilotInput).to.exist
     expect(copilotInput!.value).to.equal('copilot')
   })
 
-  it('triggers a single progressive probe on switching to ai-features while keeping inputs visible and showing Checking...', async () => {
+  it('triggers a single progressive probe on switching to ai-providers while keeping inputs visible and showing Checking...', async () => {
     const snapshotProviders = [makeCopilot(), makeProvider({ providerType: 'open_ai', name: 'OpenAI' })]
     let resolveProbe!: (value: unknown[]) => void
     const pendingProbe = new Promise<unknown[]>(resolve => {
@@ -648,12 +677,12 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
     getAiProvidersHandler = args => (args?.probe ? pendingProbe : snapshotProviders)
 
     const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
-    await waitUntil(() => el.shadowRoot?.querySelector('#ai-features-section input[type="password"]') !== null, 'snapshot inputs did not render')
+    await waitUntil(() => el.shadowRoot?.querySelector('#ai-providers-section input[type="password"]') !== null, 'snapshot inputs did not render')
     await el.updateComplete
 
     expect(invokedCalls.filter(c => c.command === 'get_ai_providers' && (c.args as { probe?: boolean } | undefined)?.probe === true)).to.have.length(0)
 
-    const aiTab = el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-features-tab')
+    const aiTab = el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-providers-tab')
     expect(aiTab).to.exist
     aiTab!.click()
     await el.updateComplete
@@ -661,11 +690,11 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
     const probeCalls = invokedCalls.filter(c => c.command === 'get_ai_providers' && (c.args as { probe?: boolean } | undefined)?.probe === true)
     expect(probeCalls).to.have.length(1)
 
-    const aiSection = el.shadowRoot!.querySelector<HTMLElement>('#ai-features-section')
+    const aiSection = el.shadowRoot!.querySelector<HTMLElement>('#ai-providers-section')
     expect(aiSection).to.exist
     expect(aiSection!.hidden).to.be.false
-    expect(el.shadowRoot!.querySelector('#ai-features-section input[type="password"]')).to.exist
-    expect(el.shadowRoot!.querySelector('#ai-features-section input[placeholder="copilot (PATH)"]')).to.exist
+    expect(el.shadowRoot!.querySelector('#ai-providers-section input[type="password"]')).to.exist
+    expect(el.shadowRoot!.querySelector('#ai-providers-section input[placeholder="copilot (PATH)"]')).to.exist
 
     const refreshBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-local-refresh-btn')
     expect(refreshBtn).to.exist
@@ -1184,45 +1213,131 @@ describe('gn-settings-dialog progressive AI loading and UX', () => {
     }
   })
 
-  it('pre-fills default commit prompt, saves edits, and resets to default in AI Features settings', async () => {
-    commitPromptResult = {
-      prompt: 'Generate a concise git commit message for the following diff.',
-      defaultPrompt: 'Generate a concise git commit message for the following diff.',
-      isCustom: false,
-    }
+  it('pre-fills default commit prompt, saves edits, and resets to default in AI Prompts settings', async () => {
+    aiPromptsResult = [
+      {
+        key: 'commit_message',
+        category: 'commits_staging',
+        label: 'Commit message',
+        description: 'Instructions for generating commit messages from staged diffs.',
+        prompt: 'Generate a concise git commit message for the following diff.',
+        defaultPrompt: 'Generate a concise git commit message for the following diff.',
+        isCustom: false,
+        protectedOutputContract: null,
+      },
+    ]
     aiProvidersResult = [makeCopilot()]
 
     const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
-    await waitUntil(
-      () => (el.shadowRoot?.querySelector<HTMLTextAreaElement>('#ai-commit-prompt-input')?.value ?? '') === 'Generate a concise git commit message for the following diff.',
-      'default commit prompt did not pre-fill #ai-commit-prompt-input',
-    )
+    el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-prompts-tab')!.click()
+    await el.updateComplete
 
-    const textarea = el.shadowRoot!.querySelector<HTMLTextAreaElement>('#ai-commit-prompt-input')!
-    const saveBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-commit-prompt-save')!
-    const resetBtn = el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-commit-prompt-reset')!
+    const promptsPanel = el.shadowRoot!.querySelector<HTMLElement & { updateComplete: Promise<unknown> }>('gn-ai-prompts-panel')!
+    expect(promptsPanel).to.exist
+    await waitUntil(() => promptsPanel.shadowRoot?.querySelector('#ai-prompt-header-commit_message') !== null, 'commit_message prompt card did not render')
+
+    promptsPanel.shadowRoot!.querySelector<HTMLButtonElement>('#ai-prompt-header-commit_message')!.click()
+    await promptsPanel.updateComplete
+
+    const textarea = promptsPanel.shadowRoot!.querySelector<HTMLTextAreaElement>('#ai-prompt-input-commit_message')!
+    const saveBtn = promptsPanel.shadowRoot!.querySelector<HTMLButtonElement>('#ai-prompt-save-commit_message')!
+    const resetBtn = promptsPanel.shadowRoot!.querySelector<HTMLButtonElement>('#ai-prompt-reset-commit_message')!
+    expect(textarea.value).to.equal('Generate a concise git commit message for the following diff.')
     expect(resetBtn.disabled).to.be.true
     expect(textarea.getAttribute('placeholder')).to.be.null
 
     textarea.value = '  Custom prompt with detailed bullet points.  '
     textarea.dispatchEvent(new Event('input'))
-    await el.updateComplete
+    await promptsPanel.updateComplete
     expect(resetBtn.disabled).to.be.false
 
     invokedCalls = []
     saveBtn.click()
-    await waitUntil(() => invokedCalls.some(c => c.command === 'set_ai_commit_prompt'), 'set_ai_commit_prompt was not invoked on Save')
-    expect(invokedCalls.find(c => c.command === 'set_ai_commit_prompt')?.args).to.deep.equal({
+    await waitUntil(() => promptsPanel.shadowRoot?.querySelector('#ai-prompt-card-commit_message .ai-prompt-custom-badge') !== null && !resetBtn.disabled, 'commit_message save did not finish')
+    expect(invokedCalls.find(c => c.command === 'set_ai_prompt')?.args).to.deep.equal({
+      key: 'commit_message',
       prompt: 'Custom prompt with detailed bullet points.',
     })
 
     invokedCalls = []
     resetBtn.click()
     await waitUntil(() => textarea.value === 'Generate a concise git commit message for the following diff.', 'textarea did not restore default prompt after clicking Reset to Default')
-    expect(invokedCalls.find(c => c.command === 'set_ai_commit_prompt')?.args).to.deep.equal({
+    expect(invokedCalls.find(c => c.command === 'set_ai_prompt')?.args).to.deep.equal({
+      key: 'commit_message',
       prompt: null,
     })
     expect(resetBtn.disabled).to.be.true
+  })
+
+  it('renders the 4 AI sections under a non-interactive AI header and skips it during keyboard navigation', async () => {
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+    await el.updateComplete
+
+    const groupLabel = el.shadowRoot!.querySelector<HTMLElement>('.settings-nav-group-label')
+    expect(groupLabel).to.exist
+    expect(groupLabel!.getAttribute('aria-hidden')).to.equal('true')
+    expect(groupLabel!.textContent?.trim()).to.equal('AI')
+
+    const nestedTabs = Array.from(el.shadowRoot!.querySelectorAll<HTMLButtonElement>('.settings-tab-nested'))
+    expect(nestedTabs.map(tab => tab.id)).to.deep.equal(['ai-providers-tab', 'ai-routing-tab', 'ai-prompts-tab', 'ai-logs-tab'])
+
+    expect(el.shadowRoot!.querySelector('.ai-subtabs')).to.be.null
+    expect(el.shadowRoot!.querySelector('#ai-features-section')).to.be.null
+
+    const behaviorTab = el.shadowRoot!.querySelector<HTMLButtonElement>('#behavior-tab')!
+    behaviorTab.click()
+    await el.updateComplete
+
+    const sidebar = el.shadowRoot!.querySelector<HTMLElement>('.settings-sidebar')!
+    sidebar.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+    await el.updateComplete
+    expect(el.shadowRoot!.querySelector('#ai-providers-tab')?.getAttribute('aria-selected')).to.equal('true')
+
+    sidebar.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+    await el.updateComplete
+    expect(el.shadowRoot!.querySelector('#ai-routing-tab')?.getAttribute('aria-selected')).to.equal('true')
+
+    sidebar.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))
+    await el.updateComplete
+    expect(el.shadowRoot!.querySelector('#ai-providers-tab')?.getAttribute('aria-selected')).to.equal('true')
+
+    sidebar.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))
+    await el.updateComplete
+    expect(el.shadowRoot!.querySelector('#behavior-tab')?.getAttribute('aria-selected')).to.equal('true')
+  })
+
+  it('redirects legacy focusSection ai-features to ai-providers and triggers a single progressive probe', async () => {
+    aiProvidersResult = [makeCopilot(), makeProvider({ providerType: 'open_ai', name: 'OpenAI' })]
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog focussection="ai-features"></gn-settings-dialog>`)
+    await el.updateComplete
+
+    expect(el.shadowRoot!.querySelector('#ai-providers-tab')?.getAttribute('aria-selected')).to.equal('true')
+    expect(el.shadowRoot!.querySelector<HTMLElement>('#ai-providers-section')?.hidden).to.be.false
+
+    const probeCalls = invokedCalls.filter(c => c.command === 'get_ai_providers' && (c.args as { probe?: boolean } | undefined)?.probe === true)
+    expect(probeCalls).to.have.length(1)
+    expect(invokedCalls.filter(c => c.command === 'get_ai_providers')).to.have.length(1)
+
+    // Updating focusSection dynamically also keeps a single probe total.
+    el.focusSection = 'ai-routing'
+    await el.updateComplete
+    expect(invokedCalls.filter(c => c.command === 'get_ai_providers' && (c.args as { probe?: boolean } | undefined)?.probe === true)).to.have.length(1)
+  })
+
+  it('triggers a single progressive probe when focusSection changes to ai-features after initial open', async () => {
+    aiProvidersResult = [makeCopilot(), makeProvider({ providerType: 'open_ai', name: 'OpenAI' })]
+
+    const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
+    await waitUntil(() => el.shadowRoot?.querySelector('#ai-providers-section input[type="password"]') !== null, 'snapshot inputs did not render')
+    expect(invokedCalls.filter(c => c.command === 'get_ai_providers' && (c.args as { probe?: boolean } | undefined)?.probe === true)).to.have.length(0)
+
+    el.focusSection = 'ai-features'
+    await el.updateComplete
+
+    expect(el.shadowRoot!.querySelector('#ai-providers-tab')?.getAttribute('aria-selected')).to.equal('true')
+    expect(el.shadowRoot!.querySelector<HTMLElement>('#ai-providers-section')?.hidden).to.be.false
+    expect(invokedCalls.filter(c => c.command === 'get_ai_providers' && (c.args as { probe?: boolean } | undefined)?.probe === true)).to.have.length(1)
   })
 })
 
@@ -1278,7 +1393,7 @@ describe('gn-settings-dialog DeepSeek and Z.AI providers', () => {
     expect(billingSelect.value).to.equal('standard')
     expect(el.shadowRoot!.textContent).to.include('Endpoint: https://api.z.ai/api/paas/v4')
 
-    const passwordInputs = el.shadowRoot!.querySelectorAll<HTMLInputElement>('#ai-features-section input[type="password"]')
+    const passwordInputs = el.shadowRoot!.querySelectorAll<HTMLInputElement>('#ai-providers-section input[type="password"]')
     expect(passwordInputs.length).to.equal(2)
     passwordInputs[1].value = 'zai-standard-key'
     passwordInputs[1].dispatchEvent(new Event('input'))
@@ -1491,44 +1606,60 @@ describe('gn-settings-dialog DeepSeek and Z.AI providers', () => {
     expect(revealBtn.textContent?.trim()).to.equal('Show')
   })
 
-  it('preserves unsaved commit prompt draft when switching AI sub-tabs', async () => {
+  it('preserves unsaved commit prompt draft when switching AI settings sections', async () => {
     aiProvidersResult = [makeProvider({ providerType: 'open_ai', name: 'OpenAI' })]
+    aiPromptsResult = [
+      {
+        key: 'commit_message',
+        category: 'commits_staging',
+        label: 'Commit message',
+        description: 'Instructions for generating commit messages from staged diffs.',
+        prompt: 'Default commit prompt',
+        defaultPrompt: 'Default commit prompt',
+        isCustom: false,
+        protectedOutputContract: null,
+      },
+    ]
 
     const el = await fixture<GnSettingsDialog>(html`<gn-settings-dialog></gn-settings-dialog>`)
-    await waitUntil(() => el.shadowRoot?.querySelector('#ai-commit-prompt-input') !== null, 'Commit prompt textarea never rendered')
     await el.updateComplete
 
-    const providersTab = el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-subtab-providers')!
-    const routingTab = el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-subtab-routing')!
-    const promptTab = el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-subtab-prompt')!
+    const providersTab = el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-providers-tab')!
+    const routingTab = el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-routing-tab')!
+    const promptsTab = el.shadowRoot!.querySelector<HTMLButtonElement>('#ai-prompts-tab')!
 
-    const providersPanel = el.shadowRoot!.querySelector<HTMLElement>('#ai-subpanel-providers')!
-    const routingPanel = el.shadowRoot!.querySelector<HTMLElement>('#ai-subpanel-routing')!
-    const promptPanel = el.shadowRoot!.querySelector<HTMLElement>('#ai-subpanel-prompt')!
+    const providersSection = el.shadowRoot!.querySelector<HTMLElement>('#ai-providers-section')!
+    const routingSection = el.shadowRoot!.querySelector<HTMLElement>('#ai-routing-section')!
+    const promptsSection = el.shadowRoot!.querySelector<HTMLElement>('#ai-prompts-section')!
 
-    promptTab.click()
+    promptsTab.click()
     await el.updateComplete
-    expect(promptPanel.hidden).to.be.false
-    expect(providersPanel.hidden).to.be.true
+    expect(promptsSection.hidden).to.be.false
+    expect(providersSection.hidden).to.be.true
 
-    const promptInput = el.shadowRoot!.querySelector<HTMLTextAreaElement>('#ai-commit-prompt-input')!
+    const promptsPanel = el.shadowRoot!.querySelector<HTMLElement & { updateComplete: Promise<unknown> }>('gn-ai-prompts-panel')!
+    await waitUntil(() => promptsPanel.shadowRoot?.querySelector('#ai-prompt-header-commit_message') !== null, 'Commit prompt card never rendered')
+    promptsPanel.shadowRoot!.querySelector<HTMLButtonElement>('#ai-prompt-header-commit_message')!.click()
+    await promptsPanel.updateComplete
+
+    const promptInput = promptsPanel.shadowRoot!.querySelector<HTMLTextAreaElement>('#ai-prompt-input-commit_message')!
     promptInput.value = 'Custom draft commit prompt'
     promptInput.dispatchEvent(new Event('input'))
-    await el.updateComplete
+    await promptsPanel.updateComplete
 
     routingTab.click()
     await el.updateComplete
-    expect(routingPanel.hidden).to.be.false
-    expect(promptPanel.hidden).to.be.true
+    expect(routingSection.hidden).to.be.false
+    expect(promptsSection.hidden).to.be.true
 
     providersTab.click()
     await el.updateComplete
-    expect(providersPanel.hidden).to.be.false
-    expect(routingPanel.hidden).to.be.true
+    expect(providersSection.hidden).to.be.false
+    expect(routingSection.hidden).to.be.true
 
-    promptTab.click()
+    promptsTab.click()
     await el.updateComplete
-    expect(promptPanel.hidden).to.be.false
-    expect(el.shadowRoot!.querySelector<HTMLTextAreaElement>('#ai-commit-prompt-input')!.value).to.equal('Custom draft commit prompt')
+    expect(promptsSection.hidden).to.be.false
+    expect(promptsPanel.shadowRoot!.querySelector<HTMLTextAreaElement>('#ai-prompt-input-commit_message')!.value).to.equal('Custom draft commit prompt')
   })
 })

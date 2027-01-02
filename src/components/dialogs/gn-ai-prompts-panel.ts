@@ -836,8 +836,7 @@ export class GnAiPromptsPanel extends LitElement {
           <div class="ai-prompt-header-text">
             <div class="ai-prompt-title-row">
               <span class="ai-prompt-name">${label}</span>
-              ${prompt.isCustom ? html`<span class="ai-prompt-custom-badge">${msg('Custom')}</span>` : nothing}
-              ${dirty ? html`<span class="ai-prompt-draft-badge">${msg('Unsaved')}</span>` : nothing}
+              ${prompt.isCustom ? html`<span class="ai-prompt-custom-badge">${msg('Custom')}</span>` : nothing} ${dirty ? html`<span class="ai-prompt-draft-badge">${msg('Unsaved')}</span>` : nothing}
             </div>
             <span class="ai-prompt-description">${description}</span>
           </div>
@@ -854,13 +853,7 @@ export class GnAiPromptsPanel extends LitElement {
                 <span class="ai-prompt-counter">${msg(str`${draft.length} chars`)}</span>
               </div>
 
-              <textarea
-                id=${`ai-prompt-input-${prompt.key}`}
-                rows="6"
-                aria-label=${label}
-                .value=${draft}
-                @input=${(e: Event) => this.handleDraftInput(prompt.key, (e.target as HTMLTextAreaElement).value)}
-              ></textarea>
+              <textarea id=${`ai-prompt-input-${prompt.key}`} rows="6" aria-label=${label} .value=${draft} @input=${(e: Event) => this.handleDraftInput(prompt.key, (e.target as HTMLTextAreaElement).value)}></textarea>
 
               ${
                 prompt.protectedOutputContract !== null
@@ -877,11 +870,7 @@ export class GnAiPromptsPanel extends LitElement {
               }
 
               <div class="ai-prompt-footer">
-                ${
-                  feedback
-                    ? html`<span class="ai-prompt-feedback ${feedback.kind}" role=${feedback.kind === 'error' ? 'alert' : 'status'}>${feedback.message}</span>`
-                    : nothing
-                }
+                ${feedback ? html`<span class="ai-prompt-feedback ${feedback.kind}" role=${feedback.kind === 'error' ? 'alert' : 'status'}>${feedback.message}</span>` : nothing}
                 <div class="ai-prompt-actions">
                   <button id=${`ai-prompt-reset-${prompt.key}`} type="button" ?disabled=${resetDisabled} @click=${() => void this.handleResetPrompt(prompt)}>${this.resettingKey === prompt.key ? msg('Resetting...') : msg('Reset to Default')}</button>
                   <button id=${`ai-prompt-save-${prompt.key}`} class="primary" type="button" ?disabled=${isBusy} @click=${() => void this.handleSavePrompt(prompt)}>${this.savingKey === prompt.key ? msg('Saving...') : msg('Save')}</button>
@@ -905,9 +894,7 @@ export class GnAiPromptsPanel extends LitElement {
           <div class="prompts-toolbar-meta">
             <div class="prompts-summary-row">
               <span class="prompts-summary-title">${msg('Prompt Templates')}</span>
-              <span class="prompts-custom-count ${customCount > 0 ? 'has-custom' : ''}" id="ai-prompts-custom-count">
-                ${customCount === 1 ? msg('1 custom prompt') : msg(str`${customCount} custom prompts`)}
-              </span>
+              <span class="prompts-custom-count ${customCount > 0 ? 'has-custom' : ''}" id="ai-prompts-custom-count"> ${customCount === 1 ? msg('1 custom prompt') : msg(str`${customCount} custom prompts`)} </span>
             </div>
             <span class="prompts-summary-desc">${msg('Customize the system instructions used across Gitduda AI features. Protected output formats are appended automatically.')}</span>
           </div>
@@ -916,7 +903,16 @@ export class GnAiPromptsPanel extends LitElement {
             ${
               this.confirmResetAll
                 ? html`
-                    <button id="ai-prompts-reset-all-cancel" type="button" ?disabled=${this.resettingAll} @click=${() => { this.confirmResetAll = false }}>${msg('Cancel')}</button>
+                    <button
+                      id="ai-prompts-reset-all-cancel"
+                      type="button"
+                      ?disabled=${this.resettingAll}
+                      @click=${() => {
+                        this.confirmResetAll = false
+                      }}
+                    >
+                      ${msg('Cancel')}
+                    </button>
                     <button id="ai-prompts-reset-all-confirm" class="danger" type="button" ?disabled=${this.resettingAll} @click=${() => void this.handleConfirmResetAll()}>${this.resettingAll ? msg('Resetting...') : msg('Confirm reset')}</button>
                   `
                 : html`
@@ -936,11 +932,7 @@ export class GnAiPromptsPanel extends LitElement {
           </div>
         </div>
 
-        ${
-          this.globalFeedback
-            ? html`<div class="global-feedback ${this.globalFeedback.kind}" role=${this.globalFeedback.kind === 'error' ? 'alert' : 'status'}>${this.globalFeedback.message}</div>`
-            : nothing
-        }
+        ${this.globalFeedback ? html`<div class="global-feedback ${this.globalFeedback.kind}" role=${this.globalFeedback.kind === 'error' ? 'alert' : 'status'}>${this.globalFeedback.message}</div>` : nothing}
 
         <div class="search-bar">
           <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
