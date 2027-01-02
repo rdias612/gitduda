@@ -180,6 +180,18 @@ jobs:
           prerelease: false
           args: --target ${{ matrix.target }}${{ runner.os == 'macOS' && steps.signing.outputs.macos_sign != 'true' && ' --no-sign' || '' }}
 
+      - name: Upload MSI installer
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/upload-installer
+        with:
+          path: ${{ env.BUNDLE_DIR }}/msi/*.msi
+
+      - name: Upload NSIS installer
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/upload-installer
+        with:
+          path: ${{ env.BUNDLE_DIR }}/nsis/*.exe
+
       - name: Build MSIX package (Microsoft Store)
         id: build-msix
         if: runner.os == 'Windows' && inputs.release && vars.MSIX_IDENTITY_NAME != '' && vars.MSIX_PUBLISHER != '' && vars.MSIX_PUBLISHER_DISPLAY_NAME != ''
@@ -213,18 +225,6 @@ jobs:
         uses: ./.github/actions/upload-installer
         with:
           path: ${{ env.BUNDLE_DIR }}/rpm/*.rpm
-
-      - name: Upload MSI installer
-        if: runner.os == 'Windows'
-        uses: ./.github/actions/upload-installer
-        with:
-          path: ${{ env.BUNDLE_DIR }}/msi/*.msi
-
-      - name: Upload NSIS installer
-        if: runner.os == 'Windows'
-        uses: ./.github/actions/upload-installer
-        with:
-          path: ${{ env.BUNDLE_DIR }}/nsis/*.exe
 
       - name: Upload MSIX package
         if: steps.build-msix.outcome == 'success'
