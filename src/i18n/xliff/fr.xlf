@@ -39,7 +39,7 @@
   <source>1 repository</source>
   <target>1 dépôt</target></trans-unit>
 <trans-unit id="s2e49a35772f85f6f">
-  <source><x id="0" equiv-text="${ws.repositories.length}"/> repositories</source>
+  <source><x id="0" equiv-text="${info.indexCount}"/> repositories</source>
   <target><x id="0" equiv-text="${ws.repositories.length}"/> dépôts</target></trans-unit>
 <trans-unit id="s21ea0624b6865748">
   <source>Scan</source>
@@ -5540,6 +5540,26 @@ Les index seront reconstruits à la demande lors de votre prochaine recherche ou
 <trans-unit id="s22759aae8f547d20">
   <source>Clear filter</source>
   <target>Effacer le filtre</target>
+</trans-unit>
+<trans-unit id="s4e20d7814168fdaf">
+  <source>Commit message template</source>
+  <target>Modèle de message de commit</target>
+</trans-unit>
+<trans-unit id="sac524b5f6af3bb24">
+  <source>Conventional commit type</source>
+  <target>Type de commit conventionnel</target>
+</trans-unit>
+<trans-unit id="s8d14dabf3d672d41">
+  <source>Unstage directory <x id="0" equiv-text="${path}"/></source>
+  <target>Retirer de l’index le répertoire <x id="0" equiv-text="${path}"/></target>
+</trans-unit>
+<trans-unit id="s1475a2b645c6875c">
+  <source>Stage directory <x id="0" equiv-text="${path}"/></source>
+  <target>Indexer le répertoire <x id="0" equiv-text="${path}"/></target>
+</trans-unit>
+<trans-unit id="s4407ebc60258f43e">
+  <source>Discard changes for directory <x id="0" equiv-text="${path}"/></source>
+  <target>Abandonner les modifications du répertoire <x id="0" equiv-text="${path}"/></target>
 </trans-unit>
 </body>
 </file>

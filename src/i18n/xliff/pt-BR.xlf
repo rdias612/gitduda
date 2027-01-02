@@ -39,7 +39,7 @@
   <source>1 repository</source>
   <target>1 repositório</target></trans-unit>
 <trans-unit id="s2e49a35772f85f6f">
-  <source><x id="0" equiv-text="${ws.repositories.length}"/> repositories</source>
+  <source><x id="0" equiv-text="${info.indexCount}"/> repositories</source>
   <target><x id="0" equiv-text="${ws.repositories.length}"/> repositórios</target></trans-unit>
 <trans-unit id="s21ea0624b6865748">
   <source>Scan</source>
@@ -5539,6 +5539,26 @@ Os índices serão reconstruídos sob demanda na próxima vez que você buscar o
 <trans-unit id="s22759aae8f547d20">
   <source>Clear filter</source>
   <target>Limpar filtro</target>
+</trans-unit>
+<trans-unit id="s4e20d7814168fdaf">
+  <source>Commit message template</source>
+  <target>Modelo de mensagem de commit</target>
+</trans-unit>
+<trans-unit id="sac524b5f6af3bb24">
+  <source>Conventional commit type</source>
+  <target>Tipo de commit convencional</target>
+</trans-unit>
+<trans-unit id="s8d14dabf3d672d41">
+  <source>Unstage directory <x id="0" equiv-text="${path}"/></source>
+  <target>Remover do stage o diretório <x id="0" equiv-text="${path}"/></target>
+</trans-unit>
+<trans-unit id="s1475a2b645c6875c">
+  <source>Stage directory <x id="0" equiv-text="${path}"/></source>
+  <target>Adicionar ao stage o diretório <x id="0" equiv-text="${path}"/></target>
+</trans-unit>
+<trans-unit id="s4407ebc60258f43e">
+  <source>Discard changes for directory <x id="0" equiv-text="${path}"/></source>
+  <target>Descartar alterações do diretório <x id="0" equiv-text="${path}"/></target>
 </trans-unit>
 </body>
 </file>

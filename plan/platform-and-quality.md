@@ -33,15 +33,18 @@ assinatura — diferencial do fork, ver `commands/ssh.rs`, `commands/gpg.rs` e
 `docs/ssh-and-transport.md`), revisão de segurança de tokens/paths
 (`security.rs`) e sandbox de caminhos (validação em `path_utils.rs`).
 
-## 4. Acessibilidade — 🟡
+## 4. Acessibilidade — ✅
 
 ARIA, navegação por teclado completa, temas de alto contraste e testes com
-screen readers. **Auditoria estruturada concluída em 13/12/2026**: 97
-componentes varridos, 17 achados (2 P0 — aria-label de ações destrutivas na
-tree view e label do summary de commit; 8 P1 — progressbar, toggles,
-menus secundários, dropdown sem teclado; 5 P2; 2 P3). Base sólida confirmada
-(focus-trap em modais, espelho sr-only do grafo, forced-colors). Pendente:
-corrigir os P0/P1 e adicionar axe-core/Lighthouse automatizados.
+screen readers. **Auditoria estruturada concluída em 13/12/2026** (97
+componentes varridos, 17 achados: 2 P0, 8 P1, 5 P2, 2 P3; base sólida com
+focus-trap em modais, espelho sr-only do grafo e `forced-colors`). **Backlog
+quitado em 02/01/2027**: P0 e primeiro lote P1 corrigidos no commit `194320c5`,
+guard automatizado `axe-core` E2E adicionado (#77) e fechamento do backlog (#91)
+zerando `aria-required-attr`, `nested-interactive` e `select-name`, adicionando
+navegação por teclado no menu de contexto de abas e reduzindo o baseline
+`axe-core` de 39 para 19 nós residuais (`color-contrast` e
+`label-content-name-mismatch`).
 
 ## 5. Internacionalização — ✅
 

@@ -162,7 +162,7 @@ describe('gn-changes-panel commit panel resize', () => {
 
   it('applies the expanded preset and persists selection', async () => {
     const { panel, commitContainer } = await mountPanel()
-    const expanded = panel.shadowRoot!.querySelector<HTMLButtonElement>('[aria-label="Expanded commit panel"]')!
+    const expanded = panel.shadowRoot!.querySelector<HTMLButtonElement>('button.height-preset[title="Expanded commit panel"]')!
     expect(expanded.getAttribute('aria-pressed')).to.equal('false')
 
     expanded.click()
