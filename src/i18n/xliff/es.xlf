@@ -3309,7 +3309,7 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
   <target>1 archivo</target>
 </trans-unit>
 <trans-unit id="s3387292fb77bd39a">
-  <source><x id="0" equiv-text="${cp.filesChanged}"/> files</source>
+  <source><x id="0" equiv-text="${fileCount}"/> files</source>
   <target><x id="0" equiv-text="${fileCount}"/> archivos</target>
 </trans-unit>
 <trans-unit id="s7ecb73d61bf64cd9">
@@ -3672,26 +3672,6 @@ Al eliminar esta clave, se borrarán automáticamente estas referencias de clave
   <source><x id="0" equiv-text="${Math.floor(diff / 86400)}"/>d ago</source>
   <target>hace <x id="0" equiv-text="${Math.floor(diff / 86400)}"/> d</target>
 </trans-unit>
-<trans-unit id="s4fdced4c2ed14079">
-  <source>Could not read the Claude Code hook settings</source>
-  <target>No se pudo leer la configuración de hooks de Claude Code</target>
-</trans-unit>
-<trans-unit id="s3d03582b759e3154">
-  <source>Failed to enable Claude Code checkpoints: <x id="0" equiv-text="${detail}"/></source>
-  <target>No se pudieron activar los puntos de control de Claude Code: <x id="0" equiv-text="${detail}"/></target>
-</trans-unit>
-<trans-unit id="s6c1195565a90306f">
-  <source>Failed to disable Claude Code checkpoints: <x id="0" equiv-text="${detail}"/></source>
-  <target>No se pudieron desactivar los puntos de control de Claude Code: <x id="0" equiv-text="${detail}"/></target>
-</trans-unit>
-<trans-unit id="sf953190194f5d403">
-  <source>Claude Code will now take a checkpoint before and after every turn in this repository</source>
-  <target>Claude Code ahora creará un punto de control antes y después de cada turno en este repositorio</target>
-</trans-unit>
-<trans-unit id="sc9344d8b01eb4e1b">
-  <source>Automatic Claude Code checkpoints turned off</source>
-  <target>Puntos de control automáticos de Claude Code desactivados</target>
-</trans-unit>
 <trans-unit id="s806ab80067006384">
   <source>Failed to load checkpoints</source>
   <target>No se pudieron cargar los puntos de control</target>
@@ -3752,26 +3732,6 @@ Los archivos creados desde entonces se eliminan y los archivos modificados se re
   <source>No changes compared to the commit it was taken on</source>
   <target>Sin cambios respecto al commit sobre el que se creó</target>
 </trans-unit>
-<trans-unit id="s4d20144ba6cf5b18">
-  <source>Checking Claude Code hooks…</source>
-  <target>Comprobando los hooks de Claude Code…</target>
-</trans-unit>
-<trans-unit id="s8ebc26f402f1716a">
-  <source>On — Claude Code takes a checkpoint before and after every turn, and its commits are marked with the session.</source>
-  <target>Activado: Claude Code crea un punto de control antes y después de cada turno, y sus commits se marcan con la sesión.</target>
-</trans-unit>
-<trans-unit id="sa9c3ad2b45495f79">
-  <source>Incomplete — part of the Claude Code hook setup is missing.</source>
-  <target>Incompleto: falta parte de la configuración de hooks de Claude Code.</target>
-</trans-unit>
-<trans-unit id="s9889f830cfc9887c">
-  <source>Off — turn on to take a checkpoint before and after every Claude Code turn.</source>
-  <target>Desactivado: actívalo para crear un punto de control antes y después de cada turno de Claude Code.</target>
-</trans-unit>
-<trans-unit id="s7c3e4c9bf64ccb3f">
-  <source>Automatic checkpoints for Claude Code</source>
-  <target>Puntos de control automáticos para Claude Code</target>
-</trans-unit>
 <trans-unit id="s6b4629b249804d07">
   <source>Turn On</source>
   <target>Activar</target>
@@ -3793,7 +3753,7 @@ Los archivos creados desde entonces se eliminan y los archivos modificados se re
   <target>Todavía no hay puntos de control. Crea uno antes de probar algo arriesgado o deja que una sesión de agente los cree por ti.</target>
 </trans-unit>
 <trans-unit id="s07de37b46b85d46a">
-  <source>on <x id="0" equiv-text="${cp.branch}"/></source>
+  <source>on <x id="0" equiv-text="${branch}"/></source>
   <target>en <x id="0" equiv-text="${cp.branch}"/></target>
 </trans-unit>
 <trans-unit id="sd02d8a15c0f8e1e6">
@@ -5017,8 +4977,8 @@ Esta acción no se puede deshacer.</target>
   <target>, <x id="0" equiv-text="${skipped}"/> commit(s) ya aplicado(s) upstream</target>
 </trans-unit>
 <trans-unit id="s4f10821e10883baf">
-  <source>Rebased onto <x id="0" equiv-text="${target}"/><x id="1" equiv-text="${skippedCommitsSuffix(skipped)}"/></source>
-  <target>Rebase sobre <x id="0" equiv-text="${target}"/><x id="1" equiv-text="${skippedCommitsSuffix(skipped)}"/></target>
+  <source>Rebased onto <x id="0" equiv-text="${target}${skippedCommitsSuffix(skipped)}"/></source>
+  <target>Rebase sobre <x id="0" equiv-text="${target}${skippedCommitsSuffix(skipped)}"/></target>
 </trans-unit>
 <trans-unit id="sd18819f03f9bb993">
   <source>Maximum of <x id="0" equiv-text="${MAX_TERMINAL_SESSIONS}"/> terminal sessions reached. Close an existing terminal to open a new one.</source>
@@ -5559,6 +5519,118 @@ Los índices se reconstruirán bajo demanda la próxima vez que busques o vuelva
 <trans-unit id="s4407ebc60258f43e">
   <source>Discard changes for directory <x id="0" equiv-text="${path}"/></source>
   <target>Descartar cambios del directorio <x id="0" equiv-text="${path}"/></target>
+</trans-unit>
+<trans-unit id="sd2f5480411c66947">
+  <source>Could not read the agent hook settings</source>
+  <target>No se pudieron leer las configuraciones de hook del agente</target>
+</trans-unit>
+<trans-unit id="s9ab328130d33d967">
+  <source>Failed to enable <x id="0" equiv-text="${adapter.agentName}"/> checkpoints: <x id="1" equiv-text="${detail}"/></source>
+  <target>Error al activar los checkpoints de <x id="0" equiv-text="${adapter.agentName}"/>: <x id="1" equiv-text="${detail}"/></target>
+</trans-unit>
+<trans-unit id="sbd30956c6ae29220">
+  <source>Failed to disable <x id="0" equiv-text="${adapter.agentName}"/> checkpoints: <x id="1" equiv-text="${detail}"/></source>
+  <target>Error al desactivar los checkpoints de <x id="0" equiv-text="${adapter.agentName}"/>: <x id="1" equiv-text="${detail}"/></target>
+</trans-unit>
+<trans-unit id="s194bad4da6837e02">
+  <source><x id="0" equiv-text="${adapter.agentName}"/> will now take a checkpoint before and after every turn in this repository</source>
+  <target><x id="0" equiv-text="${adapter.agentName}"/> ahora creará un checkpoint antes y después de cada turno en este repositorio</target>
+</trans-unit>
+<trans-unit id="s116c904a33b3afe4">
+  <source>Automatic <x id="0" equiv-text="${adapter.agentName}"/> checkpoints turned off</source>
+  <target>Checkpoints automáticos de <x id="0" equiv-text="${adapter.agentName}"/> desactivados</target>
+</trans-unit>
+<trans-unit id="sb2d00fecc128faf3">
+  <source>Copied <x id="0" equiv-text="${adapter.agentName}"/> hook snippet</source>
+  <target>Fragmento de hook de <x id="0" equiv-text="${adapter.agentName}"/> copiado</target>
+</trans-unit>
+<trans-unit id="s792cef6d6086e7bd">
+  <source>Failed to copy snippet: <x id="0" equiv-text="${detail}"/></source>
+  <target>Error al copiar el fragmento: <x id="0" equiv-text="${detail}"/></target>
+</trans-unit>
+<trans-unit id="sab15dfb288d41c22">
+  <source>Revert file to before turn</source>
+  <target>Revertir archivo a antes del turno</target>
+</trans-unit>
+<trans-unit id="s1e830273c8531017">
+  <source>Revert "<x id="0" equiv-text="${file.path}"/>" to its state before this turn ("<x id="1" equiv-text="${before.label}"/>")?
+
+The current working tree state is saved as a backup checkpoint first, so this can be undone.</source>
+  <target>¿Revertir "<x id="0" equiv-text="${file.path}"/>" a su estado anterior a este turno ("<x id="1" equiv-text="${before.label}"/>")?
+
+El estado actual del working tree se guarda primero como un checkpoint de respaldo para que esto se pueda deshacer.</target>
+</trans-unit>
+<trans-unit id="s216fb67a716da14b">
+  <source>Failed to revert file: <x id="0" equiv-text="${result.error?.message ?? msg('Unknown error')}"/></source>
+  <target>Error al revertir el archivo: <x id="0" equiv-text="${result.error?.message ?? msg('Unknown error')}"/></target>
+</trans-unit>
+<trans-unit id="sbfa53b0cd14b5dd1">
+  <source>Reverted "<x id="0" equiv-text="${file.path}"/>". The previous state was saved as "<x id="1" equiv-text="${result.data.backup.label}"/>".</source>
+  <target>Se revirtió "<x id="0" equiv-text="${file.path}"/>". El estado anterior se guardó como "<x id="1" equiv-text="${result.data.backup.label}"/>".</target>
+</trans-unit>
+<trans-unit id="s5d7abb75c1d08cc4">
+  <source>Loading diff…</source>
+  <target>Cargando diff…</target>
+</trans-unit>
+<trans-unit id="s42ef1b32ddd528a8">
+  <source>Could not load diff for this turn</source>
+  <target>No se pudo cargar el diff de este turno</target>
+</trans-unit>
+<trans-unit id="s755f120e0e19fe2c">
+  <source>No file changes between before and after this turn</source>
+  <target>Sin cambios de archivo entre antes y después de este turno</target>
+</trans-unit>
+<trans-unit id="s99e0185bfd944e42">
+  <source>Revert File to Before Turn</source>
+  <target>Revertir archivo a antes del turno</target>
+</trans-unit>
+<trans-unit id="s96f92c02aeda6802">
+  <source>Binary file</source>
+  <target>Archivo binario</target>
+</trans-unit>
+<trans-unit id="s091d5807b5b33550">
+  <source>On</source>
+  <target>Activado</target>
+</trans-unit>
+<trans-unit id="s1c0a0ba9ca354f45">
+  <source>Incomplete</source>
+  <target>Incompleto</target>
+</trans-unit>
+<trans-unit id="s6042246505232112">
+  <source>Copy manual hook configuration snippet</source>
+  <target>Copiar fragmento de configuración manual del hook</target>
+</trans-unit>
+<trans-unit id="sd87a09fcdfe26a81">
+  <source>Copy Snippet</source>
+  <target>Copiar fragmento</target>
+</trans-unit>
+<trans-unit id="s33be4954fd108d68">
+  <source>Automatic checkpoints for coding agents</source>
+  <target>Checkpoints automáticos para agentes de código</target>
+</trans-unit>
+<trans-unit id="s06b054a1c1c29f36">
+  <source>Checking agent hooks…</source>
+  <target>Comprobando hooks de agentes…</target>
+</trans-unit>
+<trans-unit id="s95416925fd51a346">
+  <source>Agent</source>
+  <target>Agente</target>
+</trans-unit>
+<trans-unit id="s2ec8643b0efae338">
+  <source><x id="0" equiv-text="${agentLabel}"/> turn</source>
+  <target>Turno de <x id="0" equiv-text="${agentLabel}"/></target>
+</trans-unit>
+<trans-unit id="sa1701208cf3d8452">
+  <source>Before → After</source>
+  <target>Antes → Después</target>
+</trans-unit>
+<trans-unit id="s10c5696b66cca9fc">
+  <source>Restore Before</source>
+  <target>Restaurar antes</target>
+</trans-unit>
+<trans-unit id="s29eb37a80c5c24eb">
+  <source>Restore After</source>
+  <target>Restaurar después</target>
 </trans-unit>
 </body>
 </file>

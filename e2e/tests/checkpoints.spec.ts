@@ -131,17 +131,17 @@ test.describe('Checkpoints', () => {
     })
     await openViaCommandPalette(page, 'Checkpoints')
 
-    const row = dialog(page).locator('.hooks-row')
+    const row = dialog(page).locator('.hooks-row[data-agent-id="claude-code"]')
     await expect(row).toContainText('Off')
     await row.locator('.hooks-btn').click()
 
     await expect(page.locator('.toast.success')).toContainText('before and after every turn')
     await expect(row).toContainText('On')
-    expect((await findCommand(page, 'install_agent_hooks'))[0].args).toEqual({ path: '/tmp/test-repo' })
+    expect((await findCommand(page, 'install_agent_hooks'))[0].args).toEqual({ path: '/tmp/test-repo', agent: 'claude-code' })
 
     await row.locator('.hooks-btn').click()
     await expect(row).toContainText('Off')
-    expect(await findCommand(page, 'uninstall_agent_hooks')).toHaveLength(1)
+    expect((await findCommand(page, 'uninstall_agent_hooks'))[0].args).toEqual({ path: '/tmp/test-repo', agent: 'claude-code' })
   })
 
   test('a failed hook install is reported', async ({ page }) => {
@@ -149,9 +149,10 @@ test.describe('Checkpoints', () => {
     await injectCommandError(page, 'install_agent_hooks', '.claude/settings.local.json is not a valid JSON object')
     await openViaCommandPalette(page, 'Checkpoints')
 
-    await dialog(page).locator('.hooks-btn').click()
+    const row = dialog(page).locator('.hooks-row[data-agent-id="claude-code"]')
+    await row.locator('.hooks-btn').click()
 
     await expect(page.locator('.toast.error')).toContainText('not a valid JSON object')
-    await expect(dialog(page).locator('.hooks-row')).toContainText('Off')
+    await expect(row).toContainText('Off')
   })
 })

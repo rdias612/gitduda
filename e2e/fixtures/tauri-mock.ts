@@ -742,6 +742,54 @@ export function createMockHandler(mocks: typeof defaultMockData) {
         ]
       case 'get_agent_hooks_status':
         return { installed: false, partial: false, settingsPath: '/tmp/test-repo/.claude/settings.local.json', scriptPath: '/tmp/test-repo/.git/gitduda/agent-checkpoint.sh' }
+      case 'list_agent_hooks_status':
+        return [
+          {
+            agentId: 'claude-code',
+            agentName: 'Claude Code',
+            installed: false,
+            partial: false,
+            supportsAutoInstall: true,
+            settingsPath: '/tmp/test-repo/.claude/settings.local.json',
+            snippet: '{"hooks":{}}',
+          },
+          {
+            agentId: 'gemini-cli',
+            agentName: 'Gemini CLI',
+            installed: false,
+            partial: false,
+            supportsAutoInstall: true,
+            settingsPath: '/tmp/test-repo/.gemini/settings.json',
+            snippet: '{"hooks":{}}',
+          },
+          {
+            agentId: 'cursor-agent',
+            agentName: 'Cursor Agent',
+            installed: false,
+            partial: false,
+            supportsAutoInstall: true,
+            settingsPath: '/tmp/test-repo/.cursor/hooks.json',
+            snippet: '{"version":1,"hooks":{}}',
+          },
+          {
+            agentId: 'copilot-cli',
+            agentName: 'Copilot CLI',
+            installed: false,
+            partial: false,
+            supportsAutoInstall: true,
+            settingsPath: '/tmp/test-repo/.github/hooks/gitduda-agent.json',
+            snippet: '{"hooks":{}}',
+          },
+        ]
+      case 'diff_checkpoints':
+        return []
+      case 'restore_checkpoint_file':
+        return {
+          restored: { id: '1', oid: 'oid-1', label: 'Before agent turn', sessionId: null, headOid: 'abc123', branch: 'main', createdAt: 0, filesChanged: 1 },
+          backup: { id: '2', oid: 'oid-2', label: 'Before restoring file', sessionId: null, headOid: 'abc123', branch: 'main', createdAt: 0, filesChanged: 1 },
+        }
+      case 'get_cli_executable_path':
+        return '/usr/local/bin/gitduda'
       case 'get_agent_attribution':
         return null
 
@@ -1388,6 +1436,54 @@ export async function setupTauriMocks(page: Page, customMocks?: Partial<typeof d
             ]
           case 'get_agent_hooks_status':
             return { installed: false, partial: false, settingsPath: '/tmp/test-repo/.claude/settings.local.json', scriptPath: '/tmp/test-repo/.git/gitduda/agent-checkpoint.sh' }
+          case 'list_agent_hooks_status':
+            return [
+              {
+                agentId: 'claude-code',
+                agentName: 'Claude Code',
+                installed: false,
+                partial: false,
+                supportsAutoInstall: true,
+                settingsPath: '/tmp/test-repo/.claude/settings.local.json',
+                snippet: '{"hooks":{}}',
+              },
+              {
+                agentId: 'gemini-cli',
+                agentName: 'Gemini CLI',
+                installed: false,
+                partial: false,
+                supportsAutoInstall: true,
+                settingsPath: '/tmp/test-repo/.gemini/settings.json',
+                snippet: '{"hooks":{}}',
+              },
+              {
+                agentId: 'cursor-agent',
+                agentName: 'Cursor Agent',
+                installed: false,
+                partial: false,
+                supportsAutoInstall: true,
+                settingsPath: '/tmp/test-repo/.cursor/hooks.json',
+                snippet: '{"version":1,"hooks":{}}',
+              },
+              {
+                agentId: 'copilot-cli',
+                agentName: 'Copilot CLI',
+                installed: false,
+                partial: false,
+                supportsAutoInstall: true,
+                settingsPath: '/tmp/test-repo/.github/hooks/gitduda-agent.json',
+                snippet: '{"hooks":{}}',
+              },
+            ]
+          case 'diff_checkpoints':
+            return []
+          case 'restore_checkpoint_file':
+            return {
+              restored: { id: '1', oid: 'oid-1', label: 'Before agent turn', sessionId: null, headOid: 'abc123', branch: 'main', createdAt: 0, filesChanged: 1 },
+              backup: { id: '2', oid: 'oid-2', label: 'Before restoring file', sessionId: null, headOid: 'abc123', branch: 'main', createdAt: 0, filesChanged: 1 },
+            }
+          case 'get_cli_executable_path':
+            return '/usr/local/bin/gitduda'
           case 'get_agent_attribution':
             return null
 

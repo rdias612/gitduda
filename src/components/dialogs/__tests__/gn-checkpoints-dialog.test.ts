@@ -1,10 +1,11 @@
 import { expect, fixture, html, waitUntil } from '@open-wc/testing'
 import { installAutoConfirmDialogs, type AutoConfirmDialogsController } from '../../../test-utils/confirm-dialog.ts'
 import '../gn-checkpoints-dialog.ts'
-import type { Checkpoint } from '../../../services/git.service.ts'
+import type { AgentHookAdapterStatus, Checkpoint } from '../../../services/git.service.ts'
 import { uiStore } from '../../../stores/ui.store.ts'
+import type { DiffFile } from '../../../types/git.types.ts'
 import { releaseRefOp, tryAcquireRefOp } from '../../../utils/ref-lock.ts'
-import type { GnCheckpointsDialog } from '../gn-checkpoints-dialog.ts'
+import { groupCheckpointsIntoTimeline, type GnCheckpointsDialog } from '../gn-checkpoints-dialog.ts'
 
 /**
  * Checkpoints dialog tests (fixture-based). Only Tauri invoke is mocked.
@@ -40,14 +41,58 @@ function cp(id: string, label: string, extra: Partial<Checkpoint> = {}): Checkpo
   }
 }
 
+function defaultAdapters(overrides: Partial<Record<string, Partial<AgentHookAdapterStatus>>> = {}): AgentHookAdapterStatus[] {
+  const base: AgentHookAdapterStatus[] = [
+    {
+      agentId: 'claude-code',
+      agentName: 'Claude Code',
+      installed: false,
+      partial: false,
+      supportsAutoInstall: true,
+      settingsPath: '/repo/a/.claude/settings.local.json',
+      snippet: '{"hooks":{}}',
+    },
+    {
+      agentId: 'gemini-cli',
+      agentName: 'Gemini CLI',
+      installed: false,
+      partial: false,
+      supportsAutoInstall: true,
+      settingsPath: '/repo/a/.gemini/settings.json',
+      snippet: '{"hooks":{}}',
+    },
+    {
+      agentId: 'cursor-agent',
+      agentName: 'Cursor Agent',
+      installed: false,
+      partial: false,
+      supportsAutoInstall: true,
+      settingsPath: '/repo/a/.cursor/hooks.json',
+      snippet: '{"version":1,"hooks":{}}',
+    },
+    {
+      agentId: 'copilot-cli',
+      agentName: 'Copilot CLI',
+      installed: false,
+      partial: false,
+      supportsAutoInstall: true,
+      settingsPath: '/repo/a/.github/hooks/gitduda-agent.json',
+      snippet: '{"hooks":{}}',
+    },
+  ]
+  return base.map(a => ({ ...a, ...(overrides[a.agentId] ?? {}) }))
+}
+
 interface MockState {
   list: Checkpoint[] | Error
   confirm: boolean
   create?: Checkpoint | Error
   restore?: { restored: Checkpoint; backup: Checkpoint } | Error
+  restoreFile?: { restored: Checkpoint; backup: Checkpoint } | Error
   deleteError?: string
   files?: unknown
-  hooks?: unknown
+  diff?: DiffFile[] | Error
+  adapters?: AgentHookAdapterStatus[]
   hooksError?: string
   installResult?: unknown
 }
@@ -66,15 +111,21 @@ function install(): void {
       case 'restore_checkpoint':
         if (state.restore instanceof Error) throw state.restore
         return state.restore
+      case 'restore_checkpoint_file':
+        if (state.restoreFile instanceof Error) throw state.restoreFile
+        return state.restoreFile
       case 'delete_checkpoint':
         if (state.deleteError) throw new Error(state.deleteError)
         return null
       case 'get_checkpoint_files':
         if (state.files instanceof Error) throw state.files
         return state.files ?? []
-      case 'get_agent_hooks_status':
+      case 'diff_checkpoints':
+        if (state.diff instanceof Error) throw state.diff
+        return state.diff ?? []
+      case 'list_agent_hooks_status':
         if (state.hooksError) throw new Error(state.hooksError)
-        return state.hooks ?? { installed: false, partial: false, settingsPath: '/repo/a/.claude/settings.local.json', scriptPath: '/repo/a/.git/gitduda/agent-checkpoint.sh' }
+        return state.adapters ?? defaultAdapters()
       case 'install_agent_hooks':
       case 'uninstall_agent_hooks':
         if (state.installResult instanceof Error) throw state.installResult
@@ -285,51 +336,55 @@ describe('gn-checkpoints-dialog', () => {
     expect(el.pinnedRepositoryPathIfOpen).to.be.null
   })
 
-  describe('Claude Code hooks', () => {
-    const paths = { settingsPath: '/repo/a/.claude/settings.local.json', scriptPath: '/x' }
-
-    it('offers to turn automatic checkpoints on, and reports success', async () => {
-      state.installResult = { installed: true, partial: false, ...paths }
+  describe('multi-agent hooks panel', () => {
+    it('renders all four agent adapters with status and actions', async () => {
       const el = await render()
-      await waitUntil(() => $(el, '.hooks-btn'), 'no hooks button')
-      expect($(el, '.hooks-status')!.textContent).to.contain('Off')
-      expect($(el, '.hooks-btn')!.textContent).to.equal('Turn On')
+      await waitUntil(() => $$(el, '.hooks-row[data-agent-id]').length === 4, 'adapters not rendered')
 
-      $(el, '.hooks-btn')!.click()
-      await waitUntil(() => toasts('success').length > 0)
-      expect(calls('install_agent_hooks')[0].args).to.deep.equal({ path: REPO })
-      expect(toasts('success')[0]).to.contain('before and after every turn')
-      await el.updateComplete
-      expect($(el, '.hooks-status')!.textContent).to.contain('On')
-      expect($(el, '.hooks-btn')!.textContent).to.equal('Turn Off')
+      const ids = $$(el, '.hooks-row[data-agent-id]').map(r => r.getAttribute('data-agent-id'))
+      expect(ids).to.deep.equal(['claude-code', 'gemini-cli', 'cursor-agent', 'copilot-cli'])
     })
 
-    it('turns them off again', async () => {
-      state.hooks = { installed: true, partial: false, ...paths }
-      state.installResult = { installed: false, partial: false, ...paths }
+    it('toggles a specific adapter on and off with its agent id', async () => {
+      state.installResult = { installed: true, partial: false, settingsPath: '/repo/a/.gemini/settings.json', scriptPath: '' }
       const el = await render()
-      await waitUntil(() => $(el, '.hooks-btn')?.textContent === 'Turn Off')
-      $(el, '.hooks-btn')!.click()
+      await waitUntil(() => $(el, '.hooks-row[data-agent-id="gemini-cli"] .hooks-btn'), 'no gemini hooks button')
+
+      const row = $(el, '.hooks-row[data-agent-id="gemini-cli"]')!
+      expect(row.querySelector('.hooks-status')!.textContent).to.contain('Off')
+      expect(row.querySelector('.hooks-btn')!.textContent).to.equal('Turn On')
+
+      row.querySelector<HTMLElement>('.hooks-btn')!.click()
       await waitUntil(() => toasts('success').length > 0)
-      expect(calls('uninstall_agent_hooks')).to.have.length(1)
-      expect(toasts('success')[0]).to.contain('turned off')
+      expect(calls('install_agent_hooks')[0].args).to.deep.equal({ path: REPO, agent: 'gemini-cli' })
+      expect(toasts('success')[0]).to.contain('Gemini CLI')
+      await el.updateComplete
+      expect(row.querySelector('.hooks-status')!.textContent).to.contain('On')
+      expect(row.querySelector('.hooks-btn')!.textContent).to.equal('Turn Off')
+
+      state.installResult = { installed: false, partial: false, settingsPath: '/repo/a/.gemini/settings.json', scriptPath: '' }
+      row.querySelector<HTMLElement>('.hooks-btn')!.click()
+      await waitUntil(() => toasts('success').length >= 2)
+      expect(calls('uninstall_agent_hooks')[0].args).to.deep.equal({ path: REPO, agent: 'gemini-cli' })
+      await el.updateComplete
+      expect(row.querySelector('.hooks-status')!.textContent).to.contain('Off')
     })
 
     it('offers a repair for a partial install', async () => {
-      state.hooks = { installed: false, partial: true, ...paths }
+      state.adapters = defaultAdapters({ 'claude-code': { installed: false, partial: true } })
       const el = await render()
-      await waitUntil(() => $(el, '.hooks-btn')?.textContent === 'Repair')
-      expect($(el, '.hooks-status')!.textContent).to.contain('Incomplete')
+      await waitUntil(() => $(el, '.hooks-row[data-agent-id="claude-code"] .hooks-btn')?.textContent === 'Repair')
+      expect($(el, '.hooks-row[data-agent-id="claude-code"] .hooks-status')!.textContent).to.contain('Incomplete')
     })
 
     it('reports a failed install without changing the status', async () => {
       state.installResult = new Error('.claude/settings.local.json is not a valid JSON object')
       const el = await render()
-      await waitUntil(() => $(el, '.hooks-btn'))
-      $(el, '.hooks-btn')!.click()
+      await waitUntil(() => $(el, '.hooks-row[data-agent-id="claude-code"] .hooks-btn'))
+      $(el, '.hooks-row[data-agent-id="claude-code"] .hooks-btn')!.click()
       await waitUntil(() => toasts('error').length > 0)
       expect(toasts('error')[0]).to.contain('not a valid JSON object')
-      expect($(el, '.hooks-btn')!.textContent).to.equal('Turn On')
+      expect($(el, '.hooks-row[data-agent-id="claude-code"] .hooks-btn')!.textContent).to.equal('Turn On')
     })
 
     it('shows why the status could not be read', async () => {
@@ -338,6 +393,168 @@ describe('gn-checkpoints-dialog', () => {
       await waitUntil(() => $(el, '.hooks-row.error'), 'no error state')
       expect($(el, '.hooks-status')!.textContent).to.contain('need a working tree')
       expect($(el, '.hooks-btn')).to.be.null
+    })
+  })
+
+  describe('Before → After turns, hunks and selective file revert', () => {
+    it('groups Before → After pairs per session even with an interleaved manual checkpoint', () => {
+      const items = groupCheckpointsIntoTimeline([
+        cp('4', 'After agent turn', { sessionId: 'sess-1', agent: 'Claude Code', createdAt: now - 10 }),
+        cp('3', 'Manual snapshot', { sessionId: null, createdAt: now - 20 }),
+        cp('2', 'Before agent turn', { sessionId: 'sess-1', agent: 'Claude Code', createdAt: now - 30 }),
+        cp('1', 'Before agent turn', { sessionId: 'sess-2', agent: 'Gemini CLI', createdAt: now - 40 }),
+      ])
+
+      expect(items).to.have.length(3)
+      expect(items[0].kind).to.equal('turn')
+      if (items[0].kind === 'turn') {
+        expect(items[0].before.id).to.equal('2')
+        expect(items[0].after.id).to.equal('4')
+        expect(items[0].agent).to.equal('Claude Code')
+        expect(items[0].sessionId).to.equal('sess-1')
+      }
+      expect(items[1].kind).to.equal('single')
+      if (items[1].kind === 'single') {
+        expect(items[1].checkpoint.id).to.equal('3')
+      }
+      expect(items[2].kind).to.equal('single')
+      if (items[2].kind === 'single') {
+        expect(items[2].checkpoint.id).to.equal('1')
+      }
+    })
+
+    it('does not cross another After turn of the same session when pairing', () => {
+      const items = groupCheckpointsIntoTimeline([
+        cp('3', 'After agent turn', { sessionId: 'sess-1', agent: 'Claude Code' }),
+        cp('2', 'After agent turn', { sessionId: 'sess-1', agent: 'Claude Code' }),
+        cp('1', 'Before agent turn', { sessionId: 'sess-1', agent: 'Claude Code' }),
+      ])
+
+      expect(items).to.have.length(2)
+      expect(items[0].kind).to.equal('single')
+      expect(items[1].kind).to.equal('turn')
+      if (items[1].kind === 'turn') {
+        expect(items[1].before.id).to.equal('1')
+        expect(items[1].after.id).to.equal('2')
+      }
+    })
+
+    it('expands a turn to render diff_checkpoints hunks and new/renamed file badges', async () => {
+      state.list = [cp('after-1', 'After agent turn', { sessionId: 's-9', agent: 'Gemini CLI', filesChanged: 2 }), cp('before-1', 'Before agent turn', { sessionId: 's-9', agent: 'Gemini CLI', filesChanged: 0 })]
+      state.diff = [
+        {
+          path: 'src/new-feature.ts',
+          oldPath: null,
+          status: 'new',
+          isBinary: false,
+          isImage: false,
+          imageType: null,
+          additions: 2,
+          deletions: 0,
+          hunks: [
+            {
+              header: '@@ -0,0 +1,2 @@',
+              oldStart: 0,
+              oldLines: 0,
+              newStart: 1,
+              newLines: 2,
+              lines: [
+                { content: 'export const x = 1', origin: 'addition', oldLineNo: null, newLineNo: 1 },
+                { content: 'export const y = 2', origin: 'addition', oldLineNo: null, newLineNo: 2 },
+              ],
+            },
+          ],
+        },
+        {
+          path: 'src/renamed.ts',
+          oldPath: 'src/original.ts',
+          status: 'renamed',
+          isBinary: false,
+          isImage: false,
+          imageType: null,
+          additions: 1,
+          deletions: 1,
+          hunks: [
+            {
+              header: '@@ -1,1 +1,1 @@',
+              oldStart: 1,
+              oldLines: 1,
+              newStart: 1,
+              newLines: 1,
+              lines: [
+                { content: 'const oldVal = 0', origin: 'deletion', oldLineNo: 1, newLineNo: null },
+                { content: 'const newVal = 1', origin: 'addition', oldLineNo: null, newLineNo: 1 },
+              ],
+            },
+          ],
+        },
+      ]
+
+      const el = await render()
+      const turnCard = $(el, '.turn-card')
+      expect(turnCard).to.exist
+      expect(turnCard!.textContent).to.contain('Gemini CLI')
+      expect(turnCard!.textContent).to.contain('s-9')
+
+      turnCard!.querySelector<HTMLElement>('.expand-btn')!.click()
+      await waitUntil(() => $$(el, '.diff-file').length === 2, 'diff files not rendered')
+
+      expect(calls('diff_checkpoints')[0].args).to.deep.equal({ path: REPO, fromId: 'before-1', toId: 'after-1' })
+      expect($(el, '.file-status.new')!.textContent).to.equal('A')
+      expect($(el, '.turn-diff')!.textContent).to.contain('export const x = 1')
+      expect($(el, '.turn-diff')!.textContent).to.contain('src/original.ts → src/renamed.ts')
+    })
+
+    it('reverts a single renamed file to before turn with oldPath, confirmation, and ref lock', async () => {
+      const before = cp('before-1', 'Before agent turn', { sessionId: 's-1', agent: 'Claude Code' })
+      const after = cp('after-1', 'After agent turn', { sessionId: 's-1', agent: 'Claude Code' })
+      state.list = [after, before]
+      state.diff = [
+        {
+          path: 'src/new.ts',
+          oldPath: 'src/old.ts',
+          status: 'renamed',
+          isBinary: false,
+          isImage: false,
+          imageType: null,
+          additions: 1,
+          deletions: 1,
+          hunks: [],
+        },
+      ]
+      state.restoreFile = { restored: before, backup: cp('backup-1', 'Before restoring "src/new.ts"') }
+
+      const el = await render()
+      const events: CustomEvent[] = []
+      el.addEventListener('checkpoints-changed', e => events.push(e as CustomEvent))
+
+      $(el, '.turn-card .expand-btn')!.click()
+      await waitUntil(() => $(el, '.revert-file-btn'), 'revert button not rendered')
+
+      // Refuses while ref lock is held
+      tryAcquireRefOp(REPO)
+      try {
+        $(el, '.revert-file-btn')!.click()
+        await waitUntil(() => toasts('warning').length > 0, 'expected lock warning')
+        expect(calls('restore_checkpoint_file')).to.have.length(0)
+      } finally {
+        releaseRefOp(REPO)
+      }
+
+      // Succeeds when ref lock is free
+      $(el, '.revert-file-btn')!.click()
+      await waitUntil(() => toasts('success').length > 0, 'no success toast')
+
+      expect(calls('restore_checkpoint_file')[0].args).to.deep.equal({
+        path: REPO,
+        id: 'before-1',
+        filePath: 'src/new.ts',
+        oldPath: 'src/old.ts',
+      })
+      expect(toasts('success')[0]).to.contain('Before restoring "src/new.ts"')
+      expect(events[0].detail).to.deep.equal({ repositoryPath: REPO, workingTreeChanged: true })
+      expect(tryAcquireRefOp(REPO), 'lock must be released').to.be.true
+      releaseRefOp(REPO)
     })
   })
 })
