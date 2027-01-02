@@ -207,6 +207,63 @@ pub enum AiSecretGuardMode {
     Off,
 }
 
+/// Stable identifiers for all configurable AI system prompts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AiPromptKey {
+    CommitMessage,
+    StashMessage,
+    BranchName,
+    CommitSplit,
+    Recompose,
+    HunkSplit,
+    FixupTarget,
+    VibeCheck,
+    BranchReview,
+    CommentResolution,
+    PrDescription,
+    Changelog,
+    ConflictResolution,
+    ConflictExplain,
+    CiFailureExplain,
+    ReflogMatch,
+    Explain,
+    McpExplainCommit,
+}
+
+impl AiPromptKey {
+    /// All 18 prompt keys in display order.
+    pub const ALL: [AiPromptKey; 18] = [
+        AiPromptKey::CommitMessage,
+        AiPromptKey::StashMessage,
+        AiPromptKey::BranchName,
+        AiPromptKey::CommitSplit,
+        AiPromptKey::Recompose,
+        AiPromptKey::HunkSplit,
+        AiPromptKey::FixupTarget,
+        AiPromptKey::VibeCheck,
+        AiPromptKey::BranchReview,
+        AiPromptKey::CommentResolution,
+        AiPromptKey::PrDescription,
+        AiPromptKey::Changelog,
+        AiPromptKey::ConflictResolution,
+        AiPromptKey::ConflictExplain,
+        AiPromptKey::CiFailureExplain,
+        AiPromptKey::ReflogMatch,
+        AiPromptKey::Explain,
+        AiPromptKey::McpExplainCommit,
+    ];
+}
+
+/// Logical category grouping for configurable AI prompts in Settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AiPromptCategory {
+    CommitsStaging,
+    ReviewPrRelease,
+    ConflictsDiagnosticsExplain,
+}
+
 /// Complete AI configuration
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -226,6 +283,10 @@ pub struct AiConfig {
     /// Optional user-defined instructions appended when generating commit messages
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit_prompt: Option<String>,
+
+    /// Per-feature customized prompt instructions
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub prompts: HashMap<AiPromptKey, String>,
 
     /// DLP policy applied to prompts sent to non-local AI providers.
     #[serde(default)]
@@ -260,6 +321,8 @@ impl AiConfig {
 
         let mut config: Self = serde_json::from_str(&contents)
             .map_err(|e| ConfigLoadError::Parse(format!("Failed to parse AI config: {}", e)))?;
+
+        config.sync_legacy_commit_prompt();
 
         let mut migrated = false;
         let mut migration_error = None;
@@ -321,6 +384,21 @@ impl AiConfig {
         }
 
         Ok(config)
+    }
+
+    /// Mirror legacy `commit_prompt` into `prompts[CommitMessage]` when unset.
+    pub fn sync_legacy_commit_prompt(&mut self) {
+        if !self.prompts.contains_key(&AiPromptKey::CommitMessage) {
+            if let Some(legacy) = self
+                .commit_prompt
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                self.prompts
+                    .insert(AiPromptKey::CommitMessage, legacy.to_string());
+            }
+        }
     }
 
     /// Save configuration to disk. API keys are never written.
@@ -876,5 +954,82 @@ pub(crate) mod tests {
             reloaded.providers[&AiProviderType::Zai].api_key.as_deref(),
             Some("sk-zai-standard")
         );
+    }
+
+    #[test]
+    fn test_legacy_commit_prompt_mirrored_into_prompts_on_load() {
+        let dir = TempDir::new().unwrap();
+        let store = MemorySecretStore::default();
+        let json = r#"{"commitPrompt":"  Always mention ticket ID  "}"#;
+        std::fs::write(dir.path().join(CONFIG_FILE), json).unwrap();
+
+        let loaded = AiConfig::load_with(dir.path(), &store).unwrap();
+        assert_eq!(
+            loaded.prompts.get(&AiPromptKey::CommitMessage).map(String::as_str),
+            Some("Always mention ticket ID")
+        );
+        assert_eq!(
+            loaded.commit_prompt.as_deref(),
+            Some("  Always mention ticket ID  ")
+        );
+    }
+
+    #[test]
+    fn test_prompts_map_takes_precedence_over_legacy_commit_prompt() {
+        let dir = TempDir::new().unwrap();
+        let store = MemorySecretStore::default();
+        let json = r#"{"commitPrompt":"Legacy prompt","prompts":{"commit_message":"New prompt","changelog":"Short notes"}}"#;
+        std::fs::write(dir.path().join(CONFIG_FILE), json).unwrap();
+
+        let loaded = AiConfig::load_with(dir.path(), &store).unwrap();
+        assert_eq!(
+            loaded.prompts.get(&AiPromptKey::CommitMessage).map(String::as_str),
+            Some("New prompt")
+        );
+        assert_eq!(
+            loaded.prompts.get(&AiPromptKey::Changelog).map(String::as_str),
+            Some("Short notes")
+        );
+    }
+
+    #[test]
+    fn test_empty_prompts_map_is_omitted_when_serialized() {
+        let dir = TempDir::new().unwrap();
+        let config = AiConfig::default();
+        config.save(dir.path()).unwrap();
+
+        let raw = std::fs::read_to_string(dir.path().join(CONFIG_FILE)).unwrap();
+        assert!(!raw.contains("\"prompts\""));
+    }
+
+    #[test]
+    fn test_all_18_prompt_keys_serialize_as_snake_case() {
+        let expected = [
+            "commit_message",
+            "stash_message",
+            "branch_name",
+            "commit_split",
+            "recompose",
+            "hunk_split",
+            "fixup_target",
+            "vibe_check",
+            "branch_review",
+            "comment_resolution",
+            "pr_description",
+            "changelog",
+            "conflict_resolution",
+            "conflict_explain",
+            "ci_failure_explain",
+            "reflog_match",
+            "explain",
+            "mcp_explain_commit",
+        ];
+        assert_eq!(AiPromptKey::ALL.len(), 18);
+        for (key, name) in AiPromptKey::ALL.iter().zip(expected.iter()) {
+            let serialized = serde_json::to_string(key).unwrap();
+            assert_eq!(serialized, format!("\"{name}\""));
+            let roundtrip: AiPromptKey = serde_json::from_str(&serialized).unwrap();
+            assert_eq!(&roundtrip, key);
+        }
     }
 }

@@ -8,6 +8,7 @@ pub mod config;
 pub mod ledger;
 pub mod mcp;
 pub mod mcp_client;
+pub mod prompts;
 pub mod providers;
 
 use crate::services::cancellation::CancellationToken;
@@ -22,10 +23,14 @@ use tokio::sync::{mpsc, RwLock};
 
 use config::{api_key_account_for, ConfigLoadError, KeyringSecretStore, SecretStore};
 pub use config::{
-    AiConfig, AiReasoningEffort, AiSecretGuardMode, AiTaskRoute, AiTaskTier, ProviderSettings,
-    ZaiBillingMode,
+    AiConfig, AiPromptCategory, AiPromptKey, AiReasoningEffort, AiSecretGuardMode, AiTaskRoute,
+    AiTaskTier, ProviderSettings, ZaiBillingMode,
 };
 pub use ledger::{AiLedger, AiLedgerEntry, AiPrivacySummary, NewAiLedgerEntry};
+pub use prompts::{
+    compose_explain_prompt, compose_system_prompt, normalize_custom_prompt, prompt_spec,
+    AiPromptInfo, DEFAULT_COMMIT_MESSAGE_INSTRUCTIONS,
+};
 pub use providers::{
     AnthropicProvider, GeminiProvider, GithubCopilotProvider, OllamaProvider,
     OpenAiCompatibleProvider,
@@ -406,18 +411,6 @@ pub trait AiProvider: Send + Sync {
 /// Standardized error message returned when an AI streaming operation is
 /// cancelled by the user.
 pub const AI_CANCELLED_ERROR: &str = "Cancelled by user";
-
-/// Default instructions for commit message generation (without trailing diff header).
-pub const DEFAULT_COMMIT_MESSAGE_INSTRUCTIONS: &str = r#"Generate a concise git commit message for the following diff.
-Use conventional commit format: type(scope): description
-Types: feat, fix, docs, style, refactor, test, chore
-
-Rules:
-- Summary line should be 50 characters or less
-- Use imperative mood ("add" not "added")
-- Do not end summary with a period
-- If the change is simple, just provide the summary
-- Only add a body if the change needs explanation"#;
 
 /// The commit message generation prompt
 pub const COMMIT_MESSAGE_PROMPT: &str = r#"Generate a concise git commit message for the following diff.
@@ -1346,35 +1339,111 @@ impl AiService {
         self.save_config()
     }
 
+    /// Return metadata and current instructions for all 18 configurable prompts.
+    pub fn get_prompts_info(&self) -> Vec<AiPromptInfo> {
+        prompts::ALL_PROMPT_SPECS
+            .iter()
+            .map(|spec| {
+                let custom = self.get_custom_prompt(spec.key);
+                AiPromptInfo {
+                    key: spec.key,
+                    category: spec.category,
+                    label: spec.label.to_string(),
+                    description: spec.description.to_string(),
+                    prompt: custom
+                        .map(str::to_string)
+                        .unwrap_or_else(|| spec.default_instructions.to_string()),
+                    default_prompt: spec.default_instructions.to_string(),
+                    is_custom: custom.is_some(),
+                    protected_output_contract: spec.protected_output_contract.map(str::to_string),
+                }
+            })
+            .collect()
+    }
+
+    /// Get optional custom user instructions for a prompt key.
+    ///
+    /// For `CommitMessage`, falls back to the legacy `commit_prompt` field when
+    /// `prompts` does not contain an entry for that key.
+    pub fn get_custom_prompt(&self, key: AiPromptKey) -> Option<&str> {
+        self.config
+            .prompts
+            .get(&key)
+            .map(String::as_str)
+            .or_else(|| {
+                if key == AiPromptKey::CommitMessage {
+                    self.config.commit_prompt.as_deref()
+                } else {
+                    None
+                }
+            })
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    }
+
+    /// Save or reset custom instructions for a single prompt key.
+    ///
+    /// Empty, whitespace-only, or default-equivalent instructions clear the override.
+    pub fn set_prompt(&mut self, key: AiPromptKey, prompt: Option<String>) -> Result<(), String> {
+        self.ensure_config_save_allowed()?;
+        let normalized = normalize_custom_prompt(key, prompt.as_deref());
+        match normalized {
+            Some(value) => {
+                self.config.prompts.insert(key, value.clone());
+                if key == AiPromptKey::CommitMessage {
+                    self.config.commit_prompt = Some(value);
+                }
+            }
+            None => {
+                self.config.prompts.remove(&key);
+                if key == AiPromptKey::CommitMessage {
+                    self.config.commit_prompt = None;
+                }
+            }
+        }
+        self.save_config()
+    }
+
+    /// Reset all customized prompts, including the legacy `commit_prompt` field.
+    pub fn reset_all_prompts(&mut self) -> Result<(), String> {
+        self.ensure_config_save_allowed()?;
+        self.config.prompts.clear();
+        self.config.commit_prompt = None;
+        self.save_config()
+    }
+
+    /// Resolve the final system prompt for `key` (instructions + protected contract).
+    pub fn resolve_prompt(&self, key: AiPromptKey) -> String {
+        compose_system_prompt(key, self.get_custom_prompt(key))
+    }
+
+    /// Resolve the final system prompt for `explain`, selecting JSON or streaming Markdown contract.
+    pub fn resolve_explain_prompt(&self, is_stream: bool) -> String {
+        compose_explain_prompt(self.get_custom_prompt(AiPromptKey::Explain), is_stream)
+    }
+
     /// Get commit message prompt info for Settings (pre-filled with default if custom is unset).
     pub fn get_commit_prompt_info(&self) -> AiCommitPromptInfo {
-        let is_custom = self.config.commit_prompt.is_some();
-        let prompt = self
-            .config
-            .commit_prompt
-            .clone()
-            .unwrap_or_else(|| DEFAULT_COMMIT_MESSAGE_INSTRUCTIONS.to_string());
+        let spec = prompt_spec(AiPromptKey::CommitMessage);
+        let custom = self.get_custom_prompt(AiPromptKey::CommitMessage);
         AiCommitPromptInfo {
-            prompt,
-            default_prompt: DEFAULT_COMMIT_MESSAGE_INSTRUCTIONS.to_string(),
-            is_custom,
+            prompt: custom
+                .map(str::to_string)
+                .unwrap_or_else(|| spec.default_instructions.to_string()),
+            default_prompt: spec.default_instructions.to_string(),
+            is_custom: custom.is_some(),
         }
     }
 
     /// Get optional user-defined instructions for commit message generation.
     pub fn get_commit_prompt(&self) -> Option<String> {
-        self.config.commit_prompt.clone()
+        self.get_custom_prompt(AiPromptKey::CommitMessage)
+            .map(str::to_string)
     }
 
     /// Set or reset user-defined instructions for commit message generation.
     pub fn set_commit_prompt(&mut self, prompt: Option<String>) -> Result<(), String> {
-        self.ensure_config_save_allowed()?;
-        self.config.commit_prompt = prompt
-            .map(|value| value.trim().to_string())
-            .filter(|value| {
-                !value.is_empty() && value != DEFAULT_COMMIT_MESSAGE_INSTRUCTIONS.trim()
-            });
-        self.save_config()
+        self.set_prompt(AiPromptKey::CommitMessage, prompt)
     }
 
     /// Why an AI request would fail right now, or `None` if it would succeed.
