@@ -3366,7 +3366,7 @@ export class GnSettingsDialog extends LitElement {
 
               <div class="setting-row">
                 <div class="setting-label">
-                  <span class="setting-name">${msg('Font Size')}</span>
+                  <label class="setting-name" for="font-size-select">${msg('Font Size')}</label>
                   <span class="setting-description">${msg('Adjust the base font size')}</span>
                 </div>
                 <select id="font-size-select" .value=${this.fontSize} @change=${this.handleFontSizeChange}>
@@ -3378,7 +3378,7 @@ export class GnSettingsDialog extends LitElement {
 
               <div class="setting-row">
                 <div class="setting-label">
-                  <span class="setting-name">${msg('UI Density')}</span>
+                  <label class="setting-name" for="density-select">${msg('UI Density')}</label>
                   <span class="setting-description">${msg('Adjust spacing and row heights')}</span>
                 </div>
                 <select id="density-select" .value=${this.density} @change=${this.handleDensityChange}>
@@ -3516,7 +3516,7 @@ export class GnSettingsDialog extends LitElement {
             html`
               <div class="setting-row">
                 <div class="setting-label">
-                  <span class="setting-name">${msg('Editor')}</span>
+                  <label class="setting-name" for="external-editor-select">${msg('Editor')}</label>
                   <span class="setting-description">${msg('External editor for opening repositories and files')}</span>
                 </div>
                 <select id="external-editor-select" .value=${this.editorSelectValue} @change=${this.handleEditorSelectChange} ?disabled=${this.loadingEditor}>
@@ -3531,7 +3531,7 @@ export class GnSettingsDialog extends LitElement {
                   ? html`
                       <div class="setting-row">
                         <div class="setting-label">
-                          <span class="setting-name">${msg('Editor Command')}</span>
+                          <label class="setting-name" for="external-editor-custom-input">${msg('Editor Command')}</label>
                           <span class="setting-description">${msg('Custom command to launch editor')}</span>
                         </div>
                         <input id="external-editor-custom-input" type="text" .value=${this.editorCustomCmd} @change=${this.handleEditorCustomCmdChange} placeholder=${msg('e.g., code --wait')} />
@@ -3544,7 +3544,7 @@ export class GnSettingsDialog extends LitElement {
                   ? html`
                       <div class="setting-row">
                         <div class="setting-label">
-                          <span class="setting-name">${msg('Merge Tool')}</span>
+                          <label class="setting-name" for="merge-tool-select">${msg('Merge Tool')}</label>
                           <span class="setting-description">${msg('External tool for resolving merge conflicts')}</span>
                         </div>
                         <select id="merge-tool-select" .value=${this.mergeToolName ?? ''} @change=${this.handleMergeToolChange} ?disabled=${this.loadingTools}>
@@ -3559,10 +3559,10 @@ export class GnSettingsDialog extends LitElement {
                           ? html`
                               <div class="setting-row">
                                 <div class="setting-label">
-                                  <span class="setting-name">${msg('Merge Tool Command')}</span>
+                                  <label class="setting-name" for="merge-tool-cmd-input">${msg('Merge Tool Command')}</label>
                                   <span class="setting-description">${msg('Custom command to launch merge tool')}</span>
                                 </div>
-                                <input type="text" .value=${this.mergeToolCmd ?? ''} @change=${this.handleMergeToolCmdChange} placeholder=${msg('e.g., /usr/bin/meld $LOCAL $REMOTE $MERGED')} />
+                                <input id="merge-tool-cmd-input" type="text" .value=${this.mergeToolCmd ?? ''} @change=${this.handleMergeToolCmdChange} placeholder=${msg('e.g., /usr/bin/meld $LOCAL $REMOTE $MERGED')} />
                               </div>
                             `
                           : nothing
@@ -3570,7 +3570,7 @@ export class GnSettingsDialog extends LitElement {
 
                       <div class="setting-row">
                         <div class="setting-label">
-                          <span class="setting-name">${msg('Diff Tool')}</span>
+                          <label class="setting-name" for="diff-tool-select">${msg('Diff Tool')}</label>
                           <span class="setting-description">${msg('External tool for viewing diffs')}</span>
                         </div>
                         <select id="diff-tool-select" .value=${this.diffToolName ?? ''} @change=${this.handleDiffToolChange} ?disabled=${this.loadingTools}>
@@ -3585,10 +3585,10 @@ export class GnSettingsDialog extends LitElement {
                           ? html`
                               <div class="setting-row">
                                 <div class="setting-label">
-                                  <span class="setting-name">${msg('Diff Tool Command')}</span>
+                                  <label class="setting-name" for="diff-tool-cmd-input">${msg('Diff Tool Command')}</label>
                                   <span class="setting-description">${msg('Custom command to launch diff tool')}</span>
                                 </div>
-                                <input type="text" .value=${this.diffToolCmd ?? ''} @change=${this.handleDiffToolCmdChange} placeholder=${msg('e.g., /usr/bin/meld $LOCAL $REMOTE')} />
+                                <input id="diff-tool-cmd-input" type="text" .value=${this.diffToolCmd ?? ''} @change=${this.handleDiffToolCmdChange} placeholder=${msg('e.g., /usr/bin/meld $LOCAL $REMOTE')} />
                               </div>
                             `
                           : nothing
@@ -3609,10 +3609,10 @@ export class GnSettingsDialog extends LitElement {
             html`
               <div class="setting-row">
                 <div class="setting-label">
-                  <span class="setting-name">${msg('Auto-Fetch Interval')}</span>
+                  <label class="setting-name" for="auto-fetch-interval-input">${msg('Auto-Fetch Interval')}</label>
                   <span class="setting-description">${msg('Minutes between automatic fetches (0 to disable)')}</span>
                 </div>
-                <input type="number" min="0" .value=${String(this.autoFetchInterval)} @change=${this.handleAutoFetchIntervalChange} style="width: 80px;" />
+                <input id="auto-fetch-interval-input" type="number" min="0" .value=${String(this.autoFetchInterval)} @change=${this.handleAutoFetchIntervalChange} style="width: 80px;" />
               </div>
 
               ${this.renderToggleRow(msg('Fetch on Window Focus'), msg('Automatically fetch when the app window regains focus'), this.fetchOnFocus, 'fetchOnFocus')}
@@ -3623,7 +3623,7 @@ export class GnSettingsDialog extends LitElement {
             html`
               <div class="setting-row">
                 <div class="setting-label">
-                  <span class="setting-name">${msg('Scan Before Push')}</span>
+                  <label class="setting-name" for="push-guardrail-select">${msg('Scan Before Push')}</label>
                   <span class="setting-description">${msg('Scan the commits a push would publish for secrets (local scan, no AI). Warn asks before pushing; Block refuses the push.')}</span>
                 </div>
                 <select id="push-guardrail-select" .value=${this.pushGuardrail} @change=${this.handlePushGuardrailChange}>
@@ -3635,7 +3635,7 @@ export class GnSettingsDialog extends LitElement {
 
               <div class="setting-row">
                 <div class="setting-label">
-                  <span class="setting-name">${msg('Branches to Scan')}</span>
+                  <label class="setting-name" for="push-guardrail-scope-select">${msg('Branches to Scan')}</label>
                   <span class="setting-description">${msg('Only agent branches (matching the pattern below), or every push')}</span>
                 </div>
                 <select id="push-guardrail-scope-select" .value=${this.pushGuardrailScope} ?disabled=${this.pushGuardrail === 'off'} @change=${this.handlePushGuardrailScopeChange}>
@@ -3646,7 +3646,7 @@ export class GnSettingsDialog extends LitElement {
 
               <div class="setting-row">
                 <div class="setting-label">
-                  <span class="setting-name">${msg('Agent Branch Pattern')}</span>
+                  <label class="setting-name" for="agent-branch-pattern-input">${msg('Agent Branch Pattern')}</label>
                   <span class="setting-description">${msg('Comma-separated patterns naming branches agents work on; * matches anything')}</span>
                 </div>
                 <input
@@ -3680,10 +3680,10 @@ export class GnSettingsDialog extends LitElement {
 
               <div class="setting-row">
                 <div class="setting-label">
-                  <span class="setting-name">${msg('Remote Allowlist')}</span>
+                  <label class="setting-name" for="remote-allowlist-input">${msg('Remote Allowlist')}</label>
                   <span class="setting-description">${msg('Comma-separated domains. When set, remotes, provider APIs and cloud AI providers outside the list are blocked. Leave empty to allow all.')}</span>
                 </div>
-                <input type="text" .value=${this.remoteAllowlist.join(', ')} @change=${this.handleRemoteAllowlistChange} placeholder="github.com, gitlab.com" style="width: 220px;" />
+                <input id="remote-allowlist-input" type="text" .value=${this.remoteAllowlist.join(', ')} @change=${this.handleRemoteAllowlistChange} placeholder="github.com, gitlab.com" style="width: 220px;" />
               </div>
 
               ${(() => {
@@ -3722,7 +3722,7 @@ export class GnSettingsDialog extends LitElement {
               ${this.renderToggleRow(msg('Confirm Before Discard'), msg('Ask for confirmation when discarding changes. Deleting untracked files always asks.'), this.confirmBeforeDiscard, 'confirmBeforeDiscard')}
               <div class="setting-row">
                 <div class="setting-label">
-                  <span class="setting-name">${msg('Uncommitted Changes on Checkout')}</span>
+                  <label class="setting-name" for="checkout-dirty-mode-select">${msg('Uncommitted Changes on Checkout')}</label>
                   <span class="setting-description">${msg('Choose what happens when switching branches with uncommitted local changes')}</span>
                 </div>
                 <select id="checkout-dirty-mode-select" .value=${this.checkoutDirtyMode} @change=${this.handleCheckoutDirtyModeChange}>
@@ -3755,18 +3755,18 @@ export class GnSettingsDialog extends LitElement {
 
               <div class="setting-row">
                 <div class="setting-label">
-                  <span class="setting-name">${msg('Stale Branch Threshold')}</span>
+                  <label class="setting-name" for="stale-branch-days-input">${msg('Stale Branch Threshold')}</label>
                   <span class="setting-description">${msg('Days without commits before a branch is marked stale (0 to disable)')}</span>
                 </div>
-                <input type="number" min="0" .value=${String(this.staleBranchDays)} @change=${this.handleStaleBranchDaysChange} style="width: 80px;" />
+                <input id="stale-branch-days-input" type="number" min="0" .value=${String(this.staleBranchDays)} @change=${this.handleStaleBranchDaysChange} style="width: 80px;" />
               </div>
 
               <div class="setting-row">
                 <div class="setting-label">
-                  <span class="setting-name">${msg('Network Operation Timeout')}</span>
+                  <label class="setting-name" for="network-operation-timeout-input">${msg('Network Operation Timeout')}</label>
                   <span class="setting-description">${msg('Seconds before fetch/pull/push operations time out (0 to disable)')}</span>
                 </div>
-                <input type="number" min="0" .value=${String(this.networkOperationTimeout)} @change=${this.handleNetworkOperationTimeoutChange} style="width: 80px;" />
+                <input id="network-operation-timeout-input" type="number" min="0" .value=${String(this.networkOperationTimeout)} @change=${this.handleNetworkOperationTimeoutChange} style="width: 80px;" />
               </div>
 
               ${
