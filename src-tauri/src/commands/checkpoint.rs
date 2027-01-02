@@ -581,7 +581,7 @@ pub fn restore_checkpoint_file_in(
             checkout
                 .force()
                 .disable_pathspec_match(true)
-                .path(Path::new(p));
+                .path(Path::new(p))?;
             repo.checkout_tree(target.as_object(), Some(&mut checkout))?;
         } else {
             let full_path = workdir.join(p);

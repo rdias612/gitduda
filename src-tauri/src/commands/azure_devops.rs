@@ -350,7 +350,7 @@ pub async fn detect_ado_repo(
             .map_err(|e| GitdudaError::OperationFailed(format!("Failed to get remotes: {}", e)))?;
         let home_dir = dirs::home_dir();
 
-        for candidate in remotes.iter().flatten().flatten() {
+        for candidate in remotes.iter().flatten() {
             if remote_name
                 .as_deref()
                 .is_some_and(|wanted| wanted != candidate)

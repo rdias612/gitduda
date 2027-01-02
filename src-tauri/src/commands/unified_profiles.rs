@@ -1879,7 +1879,7 @@ fn inspect_single_registered_repository(
     let mut raw_remotes: Vec<(String, String, Option<String>)> = Vec::new();
     match repo.remotes() {
         Ok(remotes) => {
-            for remote_name in remotes.iter().filter_map(|s| s.ok().flatten()) {
+            for remote_name in remotes.iter().filter_map(|s| s.ok()) {
                 if let Ok(remote) = repo.find_remote(remote_name) {
                     let url = remote.url().unwrap_or("").to_string();
                     let push_url = remote.pushurl().ok().flatten().map(|s| s.to_string());

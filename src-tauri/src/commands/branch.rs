@@ -28,7 +28,7 @@ pub async fn get_branches(path: String) -> Result<Vec<Branch>> {
 
         for branch_result in repo.branches(None)? {
             let (branch, branch_type) = branch_result?;
-            let name = branch.name()?.unwrap_or("").to_string();
+            let name = branch.name()?.to_string();
             let reference = branch.get();
 
             let is_remote = branch_type == git2::BranchType::Remote;
@@ -72,7 +72,7 @@ pub async fn get_branches(path: String) -> Result<Vec<Branch>> {
             let upstream = branch
                 .upstream()
                 .ok()
-                .and_then(|u| u.name().ok().flatten().map(|n| n.to_string()));
+                .and_then(|u| u.name().ok().map(|n| n.to_string()));
 
             let ahead_behind = if !is_remote {
                 if let (Some(local_oid), Some(upstream_branch)) =
@@ -352,7 +352,7 @@ pub async fn rename_branch(
         let upstream_name = branch
             .upstream()
             .ok()
-            .and_then(|u| u.name().ok().flatten().map(|n| n.to_string()));
+            .and_then(|u| u.name().ok().map(|n| n.to_string()));
 
         branch.rename(&new_name, false)?;
 
@@ -388,7 +388,7 @@ pub async fn rename_branch(
         let upstream = renamed_branch
             .upstream()
             .ok()
-            .and_then(|u| u.name().ok().flatten().map(|n| n.to_string()));
+            .and_then(|u| u.name().ok().map(|n| n.to_string()));
 
         // Get the last commit timestamp
         let last_commit_timestamp = reference.target().and_then(|oid| {
@@ -522,7 +522,7 @@ pub(super) fn local_branch_worktree(repo: &git2::Repository, name: &str) -> Opti
     let this_workdir: Option<std::path::PathBuf> =
         repo.workdir().and_then(|p| std::fs::canonicalize(p).ok());
     for entry in worktrees.iter() {
-        let Ok(Some(name)) = entry else {
+        let Ok(name) = entry else {
             continue;
         };
         let Ok(wt) = repo.find_worktree(name) else {
@@ -875,10 +875,7 @@ pub async fn get_branch_tracking_info(path: String, branch: String) -> Result<Br
 
         match upstream_result {
             Ok(upstream_branch) => {
-                let upstream_name = upstream_branch
-                    .name()?
-                    .map(|s| s.to_string())
-                    .unwrap_or_default();
+                let upstream_name = upstream_branch.name()?.to_string();
 
                 // Parse remote and remote branch from upstream name (e.g., "origin/main")
                 let (remote, remote_branch) = if let Some((r, b)) = upstream_name.split_once('/') {

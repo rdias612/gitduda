@@ -117,7 +117,7 @@ pub async fn get_remote_status(path: String) -> Result<RemoteStatus> {
             }
         };
 
-        let upstream_name = upstream.name().ok().flatten().map(|s| s.to_string());
+        let upstream_name = upstream.name().ok().map(|s| s.to_string());
 
         let local_oid = head
             .target()

@@ -655,7 +655,6 @@ fn tool_get_branches(params: BranchesParams) -> Result<Value, String> {
         let name = branch
             .name()
             .map_err(|e| format!("Failed to get branch name: {}", e))?
-            .unwrap_or("unknown")
             .to_string();
 
         let is_remote = branch_type == git2::BranchType::Remote;
@@ -730,11 +729,15 @@ fn tool_get_diff(params: DiffParams) -> Result<Value, String> {
 
     // Optional per-file filter. Pathspecs are escaped literals so a filename
     // containing `*`, `?` or `[` only ever matches itself.
-    let mut diff_opts = params.file_path.as_ref().map(|fp| {
-        let mut o = git2::DiffOptions::new();
-        o.pathspec(crate::commands::path_utils::literal_git_pathspec(fp));
-        o
-    });
+    let mut diff_opts = match &params.file_path {
+        Some(fp) => {
+            let mut o = git2::DiffOptions::new();
+            o.pathspec(crate::commands::path_utils::literal_git_pathspec(fp))
+                .map_err(|e| format!("Invalid file path filter: {}", e))?;
+            Some(o)
+        }
+        None => None,
+    };
 
     let diff = if let (Some(from_ref), Some(to_ref)) = (&params.from_ref, &params.to_ref) {
         // Diff between two refs
@@ -1055,9 +1058,13 @@ fn tool_get_file_history(params: FileHistoryParams) -> Result<Value, String> {
         let parent_tree = commit.parent(0).ok().and_then(|p| p.tree().ok());
 
         let mut diff_opts = git2::DiffOptions::new();
-        diff_opts
+        if diff_opts
             .disable_pathspec_match(true)
-            .pathspec(&current_path);
+            .pathspec(&current_path)
+            .is_err()
+        {
+            continue;
+        }
         let diff =
             match repo.diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), Some(&mut diff_opts)) {
                 Ok(d) => d,
@@ -1263,7 +1270,7 @@ fn tool_get_remotes(params: RepoParams) -> Result<Value, String> {
         .map_err(|e| format!("Failed to list remotes: {}", e))?;
 
     let mut result = Vec::new();
-    for name in remotes.iter().filter_map(|s| s.ok().flatten()) {
+    for name in remotes.iter().filter_map(|s| s.ok()) {
         if let Ok(remote) = repo.find_remote(name) {
             result.push(serde_json::json!({
                 "name": name,

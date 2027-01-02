@@ -390,7 +390,7 @@ pub async fn detect_github_repo(
         let home_dir = dirs::home_dir();
 
         // Check all remotes for GitHub URLs
-        for candidate in repo.remotes()?.iter().flatten().flatten() {
+        for candidate in repo.remotes()?.iter().flatten() {
             if remote_name
                 .as_deref()
                 .is_some_and(|wanted| wanted != candidate)

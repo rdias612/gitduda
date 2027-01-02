@@ -233,7 +233,7 @@ pub async fn rename_remote(path: String, old_name: String, new_name: String) -> 
     let problems = repo.remote_rename(&old_name, &new_name)?;
 
     if !problems.is_empty() {
-        let problem_list: Vec<&str> = problems.iter().filter_map(|s| s.ok().flatten()).collect();
+        let problem_list: Vec<&str> = problems.iter().filter_map(|s| s.ok()).collect();
         if !problem_list.is_empty() {
             tracing::warn!("Remote rename had issues: {:?}", problem_list);
         }
@@ -300,7 +300,7 @@ pub async fn get_remotes(path: String) -> Result<Vec<Remote>> {
 
     let mut result = Vec::new();
 
-    for name in remotes.iter().filter_map(|s| s.ok().flatten()) {
+    for name in remotes.iter().filter_map(|s| s.ok()) {
         if let Ok(remote) = repo.find_remote(name) {
             result.push(Remote {
                 name: name.to_string(),

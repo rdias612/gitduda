@@ -1195,7 +1195,7 @@ pub fn execute(prepared: &PreparedWrite) -> Result<Value, String> {
                 // filename with glob metacharacters only restores itself.
                 opts.disable_pathspec_match(true);
                 for p in &index_paths {
-                    opts.path(p);
+                    opts.path(p).map_err(err)?;
                 }
                 let mut fresh_index = repo.index().map_err(err)?;
                 repo.checkout_index(Some(&mut fresh_index), Some(&mut opts))

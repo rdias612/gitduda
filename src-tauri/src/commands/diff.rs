@@ -189,7 +189,7 @@ pub async fn get_diff_with_options(
         if let Some(ref fp) = file_path {
             let normalized = fp.replace('\\', "/");
             opts.disable_pathspec_match(true);
-            opts.pathspec(&normalized);
+            opts.pathspec(&normalized)?;
         }
 
         // Apply whitespace, context, and algorithm options
@@ -269,7 +269,7 @@ pub async fn get_file_diff(
 
         let mut opts = git2::DiffOptions::new();
         opts.disable_pathspec_match(true);
-        opts.pathspec(&normalized_file_path);
+        opts.pathspec(&normalized_file_path)?;
         apply_diff_options(&mut opts, &ignore_whitespace, context_lines, None, None);
         // Include untracked files so we can show diff for new files
         opts.include_untracked(true);
@@ -306,7 +306,7 @@ pub async fn get_file_diff(
         if whitespace_is_ignored(&ignore_whitespace) {
             let mut plain_opts = git2::DiffOptions::new();
             plain_opts.disable_pathspec_match(true);
-            plain_opts.pathspec(&normalized_file_path);
+            plain_opts.pathspec(&normalized_file_path)?;
             apply_diff_options(&mut plain_opts, &None, context_lines, None, None);
             plain_opts.include_untracked(true);
             plain_opts.recurse_untracked_dirs(true);
@@ -390,7 +390,7 @@ pub async fn get_file_diff(
         if let Some(resolved_path) = exact_match.or(ci_match) {
             let mut resolved_opts = git2::DiffOptions::new();
             resolved_opts.disable_pathspec_match(true);
-            resolved_opts.pathspec(&resolved_path);
+            resolved_opts.pathspec(&resolved_path)?;
             apply_diff_options(
                 &mut resolved_opts,
                 &ignore_whitespace,
@@ -435,7 +435,7 @@ pub async fn get_file_diff(
             let statuses = repo.statuses(Some(
                 git2::StatusOptions::new()
                     .disable_pathspec_match(true)
-                    .pathspec(&normalized_file_path)
+                    .pathspec(&normalized_file_path)?
                     .include_untracked(true)
                     .recurse_untracked_dirs(true),
             ))?;
@@ -1116,7 +1116,7 @@ pub async fn get_commit_file_diff(
 
         let mut opts = git2::DiffOptions::new();
         opts.disable_pathspec_match(true);
-        opts.pathspec(&normalized_file_path);
+        opts.pathspec(&normalized_file_path)?;
         apply_diff_options(&mut opts, &ignore_whitespace, context_lines, None, None);
 
         let mut diff =
@@ -1197,8 +1197,8 @@ pub async fn get_commit_file_diff(
             if let Some((old_path, new_path)) = rename_paths {
                 let mut pair_opts = git2::DiffOptions::new();
                 pair_opts.disable_pathspec_match(true);
-                pair_opts.pathspec(&old_path);
-                pair_opts.pathspec(&new_path);
+                pair_opts.pathspec(&old_path)?;
+                pair_opts.pathspec(&new_path)?;
                 apply_diff_options(
                     &mut pair_opts,
                     &ignore_whitespace,
@@ -1234,7 +1234,7 @@ pub async fn get_commit_file_diff(
         if filtered.is_none() && whitespace_is_ignored(&ignore_whitespace) {
             let mut plain_opts = git2::DiffOptions::new();
             plain_opts.disable_pathspec_match(true);
-            plain_opts.pathspec(&normalized_file_path);
+            plain_opts.pathspec(&normalized_file_path)?;
             apply_diff_options(&mut plain_opts, &None, context_lines, None, None);
             let mut plain_diff = repo.diff_tree_to_tree(
                 parent_tree.as_ref(),

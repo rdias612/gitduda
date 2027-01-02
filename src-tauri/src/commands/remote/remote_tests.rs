@@ -2028,7 +2028,7 @@ mod tests {
         let git_repo = repo.repo();
         let local = git_repo.find_branch(branch, git2::BranchType::Local).ok()?;
         let upstream = local.upstream().ok()?;
-        upstream.name().ok().flatten().map(|s| s.to_string())
+        upstream.name().ok().map(|s| s.to_string())
     }
 
     /// Publishing a branch must leave it tracking the remote it was published

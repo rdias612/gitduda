@@ -245,7 +245,7 @@ pub fn repo_worktrees(path: &str) -> Result<Vec<WorktreeInfo>> {
         });
     }
     if let Ok(names) = main.worktrees() {
-        for name in names.iter().flatten().flatten() {
+        for name in names.iter().flatten() {
             let Ok(wt) = main.find_worktree(name) else {
                 continue;
             };

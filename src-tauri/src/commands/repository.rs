@@ -1072,7 +1072,7 @@ pub async fn clone_repository(
                 }
 
                 if let Some(ref branch) = branch {
-                    builder.branch(branch);
+                    builder.branch(branch)?;
                 }
 
                 // Set up fetch options with credentials and progress callbacks
@@ -1425,7 +1425,7 @@ pub async fn init_repository(
                     branch
                 )));
             }
-            opts.initial_head(&full_ref);
+            opts.initial_head(&full_ref)?;
         }
 
         let repo = git2::Repository::init_opts(path, &opts)?;

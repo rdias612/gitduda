@@ -107,7 +107,7 @@ pub async fn get_cleanup_candidates(
 
         for branch_result in repo.branches(Some(git2::BranchType::Local))? {
             let (branch, _) = branch_result?;
-            let name = branch.name()?.unwrap_or("").to_string();
+            let name = branch.name()?.to_string();
 
             // Skip HEAD branch
             let reference = branch.get();
@@ -146,7 +146,7 @@ pub async fn get_cleanup_candidates(
             let upstream_branch = branch.upstream().ok();
             let upstream = upstream_branch
                 .as_ref()
-                .and_then(|u| u.name().ok().flatten().map(|n| n.to_string()));
+                .and_then(|u| u.name().ok().map(|n| n.to_string()));
 
             let protected = is_protected(&name);
 
@@ -236,7 +236,7 @@ pub async fn get_cleanup_candidates(
                 .as_deref()
                 .and_then(|name| repo.find_branch(name, git2::BranchType::Local).ok())
                 .and_then(|b| b.upstream().ok())
-                .and_then(|u| u.name().ok().flatten().map(|n| n.to_string()))
+                .and_then(|u| u.name().ok().map(|n| n.to_string()))
         } else {
             None
         };
@@ -250,7 +250,7 @@ pub async fn get_cleanup_candidates(
                 continue;
             }
 
-            let name = branch.name()?.unwrap_or("").to_string();
+            let name = branch.name()?.to_string();
             if name.is_empty() {
                 continue;
             }

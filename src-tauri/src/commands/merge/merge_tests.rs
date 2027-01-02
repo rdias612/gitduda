@@ -3036,8 +3036,8 @@ mod tests {
         // comparison must tolerate label differences.
         let mut opts = git2::MergeFileOptions::new();
         opts.marker_size(12);
-        opts.our_label("HEAD");
-        opts.their_label("feature");
+        opts.our_label("HEAD").expect("valid our_label");
+        opts.their_label("feature").expect("valid their_label");
         replay_conflict_to_workdir(&repo, "shared.txt", &mut opts);
 
         let conflicts = get_conflicts(repo.path_str()).await.unwrap();

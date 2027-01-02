@@ -690,7 +690,7 @@ pub async fn discard_changes(path: String, paths: Vec<String>) -> Result<()> {
             checkout_opts.disable_pathspec_match(true);
 
             for file_path in &index_paths {
-                checkout_opts.path(file_path);
+                checkout_opts.path(file_path)?;
             }
 
             let mut fresh_index = repo.index()?;
@@ -984,13 +984,13 @@ pub async fn get_file_hunks(path: String, file_path: String, staged: bool) -> Re
             let head_tree = repo.head().ok().and_then(|h| h.peel_to_tree().ok());
             let mut opts = git2::DiffOptions::new();
             opts.disable_pathspec_match(true);
-            opts.pathspec(&file_path);
+            opts.pathspec(&file_path)?;
             repo.diff_tree_to_index(head_tree.as_ref(), None, Some(&mut opts))?
         } else {
             // Unstaged: diff between index and working directory
             let mut opts = git2::DiffOptions::new();
             opts.disable_pathspec_match(true);
-            opts.pathspec(&file_path);
+            opts.pathspec(&file_path)?;
             repo.diff_index_to_workdir(None, Some(&mut opts))?
         };
 
@@ -3072,7 +3072,7 @@ mod tests {
         let git_repo = repo.repo();
         let mut opts = git2::DiffOptions::new();
         opts.disable_pathspec_match(true);
-        opts.pathspec("multi.txt");
+        opts.pathspec("multi.txt").expect("valid pathspec");
         let diff = git_repo
             .diff_index_to_workdir(None, Some(&mut opts))
             .unwrap();

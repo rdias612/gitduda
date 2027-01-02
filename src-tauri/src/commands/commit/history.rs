@@ -494,7 +494,9 @@ pub async fn search_commits(
                 let parent_tree = commit.parent(0).ok().and_then(|p| p.tree().ok());
 
                 let mut diff_opts = git2::DiffOptions::new();
-                diff_opts.pathspec(fp);
+                if diff_opts.pathspec(fp).is_err() {
+                    continue;
+                }
 
                 let diff = match repo.diff_tree_to_tree(
                     parent_tree.as_ref(),
@@ -599,7 +601,9 @@ pub async fn get_file_history(
             // Create diff options
             let mut diff_opts = git2::DiffOptions::new();
             diff_opts.disable_pathspec_match(true);
-            diff_opts.pathspec(&current_path);
+            if diff_opts.pathspec(&current_path).is_err() {
+                continue;
+            }
 
             let diff = match repo.diff_tree_to_tree(
                 parent_tree.as_ref(),

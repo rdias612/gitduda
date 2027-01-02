@@ -132,7 +132,7 @@ fn restore_after_abort(repo: &git2::Repository) -> Result<()> {
     checkout.force();
     checkout.disable_pathspec_match(true);
     for path in &affected {
-        checkout.path(path.as_slice());
+        checkout.path(path.as_slice())?;
     }
     repo.checkout_head(Some(&mut checkout))?;
 

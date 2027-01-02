@@ -168,7 +168,7 @@ fn lfs_default_remote(repo: &git2::Repository, cfg: &LfsConfig) -> String {
         .ok()
         .map(|list| {
             list.iter()
-                .filter_map(|name| name.ok().flatten().map(str::to_string))
+                .filter_map(|name| name.ok().map(str::to_string))
                 .collect()
         })
         .unwrap_or_default();

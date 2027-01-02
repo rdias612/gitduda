@@ -35,7 +35,6 @@ fn isolate_git_config() {
                 git2::ConfigLevel::System,
                 git2::ConfigLevel::Global,
                 git2::ConfigLevel::XDG,
-                git2::ConfigLevel::ProgramData,
             ] {
                 let _ = git2::opts::set_search_path(level, dir.path());
             }

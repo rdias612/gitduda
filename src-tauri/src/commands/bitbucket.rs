@@ -364,7 +364,7 @@ pub async fn detect_bitbucket_repo(path: String) -> Result<Option<DetectedBitbuc
 
         let home_dir = dirs::home_dir();
 
-        for remote_name in remotes.iter().flatten().flatten() {
+        for remote_name in remotes.iter().flatten() {
             if let Ok(remote) = repo.find_remote(remote_name) {
                 if let Ok(url) = remote.url() {
                     if let Some(repo_info) =

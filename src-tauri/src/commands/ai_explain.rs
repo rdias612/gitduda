@@ -370,7 +370,7 @@ fn build_commit_explain_prompt(
     let mut diff_opts = git2::DiffOptions::new();
     if let Some(fp) = file_path.filter(|s| !s.trim().is_empty()) {
         diff_opts.disable_pathspec_match(true);
-        diff_opts.pathspec(fp);
+        diff_opts.pathspec(fp)?;
     }
 
     let diff = repo.diff_tree_to_tree(
@@ -421,7 +421,7 @@ fn build_branch_compare_explain_prompt(
     let mut diff_opts = git2::DiffOptions::new();
     if let Some(fp) = file_path.filter(|s| !s.trim().is_empty()) {
         diff_opts.disable_pathspec_match(true);
-        diff_opts.pathspec(fp);
+        diff_opts.pathspec(fp)?;
     }
 
     let diff =
@@ -573,8 +573,8 @@ fn collect_working_tree_diff(
     if let Some(fp) = file_path.filter(|s| !s.trim().is_empty()) {
         staged_opts.disable_pathspec_match(true);
         unstaged_opts.disable_pathspec_match(true);
-        staged_opts.pathspec(fp);
-        unstaged_opts.pathspec(fp);
+        staged_opts.pathspec(fp)?;
+        unstaged_opts.pathspec(fp)?;
     }
 
     let staged_diff =

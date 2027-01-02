@@ -524,7 +524,7 @@ fn abort_merge_sync(path: &str) -> Result<()> {
         // `*`, `?` or `[` would also force-restore unrelated dirty files.
         checkout.disable_pathspec_match(true);
         for p in &touched {
-            checkout.path(p);
+            checkout.path(p)?;
         }
         repo.checkout_head(Some(&mut checkout))?;
     }

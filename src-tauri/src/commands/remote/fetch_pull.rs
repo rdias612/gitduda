@@ -1145,7 +1145,7 @@ fn fetch_internal_with_operation(
     let refspecs: Vec<String> = git_remote
         .fetch_refspecs()?
         .iter()
-        .filter_map(|s| s.ok().flatten().map(|s| s.to_string()))
+        .filter_map(|s| s.ok().map(|s| s.to_string()))
         .collect();
 
     let refspec_strs: Vec<&str> = refspecs.iter().map(|s| s.as_str()).collect();
@@ -1176,7 +1176,7 @@ pub async fn fetch_all_remotes(
 ) -> Result<FetchAllResult> {
     {
         let repo = git2::Repository::open(Path::new(&path))?;
-        for remote_name in repo.remotes()?.iter().filter_map(|s| s.ok().flatten()) {
+        for remote_name in repo.remotes()?.iter().filter_map(|s| s.ok()) {
             crate::services::security::guard_remote(&path, Some(remote_name))?;
         }
     }
@@ -1196,7 +1196,7 @@ pub async fn fetch_all_remotes(
             let mut total_fetched: u32 = 0;
             let mut total_failed: u32 = 0;
 
-            for remote_name in remote_names.iter().filter_map(|s| s.ok().flatten()) {
+            for remote_name in remote_names.iter().filter_map(|s| s.ok()) {
                 let fetch_result = fetch_single_remote(
                     &path_for_task,
                     remote_name,
@@ -1300,7 +1300,7 @@ pub(super) fn fetch_single_remote(
     let mut refspecs: Vec<String> = git_remote
         .fetch_refspecs()?
         .iter()
-        .filter_map(|s| s.ok().flatten().map(|s| s.to_string()))
+        .filter_map(|s| s.ok().map(|s| s.to_string()))
         .collect();
 
     // Add tag refspec if requested
@@ -1343,7 +1343,7 @@ pub async fn get_fetch_status(path: String) -> Result<Vec<RemoteFetchStatus>> {
         let remote_names = repo.remotes()?;
         let mut statuses: Vec<RemoteFetchStatus> = Vec::new();
 
-        for remote_name in remote_names.iter().filter_map(|s| s.ok().flatten()) {
+        for remote_name in remote_names.iter().filter_map(|s| s.ok()) {
             if let Ok(remote) = repo.find_remote(remote_name) {
                 let url = remote.url().unwrap_or("").to_string();
 
@@ -1351,7 +1351,7 @@ pub async fn get_fetch_status(path: String) -> Result<Vec<RemoteFetchStatus>> {
                 let mut branches: Vec<String> = Vec::new();
                 if let Ok(branch_iter) = repo.branches(Some(git2::BranchType::Remote)) {
                     for (branch, _) in branch_iter.flatten() {
-                        if let Some(name) = branch.name().ok().flatten() {
+                        if let Ok(name) = branch.name() {
                             if name.starts_with(&format!("{}/", remote_name)) {
                                 // Strip the remote prefix to get just the branch name
                                 let branch_name = name

@@ -360,10 +360,10 @@ pub fn apply_in(
         for file in &group.files {
             match final_entry(repo, tip_tree.as_ref(), file)? {
                 Some((oid, mode)) => {
-                    builder.upsert(file.as_str(), oid, mode);
+                    builder.upsert(file.as_str(), oid, mode)?;
                 }
                 None => {
-                    builder.remove(file.as_str());
+                    builder.remove(file.as_str())?;
                 }
             }
         }

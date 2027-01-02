@@ -818,7 +818,7 @@ fn resolve_remote_url(repo_path: &str, remote: Option<&str>, for_push: bool) -> 
     }
     if remote.is_none() {
         let names = repo.remotes().ok()?;
-        let first = names.iter().filter_map(|s| s.ok().flatten()).next()?;
+        let first = names.iter().filter_map(|s| s.ok()).next()?;
         return repo.find_remote(first).ok().and_then(url_of);
     }
     None
