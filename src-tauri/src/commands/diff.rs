@@ -681,7 +681,7 @@ fn delta_status_to_file_status(status: git2::Delta) -> FileStatus {
     }
 }
 
-fn parse_diff(diff: &git2::Diff) -> Result<Vec<DiffFile>> {
+pub(crate) fn parse_diff(diff: &git2::Diff) -> Result<Vec<DiffFile>> {
     parse_diff_with_budget(diff, None, Some(DEFAULT_MAX_DIFF_BYTES))
 }
 

@@ -14,13 +14,16 @@
 //! restore first takes an automatic "before restore" checkpoint — index
 //! included — so it can itself be undone.
 
-use std::path::Path;
+use std::path::{Component, Path};
 
-use git2::{build::CheckoutBuilder, IndexAddOption, Oid, Repository, Signature};
+use git2::{
+    build::CheckoutBuilder, IndexAddOption, IndexEntry, IndexTime, Oid, Repository, Signature,
+};
 use serde::Serialize;
 use tauri::command;
 
 use crate::error::{GitdudaError, Result};
+use crate::models::DiffFile;
 
 pub const CHECKPOINT_REF_PREFIX: &str = "refs/gitduda/checkpoints/";
 const MAX_LABEL_LEN: usize = 200;
@@ -426,6 +429,185 @@ pub fn restore_checkpoint_in(repo: &Repository, id: &str) -> Result<RestoreCheck
     Ok(RestoreCheckpointResult { restored, backup })
 }
 
+fn validate_relative_path(file_path: &str) -> Result<String> {
+    if file_path.is_empty() || file_path.contains('\0') {
+        return Err(GitdudaError::InvalidPath(format!(
+            "Invalid file path: {file_path}"
+        )));
+    }
+    let path = Path::new(file_path);
+    if path.is_absolute() {
+        return Err(GitdudaError::InvalidPath(format!(
+            "Invalid file path: {file_path}"
+        )));
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(seg) => {
+                let Some(segment) = seg.to_str() else {
+                    return Err(GitdudaError::InvalidPath(format!(
+                        "Invalid file path: {file_path}"
+                    )));
+                };
+                if segment.is_empty() || segment.eq_ignore_ascii_case(".git") {
+                    return Err(GitdudaError::InvalidPath(format!(
+                        "Invalid file path: {file_path}"
+                    )));
+                }
+                parts.push(segment);
+            }
+            Component::ParentDir
+            | Component::RootDir
+            | Component::Prefix(_)
+            | Component::CurDir => {
+                return Err(GitdudaError::InvalidPath(format!(
+                    "Invalid file path: {file_path}"
+                )));
+            }
+        }
+    }
+    if parts.is_empty() {
+        return Err(GitdudaError::InvalidPath(format!(
+            "Invalid file path: {file_path}"
+        )));
+    }
+    Ok(parts.join("/"))
+}
+
+fn sync_index_entry(
+    repo: &Repository,
+    index: &mut git2::Index,
+    source_tree: Option<&git2::Tree<'_>>,
+    git_path: &str,
+) -> Result<()> {
+    let path = Path::new(git_path);
+    if let Some(entry) = source_tree.and_then(|tree| tree.get_path(path).ok()) {
+        let file_size = repo
+            .find_blob(entry.id())
+            .map(|b| u32::try_from(b.size()).unwrap_or(u32::MAX))
+            .unwrap_or(0);
+        index.add(&IndexEntry {
+            ctime: IndexTime::new(0, 0),
+            mtime: IndexTime::new(0, 0),
+            dev: 0,
+            ino: 0,
+            mode: entry.filemode() as u32,
+            uid: 0,
+            gid: 0,
+            file_size,
+            id: entry.id(),
+            flags: 0,
+            flags_extended: 0,
+            path: git_path.as_bytes().to_vec(),
+        })?;
+    } else {
+        let _ = index.remove_path(path);
+    }
+    Ok(())
+}
+
+/// Diff two checkpoints, or one checkpoint against the current working tree
+/// when `to_id` is `None`.
+pub fn diff_checkpoints_in(
+    repo: &Repository,
+    from_id: &str,
+    to_id: Option<&str>,
+) -> Result<Vec<DiffFile>> {
+    let from_tree = find_checkpoint(repo, from_id)?.tree()?;
+    let to_tree = match to_id {
+        Some(id) => find_checkpoint(repo, id)?.tree()?,
+        None => repo.find_tree(snapshot_tree(repo)?)?,
+    };
+    let mut diff = repo.diff_tree_to_tree(Some(&from_tree), Some(&to_tree), None)?;
+    diff.find_similar(None)?;
+    crate::commands::diff::parse_diff(&diff)
+}
+
+/// Restore a single file (and its `old_path` in case of rename) from
+/// checkpoint `id`, creating an automatic backup checkpoint first.
+pub fn restore_checkpoint_file_in(
+    repo: &Repository,
+    id: &str,
+    file_path: &str,
+    old_path: Option<&str>,
+) -> Result<RestoreCheckpointResult> {
+    let workdir = repo.workdir().ok_or_else(|| {
+        GitdudaError::OperationFailed("Checkpoints need a working tree".to_string())
+    })?;
+    let target = find_checkpoint(repo, id)?;
+    let git_path = validate_relative_path(file_path)?;
+    let mut paths = Vec::new();
+    if let Some(old) = old_path {
+        let old_git_path = validate_relative_path(old)?;
+        if old_git_path != git_path {
+            paths.push(old_git_path);
+        }
+    }
+    paths.push(git_path.clone());
+
+    if repo.index()?.has_conflicts() {
+        return Err(GitdudaError::OperationFailed(
+            "Resolve merge conflicts before restoring a checkpoint".to_string(),
+        ));
+    }
+
+    let restored = checkpoint_from_commit(repo, id, &target)?;
+    let backup = create_checkpoint_in(
+        repo,
+        Some(&format!(
+            "Before restoring \"{git_path}\" from \"{}\"",
+            restored.label
+        )),
+        None,
+    )?;
+
+    let target_tree = target.tree()?;
+    let head_now = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
+    let head_now_id = head_now.as_ref().map(|c| c.id().to_string());
+    let head_tree = head_now.as_ref().map(|c| c.tree()).transpose()?;
+    let staged_tree = trailer(target.message().unwrap_or(""), INDEX_TRAILER)
+        .filter(|_| restored.head_oid == head_now_id)
+        .and_then(|oid| Oid::from_str(oid).ok())
+        .and_then(|oid| repo.find_commit(oid).ok())
+        .map(|c| c.tree())
+        .transpose()?;
+
+    let mut path_in_target = Vec::with_capacity(paths.len());
+    for p in &paths {
+        let in_target = target_tree.get_path(Path::new(p)).is_ok();
+        if in_target {
+            let mut checkout = CheckoutBuilder::new();
+            checkout
+                .force()
+                .disable_pathspec_match(true)
+                .path(Path::new(p));
+            repo.checkout_tree(target.as_object(), Some(&mut checkout))?;
+        } else {
+            let full_path = workdir.join(p);
+            if let Ok(meta) = std::fs::symlink_metadata(&full_path) {
+                if !meta.is_dir() {
+                    std::fs::remove_file(&full_path)?;
+                }
+            }
+        }
+        path_in_target.push(in_target);
+    }
+
+    let mut index = repo.index()?;
+    for (p, in_target) in paths.iter().zip(path_in_target) {
+        let source_tree = if in_target {
+            staged_tree.as_ref().or(head_tree.as_ref())
+        } else {
+            head_tree.as_ref()
+        };
+        sync_index_entry(repo, &mut index, source_tree, p)?;
+    }
+    index.write()?;
+
+    Ok(RestoreCheckpointResult { restored, backup })
+}
+
 fn open(path: &str) -> Result<Repository> {
     Ok(Repository::open(Path::new(path))?)
 }
@@ -459,8 +641,33 @@ pub async fn get_checkpoint_files(path: String, id: String) -> Result<Vec<Checkp
 }
 
 #[command]
+pub async fn diff_checkpoints(
+    path: String,
+    from_id: String,
+    to_id: Option<String>,
+) -> Result<Vec<DiffFile>> {
+    crate::utils::blocking_git(move || {
+        diff_checkpoints_in(&open(&path)?, &from_id, to_id.as_deref())
+    })
+    .await
+}
+
+#[command]
 pub async fn restore_checkpoint(path: String, id: String) -> Result<RestoreCheckpointResult> {
     crate::utils::blocking_git(move || restore_checkpoint_in(&open(&path)?, &id)).await
+}
+
+#[command]
+pub async fn restore_checkpoint_file(
+    path: String,
+    id: String,
+    file_path: String,
+    old_path: Option<String>,
+) -> Result<RestoreCheckpointResult> {
+    crate::utils::blocking_git(move || {
+        restore_checkpoint_file_in(&open(&path)?, &id, &file_path, old_path.as_deref())
+    })
+    .await
 }
 
 #[command]
@@ -844,5 +1051,221 @@ mod tests {
         for key in ["sessionId", "agent", "headOid", "createdAt", "filesChanged"] {
             assert!(json.contains(key), "{json}");
         }
+    }
+
+    #[tokio::test]
+    async fn diff_checkpoints_between_before_and_after_returns_hunks() {
+        let t = TestRepo::with_initial_commit();
+        fs::write(t.path.join("README.md"), "line 1\nline 2\n").unwrap();
+        let before = create_checkpoint(
+            t.path_str(),
+            Some("Before agent turn".into()),
+            Some("sess-diff".into()),
+        )
+        .await
+        .unwrap();
+
+        fs::write(t.path.join("README.md"), "line 1\nline 2 updated\n").unwrap();
+        fs::write(t.path.join("added.txt"), "brand new\n").unwrap();
+        let after = create_checkpoint(
+            t.path_str(),
+            Some("After agent turn".into()),
+            Some("sess-diff".into()),
+        )
+        .await
+        .unwrap();
+
+        let files = diff_checkpoints(t.path_str(), before.id.clone(), Some(after.id.clone()))
+            .await
+            .unwrap();
+        assert_eq!(files.len(), 2);
+
+        let readme = files.iter().find(|f| f.path == "README.md").unwrap();
+        assert_eq!(readme.additions, 1);
+        assert_eq!(readme.deletions, 1);
+        assert!(!readme.hunks.is_empty());
+
+        let added = files.iter().find(|f| f.path == "added.txt").unwrap();
+        assert_eq!(added.additions, 1);
+        assert_eq!(added.deletions, 0);
+        assert!(!added.hunks.is_empty());
+    }
+
+    #[tokio::test]
+    async fn diff_checkpoints_against_working_tree_does_not_touch_index() {
+        let t = TestRepo::with_initial_commit();
+        let before = create_checkpoint(t.path_str(), Some("Before".into()), None)
+            .await
+            .unwrap();
+
+        fs::write(t.path.join("README.md"), "working tree edit\n").unwrap();
+        let index_before = fs::read(t.path.join(".git/index")).unwrap();
+
+        let files = diff_checkpoints(t.path_str(), before.id, None)
+            .await
+            .unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, "README.md");
+        assert!(!files[0].hunks.is_empty());
+        assert_eq!(
+            fs::read(t.path.join(".git/index")).unwrap(),
+            index_before,
+            "diff against working tree must not mutate the on-disk index"
+        );
+    }
+
+    #[tokio::test]
+    async fn restore_checkpoint_file_restores_nested_file_and_creates_backup() {
+        let t = TestRepo::with_initial_commit();
+        t.create_commit(
+            "add nested file",
+            &[("nested/dir/file.txt", "before"), ("other.txt", "other-v1")],
+        );
+        let cp = create_checkpoint(t.path_str(), Some("Before turn".into()), None)
+            .await
+            .unwrap();
+
+        fs::write(t.path.join("nested/dir/file.txt"), "after").unwrap();
+        fs::write(t.path.join("other.txt"), "other-v2").unwrap();
+
+        let result = restore_checkpoint_file(
+            t.path_str(),
+            cp.id.clone(),
+            "nested/dir/file.txt".into(),
+            None,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(read(&t, "nested/dir/file.txt").as_deref(), Some("before"));
+        assert_eq!(
+            read(&t, "other.txt").as_deref(),
+            Some("other-v2"),
+            "unrelated files must remain untouched"
+        );
+        assert!(result
+            .backup
+            .label
+            .contains("Before restoring \"nested/dir/file.txt\""));
+
+        // Restoring the automatic backup brings back the replaced version.
+        restore_checkpoint(t.path_str(), result.backup.id)
+            .await
+            .unwrap();
+        assert_eq!(read(&t, "nested/dir/file.txt").as_deref(), Some("after"));
+        assert_eq!(read(&t, "other.txt").as_deref(), Some("other-v2"));
+    }
+
+    #[tokio::test]
+    async fn restore_checkpoint_file_keeps_untracked_file_untracked_in_index() {
+        let t = TestRepo::with_initial_commit();
+        fs::write(t.path.join("draft.txt"), "v1").unwrap();
+        let cp = create_checkpoint(t.path_str(), Some("With untracked".into()), None)
+            .await
+            .unwrap();
+
+        fs::write(t.path.join("draft.txt"), "v2").unwrap();
+
+        restore_checkpoint_file(t.path_str(), cp.id, "draft.txt".into(), None)
+            .await
+            .unwrap();
+
+        assert_eq!(read(&t, "draft.txt").as_deref(), Some("v1"));
+        assert_eq!(
+            staged(&t, "draft.txt"),
+            None,
+            "untracked file restored from checkpoint must not be staged in the index"
+        );
+        let st = t.repo().status_file(Path::new("draft.txt")).unwrap();
+        assert!(st.contains(git2::Status::WT_NEW));
+    }
+
+    #[tokio::test]
+    async fn restore_checkpoint_file_handles_rename_under_single_backup() {
+        let t = TestRepo::with_initial_commit();
+        t.create_commit("add old", &[("old.txt", "original content")]);
+        let cp = create_checkpoint(t.path_str(), Some("Before rename".into()), None)
+            .await
+            .unwrap();
+
+        fs::remove_file(t.path.join("old.txt")).unwrap();
+        fs::write(t.path.join("new.txt"), "original content").unwrap();
+        let before_count = list_checkpoints(t.path_str()).await.unwrap().len();
+
+        let result = restore_checkpoint_file(
+            t.path_str(),
+            cp.id,
+            "new.txt".into(),
+            Some("old.txt".into()),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(read(&t, "old.txt").as_deref(), Some("original content"));
+        assert_eq!(read(&t, "new.txt"), None);
+        assert_eq!(staged(&t, "new.txt"), None);
+        assert_eq!(staged(&t, "old.txt").as_deref(), Some("original content"));
+        assert_eq!(
+            list_checkpoints(t.path_str()).await.unwrap().len(),
+            before_count + 1,
+            "rename restore must create exactly one backup checkpoint"
+        );
+        assert!(result.backup.label.starts_with("Before restoring"));
+    }
+
+    #[tokio::test]
+    async fn restore_checkpoint_file_removes_file_created_after_checkpoint() {
+        let t = TestRepo::with_initial_commit();
+        let cp = create_checkpoint(t.path_str(), Some("Clean".into()), None)
+            .await
+            .unwrap();
+
+        t.create_file("created-later.txt", "temp");
+        t.stage_file("created-later.txt");
+
+        restore_checkpoint_file(t.path_str(), cp.id, "created-later.txt".into(), None)
+            .await
+            .unwrap();
+
+        assert_eq!(read(&t, "created-later.txt"), None);
+        assert_eq!(staged(&t, "created-later.txt"), None);
+    }
+
+    #[tokio::test]
+    async fn restore_checkpoint_file_rejects_path_traversal() {
+        let t = TestRepo::with_initial_commit();
+        let cp = create_checkpoint(t.path_str(), Some("Safe".into()), None)
+            .await
+            .unwrap();
+
+        for bad in [
+            "",
+            "../secret",
+            "a/../b",
+            "/etc/passwd",
+            "./README.md",
+            ".git/config",
+            ".GIT/HEAD",
+        ] {
+            assert!(
+                restore_checkpoint_file(t.path_str(), cp.id.clone(), bad.into(), None)
+                    .await
+                    .is_err(),
+                "expected error for file_path={bad:?}"
+            );
+            assert!(
+                restore_checkpoint_file(
+                    t.path_str(),
+                    cp.id.clone(),
+                    "README.md".into(),
+                    Some(bad.into()),
+                )
+                .await
+                .is_err(),
+                "expected error for old_path={bad:?}"
+            );
+        }
+        // No backup checkpoints should have been created on rejected paths.
+        assert_eq!(list_checkpoints(t.path_str()).await.unwrap().len(), 1);
     }
 }
