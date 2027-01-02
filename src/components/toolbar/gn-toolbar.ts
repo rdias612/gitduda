@@ -1792,22 +1792,12 @@ export class GnToolbar extends LitElement {
                       @auxclick=${(e: MouseEvent) => this.handleTabAuxClick(e, repo.repository.path)}
                       @contextmenu=${(e: MouseEvent) => this.handleTabContextMenu(e, index)}
                     >
-                      <button
-                        type="button"
-                        class="tab-main"
-                        aria-current=${index === this.activeIndex ? 'page' : nothing}
-                        @click=${() => this.handleTabClick(index)}
-                      >
+                      <button type="button" class="tab-main" aria-current=${index === this.activeIndex ? 'page' : nothing} @click=${() => this.handleTabClick(index)}>
                         ${this.renderProviderIcon(repo)}
                         <span class="tab-name">${repo.repository.name}</span>
                         ${this.getTabHint(repo) ? html`<span class="tab-hint">${this.getTabHint(repo)}</span>` : nothing} ${this.renderTabBadges(repo)}
                       </button>
-                      <button
-                        type="button"
-                        class="tab-close"
-                        aria-label=${msg(str`Close ${repo.repository.name} tab`)}
-                        @click=${(e: Event) => this.handleTabClose(e, repo.repository.path)}
-                      >
+                      <button type="button" class="tab-close" aria-label=${msg(str`Close ${repo.repository.name} tab`)} @click=${(e: Event) => this.handleTabClose(e, repo.repository.path)}>
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                           <line x1="18" y1="6" x2="6" y2="18"></line>
                           <line x1="6" y1="6" x2="18" y2="18"></line>
